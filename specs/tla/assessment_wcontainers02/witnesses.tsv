@@ -10,6 +10,10 @@ AssessmentWcontainers02.reservation-missing-rate.expect-violation.cfg	12	Invaria
 AssessmentWcontainers02.reservation-no-stale.safety.cfg	12	Valid reservation then incomplete reservation observation; current consumer result is not assessed with zero savings and no publication.
 AssessmentWcontainers02.reservation-no-stale.expect-violation.cfg	12	Invariant NotReachedReservationNoStale is violated.
 AssessmentWcontainers02.reservation-missing-history.safety.cfg	12	Valid reservation followed by missing dependency-scope evidence; result is not assessed with zero savings and no publication.
+AssessmentWcontainers02.reservation-safety.safety.cfg	12	Protection-enabled and retention-held reservations are excluded; unknown cleanup safety is not assessed, with no savings publication.
+AssessmentWcontainers02.reservation-safety.expect-violation.cfg	12	Invariant NotReachedReservationSafety is violated.
+AssessmentWcontainers02.reservation-safety-recovery.safety.cfg	12	A protected reservation is excluded, unknown safety immediately withholds output, and clear recovery stays unpriced at consumer boundary.
+AssessmentWcontainers02.reservation-safety-recovery.expect-violation.cfg	12	Invariant NotReachedReservationSafetyRecovery is violated.
 AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
 AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcontainers02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

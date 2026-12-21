@@ -42,6 +42,15 @@ pub enum Observed {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CleanupSafety {
+    Clear,
+    ProtectionEnabled,
+    RetentionActive,
+    Unknown,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
     pub kind: ResourceKind,
     pub requested_mib: Observed,
@@ -53,6 +62,8 @@ pub struct ContainerEvidence {
     pub schedule_window_complete: bool,
     pub task_history_complete: bool,
     pub standby: bool,
+    /// Reservation protection/retention must be known clear before cleanup candidacy.
+    pub cleanup_safety: CleanupSafety,
     pub memory_rate_per_mib_month: Option<i128>,
     pub reserved_unit_rate_per_month: Option<i128>,
 }
@@ -69,6 +80,7 @@ pub enum NotAssessedReason {
     InvalidQuantity,
     InvalidRate,
     MissingUnitRate,
+    MissingCleanupSafety,
     ArithmeticOverflow,
 }
 
@@ -76,6 +88,8 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExclusionReason {
     Standby,
+    ProtectionEnabled,
+    RetentionPolicyActive,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -178,21 +192,30 @@ verus! {
                                 Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
                             } else if ev.standby {
                                 Classification::Excluded { reason: ExclusionReason::Standby }
-                            } else if units > 0 && assigned == 0 {
-                                match ev.reserved_unit_rate_per_month {
-                                    None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
-                                    Some(rate) => {
-                                        if rate < 0 {
-                                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                        } else if !checked_mul_fits(units, rate) {
-                                            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                            } else {
+                                match ev.cleanup_safety {
+                                    CleanupSafety::Clear => {
+                                        if units > 0 && assigned == 0 {
+                                            match ev.reserved_unit_rate_per_month {
+                                                None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
+                                                Some(rate) => {
+                                                    if rate < 0 {
+                                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                                                    } else if !checked_mul_fits(units, rate) {
+                                                        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                                                    } else {
+                                                        Classification::Priced { monthly_savings: (units as int * rate as int) as i128 }
+                                                    }
+                                                }
+                                            }
                                         } else {
-                                            Classification::Priced { monthly_savings: (units as int * rate as int) as i128 }
+                                            Classification::BelowThreshold { delta: assigned }
                                         }
                                     }
+                                    CleanupSafety::ProtectionEnabled => Classification::Excluded { reason: ExclusionReason::ProtectionEnabled },
+                                    CleanupSafety::RetentionActive => Classification::Excluded { reason: ExclusionReason::RetentionPolicyActive },
+                                    CleanupSafety::Unknown => Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety),
                                 }
-                            } else {
-                                Classification::BelowThreshold { delta: assigned }
                             }
                         }
                     }
@@ -276,10 +299,10 @@ pub const CHECKS: [CheckSpec; 2] = [
         eligible_kind: ResourceKind::EcsService,
         aws_source: "ECS service reservations plus task placement/scheduling history",
         units: "reserved task-capacity units; resolved USD per unit-month rate",
-        signal: "positive reserved units and zero assigned tasks over complete schedule and task history",
+        signal: "positive reserved units and zero assigned tasks over complete schedule and task history with cleanup safety observed",
         threshold: "reserved units > 0; assigned tasks = 0",
         lookback: "30 consecutive days of complete service scheduling and task history",
-        exclusions: "other kinds, missing counts, incomplete window, standby reservations",
+        exclusions: "other kinds, missing counts, incomplete window, standby, protection-enabled or retention-held reservations; unknown cleanup safety",
         remediation: "review planned workloads before releasing unused reservation capacity",
     },
 ];
@@ -414,6 +437,24 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
                             reason: ExclusionReason::Standby,
                         };
                     }
+                    match ev.cleanup_safety {
+                        CleanupSafety::ProtectionEnabled => {
+                            return Classification::Excluded {
+                                reason: ExclusionReason::ProtectionEnabled,
+                            };
+                        }
+                        CleanupSafety::RetentionActive => {
+                            return Classification::Excluded {
+                                reason: ExclusionReason::RetentionPolicyActive,
+                            };
+                        }
+                        CleanupSafety::Unknown => {
+                            return Classification::NotAssessed(
+                                NotAssessedReason::MissingCleanupSafety,
+                            );
+                        }
+                        CleanupSafety::Clear => {}
+                    }
                     if units > 0 && assigned == 0 {
                         return match ev.reserved_unit_rate_per_month {
                             None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
@@ -457,6 +498,7 @@ mod tests {
             schedule_window_complete: false,
             task_history_complete: false,
             standby: false,
+            cleanup_safety: CleanupSafety::Clear,
             memory_rate_per_mib_month: rate,
             reserved_unit_rate_per_month: None,
         }
@@ -474,6 +516,7 @@ mod tests {
             schedule_window_complete: true,
             task_history_complete: true,
             standby: false,
+            cleanup_safety: CleanupSafety::Clear,
             memory_rate_per_mib_month: None,
             reserved_unit_rate_per_month: rate,
         }

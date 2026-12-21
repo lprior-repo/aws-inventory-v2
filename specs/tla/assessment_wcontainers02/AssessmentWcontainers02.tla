@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge", "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history"}
+Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge", "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history", "reservation-safety", "reservation-safety-recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers02"
@@ -26,55 +26,70 @@ MemoryThresholdDenominator == 4
 
 Input(check, kind, requested_mib, p95_mib, revision, memory_window_complete,
       units, assigned, schedule_complete, history_complete, standby,
+      protection_enabled, retention_active, cleanup_safety_known,
       mem_rate, unit_rate) ==
     [check |-> check, kind |-> kind,
      requested_mib |-> requested_mib, p95_mib |-> p95_mib,
      revision |-> revision, memory_window_complete |-> memory_window_complete,
      units |-> units, assigned |-> assigned,
      schedule_complete |-> schedule_complete, history_complete |-> history_complete,
-     standby |-> standby, mem_rate |-> mem_rate, unit_rate |-> unit_rate]
+     standby |-> standby, protection_enabled |-> protection_enabled,
+     retention_active |-> retention_active, cleanup_safety_known |-> cleanup_safety_known,
+     mem_rate |-> mem_rate, unit_rate |-> unit_rate]
 
 MemPriced == Input("low-requested-memory", "ecs-task-definition",
-    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 MemNoRate == Input("low-requested-memory", "ecs-task-definition",
-    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, MissingRate, MissingRate)
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, MissingRate, MissingRate)
 MemNearMiss == Input("low-requested-memory", "ecs-task-definition",
-    1024, 257, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, 257, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 MemMissingP95 == Input("low-requested-memory", "ecs-task-definition",
-    1024, MissingP95, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, MissingP95, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 MemMissingRevision == Input("low-requested-memory", "ecs-task-definition",
-    1024, 256, MissingRevision, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, 256, MissingRevision, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 MemIncompleteWindow == Input("low-requested-memory", "ecs-task-definition",
-    1024, 256, 7, FALSE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, 256, 7, FALSE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 
 ResPriced == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, TRUE, TRUE, FALSE, MissingRate, 10)
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
 ResOneTask == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 1, TRUE, TRUE, FALSE, MissingRate, 10)
+    3, 1, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
 ResStandby == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, TRUE, TRUE, TRUE, MissingRate, 10)
+    3, 0, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, MissingRate, 10)
+ResProtected == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, MissingRate, 10)
+ResRetained == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResUnknownSafety == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, MissingRate, 10)
 ResMissingWindow == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, FALSE, TRUE, FALSE, MissingRate, 10)
+    3, 0, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
 ResMissingHistory == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, TRUE, FALSE, FALSE, MissingRate, 10)
+    3, 0, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
 ResMissingRate == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, TRUE, TRUE, FALSE, MissingRate, MissingRate)
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, MissingRate, MissingRate)
 
 TaskDefOnResCheck == Input("unscheduled-reserved-capacity", "ecs-task-definition",
-    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, 1, MissingRate)
 ServiceOnMemCheck == Input("low-requested-memory", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
-    3, 0, TRUE, TRUE, FALSE, MissingRate, 10)
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
 
 AllInputs == {MemPriced, MemNoRate, MemNearMiss, MemMissingP95, MemMissingRevision,
-    MemIncompleteWindow, ResPriced, ResOneTask, ResStandby, ResMissingWindow,
-    ResMissingHistory, ResMissingRate, TaskDefOnResCheck, ServiceOnMemCheck}
+    MemIncompleteWindow, ResPriced, ResOneTask, ResStandby, ResProtected, ResRetained,
+    ResUnknownSafety, ResMissingWindow, ResMissingHistory, ResMissingRate,
+    TaskDefOnResCheck, ServiceOnMemCheck}
+
+ReservationSafetyInputs == {ResProtected, ResRetained, ResUnknownSafety}
 
 Eligible(input) ==
     (input.check = "low-requested-memory" <=> input.kind = "ecs-task-definition")
@@ -108,6 +123,9 @@ ResPricedEligible(input) ==
     /\ ResQuantitiesPresent(input)
     /\ ResWindowsComplete(input)
     /\ ~input.standby
+    /\ ~input.protection_enabled
+    /\ ~input.retention_active
+    /\ input.cleanup_safety_known
     /\ input.units > 0
     /\ input.assigned = 0
     /\ input.unit_rate >= 0
@@ -131,9 +149,11 @@ Classify(input) ==
               THEN "not-assessed"
               ELSE IF ~ResWindowsComplete(input)
                    THEN "not-assessed"
-                   ELSE IF input.standby
+                   ELSE IF input.standby \/ input.protection_enabled \/ input.retention_active
                         THEN "excluded"
-                        ELSE IF input.units > 0 /\ input.assigned = 0
+                        ELSE IF ~input.cleanup_safety_known
+                             THEN "not-assessed"
+                             ELSE IF input.units > 0 /\ input.assigned = 0
                              THEN IF input.unit_rate < 0
                                   THEN "not-assessed"
                                   ELSE "priced"
@@ -157,7 +177,7 @@ Result(input) ==
 
 \* The classifier can calculate a reservation hygiene amount, but the current
 \* shared AWS price catalog has no reserved-task-capacity monthly unit. The
-\* consumer therefore withholds that candidate instead of publishing it.
+\* consumer therefore withholds the reservation's classification candidate instead of publishing it.
 ConsumerResult(input) ==
     [classification |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
                         THEN "unpriced"
@@ -174,7 +194,7 @@ NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> Input("", "ecs-task-definition", 0, 0, 0, FALSE, 0, MissingAssigned,
-         FALSE, FALSE, FALSE, MissingRate, MissingRate)]
+         FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, MissingRate, MissingRate)]
 
 NoConsumerResult ==
     [classification |-> "not-eligible",
@@ -192,6 +212,8 @@ Calls ==
       [] Scenario = "reservation-missing-rate" -> <<ResPriced, ResMissingRate>>
       [] Scenario = "reservation-no-stale" -> <<ResPriced, ResMissingWindow>>
       [] Scenario = "reservation-missing-history" -> <<ResPriced, ResMissingHistory>>
+      [] Scenario = "reservation-safety" -> <<ResProtected, ResRetained, ResUnknownSafety>>
+      [] Scenario = "reservation-safety-recovery" -> <<ResProtected, ResUnknownSafety, ResPriced>>
 
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -251,9 +273,12 @@ EvidenceTypes ==
         /\ input.kind \in ResourceKinds
         /\ input.requested_mib \in QuantityDomain
         /\ input.p95_mib \in QuantityDomain
-        /\ input.revision \in QuantityDomain
+        /\       input.revision \in QuantityDomain
         /\ input.units \in UnitDomain
         /\ input.assigned \in UnitDomain
+        /\ input.protection_enabled \in BOOLEAN
+        /\ input.retention_active \in BOOLEAN
+        /\ input.cleanup_safety_known \in BOOLEAN
         /\ input.mem_rate \in RateDomain
         /\ input.unit_rate \in RateDomain
 
@@ -303,7 +328,12 @@ ExcludedHasNoSavings ==
     \A input \in AllInputs :
         Classify(input) = "excluded" => PricedSavings(input) = 0
     /\ Classify(ResStandby) = "excluded"
+    /\ Classify(ResProtected) = "excluded"
+    /\ Classify(ResRetained) = "excluded"
     /\ PricedSavings(ResStandby) = 0
+    /\ PricedSavings(ResProtected) = 0
+    /\ PricedSavings(ResRetained) = 0
+    /\ Classify(ResUnknownSafety) = "not-assessed"
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -330,6 +360,12 @@ ReservationConsumerWithholdsUnsupportedPrice ==
             /\ ConsumerResult(input).classification = "unpriced"
             /\ ConsumerResult(input).savings = 0
             /\ ConsumerResult(input).reason = "unsupported-price-unit")
+    /\ Classify(ResProtected) = "excluded"
+    /\ ConsumerResult(ResProtected).savings = 0
+    /\ Classify(ResRetained) = "excluded"
+    /\ ConsumerResult(ResRetained).savings = 0
+    /\ Classify(ResUnknownSafety) = "not-assessed"
+    /\ ConsumerResult(ResUnknownSafety).savings = 0
     /\ (consumer_result.classification = "unpriced" => publication = <<>>)
     /\ (consumer_result.classification = "not-assessed" => publication = <<>>)
 
@@ -408,6 +444,39 @@ ReservationMissingRateWitness ==
     /\ consumer_result.reason = "none"
     /\ publication = <<>>
 
+ReservationSafetyWitness ==
+    /\ Scenario = "reservation-safety"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResProtected)
+    /\ history[1].classification = "excluded"
+    /\ history[2] = Result(ResRetained)
+    /\ history[2].classification = "excluded"
+    /\ history[3] = Result(ResUnknownSafety)
+    /\ history[3].classification = "not-assessed"
+    /\ consumer_result = ConsumerResult(ResUnknownSafety)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationSafetyRecoveryWitness ==
+    /\ Scenario = "reservation-safety-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResProtected)
+    /\ history[1].classification = "excluded"
+    /\ history[2] = Result(ResUnknownSafety)
+    /\ history[2].classification = "not-assessed"
+    /\ history[3] = Result(ResPriced)
+    /\ history[3].classification = "priced"
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
 ReservationEdgeWitness ==
     /\ Scenario = "reservation-edge"
     /\ phase = "done"
@@ -466,6 +535,8 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedReservationSafety == ~ReservationSafetyWitness
+NotReachedReservationSafetyRecovery == ~ReservationSafetyRecoveryWitness
 NotReachedReservation == ~ReservationWitness
 NotReachedReservationFailure == ~ReservationFailureWitness
 NotReachedReservationEdge == ~ReservationEdgeWitness

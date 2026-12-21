@@ -1,7 +1,7 @@
 //! Consumer-boundary tests for wcontainers02: the published result on each
 //! call must reflect the evidence at that moment — no stale savings, no
 //! pricing without proven quantities, and the production savings projection
-//! only emits a recommendation for priced evidence on the shared boundary.
+//! only emits a recommendation for evidence accepted by the shared boundary.
 
 use std::error::Error;
 
@@ -23,11 +23,11 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcontainers02::{
-    CheckId, Classification, ContainerEvidence, ExclusionReason, NotAssessedReason, Observed,
-    ResourceKind, classify,
+    CheckId, Classification, CleanupSafety, ContainerEvidence, ExclusionReason,
+    NotAssessedReason, Observed, ResourceKind, classify,
     savings::{
-        BatchRecommendation, Publication, RecommendationError, Withheld, deduplicate_batch,
-        project_recommendation, publication_for,
+        BatchRecommendation, ConsumerEligibility, RecommendationError, Withheld,
+        assess_and_project_recommendation, deduplicate_batch, project_recommendation, eligibility_for_classification,
     },
 };
 use inventory_core::inventory::Region;
@@ -46,6 +46,7 @@ fn mem(requested: i128, p95: Observed, rate: Option<i128>) -> ContainerEvidence 
         schedule_window_complete: false,
         task_history_complete: false,
         standby: false,
+        cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: rate,
         reserved_unit_rate_per_month: None,
     }
@@ -63,6 +64,7 @@ fn svc(units: i128, assigned: Observed, rate: Option<i128>) -> ContainerEvidence
         schedule_window_complete: true,
         task_history_complete: true,
         standby: false,
+        cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: None,
         reserved_unit_rate_per_month: rate,
     }
@@ -105,6 +107,174 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
         }
     );
 
+    let mut protected = complete;
+    protected.cleanup_safety = CleanupSafety::ProtectionEnabled;
+    let unknown_safety = svc(3, Observed::Known(0), Some(10));
+    let mut unknown_safety = unknown_safety;
+    unknown_safety.cleanup_safety = CleanupSafety::Unknown;
+    assert_eq!(
+        classify(CheckId::UnscheduledReservedCapacity, unknown_safety),
+        Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
+    );
+    let (finding, key) = container_finding_for_rule(
+        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        b"safety-recovery",
+        b"cur://wcontainers02-safety-recovery",
+        44,
+        "AWS::ECS::Service",
+        "safety-recovery",
+    )
+    .expect("fixture is valid");
+    let view = container_view(&finding, &key, b"cur://wcontainers02-safety-recovery")
+        .expect("view is valid");
+    let finding_view = view.findings().next().expect("finding exists");
+    let price_index = container_price_index(
+        "us-east-1",
+        "10",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )
+    .expect("price index is valid");
+    let price = priced_container(&price_index, "3").expect("price resolves");
+    let mut output = String::new();
+    let initially_valid = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        complete,
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        initially_valid.classification,
+        Classification::Priced { monthly_savings: 30 }
+    );
+    assert_eq!(
+        initially_valid.eligibility,
+        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
+    );
+    assert!(matches!(
+        initially_valid.projection,
+        Err(RecommendationError::UnsupportedPriceUnit)
+    ));
+    assert!(output.is_empty());
+    let protected_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        protected,
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        protected_result.classification,
+        Classification::Excluded {
+            reason: ExclusionReason::ProtectionEnabled,
+        }
+    );
+    assert!(matches!(
+        protected_result.projection,
+        Ok(None)
+    ));
+    assert!(matches!(
+        protected_result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
+    ));
+    assert!(output.is_empty());
+    assert_eq!(
+        classify(CheckId::UnscheduledReservedCapacity, protected),
+        Classification::Excluded {
+            reason: ExclusionReason::ProtectionEnabled
+        }
+    );
+    assert_eq!(
+        eligibility_for_classification(
+            CheckId::UnscheduledReservedCapacity,
+            classify(CheckId::UnscheduledReservedCapacity, protected),
+        ),
+        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
+    );
+
+    let mut retained = complete;
+    retained.cleanup_safety = CleanupSafety::RetentionActive;
+    assert_eq!(
+        classify(CheckId::UnscheduledReservedCapacity, retained),
+        Classification::Excluded {
+            reason: ExclusionReason::RetentionPolicyActive
+        }
+    );
+    assert_eq!(
+        eligibility_for_classification(
+            CheckId::UnscheduledReservedCapacity,
+            classify(CheckId::UnscheduledReservedCapacity, retained),
+        ),
+        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
+    );
+    let retained_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        retained,
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        retained_result.classification,
+        Classification::Excluded {
+            reason: ExclusionReason::RetentionPolicyActive,
+        }
+    );
+    assert!(matches!(
+        retained_result.projection,
+        Ok(None)
+    ));
+    assert!(matches!(
+        retained_result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
+    ));
+    assert!(output.is_empty());
+    let unknown_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        unknown_safety,
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        unknown_result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
+    );
+    assert!(matches!(
+        unknown_result.projection,
+        Ok(None)
+    ));
+    assert!(matches!(
+        unknown_result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingCleanupSafety))
+    ));
+    assert!(output.is_empty());
+    let recovered_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        complete,
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        recovered_result.classification,
+        Classification::Priced { monthly_savings: 30 },
+    );
+    assert_eq!(
+        recovered_result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+    );
+    assert!(matches!(
+        recovered_result.projection,
+        Err(RecommendationError::UnsupportedPriceUnit)
+    ));
+    assert!(output.is_empty());
     let mut ev = complete;
     ev.schedule_window_complete = false;
     assert_eq!(
@@ -410,8 +580,8 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         "priced memory classification changed",
     )?;
     ensure(
-        publication_for(classification) == Publication::Recommended,
-        "priced memory classification was not publishable",
+        eligibility_for_classification(CheckId::LowRequestedMemory, classification) == ConsumerEligibility::EligibleForProjection,
+        "priced memory classification was not a consumer candidate",
     )?;
 
     // Valid: priced evidence projects into the shared CSV boundary with the
@@ -682,7 +852,17 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             },
         "reserved capacity classification changed",
     )?;
+    ensure(
+        eligibility_for_classification(CheckId::LowRequestedMemory, memory_classification)
+            == ConsumerEligibility::EligibleForProjection,
+        "priced memory classification was not eligible for consumer projection",
+    )?;
     let mut memory_buffer = String::new();
+    ensure(
+        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, reserved_classification)
+            == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+        "reserved capacity was eligible without a supported price unit",
+    )?;
     let mut reserved_buffer = String::new();
     let memory_recommendation = project_recommendation(
         memory_view,
@@ -709,6 +889,104 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         ),
         "unrelated GB-month price was accepted for reserved task capacity",
     )?;
+    ensure(
+        reserved_buffer.is_empty(),
+        "rejected reservation changed the output buffer",
+    )?;
+    for (safety, reason) in [
+        (
+            CleanupSafety::ProtectionEnabled,
+            ExclusionReason::ProtectionEnabled,
+        ),
+        (
+            CleanupSafety::RetentionActive,
+            ExclusionReason::RetentionPolicyActive,
+        ),
+    ] {
+        let mut evidence = svc(3, Observed::Known(0), Some(10));
+        evidence.cleanup_safety = safety;
+        let classification = classify(CheckId::UnscheduledReservedCapacity, evidence);
+        ensure(
+            classification == Classification::Excluded { reason },
+            "protected or retained reservation was not excluded",
+        )?;
+        ensure(
+            eligibility_for_classification(CheckId::UnscheduledReservedCapacity, classification)
+                == ConsumerEligibility::Withheld(Withheld::Excluded(reason)),
+            "protected or retained reservation received cleanup guidance",
+        )?;
+        ensure(
+            project_recommendation(
+                reserved_view,
+                CheckId::UnscheduledReservedCapacity,
+                evidence,
+                classification,
+                reserved_price,
+                BillingPeriod::Monthly,
+                &mut reserved_buffer,
+            )?.is_none(),
+            "protected or retained reservation reached savings publication",
+        )?;
+        ensure(reserved_buffer.is_empty(), "withheld reservation changed output buffer")?;
+    }
+
+    let mut unknown = svc(3, Observed::Known(0), Some(10));
+    unknown.cleanup_safety = CleanupSafety::Unknown;
+    let unknown_classification = classify(CheckId::UnscheduledReservedCapacity, unknown);
+    ensure(
+        unknown_classification
+            == Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety),
+        "unknown cleanup safety was treated as actionable",
+    )?;
+    ensure(
+        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, unknown_classification)
+            == ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingCleanupSafety)),
+        "unknown cleanup safety received cleanup guidance",
+    )?;
+    ensure(
+        project_recommendation(
+            reserved_view,
+            CheckId::UnscheduledReservedCapacity,
+            unknown,
+            unknown_classification,
+            reserved_price,
+            BillingPeriod::Monthly,
+            &mut reserved_buffer,
+        )?.is_none(),
+        "unknown cleanup safety reached savings publication",
+    )?;
+    ensure(reserved_buffer.is_empty(), "unknown safety changed output buffer")?;
+
+    let recovered = svc(3, Observed::Known(0), Some(10));
+    let recovered_classification = classify(CheckId::UnscheduledReservedCapacity, recovered);
+    ensure(
+        recovered_classification
+            == Classification::Priced {
+                monthly_savings: 30,
+            },
+        "clear cleanup safety did not recover the reservation classification",
+    )?;
+    ensure(
+        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, recovered_classification)
+            == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+        "recovered reservation eligibility ignored unsupported units",
+    )?;
+    ensure(
+        matches!(
+            project_recommendation(
+                reserved_view,
+                CheckId::UnscheduledReservedCapacity,
+                recovered,
+                recovered_classification,
+                reserved_price,
+                BillingPeriod::Monthly,
+                &mut reserved_buffer,
+            ),
+            Err(RecommendationError::UnsupportedPriceUnit)
+        ),
+        "recovered reservation was not rejected by the actual pricing consumer",
+    )?;
+    ensure(reserved_buffer.is_empty(), "recovery emitted unsupported savings")?;
     ensure(
         memory_view.finding().subject_key() == reserved_view.finding().subject_key(),
         "distinct rules unexpectedly changed the subject",
@@ -905,6 +1183,19 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
         .findings()
         .next()
         .ok_or("first envelope finding missing")?;
+    let (wrong_kind, wrong_kind_key) = container_finding_for_rule(
+        rule_id,
+        b"wrong-kind",
+        source,
+        62,
+        "AWS::ECS::Service",
+        "wrong-kind",
+    )?;
+    let wrong_kind_assessment = container_view(&wrong_kind, &wrong_kind_key, source)?;
+    let wrong_kind_view = wrong_kind_assessment
+        .findings()
+        .next()
+        .ok_or("wrong-kind finding missing")?;
     let second_view = second_assessment
         .findings()
         .next()
@@ -936,9 +1227,30 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
     )?;
     let price = priced_container(&price_index, "0.75")?;
     let first_price = priced_container(&price_index, "0.75")?;
+    let wrong_kind_price = priced_container(&price_index, "0.75")?;
     let second_price = priced_container(&price_index, "0.75")?;
     let mut first_buffer = String::new();
     let mut second_buffer = String::new();
+    let mut wrong_kind_buffer = String::new();
+    ensure(
+        matches!(
+            project_recommendation(
+                wrong_kind_view,
+                CheckId::LowRequestedMemory,
+                mem(1024, Observed::Known(256), Some(1)),
+                classification,
+                wrong_kind_price,
+                BillingPeriod::Monthly,
+                &mut wrong_kind_buffer,
+            ),
+            Err(RecommendationError::CheckFindingMismatch)
+        ),
+        "memory savings were accepted for a non-task-definition resource",
+    )?;
+    ensure(
+        wrong_kind_buffer.is_empty(),
+        "wrong-kind finding changed the consumer buffer",
+    )?;
     let first_recommendation = project_recommendation(
         first_view,
         CheckId::LowRequestedMemory,
@@ -1055,25 +1367,25 @@ fn withheld_classifications_project_no_recommendation() -> Result<(), Box<dyn Er
     for (classification, expected) in [
         (
             Classification::NotEligible,
-            Publication::Withheld(Withheld::NotEligible),
+            ConsumerEligibility::Withheld(Withheld::NotEligible),
         ),
         (
             Classification::BelowThreshold { delta: 767 },
-            Publication::Withheld(Withheld::BelowThreshold { delta: 767 }),
+            ConsumerEligibility::Withheld(Withheld::BelowThreshold { delta: 767 }),
         ),
         (
             Classification::Excluded {
                 reason: ExclusionReason::Standby,
             },
-            Publication::Withheld(Withheld::Excluded(ExclusionReason::Standby)),
+            ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::Standby)),
         ),
         (
             Classification::NotAssessed(NotAssessedReason::MissingP95Usage),
-            Publication::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingP95Usage)),
+            ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingP95Usage)),
         ),
     ] {
         ensure(
-            publication_for(classification) == expected,
+            eligibility_for_classification(CheckId::LowRequestedMemory, classification) == expected,
             "withheld publication decision changed",
         )?;
         let mut scratch = String::new();

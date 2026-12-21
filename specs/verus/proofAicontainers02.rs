@@ -19,6 +19,7 @@ pub open spec fn mem_ev(requested: i128, p95: Observed, rate: Option<i128>) -> C
         schedule_window_complete: false,
         task_history_complete: false,
         standby: false,
+        cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: rate,
         reserved_unit_rate_per_month: None,
     }
@@ -36,6 +37,7 @@ pub open spec fn svc_ev(units: i128, assigned: Observed, rate: Option<i128>) -> 
         schedule_window_complete: true,
         task_history_complete: true,
         standby: false,
+        cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: None,
         reserved_unit_rate_per_month: rate,
     }
@@ -135,6 +137,77 @@ fn witness_memory_savings_overflow_not_assessed() -> (result: Classification)
                 Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)));
         }
     classify(CheckId::LowRequestedMemory, mem_ev(2, Observed::Known(0), Some(i128::MAX)))
+}
+
+fn witness_reserved_clear_recovers_pricing() -> (result: Classification)
+    ensures result == Classification::Priced { monthly_savings: 30 },
+{
+    proof! {
+        assert(call_ensures(classify,
+            (CheckId::UnscheduledReservedCapacity, svc_ev(3, Observed::Known(0), Some(10))),
+            Classification::Priced { monthly_savings: 30 }));
+    }
+    classify(CheckId::UnscheduledReservedCapacity, svc_ev(3, Observed::Known(0), Some(10)))
+}
+
+fn witness_reserved_protected_is_excluded() -> (result: Classification)
+    ensures result == Classification::Excluded { reason: ExclusionReason::ProtectionEnabled },
+{
+    proof! {
+        assert(call_ensures(classify,
+            (CheckId::UnscheduledReservedCapacity, ContainerEvidence {
+                cleanup_safety: CleanupSafety::ProtectionEnabled,
+                ..svc_ev(3, Observed::Known(0), Some(10))
+            }),
+            Classification::Excluded { reason: ExclusionReason::ProtectionEnabled }));
+    }
+    classify(
+        CheckId::UnscheduledReservedCapacity,
+        ContainerEvidence {
+            cleanup_safety: CleanupSafety::ProtectionEnabled,
+            ..svc_ev(3, Observed::Known(0), Some(10))
+        },
+    )
+}
+
+fn witness_reserved_retained_is_excluded() -> (result: Classification)
+    ensures result == Classification::Excluded { reason: ExclusionReason::RetentionPolicyActive },
+{
+    proof! {
+        assert(call_ensures(classify,
+            (CheckId::UnscheduledReservedCapacity, ContainerEvidence {
+                cleanup_safety: CleanupSafety::RetentionActive,
+                ..svc_ev(3, Observed::Known(0), Some(10))
+            }),
+            Classification::Excluded { reason: ExclusionReason::RetentionPolicyActive }));
+    }
+    classify(
+        CheckId::UnscheduledReservedCapacity,
+        ContainerEvidence {
+            cleanup_safety: CleanupSafety::RetentionActive,
+            ..svc_ev(3, Observed::Known(0), Some(10))
+        },
+    )
+}
+
+fn witness_reserved_unknown_safety_not_assessed() -> (result: Classification)
+    ensures result == Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety),
+{
+    proof! {
+        assert(call_ensures(classify,
+            (CheckId::UnscheduledReservedCapacity, ContainerEvidence {
+                cleanup_safety: CleanupSafety::Unknown,
+                ..svc_ev(3, Observed::Known(0), Some(10))
+            }),
+            Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)));
+    }
+    classify(
+        CheckId::UnscheduledReservedCapacity,
+        ContainerEvidence {
+            cleanup_safety: CleanupSafety::Unknown,
+            ..svc_ev(3, Observed::Known(0), Some(10))
+        },
+    )
 }
 
 fn witness_reserved_priced_zero_assigned() -> (result: Classification)

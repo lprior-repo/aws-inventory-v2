@@ -71,29 +71,47 @@ pub enum RecommendationError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Withheld {
     NotEligible,
+    UnsupportedPriceUnit,
     BelowThreshold { delta: i128 },
     Excluded(ExclusionReason),
     NotAssessed(NotAssessedReason),
 }
 
-/// What the boundary may publish for one classification.
+/// Whether the consumer may proceed for one classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Publication {
-    Recommended,
+pub enum ConsumerEligibility {
+    /// Classification is priced in a unit recognized by the consumer; the actual
+    /// projection still validates finding, evidence, and resolved price identity.
+    EligibleForProjection,
     Withheld(Withheld),
 }
 
-/// Typed publication decision without needing an amount buffer.
+/// Typed classification decision without needing an amount buffer.
+/// `EligibleForProjection` is not a recommendation: the actual projection still
+/// validates finding, evidence, and resolved price identity. Reserved task
+/// capacity is withheld because its unit is not supported.
 #[must_use]
-pub fn publication_for(classification: Classification) -> Publication {
-    match classification {
-        Classification::Priced { .. } => Publication::Recommended,
-        Classification::BelowThreshold { delta } => {
-            Publication::Withheld(Withheld::BelowThreshold { delta })
+pub fn eligibility_for_classification(
+    check: CheckId,
+    classification: Classification,
+) -> ConsumerEligibility {
+    match (check, classification) {
+        (CheckId::UnscheduledReservedCapacity, Classification::Priced { .. }) => {
+            ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
         }
-        Classification::Excluded { reason } => Publication::Withheld(Withheld::Excluded(reason)),
-        Classification::NotAssessed(reason) => Publication::Withheld(Withheld::NotAssessed(reason)),
-        Classification::NotEligible => Publication::Withheld(Withheld::NotEligible),
+        (CheckId::LowRequestedMemory, Classification::Priced { .. }) => {
+            ConsumerEligibility::EligibleForProjection
+        }
+        (_, Classification::BelowThreshold { delta }) => {
+            ConsumerEligibility::Withheld(Withheld::BelowThreshold { delta })
+        }
+        (_, Classification::Excluded { reason }) => {
+            ConsumerEligibility::Withheld(Withheld::Excluded(reason))
+        }
+        (_, Classification::NotAssessed(reason)) => {
+            ConsumerEligibility::Withheld(Withheld::NotAssessed(reason))
+        }
+        (_, Classification::NotEligible) => ConsumerEligibility::Withheld(Withheld::NotEligible),
     }
 }
 
@@ -247,6 +265,7 @@ fn price_identity(
     let expected_rate = match check {
         CheckId::LowRequestedMemory => {
             if finding.finding().rule_id() != check.as_str().as_bytes()
+                || finding.resource().kind.as_str() != "AWS::ECS::TaskDefinition"
                 || evidence.kind != super::ResourceKind::EcsTaskDefinition
                 || super::classify(check, evidence) != classification
             {
@@ -266,6 +285,7 @@ fn price_identity(
             // reserved ECS task-capacity unit per month. Do not map this hygiene
             // quantity onto an unrelated GB-month offer.
             if finding.finding().rule_id() != check.as_str().as_bytes()
+                || finding.resource().kind.as_str() != "AWS::ECS::Service"
                 || evidence.kind != super::ResourceKind::EcsService
                 || super::classify(check, evidence) != classification
             {
@@ -310,6 +330,44 @@ fn price_identity(
         rate: hash.finalize().into(),
         priced_amount: priced.priced().amount().scaled_units(),
     })
+}
+
+/// The authoritative result from one current evidence observation and its
+/// attempted savings projection. Classification is returned even when the
+/// consumer withholds it or rejects an unsupported unit.
+pub struct CurrentRecommendation<'a> {
+    pub classification: Classification,
+    pub eligibility: ConsumerEligibility,
+    pub projection: Result<Option<SavingsRecommendationInput<'a>>, RecommendationError>,
+}
+
+/// Classify the supplied current evidence and immediately pass that exact
+/// result through the production savings consumer. No previously computed
+/// classification can leak into this observation.
+pub fn assess_and_project_recommendation<'a>(
+    finding: FindingView<'a>,
+    check: CheckId,
+    evidence: super::ContainerEvidence,
+    price: PricedItemRate<'_, '_>,
+    period: BillingPeriod,
+    amount_buffer: &'a mut String,
+) -> CurrentRecommendation<'a> {
+    let classification = super::classify(check, evidence);
+    let eligibility = eligibility_for_classification(check, classification);
+    let projection = project_recommendation(
+        finding,
+        check,
+        evidence,
+        classification,
+        price,
+        period,
+        amount_buffer,
+    );
+    CurrentRecommendation {
+        classification,
+        eligibility,
+        projection,
+    }
 }
 
 /// One recommendation submitted to the container-waste batch intake.
@@ -449,18 +507,28 @@ mod tests {
                 reason: ExclusionReason::Standby,
             },
             Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+            Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety),
         ];
         for classification in cases {
             assert!(matches!(
-                publication_for(classification),
-                Publication::Withheld(_)
+                eligibility_for_classification(CheckId::LowRequestedMemory, classification),
+                ConsumerEligibility::Withheld(_)
             ));
         }
         assert_eq!(
-            publication_for(Classification::Priced {
+            eligibility_for_classification(CheckId::LowRequestedMemory, Classification::Priced {
                 monthly_savings: 768
             }),
-            Publication::Recommended
+            ConsumerEligibility::EligibleForProjection
+        );
+        assert_eq!(
+            eligibility_for_classification(
+                CheckId::UnscheduledReservedCapacity,
+                Classification::Priced {
+                    monthly_savings: 30,
+                },
+            ),
+            ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
         );
     }
 
