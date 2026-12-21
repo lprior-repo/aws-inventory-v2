@@ -111,9 +111,13 @@ fn deployed_rows_isolate_ids_evidence_and_priced_components()
 }
 
 #[test]
-fn same_subject_projects_both_ids_and_conflict_then_recovers() -> Result<(), Box<dyn std::error::Error>> {
+fn same_subject_projects_both_ids_and_conflict_then_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
     let premium_check = CheckId::ExtendedSupportPremium;
-    fixture_with_peer(premium_check, true, |view, safe, premium_finding, index, queries| {
+    fixture_with_peer(
+        premium_check,
+        true,
+        |view, safe, premium_finding, index, queries| {
         let previous_check = CheckId::PreviousGenerationDelta;
         let previous_finding = view
             .findings()
@@ -141,6 +145,9 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers() -> Result<(), Box
         let rows = [premium_row, previous_row];
         let valid = project_savings_batch(view, safe, &rows, index)?;
         assert_eq!(valid, expected);
+        assert!(!valid.contains("delete"));
+        assert!(!valid.contains("cleanup"));
+        assert!(!valid.contains("retention"));
 
         for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
             let conflicting = (check, finding, bound, price, threshold + 1);
@@ -153,10 +160,11 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers() -> Result<(), Box
             assert!(matches!(rejected, Err(SavingsProjectionError::DuplicateBinding)));
         }
 
-        let recovered = project_savings_batch(view, safe, &rows, index)?;
-        assert_eq!(recovered, expected);
-        Ok(())
-    })?;
+            let recovered = project_savings_batch(view, safe, &rows, index)?;
+            assert_eq!(recovered, expected);
+            Ok(())
+        },
+    )?;
     Ok(())
 }
 
@@ -206,6 +214,41 @@ fn unrelated_or_stale_provenance_cannot_publish_and_valid_recovers()
 
             let recovered = project_savings_batch(view, safe, &[valid_row], index)?;
             assert_eq!(recovered, valid);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_running_hours_is_unpriced_at_public_consumer_then_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (check, _, amount) in cases() {
+        fixture(check, |view, safe, finding, index, queries| {
+            let bound = evidence(check, finding);
+            let price = price_queries(check, queries);
+            let valid_row: SavingsProjectionRow<'_, '_> = (check, finding, bound, price, 100);
+            let expected = expected_csv(amount);
+            assert_eq!(project_savings_batch(view, safe, &[valid_row], index)?, expected);
+
+            let mut missing_hours = bound.evidence();
+            missing_hours.observed_running_hours = None;
+            let unpriced = BoundRdsEvidence {
+                evidence: missing_hours,
+                ..bound
+            };
+            let unpriced_row = (check, finding, unpriced, price, 100);
+            assert!(matches!(
+                project_savings_batch(view, safe, &[unpriced_row], index),
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::MissingRunningHours)
+                ))
+            ));
+
+            let recovered = project_savings_batch(view, safe, &[valid_row], index)?;
+            assert_eq!(recovered, expected);
+            assert!(!recovered.contains("delete"));
+            assert!(!recovered.contains("cleanup"));
             Ok(())
         })?;
     }
