@@ -600,13 +600,24 @@ fn public_boundary_oracle(
             check,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         },
-        CheckId::IdleReader if RATE > 0 && RATE >= savings_threshold => BoundaryOutcome::Priced {
-            check,
-            deployed_resource_digest: evidence
-                .deployed_resource_digest
-                .expect("fixture has a deployed identity"),
-            monthly_savings: RATE,
-        },
+        CheckId::IdleReader if RATE > 0 && RATE >= savings_threshold => {
+            let deployed_resource_digest = match evidence.deployed_resource_digest {
+                Some(digest) => digest,
+                None => {
+                    return BoundaryOutcome::NotPriced {
+                        check,
+                        reason: UnpricedReason::NotAssessed(
+                            NotAssessedReason::MissingDeployedIdentity,
+                        ),
+                    };
+                }
+            };
+            BoundaryOutcome::Priced {
+                check,
+                deployed_resource_digest,
+                monthly_savings: RATE,
+            }
+        }
         CheckId::IdleReader => BoundaryOutcome::NotPriced {
             check,
             reason: UnpricedReason::BelowThreshold,
@@ -639,8 +650,7 @@ proptest! {
         let mut policy_row = row(CheckId::IdleReader, evidence, resolved());
         policy_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
         policy_row.savings_threshold = savings_threshold;
-        let outcome = project_row_bound(&view, &policy_row)
-            .expect("reader resource binds to its finding");
+        let outcome = project_row_bound(&view, &policy_row).map(|bound| bound.outcome());
         let expected = if RATE > 0 && RATE >= savings_threshold {
             BoundaryOutcome::Priced {
                 check: CheckId::IdleReader,
@@ -653,8 +663,7 @@ proptest! {
                 reason: UnpricedReason::BelowThreshold,
             }
         };
-        prop_assert_eq!(outcome.outcome(), expected);
-        prop_assert_eq!(outcome.monthly_savings(), expected.monthly_savings());
+        prop_assert_eq!(outcome, Ok(expected));
     }
 
     #[test]
@@ -665,7 +674,7 @@ proptest! {
         proxy_connections in prop_oneof![Just(None), (-2_i16..=8).prop_map(|n| Some(i128::from(n)))],
         proxy_hours in prop_oneof![Just(None), (-1_i16..=744).prop_map(|n| Some(i128::from(n)))],
         proxy_protected in any::<bool>(),
-        reader_threshold in 0_i64..=(RATE as i64 * 2),
+        reader_threshold in 0_i128..=(RATE * 2),
     ) {
         let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
         let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
@@ -687,12 +696,15 @@ proptest! {
             true,
             i128::from(reader_threshold),
         );
-        let reader_actual = project_row_bound(&view, &reader_row)
-            .expect("reader resource binds to its finding");
-        prop_assert_eq!(reader_actual.outcome(), reader_expected);
+        let reader_actual = project_row_bound(&view, &reader_row).map(|bound| {
+            (
+                bound.outcome(),
+                bound.finding().finding().rule_id(),
+            )
+        });
         prop_assert_eq!(
-            reader_actual.finding().finding().rule_id(),
-            CheckId::IdleReader.finding_rule_id()
+            reader_actual,
+            Ok((reader_expected, CheckId::IdleReader.finding_rule_id()))
         );
         reader_row.pricing.sku = "ABSENT-SKU";
         let no_quote_expected = public_boundary_oracle(
@@ -702,9 +714,8 @@ proptest! {
             i128::from(reader_threshold),
         );
         let no_quote_actual = project_row_bound(&view, &reader_row)
-            .expect("reader resource binds without quote evidence");
-        prop_assert_eq!(no_quote_actual.outcome(), no_quote_expected);
-        prop_assert_eq!(no_quote_actual.monthly_savings(), None);
+            .map(|bound| (bound.outcome(), bound.monthly_savings()));
+        prop_assert_eq!(no_quote_actual, Ok((no_quote_expected, None)));
 
         let mut proxy_evidence = proxy(proxy_connections, proxy_hours);
         proxy_evidence.protection = proxy_protected.then_some(Protection::BackupRetention);
@@ -717,11 +728,21 @@ proptest! {
             false,
             i128::from(reader_threshold),
         );
-        let proxy_actual = project_row_bound(&view, &proxy_row)
-            .expect("proxy resource binds to its finding");
-        prop_assert_eq!(proxy_actual.check(), CheckId::UnusedProxy);
-        prop_assert_eq!(proxy_actual.finding().finding().rule_id(), CheckId::UnusedProxy.finding_rule_id());
-        prop_assert_eq!(proxy_actual.outcome(), proxy_expected);
+        let proxy_actual = project_row_bound(&view, &proxy_row).map(|bound| {
+            (
+                bound.check(),
+                bound.finding().finding().rule_id(),
+                bound.outcome(),
+            )
+        });
+        prop_assert_eq!(
+            proxy_actual,
+            Ok((
+                CheckId::UnusedProxy,
+                CheckId::UnusedProxy.finding_rule_id(),
+                proxy_expected,
+            ))
+        );
     }
 }
 
@@ -937,32 +958,37 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
         project_batch_bound(&view, &[reader_row, missing_lookback]),
         Err(BatchError::DuplicateBinding)
     );
-    let recovered = project_batch_bound(&view, &[reader_row, proxy_row])
-        .expect("later batch is independently eligible");
-    assert_eq!(recovered.len(), 2);
-    assert_eq!(
-        recovered[0].finding().finding().stable_id(),
-        reader_finding.stable_id()
-    );
-    assert_eq!(
-        recovered[1].finding().finding().stable_id(),
-        proxy_finding.stable_id()
-    );
-    assert_eq!(
-        recovered[0].outcome(),
-        BoundaryOutcome::Priced {
-            check: CheckId::IdleReader,
-            deployed_resource_digest: *reader_resource.digest().as_bytes(),
-            monthly_savings: RATE,
-        }
-    );
-    assert_eq!(
-        recovered[1].outcome(),
-        BoundaryOutcome::NotPriced {
-            check: CheckId::UnusedProxy,
-            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
-        }
-    );
+    let recovered = project_batch_bound(&view, &[reader_row, proxy_row]).map(|rows| {
+        rows.into_iter()
+            .map(|outcome| {
+                (
+                    outcome.check(),
+                    outcome.finding().finding().stable_id(),
+                    outcome.outcome(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    let expected = vec![
+        (
+            CheckId::IdleReader,
+            reader_finding.stable_id(),
+            BoundaryOutcome::Priced {
+                check: CheckId::IdleReader,
+                deployed_resource_digest: *reader_resource.digest().as_bytes(),
+                monthly_savings: RATE,
+            },
+        ),
+        (
+            CheckId::UnusedProxy,
+            proxy_finding.stable_id(),
+            BoundaryOutcome::NotPriced {
+                check: CheckId::UnusedProxy,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            },
+        ),
+    ];
+    assert_eq!(recovered, Ok(expected));
 }
 
 fn report_view<'a>(
