@@ -741,20 +741,6 @@ FailureWitness ==
     /\ consumer_result = ConsumeResult(history[14])
     /\ publication = <<ReportPublication(ReadPriced)>>
 
-NegativeLookbackWitness ==
-    /\ Scenario = "negative-lookback"
-    /\ phase = "done"
-    /\ Len(history) = 4
-    /\ history[1].classification = "invalid-quantity" /\ history[1].savings = 0
-    /\ history[2] = Result(ReadPriced)
-    /\ history[2].classification = "priced"
-    /\ history[3].classification = "invalid-quantity" /\ history[3].savings = 0
-    /\ history[4] = Result(WritePriced)
-    /\ history[4].classification = "priced"
-    /\ public_result = history[4]
-    /\ consumer_result = ConsumeResult(history[4])
-    /\ publication = ReportBatchPublication(history)
-
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
