@@ -769,20 +769,20 @@ pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
 }
 
 fn period_key(period: &str) -> Option<u64> {
-    let bytes = period.as_bytes();
-    if bytes.len() != 7
-        || bytes[4] != b'-'
-        || bytes
-            .iter()
-            .enumerate()
-            .any(|(index, byte)| !matches!(index, 4) && !byte.is_ascii_digit())
+    let bytes: &[u8; 7] = period.as_bytes().try_into().ok()?;
+    let &[year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes;
+    if ![year_0, year_1, year_2, year_3, month_0, month_1]
+        .iter()
+        .all(u8::is_ascii_digit)
     {
         return None;
     }
-    let year = bytes[..4].iter().try_fold(0u64, |value, digit| {
-        value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
-    })?;
-    let month = u64::from(bytes[5] - b'0') * 10 + u64::from(bytes[6] - b'0');
+    let year = [year_0, year_1, year_2, year_3]
+        .into_iter()
+        .try_fold(0u64, |value, digit| {
+            value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+        })?;
+    let month = u64::from(month_0 - b'0') * 10 + u64::from(month_1 - b'0');
     (year > 0 && (1..=12).contains(&month)).then(|| year * 100 + month)
 }
 
@@ -1029,21 +1029,22 @@ fn valid_s3_price_dimensions(region: &str, dimensions: &[(&str, &str)]) -> bool 
 
 #[cfg(not(inventory_verus))]
 fn price_in_period(at: PriceInstant, period: &str) -> bool {
-    let bytes = period.as_bytes();
-    if bytes.len() != 7
-        || bytes[4] != b'-'
-        || bytes
-            .iter()
-            .enumerate()
-            .any(|(index, byte)| !matches!(index, 4) && !byte.is_ascii_digit())
+    let bytes: &[u8; 7] = match period.as_bytes().try_into() {
+        Ok(bytes) => bytes,
+        Err(_) => return false,
+    };
+    let &[year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes;
+    if ![year_0, year_1, year_2, year_3, month_0, month_1]
+        .iter()
+        .all(u8::is_ascii_digit)
     {
         return false;
     }
-    let year = u16::from(bytes[0] - b'0') * 1_000
-        + u16::from(bytes[1] - b'0') * 100
-        + u16::from(bytes[2] - b'0') * 10
-        + u16::from(bytes[3] - b'0');
-    let month = (bytes[5] - b'0') * 10 + (bytes[6] - b'0');
+    let year = u16::from(year_0 - b'0') * 1_000
+        + u16::from(year_1 - b'0') * 100
+        + u16::from(year_2 - b'0') * 10
+        + u16::from(year_3 - b'0');
+    let month = (month_0 - b'0') * 10 + (month_1 - b'0');
     let date = at.date();
     month >= 1 && month <= 12 && date.year() == year && date.month() == month
 }
