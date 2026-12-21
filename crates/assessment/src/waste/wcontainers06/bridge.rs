@@ -206,7 +206,7 @@ fn unique_finding_for_item<'a>(
                 && resource.id.as_str() == item.subject_id
                 && resource.account.as_str() == item.account_id
                 && resource.region.as_str() == item.region
-                && fact.period() == item.period
+                &&             fact.period() == item.period
         });
     let finding = matches.next()?;
     matches.next().is_none().then_some(finding)
