@@ -53,12 +53,11 @@ fn policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
         "DedicatedAccount",
         "OptInNaming",
     ];
-    let entries = names
-        .iter()
-        .enumerate()
+    let entries = (0_u8..)
+        .zip(names)
         .map(|(priority, strategy)| ConfiguredStrategy {
-            strategy: (*strategy).to_owned(),
-            priority: u8::try_from(priority)?,
+            strategy: strategy.to_owned(),
+            priority,
         })
         .collect::<Vec<_>>();
     Ok(OwnershipPolicy::parse(&entries, "owner")?)
