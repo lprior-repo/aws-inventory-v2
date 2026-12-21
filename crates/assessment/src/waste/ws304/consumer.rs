@@ -6,22 +6,20 @@ use sha2::{Digest, Sha256};
 
 #[cfg(not(inventory_verus))]
 use super::{
-    CheckId, Classification, MAX_WS304_OBJECTS, NotAssessedReason, ObjectEvidence, Remediation,
-    Ws304Policy, Ws304Rates, classify_ws304_core, ws304_consumer_core_input,
-    ws304_classification_from_core, row_for,
+    CheckId, Classification, MAX_WS304_OBJECTS, NotAssessedReason, ObjectEvidence, Ws304Policy,
+    Ws304Rates, classify_ws304_core, row_for, ws304_classification_from_core,
+    ws304_consumer_core_input,
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FindingDisposition,
-    FindingLog, MAX_LOG_ENTRIES, MAX_SUBJECT_KEY_BYTES, ObservationInput, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference,
+    FindingDisposition, FindingLog, MAX_LOG_ENTRIES, MAX_SUBJECT_KEY_BYTES, ObservationInput,
+    ReasonCode,
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::AssessmentView;
 #[cfg(not(inventory_verus))]
-use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsAmount, SavingsRecommendationInput,
-    encode_savings_csv,
-};
+use crate::report::csv::savings::{MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER};
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
 
@@ -41,7 +39,7 @@ pub fn classify(
 }
 
 /// One evaluated item: subject, check ID and its isolated disposition.
-/// Why a potential price could not be used at the consumer boundary.
+/// Why no authoritative price could be recorded for an eligible candidate.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PricingUnavailableReason {
@@ -138,26 +136,26 @@ pub fn evaluate_ws304(
                 continue;
             }
             seen.push(key);
-        let classification = classify(check, *ev, *policy, *rates);
-        items.push(Ws304Item {
-            subject_id: ev.subject_id,
-            check,
-            classification,
-            pricing_evidence: match classification {
-                Classification::NotAssessed(NotAssessedReason::MissingRate) => {
-                    PricingEvidenceStatus::Unavailable(
-                        PricingUnavailableReason::NoAuthoritativeCatalogQuote,
-                    )
-                }
-                _ => PricingEvidenceStatus::NotRequired,
-            },
-        });
+            let classification = classify(check, *ev, *policy, *rates);
+            items.push(Ws304Item {
+                subject_id: ev.subject_id,
+                check,
+                classification,
+                pricing_evidence: match classification {
+                    Classification::NotAssessed(NotAssessedReason::MissingRate) => {
+                        PricingEvidenceStatus::Unavailable(
+                            PricingUnavailableReason::NoAuthoritativeCatalogQuote,
+                        )
+                    }
+                    _ => PricingEvidenceStatus::NotRequired,
+                },
+            });
         }
     }
     Ok(items)
 }
 
-/// One priced savings line emitted by the consuming boundary.
+/// One savings line emitted by the consuming boundary; this classifier emits none.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsLine {
@@ -166,9 +164,8 @@ pub struct SavingsLine {
     pub monthly_savings: i128,
 }
 
-/// Observable result of the consuming boundary: priced lines and their total.
-/// Empty when no item is priced, so a rejected/not-assessed evaluation never
-/// carries a stale or partial publication.
+/// Observable result of the consuming boundary: published lines and their total.
+/// This classifier has no authoritative price, so its publication is empty.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct SavingsPublication {
@@ -176,59 +173,18 @@ pub struct SavingsPublication {
     pub total_monthly_savings: i128,
 }
 
-/// Consuming boundary: publish only priced components. Any non-priced item
-/// contributes nothing; an overflowing total fails closed to an empty
-/// publication rather than publishing a partial sum.
+/// Consuming boundary for savings publication. This classifier accepts no
+/// authoritative offer quote, so every input yields an empty result.
 #[cfg(not(inventory_verus))]
-pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
-    if items.len() > MAX_WS304_OBJECTS * 2 {
-        return SavingsPublication::default();
-    }
-    let mut lines = Vec::new();
-    if lines.try_reserve_exact(items.len()).is_err() {
-        return SavingsPublication::default();
-    }
-    let mut total: i128 = 0;
-    for (index, item) in items.iter().enumerate() {
-        if items
-            .iter()
-            .take(index)
-            .any(|previous| previous.subject_id == item.subject_id && previous.check == item.check)
-        {
-            continue;
-        }
-        if item.pricing_evidence != PricingEvidenceStatus::NotRequired {
-            continue;
-        }
-        let monthly_savings = match item.classification {
-            Classification::Priced {
-                monthly_savings, ..
-            } => monthly_savings,
-            _ => continue,
-        };
-        if monthly_savings <= 0 {
-            return SavingsPublication::default();
-        }
-        let next = match total.checked_add(monthly_savings) {
-            Some(next) => next,
-            None => return SavingsPublication::default(),
-        };
-        total = next;
-        lines.push(SavingsLine {
-            subject_id: item.subject_id,
-            check: item.check,
-            monthly_savings,
-        });
-    }
-    SavingsPublication {
-        lines,
-        total_monthly_savings: total,
-    }
+pub fn publish_ws304_savings(_items: &[Ws304Item]) -> SavingsPublication {
+    // This slice has no authoritative S3 offer quote. Even a malformed or
+    // duplicated candidate cannot become a priced publication here.
+    SavingsPublication::default()
 }
 
 /// Observation-time budget for the current-only savings rule: one finding
-/// per (check, subject) is recorded against the current period only; a priced
-/// component is never back-dated and unknown evidence is never recast as zero.
+/// per (check, subject) is recorded against the current period only; unknown
+/// evidence is never recast as zero.
 pub const WS304_RULE_VERSION: &[u8] = b"1";
 
 /// Deterministic evidence reference for one (check, subject) pair: the check
@@ -286,26 +242,6 @@ pub enum Ws304IntakeError {
     SubjectTooLong { len: usize, max: usize },
     #[cfg_attr(not(inventory_verus), error("ws304 finding log allocation failed"))]
     Allocation,
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 priced component does not fit the evidence currency range")
-    )]
-    EvidenceAmountOutOfRange { savings: i128 },
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 priced component has no recorded finding for this period")
-    )]
-    UnboundItem,
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 priced component does not bind to a savings recommendation")
-    )]
-    Unbindable,
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 priced component {savings} does not render as a bounded savings amount")
-    )]
-    UnrenderableAmount { savings: i128 },
 }
 
 #[cfg(not(inventory_verus))]
@@ -336,7 +272,7 @@ pub fn record_ws304_findings(
     for item in items {
         let subject_key = ws304_subject_key(item.subject_id)?;
         let (coverage, reason, amount_basis, disposition) =
-            ws304_envelope_parts(item.classification)?;
+            ws304_envelope_parts(item.classification);
         let input = ObservationInput {
             rule_id: item.check.as_str().as_bytes(),
             rule_version: WS304_RULE_VERSION,
@@ -367,25 +303,18 @@ pub(crate) const WS304_OBSERVED_AT_MS: u64 = 0;
 #[cfg(not(inventory_verus))]
 const WS304_CONFIDENCE_PERMILLE: u16 = 1000;
 
-/// Envelope parts for one classification: only a priced outcome receives
-/// typed priced, fresh, reason-none, gross-basis evidence. Below-threshold is
-/// fresh, reason-none and absent-basis with its actual disposition; every
-/// other outcome retains its existing unspecified evidence semantics.
+/// Envelope parts preserve the existing typed evidence semantics for candidate,
+/// incomplete, invalid and excluded outcomes. Prices are never synthesized.
 #[cfg(not(inventory_verus))]
 fn ws304_envelope_parts(
     classification: Classification,
-) -> Result<
-    (CoverageClass, ReasonCode, AmountBasis, FindingDisposition),
-    Ws304IntakeError,
-> {
-    let parts = match classification {
-        Classification::Priced {
-            monthly_savings, ..
-        } => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            ws304_gross_basis(monthly_savings)?,
-            FindingDisposition::Priced,
+) -> (CoverageClass, ReasonCode, AmountBasis, FindingDisposition) {
+    match classification {
+        Classification::Priced { .. } => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+            FindingDisposition::Unspecified,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Partial,
@@ -403,10 +332,10 @@ fn ws304_envelope_parts(
             FindingDisposition::Unspecified,
         ),
         Classification::BelowThreshold { .. } => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
             AmountBasis::Absent,
-            FindingDisposition::BelowThreshold,
+            FindingDisposition::Unspecified,
         ),
         Classification::NotAssessed(_) | Classification::NotEligible => (
             CoverageClass::NoCoverage,
@@ -414,151 +343,26 @@ fn ws304_envelope_parts(
             AmountBasis::Absent,
             FindingDisposition::Unspecified,
         ),
-    };
-    Ok(parts)
+    }
 }
 
-#[cfg(not(inventory_verus))]
-fn ws304_gross_basis(amount: i128) -> Result<AmountBasis, Ws304IntakeError> {
-    let usd_micros = amount
-        .checked_mul(10_000)
-        .and_then(|value| u64::try_from(value).ok())
-        .ok_or(Ws304IntakeError::EvidenceAmountOutOfRange { savings: amount })?;
-    Ok(AmountBasis::Gross { usd_micros })
-}
-
-/// Format a priced i128 component as a bounded decimal amount: the component
-/// is USD hundredths/month, rendered as `whole.fraction` USD/month with exactly
-/// two fractional digits; finding evidence stores the equivalent USD micros
-/// (one hundredth = 10,000 micros). Non-positive components never reach a
-/// recommendation and the text is always SavingsAmount-valid.
-#[cfg(not(inventory_verus))]
-fn ws304_amount_text(monthly_savings: i128) -> Result<Option<String>, Ws304IntakeError> {
-    if monthly_savings <= 0 {
-        return Ok(None);
-    }
-    let whole = monthly_savings
-        .checked_div(100)
-        .ok_or(Ws304IntakeError::UnrenderableAmount {
-            savings: monthly_savings,
-        })?;
-    let fraction =
-        monthly_savings
-            .checked_rem_euclid(100)
-            .ok_or(Ws304IntakeError::UnrenderableAmount {
-                savings: monthly_savings,
-            })?;
-    let mut text = String::new();
-    text.try_reserve_exact(64)
-        .map_err(|_| Ws304IntakeError::Allocation)?;
-    std::fmt::Write::write_fmt(&mut text, format_args!("{whole}.{fraction:02}"))
-        .map_err(|_| Ws304IntakeError::Allocation)?;
-    if SavingsAmount::new(&text).is_err() {
-        return Ok(None);
-    }
-    Ok(Some(text))
-}
-
-/// Priced findings for the current period, in evaluation order. Each priced
-/// item becomes one recommendation bound to a same-period Gross basis equal
-/// to exactly the priced hundredths converted to USD micros, never an Absent basis.
-/// [`record_ws304_findings`] for the same (check, subject) key and period.
-#[cfg(not(inventory_verus))]
-fn ws304_recommendations<'a, 'data>(
-    view: &'a AssessmentView<'data>,
-    items: &[Ws304Item],
-    amounts: &'a [Option<String>],
-    period: u64,
-) -> Result<Vec<SavingsRecommendationInput<'a>>, Ws304IntakeError>
-where
-    'data: 'a,
-{
-    let priced_count = items
-        .iter()
-        .filter(|item| matches!(item.classification, Classification::Priced { .. }))
-        .count();
-    if priced_count > MAX_SAVINGS_RECOMMENDATIONS || amounts.len() != items.len() {
-        return Err(Ws304IntakeError::Allocation);
-    }
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(priced_count)
-        .map_err(|_| Ws304IntakeError::Allocation)?;
-    for (item, amount_text) in items.iter().zip(amounts) {
-        let Classification::Priced {
-            monthly_savings, ..
-        } = item.classification
-        else {
-            continue;
-        };
-        let Some(amount) = amount_text.as_deref() else {
-            return Err(Ws304IntakeError::UnrenderableAmount {
-                savings: monthly_savings,
-            });
-        };
-        let subject_key = ws304_subject_key(item.subject_id)?;
-        let finding = view
-            .findings()
-            .find(|view_finding| {
-                view_finding.finding().rule_id() == item.check.as_str().as_bytes()
-                    && view_finding.finding().subject_key() == subject_key.as_slice()
-                    && view_finding.finding().period() == period
-            })
-            .ok_or(Ws304IntakeError::UnboundItem)?;
-        let expected_usd_micros = monthly_savings
-            .checked_mul(10_000)
-            .and_then(|value| u64::try_from(value).ok())
-            .ok_or(Ws304IntakeError::EvidenceAmountOutOfRange {
-                savings: monthly_savings,
-            })?;
-        if finding.finding().envelope().disposition() != FindingDisposition::Priced
-            || finding.coverage_class() != CoverageClass::Fresh
-            || finding.finding().envelope().reason_code() != ReasonCode::None
-            || finding.amount_basis()
-                != (AmountBasis::Gross {
-                    usd_micros: expected_usd_micros,
-                })
-        {
-            return Err(Ws304IntakeError::UnboundItem);
-        }
-        let recommendation =
-            SavingsRecommendationInput::new(finding, Some(amount), "USD", BillingPeriod::Monthly)
-                .map_err(|_| Ws304IntakeError::Unbindable)?;
-        recommendations.push(recommendation);
-    }
-    Ok(recommendations)
-}
-
-/// Project the current-only savings CSV through the existing consumer
-/// ([`encode_savings_csv`]): priced components only, bound to the exact
-/// stable finding identity and period, redacted with the share-safe report.
+/// Project the current-period savings CSV. The current classifier cannot
+/// authoritatively price either signal, so no recommendation is published.
 #[cfg(not(inventory_verus))]
 pub fn project_ws304_savings(
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
+    _view: &AssessmentView<'_>,
+    _safe_report: &ShareSafeReport<'_>,
     items: &[Ws304Item],
-    period: u64,
+    _period: u64,
 ) -> Result<String, Ws304IntakeError> {
     if items.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(Ws304IntakeError::Allocation);
     }
-    let mut amounts = Vec::new();
-    amounts
-        .try_reserve_exact(items.len())
-        .map_err(|_| Ws304IntakeError::Allocation)?;
-    for item in items {
-        amounts.push(match item.classification {
-            Classification::Priced {
-                monthly_savings, ..
-            } => Some(ws304_amount_text(monthly_savings)?.ok_or(
-                Ws304IntakeError::UnrenderableAmount {
-                    savings: monthly_savings,
-                },
-            )?),
-            _ => None,
-        });
+    if items
+        .iter()
+        .any(|item| matches!(item.classification, Classification::Priced { .. }))
+    {
+        return Err(Ws304IntakeError::Allocation);
     }
-    let recommendations = ws304_recommendations(view, items, &amounts, period)?;
-    encode_savings_csv(view, safe_report, &recommendations)
-        .map_err(|_| Ws304IntakeError::Unbindable)
+    Ok(SAVINGS_CSV_HEADER.to_owned())
 }

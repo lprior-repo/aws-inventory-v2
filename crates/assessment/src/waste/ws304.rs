@@ -12,7 +12,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(inventory_verus)]
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -29,10 +28,9 @@ pub const fn ws304_check_code(check: CheckId) -> u8 {
     check as u8
 }
 
-
-/// Shared input to the executable classifier core. Components, retrieval costs,
-/// and thresholds are USD hundredths/month; rates are USD hundredths/GiB-month.
-/// Stored size is whole GiB and access age/lookback are whole days.
+/// Shared input to the executable classifier core. Thresholds are legacy gate
+/// values in USD hundredths/month. Stored size is whole GiB and access age/lookback are
+/// whole days. No rate is accepted until it is bound to an authoritative quote.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ws304CoreInput {
@@ -66,17 +64,12 @@ pub(super) struct Ws304CoreInput {
     pub(super) access_days: Option<i128>,
     #[cfg(not(inventory_verus))]
     access_days: Option<i128>,
-    /// Proven retrieval cost in USD hundredths/month; `None` means unknown.
+    /// Observed retrieval cost in legacy USD hundredths/month; `None` means unknown.
     #[cfg(inventory_verus)]
     pub(super) retrieval_cost_hundredths_month: Option<i128>,
     #[cfg(not(inventory_verus))]
     retrieval_cost_hundredths_month: Option<i128>,
-    /// Proven rate in USD hundredths/GiB-month; `None` means unresolved.
-    #[cfg(inventory_verus)]
-    pub(super) rate_hundredths_per_gib_month: Option<i128>,
-    #[cfg(not(inventory_verus))]
-    rate_hundredths_per_gib_month: Option<i128>,
-    /// Gate in USD hundredths/month.
+    /// Legacy policy gate in USD hundredths/month; not a storage-price quote.
     #[cfg(inventory_verus)]
     pub(super) threshold_hundredths_month: i128,
     #[cfg(not(inventory_verus))]
@@ -85,15 +78,11 @@ pub(super) struct Ws304CoreInput {
     pub(super) lookback_days: i128,
     #[cfg(not(inventory_verus))]
     lookback_days: i128,
-    #[cfg(inventory_verus)]
-    pub(super) retention_locked: bool,
-    #[cfg(not(inventory_verus))]
-    retention_locked: bool,
 }
 
-/// Core outcome codes: decision 0=NotEligible, 1=NotAssessed, 2=BelowThreshold,
-/// 3=Priced; reason 1..9 follow `NotAssessedReason`; remediation 0=none,
-/// 1=DeleteObject, 2=RestoreAndDelete.
+/// Core outcome codes: decision 0=NotEligible or 1=NotAssessed; reasons
+/// 1..9 follow `NotAssessedReason`. Without an authoritative quote, this core
+/// emits only NotEligible or NotAssessed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ws304CoreOutput {
@@ -137,101 +126,8 @@ fn ws304_core_output(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (input.resource_kind != 0 ==> result.decision == 0)
-    && (input.resource_kind == 0 && !input.scope_complete
-        ==> result.decision == 1 && result.reason == 8)
-    && (input.check > 1 && input.resource_kind == 0 && input.scope_complete
-        ==> result.decision == 1 && result.reason == 3)
-    && (input.access_days.is_none() ==> result.decision != 3)
-    && (input.stored_gib.is_none() ==> result.decision != 3)
-    && (input.rate_hundredths_per_gib_month.is_none() ==> result.decision != 3)
-    && (input.check == 1 && input.retrieval_cost_hundredths_month.is_none()
-        ==> result.decision != 3)
-    && (result.decision == 3 ==> result.component_hundredths_month > 0
-        && result.component_hundredths_month >= input.threshold_hundredths_month)
-    && (result.decision == 3 && input.retention_locked ==> result.remediation == 0)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class != 1 && input.storage_class != 2
-        ==> result.decision == 0)
-    && (input.check == 1 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class != 3 && input.storage_class != 4
-        ==> result.decision == 0)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && (input.storage_class == 1 || input.storage_class == 2)
-        && input.access_days.is_none() ==> result.decision == 1 && result.reason == 6)
-    && (input.check == 1 && input.resource_kind == 0 && input.scope_complete
-        && (input.storage_class == 3 || input.storage_class == 4)
-        && input.access_days.is_none() ==> result.decision == 1 && result.reason == 6)
-    && (input.check == 1 && input.resource_kind == 0 && input.scope_complete
-        && (input.storage_class == 3 || input.storage_class == 4)
-        && input.lookback_days > 0
-        && input.access_days.is_some() && input.access_days.unwrap() >= input.lookback_days
-        && input.stored_gib.is_some() && input.stored_gib.unwrap() >= 0
-        && input.retrieval_cost_hundredths_month.is_none()
-        ==> result.decision == 1 && result.reason == 7)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && (input.storage_class == 1 || input.storage_class == 2)
-        && input.lookback_days > 0
-        && input.access_days.is_some() && input.access_days.unwrap() >= input.lookback_days
-        && input.stored_gib.is_some() && input.stored_gib.unwrap() >= 0
-        && input.threshold_hundredths_month >= 0
-        && input.rate_hundredths_per_gib_month.is_none()
-        ==> result.decision == 1 && result.reason == 5)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && (input.storage_class == 1 || input.storage_class == 2)
-        && input.access_days == Some(60i128) && input.stored_gib == Some(100i128)
-        && input.retrieval_cost_hundredths_month.is_none()
-        && input.lookback_days == 30 && input.threshold_hundredths_month == 10
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        && !input.retention_locked
-        ==> result.decision == 3 && result.component_hundredths_month == 100
-            && result.remediation == 1)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 1 && input.access_days == Some(60i128)
-        && input.stored_gib == Some(10i128) && input.retrieval_cost_hundredths_month.is_none()
-        && input.lookback_days == 30
-        && input.threshold_hundredths_month == 10
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        && !input.retention_locked
-        ==> result.decision == 3 && result.component_hundredths_month == 10
-            && result.remediation == 1)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 1 && input.access_days == Some(60i128)
-        && input.stored_gib == Some(9i128) && input.retrieval_cost_hundredths_month.is_none()
-        && input.lookback_days == 30
-        && input.threshold_hundredths_month == 10
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        ==> result.decision == 2 && result.component_hundredths_month == 9)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 1 && input.access_days == Some(60i128)
-        && input.stored_gib == Some(100i128) && input.retrieval_cost_hundredths_month.is_none()
-        && input.lookback_days == 30
-        && input.threshold_hundredths_month == 10
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        && input.retention_locked
-        ==> result.decision == 3 && result.component_hundredths_month == 100
-            && result.remediation == 0)
-    && (input.check == 0 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 1 && input.access_days == Some(60i128)
-        && input.lookback_days == 30 && input.threshold_hundredths_month == 10
-        && input.stored_gib == Some(-5i128)
-        ==> result.decision == 1 && result.reason == 1)
-    && (input.check == 1 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 4 && input.access_days == Some(120i128)
-        && input.lookback_days == 90 && input.threshold_hundredths_month == 1
-        && input.retrieval_cost_hundredths_month == Some(120i128)
-        && input.stored_gib == Some(500i128)
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        && !input.retention_locked
-        ==> result.decision == 3 && result.component_hundredths_month == 380
-            && result.remediation == 2)
-    && (input.check == 1 && input.resource_kind == 0 && input.scope_complete
-        && input.storage_class == 4 && input.access_days == Some(120i128)
-        && input.lookback_days == 90 && input.threshold_hundredths_month == 1
-        && input.retrieval_cost_hundredths_month == Some(500i128)
-        && input.stored_gib == Some(100i128)
-        && input.rate_hundredths_per_gib_month == Some(1i128)
-        ==> result.decision == 2 && result.component_hundredths_month == -400),
+    result.decision == 0 || result.decision == 1,
+    result.component_hundredths_month == 0,
 ))]
 pub(super) fn classify_ws304_core(input: Ws304CoreInput) -> Ws304CoreOutput {
     if input.resource_kind != 0 {
@@ -272,63 +168,26 @@ pub(super) fn classify_ws304_core(input: Ws304CoreInput) -> Ws304CoreOutput {
     if gib < 0 {
         return ws304_core_output(1, 1, 0, 0);
     }
-    let retrieval = if check_is_ia {
-        0
+    if check_is_ia {
+        if input.threshold_hundredths_month < 0 {
+            return ws304_core_output(1, 3, 0, 0);
+        }
     } else {
-        match input.retrieval_cost_hundredths_month {
+        let retrieval = match input.retrieval_cost_hundredths_month {
             Some(value) => value,
             None => return ws304_core_output(1, 7, 0, 0),
+        };
+        if retrieval < 0 {
+            return ws304_core_output(1, 1, 0, 0);
         }
-    };
-    if retrieval < 0 {
-        return ws304_core_output(1, 1, 0, 0);
-    }
-    if input.threshold_hundredths_month < 0 {
-        return ws304_core_output(1, 3, 0, 0);
-    }
-    let rate = match input.rate_hundredths_per_gib_month {
-        Some(value) => value,
-        None => return ws304_core_output(1, 5, 0, 0),
-    };
-    if rate < 0 {
-        return ws304_core_output(1, 2, 0, 0);
-    }
-    let storage = match gib.checked_mul(rate) {
-        Some(value) => value,
-        None => return ws304_core_output(1, 9, 0, 0),
-    };
-    let component = if check_is_ia {
-        storage
-    } else {
-        match storage.checked_sub(retrieval) {
-            Some(value) => value,
-            None => return ws304_core_output(1, 9, 0, 0),
+        if input.threshold_hundredths_month < 0 {
+            return ws304_core_output(1, 3, 0, 0);
         }
-    };
-    if meets_threshold(component, input.threshold_hundredths_month) {
-        ws304_core_output(
-            3,
-            0,
-            component,
-            if input.retention_locked {
-                0
-            } else if check_is_ia {
-                1
-            } else {
-                2
-            },
-        )
-    } else {
-        ws304_core_output(2, 0, component, 0)
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (component as int > 0 && component as int >= threshold as int),
-))]
-pub(super) fn meets_threshold(component: i128, threshold: i128) -> bool {
-    component > 0 && component >= threshold
+    // No authoritative, scoped offer quote is available to this classifier.
+    // Keep the valid evidence, but do not compute hypothetical savings or
+    // allow them across the publication API.
+    ws304_core_output(1, 5, 0, 0)
 }
 
 // =====================================================================
@@ -447,7 +306,6 @@ pub fn policy_default() -> Ws304Policy {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.check == ws304_check_code(check)
-    && result.rate_hundredths_per_gib_month.is_none()
     && result.threshold_hundredths_month == if check == CheckId::ColdIaObjects {
         policy.cold_ia_threshold
     } else { policy.archive_break_even_threshold }
@@ -476,7 +334,6 @@ pub(super) fn ws304_consumer_core_input(
     ev: ObjectEvidence,
     policy: Ws304Policy,
 ) -> Ws304CoreInput {
-    let check_code = ws304_check_code(check);
     let (threshold, lookback) = match check {
         CheckId::ColdIaObjects => (policy.cold_ia_threshold, policy.cold_ia_lookback_days),
         CheckId::ArchiveRetrievalBreakeven => (
@@ -504,10 +361,8 @@ pub(super) fn ws304_consumer_core_input(
         stored_gib: ev.stored_gib,
         access_days: ev.last_accessed_days_ago,
         retrieval_cost_hundredths_month: ev.retrieval_cost_month,
-        rate_hundredths_per_gib_month: None,
         threshold_hundredths_month: threshold,
         lookback_days: lookback,
-        retention_locked: ev.retention_locked,
     }
 }
 
@@ -525,17 +380,8 @@ pub(super) fn ws304_consumer_core_input(
     && (core.decision == 1 && core.reason == 8 ==> result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope))
     && (core.decision == 1 && (core.reason < 1 || core.reason > 8)
         ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow))
-    && (core.decision == 2 ==> result == Classification::BelowThreshold { monthly_cost: core.component_hundredths_month })
-    && (core.decision == 3 && core.remediation == 1 ==> result == Classification::Priced {
-        monthly_savings: core.component_hundredths_month, remediation: Some(Remediation::DeleteObject),
-    })
-    && (core.decision == 3 && core.remediation == 2 ==> result == Classification::Priced {
-        monthly_savings: core.component_hundredths_month, remediation: Some(Remediation::RestoreAndDelete),
-    })
-    && (core.decision == 3 && core.remediation != 1 && core.remediation != 2
-        ==> result == Classification::Priced {
-            monthly_savings: core.component_hundredths_month, remediation: None,
-        })
+    && (core.decision == 2 ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow))
+    && (core.decision == 3 ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow))
     && (core.decision > 3 ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)),
 ))]
 pub(super) fn ws304_classification_from_core(core: Ws304CoreOutput) -> Classification {
@@ -552,15 +398,7 @@ pub(super) fn ws304_classification_from_core(core: Ws304CoreOutput) -> Classific
             8 => NotAssessedReason::MissingDependencyScope,
             _ => NotAssessedReason::ArithmeticOverflow,
         }),
-        2 => Classification::BelowThreshold { monthly_cost: core.component_hundredths_month },
-        3 => Classification::Priced {
-            monthly_savings: core.component_hundredths_month,
-            remediation: match core.remediation {
-                1 => Some(Remediation::DeleteObject),
-                2 => Some(Remediation::RestoreAndDelete),
-                _ => None,
-            },
-        },
+        2 | 3 => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
         _ => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
 }
@@ -608,6 +446,15 @@ pub(super) fn ws304_classification_from_core(core: Ws304CoreOutput) -> Classific
         && ev.stored_gib.is_some() && ev.stored_gib.unwrap() >= 0
         && policy.cold_ia_lookback_days > 0
         && policy.cold_ia_threshold >= 0
+        ==> result == Classification::NotAssessed(NotAssessedReason::MissingRate))
+    && (check == CheckId::ArchiveRetrievalBreakeven && ev.resource_kind == ResourceKind::Object
+        && ev.scope_complete && (ev.storage_class == StorageClass::GlacierFlexibleRetrieval
+            || ev.storage_class == StorageClass::DeepArchive)
+        && ev.last_accessed_days_ago.is_some()
+        && ev.last_accessed_days_ago.unwrap() >= policy.archive_lookback_days
+        && ev.stored_gib.is_some() && ev.stored_gib.unwrap() >= 0
+        && ev.retrieval_cost_month.is_some() && ev.retrieval_cost_month.unwrap() >= 0
+        && policy.archive_lookback_days > 0 && policy.archive_break_even_threshold >= 0
         ==> result == Classification::NotAssessed(NotAssessedReason::MissingRate))
     && (check == CheckId::ColdIaObjects && ev.resource_kind == ResourceKind::Object
         && ev.scope_complete && (ev.storage_class == StorageClass::StandardIa
@@ -678,16 +525,6 @@ pub fn classify(
 
 /// Stable check IDs — one per S3 storage waste signal.
 #[cfg(not(inventory_verus))]
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    /// Standard-IA / OneZone-IA object not accessed for at least the cold lookback.
-    ColdIaObjects = 0,
-    /// Archive-class object cold beyond lookback with a proven retrieval delta.
-    ArchiveRetrievalBreakeven = 1,
-}
-
-#[cfg(not(inventory_verus))]
 impl CheckId {
     /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
@@ -719,7 +556,7 @@ pub enum StorageClass {
     DeepArchive,
 }
 
-/// Proven per-object evidence. Absent means unknown, never zero.
+/// Inventory evidence. Absent amounts and observations are unknown, never zero.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectEvidence {
@@ -741,13 +578,13 @@ pub struct ObjectEvidence {
     pub retention_locked: bool,
 }
 
-/// Policy knobs: priced-component thresholds are USD hundredths/month; lookbacks are days.
+/// Policy knobs: legacy threshold gates are USD hundredths/month; lookbacks are days.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws304Policy {
-    /// Cold IA gate in USD hundredths/month (10 = USD 0.10/month).
+    /// Legacy cold IA gate in USD hundredths/month (10 = USD 0.10/month).
     pub cold_ia_threshold: i128,
-    /// Archive delta gate in USD hundredths/month (1 = USD 0.01/month).
+    /// Legacy archive gate in USD hundredths/month (1 = USD 0.01/month).
     pub archive_break_even_threshold: i128,
     /// Cold-access lookback, in days.
     pub cold_ia_lookback_days: i128,
@@ -757,7 +594,7 @@ pub struct Ws304Policy {
 
 #[cfg(not(inventory_verus))]
 impl Ws304Policy {
-    /// Conservative starting policy: thresholds are USD hundredths/month
+    /// Conservative starting policy: legacy threshold gates are USD hundredths/month
     /// (10 IA = $0.10; 1 archive = $0.01) with 30-day IA and 90-day lookbacks.
     pub const fn default_policy() -> Self {
         Self {
@@ -769,9 +606,9 @@ impl Ws304Policy {
     }
 }
 
-/// Legacy caller-supplied scalar values in purported USD hundredths/GiB-month.
-/// They have no catalog offer identity, source/effective date, region, currency
-/// binding, billing unit or scope; the production consumer ignores them.
+/// Legacy caller-supplied scalar values that lack authoritative catalog-offer
+/// identity, source/effective date, region, currency, billing unit and scope.
+/// They remain API-compatible but cannot support a savings claim.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws304Rates {
@@ -793,7 +630,8 @@ impl Ws304Rates {
     }
 }
 
-/// Cleanup guidance for a priced finding; suppressed by a retention lock.
+/// Legacy outcome variant retained for schema compatibility; this classifier
+/// never emits a price without an authoritative, scoped quote.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remediation {
@@ -807,13 +645,13 @@ pub enum Remediation {
 pub enum NotAssessedReason {
     /// A proven quantity, observation interval or retrieval cost is negative.
     InvalidQuantity,
-    /// The resolved per-GiB rate is negative.
+    /// A supplied pricing scalar is malformed.
     InvalidRate,
     /// The configured threshold or lookback window is invalid.
     InvalidPolicy,
     /// The proven stored size for this object was not supplied.
     MissingQuantity,
-    /// The per-GiB storage rate was not resolved.
+    /// No authoritative, scoped storage-rate offer quote was available.
     MissingRate,
     /// The last-access observation interval is unavailable.
     MissingObservation,

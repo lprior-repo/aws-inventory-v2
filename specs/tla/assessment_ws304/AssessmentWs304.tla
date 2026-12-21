@@ -11,71 +11,46 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"cold-ia", "archive-breakeven"}
 StorageClasses == {"standard", "standard-ia", "onezone-ia", "glacier", "deep-archive"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
-MissingRate == -1
-RateDomain == {MissingRate, 1, 2}
+Classifications == {"not-assessed", "not-eligible"}
+Missing == -1
+NoQuoteReason == "no-authoritative-catalog-quote"
 
-ColdIaThreshold == 10
-ArchiveThreshold == 1
 ColdIaLookback == 30
 ArchiveLookback == 90
-
 CheckClass(check) ==
     IF check = "cold-ia"
     THEN {"standard-ia", "onezone-ia"}
     ELSE {"glacier", "deep-archive"}
+CheckLookback(check) ==
+    IF check = "cold-ia" THEN ColdIaLookback ELSE ArchiveLookback
 
-CheckThreshold(check) ==
-    IF check = "cold-ia" THEN ColdIaThreshold ELSE ArchiveThreshold
-
-Object(subject, class, gib, days, retrieval) ==
-    [subject |-> subject, kind |-> "object", scope |-> TRUE,
+Object(subject, class, gib, days, retrieval, scope, kind) ==
+    [subject |-> subject, kind |-> kind, scope |-> scope,
      class |-> class, gib |-> gib, days |-> days, retrieval |-> retrieval]
+Input(check, obj) == [check |-> check, obj |-> obj]
 
-Rates(ia, archive) == [ia |-> ia, archive |-> archive]
-FullRates == Rates(1, 1)
-NoIaRates == Rates(MissingRate, 1)
-NoArchiveRates == Rates(1, MissingRate)
+IaInput == Input("cold-ia", Object(1, "standard-ia", 100, 60, Missing, TRUE, "object"))
+BoundaryIaInput == Input("cold-ia", Object(2, "onezone-ia", 10, 30, Missing, TRUE, "object"))
+BelowIaInput == Input("cold-ia", Object(3, "standard-ia", 9, 60, Missing, TRUE, "object"))
+ArchiveInput == Input("archive-breakeven", Object(4, "deep-archive", 500, 120, 120, TRUE, "object"))
+NoRetrievalArchiveInput == Input("archive-breakeven", Object(5, "deep-archive", 500, 120, Missing, TRUE, "object"))
+MissingObservationIaInput == Input("cold-ia", Object(6, "standard-ia", 100, Missing, Missing, TRUE, "object"))
+MissingQuantityIaInput == Input("cold-ia", Object(11, "standard-ia", Missing, 60, Missing, TRUE, "object"))
+IncompleteScopeArchiveInput == Input("archive-breakeven", Object(7, "deep-archive", 500, 120, 120, FALSE, "object"))
+WrongClassIaInput == Input("cold-ia", Object(8, "standard", 100, 60, Missing, TRUE, "object"))
+WrongClassArchiveInput == Input("archive-breakeven", Object(9, "standard-ia", 500, 120, 120, TRUE, "object"))
+NonObjectInput == Input("cold-ia", Object(10, "standard-ia", 100, 60, Missing, TRUE, "bucket"))
+AllInputs == {IaInput, BoundaryIaInput, BelowIaInput, ArchiveInput,
+              NoRetrievalArchiveInput, MissingObservationIaInput,
+              MissingQuantityIaInput, IncompleteScopeArchiveInput, WrongClassIaInput,
+              WrongClassArchiveInput, NonObjectInput}
 
-Input(check, obj, rates) ==
-    [check |-> check, obj |-> obj, rates |-> rates,
-     threshold |-> CheckThreshold(check)]
-
-IaInput == Input("cold-ia", Object(1, "standard-ia", 100, 60, 0), FullRates)
-BoundaryIaInput == Input("cold-ia", Object(1, "standard-ia", 10, 60, 0), FullRates)
-BelowIaInput == Input("cold-ia", Object(1, "standard-ia", 9, 60, 0), FullRates)
-NoRateIaInput == Input("cold-ia", Object(1, "standard-ia", 100, 60, 0), NoIaRates)
-WrongClassIaInput == Input("cold-ia", Object(1, "standard", 100, 60, 0), FullRates)
-ArchiveInput == Input("archive-breakeven", Object(2, "deep-archive", 500, 120, 120), FullRates)
-NoRateArchiveInput == Input("archive-breakeven", Object(2, "deep-archive", 500, 120, 120), NoArchiveRates)
-MissingRetrievalInput == Input("archive-breakeven", Object(5, "deep-archive", 500, 120, -1), FullRates)
-WrongClassArchiveInput == Input("archive-breakeven", Object(2, "standard-ia", 500, 120, 120), FullRates)
-MissingObservationIaInput == Input("cold-ia", Object(3, "standard-ia", 100, -1, 0), FullRates)
-IncompleteScopeArchiveInput ==
-    [Input("archive-breakeven", Object(4, "deep-archive", 500, 120, 120), FullRates)
-        EXCEPT !.obj.scope = FALSE]
-NonObjectInput ==
-    [IaInput EXCEPT !.obj.kind = "bucket"]
-AllInputs == {IaInput, BoundaryIaInput, BelowIaInput, NoRateIaInput, WrongClassIaInput,
-              ArchiveInput, NoRateArchiveInput, WrongClassArchiveInput,
-              MissingObservationIaInput, IncompleteScopeArchiveInput, NonObjectInput,
-              MissingRetrievalInput}
-
-EligibleClass(input) == input.obj.class \in CheckClass(input.check)
 ObjectKindEligible(input) == input.obj.kind = "object"
-ObservationPresent(input) == input.obj.days >= 0
+EligibleClass(input) == input.obj.class \in CheckClass(input.check)
+ObservationPresent(input) == input.obj.days # Missing /\ input.obj.days >= 0
+Cold(input) == input.obj.days # Missing /\ input.obj.days >= CheckLookback(input.check)
+QuantityValid(input) == input.obj.gib # Missing /\ input.obj.gib >= 0
 RetrievalPresent(input) == input.check = "cold-ia" \/ input.obj.retrieval >= 0
-RatesPresent(input) ==
-    IF input.check = "cold-ia"
-    THEN input.rates.ia # MissingRate
-    ELSE input.rates.archive # MissingRate
-
-Component(input) ==
-    IF input.check = "cold-ia"
-    THEN input.obj.gib * input.rates.ia
-    ELSE input.obj.gib * input.rates.archive - input.obj.retrieval
-
-Cold(input) == input.obj.days >= (IF input.check = "cold-ia" THEN ColdIaLookback ELSE ArchiveLookback)
 
 Classify(input) ==
     IF ~ObjectKindEligible(input)
@@ -86,59 +61,42 @@ Classify(input) ==
               THEN "not-eligible"
               ELSE IF ~ObservationPresent(input)
                    THEN "not-assessed"
-         ELSE IF ~Cold(input)
-              THEN "not-eligible"
-         ELSE IF ~RetrievalPresent(input)
-              THEN "not-assessed"
-              ELSE IF ~RatesPresent(input)
-                   THEN "not-assessed"
-                   ELSE IF Component(input) >= input.threshold
-                        THEN "priced"
-                        ELSE "below-threshold"
+                   ELSE IF ~Cold(input)
+                        THEN "not-eligible"
+                        ELSE IF ~QuantityValid(input) \/ ~RetrievalPresent(input)
+                             THEN "not-assessed"
+                             ELSE "not-assessed"
 
-PricedSavings(input) == IF Classify(input) = "priced" THEN Component(input) ELSE 0
+EvidenceReason(input) ==
+    IF ~ObjectKindEligible(input)
+    THEN "not-applicable"
+    ELSE IF ~input.obj.scope
+         THEN "missing-dependency-scope"
+         ELSE IF ~EligibleClass(input)
+              THEN "not-applicable"
+              ELSE IF ~ObservationPresent(input)
+                   THEN "missing-observation"
+                   ELSE IF ~Cold(input)
+                        THEN "not-applicable"
+                        ELSE IF input.obj.gib = Missing
+                             THEN "missing-quantity"
+                             ELSE IF ~QuantityValid(input)
+                                  THEN "missing-or-invalid-quantity"
+                                  ELSE IF ~RetrievalPresent(input)
+                                       THEN "missing-retrieval-cost"
+                                       ELSE NoQuoteReason
 
 Result(input) ==
-    [classification |-> Classify(input),
-     savings |-> PricedSavings(input),
-     input |-> input]
-
-NoResult ==
-    [classification |-> "not-eligible",
-     savings |-> 0,
-     input |-> Input("cold-ia", Object(0, "standard", 0, 0, 0), Rates(MissingRate, MissingRate))]
-
-Disposition(classification) ==
-    CASE classification = "priced" -> "priced"
-      [] classification = "below-threshold" -> "below-threshold"
-      [] OTHER -> "unspecified"
-
-EvidenceFor(classification) ==
-    [disposition |-> Disposition(classification),
-     coverage |-> IF classification \in {"priced", "below-threshold"}
-                  THEN "fresh" ELSE "unspecified",
-     reason |-> IF classification \in {"priced", "below-threshold"}
-                THEN "none" ELSE "unspecified",
-     basis |-> CASE classification = "priced" -> "gross"
-               [] classification = "below-threshold" -> "absent"
-               [] OTHER -> "unspecified"]
-
-NextActionFor(classification) ==
-    IF classification = "below-threshold" THEN "review-eligibility" ELSE "unspecified"
-
-PublicationFor(result) ==
-    IF Disposition(result.classification) = "priced"
-        /\ EvidenceFor(result.classification).basis = "gross"
-        /\ result.savings > 0
-    THEN <<result.savings>>
-    ELSE <<>>
-
+    [classification |-> Classify(input), savings |-> 0,
+     reason |-> EvidenceReason(input), input |-> input]
+NoResult == Result(WrongClassIaInput)
 Calls ==
     CASE Scenario = "happy" -> <<IaInput, ArchiveInput>>
-      [] Scenario = "failure" -> <<IaInput, NoRateIaInput, MissingObservationIaInput,
-                                    IncompleteScopeArchiveInput, NonObjectInput,
-                                    MissingRetrievalInput>>
-      [] Scenario = "edge" -> <<BoundaryIaInput>>
+      [] Scenario = "failure" -> <<IaInput, MissingObservationIaInput,
+                                    MissingQuantityIaInput, IncompleteScopeArchiveInput,
+                                    NoRetrievalArchiveInput,
+                                    WrongClassIaInput, NonObjectInput>>
+      [] Scenario = "edge" -> <<BelowIaInput, BoundaryIaInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -161,17 +119,14 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = PublicationFor(result)
+          /\ publication' = <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
        ELSE /\ phase' = "done"
             /\ call' = call
 
-Terminal ==
-    /\ phase = "done"
-    /\ UNCHANGED vars
-
+Terminal == /\ phase = "done" /\ UNCHANGED vars
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
@@ -185,7 +140,7 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..10000} \cup {<<>>}
+    /\ publication = <<>>
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -193,63 +148,38 @@ EvidenceTypes ==
          /\ input.obj.class \in StorageClasses
          /\ input.obj.kind \in {"object", "bucket"}
          /\ input.obj.scope \in BOOLEAN
-         /\ input.obj.gib \in 0..1000
-         /\ input.obj.days \in -1..1000
-         /\ input.obj.retrieval \in -1..10000
-         /\ input.rates.ia \in RateDomain
-         /\ input.rates.archive \in RateDomain
-         /\ input.threshold = CheckThreshold(input.check)
+         /\ input.obj.gib \in {Missing} \cup 0..1000
+         /\ input.obj.days \in {Missing} \cup 0..1000
+         /\ input.obj.retrieval \in {Missing} \cup 0..10000
 
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
-        ObjectKindEligible(input) /\ input.obj.scope /\ ~EligibleClass(input)
-            => Classify(input) = "not-eligible"
-    /\ \A input \in AllInputs :
-        ~ObjectKindEligible(input) => Classify(input) = "not-eligible"
-    /\ \A input \in AllInputs :
-        ObjectKindEligible(input) /\ input.obj.scope /\ EligibleClass(input)
-            /\ ObservationPresent(input) /\ ~Cold(input)
+        (~ObjectKindEligible(input) \/ ~EligibleClass(input))
             => Classify(input) = "not-eligible"
     /\ Classify(WrongClassIaInput) = "not-eligible"
     /\ Classify(WrongClassArchiveInput) = "not-eligible"
     /\ Classify(NonObjectInput) = "not-eligible"
-    /\ Classify(IaInput) = "priced"
-    /\ Classify(ArchiveInput) = "priced"
-    /\ Classify(ArchiveInput) = "priced" => ~EligibleClass([ArchiveInput EXCEPT !.check = "cold-ia"])
+    /\ Classify(IaInput) = "not-assessed"
+    /\ Classify(ArchiveInput) = "not-assessed"
 
-ThresholdEitherSide ==
-    \A input \in AllInputs :
-        (EligibleClass(input) /\ ObjectKindEligible(input) /\ input.obj.scope
-            /\ ObservationPresent(input) /\ Cold(input) /\ RetrievalPresent(input)
-            /\ RatesPresent(input) =>
-            (Classify(input) = "priced" <=> Component(input) >= input.threshold)
-            /\ (Classify(input) = "below-threshold" <=> Component(input) < input.threshold))
-    /\ Component(IaInput) = 100
-    /\ Component(BoundaryIaInput) = ColdIaThreshold
-    /\ Component(BelowIaInput) < ColdIaThreshold
-    /\ Classify(BelowIaInput) = "below-threshold"
-    /\ Classify(BoundaryIaInput) = "priced"
-    /\ Component(ArchiveInput) = 380
-    /\ Classify(ArchiveInput) = "priced"
-
-NotAssessedHasNoSavings ==
-    \A input \in AllInputs :
-        Classify(input) = "not-assessed" => PricedSavings(input) = 0
-    /\ Classify(NoRateIaInput) = "not-assessed"
-    /\ Classify(NoRateArchiveInput) = "not-assessed"
-    /\ Classify(MissingObservationIaInput) = "not-assessed"
-    /\ Classify(IncompleteScopeArchiveInput) = "not-assessed"
-    /\ Classify(NonObjectInput) = "not-eligible"
-    /\ Classify(MissingRetrievalInput) = "not-assessed"
-    /\ PricedSavings(IncompleteScopeArchiveInput) = 0
-    /\ PricedSavings(NoRateIaInput) = 0
-    /\ PricedSavings(MissingObservationIaInput) = 0
-    /\ PricedSavings(NonObjectInput) = 0
-    /\ PricedSavings(MissingRetrievalInput) = 0
-
-PricedSavingsEqualsComponent ==
-    \A input \in AllInputs :
-        Classify(input) = "priced" => PricedSavings(input) = Component(input)
+NoQuoteMeansNoSavings ==
+    /\ \A input \in AllInputs :
+        Classify(input) = "not-assessed" => Result(input).savings = 0
+    /\ Result(IaInput).reason = NoQuoteReason
+    /\ Result(ArchiveInput).reason = NoQuoteReason
+    /\ Result(MissingObservationIaInput).reason = "missing-observation"
+    /\ Result(IncompleteScopeArchiveInput).reason = "missing-dependency-scope"
+    /\ Result(NoRetrievalArchiveInput).reason = "missing-retrieval-cost"
+    /\ Result(MissingQuantityIaInput).reason = "missing-quantity"
+    /\ Result(BelowIaInput).reason = NoQuoteReason
+    /\ Result(BoundaryIaInput).reason = NoQuoteReason
+    /\ Classify(IaInput) = "not-assessed"
+    /\ Classify(BoundaryIaInput) = "not-assessed"
+    /\ Classify(BelowIaInput) = "not-assessed"
+    /\ Classify(ArchiveInput) = "not-assessed"
+    /\ Classify(NoRetrievalArchiveInput) = "not-assessed"
+    /\ Result(IaInput).savings = 0
+    /\ Result(ArchiveInput).savings = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -258,35 +188,32 @@ HistoryMatchesCalls ==
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
+MissingRequiredEvidenceIsUnknown ==
+    /\ Result(MissingObservationIaInput).classification = "not-assessed"
+    /\ Result(MissingObservationIaInput).reason = "missing-observation"
+    /\ Result(MissingQuantityIaInput).classification = "not-assessed"
+    /\ Result(MissingQuantityIaInput).reason = "missing-quantity"
+    /\ Result(IncompleteScopeArchiveInput).classification = "not-assessed"
+    /\ Result(IncompleteScopeArchiveInput).reason = "missing-dependency-scope"
+    /\ Result(NoRetrievalArchiveInput).classification = "not-assessed"
+    /\ Result(NoRetrievalArchiveInput).reason = "missing-retrieval-cost"
+
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
+    /\ publication = <<>>
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "below-threshold" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 DispositionAwareEvidence ==
     /\ \A input \in AllInputs :
-        LET result == Result(input)
-            evidence == EvidenceFor(result.classification)
-        IN /\ evidence.disposition = Disposition(result.classification)
-           /\ (result.classification = "below-threshold" =>
-                /\ evidence = [disposition |-> "below-threshold", coverage |-> "fresh",
-                               reason |-> "none", basis |-> "absent"]
-                /\ NextActionFor(result.classification) = "review-eligibility"
-                /\ PublicationFor(result) = <<>>)
-           /\ (result.classification = "priced" =>
-                /\ evidence.disposition = "priced"
-                /\ evidence.basis = "gross"
-                /\ PublicationFor(result) = <<result.savings>>)
-    /\ PublicationFor(Result(IaInput)) = <<100>>
-    /\ PublicationFor(Result(BelowIaInput)) = <<>>
-    /\ PublicationFor(Result(BoundaryIaInput)) = <<10>>
-    /\ publication = PublicationFor(public_result)
+        (Classify(input) = "not-assessed" => Result(input).savings = 0)
+    /\ Result(BelowIaInput).reason = NoQuoteReason
+    /\ Result(BoundaryIaInput).reason = NoQuoteReason
+    /\ publication = <<>>
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -294,54 +221,55 @@ HappyWitness ==
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Result(IaInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[2] = Result(ArchiveInput)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 380
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<380>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 6
+    /\ Len(history) = 7
     /\ history[1] = Result(IaInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
-    /\ history[2] = Result(NoRateIaInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[2] = Result(MissingObservationIaInput)
     /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = 0
-    /\ history[3] = Result(MissingObservationIaInput)
+    /\ history[2].reason = "missing-observation"
+    /\ history[3] = Result(MissingQuantityIaInput)
     /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
+    /\ history[3].reason = "missing-quantity"
     /\ history[4] = Result(IncompleteScopeArchiveInput)
     /\ history[4].classification = "not-assessed"
-    /\ history[4].savings = 0
-    /\ history[5] = Result(NonObjectInput)
-    /\ history[5].classification = "not-eligible"
-    /\ history[5].savings = 0
-    /\ history[6] = Result(MissingRetrievalInput)
-    /\ history[6].classification = "not-assessed"
-    /\ history[6].savings = 0
-    /\ public_result = history[6]
-    /\ consumer_result = history[6]
+    /\ history[4].reason = "missing-dependency-scope"
+    /\ history[5] = Result(NoRetrievalArchiveInput)
+    /\ history[5].classification = "not-assessed"
+    /\ history[5].reason = "missing-retrieval-cost"
+    /\ history[6] = Result(WrongClassIaInput)
+    /\ history[6].classification = "not-eligible"
+    /\ history[7] = Result(NonObjectInput)
+    /\ history[7].classification = "not-eligible"
+    /\ public_result = history[7]
+    /\ consumer_result = history[7]
     /\ publication = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 1
-    /\ history[1] = Result(BoundaryIaInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 10
-    /\ Component(BoundaryIaInput) = ColdIaThreshold
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
-    /\ publication = <<10>>
+    /\ Len(history) = 2
+    /\ history[1] = Result(BelowIaInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[2] = Result(BoundaryIaInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

@@ -1,3 +1,3 @@
-AssessmentWs304.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWs304.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-AssessmentWs304.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWs304.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated; EdgeWitness reached.
+AssessmentWs304.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated; FailureWitness reached.
+AssessmentWs304.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated; HappyWitness reached.

@@ -99,13 +99,8 @@ fn witness_archive_unpriced_without_authoritative_quote() {
 /// The production adapter itself is proved to ignore both legacy scalar
 /// rates while preserving the check-specific mapping and evidence fields.
 fn witness_production_adapter_has_no_authoritative_quote() {
-    let ia = ws304_consumer_core_input(
-        CheckId::ColdIaObjects,
-        ia_obj(100),
-        policy_default(),
-    );
+    let ia = ws304_consumer_core_input(CheckId::ColdIaObjects, ia_obj(100), policy_default());
     assert(ia.check == 0);
-    assert(ia.rate_hundredths_per_gib_month.is_none());
     assert(ia.threshold_hundredths_month == 10);
     assert(ia.lookback_days == 30);
 
@@ -115,7 +110,6 @@ fn witness_production_adapter_has_no_authoritative_quote() {
         policy_default(),
     );
     assert(archive.check == 1);
-    assert(archive.rate_hundredths_per_gib_month.is_none());
     assert(archive.threshold_hundredths_month == 1);
     assert(archive.lookback_days == 90);
 
@@ -124,6 +118,7 @@ fn witness_production_adapter_has_no_authoritative_quote() {
     let archive_result = ws304_classification_from_core(classify_ws304_core(archive));
     assert(archive_result == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
+
 /// Removing the required IA rate makes the check NotAssessed — no savings
 /// is claimed at a guessed rate.
 fn witness_missing_rate_not_assessed() {
@@ -232,51 +227,26 @@ fn witness_incomplete_scope_not_assessed() {
     ));
 }
 
-/// The exact production threshold body is proved equivalent for arbitrary
-/// signed machine integers, including zero and negative boundaries.
-fn witness_real_threshold_body(component: i128, threshold: i128) -> (result: bool)
-    ensures
-        result == (component > 0 && component >= threshold),
-{
-    let result = meets_threshold(component, threshold);
-    result
-}
-
-/// For every real production-core input, omitted pricing evidence cannot
-/// price and priced results meet the threshold without locked guidance.
-fn witness_real_core_pricing_contract(input: Ws304CoreInput) {
+/// The production core never creates threshold or priced outcomes without
+/// an authoritative scoped quote, independently of amounts or policy.
+fn witness_real_core_never_prices(input: Ws304CoreInput) {
     let result = classify_ws304_core(input);
-    if input.access_days.is_none() || input.stored_gib.is_none()
-        || input.rate_hundredths_per_gib_month.is_none() || (input.check == 1
-        && input.retrieval_cost_hundredths_month.is_none()) {
-        assert(result.decision != 3);
-    }
-    if result.decision == 3 {
-        assert(result.component_hundredths_month > 0);
-        assert(result.component_hundredths_month >= input.threshold_hundredths_month);
-        if input.retention_locked {
-            assert(result.remediation == 0);
-        }
-    }
+    assert(result.decision != 2);
+    assert(result.decision != 3);
+    assert(result.component_hundredths_month == 0);
 }
 
-/// The consumer boundary stays unpriced on either side of the hypothetical
-/// threshold because it has no authoritative offer quote.
+/// The candidate amount and threshold cannot create a claim without a quote.
 fn witness_unpriced_across_threshold_inputs() {
     let at_threshold = classify(CheckId::ColdIaObjects, ia_obj(10), policy_default(), rates_all());
     assert(at_threshold == Classification::NotAssessed(NotAssessedReason::MissingRate));
-    let below_threshold = classify(
+    let above_threshold = classify(
         CheckId::ColdIaObjects,
-        ia_obj(9),
+        ia_obj(100),
         policy_default(),
         rates_all(),
     );
-    assert(below_threshold == Classification::NotAssessed(NotAssessedReason::MissingRate));
-}
-
-/// A retention lock suppresses cleanup guidance but never the priced
-/// component itself.
-fn witness_retention_lock_suppresses_guidance() {
+    assert(above_threshold == Classification::NotAssessed(NotAssessedReason::MissingRate));
     let locked = ObjectEvidence { retention_locked: true, ..ia_obj(100) };
     let locked_result = classify(CheckId::ColdIaObjects, locked, policy_default(), rates_all());
     assert(locked_result == Classification::NotAssessed(NotAssessedReason::MissingRate));
@@ -288,9 +258,9 @@ fn witness_negative_quantity_invalid() {
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
-/// An archive delta that never goes positive does not price a loss:
-/// retrieval cost at or above storage cost is BelowThreshold.
-fn witness_archive_delta_never_prices_a_loss() {
+/// Archive candidates remain unpriced without authoritative quote evidence,
+/// independent of the legacy scalar rate inputs.
+fn witness_archive_remains_unpriced_without_quote() {
     let delta_result = classify(
         CheckId::ArchiveRetrievalBreakeven,
         archive_obj(100i128, 500i128),
