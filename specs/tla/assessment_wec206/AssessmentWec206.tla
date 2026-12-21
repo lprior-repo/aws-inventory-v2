@@ -70,8 +70,9 @@ Input(check, evidence, rates) ==
 BindingValid(input) ==
     LET e == input.evidence IN
     IF input.check = "wec206.stale_launch_template"
-    THEN e.deployed # "" /\ e.deployed = "lt-17" /\ e.created >= 0
-         /\ e.observed >= e.created /\ (e.observed - e.created) \div 86400000 = e.age_days
+    THEN e.deployed # "" /\ e.deployed = "lt-17" /\ e.created >= 0 /\ e.observed >= 0
+         /\ (e.age_days < 0 \/
+             (e.observed >= e.created /\ (e.observed - e.created) \div 86400000 = e.age_days))
          /\ e.metric = "" /\ e.samples = <<>>
     ELSE e.deployed # "" /\ e.observed >= 0 /\ e.metric = "custom/instance-store-utilization"
          /\ Len(e.samples) = e.windows /\ e.windows >= UnderusedMinWindows
@@ -329,6 +330,7 @@ NotAssessedHasNoSavings ==
             PricedSavings(input) = 0
     /\ Classify(LtMissingAgeInput) = "not-assessed"
     /\ PricedSavings(LtMissingAgeInput) = 0
+    /\ EvidenceBound(LtMissingAgeInput)
     /\ Classify(LtNoRateInput) = "unpriced"
     /\ PricedSavings(LtNoRateInput) = 0
     /\ ProductionClassify(LtNoRateInput) = "unpriced"
