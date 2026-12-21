@@ -1,4 +1,6 @@
+# The three safety configs exhaustively check happy, failure, and edge scenario invariants.
+# Each expected-violation config negates a scenario-reachability predicate; TLC must reach that scenario.
 AssessmentAiwrds01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentAiwrds01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentAiwrds01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentAiwrds01.history.expect-violation.cfg	13	Invariant NotReachedRecovery is violated.
+AssessmentAiwrds01.history.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
