@@ -106,30 +106,15 @@ pub fn finding_rule_id(check: CheckId) -> &'static [u8] {
 }
 
 fn subject_key_bytes(key: &ResourceKey) -> Result<Vec<u8>, RecommendationError> {
-    let len = 4usize
-        .checked_add(key.account.as_str().len())
-        .and_then(|len| len.checked_add(1))
-        .and_then(|len| len.checked_add(key.region.as_str().len()))
-        .and_then(|len| len.checked_add(1))
-        .and_then(|len| len.checked_add(key.kind.as_str().len()))
-        .and_then(|len| len.checked_add(1))
-        .and_then(|len| len.checked_add(key.id.as_str().len()))
-        .ok_or(RecommendationError::SubjectKeyTooLong)?;
-    if len > MAX_SUBJECT_KEY_BYTES {
+    let id = key.id.as_str().as_bytes();
+    if id.len() > MAX_SUBJECT_KEY_BYTES {
         return Err(RecommendationError::SubjectKeyTooLong);
     }
     let mut bytes = Vec::new();
     bytes
-        .try_reserve_exact(len)
+        .try_reserve_exact(id.len())
         .map_err(|_| RecommendationError::SubjectKeyTooLong)?;
-    bytes.extend_from_slice(b"aws/");
-    bytes.extend_from_slice(key.account.as_str().as_bytes());
-    bytes.push(b'/');
-    bytes.extend_from_slice(key.region.as_str().as_bytes());
-    bytes.push(b'/');
-    bytes.extend_from_slice(key.kind.as_str().as_bytes());
-    bytes.push(b'/');
-    bytes.extend_from_slice(key.id.as_str().as_bytes());
+    bytes.extend_from_slice(id);
     Ok(bytes)
 }
 

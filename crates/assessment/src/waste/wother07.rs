@@ -147,7 +147,18 @@ shared_decisions! {
     pub fn classify(check: CheckId, ev: OtherEvidence, policy: ResourcePolicy) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_spec); reveal(kind_of); reveal(policy_for); }
-        let accepted_kind = ev.kind == check_kind(check);
+        let accepted_kind = match (check, ev.kind) {
+            (CheckId::IdleMemoryDbCluster, ResourceKind::MemoryDbCluster) => true,
+            (CheckId::UnusedRoute53HealthCheck, ResourceKind::Route53HealthCheck) => true,
+            _ => false,
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(accepted_kind == check_matches_kind(check, ev.kind)) by {
+                reveal(check_matches_kind);
+                reveal(kind_of);
+            }
+        }
         let result = if !accepted_kind {
             Classification::NotEligible
         } else {

@@ -25,10 +25,7 @@ macro_rules! check_eq {
         let left = &$left;
         let right = &$right;
         if left != right {
-            return Err(std::io::Error::other(format!(
-                "{left:?} != {right:?}"
-            ))
-            .into());
+            return Err(std::io::Error::other(format!("{left:?} != {right:?}")).into());
         }
     }};
 }
@@ -38,10 +35,7 @@ macro_rules! check_ne {
         let left = &$left;
         let right = &$right;
         if left == right {
-            return Err(std::io::Error::other(format!(
-                "{left:?} == {right:?}"
-            ))
-            .into());
+            return Err(std::io::Error::other(format!("{left:?} == {right:?}")).into());
         }
     }};
 }
@@ -348,7 +342,8 @@ fn missing_observation_scope_or_signal_remains_unknown() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn active_subject_signal_is_preserved_in_public_results_for_both_policies() -> Result<(), Box<dyn Error>> {
+fn active_subject_signal_is_preserved_in_public_results_for_both_policies()
+-> Result<(), Box<dyn Error>> {
     for case in cases()? {
         let active = OtherEvidence {
             observed_signal: Some(1),
