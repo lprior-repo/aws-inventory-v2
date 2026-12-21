@@ -253,14 +253,14 @@ pub enum Classification {
     NotAssessed(NotAssessedReason),
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: ReplicaDecisionInput[@kind, @scope, @interval_present, @interval, @replicas_present, @replicas, @latency_present, @latency, @stale, @lookback]) -> Classification[
-    if !input.kind_matches { 2 }
-    else if !input.scope_complete { 4 }
-    else if !input.interval_present { 3 }
-    else if !input.replicas_present || !input.latency_present { 6 }
-    else if input.stale_latency_ms <= 0 || input.lookback_ms <= 0 { 8 }
-    else if input.interval < input.lookback_ms || input.replicas < 2 || input.latency < 0 { 5 }
-    else if input.latency >= input.stale_latency_ms { 0 }
+#[cfg_attr(flux, flux::sig(fn(input: ReplicaDecisionInput[@kind_idx, @scope_idx, @interval_present_idx, @interval_idx, @replicas_present_idx, @replicas_idx, @latency_present_idx, @latency_idx, @stale_idx, @lookback_idx]) -> Classification[
+    if !kind_idx { 2 }
+    else if !scope_idx { 4 }
+    else if !interval_present_idx { 3 }
+    else if !replicas_present_idx || !latency_present_idx { 6 }
+    else if stale_idx <= 0 || lookback_idx <= 0 { 8 }
+    else if interval_idx < lookback_idx || replicas_idx < 2 || latency_idx < 0 { 5 }
+    else if latency_idx >= stale_idx { 0 }
     else { 2 }
 ]))]
 #[cfg_attr(
@@ -289,15 +289,15 @@ pub fn classify_stale_global_replica_input(input: ReplicaDecisionInput) -> Class
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: StreamDecisionInput[@kind, @scope, @interval_present, @interval, @enabled_present, @enabled, @consumers_present, @consumers, @age_present, @age, @retention, @lookback]) -> Classification[
-    if !input.kind_matches { 2 }
-    else if !input.scope_complete { 4 }
-    else if !input.interval_present { 3 }
-    else if !input.enabled_present || !input.consumers_present || !input.age_present { 6 }
-    else if input.stream_retention_ms <= 0 || input.lookback_ms <= 0 { 8 }
-    else if input.interval < input.lookback_ms || input.consumers < 0 || input.age < 0 { 5 }
-    else if !input.enabled || input.consumers > 0 { 2 }
-    else if input.age >= input.stream_retention_ms { 1 }
+#[cfg_attr(flux, flux::sig(fn(input: StreamDecisionInput[@kind_idx, @scope_idx, @interval_present_idx, @interval_idx, @enabled_present_idx, @enabled_idx, @consumers_present_idx, @consumers_idx, @age_present_idx, @age_idx, @retention_idx, @lookback_idx]) -> Classification[
+    if !kind_idx { 2 }
+    else if !scope_idx { 4 }
+    else if !interval_present_idx { 3 }
+    else if !enabled_present_idx || !consumers_present_idx || !age_present_idx { 6 }
+    else if retention_idx <= 0 || lookback_idx <= 0 { 8 }
+    else if interval_idx < lookback_idx || consumers_idx < 0 || age_idx < 0 { 5 }
+    else if !enabled_idx || consumers_idx > 0 { 2 }
+    else if age_idx >= retention_idx { 1 }
     else { 2 }
 ]))]
 #[cfg_attr(

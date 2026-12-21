@@ -18,6 +18,28 @@ const SOURCE: &[u8] = b"aws/dynamodb";
 
 type TestResult<T> = Result<T, String>;
 
+macro_rules! expect_eq {
+    ($actual:expr, $expected:expr $(,)?) => {{
+        let actual = &$actual;
+        let expected = &$expected;
+        if actual != expected {
+            return Err(format!(
+                "{}:{}: expected {expected:?}, got {actual:?}",
+                file!(),
+                line!()
+            ));
+        }
+    }};
+}
+
+macro_rules! expect {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("{}:{}: condition was false", file!(), line!()));
+        }
+    }};
+}
+
 #[derive(Clone, Copy)]
 struct Case {
     check: CheckId,
@@ -133,6 +155,10 @@ fn cases(policy: Policy) -> [Case; 2] {
 }
 
 fn finding(case: &Case) -> TestResult<Finding> {
+    finding_with_evidence(case, case.valid)
+}
+
+fn finding_with_evidence(case: &Case, evidence: DynamoDbEvidence) -> TestResult<Finding> {
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
             .map_err(|error| context_error("evidence context", error))?,
@@ -151,7 +177,7 @@ fn finding(case: &Case) -> TestResult<Finding> {
         dynamodb_evidence_reference(
             case.check,
             &resource(case)?,
-            case.valid,
+            evidence,
             case.period,
             OBSERVED_AT_MS,
         ),
@@ -272,9 +298,9 @@ fn assert_json_number(value: &Value, key: &str, expected: Option<i128>) -> TestR
     match expected {
         Some(expected) => {
             let expected = i64::try_from(expected).map_err(|error| context_error(key, error))?;
-            assert_eq!(actual.as_i64(), Some(expected));
+            expect_eq!(actual.as_i64(), Some(expected));
         }
-        None => assert!(actual.is_null()),
+        None => expect!(actual.is_null()),
     }
     Ok(())
 }
@@ -290,63 +316,63 @@ fn assert_accepted(
     let observations = [observation];
     let recommendations = recommendations_for_view(view, &observations, policy)
         .map_err(|error| context_error("accepted recommendations", error))?;
-    assert_eq!(recommendations.len(), 1);
+    expect_eq!(recommendations.len(), 1);
     let recommendation = recommendations
         .first()
         .ok_or_else(|| "accepted recommendation missing".to_owned())?;
-    assert_eq!(recommendation.check, case.check);
-    assert_eq!(recommendation.finding.resource(), resource);
-    assert_eq!(recommendation.finding.resource().id.as_str(), case.subject);
-    assert_eq!(recommendation.finding.resource().kind.as_str(), case.kind);
-    assert_eq!(recommendation.classification, case.expected);
-    assert_eq!(recommendation.evidence, evidence);
-    assert_eq!(recommendation.finding.amount_basis(), AmountBasis::Absent);
-    assert_eq!(
+    expect_eq!(recommendation.check, case.check);
+    expect_eq!(recommendation.finding.resource(), resource);
+    expect_eq!(recommendation.finding.resource().id.as_str(), case.subject);
+    expect_eq!(recommendation.finding.resource().kind.as_str(), case.kind);
+    expect_eq!(recommendation.classification, case.expected);
+    expect_eq!(recommendation.evidence, evidence);
+    expect_eq!(recommendation.finding.amount_basis(), AmountBasis::Absent);
+    expect_eq!(
         recommendation.unpriced_reason,
         NotAssessedReason::NoBillableQuantity
     );
     let finding = recommendation.finding.finding();
-    assert_eq!(finding.rule_id(), case.check.as_str().as_bytes());
-    assert_eq!(finding.evidence_source(), SOURCE);
-    assert_eq!(
+    expect_eq!(finding.rule_id(), case.check.as_str().as_bytes());
+    expect_eq!(finding.evidence_source(), SOURCE);
+    expect_eq!(
         finding.selected_provenance().evidence_reference(),
         dynamodb_evidence_reference(
             case.check,
             resource,
-            case.valid,
+            evidence,
             case.period,
             OBSERVED_AT_MS,
         )
     );
-    assert_eq!(
+    expect_eq!(
         finding.selected_provenance().observation().observed_at_ms(),
         OBSERVED_AT_MS
     );
-    assert_eq!(finding.period(), case.period);
+    expect_eq!(finding.period(), case.period);
 
     let encoded = encode_dynamodb_report(view, &observations, policy)
         .map_err(|error| context_error("accepted report", error))?;
     let report = parse_report(&encoded)?;
-    assert!(field(&report, "assessment")?.is_object());
+    expect!(field(&report, "assessment")?.is_object());
     let items = published_items(&report)?;
-    assert_eq!(items.len(), 1);
+    expect_eq!(items.len(), 1);
     let item = items
         .first()
         .ok_or_else(|| "accepted published item missing".to_owned())?;
-    assert_eq!(string_field(item, "check_id")?, case.check.as_str());
-    assert_eq!(string_field(item, "resource_kind")?, case.kind);
-    assert_eq!(string_field(item, "resource_id")?, case.subject);
-    assert_eq!(field(item, "period")?.as_u64(), Some(case.period));
+    expect_eq!(string_field(item, "check_id")?, case.check.as_str());
+    expect_eq!(string_field(item, "resource_kind")?, case.kind);
+    expect_eq!(string_field(item, "resource_id")?, case.subject);
+    expect_eq!(field(item, "period")?.as_u64(), Some(case.period));
     let published_classification = match case.check {
         CheckId::StaleGlobalReplica => "review_replica",
         CheckId::UnconsumedStreamRetention => "review_stream",
     };
-    assert_eq!(
+    expect_eq!(
         string_field(item, "classification")?,
         published_classification
     );
-    assert_eq!(field(item, "pricing")?, &Value::Null);
-    assert_eq!(
+    expect_eq!(field(item, "pricing")?, &Value::Null);
+    expect_eq!(
         string_field(item, "unpriced_reason")?,
         "no_proven_billable_quantity"
     );
@@ -356,9 +382,9 @@ fn assert_accepted(
     let reference = field(item, "evidence_reference")?
         .as_array()
         .ok_or_else(|| "published evidence reference is not an array".to_owned())?;
-    assert_eq!(reference.len(), expected_reference.as_bytes().len());
+    expect_eq!(reference.len(), expected_reference.as_bytes().len());
     for (actual, expected) in reference.iter().zip(expected_reference.as_bytes()) {
-        assert_eq!(actual.as_u64(), Some(u64::from(*expected)));
+        expect_eq!(actual.as_u64(), Some(u64::from(*expected)));
     }
 
     let published_evidence = field(item, "evidence")?;
@@ -366,15 +392,15 @@ fn assert_accepted(
         ResourceKind::GlobalTable => "global_table",
         ResourceKind::Stream => "stream",
     };
-    assert_eq!(
+    expect_eq!(
         string_field(published_evidence, "resource_kind")?,
         evidence_kind
     );
-    assert_eq!(
+    expect_eq!(
         field(published_evidence, "dependency_scope_complete")?.as_bool(),
         Some(evidence.dependency_scope_complete)
     );
-    assert_eq!(
+    expect_eq!(
         field(published_evidence, "stream_enabled")?.as_bool(),
         evidence.stream_enabled
     );
@@ -404,8 +430,8 @@ fn assert_accepted(
 
 fn assert_empty_report(encoded: &str) -> TestResult<Value> {
     let report = parse_report(encoded)?;
-    assert!(field(&report, "assessment")?.is_object());
-    assert!(published_items(&report)?.is_empty());
+    expect!(field(&report, "assessment")?.is_object());
+    expect!(published_items(&report)?.is_empty());
     Ok(report)
 }
 
@@ -418,7 +444,7 @@ fn assert_rejected(
 ) -> TestResult<Value> {
     let adverse = observation(case, resource, evidence);
     let adverse_batch = std::slice::from_ref(&adverse);
-    assert!(
+    expect!(
         recommendations_for_view(view, adverse_batch, policy)
             .map_err(|error| context_error("rejected recommendations", error))?
             .is_empty()
@@ -431,7 +457,7 @@ fn assert_rejected(
     let mut adverse_with_valid_reference = adverse.clone();
     adverse_with_valid_reference.evidence_reference = valid.evidence_reference;
     let mixed = [valid.clone(), adverse_with_valid_reference.clone()];
-    assert!(
+    expect!(
         recommendations_for_view(view, &mixed, policy)
             .map_err(|error| context_error("mixed recommendations", error))?
             .is_empty()
@@ -440,7 +466,7 @@ fn assert_rejected(
         .map_err(|error| context_error("mixed report", error))?;
     assert_empty_report(&mixed_report)?;
     let adverse_first = [adverse_with_valid_reference, valid.clone()];
-    assert!(
+    expect!(
         recommendations_for_view(view, &adverse_first, policy)
             .map_err(|error| context_error("adverse-first recommendations", error))?
             .is_empty()
@@ -452,11 +478,11 @@ fn assert_rejected(
     let recovered = [valid];
     let recovered_recommendations = recommendations_for_view(view, &recovered, policy)
         .map_err(|error| context_error("recovered recommendations", error))?;
-    assert_eq!(recovered_recommendations.len(), 1);
+    expect_eq!(recovered_recommendations.len(), 1);
     let recovered_report = encode_dynamodb_report(view, &recovered, policy)
         .map_err(|error| context_error("recovered report", error))?;
     let recovered_json = parse_report(&recovered_report)?;
-    assert_eq!(published_items(&recovered_json)?.len(), 1);
+    expect_eq!(published_items(&recovered_json)?.len(), 1);
     Ok(recovered_json)
 }
 
@@ -466,7 +492,7 @@ fn assert_unbound(
     policy: Policy,
 ) -> TestResult<()> {
     let observations = [observation];
-    assert!(
+    expect!(
         recommendations_for_view(view, &observations, policy)
             .map_err(|error| context_error("unbound recommendations", error))?
             .is_empty()
@@ -492,21 +518,26 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
 
     let combined = recommendations_for_view(&view, &valid_observations, policy)
         .map_err(|error| context_error("combined recommendations", error))?;
-    assert_eq!(combined.len(), cases.len());
+    expect_eq!(combined.len(), cases.len());
     let combined_report = parse_report(
         &encode_dynamodb_report(&view, &valid_observations, policy)
             .map_err(|error| context_error("combined report", error))?,
     )?;
-    assert_eq!(published_items(&combined_report)?.len(), cases.len());
+    expect_eq!(published_items(&combined_report)?.len(), cases.len());
 
     for (case, resource) in cases.iter().zip(resources.iter()) {
-        let accepted_report = assert_accepted(&view, case, resource, case.valid, policy)?;
-        let repeated_report = assert_accepted(&view, case, resource, case.valid, policy)?;
-        assert_eq!(repeated_report, accepted_report);
+        let accepted_report = assert_accepted(&view, case, resource, case.valid, policy)
+            .map_err(|error| format!("{}: {error}", case.check.as_str()))?;
+        let repeated_report = assert_accepted(&view, case, resource, case.valid, policy)
+            .map_err(|error| format!("{}: {error}", case.check.as_str()))?;
+        expect_eq!(repeated_report, accepted_report);
 
         let below_report = assert_rejected(&view, case, resource, case.below, policy)?;
-        assert_eq!(below_report, accepted_report);
-        assert_accepted(&view, case, resource, case.above, policy)?;
+        expect_eq!(below_report, accepted_report);
+        let above_findings = [finding_with_evidence(case, case.above)?];
+        let above_resources = [resource.clone()];
+        let above_view = view(&above_findings, &above_resources)?;
+        assert_accepted(&above_view, case, resource, case.above, policy)?;
 
         for adverse in [
             case.missing_signal,
@@ -515,7 +546,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             case.counterexample,
         ] {
             let recovered = assert_rejected(&view, case, resource, adverse, policy)?;
-            assert_eq!(recovered, accepted_report);
+            expect_eq!(recovered, accepted_report);
         }
         let mut forged = observation(case, resource, case.valid);
         match case.check {
@@ -547,7 +578,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             let mut adverse_first = observation(case, resource, adverse);
             adverse_first.evidence_reference = valid.evidence_reference;
             let adverse_first_batch = [adverse_first, valid];
-            assert!(
+            expect!(
                 recommendations_for_view(&view, &adverse_first_batch, policy)
                     .map_err(|error| context_error("adverse-first recommendations", error))?
                     .is_empty()
@@ -581,7 +612,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             assert_unbound(&view, unbound, policy)?;
         }
         let recovered = assert_accepted(&view, case, resource, case.valid, policy)?;
-        assert_eq!(recovered, accepted_report);
+        expect_eq!(recovered, accepted_report);
     }
 
     let duplicated = valid_observations
@@ -590,12 +621,12 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
         .collect::<Vec<_>>();
     let duplicate_recommendations = recommendations_for_view(&view, &duplicated, policy)
         .map_err(|error| context_error("duplicate recommendations", error))?;
-    assert_eq!(duplicate_recommendations, combined);
+    expect_eq!(duplicate_recommendations, combined);
     let duplicate_report = parse_report(
         &encode_dynamodb_report(&view, &duplicated, policy)
             .map_err(|error| context_error("duplicate report", error))?,
     )?;
-    assert_eq!(
+    expect_eq!(
         published_items(&duplicate_report)?,
         published_items(&combined_report)?
     );
@@ -607,7 +638,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
                     && item.get("resource_id").and_then(Value::as_str) == Some(case.subject)
             })
             .count();
-        assert_eq!(matching, 1);
+        expect_eq!(matching, 1);
     }
     Ok(())
 }

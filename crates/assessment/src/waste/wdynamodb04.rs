@@ -8,7 +8,7 @@ const DYNAMODB_EVIDENCE_SOURCE: &[u8] = b"aws/dynamodb";
 #[path = "wdynamodb04/flux_core.rs"]
 mod flux_core;
 #[cfg(inventory_verus)]
-pub use flux_core::classify_spec;
+pub use flux_core::{classify_spec, policy_standard_spec};
 pub use flux_core::{
     CheckId, Classification, DynamoDbEvidence, NotAssessedReason, Policy, ResourceKind, classify,
 };
@@ -1152,7 +1152,7 @@ mod tests {
 
             let duplicates = observations
                 .iter()
-                .flat_map(|observation| [*observation, *observation])
+                .flat_map(|observation| [observation.clone(), observation.clone()])
                 .collect::<Vec<_>>();
             assert_eq!(
                 recommendations_for_view(&view, &duplicates, policy)
@@ -1239,12 +1239,13 @@ mod tests {
                     stale_reference,
                     stale_period,
                 ] {
+                    let stale_batch = std::slice::from_ref(&stale);
                     assert!(
-                        recommendations_for_view(&view, &[stale], policy)
+                        recommendations_for_view(&view, stale_batch, policy)
                             .must("bounded stale observation")?
                             .is_empty()
                     );
-                    let stale_report = encode_dynamodb_report(&view, &[stale], policy)
+                    let stale_report = encode_dynamodb_report(&view, stale_batch, policy)
                         .must("report rejects unbound or stale evidence")?;
                     let stale_json: serde_json::Value =
                         serde_json::from_str(&stale_report).must("valid stale report JSON")?;

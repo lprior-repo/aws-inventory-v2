@@ -3,7 +3,7 @@ mod dynamodb_core;
 
 use dynamodb_core::{ReplicaDecisionInput, StreamDecisionInput};
 
-#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], replicas_present: bool[@replicas_present], replicas: i128[@replicas], latency_present: bool[@latency_present], latency: i128[@latency], stale_latency_ms: i128[@stale], lookback_ms: i128[@lookback]) -> ReplicaDecisionInput[@kind, @scope, @interval_present, @interval, @replicas_present, @replicas, @latency_present, @latency, @stale, @lookback]))]
+#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], replicas_present: bool[@replicas_present], replicas: i128[@replicas], latency_present: bool[@latency_present], latency: i128[@latency], stale_latency_ms: i128[@stale], lookback_ms: i128[@lookback]) -> ReplicaDecisionInput[kind, scope, interval_present, interval, replicas_present, replicas, latency_present, latency, stale, lookback]))]
 fn replica(
     kind_matches: bool,
     scope_complete: bool,
@@ -30,7 +30,7 @@ fn replica(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], enabled_present: bool[@enabled_present], enabled: bool[@enabled], consumers_present: bool[@consumers_present], consumers: i128[@consumers], age_present: bool[@age_present], age: i128[@age], stream_retention_ms: i128[@retention], lookback_ms: i128[@lookback]) -> StreamDecisionInput[@kind, @scope, @interval_present, @interval, @enabled_present, @enabled, @consumers_present, @consumers, @age_present, @age, @retention, @lookback]))]
+#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], enabled_present: bool[@enabled_present], enabled: bool[@enabled], consumers_present: bool[@consumers_present], consumers: i128[@consumers], age_present: bool[@age_present], age: i128[@age], stream_retention_ms: i128[@retention], lookback_ms: i128[@lookback]) -> StreamDecisionInput[kind, scope, interval_present, interval, enabled_present, enabled, consumers_present, consumers, age_present, age, retention, lookback]))]
 fn stream(
     kind_matches: bool,
     scope_complete: bool,
@@ -61,14 +61,14 @@ fn stream(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(kind: bool[@kind], scope: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], replicas_present: bool[@replicas_present], replicas: i128[@replicas], latency_present: bool[@latency_present], latency: i128[@latency], stale: i128[@stale], lookback: i128[@lookback]) -> dynamodb_core::Classification[
-    if !kind { 2 }
-    else if !scope { 4 }
-    else if !interval_present { 3 }
-    else if !replicas_present || !latency_present { 6 }
-    else if stale <= 0 || lookback <= 0 { 8 }
-    else if interval < lookback || replicas < 2 || latency < 0 { 5 }
-    else if latency >= stale { 0 }
+#[cfg_attr(flux, flux::sig(fn(kind: bool[@kind_idx], scope: bool[@scope_idx], interval_present: bool[@interval_present_idx], interval: i128[@interval_idx], replicas_present: bool[@replicas_present_idx], replicas: i128[@replicas_idx], latency_present: bool[@latency_present_idx], latency: i128[@latency_idx], stale: i128[@stale_idx], lookback: i128[@lookback_idx]) -> dynamodb_core::Classification[
+    if !kind_idx { 2 }
+    else if !scope_idx { 4 }
+    else if !interval_present_idx { 3 }
+    else if !replicas_present_idx || !latency_present_idx { 6 }
+    else if stale_idx <= 0 || lookback_idx <= 0 { 8 }
+    else if interval_idx < lookback_idx || replicas_idx < 2 || latency_idx < 0 { 5 }
+    else if latency_idx >= stale_idx { 0 }
     else { 2 }
 ]))]
 fn classify_stale_global_replica(
@@ -97,15 +97,15 @@ fn classify_stale_global_replica(
     ))
 }
 
-#[cfg_attr(flux, flux::sig(fn(kind: bool[@kind], scope: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], enabled_present: bool[@enabled_present], enabled: bool[@enabled], consumers_present: bool[@consumers_present], consumers: i128[@consumers], age_present: bool[@age_present], age: i128[@age], retention: i128[@retention], lookback: i128[@lookback]) -> dynamodb_core::Classification[
-    if !kind { 2 }
-    else if !scope { 4 }
-    else if !interval_present { 3 }
-    else if !enabled_present || !consumers_present || !age_present { 6 }
-    else if retention <= 0 || lookback <= 0 { 8 }
-    else if interval < lookback || consumers < 0 || age < 0 { 5 }
-    else if !enabled || consumers > 0 { 2 }
-    else if age >= retention { 1 }
+#[cfg_attr(flux, flux::sig(fn(kind: bool[@kind_idx], scope: bool[@scope_idx], interval_present: bool[@interval_present_idx], interval: i128[@interval_idx], enabled_present: bool[@enabled_present_idx], enabled: bool[@enabled_idx], consumers_present: bool[@consumers_present_idx], consumers: i128[@consumers_idx], age_present: bool[@age_present_idx], age: i128[@age_idx], retention: i128[@retention_idx], lookback: i128[@lookback_idx]) -> dynamodb_core::Classification[
+    if !kind_idx { 2 }
+    else if !scope_idx { 4 }
+    else if !interval_present_idx { 3 }
+    else if !enabled_present_idx || !consumers_present_idx || !age_present_idx { 6 }
+    else if retention_idx <= 0 || lookback_idx <= 0 { 8 }
+    else if interval_idx < lookback_idx || consumers_idx < 0 || age_idx < 0 { 5 }
+    else if !enabled_idx || consumers_idx > 0 { 2 }
+    else if age_idx >= retention_idx { 1 }
     else { 2 }
 ]))]
 fn classify_unconsumed_stream_retention(
@@ -141,6 +141,16 @@ fn classify_unconsumed_stream_retention(
 const STALE_MS: i128 = 900_000;
 const LOOKBACK_MS: i128 = 3_600_000;
 const RETENTION_MS: i128 = 86_400_000;
+
+#[cfg_attr(flux, flux::sig(fn() -> ReplicaDecisionInput[true, true, true, LOOKBACK_MS, true, 2, true, STALE_MS, STALE_MS, LOOKBACK_MS]))]
+fn replica_input_preserves_refined_fields() -> ReplicaDecisionInput {
+    replica(true, true, true, LOOKBACK_MS, true, 2, true, STALE_MS, STALE_MS, LOOKBACK_MS)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> StreamDecisionInput[true, true, true, LOOKBACK_MS, true, true, true, 0, true, RETENTION_MS, RETENTION_MS, LOOKBACK_MS]))]
+fn stream_input_preserves_refined_fields() -> StreamDecisionInput {
+    stream(true, true, true, LOOKBACK_MS, true, true, true, 0, true, RETENTION_MS, RETENTION_MS, LOOKBACK_MS)
+}
 
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[0]))]
 fn replica_exact_stale_threshold_is_review() -> dynamodb_core::Classification {

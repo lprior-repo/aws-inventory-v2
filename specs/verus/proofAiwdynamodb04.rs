@@ -55,7 +55,7 @@ fn stream(consumers: Option<i128>, age: Option<i128>, interval: Option<i128>) ->
 
 fn witness_stale_global_replica() {
     let p = Policy::standard();
-    assert(p == wdynamodb04::flux_core::policy_standard_spec());
+    assert(p == wdynamodb04::policy_standard_spec());
     let stale = p.stale_latency_ms();
     assert(stale == 900_000);
     let lookback = p.lookback_ms();
@@ -69,7 +69,7 @@ fn witness_stale_global_replica() {
 
 fn witness_unconsumed_stream() {
     let p = Policy::standard();
-    assert(p == wdynamodb04::flux_core::policy_standard_spec());
+    assert(p == wdynamodb04::policy_standard_spec());
     let retention = p.stream_retention_ms();
     assert(retention == 86_400_000);
     let lookback = p.lookback_ms();
