@@ -255,14 +255,14 @@ balancing_core! {
             remediation: Remediation::ReviewDependenciesThenRemove,
         };
     pub const POLICIES: [Policy; 2] = [ZERO_REQUESTS_POLICY, ZERO_CONNECTIONS_POLICY];
-}
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
-pub fn policy(id: CheckId) -> Policy {
-    match id {
-        CheckId::ZeroRequests => ZERO_REQUESTS_POLICY,
-        CheckId::ZeroConnections => ZERO_CONNECTIONS_POLICY,
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
+    pub fn policy(id: CheckId) -> Policy {
+        match id {
+            CheckId::ZeroRequests => ZERO_REQUESTS_POLICY,
+            CheckId::ZeroConnections => ZERO_CONNECTIONS_POLICY,
+        }
     }
 }
 

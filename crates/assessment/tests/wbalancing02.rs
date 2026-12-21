@@ -1210,30 +1210,35 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
         assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
     }
 
-    let valid = observation(BalancerKind::Application, Signal::Requests);
-    let mut short = valid;
-    short.interval = Some(Interval {
-        start_ms: START,
-        end_ms: END - 1,
-    });
-    assert_eq!(
-        classify(
+    for (check, kind, signal) in [
+        (
             CheckId::ZeroRequests,
-            short,
-            pure_price(CheckId::ZeroRequests)
+            BalancerKind::Application,
+            Signal::Requests,
         ),
-        Classification::Unknown(UnknownReason::InvalidInterval)
-    );
-    let mut wrong_observation_time = valid;
-    wrong_observation_time.observed_at_ms = END + 1;
-    assert_eq!(
-        classify(
-            CheckId::ZeroRequests,
-            wrong_observation_time,
-            pure_price(CheckId::ZeroRequests)
+        (
+            CheckId::ZeroConnections,
+            BalancerKind::Network,
+            Signal::Connections,
         ),
-        Classification::Unknown(UnknownReason::InvalidInterval)
-    );
+    ] {
+        let valid = observation(kind, signal);
+        let mut short = valid;
+        short.interval = Some(Interval {
+            start_ms: START,
+            end_ms: END - 1,
+        });
+        assert_eq!(
+            classify(check, short, pure_price(check)),
+            Classification::Unknown(UnknownReason::InvalidInterval)
+        );
+        let mut wrong_observation_time = valid;
+        wrong_observation_time.observed_at_ms = END + 1;
+        assert_eq!(
+            classify(check, wrong_observation_time, pure_price(check)),
+            Classification::Unknown(UnknownReason::InvalidInterval)
+        );
+    }
     Ok(())
 }
 
