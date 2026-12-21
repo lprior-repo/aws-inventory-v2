@@ -5,7 +5,7 @@ use vstd::prelude::{verus_spec, verus_verify};
 
 use super::{
     AcceleratorState, AttachmentState, CheckId, CoreSignal, EvidenceState, NetworkEvidence,
-    NetworkKind, ScopeState, Signal, SignalState, Subject,
+    NetworkKind, ObservationEvidence, ScopeState, Signal, SignalState, Subject,
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -56,6 +56,21 @@ pub(super) fn effective_signal(
         Some(subject) => accelerator_path_present(subject),
         None => false,
     };
+    if evidence.check_id == CheckId::FirewallEndpoint
+        && source == EvidenceState::Valid
+        && provenance == EvidenceState::Valid
+        && scope == Some(ScopeState::Complete)
+    {
+        if let Some(ObservationEvidence::Bound(observation)) = evidence.observation {
+            if observation.provenance_valid {
+                return Some(Signal::Firewall(
+                    observation
+                        .observed_attachment
+                        .unwrap_or(AttachmentState::Unknown),
+                ));
+            }
+        }
+    }
     if evidence.check_id == CheckId::Accelerator
         && present
         && source == EvidenceState::Valid

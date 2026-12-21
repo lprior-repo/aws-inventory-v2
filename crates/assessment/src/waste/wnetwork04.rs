@@ -37,6 +37,13 @@ impl CheckId {
             Self::Accelerator => "accelerator",
         }
     }
+
+    pub(crate) const fn finding_rule_id(self) -> &'static [u8] {
+        match self {
+            Self::FirewallEndpoint => b"aws.network.unattached-firewall-endpoint",
+            Self::Accelerator => b"aws.network.unused-global-accelerator",
+        }
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

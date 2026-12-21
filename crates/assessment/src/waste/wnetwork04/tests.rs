@@ -1,6 +1,13 @@
 use super::decision::{PriceState, finish, savings_amount};
 use super::*;
-use crate::evidence::view::ScopeOutcomeEvidence;
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use crate::evidence::view::{
+    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
+};
 use crate::finance::cur2_adapter::{Cur2ExportRow, adapt_cur2_row};
 use crate::finance::usage_estimate::{
     BillingUsageIdentity, RateSelection, UsageRateDefinition, UsageRateMapping, estimate_cur2_usage,
@@ -8,6 +15,8 @@ use crate::finance::usage_estimate::{
 use crate::prices::p01::{Currency, Unit};
 use crate::prices::p02::{PriceInstant, ingest_offer_file};
 use crate::prices::quote::{ItemRateQuery, RateCandidate};
+use crate::report::csv::savings::SAVINGS_CSV_HEADER;
+use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
     ServiceId,
@@ -267,6 +276,34 @@ fn observation_with_service_override(
     forged: bool,
     override_scope: Option<ScopeOverride>,
 ) -> ObservationEvidence<'static> {
+    observation_with_associations(
+        policy,
+        subject,
+        interval,
+        outcome,
+        provenance_byte,
+        reverse,
+        forged,
+        override_scope,
+        if policy.id == CheckId::FirewallEndpoint {
+            Some(&[])
+        } else {
+            None
+        },
+    )
+}
+
+fn observation_with_associations(
+    policy: Policy,
+    subject: Subject<'static>,
+    interval: Interval,
+    outcome: ScopeOutcome,
+    provenance_byte: u8,
+    reverse: bool,
+    forged: bool,
+    override_scope: Option<ScopeOverride>,
+    firewall_associations: Option<&[FirewallEndpointAssociation<'static>]>,
+) -> ObservationEvidence<'static> {
     let region = Region::parse(subject.region).unwrap();
     let mut scopes = Vec::new();
     for source in policy.sources() {
@@ -340,7 +377,7 @@ fn observation_with_service_override(
     if reverse {
         rows.reverse();
     }
-    ObservationEvidence::from_scopes(policy.id, subject, interval, &rows)
+    ObservationEvidence::from_scopes(policy.id, subject, interval, &rows, firewall_associations)
 }
 
 fn observation(
@@ -348,7 +385,7 @@ fn observation(
     subject: Subject<'static>,
     interval: Interval,
 ) -> ObservationEvidence<'static> {
-    observation_with(
+    observation_with_associations(
         policy,
         subject,
         interval,
@@ -356,6 +393,11 @@ fn observation(
         7,
         false,
         false,
+        None,
+        match policy.id {
+            CheckId::FirewallEndpoint => Some(&[]),
+            CheckId::Accelerator => None,
+        },
     )
 }
 
@@ -1003,8 +1045,230 @@ fn independent_control_matrix_160() {
     assert_eq!(executed, 160);
 }
 
+fn report_finding<'a>(
+    check: CheckId,
+    input: &NetworkEvidence<'a>,
+    subject: Subject<'a>,
+) -> Result<Finding, Box<dyn Error>> {
+    let provenance = match input.observation {
+        Some(ObservationEvidence::Bound(observation)) => *observation.provenance(),
+        _ => return Err("network observation did not bind report provenance".into()),
+    };
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
+    let amount_micros = input
+        .price
+        .and_then(|price| match price {
+            PriceEvidence::Bound(price) => Some(price.amount() / 10_000),
+            _ => None,
+        })
+        .ok_or("missing bound price")?;
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1_767_225_600_000,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: amount_micros,
+        },
+    )?;
+    Ok(Finding::new(
+        check.finding_rule_id(),
+        b"1",
+        subject.resource_id.as_bytes(),
+        b"aws:network",
+        EvidenceReference::from_bytes(provenance),
+        u64::try_from(input.interval.ok_or("missing interval")?.start_ms)?,
+        envelope,
+    )?)
+}
+
+fn live_network_report<'a>(
+    findings: &'a [&'a Finding],
+    keys: &'a [ResourceKey],
+) -> Result<
+    (
+        crate::evidence::view::AssessmentView<'a>,
+        ShareSafeReport<'a>,
+    ),
+    Box<dyn Error>,
+> {
+    let coverage: Vec<_> = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"aws:network"))
+        .collect();
+    let source_links: Vec<_> = keys
+        .iter()
+        .map(|key| (key, b"aws:network" as &[u8]))
+        .collect();
+    let bindings: Vec<_> = findings
+        .iter()
+        .copied()
+        .zip(keys)
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect();
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "network-assessment",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(findings.len())?,
+                observed: u32::try_from(findings.len())?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_767_225_600_000,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+    Ok((view, safe))
+}
+
+#[test]
+fn deployed_network_batch_projects_through_share_safe_library_report() {
+    let mut firewall = firewall();
+    set_amount(&mut firewall, 10_000_000_000);
+    let mut accelerator = accelerator();
+    set_amount(&mut accelerator, 10_000_000_000);
+    let firewall_subject = firewall.subject.unwrap();
+    let accelerator_subject = accelerator.subject.unwrap();
+    let findings = [
+        report_finding(CheckId::FirewallEndpoint, &firewall, firewall_subject).unwrap(),
+        report_finding(CheckId::Accelerator, &accelerator, accelerator_subject).unwrap(),
+    ];
+    let firewall_key = ResourceKey {
+        account: AccountId::parse(firewall_subject.account).unwrap(),
+        region: Region::parse(firewall_subject.region).unwrap(),
+        kind: Kind::parse(firewall_subject.kind.aws_kind()).unwrap(),
+        id: ResourceId::parse(firewall_subject.resource_id).unwrap(),
+    };
+    let accelerator_key = ResourceKey {
+        account: AccountId::parse(accelerator_subject.account).unwrap(),
+        region: Region::parse(accelerator_subject.region).unwrap(),
+        kind: Kind::parse(accelerator_subject.kind.aws_kind()).unwrap(),
+        id: ResourceId::parse(accelerator_subject.resource_id).unwrap(),
+    };
+    let keys = [firewall_key, accelerator_key];
+    let finding_refs = [&findings[0], &findings[1]];
+    let (view, safe) = live_network_report(&finding_refs, &keys).unwrap();
+    let firewall_csv = evaluate_savings_batch(&view, &safe, &[firewall]).unwrap();
+    assert_eq!(firewall_csv.lines().count(), 2);
+    assert!(firewall_csv.contains("123456789012,1.0000000000,USD,daily,known"));
+    assert!(!firewall_csv.contains("accelerator"));
+    assert!(!firewall_csv.contains("weekly"));
+
+    let accelerator_csv = evaluate_savings_batch(&view, &safe, &[accelerator]).unwrap();
+    assert_eq!(accelerator_csv.lines().count(), 2);
+    assert!(accelerator_csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+    assert!(!accelerator_csv.contains("firewall"));
+    assert!(!accelerator_csv.contains("daily"));
+
+    let evidence = [firewall, firewall, accelerator, accelerator];
+    let csv = evaluate_savings_batch(&view, &safe, &evidence).unwrap();
+    assert!(csv.starts_with(SAVINGS_CSV_HEADER));
+    assert_eq!(csv.lines().count(), 3);
+    assert!(csv.contains("123456789012,1.0000000000,USD,daily,known"));
+    assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+
+    let firewall_only_findings = [&findings[0]];
+    let firewall_only_keys = [firewall_key];
+    let (firewall_view, firewall_safe) =
+        live_network_report(&firewall_only_findings, &firewall_only_keys).unwrap();
+    let firewall_only_evidence = [firewall, missing_scope];
+    assert!(
+        evaluate_savings_batch(&firewall_view, &firewall_safe, &firewall_only_evidence).is_err()
+    );
+    let firewall_csv = evaluate_savings_batch(&firewall_view, &firewall_safe, &[firewall]).unwrap();
+    assert_eq!(firewall_csv.lines().count(), 2);
+    assert!(firewall_csv.contains("123456789012,1.0000000000,USD,daily,known"));
+    assert!(!firewall_csv.contains("weekly"));
+
+    let accelerator_only_findings = [&findings[1]];
+    let accelerator_only_keys = [accelerator_key];
+    let (accelerator_view, accelerator_safe) =
+        live_network_report(&accelerator_only_findings, &accelerator_only_keys).unwrap();
+    let accelerator_csv =
+        evaluate_savings_batch(&accelerator_view, &accelerator_safe, &[accelerator]).unwrap();
+    assert_eq!(accelerator_csv.lines().count(), 2);
+    assert!(accelerator_csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+    assert!(!accelerator_csv.contains("daily"));
+
+    let mut missing_scope = accelerator;
+    missing_scope.observation = Some(ObservationEvidence::Rejected(
+        ObservationRejection::MissingScope,
+    ));
+    assert!(evaluate_savings_batch(&view, &safe, &[firewall, missing_scope]).is_err());
+    assert!(evaluate_savings_batch(&view, &safe, &[missing_scope, firewall]).is_err());
+
+    assert!(evaluate_savings_batch(&firewall_view, &firewall_safe, &[firewall]).is_err());
+    let mut attached = firewall;
+    let subject = attached.subject.unwrap();
+    let association =
+        FirewallEndpointAssociation::new(subject.related.firewall_id.unwrap(), subject.resource_id);
+    attached.observation = Some(observation_with_associations(
+        FIREWALL_POLICY,
+        subject,
+        interval(FIREWALL_POLICY),
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(&[association]),
+    ));
+    let rejection = evaluate_savings_batch(&view, &safe, &[firewall, attached]);
+    assert!(matches!(
+        rejection,
+        Err(ReportProjectionError::ConflictingEvidence)
+    ));
+    assert!(evaluate_savings_batch(&view, &safe, &[attached, firewall]).is_err());
+
+    let attached_finding = report_finding(CheckId::FirewallEndpoint, &attached, subject).unwrap();
+    let attached_key = ResourceKey {
+        account: AccountId::parse(subject.account).unwrap(),
+        region: Region::parse(subject.region).unwrap(),
+        kind: Kind::parse(subject.kind.aws_kind()).unwrap(),
+        id: ResourceId::parse(subject.resource_id).unwrap(),
+    };
+    let attached_refs = [&attached_finding];
+    let attached_keys = [attached_key];
+    let (attached_view, attached_safe) =
+        live_network_report(&attached_refs, &attached_keys).unwrap();
+    assert!(matches!(
+        evaluate_savings_batch(&attached_view, &attached_safe, &[attached]),
+        Err(ReportProjectionError::NotPriced(CoreDecision::NoMatch(
+            NoMatchReason::ActiveCounterexample
+        )))
+    ));
+    assert!(evaluate_savings_batch(&attached_view, &attached_safe, &[firewall]).is_err());
+}
+
 #[test]
 fn deployed_examples_are_isolated_through_public_consumer() {
+    let deployed_batch = evaluate(&[firewall(), accelerator()]).unwrap();
+    assert_eq!(deployed_batch.len(), 2);
+    assert_eq!(deployed_batch[0].check_id(), CheckId::Accelerator);
+    assert_eq!(deployed_batch[1].check_id(), CheckId::FirewallEndpoint);
+    assert_eq!(deployed_batch[0].savings(), Some(100));
+    assert_eq!(deployed_batch[1].savings(), Some(100));
+    assert_eq!(deployed_batch[0].component().unwrap().amount(), 100);
+    assert_eq!(deployed_batch[1].component().unwrap().amount(), 100);
+
     for policy in POLICIES {
         let input = evidence(policy);
         let own = assess(&input);
@@ -1605,6 +1869,101 @@ fn missing_firewall_related_links_are_invalid() {
             "{operation}"
         );
     }
+}
+
+#[test]
+fn firewall_attachment_state_comes_from_complete_association_inventory() {
+    let valid = firewall();
+    let first = evaluate(&[valid]).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].decision(), CoreDecision::Priced { amount: 100 });
+
+    let mut attached = firewall();
+    let subject = attached.subject.unwrap();
+    let association =
+        FirewallEndpointAssociation::new(subject.related.firewall_id.unwrap(), subject.resource_id);
+    attached.observation = Some(observation_with_associations(
+        FIREWALL_POLICY,
+        subject,
+        interval(FIREWALL_POLICY),
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(&[association]),
+    ));
+    // The caller-provided Unattached hint cannot override complete row evidence.
+    assert_eq!(
+        attached.signal,
+        Some(Signal::Firewall(AttachmentState::Unattached))
+    );
+    let rejected = evaluate(&[attached]).unwrap();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].decision(),
+        CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+    assert_eq!(rejected[0].component(), None);
+    assert_eq!(rejected[0].savings(), None);
+    assert_eq!(rejected[0].cleanup_guidance(), CleanupGuidance::Withheld);
+
+    // Conflicting retry evidence rejects the complete batch instead of publishing its valid prefix.
+    assert_eq!(
+        evaluate(&[valid, attached]),
+        Err(BatchError::ConflictingEvidence {
+            check_id: CheckId::FirewallEndpoint,
+            subject: attached.subject,
+        })
+    );
+    assert_eq!(evaluate(&[valid]).unwrap()[0].savings(), Some(100));
+    assert_eq!(evaluate(&[attached]).unwrap()[0], rejected[0]);
+
+    let mut missing_inventory = firewall();
+    missing_inventory.observation = Some(observation_with_associations(
+        FIREWALL_POLICY,
+        subject,
+        interval(FIREWALL_POLICY),
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        None,
+    ));
+    assert_eq!(
+        assess(&missing_inventory).signal(),
+        Some(Signal::Firewall(AttachmentState::Unknown))
+    );
+    assert_eq!(
+        assess(&missing_inventory).decision(),
+        CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+    );
+    assert_eq!(assess(&missing_inventory).component(), None);
+    assert_eq!(assess(&missing_inventory).savings(), None);
+    assert_eq!(
+        assess(&missing_inventory).cleanup_guidance(),
+        CleanupGuidance::Withheld
+    );
+    let partial = observation_with_associations(
+        FIREWALL_POLICY,
+        subject,
+        interval(FIREWALL_POLICY),
+        ScopeOutcome::Partial,
+        7,
+        false,
+        false,
+        None,
+        Some(&[association]),
+    );
+    let mut incomplete = firewall();
+    incomplete.observation = Some(partial);
+    assert_eq!(assess(&incomplete).component(), None);
+    assert_eq!(assess(&incomplete).savings(), None);
+    assert_eq!(
+        assess(&incomplete).cleanup_guidance(),
+        CleanupGuidance::Withheld
+    );
 }
 
 #[test]

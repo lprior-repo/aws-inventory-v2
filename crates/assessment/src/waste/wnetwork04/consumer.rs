@@ -23,10 +23,15 @@ mod batch;
 #[cfg(not(inventory_verus))]
 #[path = "consumer/price.rs"]
 mod price;
+#[cfg(not(inventory_verus))]
+#[path = "consumer/report.rs"]
+mod report;
 #[path = "consumer/signal.rs"]
 mod signal;
 #[cfg(not(inventory_verus))]
 pub use batch::evaluate;
+#[cfg(not(inventory_verus))]
+pub use report::{ReportProjectionError, evaluate_savings_batch};
 use signal::{core_signal, effective_signal, related_path_valid};
 
 pub const MAX_BATCH_EVIDENCE: usize = 4096;
@@ -95,6 +100,21 @@ pub enum ObservationRejection {
     InvalidInterval,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirewallEndpointAssociation<'a> {
+    firewall_id: &'a str,
+    endpoint_id: &'a str,
+}
+
+impl<'a> FirewallEndpointAssociation<'a> {
+    pub const fn new(firewall_id: &'a str, endpoint_id: &'a str) -> Self {
+        Self {
+            firewall_id,
+            endpoint_id,
+        }
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundObservation<'a> {
@@ -109,6 +129,7 @@ pub struct BoundObservation<'a> {
     scope: ScopeState,
     provenance: [u8; 32],
     provenance_valid: bool,
+    observed_attachment: Option<AttachmentState>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -150,6 +171,7 @@ impl<'a> BoundObservation<'a> {
         source_mask: u8,
         scope: ScopeState,
         provenance_valid: bool,
+        observed_attachment: Option<AttachmentState>,
     ) -> Self {
         Self {
             check_id,
@@ -163,6 +185,7 @@ impl<'a> BoundObservation<'a> {
             scope,
             provenance: [1; 32],
             provenance_valid,
+            observed_attachment,
         }
     }
 }
@@ -346,6 +369,7 @@ impl<'a> ObservationEvidence<'a> {
         subject: Subject<'a>,
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
+        firewall_associations: Option<&[FirewallEndpointAssociation<'_>]>,
     ) -> Self {
         let policy = policy(check_id);
         if !valid_absolute_interval(policy, interval) {
@@ -353,6 +377,47 @@ impl<'a> ObservationEvidence<'a> {
         }
         let required_sources = sources_for_subject(check_id, subject);
         let expected = required_source_mask_for_subject(check_id, subject);
+        if firewall_associations.is_some_and(|associations| {
+            associations.len() > 4096
+                || associations.iter().any(|association| {
+                    association.firewall_id.is_empty() || association.endpoint_id.is_empty()
+                })
+                || associations.windows(2).any(|pair| {
+                    (pair[0].firewall_id, pair[0].endpoint_id)
+                        >= (pair[1].firewall_id, pair[1].endpoint_id)
+                })
+        }) {
+            return Self::Rejected(ObservationRejection::InvalidSource);
+        }
+        let observed_attachment = match check_id {
+            CheckId::FirewallEndpoint => Some(match firewall_associations {
+                None => AttachmentState::Unknown,
+                Some(associations)
+                    if associations.iter().any(|association| {
+                        association.firewall_id == subject.related.firewall_id.unwrap_or("")
+                            && association.endpoint_id == subject.resource_id
+                    }) =>
+                {
+                    AttachmentState::Attached
+                }
+                Some(associations)
+                    if associations
+                        .iter()
+                        .any(|association| association.endpoint_id == subject.resource_id) =>
+                {
+                    AttachmentState::Unknown
+                }
+                Some(_) => AttachmentState::Unattached,
+            }),
+            CheckId::Accelerator
+                if firewall_associations.is_none_or(|associations| associations.is_empty()) =>
+            {
+                None
+            }
+            CheckId::Accelerator => {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+        };
         if !related_path_valid(check_id, subject)
             || (check_id == CheckId::Accelerator
                 && subject.related.listener_id.is_none()
@@ -412,7 +477,7 @@ impl<'a> ObservationEvidence<'a> {
         }
 
         let mut hasher = blake3::Hasher::new();
-        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v5\0");
+        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v6\0");
         hash_bytes(&mut hasher, check_id.stable_id().as_bytes());
         hash_bytes(&mut hasher, subject.account.as_bytes());
         hash_bytes(&mut hasher, subject.region.as_bytes());
@@ -424,6 +489,21 @@ impl<'a> ObservationEvidence<'a> {
         hash_optional(&mut hasher, subject.related.endpoint_group_id);
         hasher.update(&interval.start_ms.to_le_bytes());
         hasher.update(&interval.end_ms.to_le_bytes());
+        hasher.update(&[u8::from(firewall_associations.is_some())]);
+        if let Some(attachment) = observed_attachment {
+            hash_bytes(
+                &mut hasher,
+                match attachment {
+                    AttachmentState::Unattached => b"attachment:unattached",
+                    AttachmentState::Attached => b"attachment:attached",
+                    AttachmentState::Unknown => b"attachment:unknown",
+                },
+            );
+        }
+        for association in firewall_associations.unwrap_or_default() {
+            hash_bytes(&mut hasher, association.firewall_id.as_bytes());
+            hash_bytes(&mut hasher, association.endpoint_id.as_bytes());
+        }
         for source in required_sources {
             let (service, operation) = source.split_once(':').unwrap();
             let Some(evidence) = scopes.iter().find(|evidence| {
@@ -461,6 +541,7 @@ impl<'a> ObservationEvidence<'a> {
             scope: scope_state,
             provenance: *hasher.finalize().as_bytes(),
             provenance_valid: true,
+            observed_attachment,
         })
     }
 }

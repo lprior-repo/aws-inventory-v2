@@ -67,6 +67,11 @@ fn observation_for(
             required_source_mask_for_subject(policy.id, subject),
             ScopeState::Complete,
             provenance_valid,
+            if policy.id == CheckId::FirewallEndpoint {
+                Some(AttachmentState::Unattached)
+            } else {
+                None
+            },
         ),
     )
 }
@@ -252,6 +257,7 @@ fn witness_public_provenance_is_genuine() {
                 required_source_mask(policy.id) ^ 1,
                 ScopeState::Complete,
                 true,
+                Some(AttachmentState::Unattached),
             ),
         ),
     );
@@ -340,6 +346,48 @@ fn witness_public_accelerator_inventory_path() {
 fn witness_public_counterexample_guidance_and_recovery() {
     let valid = evidence(FIREWALL_POLICY, 100);
     assert(assess(&valid).savings() == Some(100));
+    let mut inventory_attached = valid;
+    inventory_attached.observation = Some(
+        ObservationEvidence::Bound(
+            BoundObservation::witness(
+                FIREWALL_POLICY.id,
+                subject_for(FIREWALL_POLICY),
+                interval_for(FIREWALL_POLICY),
+                required_source_mask(FIREWALL_POLICY.id),
+                ScopeState::Complete,
+                true,
+                Some(AttachmentState::Attached),
+            ),
+        ),
+    );
+    assert(inventory_attached.signal == Some(Signal::Firewall(AttachmentState::Unattached)));
+    assert(assess(&inventory_attached).decision() == CoreDecision::NoMatch(
+        NoMatchReason::ActiveCounterexample,
+    ));
+    assert(assess(&inventory_attached).component().is_none());
+    assert(assess(&inventory_attached).savings() == None);
+    assert(assess(&inventory_attached).cleanup_guidance() == CleanupGuidance::Withheld);
+
+    let mut missing_associations = valid;
+    missing_associations.observation = Some(
+        ObservationEvidence::Bound(
+            BoundObservation::witness(
+                FIREWALL_POLICY.id,
+                subject_for(FIREWALL_POLICY),
+                interval_for(FIREWALL_POLICY),
+                required_source_mask(FIREWALL_POLICY.id),
+                ScopeState::Complete,
+                true,
+                None,
+            ),
+        ),
+    );
+    assert(assess(&missing_associations).decision() == CoreDecision::NotAssessed(
+        NotAssessedReason::UnknownSignal,
+    ));
+    assert(assess(&missing_associations).component().is_none());
+    assert(assess(&missing_associations).savings() == None);
+
     let mut active = valid;
     active.signal = Some(Signal::Firewall(AttachmentState::Attached));
     assert(assess(&active).decision() == CoreDecision::NoMatch(
