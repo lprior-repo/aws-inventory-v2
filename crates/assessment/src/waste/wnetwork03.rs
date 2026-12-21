@@ -420,15 +420,33 @@ fn series_complete(series: &VpnSeries) -> bool {
             complete == series_complete_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    for (position, (sample, present)) in
-        series.samples.iter().zip(series.present.iter()).enumerate()
-    {
-        if !present || usize::try_from(sample.day_offset).ok() != Some(position) {
+    while index < VPN_SERIES_DAYS {
+        let Some(sample) = series.samples.get(index) else {
+            return false;
+        };
+        let Some(present) = series.present.get(index) else {
+            return false;
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(*sample == series.samples@[index as int]);
+            assert(*present == series.present@[index as int]);
+        }
+        if !*present || usize::try_from(sample.day_offset).ok() != Some(index) {
             complete = false;
         }
         #[cfg(inventory_verus)]
         proof! {
             reveal(series_complete_partial_spec);
+            assert(series.present@[index as int] == *present);
+            assert(series.samples@[index as int].day_offset == sample.day_offset);
+            assert((usize::try_from(sample.day_offset).ok() == Some(index))
+                == (sample.day_offset as int == index as int));
+            assert(series_complete_partial_spec(*series, index as int + 1)
+                == (series_complete_partial_spec(*series, index as int)
+                    && *present
+                    && sample.day_offset as int == index as int));
+            assert(complete == series_complete_partial_spec(*series, index as int + 1));
         }
         index += 1;
     }
@@ -450,7 +468,14 @@ fn series_values_valid(series: &VpnSeries) -> bool {
             valid == series_values_valid_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    for sample in series.samples.iter() {
+    while index < VPN_SERIES_DAYS {
+        let Some(sample) = series.samples.get(index) else {
+            return false;
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(*sample == series.samples@[index as int]);
+        }
         if sample.traffic_bytes < 0
             || sample.traffic_bytes > i128::from(i64::MAX)
             || sample.tunnels_up < 0
@@ -460,6 +485,13 @@ fn series_values_valid(series: &VpnSeries) -> bool {
         #[cfg(inventory_verus)]
         proof! {
             reveal(series_values_valid_partial_spec);
+            assert(series.samples@[index as int].traffic_bytes == sample.traffic_bytes);
+            assert(series.samples@[index as int].tunnels_up == sample.tunnels_up);
+            assert(series_values_valid_partial_spec(*series, index as int + 1)
+                == (series_values_valid_partial_spec(*series, index as int)
+                    && 0 <= sample.traffic_bytes <= i64::MAX
+                    && sample.tunnels_up >= 0));
+            assert(valid == series_values_valid_partial_spec(*series, index as int + 1));
         }
         index += 1;
     }
@@ -481,13 +513,25 @@ fn series_any_up(series: &VpnSeries) -> bool {
             any_up == series_any_up_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    for sample in series.samples.iter() {
+    while index < VPN_SERIES_DAYS {
+        let Some(sample) = series.samples.get(index) else {
+            return false;
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(*sample == series.samples@[index as int]);
+        }
         if sample.tunnels_up > 0 {
             any_up = true;
         }
         #[cfg(inventory_verus)]
         proof! {
             reveal(series_any_up_partial_spec);
+            assert(series.samples@[index as int].tunnels_up == sample.tunnels_up);
+            assert(series_any_up_partial_spec(*series, index as int + 1)
+                == (series_any_up_partial_spec(*series, index as int)
+                    || sample.tunnels_up > 0));
+            assert(any_up == series_any_up_partial_spec(*series, index as int + 1));
         }
         index += 1;
     }
@@ -513,11 +557,22 @@ fn series_total(series: &VpnSeries) -> i128 {
             total as int == series_partial_total_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    for sample in series.samples.iter() {
+    while index < VPN_SERIES_DAYS {
+        let Some(sample) = series.samples.get(index) else {
+            return total;
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(*sample == series.samples@[index as int]);
+        }
         total = total + sample.traffic_bytes;
         #[cfg(inventory_verus)]
         proof! {
             reveal(series_partial_total_spec);
+            assert(series.samples@[index as int].traffic_bytes == sample.traffic_bytes);
+            assert(series_partial_total_spec(*series, index as int + 1)
+                == series_partial_total_spec(*series, index as int) + sample.traffic_bytes as int);
+            assert(total as int == series_partial_total_spec(*series, index as int + 1));
         }
         index += 1;
     }
