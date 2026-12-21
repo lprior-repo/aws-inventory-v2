@@ -134,6 +134,7 @@ pub(super) struct RateComponentAuthority {
     pub(super) effective_date: (u16, u8, u8),
 }
 
+#[cfg(not(inventory_verus))]
 impl RateAuthority {
     pub(super) fn matches(
         &self,

@@ -34,7 +34,11 @@ verus! {
             && result.write_rate_per_unit_hour == None
             && result.authority.is_none(),
     {
-        DynamoDbRates::resolved(1i128)
+        DynamoDbRates {
+            read_rate_per_unit_hour: Some(1i128),
+            write_rate_per_unit_hour: None,
+            authority: None,
+        }
     }
 
     exec fn table(
