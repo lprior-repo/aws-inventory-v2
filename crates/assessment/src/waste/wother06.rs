@@ -1,29 +1,3 @@
-//! wother06 — Other waste: unused Amazon MQ broker and idle DocumentDB cluster.
-//!
-//! Pure, deterministic, table-driven; no I/O, no pricing. A hygiene flag alone
-//! never produces a billing claim: an idle finding is explicitly unpriced and
-//! carries only the stable check ID and evidence. Missing required evidence
-//! (dependency scope, 30-day observation interval, the evidenced signal)
-//! yields an explicit not-assessed outcome, never a zero, a negative, or a
-//! savings claim. An active counterexample (signal above threshold on the
-//! required window) never matches. Metric values and thresholds use thousandths
-//! of each declared unit, so fractional CPU values cannot round down into idle.
-//!
-//! Each check ID is isolated: a resource only ever matches the check whose
-//! eligible kind it actually is. Both IDs share one evidence contract: scope
-//! proven for the subject, a complete 30-day observation window, and the
-//! check's evidenced signal in the expected unit. Protection or retention
-//! flags do not change the idle verdict — they block only downstream cleanup
-//! guidance, so the module keeps them as provenance on the finding, not as a
-//! gate on matching.
-//!
-//! There is no cfg-gated algorithm mirror: types and constants are defined
-//! once via the `wother_codes!` wrapper (the `fact_codes!` pattern), and both
-//! Verus and cargo compile the same single `classify` body, which is verified
-//! against `classify_spec`. The current-only savings projection is exercised
-//! through the real report consumer, `crate::report::csv::savings`, with `None`
-//! amounts: the hygiene flag never fabricates a priced amount and unknown is
-//! never recast as zero.
 
 macro_rules! wother_codes {
     ($($item:item)*) => {
@@ -61,9 +35,7 @@ pub enum ResourceKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
-    /// AWS/AmazonMQ: CurrentConnectionsCount Maximum, milli-count per day.
     Connections,
-    /// AWS/DocDB: CPUUtilization Maximum, milli-percent.
     CpuPercent,
 }
 
@@ -86,7 +58,6 @@ pub struct Rule {
     pub signal: Signal,
     pub unit: SignalUnit,
     pub metric: MetricId,
-    /// Idle threshold in thousandths of the declared signal unit.
     pub idle_threshold_milli: i64,
     pub lookback_days: u16,
 }
@@ -94,49 +65,34 @@ pub struct Rule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub kind: ResourceKind,
-    /// The dependency scope is proven to be this subject's own scope.
     pub scope_matches: bool,
     pub signal: Signal,
     pub unit: SignalUnit,
-    /// Exact AWS namespace/metric/statistic identity validated at intake.
     pub metric: MetricId,
-    /// Days of observations actually present in the window.
     pub observed_days: u16,
-    /// Every day of the lookback was observed and none were partial.
     pub window_complete: bool,
-    /// Maximum daily aggregate in thousandths of its declared unit; None = absent.
     pub max_value: Option<i64>,
-    /// A delete-protection or backup-retention flag is active. Provenance
-    /// only: it never turns an idle finding into a non-finding or a priced one.
     pub protected: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NotAssessedReason {
-    /// Dependency scope unproven for this subject.
     MissingScope,
-    /// The required lookback interval is absent or partial.
     MissingInterval,
-    /// The evidenced signal itself is absent.
     MissingSignal,
-    /// A different signal or unit was supplied.
     WrongSignal,
     InvalidValue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Classification {
-    /// The check's hygiene conditions hold. Explicitly unpriced.
     FindingUnpriced,
     NotAssessed(NotAssessedReason),
-    /// The signal proves activity above the threshold on the window.
     NotEligible,
 }
 
-/// MQ: zero concurrent connections every day of the lookback.
 pub const LOOKBACK_DAYS: u16 = 30;
 pub const MQ_IDLE_THRESHOLD: i64 = flux_core::MQ_IDLE_THRESHOLD;
-/// DocumentDB: CPU utilization at most 1 percent every day of the lookback.
 pub const DOCDB_IDLE_THRESHOLD: i64 = 1;
 pub const DOCDB_IDLE_THRESHOLD_MILLI: i64 = flux_core::DOCDB_IDLE_THRESHOLD_MILLI;
 }
@@ -293,8 +249,6 @@ pub const RULES: [Rule; 2] = [
     rule_for(CheckId::IdleDocumentDbCluster),
 ];
 
-/// Return cleanup guidance only for a confirmed idle finding with no active
-/// protection or retention flag; uncertainty never yields an action.
 pub fn cleanup_guidance(check: CheckId, evidence: &Evidence) -> Option<&'static str> {
     if evidence.protected || !matches!(classify(check, *evidence), Classification::FindingUnpriced)
     {
@@ -308,7 +262,6 @@ pub fn cleanup_guidance(check: CheckId, evidence: &Evidence) -> Option<&'static 
     }
 }
 
-/// Ordered policy rows, with an explicit identity per resource kind.
 pub const fn rules() -> &'static [Rule; 2] {
     &RULES
 }
@@ -436,13 +389,10 @@ pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     }
 }
 impl Classification {
-    /// Hygiene findings are unpriced by construction: the check never yields
-    /// an amount, so a consumer may only pass `None` for these.
     pub const fn is_unpriced_finding(self) -> bool {
         matches!(self, Classification::FindingUnpriced)
     }
 
-    /// Missing evidence is unknown, never a zero and never proof of completion.
     pub const fn is_not_assessed(self) -> bool {
         matches!(self, Classification::NotAssessed(_))
     }
@@ -456,8 +406,6 @@ impl CheckId {
         }
     }
 
-    /// The inventory kinds this ID can ever match; any other kind is
-    /// not-eligible, so a check never fabricates a match for the wrong kind.
     pub const fn eligible_kinds(self) -> &'static [&'static str] {
         match self {
             Self::UnusedMqBroker => &["AWS::AmazonMQ::Broker"],
@@ -465,7 +413,6 @@ impl CheckId {
         }
     }
 
-    /// AWS source and evidenced signal per check.
     pub const fn evidenced_signal(self) -> &'static str {
         match self {
             Self::UnusedMqBroker => "AWS/AmazonMQ CurrentConnectionsCount Maximum (Count)",

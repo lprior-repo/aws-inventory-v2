@@ -1,4 +1,3 @@
-//! Flux contracts are attached to the same production decision core.
 
 #[path = "../../crates/assessment/src/waste/wother06.rs"]
 mod wother06;

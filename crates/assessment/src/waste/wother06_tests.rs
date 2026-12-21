@@ -596,7 +596,6 @@ fn recommendation_for<'a>(
     Ok(recommendations)
 }
 
-// ---- per-ID positive: only its ID, explicit unpriced reason ----
 
 #[test]
 fn mq_zero_connections_flags_unpriced() {
@@ -645,8 +644,6 @@ fn table_has_distinct_rules_and_never_permits_priced_amounts() {
 
 #[test]
 fn mq_hygiene_finding_only_matches_its_own_id() {
-    // The DocumentDB evidence through the MQ ID is kind-isolated, so only
-    // the MQ ID with MQ evidence produces the MQ finding.
     let docdb_on_mq = ev(
         ResourceKind::DocumentDbCluster,
         Signal::Connections,
@@ -656,7 +653,6 @@ fn mq_hygiene_finding_only_matches_its_own_id() {
     assert_eq!(classify(MQ, docdb_on_mq), Classification::NotEligible);
 }
 
-// ---- active counterexample: no match ----
 
 #[test]
 fn mq_one_connection_is_not_eligible() {
@@ -680,7 +676,6 @@ fn docdb_cpu_above_threshold_is_not_eligible() {
     assert_eq!(classify(DOCDB, c), Classification::NotEligible);
 }
 
-// ---- threshold exactness either side ----
 
 #[test]
 fn docdb_threshold_boundary_is_exact() {
@@ -718,7 +713,6 @@ fn mq_threshold_boundary_is_exact() {
     assert_eq!(classify(MQ, above), Classification::NotEligible);
 }
 
-// ---- missing evidence: unknown, never zero or savings ----
 
 #[test]
 fn missing_scope_is_not_assessed() {
@@ -926,7 +920,6 @@ fn negative_observation_is_invalid_value() {
     );
 }
 
-// ---- kind isolation ----
 
 #[test]
 fn wrong_kind_is_not_eligible_for_each_id() {
@@ -956,7 +949,6 @@ fn wrong_kind_is_not_eligible_for_each_id() {
     );
 }
 
-// ---- protection/retention provenance does not gate matching ----
 
 #[test]
 fn protected_flag_blocks_cleanup_guidance_but_not_classification() {
@@ -978,7 +970,6 @@ fn protected_flag_blocks_cleanup_guidance_but_not_classification() {
     );
 }
 
-// ---- stable IDs and evidence text ----
 
 #[test]
 fn check_id_strings_are_stable() {
@@ -996,7 +987,6 @@ fn check_id_strings_are_stable() {
     );
 }
 
-// ---- projection: classification to finding, dedupe, consumer ----
 
 #[test]
 fn finding_exists_exactly_for_flagged_classification() -> Result<(), Box<dyn Error>> {

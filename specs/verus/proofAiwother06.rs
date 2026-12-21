@@ -7,8 +7,6 @@ use wother06::*;
 
 verus! {
 
-/// Deployed MQ example: zero concurrent connections on every day of the
-/// complete 30-day lookback => FindingUnpriced for the MQ ID only.
 fn witness_mq_unpriced() {
     let ev = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -25,8 +23,6 @@ fn witness_mq_unpriced() {
     assert(result == Classification::FindingUnpriced);
 }
 
-/// Deployed DocumentDB example: CPU utilization at most 1 percent every day
-/// of the complete lookback => FindingUnpriced for the DocDB ID only.
 fn witness_docdb_unpriced() {
     let ev = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -43,8 +39,6 @@ fn witness_docdb_unpriced() {
     assert(result == Classification::FindingUnpriced);
 }
 
-/// Missing evidence stays unknown: an unproven dependency scope is
-/// NotAssessed(MissingScope) — never a zero, never a savings claim.
 fn witness_missing_scope_not_assessed() {
     let ev = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -61,7 +55,6 @@ fn witness_missing_scope_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingScope));
 }
 
-/// The deployed DocDB policy also fails closed when dependency scope is unknown.
 fn witness_docdb_missing_scope_not_assessed() {
     let ev = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -78,8 +71,6 @@ fn witness_docdb_missing_scope_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingScope));
 }
 
-/// A partial lookback window is NotAssessed(MissingInterval): the finding
-/// requires the full interval, not a sample of it.
 fn witness_missing_interval_not_assessed() {
     let partial = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -109,8 +100,6 @@ fn witness_missing_interval_not_assessed() {
     assert(absent_result == Classification::NotAssessed(NotAssessedReason::MissingInterval));
 }
 
-/// Active counterexample: a positive maximum on the full window never
-/// matches. MQ needs exactly zero, so one connection is NotEligible.
 fn witness_active_counterexample_not_eligible() {
     let active = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -127,7 +116,6 @@ fn witness_active_counterexample_not_eligible() {
     assert(result == Classification::NotEligible);
 }
 
-/// A non-matching deployed resource kind is NotEligible for both check IDs.
 fn witness_kind_isolation() {
     let ev = Evidence {
         kind: ResourceKind::Other,
@@ -146,7 +134,6 @@ fn witness_kind_isolation() {
     assert(docdb_result == Classification::NotEligible);
 }
 
-/// Thresholds are checked on the deployed classifier for each ID at both sides.
 fn witness_threshold_either_side() {
     let mq_idle = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -183,8 +170,6 @@ fn witness_threshold_either_side() {
     assert(docdb_active_result == Classification::NotEligible);
 }
 
-/// Boundary exactness: DocDB at exactly 1 percent flags, at one thousandth
-/// above that the cluster is active and does not.
 fn witness_threshold_boundary() {
     let at = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -204,7 +189,6 @@ fn witness_threshold_boundary() {
     assert(above_result == Classification::NotEligible);
 }
 
-/// A negative observation is InvalidValue, never idle, never priced.
 fn witness_negative_value_invalid() {
     let ev = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -221,8 +205,6 @@ fn witness_negative_value_invalid() {
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidValue));
 }
 
-/// An absent signal value is MissingSignal: unknown stays unknown and is
-/// never recast as zero or as a savings claim.
 fn witness_missing_signal_not_assessed() {
     let ev = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -239,8 +221,6 @@ fn witness_missing_signal_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingSignal));
 }
 
-/// Matching kind, unit, and numeric threshold are insufficient unless the
-/// exact source metric and aggregation statistic match the policy too.
 fn witness_wrong_metric_is_not_assessed() {
     let wrong = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -258,8 +238,6 @@ fn witness_wrong_metric_is_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::WrongSignal));
 }
 
-/// Protection or retention flags are provenance only: they never turn an
-/// idle finding into a non-finding nor gate the classification.
 fn witness_protection_does_not_gate() {
     let ev = Evidence {
         kind: ResourceKind::AmazonMqBroker,
@@ -279,4 +257,4 @@ fn witness_protection_does_not_gate() {
 fn main() {
 }
 
-} // verus!
+}

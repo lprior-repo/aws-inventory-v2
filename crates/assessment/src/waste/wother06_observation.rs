@@ -11,9 +11,7 @@ const LOOKBACK_MS: u64 = 30 * DAY_MS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DailyMetricObservation {
-    /// UTC day boundary for the daily aggregate.
     pub day_start_ms: u64,
-    /// Signal value in thousandths of its declared unit.
     pub value_milli: i64,
 }
 
@@ -130,7 +128,6 @@ fn maximum_daily_value(
         _ => Ok(max_value),
     }
 }
-/// Bind complete daily aggregates to validated AWS metric provenance and the matched resource.
 pub fn evidence_from_daily_series<'a>(
     check: CheckId,
     provenance: &'a SeriesProvenance,

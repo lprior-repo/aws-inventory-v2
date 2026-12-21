@@ -1,8 +1,4 @@
 ---- MODULE AssessmentWother06 ----
-\* This model begins after evidence_from_daily_series has validated the raw daily series,
-\* including uniqueness/completeness of observation days and maximum-value derivation.
-\* It models classifier and consumer behavior for that post-validation Evidence; it does
-\* not prove the raw-series validator. Duplicate-day rejection is a Rust boundary obligation.
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
@@ -70,7 +66,17 @@ PolicyRule(check) ==
 Input(check, resource, ev) ==
     [check |-> check, resource |-> resource, ev |-> ev,
      post_validation |-> TRUE,
-     meter_source |-> Metric(check), meter_unit |-> PolicyRule(check).unit]
+     meter_source |-> Metric(check), meter_unit |-> PolicyRule(check).unit,
+     finding_available |-> TRUE, evidence_linked |-> TRUE,
+     period_matches |-> TRUE, current_finding |-> TRUE,
+     safe_report_binding |-> TRUE,
+     report_admissible |-> TRUE,
+     redacted_identity |-> FALSE,
+     safe_account_visible |-> TRUE,
+     period |-> 1,
+     view_finding_id |-> <<check, resource.id>>,
+     view_evidence_reference |-> <<ev.kind, ev.metric, ev.signal, ev.unit, ev.observed_days>>,
+     view_period |-> 1]
 
 MqPricedInput == Input("unused-mq-broker", MqResource, MqIdleEvidence)
 MqWrongMetricInput == Input("unused-mq-broker", MqResource, MqWrongMetric)
@@ -90,13 +96,24 @@ DocDbOnMqInput == Input("unused-mq-broker", MqResource, DocDbOnMq)
 OtherKindInput == Input("unused-mq-broker", ForeignResource, OtherKind)
 DocDbBoundaryInput == Input("idle-docdb-cluster", DocDbResource, DocDbIdleEvidence)
 DocDbAboveInput == Input("idle-docdb-cluster", DocDbResource, DocDbActive)
+UnboundConsumerInput == [MqPricedInput EXCEPT !.safe_report_binding = FALSE]
+InadmissibleReportInput == [MqPricedInput EXCEPT !.report_admissible = FALSE]
+RedactedConsumerInput == [MqPricedInput EXCEPT !.redacted_identity = TRUE]
+HiddenAccountConsumerInput == [MqPricedInput EXCEPT !.safe_account_visible = FALSE]
+MismatchedConsumerEvidenceInput ==
+    [MqPricedInput EXCEPT !.view_evidence_reference = <<"broker", "wrong-metric", "connections", "count", 30>>]
+MismatchedConsumerPeriodInput == [MqPricedInput EXCEPT !.view_period = 2]
+HistoricalConsumerFindingInput == [MqPricedInput EXCEPT !.current_finding = FALSE]
 
 AllInputs == {MqPricedInput, DocDbPricedInput, MissingScopeInput, MissingIntervalInput,
               BadMeterInput,
               MissingSignalInput, WrongSignalInput, WrongUnitInput, InvalidValueInput,
               ActiveCounterexampleInput, DocDbActiveInput, DocDbOnMqInput,
               OtherKindInput, DocDbBoundaryInput, DocDbAboveInput, MqWrongMetricInput,
-              DocDbMissingScopeInput, DocDbAbovePrecisionInput}
+              DocDbMissingScopeInput, DocDbAbovePrecisionInput, UnboundConsumerInput,
+              MismatchedConsumerEvidenceInput, MismatchedConsumerPeriodInput,
+              HistoricalConsumerFindingInput, InadmissibleReportInput,
+              RedactedConsumerInput, HiddenAccountConsumerInput}
 
 Classify(input) ==
     LET rule == PolicyRule(input.check)
@@ -137,35 +154,102 @@ Result(input) ==
      finding_reason |-> IF IntakeClassify(input) = "finding-unpriced" THEN "field-absent" ELSE "other",
      input |-> input]
 
+FindingID(input) == <<input.check, input.resource.id>>
+EvidenceIdentity(input) == <<input.ev.kind, input.ev.metric, input.ev.signal,
+                               input.ev.unit, input.ev.observed_days>>
+CurrentFinding(input) ==
+    [finding_id |-> input.view_finding_id,
+     evidence_reference |-> input.view_evidence_reference,
+     period |-> input.view_period,
+     current |-> input.current_finding]
+
+Recommendation(input) ==
+    [finding_id |-> FindingID(input),
+     evidence_reference |-> EvidenceIdentity(input),
+     period |-> input.period,
+     amount |-> "none",
+     currency |-> "USD",
+     billing_period |-> "monthly"]
+
+RecommendationMatchesCurrent(input) ==
+    LET finding == CurrentFinding(input)
+        recommendation == Recommendation(input)
+    IN recommendation.finding_id = finding.finding_id
+       /\ recommendation.evidence_reference = finding.evidence_reference
+       /\ recommendation.period = finding.period
+       /\ finding.current
+       /\ recommendation.amount = "none"
+
+ConsumerFindingMatches(input) ==
+    input.finding_available
+    /\ input.evidence_linked
+    /\ input.period_matches
+    /\ input.safe_report_binding
+    /\ input.report_admissible
+    /\ CurrentFinding(input).finding_id = FindingID(input)
+    /\ CurrentFinding(input).evidence_reference = EvidenceIdentity(input)
+    /\ CurrentFinding(input).period = input.period
+    /\ RecommendationMatchesCurrent(input)
+
+CSVDataRow(input) ==
+    [account |-> IF input.safe_account_visible /\ ~input.redacted_identity
+                 THEN input.resource.account ELSE "",
+     amount |-> "",
+     currency |-> Recommendation(input).currency,
+     period |-> Recommendation(input).billing_period,
+     coverage |-> "unknown"]
+
+ConsumerResult(input) ==
+    LET result == Result(input)
+        eligible == result.classification = "finding-unpriced"
+        matched == eligible /\ ConsumerFindingMatches(input)
+    IN [classification |-> result.classification,
+        status |-> IF matched THEN "published" ELSE IF eligible THEN "unbound" ELSE "not-matched",
+        finding_id |-> IF matched THEN Recommendation(input).finding_id ELSE "none",
+        evidence_reference |-> IF matched THEN Recommendation(input).evidence_reference ELSE "none",
+        amount |-> IF matched THEN Recommendation(input).amount ELSE "none",
+        csv_rows |-> IF matched THEN <<CSVDataRow(input)>> ELSE <<>>,
+        input |-> input]
+
 NoResult == Result(OtherKindInput)
+NoConsumerResult == ConsumerResult(OtherKindInput)
 
 Calls ==
     CASE Scenario = "happy" -> <<MqPricedInput, DocDbPricedInput>>
       [] Scenario = "failure" -> <<DocDbPricedInput, DocDbMissingScopeInput, DocDbPricedInput>>
-      [] Scenario = "edge" -> <<MqPricedInput, MqWrongMetricInput, BadMeterInput, MqPricedInput>>
+      [] Scenario = "edge" -> <<MqPricedInput, MismatchedConsumerEvidenceInput,
+                                 MismatchedConsumerPeriodInput, HistoricalConsumerFindingInput,
+                                 UnboundConsumerInput, InadmissibleReportInput,
+                                 RedactedConsumerInput, HiddenAccountConsumerInput,
+                                 MqWrongMetricInput, BadMeterInput, MqPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ConsumerResultDomain == {NoConsumerResult} \cup {ConsumerResult(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ consumer_result = NoConsumerResult
     /\ history = <<>>
+    /\ consumer_history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET input == Calls[call]
+           result == Result(input)
+           consumer == ConsumerResult(input)
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = consumer
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "finding-unpriced"
+          /\ consumer_history' = Append(consumer_history, consumer)
+          /\ publication' = IF Len(consumer.csv_rows) > 0
                             THEN <<"unknown">>
                             ELSE <<>>
     /\ IF call < CallLimit
@@ -188,9 +272,12 @@ TypeOK ==
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ consumer_history \in Seq(ConsumerResultDomain)
+    /\ Len(consumer_history) = Len(history)
+    /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<"unknown">>, <<>>}
 
 EvidenceTypes ==
@@ -281,19 +368,38 @@ HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(consumer_history) : consumer_history[i] = ConsumerResult(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
+    /\ (Len(history) > 0 =>
+          /\ consumer_result = ConsumerResult(history[Len(history)].input)
+          /\ consumer_result.classification = history[Len(history)].classification
+          /\ (consumer_result.status = "published" =>
+                /\ consumer_result.amount = "none"
+                /\ consumer_result.finding_id = <<history[Len(history)].input.check, history[Len(history)].input.resource.id>>
+                /\ consumer_result.evidence_reference = EvidenceIdentity(history[Len(history)].input)
+                /\ Len(consumer_result.csv_rows) = 1
+                /\ consumer_result.csv_rows[1].account =
+                     IF consumer_result.input.safe_account_visible /\ ~consumer_result.input.redacted_identity
+                     THEN consumer_result.input.resource.account ELSE ""
+                /\ consumer_result.csv_rows[1].amount = ""
+                /\ consumer_result.csv_rows[1].currency = "USD"
+                /\ consumer_result.csv_rows[1].period = "monthly"
+                /\ consumer_result.csv_rows[1].coverage = "unknown")
+          /\ (consumer_result.status # "published" => consumer_result.csv_rows = <<>>))
+    /\ Len(consumer_history) = Len(history)
 
 NoUnverifiedPublication ==
     /\ public_result.amount = "none"
-    /\ (public_result.classification = "finding-unpriced" <=> publication = <<"unknown">>)
-    /\ (public_result.classification = "finding-unpriced" =>
-          /\ public_result.finding_coverage = "no-coverage"
-          /\ public_result.finding_reason = "field-absent")
+    /\ (Len(consumer_result.csv_rows) > 0 <=> publication = <<"unknown">>)
+    /\ (Len(consumer_result.csv_rows) > 0 =>
+          /\ public_result.classification = "finding-unpriced"
+          /\ consumer_result.amount = "none"
+          /\ consumer_result.csv_rows[1].amount = ""
+          /\ consumer_result.csv_rows[1].coverage = "unknown")
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 Safety == TypeOK /\ EvidenceTypes /\ IntakeRejectsBadMeterBeforeClassification
@@ -306,7 +412,9 @@ HappyWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
+    /\ history[1].input.post_validation = TRUE
     /\ history[1].classification = "finding-unpriced"
+    /\ history[2].input.post_validation = TRUE
     /\ history[2].classification = "finding-unpriced"
     /\ history[1].coverage = "unknown"
     /\ history[2].coverage = "unknown"
@@ -315,18 +423,30 @@ HappyWitness ==
     /\ history[1].finding_coverage = "no-coverage"
     /\ history[1].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
-    /\ consumer_result = history[2]
+    /\ consumer_result.status = "published"
+    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
+    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
+    /\ consumer_result.csv_rows[1].amount = ""
+    /\ consumer_result.csv_rows[1].currency = "USD"
+    /\ consumer_result.csv_rows[1].period = "monthly"
+    /\ consumer_result.csv_rows[1].coverage = "unknown"
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
+    /\ history[1].input.post_validation = TRUE
     /\ history[1].classification = "finding-unpriced"
+    /\ history[2].input.post_validation = TRUE
     /\ history[2].classification = "not-assessed-missing-scope"
     /\ history[2].input.check = "idle-docdb-cluster"
     /\ history[2].savings = "none"
     /\ history[2].coverage = "unknown"
+    /\ consumer_result.status = "published"
+    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
+    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
+    /\ history[3].input.post_validation = TRUE
     /\ history[3].classification = "finding-unpriced"
     /\ history[1].amount = "none"
     /\ history[3].amount = "none"
@@ -335,31 +455,68 @@ FailureWitness ==
     /\ history[3].finding_coverage = "no-coverage"
     /\ history[3].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
-    /\ consumer_result = history[3]
+    /\ consumer_result.status = "published"
+    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
+    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
+    /\ consumer_result.csv_rows[1].amount = ""
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 11
+    /\ history[1].input.post_validation = TRUE
     /\ history[1].classification = "finding-unpriced"
-    /\ history[2].classification = "rejected-invalid-meter"
-    /\ history[2].input.ev.metric # Metric(history[2].input.check)
-    /\ history[2].savings = "none"
-    /\ history[2].coverage = "unknown"
-    /\ history[3].classification = "rejected-invalid-meter"
-    /\ history[3].input.meter_source # Metric(history[3].input.check)
-    /\ history[3].savings = "none"
-    /\ history[3].coverage = "unknown"
+    /\ history[2].input.post_validation = TRUE
+    /\ history[2].classification = "finding-unpriced"
+    /\ history[2].input.view_evidence_reference # EvidenceIdentity(history[2].input)
+    /\ consumer_history[2].status = "unbound"
+    /\ consumer_history[2].csv_rows = <<>>
+    /\ history[3].classification = "finding-unpriced"
+    /\ history[3].input.view_period # history[3].input.period
+    /\ consumer_history[3].status = "unbound"
+    /\ consumer_history[3].csv_rows = <<>>
     /\ history[4].classification = "finding-unpriced"
+    /\ consumer_history[4].input.current_finding = FALSE
+    /\ consumer_history[4].status = "unbound"
+    /\ consumer_history[4].csv_rows = <<>>
+    /\ history[5].classification = "finding-unpriced"
+    /\ history[5].input.safe_report_binding = FALSE
+    /\ consumer_history[5].status = "unbound"
+    /\ consumer_history[5].csv_rows = <<>>
+    /\ history[6].input.post_validation = TRUE
+    /\ history[6].classification = "finding-unpriced"
+    /\ history[6].input.report_admissible = FALSE
+    /\ consumer_history[6].status = "unbound"
+    /\ consumer_history[6].csv_rows = <<>>
+    /\ history[7].classification = "finding-unpriced"
+    /\ history[7].input.redacted_identity = TRUE
+    /\ consumer_history[7].status = "published"
+    /\ consumer_history[7].csv_rows[1].account = ""
+    /\ history[8].classification = "finding-unpriced"
+    /\ history[8].input.safe_account_visible = FALSE
+    /\ consumer_history[8].status = "published"
+    /\ consumer_history[8].csv_rows[1].account = ""
+    /\ history[9].classification = "rejected-invalid-meter"
+    /\ history[9].input.ev.metric # Metric(history[9].input.check)
+    /\ history[9].savings = "none"
+    /\ history[9].coverage = "unknown"
+    /\ history[10].classification = "rejected-invalid-meter"
+    /\ history[10].input.meter_source # Metric(history[10].input.check)
+    /\ history[10].savings = "none"
+    /\ history[10].coverage = "unknown"
+    /\ history[11].classification = "finding-unpriced"
     /\ history[1].amount = "none"
-    /\ history[4].amount = "none"
+    /\ history[11].amount = "none"
     /\ history[1].finding_coverage = "no-coverage"
     /\ history[1].finding_reason = "field-absent"
-    /\ history[4].finding_coverage = "no-coverage"
-    /\ history[4].finding_reason = "field-absent"
+    /\ history[8].finding_coverage = "no-coverage"
+    /\ history[8].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
-    /\ consumer_result = history[4]
+    /\ consumer_result.status = "published"
+    /\ consumer_result.finding_id = <<"unused-mq-broker", "b-wother06">>
+    /\ consumer_result.evidence_reference = EvidenceIdentity(MqPricedInput)
+    /\ consumer_result.csv_rows[1].amount = ""
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

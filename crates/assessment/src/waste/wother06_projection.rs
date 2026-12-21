@@ -16,7 +16,6 @@ pub const CURRENCY: &str = "USD";
 pub const SUBJECT_MQ: &[u8] = b"b-wother06";
 pub const SUBJECT_DOCDB: &[u8] = b"docdb-wother06";
 
-/// One real daily metric series offered to the current-report consumer.
 #[derive(Clone, Copy, Debug)]
 pub struct CurrentObservation<'a> {
     pub check: CheckId,
@@ -64,9 +63,6 @@ struct BatchIdentity<'a> {
     context: EvidenceContext,
 }
 
-/// Join source daily series to exact current findings and build only unpriced
-/// savings inputs. Duplicate observations collapse; conflicting subject rows
-/// fail the whole batch before a report can be encoded.
 pub fn current_savings_inputs<'data>(
     view: &AssessmentView<'data>,
     observations: &[CurrentObservation<'_>],
@@ -207,7 +203,6 @@ fn is_historical(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
         .any(|historical| historical.finding() == finding.finding())
 }
 
-/// Execute the batch projection and the existing CSV consumer atomically.
 pub fn encode_current_savings_csv<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'data>,
@@ -217,8 +212,6 @@ pub fn encode_current_savings_csv<'data>(
     encode_savings_csv(view, safe_report, &inputs).map_err(CurrentProjectionError::from)
 }
 
-/// Source-supplied provenance for an observed resource/window. This ID
-/// transform never invents a reference, time, scope, or observation period.
 #[derive(Clone, Debug)]
 pub struct ObservationProvenance<'a> {
     pub resource: inventory_core::inventory::ResourceKey,
@@ -230,11 +223,9 @@ pub struct ObservationProvenance<'a> {
     pub context: EvidenceContext,
     pub observed_at_ms: u64,
     pub confidence_permille: u16,
-    /// Delete protection or retention present in source resource metadata.
     pub cleanup_blocked: bool,
 }
 
-/// The unpriced hygiene finding for a classified subject.
 fn unpriced_finding(
     check: CheckId,
     subject_key: &[u8],
@@ -261,7 +252,6 @@ fn unpriced_finding(
     .map_err(FactBuildError::from)
 }
 
-/// Project only an eligible classification; wrong-kind observations do not match.
 pub fn finding_for(
     check: CheckId,
     subject_key: &[u8],
@@ -342,7 +332,6 @@ fn validate_resource(
     Ok(())
 }
 
-/// Project one classified finding through the existing savings CSV input boundary.
 pub fn savings_recommendation<'a>(
     check: CheckId,
     subject_key: &[u8],
@@ -416,12 +405,10 @@ fn finding_matches(
         && finding.amount_basis() == AmountBasis::Absent
 }
 
-/// The hygiene policy never supplies a priced amount.
 pub const fn permits_priced_amount(_check: CheckId) -> bool {
     false
 }
 
-/// Return typed not-assessed coverage for validly identified, unavailable evidence.
 pub fn not_assessed_finding(
     check: CheckId,
     subject_key: &[u8],
@@ -526,7 +513,6 @@ pub enum ProjectionError {
     InvalidSavingsInput(#[cfg_attr(not(inventory_verus), source)] SavingsInputError),
 }
 
-/// Dedupe identical observations and fail closed on conflicting observation identity.
 pub fn ingest_findings(findings: &[&Finding]) -> Result<Vec<Finding>, FactError> {
     let mut log = FindingLog::new();
     for finding in findings {
