@@ -734,6 +734,7 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     let forward = assess_batch(&index, &[input, later])?;
     let reverse = assess_batch(&index, &[later, input])?;
     ensure_eq(&forward, &reverse, "batch reordering")?;
+    ensure_eq(forward.len(), 2, "exactly two batch results were expected")?;
     let (first, second) = forward
         .as_slice()
         .split_first()
