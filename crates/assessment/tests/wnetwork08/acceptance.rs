@@ -7,6 +7,7 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use std::collections::BTreeMap;
 
+use existing::{ComponentCharge, NetworkingComponent, NetworkingCostError, NetworkingResource};
 use existing::{
     Currency, FixtureResult, Fixtures, Kind, Money, PriceIndex, PriceInstant, ResourceId,
     ResourceKey, VariableTraffic, ensure, ensure_eq, resolve_networking_price,
@@ -66,6 +67,7 @@ fn assess_policy(fixture: &RealFixture, evidence: SubjectEvidence) -> Assessment
     assess_networking(fixture.bound(evidence), &fixture.index, None)
 }
 
+type RequiredFieldRemoval = (NotAssessedReason, fn(&mut SubjectEvidence));
 fn observation(subject: u64, bytes: Option<i128>) -> SubjectEvidence {
     SubjectEvidence {
         subject,
@@ -156,6 +158,112 @@ fn deployed_example_isolates_id_evidence_and_unpriced_status() -> FixtureResult<
         finding.remediation,
         Some(Remediation::ReviewCrossZoneRouting),
         "remediation",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn shared_price_fixtures_preserve_variable_and_owned_address_evidence() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = existing::all_specs();
+    let load_balancer = fixtures.resource("AWS::ElasticLoadBalancingV2::LoadBalancer")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::LoadBalancer,
+        hours: existing::hours("1")?,
+        shared_address: None,
+    }];
+    let bytes = existing::bytes_spec(&existing::LB_BYTES_DIMS);
+    let priced = resolve_networking_price(
+        &index,
+        existing::evidence(
+            &load_balancer,
+            &resources,
+            &specs,
+            Some(bytes),
+            Some(existing::HOUR_SCALE),
+            fixtures.instant(),
+        ),
+    )?;
+    ensure(
+        priced.is_complete(),
+        "known load-balancer bytes complete the quote",
+    )?;
+    let ComponentCharge::Priced(load_balancer_charge) =
+        existing::charge_for(&priced, NetworkingComponent::LoadBalancer)?
+    else {
+        return Err("load-balancer fixed charge must be priced".into());
+    };
+    ensure_eq(
+        load_balancer_charge.amount(),
+        Money::new(250_000_000, Currency::USD),
+        "fixture load-balancer fixed quote",
+    )?;
+    let VariableTraffic::Bytes {
+        priced: byte_charge,
+        ..
+    } = priced.variable()
+    else {
+        return Err("known fixture bytes must carry an authenticated quote".into());
+    };
+    ensure_eq(
+        byte_charge.amount(),
+        Money::new(90_000_000, Currency::USD),
+        "fixture load-balancer byte quote",
+    )?;
+
+    let nat = fixtures.resource("AWS::EC2::NatGateway")?;
+    let nat_and_address = [
+        NetworkingResource {
+            component: NetworkingComponent::NatGateway,
+            hours: existing::hours("1")?,
+            shared_address: None,
+        },
+        NetworkingResource {
+            component: NetworkingComponent::PublicIpv4,
+            hours: existing::hours("1")?,
+            shared_address: Some("eipalloc-nat"),
+        },
+    ];
+    let owned = resolve_networking_price(
+        &index,
+        existing::evidence_with_owned(
+            &nat,
+            &nat_and_address,
+            &specs,
+            &["eipalloc-nat"],
+            fixtures.instant(),
+        ),
+    )?;
+    ensure(
+        owned.is_fixed_complete(),
+        "owned NAT address has a complete fixed quote",
+    )?;
+    let ComponentCharge::Priced(address_charge) =
+        existing::charge_for(&owned, NetworkingComponent::PublicIpv4)?
+    else {
+        return Err("owned public address charge must be priced".into());
+    };
+    ensure_eq(
+        address_charge.amount(),
+        Money::new(50_000_000, Currency::USD),
+        "owned NAT address fixed quote",
+    )?;
+    existing::ensure_err(
+        resolve_networking_price(
+            &index,
+            existing::evidence(
+                &load_balancer,
+                &resources,
+                &specs,
+                Some(bytes),
+                Some(-1),
+                fixtures.instant(),
+            ),
+        )
+        .err(),
+        NetworkingCostError::NegativeBytes,
+        "fixture resolver rejects negative variable bytes",
     )?;
     Ok(())
 }
@@ -703,7 +811,7 @@ fn active_and_near_miss_counterexamples_never_match() -> FixtureResult<()> {
         assess_policy(&fixture, wrong_policy_evidence),
         Assessment::NoMatch,
         "wrong eligible kind",
-    );
+    )?;
 
     let mut wrong_source = observation(33, Some(ABOVE_THRESHOLD));
     wrong_source.source = Some(EvidenceSource::Other);
@@ -716,7 +824,7 @@ fn active_and_near_miss_counterexamples_never_match() -> FixtureResult<()> {
             }
         ),
         "source",
-    );
+    )?;
     let mut wrong_scope = observation(34, Some(ABOVE_THRESHOLD));
     wrong_scope.scope = Some(DependencyScope::Other);
     ensure(
@@ -728,7 +836,7 @@ fn active_and_near_miss_counterexamples_never_match() -> FixtureResult<()> {
             }
         ),
         "scope",
-    );
+    )?;
     let mut active_source = wrong_source;
     active_source.active_counterexample = true;
     ensure_eq(
@@ -823,7 +931,7 @@ fn protection_blocks_cleanup_guidance_and_all_pricing_without_a_billing_claim() 
             }
         ),
         "protection",
-    );
+    )?;
     ensure_eq(result.remediation(), None, "no cleanup guidance")?;
     ensure_eq(result.priced_amount(), None, "hygiene flag is not billing")?;
 
@@ -837,12 +945,12 @@ fn protection_blocks_cleanup_guidance_and_all_pricing_without_a_billing_claim() 
             }
         ),
         "no authenticated variable-byte quote is supplied",
-    );
+    )?;
     ensure_eq(
         result.priced_amount(),
         None,
         "unproven price is not published",
-    );
+    )?;
     Ok(())
 }
 
@@ -1166,7 +1274,7 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
         "protected report publishes no savings",
     )?;
 
-    let required_fields: [(NotAssessedReason, fn(&mut SubjectEvidence)); 5] = [
+    let required_fields: [RequiredFieldRemoval; 5] = [
         (
             NotAssessedReason::MissingEligibleKind,
             |e: &mut SubjectEvidence| e.kind = None,
