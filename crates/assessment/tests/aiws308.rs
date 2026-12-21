@@ -440,6 +440,149 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
 }
 
 #[test]
+fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), String> {
+    let cases = [
+        (
+            CheckId::StandardIaEarlyDelete,
+            StorageKind::StandardIa,
+            29_u32,
+            29_000_000_000_i128,
+            290_i128,
+        ),
+        (
+            CheckId::OneZoneIaEarlyDelete,
+            StorageKind::OneZoneIa,
+            29_u32,
+            29_000_000_000_i128,
+            290_i128,
+        ),
+        (
+            CheckId::GlacierInstantRetrievalEarlyDelete,
+            StorageKind::GlacierInstantRetrieval,
+            89_u32,
+            89_000_000_000_i128,
+            890_i128,
+        ),
+        (
+            CheckId::GlacierFlexibleRetrievalEarlyDelete,
+            StorageKind::GlacierFlexibleRetrieval,
+            89_u32,
+            89_000_000_000_i128,
+            890_i128,
+        ),
+        (
+            CheckId::GlacierDeepArchiveEarlyDelete,
+            StorageKind::GlacierDeepArchive,
+            179_u32,
+            179_000_000_000_i128,
+            1_790_i128,
+        ),
+    ];
+    let price_index = index()?;
+    for (id, kind, days_short, expected_quantity, expected_amount) in cases {
+        let input = evidence(kind, "bucket-a/maximum-shortfall/version-7", 1);
+        let deleted_at = required(input.deleted_at_day, "deletion day is present")?;
+        assert_eq!(deleted_at, 11);
+        let rate_set = rates(&price_index, deleted_at);
+        let valid =
+            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(valid.len(), 1);
+        let valid_item = required(valid.first(), "valid witness has an outcome")?;
+        assert_eq!(valid_item.check_id, Some(id));
+        let cost = match valid_item.result {
+            Assessment::Cost(cost) => cost,
+            _ => return Err(format!("{id:?} witness must be priced")),
+        };
+        assert_eq!(cost.check_id, id);
+        assert_eq!(cost.evidence, input);
+        assert_eq!(cost.assessment_period_day, deleted_at);
+        assert_eq!(cost.days_short, days_short);
+        assert_eq!(cost.quantity.unit(), Unit::GBMonth);
+        assert_eq!(cost.quantity.amount().scaled_units(), expected_quantity);
+        assert_eq!(cost.amount.unit(), Unit::GBMonth);
+        assert_eq!(cost.amount.amount().scaled_units(), expected_amount);
+        assert_eq!(cost.amount.amount().currency(), currency());
+
+        for (position, other) in CheckId::ALL.into_iter().enumerate() {
+            if other == id {
+                continue;
+            }
+            let other_rate = rate_set
+                .get(position)
+                .copied()
+                .flatten()
+                .ok_or_else(|| format!("missing indexed rate for {other:?}"))?;
+            assert_eq!(
+                inventory_assessment::waste::ws308::assess(
+                    other,
+                    input,
+                    Some(other_rate),
+                    currency(),
+                ),
+                Assessment::NoMatch
+            );
+        }
+
+        let repeated =
+            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(repeated, valid);
+        let report = assess_report(&[input], &price_index, deleted_at, currency())
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(report.len(), 1);
+        let reported = required(report.first(), "valid witness has a report")?;
+        assert_eq!(reported.policy().id, id);
+        assert_eq!(reported.check_id(), id);
+        assert_eq!(reported.subject(), input.subject);
+        assert_eq!(reported.evidence_reference(), input.evidence_reference);
+        assert_eq!(reported.assessment_period_day(), Some(deleted_at));
+        assert!(reported.binds_result());
+        let Assessment::Cost(projected) = reported.result() else {
+            return Err(format!("{id:?} report lost priced witness"));
+        };
+        assert_eq!(projected, cost);
+
+        let mut rejected = input;
+        rejected.stored_from_day = None;
+        let rejected_batch = assess_batch(&[rejected], rate_set, currency())
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(rejected_batch.len(), 1);
+        let rejected_item = required(rejected_batch.first(), "rejected witness has an outcome")?;
+        assert_eq!(rejected_item.check_id, Some(id));
+        assert_eq!(
+            rejected_item.result,
+            Assessment::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+        let rejected_report = assess_report(&[rejected], &price_index, deleted_at, currency())
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(rejected_report.len(), 1);
+        let rejected_report_item =
+            required(rejected_report.first(), "rejected witness has a report")?;
+        assert_eq!(rejected_report_item.check_id(), id);
+        assert_eq!(rejected_report_item.subject(), input.subject);
+        assert_eq!(
+            rejected_report_item.evidence_reference(),
+            input.evidence_reference
+        );
+        assert_eq!(
+            rejected_report_item.assessment_period_day(),
+            Some(deleted_at)
+        );
+        assert_eq!(
+            rejected_report_item.result(),
+            Assessment::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+
+        let recovered =
+            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(recovered, valid);
+        let recovered_report = assess_report(&[input], &price_index, deleted_at, currency())
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(recovered_report, report);
+    }
+    Ok(())
+}
+
+#[test]
 fn pricing_failure_and_observed_absence_do_not_retain_costs_for_any_policy() -> Result<(), String> {
     let cases = [
         (CheckId::StandardIaEarlyDelete, StorageKind::StandardIa, 30),
