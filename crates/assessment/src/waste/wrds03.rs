@@ -125,7 +125,7 @@ pub open spec fn quantities_valid_spec(e: RdsEvidence) -> bool {
         && opt_nonneg(e.backup_retention_days)
         && match (e.proxy_capacity_units, e.observed_needed_capacity_units) {
             (Some(capacity), Some(needed)) => {
-                flux_core::proxy_evidence_quantities_valid(capacity, needed)
+                capacity >= 0 && needed >= 0 && needed <= capacity
             }
             _ => true,
         }

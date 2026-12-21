@@ -1156,7 +1156,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
 #[test]
 fn distinct_valid_prices_for_same_observation_are_rejected() {
     let first = proxy_input("proxy-conflicting-prices", 20, 5, Some(18));
-    let second = proxy_input("proxy-conflicting-prices", 20, 5, Some(20));
+    let second = proxy_input("proxy-conflicting-prices", 20, 5, Some(27));
     let finding = rds_finding_for_input(&first).expect("same observation finding");
     let resource = first.binding.resource.clone();
     let findings = [&finding];
@@ -1165,7 +1165,20 @@ fn distinct_valid_prices_for_same_observation_are_rejected() {
     put_section(&mut builder, &findings, &keys).expect("current finding");
     let view = builder.finish();
 
-    let assessment = assess_rds(&view, &[first.clone(), second.clone()]);
+    let priced = bind_prices(&view, &[first, second]);
+    assert_eq!(priced.len(), 2);
+    assert!(
+        priced
+            .iter()
+            .all(|input| input.cost.pricing_binding.is_some())
+    );
+    let first_cost = priced[0].cost.usd_micros_per_month;
+    let second_cost = priced[1].cost.usd_micros_per_month;
+    assert_eq!(first_cost, Some(18));
+    assert_eq!(second_cost, Some(27));
+    assert_ne!(first_cost, second_cost);
+
+    let assessment = super::assess_rds(&view, &priced);
     assert_eq!(assessment.items().len(), 1);
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -1175,8 +1188,11 @@ fn distinct_valid_prices_for_same_observation_are_rejected() {
         Some(NotAssessedReason::InvalidBinding)
     );
 
-    for ordered in [[first.clone(), second.clone()], [second, first]] {
-        let assessment = assess_rds(&view, &ordered);
+    for ordered in [
+        [priced[0].clone(), priced[1].clone()],
+        [priced[1].clone(), priced[0].clone()],
+    ] {
+        let assessment = super::assess_rds(&view, &ordered);
         assert_eq!(assessment.items().len(), 1);
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
