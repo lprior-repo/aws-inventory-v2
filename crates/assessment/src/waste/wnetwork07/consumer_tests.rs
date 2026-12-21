@@ -785,6 +785,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         (endpoint_input, endpoint_view),
         (endpoint_input, endpoint_view),
         (address_input, address_view),
+        (address_input, address_view),
     ];
     let mismatched = assess_and_publish_batch(
         &index,
@@ -811,6 +812,10 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         endpoint_result.assessment.evidence,
         endpoint_result.observation
     );
+    assert_eq!(
+        endpoint_result.assessment.guidance,
+        Guidance::ReviewRemediation
+    );
     let address_result = valid
         .network
         .assessments
@@ -821,6 +826,10 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
     assert_eq!(
         address_result.assessment.evidence,
         address_result.observation
+    );
+    assert_eq!(
+        address_result.assessment.guidance,
+        Guidance::ReviewRemediation
     );
     assert_eq!(
         valid
@@ -838,6 +847,13 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         valid
             .savings_csv
             .contains("123456789012,3.6,USD,monthly,known\r\n")
+    );
+    assert_eq!(
+        valid
+            .savings_csv
+            .matches("123456789012,3.6,USD,monthly,known\r\n")
+            .count(),
+        1
     );
 
     let mut missing_dependency = observation();
@@ -950,6 +966,71 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
     );
     assert!(!region_report.savings_csv.contains("3.6"));
 
+    let missing_address_region = ConsumerInput {
+        observation: Evidence {
+            region_enabled: None,
+            ..observation()
+        },
+        ..address_input
+    };
+    let address_conflict_report = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[
+            (address_input, address_view),
+            (missing_address_region, address_view),
+        ],
+    )
+    .expect("missing address evidence after valid report");
+    assert_eq!(address_conflict_report.network.total_savings_minor, 0);
+    let address_conflict = address_conflict_report
+        .network
+        .assessments
+        .first()
+        .expect("one conflicted address result");
+    assert_eq!(
+        address_conflict.assessment.decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    assert!(address_conflict.amount.is_none());
+    assert!(address_conflict.provenance.is_none());
+    assert!(address_conflict_report.savings_csv.contains(&format!(
+        "123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
+    )));
+    assert!(!address_conflict_report.savings_csv.contains("3.6"));
+
+    let address_recovered_report = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[
+            (address_input, address_view),
+            (missing_address_region, address_view),
+            (address_input, address_view),
+        ],
+    )
+    .expect("address evidence recovers after conflict");
+    assert_eq!(address_recovered_report.network.total_savings_minor, 360);
+    assert_eq!(
+        address_recovered_report
+            .network
+            .assessments
+            .first()
+            .expect("one recovered address result")
+            .assessment
+            .decision,
+        Decision::Priced { amount_minor: 360 }
+    );
+    assert_eq!(
+        address_recovered_report
+            .savings_csv
+            .matches("123456789012,3.6,USD,monthly,known\r\n")
+            .count(),
+        1
+    );
+    assert_eq!(address_recovered_report.network.assessments.len(), 1);
+
     let missing_retention = ConsumerInput {
         observation: Evidence {
             address_retained: None,
@@ -976,6 +1057,33 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         Decision::Unknown(UnknownReason::MissingRetentionEvidence)
     );
     assert!(!retention_report.savings_csv.contains("3.6"));
+
+    let enabled_address = ConsumerInput {
+        observation: Evidence {
+            region_enabled: Some(true),
+            ..observation()
+        },
+        ..address_input
+    };
+    let enabled_address_report = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[(enabled_address, address_view)],
+    )
+    .expect("enabled-region address no-match report");
+    assert_eq!(enabled_address_report.network.total_savings_minor, 0);
+    assert_eq!(
+        enabled_address_report
+            .network
+            .assessments
+            .first()
+            .expect("one address result")
+            .assessment
+            .decision,
+        Decision::NoMatch
+    );
+    assert!(!enabled_address_report.savings_csv.contains("3.6"));
 
     let active_endpoint = ConsumerInput {
         observation: Evidence {
@@ -1006,6 +1114,40 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
     );
     assert!(!active_endpoint_report.savings_csv.contains("7.2"));
 
+    let protected_endpoint = ConsumerInput {
+        observation: Evidence {
+            protected: true,
+            ..observation()
+        },
+        ..endpoint_input
+    };
+    let protected_endpoint_report = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[(protected_endpoint, endpoint_view)],
+    )
+    .expect("protected endpoint report");
+    assert_eq!(protected_endpoint_report.network.total_savings_minor, 720);
+    let protected_endpoint_result = protected_endpoint_report
+        .network
+        .assessments
+        .first()
+        .expect("one protected endpoint result");
+    assert_eq!(
+        protected_endpoint_result.assessment.decision,
+        Decision::Priced { amount_minor: 720 }
+    );
+    assert_eq!(
+        protected_endpoint_result.assessment.guidance,
+        Guidance::BlockedByProtection
+    );
+    assert!(
+        protected_endpoint_report
+            .savings_csv
+            .contains("123456789012,7.2,USD,monthly,known\r\n")
+    );
+
     let protected_address = ConsumerInput {
         observation: Evidence {
             protected: true,
@@ -1020,18 +1162,25 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         &[(protected_address, address_view)],
     )
     .expect("protected address report");
-    assert_eq!(protected_report.network.total_savings_minor, 0);
+    assert_eq!(protected_report.network.total_savings_minor, 360);
+    let protected_address_result = protected_report
+        .network
+        .assessments
+        .first()
+        .expect("one protected address result");
     assert_eq!(
-        protected_report
-            .network
-            .assessments
-            .first()
-            .expect("one network result")
-            .assessment
-            .guidance,
+        protected_address_result.assessment.decision,
+        Decision::Priced { amount_minor: 360 }
+    );
+    assert_eq!(
+        protected_address_result.assessment.guidance,
         Guidance::BlockedByProtection
     );
-    assert!(!protected_report.savings_csv.contains("3.6"));
+    assert!(
+        protected_report
+            .savings_csv
+            .contains("123456789012,3.6,USD,monthly,known\r\n")
+    );
 
     let retention_locked_address = ConsumerInput {
         observation: Evidence {
@@ -1047,18 +1196,25 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         &[(retention_locked_address, address_view)],
     )
     .expect("retention-locked address report");
-    assert_eq!(retention_locked_report.network.total_savings_minor, 0);
+    assert_eq!(retention_locked_report.network.total_savings_minor, 360);
+    let retention_locked_result = retention_locked_report
+        .network
+        .assessments
+        .first()
+        .expect("one retention-locked address result");
     assert_eq!(
-        retention_locked_report
-            .network
-            .assessments
-            .first()
-            .expect("one network result")
-            .assessment
-            .guidance,
+        retention_locked_result.assessment.decision,
+        Decision::Priced { amount_minor: 360 }
+    );
+    assert_eq!(
+        retention_locked_result.assessment.guidance,
         Guidance::BlockedByRetention
     );
-    assert!(!retention_locked_report.savings_csv.contains("3.6"));
+    assert!(
+        retention_locked_report
+            .savings_csv
+            .contains("123456789012,3.6,USD,monthly,known\r\n")
+    );
 
     let no_rate_index = index(false);
     let unpriced_report = assess_and_publish_batch(
