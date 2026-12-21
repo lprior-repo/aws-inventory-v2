@@ -223,7 +223,7 @@ proptest! {
             let finding_view = view.sections()[0].findings()[0];
             let input = LambdaInput {
                 check,
-                resource: key,
+                resource: key.clone(),
                 evidence: super::LambdaEvidence {
                     function_class: super::FunctionClass::DeployedFunction,
                     retries_observed: true,
