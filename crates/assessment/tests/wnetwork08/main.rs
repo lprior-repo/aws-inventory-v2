@@ -12,7 +12,7 @@ use fixture::{ABOVE_THRESHOLD, NatInput};
 use inventory_assessment::ops::networking_cost::NetworkingEvidence;
 use inventory_assessment::waste::wnetwork08 as waste;
 use waste::{
-    Assessment, DependencyScope, EvidenceSource, NetworkingObservation, NotAssessedReason,
+    Assessment, DependencyScope, EvidenceSource, Finding, NetworkingObservation, NotAssessedReason,
     ObservationInterval, POLICY, POLICY_SPECIFICATION, PolicyId, Remediation, ResourceKind,
     SubjectEvidence, Unit, UnpricedReason, assess, assess_networking, assess_report,
 };
@@ -725,9 +725,56 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
         "report stable ID",
     )?;
     ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.subject),
+        Some(101),
+        "report finding subject binding",
+    )?;
+    ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.bytes),
+        Some(ABOVE_THRESHOLD),
+        "report finding quantity binding",
+    )?;
+    ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.unit),
+        Some(Unit::Bytes),
+        "report finding unit binding",
+    )?;
+    ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.source),
+        Some(EvidenceSource::AwsVpcFlowLogs),
+        "report finding source binding",
+    )?;
+    ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.scope),
+        Some(DependencyScope::CrossZoneNat),
+        "report finding dependency scope binding",
+    )?;
+    ensure_eq(
         valid_item.assessment().priced_amount(),
         None,
         "report has no invented price",
+    )?;
+    ensure_eq(
+        valid_item.assessment().finding().map(|finding| finding.remediation),
+        Some(Some(Remediation::ReviewCrossZoneRouting)),
+        "report retains remediation",
+    )?;
+    ensure_eq(
+        valid_item.assessment(),
+        Assessment::Unpriced {
+            finding: Finding {
+                id: PolicyId::UnnecessaryCrossZoneNatBytes,
+                subject: 101,
+                interval: valid_evidence.interval.ok_or("interval missing")?,
+                source: EvidenceSource::AwsVpcFlowLogs,
+                scope: DependencyScope::CrossZoneNat,
+                unit: Unit::Bytes,
+                bytes: ABOVE_THRESHOLD,
+                remediation: Some(Remediation::ReviewCrossZoneRouting),
+            },
+            reason: UnpricedReason::PriceUnavailable,
+        },
+        "accepted report must retain its exact finding and unpriced reason",
     )?;
     ensure_eq(
         valid_report.published_amounts(),
@@ -811,6 +858,11 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
         rejected.published_amounts(),
         BTreeMap::new(),
         "counterexample no savings",
+    )?;
+    ensure_eq(
+        rejected.items()[0].assessment().finding(),
+        None,
+        "counterexample emits no finding",
     )?;
     ensure_eq(
         rejected.items()[0].assessment(),
