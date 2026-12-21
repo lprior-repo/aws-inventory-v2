@@ -8,7 +8,7 @@ vars == <<phase, input, previousInput, finding, savings, evidence, count>>
 Init == /\ phase = "ready" /\ input = "none" /\ previousInput = "none" /\ finding = "none"
        /\ savings = 0 /\ evidence = "none" /\ count = 0
 Submit(i) == /\ phase = "ready" /\ i \in Inputs \ {"recovery-throughput", "recovery-storage"}
-            /\ input' = i /\ previousInput' = previousInput /\ phase' = "assessed"
+            /\ input' = i /\ previousInput' = i /\ phase' = "assessed"
             /\ finding' = IF i = "throughput-valid" THEN "wrds05.excess_throughput"
                 ELSE IF i = "storage-valid" THEN "wrds05.underused_storage"
                 ELSE "none"
@@ -22,7 +22,7 @@ Recover(i) == /\ phase = "ready" /\ i \in {"recovery-throughput", "recovery-stor
              /\ input' = i /\ phase' = "assessed"
              /\ finding' = IF i = "recovery-throughput" THEN "wrds05.excess_throughput" ELSE "wrds05.underused_storage"
              /\ savings' = IF i = "recovery-throughput" THEN 984 ELSE 300
-             /\ evidence' = "complete" /\ count' = 1 /\ previousInput' = previousInput
+             /\ evidence' = "complete" /\ count' = 1
 Reset == /\ phase = "assessed" /\ phase' = "ready" /\ previousInput' = input
          /\ input' = "none" /\ finding' = "none" /\ savings' = 0 /\ evidence' = "none" /\ count' = 0
 Next == Submit("throughput-valid") \/ Submit("storage-valid") \/ Submit("missing-observation")
@@ -46,6 +46,10 @@ ThroughputFloorUnknown == input = "throughput-floor" /\ finding = "none" /\ savi
 DuplicateOnce == input = "duplicate" /\ count = 1
 RecoveryThroughput == input = "recovery-throughput" /\ previousInput \in AdverseInputs /\ finding = "wrds05.excess_throughput" /\ savings = 984 /\ evidence = "complete"
 RecoveryStorage == input = "recovery-storage" /\ previousInput \in AdverseInputs /\ finding = "wrds05.underused_storage" /\ savings = 300 /\ evidence = "complete"
+RecoveryRequiresAdverse == input \in {"recovery-throughput", "recovery-storage"} => previousInput \in AdverseInputs
+SubmissionRefreshesRecoveryHistory ==
+    phase = "assessed" /\ input \notin {"recovery-throughput", "recovery-storage"}
+        => previousInput = input
 NotReachedHappy == ~HappyThroughput
 NotReachedAdverse == ~AdverseUnknown
 NotReachedBoundary == ~BoundaryEqual
