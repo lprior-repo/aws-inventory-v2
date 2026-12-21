@@ -165,6 +165,22 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() {
         assert_eq!(cost.quantity.unit(), Unit::GBMonth);
         assert_eq!(cost.amount.unit(), Unit::GBMonth);
         assert_eq!(cost.amount.amount().scaled_units(), 10);
+
+        let report = assess_report(&[input], &price_index, input.deleted_at_day.unwrap(), currency())
+            .unwrap();
+        let [reported] = report.as_slice() else {
+            panic!("consumer boundary must publish exactly one outcome for the subject and ID")
+        };
+        assert_eq!(reported.policy().id, id);
+        assert_eq!(reported.check_id(), id);
+        assert_eq!(reported.subject(), input.subject);
+        assert_eq!(reported.evidence_reference(), input.evidence_reference);
+        assert_eq!(reported.assessment_period_day(), Some(10 + threshold - 1));
+        assert!(reported.binds_result());
+        assert!(matches!(reported.result(), Assessment::Cost(component)
+            if component.check_id == id && component.subject == input.subject));
+        assert!(!reported.policy().remediation.contains("delete"));
+
         for other in cases
             .iter()
             .enumerate()
@@ -193,7 +209,34 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() {
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
         assert!(!matches!(unknown[0].result, Assessment::Cost(_)));
+        let missing_report =
+            assess_report(&[rejected], &price_index, input.deleted_at_day.unwrap(), currency())
+                .unwrap();
+        assert_eq!(missing_report.len(), 1);
+        assert_eq!(missing_report[0].check_id(), id);
+        assert_eq!(
+            missing_report[0].result(),
+            Assessment::NotAssessed(NotAssessedReason::MissingObservation)
+        );
 
+        let mut invalid_interval = input;
+        invalid_interval.stored_from_day = Some(input.deleted_at_day.unwrap() + 1);
+        let interval_result = assess_batch(&[invalid_interval], rate_set, currency()).unwrap();
+        assert_eq!(interval_result[0].check_id, Some(id));
+        assert_eq!(
+            interval_result[0].result,
+            Assessment::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+        );
+        assert!(!matches!(interval_result[0].result, Assessment::Cost(_)));
+        let interval_report =
+            assess_report(&[invalid_interval], &price_index, input.deleted_at_day.unwrap(), currency())
+                .unwrap();
+        assert_eq!(interval_report.len(), 1);
+        assert_eq!(interval_report[0].check_id(), id);
+        assert_eq!(
+            interval_report[0].result(),
+            Assessment::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+        );
         let mut incomplete_scope = input;
         incomplete_scope.dependency_scope_complete = false;
         let scope_unknown = assess_batch(&[incomplete_scope], rate_set, currency()).unwrap();
@@ -206,6 +249,82 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() {
 
         let recovered = assess_batch(&[input], rate_set, currency()).unwrap();
         assert_eq!(recovered, result);
+
+        let valid_report = assess_report(&[input], &price_index, input.deleted_at_day.unwrap(), currency())
+            .unwrap();
+        let mut rejected_scope = input;
+        rejected_scope.dependency_scope_complete = false;
+        let rejected_report =
+            assess_report(&[rejected_scope], &price_index, input.deleted_at_day.unwrap(), currency())
+                .unwrap();
+        assert_eq!(rejected_report.len(), 1);
+        assert_eq!(rejected_report[0].check_id(), id);
+        assert_eq!(rejected_report[0].subject(), input.subject);
+        assert_eq!(rejected_report[0].evidence_reference(), input.evidence_reference);
+        assert_eq!(rejected_report[0].assessment_period_day(), Some(input.deleted_at_day.unwrap()));
+        assert_eq!(
+            rejected_report[0].result(),
+            Assessment::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert!(!matches!(rejected_report[0].result(), Assessment::Cost(_)));
+        let recovered_report =
+            assess_report(&[input], &price_index, input.deleted_at_day.unwrap(), currency()).unwrap();
+        assert_eq!(recovered_report, valid_report);
+
+        let mut protected = input;
+        protected.protected_or_retained = true;
+        let protected_result = assess_batch(&[protected], rate_set, currency()).unwrap();
+        assert_eq!(protected_result[0].check_id, Some(id));
+        assert_eq!(
+            protected_result[0].result,
+            Assessment::NotAssessed(NotAssessedReason::ProtectedOrRetained)
+        );
+        let protected_report =
+            assess_report(&[protected], &price_index, protected.deleted_at_day.unwrap(), currency())
+                .unwrap();
+        assert_eq!(protected_report.len(), 1);
+        assert_eq!(protected_report[0].check_id(), id);
+        assert_eq!(
+            protected_report[0].result(),
+            Assessment::NotAssessed(NotAssessedReason::ProtectedOrRetained)
+        );
+        assert!(!protected_report[0].policy().remediation.contains("delete"));
+
+        for days in [threshold, threshold + 1] {
+            let boundary = evidence(kind, "bucket-a/boundary/version-9", days);
+            let boundary_rates = rates(&price_index, boundary.deleted_at_day.unwrap());
+            let boundary_result = assess_batch(&[boundary], boundary_rates, currency()).unwrap();
+            assert_eq!(boundary_result[0].check_id, Some(id));
+            assert_eq!(boundary_result[0].result, Assessment::NoMatch);
+            let boundary_report =
+                assess_report(&[boundary], &price_index, boundary.deleted_at_day.unwrap(), currency())
+                    .unwrap();
+            assert_eq!(boundary_report.len(), 1);
+            assert_eq!(boundary_report[0].check_id(), id);
+            assert_eq!(boundary_report[0].result(), Assessment::NoMatch);
+        }
+
+        let duplicates = assess_batch(&[input, input], rate_set, currency()).unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].check_id, Some(id));
+        assert_eq!(
+            duplicates[0].result,
+            Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        );
+        let duplicate_report =
+            assess_report(&[input, input], &price_index, input.deleted_at_day.unwrap(), currency())
+                .unwrap();
+        let [duplicate_item] = duplicate_report.as_slice() else {
+            panic!("consumer boundary must publish one duplicate outcome per subject and ID")
+        };
+        assert_eq!(duplicate_item.check_id(), id);
+        assert_eq!(duplicate_item.subject(), input.subject);
+        assert_eq!(duplicate_item.evidence_reference(), input.evidence_reference);
+        assert_eq!(duplicate_item.assessment_period_day(), Some(input.deleted_at_day.unwrap()));
+        assert_eq!(
+            duplicate_item.result(),
+            Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        );
     }
 }
 
