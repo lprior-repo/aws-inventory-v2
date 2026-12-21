@@ -27,6 +27,7 @@ use inventory_core::catalog::Catalog;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_core::record::{ContentHash, FieldId, Key, Record, Value};
 use inventory_read::model::StoredResource;
+use proptest::prelude::*;
 use std::collections::BTreeMap;
 use std::error::Error;
 
@@ -978,6 +979,16 @@ fn add_fsx_capture<'a>(
     stored: &'a StoredResource,
     catalog: Option<Catalog<'a>>,
 ) -> Result<Wother03Report<'a>, Wother03ReportError> {
+    add_fsx_capture_with_measurement(finding, stored, catalog, 100, 96 * 1_073_741_824)
+}
+
+fn add_fsx_capture_with_measurement<'a>(
+    finding: &'a Finding,
+    stored: &'a StoredResource,
+    catalog: Option<Catalog<'a>>,
+    capacity_gib: u64,
+    minimum_free_bytes: u64,
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
     let source: &[u8] = b"cloudwatch:AWS/FSx/FreeStorageCapacity";
     let findings = [finding];
     let coverage = [ResourceCoverageEvidence::new(
@@ -999,7 +1010,7 @@ fn add_fsx_capture<'a>(
             dimensions: &dimensions,
             resource_key: &stored.key,
         },
-        value: MetricValue::MinimumBytes(96 * 1_073_741_824),
+        value: MetricValue::MinimumBytes(minimum_free_bytes),
         interval_start_ms: START,
         interval_end_ms: START + LOOKBACK_MS,
         provenance: MetricProvenance::Complete,
@@ -1603,6 +1614,71 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
         )))
     ));
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0303),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn fsx_report_boundary_matches_widened_threshold_oracle(
+        (capacity_gib, free_gib) in (1_u64..=100)
+            .prop_flat_map(|capacity| (Just(capacity), 0_u64..=capacity)),
+    ) {
+        const GIB: u64 = 1_073_741_824;
+        let (finding, key) = setup(
+            "AWS::FSx::FileSystem",
+            CheckId::FsxStaleCapacity.as_str(),
+            PERIOD,
+            b"cloudwatch:AWS/FSx/FreeStorageCapacity",
+            [8; 32],
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let capacity = i64::try_from(capacity_gib)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let stored = capture_stored(
+            key,
+            [(101, Value::Int(capacity)), (102, Value::Bool(false))],
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let free_bytes = free_gib * GIB;
+        let report = add_fsx_capture_with_measurement(
+            &finding,
+            &stored,
+            None,
+            capacity_gib,
+            free_bytes,
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let [capture] = report.captures() else {
+            return Err(TestCaseError::fail("FSx report omitted the policy capture"));
+        };
+        let capacity_bytes = capacity_gib * GIB;
+        let expected = if u128::from(free_bytes) * 10 >= u128::from(capacity_bytes) * 9 {
+            Outcome::Observed {
+                id: CheckId::FsxStaleCapacity,
+                signal: Signal::FsxCapacityUnderused {
+                    free_bytes,
+                    capacity_bytes,
+                },
+            }
+        } else {
+            Outcome::NotMatched
+        };
+        prop_assert_eq!(capture.assessment().check_id(), CheckId::FsxStaleCapacity);
+        prop_assert_eq!(capture.assessment().outcome(), expected);
+        prop_assert_eq!(
+            capture.assessment().price_component(),
+            inventory_assessment::waste::wother03::PriceComponent::NotApplicable
+        );
+        prop_assert_eq!(
+            report.savings_csv(),
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n")
+        );
+    }
 }
 
 #[test]
