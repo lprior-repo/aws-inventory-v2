@@ -10,17 +10,17 @@ pub fn zero_connection_exact_window_is_accepted() -> bool {
     rds_core::zero_connection_window_observed(true, 30, 30)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn zero_connection_short_window_is_unknown() -> bool {
     !rds_core::zero_connection_window_observed(true, 29, 30)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn zero_connection_missing_window_is_unknown() -> bool {
     !rds_core::zero_connection_window_observed(false, 30, 30)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn zero_connection_counterexample_is_rejected() -> bool {
     rds_core::connections_nonzero(1)
 }
@@ -35,12 +35,12 @@ pub fn low_cpu_memory_exact_window_is_accepted() -> bool {
     rds_core::low_cpu_memory_window_observed(true, 30, 30)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_missing_dependency_is_unknown() -> bool {
     !rds_core::low_cpu_memory_window_observed(false, 30, 30)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_short_window_is_unknown() -> bool {
     !rds_core::low_cpu_memory_window_observed(true, 29, 30)
 }
@@ -50,7 +50,7 @@ pub fn low_cpu_memory_boundary_percentages_are_valid() -> bool {
     rds_core::cpu_memory_percentages_valid(0, 100)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_out_of_range_percent_is_invalid() -> bool {
     !rds_core::cpu_memory_percentages_valid(101, 40)
 }
@@ -60,12 +60,12 @@ pub fn low_cpu_memory_exact_headroom_boundary_is_eligible() -> bool {
     !rds_core::cpu_memory_is_active(14, 60, 15, 60)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_cpu_boundary_is_active() -> bool {
     rds_core::cpu_memory_is_active(15, 40, 15, 60)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_memory_boundary_is_active() -> bool {
     rds_core::cpu_memory_is_active(5, 61, 15, 60)
 }
@@ -80,7 +80,7 @@ pub fn low_cpu_memory_proven_cost_threshold(cost: i128) -> bool {
     rds_core::positive_cost_meets_threshold(cost, 10)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn both_ids_reject_zero_charge_even_at_zero_threshold() -> bool {
     !rds_core::positive_cost_meets_threshold(0, 0)
 }
