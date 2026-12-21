@@ -19,7 +19,7 @@ use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use serde_json::{Map, json};
 
-const REGION: &str = "ap-southeast-5";
+const REGION: &str = "us-east-1";
 const AT: &str = "2025-06-01T00:00:00Z";
 const ABSOLUTE_INTERVAL: Interval = Interval {
     start_hour: 485_760,
@@ -49,46 +49,61 @@ fn offer_bytes_with_services(
 ) -> Vec<u8> {
     let mut products = Map::new();
     let mut terms = Map::new();
-    if include_rates {
-        for (sku, service) in [("EP-SKU", endpoint_service), ("EIP-SKU", "AmazonEC2")] {
-            products.insert(
-                sku.to_owned(),
-                json!({"sku": sku, "attributes": {
-                    "regionCode": REGION, "servicecode": service
-                }}),
-            );
-            let rate_code = format!("{sku}.T1.SharedRate");
-            let amount = if sku == "EP-SKU" {
-                endpoint_amount
+    for (sku, service) in [
+        (
+            if include_rates {
+                "EP-SKU"
             } else {
-                address_amount
-            };
-            let mut dimensions = Map::new();
-            dimensions.insert(
-                rate_code.clone(),
-                json!({
-                    "rateCode": rate_code,
-                    "description": "fixed hourly component",
-                    "unit": "Hrs",
-                    "beginRange": "0",
-                    "endRange": "Inf",
-                    "appliesTo": [],
-                    "pricePerUnit": {"USD": amount}
-                }),
-            );
-            let mut offer_term = Map::new();
-            offer_term.insert(
-                format!("{sku}.T1"),
-                json!({
-                    "sku": sku,
-                    "offerTermCode": "T1",
-                    "effectiveDate": EFFECTIVE,
-                    "termAttributes": {},
-                    "priceDimensions": dimensions
-                }),
-            );
-            terms.insert(sku.to_owned(), json!(offer_term));
-        }
+                "UNRELATED-EP-SKU"
+            },
+            endpoint_service,
+        ),
+        (
+            if include_rates {
+                "EIP-SKU"
+            } else {
+                "UNRELATED-EIP-SKU"
+            },
+            "AmazonEC2",
+        ),
+    ] {
+        products.insert(
+            sku.to_owned(),
+            json!({"sku": sku, "attributes": {
+                "regionCode": REGION, "servicecode": service
+            }}),
+        );
+        let rate_code = format!("{sku}.T1.hourly");
+        let amount = if sku == "EP-SKU" {
+            endpoint_amount
+        } else {
+            address_amount
+        };
+        let mut dimensions = Map::new();
+        dimensions.insert(
+            rate_code.clone(),
+            json!({
+                "rateCode": rate_code,
+                "description": "fixed hourly component",
+                "unit": "Hrs",
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": amount}
+            }),
+        );
+        let mut offer_term = Map::new();
+        offer_term.insert(
+            format!("{sku}.T1"),
+            json!({
+                "sku": sku,
+                "offerTermCode": "T1",
+                "effectiveDate": EFFECTIVE,
+                "termAttributes": {},
+                "priceDimensions": dimensions
+            }),
+        );
+        terms.insert(sku.to_owned(), json!(offer_term));
     }
     serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -152,14 +167,14 @@ fn specs() -> [ComponentRateSpec<'static>; 4] {
             "EIP-SKU",
             "AmazonEC2",
             &EIP_DIMS,
-            "EIP-SKU.T1.SharedRate",
+            "EIP-SKU.T1.hourly",
         ),
         spec(
             NetworkingComponent::NatGateway,
             "MISSING-NAT",
             "AmazonNAT",
             &EP_DIMS,
-            "MISSING-NAT.T1.SharedRate",
+            "MISSING-NAT.T1.hourly",
         ),
         spec(
             NetworkingComponent::VpcEndpoint,
@@ -173,7 +188,7 @@ fn specs() -> [ComponentRateSpec<'static>; 4] {
             "MISSING-LB",
             "AWSAppELB",
             &EP_DIMS,
-            "MISSING-LB.T1.SharedRate",
+            "MISSING-LB.T1.hourly",
         ),
     ]
 }

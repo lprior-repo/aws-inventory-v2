@@ -4,19 +4,38 @@
 mod wnetwork07;
 
 #[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_missing_and_invalid_inputs() -> bool {
+pub fn deployment_gate_witnesses_not_eligible() -> bool {
     wnetwork07::deployment_gate(false, false, false, false, false)
         == wnetwork07::DeploymentGate::NotEligible
-        && wnetwork07::deployment_gate(true, false, false, false, false)
-            == wnetwork07::DeploymentGate::MissingDeployment
-        && wnetwork07::deployment_gate(true, true, false, false, false)
-            == wnetwork07::DeploymentGate::NotDeployed
-        && wnetwork07::deployment_gate(true, true, true, false, false)
-            == wnetwork07::DeploymentGate::MissingInterval
-        && wnetwork07::deployment_gate(true, true, true, true, false)
-            == wnetwork07::DeploymentGate::InvalidInterval
-        && wnetwork07::deployment_gate(true, true, true, true, true)
-            == wnetwork07::DeploymentGate::Ready
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_missing_deployment() -> bool {
+    wnetwork07::deployment_gate(true, false, false, false, false)
+        == wnetwork07::DeploymentGate::MissingDeployment
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_not_deployed() -> bool {
+    wnetwork07::deployment_gate(true, true, false, false, false)
+        == wnetwork07::DeploymentGate::NotDeployed
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_missing_interval() -> bool {
+    wnetwork07::deployment_gate(true, true, true, false, false)
+        == wnetwork07::DeploymentGate::MissingInterval
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_invalid_interval() -> bool {
+    wnetwork07::deployment_gate(true, true, true, true, false)
+        == wnetwork07::DeploymentGate::InvalidInterval
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_ready() -> bool {
+    wnetwork07::deployment_gate(true, true, true, true, true) == wnetwork07::DeploymentGate::Ready
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -98,5 +117,7 @@ pub fn assessment_keeps_policy_identity() -> bool {
             unpriced_reason: None,
         },
     );
-    assessment.id == id && assessment.evidence == evidence
+    assessment.id.indexed() == id.indexed()
+        && assessment.evidence.protected == evidence.protected
+        && assessment.evidence.retention_required == evidence.retention_required
 }

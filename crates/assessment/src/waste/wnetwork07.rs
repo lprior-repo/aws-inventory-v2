@@ -516,7 +516,7 @@ pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !scope_present { 0 } else if active_references > 0 { 1 } else { 2 }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !scope_present { 0i128 } else if active_references > 0 { 1i128 } else { 2i128 }))]
 #[cfg_attr(flux, flux::sig(fn(scope_present: bool, active_references: u64) -> i128[if !scope_present { 0 } else if active_references > 0 { 1 } else { 2 }]))]
 pub fn endpoint_scope_gate(scope_present: bool, active_references: u64) -> i128 {
     if !scope_present {
@@ -545,7 +545,7 @@ pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !region_present { 0 } else if region_enabled { 1 } else if !retention_present { 2 } else if !address_retained { 3 } else { 4 }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !region_present { 0i128 } else if region_enabled { 1i128 } else if !retention_present { 2i128 } else if !address_retained { 3i128 } else { 4i128 }))]
 #[cfg_attr(flux, flux::sig(fn(region_present: bool, region_enabled: bool, retention_present: bool, address_retained: bool) -> i128[if !region_present { 0 } else if region_enabled { 1 } else if !retention_present { 2 } else if !address_retained { 3 } else { 4 }]))]
 pub fn address_evidence_gate(
     region_present: bool,

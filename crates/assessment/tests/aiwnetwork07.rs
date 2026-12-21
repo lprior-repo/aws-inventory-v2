@@ -28,7 +28,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use serde_json::{Map, json};
 
-const REGION: &str = "ap-southeast-5";
+const REGION: &str = "us-east-1";
 const PRICE_AT: &str = "2025-06-01T00:00:00Z";
 const EFFECTIVE: &str = "2025-01-01T00:00:00Z";
 const INTERVAL: Interval = Interval {
@@ -40,6 +40,16 @@ const SOURCE: &[u8] = b"aws-inventory://aiwnetwork07-integration";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const EP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonVPC")];
 const EIP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
+macro_rules! expect_test {
+    ($result:expr, $message:literal) => {{
+        let result = $result;
+        assert!(result.is_ok(), $message);
+        match result {
+            Ok(value) => value,
+            Err(_) => return,
+        }
+    }};
+}
 
 fn rate_spec(
     component: NetworkingComponent,
@@ -93,7 +103,7 @@ fn offer_bytes(
                 "regionCode": REGION, "servicecode": service
             }}),
         );
-        let rate_code = format!("{sku}.T1.SharedRate");
+        let rate_code = format!("{sku}.T1.hourly");
         let mut dimensions = Map::new();
         dimensions.insert(
             rate_code.clone(),
@@ -189,28 +199,28 @@ impl Fixture {
                 "EIP-SKU",
                 "AmazonEC2",
                 &EIP_DIMS,
-                "EIP-SKU.T1.SharedRate",
+                "EIP-SKU.T1.hourly",
             ),
             rate_spec(
                 NetworkingComponent::NatGateway,
                 "MISSING-NAT",
                 "AmazonNAT",
                 &EP_DIMS,
-                "MISSING-NAT.T1.SharedRate",
+                "MISSING-NAT.T1.hourly",
             ),
             rate_spec(
                 NetworkingComponent::VpcEndpoint,
                 "EP-SKU",
                 "AmazonVPC",
                 &EP_DIMS,
-                "EP-SKU.T1.SharedRate",
+                "EP-SKU.T1.hourly",
             ),
             rate_spec(
                 NetworkingComponent::LoadBalancer,
                 "MISSING-LB",
                 "AWSAppELB",
                 &EP_DIMS,
-                "MISSING-LB.T1.SharedRate",
+                "MISSING-LB.T1.hourly",
             ),
         ];
         Ok(Self {
@@ -316,28 +326,27 @@ fn only_assessment(report: &NetworkReport) -> Result<&ConsumerAssessment, Box<dy
     }
 }
 
-fn assert_no_savings(item: &ConsumerAssessment, expected: Decision, evidence: Evidence) {
-    assert_eq!(item.assessment.decision, expected);
-    assert_eq!(item.observation, evidence);
-    assert_eq!(item.assessment.evidence, evidence);
-    assert_eq!(item.assessment.savings_minor(), None);
-    assert_eq!(item.assessment.charge.amount_minor, None);
-    assert!(item.amount.is_none());
-    assert!(item.provenance.is_none());
+fn no_savings_matches(item: &ConsumerAssessment, expected: Decision, evidence: Evidence) -> bool {
+    item.assessment.decision == expected
+        && item.observation == evidence
+        && item.assessment.evidence == evidence
+        && item.assessment.savings_minor().is_none()
+        && item.assessment.charge.amount_minor.is_none()
+        && item.amount.is_none()
+        && item.provenance.is_none()
 }
 
-fn assert_batch_decision(
-    index: &PriceIndex,
-    input: ConsumerInput<'_>,
-    expected: Decision,
-) -> Result<(), Box<dyn Error>> {
-    let report = assess_batch(index, &[input])?;
-    assert_eq!(report.total_savings_minor, 0);
-    let item = only_assessment(&report)?;
-    assert_eq!(item.policy.id, input.id);
-    assert_eq!(item.assessment.id, input.id);
-    assert_no_savings(item, expected, input.observation);
-    Ok(())
+fn assert_batch_decision(index: &PriceIndex, input: ConsumerInput<'_>, expected: Decision) {
+    let result = (|| -> Result<bool, Box<dyn Error>> {
+        let report = assess_batch(index, &[input])?;
+        let item = only_assessment(&report)?;
+        Ok(report.total_savings_minor == 0
+            && item.policy.id == input.id
+            && item.assessment.id == input.id
+            && item.assessment.decision == expected
+            && no_savings_matches(item, expected, input.observation))
+    })();
+    assert!(matches!(result, Ok(true)));
 }
 
 fn consume_with_rates(
@@ -356,7 +365,7 @@ fn check_publication_cycle(
     expected_csv: &str,
     adverse: Evidence,
     adverse_observation_region: Option<&str>,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<bool, Box<dyn Error>> {
     let index = index(true, "0.010", "0.005")?;
     let fixture = Fixture::new()?;
     let valid = valid_evidence();
@@ -429,21 +438,19 @@ fn check_publication_cycle(
         ],
     )?;
     let recovered_item = only_assessment(&recovered.network)?;
-    assert_eq!(recovered_item.policy.id, id);
-    assert_eq!(recovered_item.assessment.id, id);
-    assert_eq!(recovered_item.observation, valid);
-    assert_eq!(recovered_item.assessment.evidence, valid);
-    assert_eq!(
-        recovered_item.assessment.decision,
-        Decision::Priced {
-            amount_minor: expected_minor
-        }
-    );
-    assert_eq!(recovered.network.total_savings_minor, expected_minor);
-    assert!(recovered_item.amount.is_some());
-    assert!(recovered_item.provenance.is_some());
+    let recovered_matches = recovered_item.policy.id == id
+        && recovered_item.assessment.id == id
+        && recovered_item.observation == valid
+        && recovered_item.assessment.evidence == valid
+        && recovered_item.assessment.decision
+            == Decision::Priced {
+                amount_minor: expected_minor,
+            }
+        && recovered.network.total_savings_minor == expected_minor
+        && recovered_item.amount.is_some()
+        && recovered_item.provenance.is_some();
     let known_row = format!("123456789012,{expected_csv},USD,monthly,known\r\n");
-    assert_eq!(recovered.savings_csv.matches(known_row.as_str()).count(), 1);
+    let known_row_count = recovered.savings_csv.matches(known_row.as_str()).count();
 
     let adverse_report = assess_and_publish_batch(
         &index,
@@ -452,23 +459,27 @@ fn check_publication_cycle(
         &[(valid_input, finding_view), (adverse_input, finding_view)],
     )?;
     let adverse_item = only_assessment(&adverse_report.network)?;
-    assert_eq!(adverse_report.network.total_savings_minor, 0);
-    assert_no_savings(
-        adverse_item,
-        Decision::Unknown(UnknownReason::ConflictingEvidence),
-        adverse,
-    );
+    let adverse_matches = adverse_report.network.total_savings_minor == 0
+        && no_savings_matches(
+            adverse_item,
+            Decision::Unknown(UnknownReason::ConflictingEvidence),
+            adverse,
+        );
     let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
-    assert!(adverse_report.savings_csv.contains(unknown_row.as_str()));
-    assert!(!adverse_report.savings_csv.contains(known_row.as_str()));
-    Ok(())
+    Ok(recovered_matches
+        && known_row_count == 1
+        && adverse_matches
+        && adverse_report.savings_csv.contains(unknown_row.as_str())
+        && !adverse_report.savings_csv.contains(known_row.as_str()))
 }
 
 #[test]
 fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() {
-    let index =
-        index(true, "0.010", "0.005").unwrap_or_else(|_| panic!("priced offer fixture is valid"));
-    let fixture = Fixture::new().unwrap_or_else(|_| panic!("resource fixture is valid"));
+    let index = expect_test!(
+        index(true, "0.010", "0.005"),
+        "priced offer fixture is valid"
+    );
+    let fixture = expect_test!(Fixture::new(), "resource fixture is valid");
     for (id, kind, expected_minor) in [
         (PolicyId::UnreferencedEndpoint, "AWS::EC2::VPCEndpoint", 720),
         (
@@ -478,8 +489,10 @@ fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() {
         ),
     ] {
         let input = fixture.input(id, valid_evidence());
-        let result = consume(&index, input)
-            .unwrap_or_else(|_| panic!("valid deployed input consumes successfully"));
+        let result = expect_test!(
+            consume(&index, input),
+            "valid deployed input consumes successfully"
+        );
         assert_eq!(result.policy.id, id);
         assert_eq!(result.assessment.id, id);
         assert_eq!(result.subject.kind.as_str(), kind);
@@ -504,8 +517,10 @@ fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() {
         assert!(result.amount.is_some());
         assert!(result.provenance.is_some());
 
-        let duplicate = assess_batch(&index, &[input, input])
-            .unwrap_or_else(|_| panic!("duplicate inputs are assessed"));
+        let duplicate = expect_test!(
+            assess_batch(&index, &[input, input]),
+            "duplicate inputs are assessed"
+        );
         assert_eq!(duplicate.assessments.len(), 1);
         assert_eq!(duplicate.total_savings_minor, expected_minor);
     }
@@ -513,9 +528,11 @@ fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() {
 
 #[test]
 fn missing_evidence_and_active_counterexamples_fail_closed() {
-    let index =
-        index(true, "0.010", "0.005").unwrap_or_else(|_| panic!("priced offer fixture is valid"));
-    let fixture = Fixture::new().unwrap_or_else(|_| panic!("resource fixture is valid"));
+    let index = expect_test!(
+        index(true, "0.010", "0.005"),
+        "priced offer fixture is valid"
+    );
+    let fixture = expect_test!(Fixture::new(), "resource fixture is valid");
     assert_batch_decision(
         &index,
         fixture.input(
@@ -526,8 +543,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::Unknown(UnknownReason::MissingDependencyScope),
-    )
-    .unwrap_or_else(|_| panic!("missing endpoint scope is classified"));
+    );
     assert_batch_decision(
         &index,
         fixture.input(
@@ -538,8 +554,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::Unknown(UnknownReason::MissingObservationInterval),
-    )
-    .unwrap_or_else(|_| panic!("missing interval is classified"));
+    );
     let short_interval = fixture.input(
         PolicyId::UnreferencedEndpoint,
         Evidence {
@@ -550,13 +565,15 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             ..valid_evidence()
         },
     );
-    let short_result = consume(&index, short_interval)
-        .unwrap_or_else(|_| panic!("valid quantity scope is consumed"));
-    assert_no_savings(
+    let short_result = expect_test!(
+        consume(&index, short_interval),
+        "valid quantity scope is consumed"
+    );
+    assert!(no_savings_matches(
         &short_result,
         Decision::Unknown(UnknownReason::InvalidObservationInterval),
         short_interval.observation,
-    );
+    ));
     assert_batch_decision(
         &index,
         fixture.input(
@@ -567,8 +584,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::Unknown(UnknownReason::MissingRegionStatus),
-    )
-    .unwrap_or_else(|_| panic!("missing region status is classified"));
+    );
     assert_batch_decision(
         &index,
         fixture.input(
@@ -579,8 +595,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::Unknown(UnknownReason::MissingRetentionEvidence),
-    )
-    .unwrap_or_else(|_| panic!("missing retention evidence is classified"));
+    );
     assert_batch_decision(
         &index,
         fixture.input(
@@ -593,26 +608,26 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::NoMatch,
-    )
-    .unwrap_or_else(|_| panic!("active endpoint is classified as no-match"));
+    );
     let unsupported_endpoint_service = fixture.input_for_resource(
         PolicyId::UnreferencedEndpoint,
         valid_evidence(),
         &fixture.endpoint_service,
     );
-    let direct_result = consume(&index, unsupported_endpoint_service)
-        .unwrap_or_else(|_| panic!("unsupported endpoint service is assessed"));
+    let direct_result = expect_test!(
+        consume(&index, unsupported_endpoint_service),
+        "unsupported endpoint service is assessed"
+    );
     assert_eq!(
         direct_result.subject.kind.as_str(),
         "AWS::EC2::VPCEndpointService"
     );
-    assert_no_savings(
+    assert!(no_savings_matches(
         &direct_result,
         Decision::NoMatch,
         unsupported_endpoint_service.observation,
-    );
-    assert_batch_decision(&index, unsupported_endpoint_service, Decision::NoMatch)
-        .unwrap_or_else(|_| panic!("unsupported endpoint service is classified"));
+    ));
+    assert_batch_decision(&index, unsupported_endpoint_service, Decision::NoMatch);
     assert_batch_decision(
         &index,
         fixture.input(
@@ -623,79 +638,90 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
             },
         ),
         Decision::NoMatch,
-    )
-    .unwrap_or_else(|_| panic!("released address is classified as no-match"));
+    );
 }
 
 #[test]
 fn real_price_sides_and_cleanup_flags_remain_distinct() {
-    let fixture = Fixture::new().unwrap_or_else(|_| panic!("resource fixture is valid"));
-    let endpoint_below =
-        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.001", "0.005")
-            .unwrap_or_else(|_| panic!("endpoint below-threshold rate resolves"));
+    let fixture = expect_test!(Fixture::new(), "resource fixture is valid");
+    let endpoint_below = expect_test!(
+        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.001", "0.005"),
+        "endpoint below-threshold rate resolves"
+    );
     assert_eq!(
         endpoint_below.assessment.decision,
         Decision::BelowThreshold { amount_minor: 72 }
     );
-    let endpoint_above =
-        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.002", "0.005")
-            .unwrap_or_else(|_| panic!("endpoint above-threshold rate resolves"));
+    let endpoint_above = expect_test!(
+        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.002", "0.005"),
+        "endpoint above-threshold rate resolves"
+    );
     assert_eq!(
         endpoint_above.assessment.decision,
         Decision::Priced { amount_minor: 144 }
     );
-    let address_below = consume_with_rates(
-        &fixture,
-        PolicyId::DisabledRegionRetainedAddress,
-        "0.010",
-        "0.002",
-    )
-    .unwrap_or_else(|_| panic!("address below-threshold rate resolves"));
+    let address_below = expect_test!(
+        consume_with_rates(
+            &fixture,
+            PolicyId::DisabledRegionRetainedAddress,
+            "0.010",
+            "0.002",
+        ),
+        "address below-threshold rate resolves"
+    );
     assert_eq!(
         address_below.assessment.decision,
         Decision::BelowThreshold { amount_minor: 144 }
     );
-    let address_above = consume_with_rates(
-        &fixture,
-        PolicyId::DisabledRegionRetainedAddress,
-        "0.010",
-        "0.004",
-    )
-    .unwrap_or_else(|_| panic!("address above-threshold rate resolves"));
+    let address_above = expect_test!(
+        consume_with_rates(
+            &fixture,
+            PolicyId::DisabledRegionRetainedAddress,
+            "0.010",
+            "0.004",
+        ),
+        "address above-threshold rate resolves"
+    );
     assert_eq!(
         address_above.assessment.decision,
         Decision::Priced { amount_minor: 288 }
     );
 
-    let index =
-        index(true, "0.010", "0.005").unwrap_or_else(|_| panic!("priced offer fixture is valid"));
-    let protected = consume(
-        &index,
-        fixture.input(
-            PolicyId::UnreferencedEndpoint,
-            Evidence {
-                protected: true,
-                ..valid_evidence()
-            },
+    let index = expect_test!(
+        index(true, "0.010", "0.005"),
+        "priced offer fixture is valid"
+    );
+    let protected = expect_test!(
+        consume(
+            &index,
+            fixture.input(
+                PolicyId::UnreferencedEndpoint,
+                Evidence {
+                    protected: true,
+                    ..valid_evidence()
+                },
+            ),
         ),
-    )
-    .unwrap_or_else(|_| panic!("protected endpoint remains priceable"));
+        "protected endpoint remains priceable"
+    );
     assert_eq!(
         protected.assessment.decision,
         Decision::Priced { amount_minor: 720 }
     );
     assert_eq!(protected.assessment.guidance, Guidance::BlockedByProtection);
-    let retention = consume(
-        &index,
-        fixture.input(
-            PolicyId::DisabledRegionRetainedAddress,
-            Evidence {
-                retention_required: true,
-                ..valid_evidence()
-            },
+    let retention = expect_test!(
+        consume(
+            &index,
+            fixture.input(
+                PolicyId::DisabledRegionRetainedAddress,
+                Evidence {
+                    retention_required: true,
+                    ..valid_evidence()
+                },
+            ),
         ),
-    )
-    .unwrap_or_else(|_| panic!("retained address remains priceable"));
+        "retained address remains priceable"
+    );
     assert_eq!(
         retention.assessment.decision,
         Decision::Priced { amount_minor: 360 }
@@ -746,15 +772,19 @@ fn exact_threshold_boundaries_are_explicit_at_the_public_decision_api() {
 
 #[test]
 fn missing_real_rates_remain_explicitly_unpriced() {
-    let index =
-        index(false, "0.010", "0.005").unwrap_or_else(|_| panic!("catalog without rates is valid"));
-    let fixture = Fixture::new().unwrap_or_else(|_| panic!("resource fixture is valid"));
+    let index = expect_test!(
+        index(false, "0.010", "0.005"),
+        "catalog without rates is valid"
+    );
+    let fixture = expect_test!(Fixture::new(), "resource fixture is valid");
     for id in [
         PolicyId::UnreferencedEndpoint,
         PolicyId::DisabledRegionRetainedAddress,
     ] {
-        let result = consume(&index, fixture.input(id, valid_evidence()))
-            .unwrap_or_else(|_| panic!("valid evidence without real rates remains assessable"));
+        let result = expect_test!(
+            consume(&index, fixture.input(id, valid_evidence())),
+            "valid evidence without real rates remains assessable"
+        );
         assert_eq!(result.policy.id, id);
         assert_eq!(result.assessment.id, id);
         assert_eq!(
@@ -773,48 +803,56 @@ fn missing_real_rates_remain_explicitly_unpriced() {
 
 #[test]
 fn public_report_consumer_recover_without_stale_savings() {
-    check_publication_cycle(
-        PolicyId::UnreferencedEndpoint,
-        720,
-        "7.2",
-        Evidence {
-            dependency_scope: None,
-            ..valid_evidence()
-        },
-        None,
-    )
-    .unwrap_or_else(|_| panic!("public report publication cycle succeeds"));
-    check_publication_cycle(
-        PolicyId::DisabledRegionRetainedAddress,
-        360,
-        "3.6",
-        Evidence {
-            region_enabled: None,
-            ..valid_evidence()
-        },
-        None,
-    )
-    .unwrap_or_else(|_| panic!("public report publication cycle succeeds"));
-    check_publication_cycle(
-        PolicyId::UnreferencedEndpoint,
-        720,
-        "7.2",
-        Evidence {
-            interval: Some(Interval {
-                start_hour: INTERVAL.start_hour,
-                end_hour: INTERVAL.start_hour + 1,
-            }),
-            ..valid_evidence()
-        },
-        None,
-    )
-    .unwrap_or_else(|_| panic!("public report publication cycle succeeds"));
-    check_publication_cycle(
-        PolicyId::UnreferencedEndpoint,
-        720,
-        "7.2",
-        valid_evidence(),
-        Some("us-east-1"),
-    )
-    .unwrap_or_else(|_| panic!("cross-region report publication cycle succeeds"));
+    assert!(matches!(
+        check_publication_cycle(
+            PolicyId::UnreferencedEndpoint,
+            720,
+            "7.2",
+            Evidence {
+                dependency_scope: None,
+                ..valid_evidence()
+            },
+            None,
+        ),
+        Ok(true)
+    ));
+    assert!(matches!(
+        check_publication_cycle(
+            PolicyId::DisabledRegionRetainedAddress,
+            360,
+            "3.6",
+            Evidence {
+                region_enabled: None,
+                ..valid_evidence()
+            },
+            None,
+        ),
+        Ok(true)
+    ));
+    assert!(matches!(
+        check_publication_cycle(
+            PolicyId::UnreferencedEndpoint,
+            720,
+            "7.2",
+            Evidence {
+                interval: Some(Interval {
+                    start_hour: INTERVAL.start_hour,
+                    end_hour: INTERVAL.start_hour + 1,
+                }),
+                ..valid_evidence()
+            },
+            None,
+        ),
+        Ok(true)
+    ));
+    assert!(matches!(
+        check_publication_cycle(
+            PolicyId::UnreferencedEndpoint,
+            720,
+            "7.2",
+            valid_evidence(),
+            Some("us-east-1"),
+        ),
+        Ok(true)
+    ));
 }
