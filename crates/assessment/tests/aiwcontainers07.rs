@@ -1,3 +1,4 @@
+#[path = "aiwcontainers07/inventory.rs"]
 mod inventory;
 
 use std::error::Error;
@@ -18,9 +19,8 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcontainers07::savings_projection::{
-    ProjectedSavingsAssessment, SavingsAssessment, SavingsBatchProjectionError,
-    SavingsProjectionError, carries_savings_claim, csv_recommendations, format_priced_amount,
-    project_unique_assessments,
+    SavingsAssessment, SavingsBatchProjectionError, SavingsProjectionError, carries_savings_claim,
+    csv_recommendations, project_unique_assessments,
 };
 use inventory_assessment::waste::wcontainers07::{
     CheckId, ClassRates, Classification, SubjectEvidence, SubjectKind, ThresholdConfig, classify,

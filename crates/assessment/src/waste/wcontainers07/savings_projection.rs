@@ -45,27 +45,30 @@ impl<'a> ProjectedSavingsAssessment<'a> {
 }
 
 pub fn project_inventory_savings<'a>(
-    check: CheckId,
-    resource: &ResourceKey,
-    record: &(impl RecordRead + ?Sized),
-    fields: super::inventory::InventoryFields,
-    rates: ClassRates,
-    config: ThresholdConfig,
-    finding: FindingView<'a>,
-    amount: Option<&'a str>,
+    assessment: InventorySavingsAssessment<'a>,
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<(Classification, SavingsRecommendationInput<'a>), InventorySavingsProjectionError> {
-    if resource != finding.resource() {
+    if assessment.resource != assessment.finding.resource() {
         return Err(InventorySavingsProjectionError::ResourceMismatch);
     }
-    let evidence = super::inventory::evidence_from_inventory(check, resource, record, fields)?;
-    let classification = super::classify(check, evidence, rates, config);
+    let evidence = super::inventory::evidence_from_inventory(
+        assessment.check,
+        assessment.resource,
+        assessment.record,
+        assessment.fields,
+    )?;
+    let classification = super::classify(
+        assessment.check,
+        evidence,
+        assessment.rates,
+        assessment.config,
+    );
     let recommendation = project_savings_recommendation_validated(
-        check,
-        finding,
+        assessment.check,
+        assessment.finding,
         &classification,
-        amount,
+        assessment.amount,
         currency,
         billing_period,
     )?;
@@ -227,7 +230,6 @@ fn inventory_projection<'a>(
         currency,
         billing_period,
     )
-    .map_err(SavingsProjectionError::from)
     .map_err(SavingsBatchProjectionError::Projection)?;
     Ok((classification, recommendation, evidence))
 }

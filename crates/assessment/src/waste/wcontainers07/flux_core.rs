@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 #[cfg(inventory_verus)]
 use vstd::prelude::verus_verify;
 #[cfg(inventory_verus)]
@@ -59,35 +57,46 @@ pub fn ecr_protection_blocks_cleanup(protection_present: bool, protected: bool) 
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EcrEligibilityStatus {
+    pub scope_observed: bool,
+    pub config_valid: bool,
+    pub retention_present: bool,
+    pub retention_clear: bool,
+    pub protection_present: bool,
+    pub protection_clear: bool,
+    pub bytes_present: bool,
+    pub age_present: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EcrQuantity {
+    pub bytes: i128,
+    pub age_ms: i128,
+    pub lookback_ms: i128,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (scope_observed && config_valid && retention_present && retention_clear
-        && protection_present && protection_clear && bytes_present && age_present
-        && bytes > 0 && age_ms >= lookback_ms),
+    result == (status.scope_observed && status.config_valid
+        && status.retention_present && status.retention_clear
+        && status.protection_present && status.protection_clear
+        && status.bytes_present && status.age_present
+        && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms),
 ))]
-#[cfg_attr(flux, flux::sig(fn(scope_observed: bool, config_valid: bool, retention_present: bool, retention_clear: bool, protection_present: bool, protection_clear: bool, bytes_present: bool, age_present: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[scope_observed && config_valid && retention_present && retention_clear && protection_present && protection_clear && bytes_present && age_present && bytes > 0 && age_ms >= lookback_ms]))]
-pub fn ecr_quantity_eligible(
-    scope_observed: bool,
-    config_valid: bool,
-    retention_present: bool,
-    retention_clear: bool,
-    protection_present: bool,
-    protection_clear: bool,
-    bytes_present: bool,
-    age_present: bool,
-    bytes: i128,
-    age_ms: i128,
-    lookback_ms: i128,
-) -> bool {
-    scope_observed
-        && config_valid
-        && retention_present
-        && retention_clear
-        && protection_present
-        && protection_clear
-        && bytes_present
-        && age_present
-        && bytes > 0
-        && age_ms >= lookback_ms
+#[cfg_attr(flux, flux::sig(fn(status: EcrEligibilityStatus, quantity: EcrQuantity) -> bool[status.scope_observed && status.config_valid && status.retention_present && status.retention_clear && status.protection_present && status.protection_clear && status.bytes_present && status.age_present && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms]))]
+pub fn ecr_quantity_eligible(status: EcrEligibilityStatus, quantity: EcrQuantity) -> bool {
+    status.scope_observed
+        && status.config_valid
+        && status.retention_present
+        && status.retention_clear
+        && status.protection_present
+        && status.protection_clear
+        && status.bytes_present
+        && status.age_present
+        && quantity.bytes > 0
+        && quantity.age_ms >= quantity.lookback_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -191,8 +191,6 @@ verus! {
 
 }
 
-const GIB: i128 = 1_073_741_824;
-
 #[path = "wcontainers07/flux_core.rs"]
 mod flux_core;
 
@@ -472,17 +470,21 @@ pub fn classify(
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
             if !flux_core::ecr_quantity_eligible(
-                subject.scope_observed == Some(true),
-                config_valid(config),
-                subject.retention_governed.is_some(),
-                subject.retention_governed == Some(false),
-                subject.protected.is_some(),
-                subject.protected == Some(false),
-                subject.unreferenced_bytes.is_some(),
-                subject.unreferenced_age_ms.is_some(),
-                bytes,
-                age_ms,
-                config.lookback_ms,
+                flux_core::EcrEligibilityStatus {
+                    scope_observed: subject.scope_observed == Some(true),
+                    config_valid: config_valid(config),
+                    retention_present: subject.retention_governed.is_some(),
+                    retention_clear: subject.retention_governed == Some(false),
+                    protection_present: subject.protected.is_some(),
+                    protection_clear: subject.protected == Some(false),
+                    bytes_present: subject.unreferenced_bytes.is_some(),
+                    age_present: subject.unreferenced_age_ms.is_some(),
+                },
+                flux_core::EcrQuantity {
+                    bytes,
+                    age_ms,
+                    lookback_ms: config.lookback_ms,
+                },
             ) {
                 return Classification::NotEligible;
             }

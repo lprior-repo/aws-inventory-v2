@@ -15,6 +15,7 @@ ObservedFalse == "observed-false"
 BooleanObservations == {MissingBoolean, ObservedFalse}
 GiB == 1
 UnverifiedThreshold == 30
+UnverifiedRateForBoundary == 3
 LookbackDays == 30
 
 VARIABLES stage, history, current, published, submitted, ecr_scope, provider_scope,
@@ -584,6 +585,10 @@ ScopeRecoveryWitness ==
 EcrUnpricedBoundaryWitness ==
     /\ Scenario = "unpriced-boundary"
     /\ stage = "done"
+    /\ UnverifiedRateForBoundary * 10 * GiB >= UnverifiedThreshold
+    /\ UnverifiedRateForBoundary * 9 * GiB < UnverifiedThreshold
+    /\ Len(submitted) = 4
+    /\ submitted[4] = submitted[1]
     /\ Len(published) = 3
     /\ published[1].subject = "ecr-repository-10gib"
     /\ published[1].evidence[4] = 10 * GiB
@@ -593,6 +598,19 @@ EcrUnpricedBoundaryWitness ==
     /\ published[2].evidence[4] = 9 * GiB
     /\ published[2].evidence[6] = Missing
     /\ published[2].classification = "not-assessed"
+    /\ published[1].subject # published[2].subject
+    /\ published[1].check = published[2].check
+    /\ published[1].evidence[6] = Missing
+    /\ published[2].evidence[6] = Missing
+    /\ published[3].check = "wcontainers07.empty_ecs_capacity_provider"
+    /\ published[3].subject = "ecs-provider"
+    /\ published[3].classification = "unpriced"
+    /\ published[3].savings = 0
+    /\ published[1].savings = 0
+    /\ published[2].savings = 0
+    /\ published[1] = submitted[1]
+    /\ published[2] = submitted[2]
+    /\ published[3] = submitted[3]
 
 UnpricedEcrDedupEventually == <>UnpricedEcrDedupWitness
 MissingScopeEventually == <>MissingScopeWitness
