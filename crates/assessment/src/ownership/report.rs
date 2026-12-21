@@ -27,7 +27,6 @@ pub struct Counts {
 
 impl Counts {
     fn add(&mut self, class: CoverageClass) {
-        // A slice cannot contain more than usize::MAX elements.
         self.denominator = self.denominator.saturating_add(1);
         let count = match class {
             CoverageClass::Known => &mut self.known,
@@ -37,7 +36,6 @@ impl Counts {
             CoverageClass::Unavailable => &mut self.unavailable,
             CoverageClass::NotAssigned => &mut self.not_assigned,
         };
-        // Both counts are bounded by the input slice length, so saturation is unreachable.
         *count = count.saturating_add(1);
     }
 
@@ -81,8 +79,6 @@ pub struct CoverageReport {
     pub teams: Vec<TeamCoverage>,
 }
 
-/// One deployed inventory asset and its already-resolved ownership evidence.
-/// `None` means ownership was not observed; it is never treated as unowned.
 #[derive(Clone, Copy)]
 pub struct CoverageAsset<'a> {
     pub service: &'a ServiceId,
@@ -91,15 +87,12 @@ pub struct CoverageAsset<'a> {
     pub ownership: Option<&'a InheritedOwnershipView>,
 }
 
-/// Deterministic ownership report for deployed, eligible inventory assets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnershipReport {
     coverage: CoverageReport,
 }
 
 impl OwnershipReport {
-    /// Compute total, service and team coverage from resolved deployed assets.
-    /// Group ordering is lexical; non-deployed and ineligible assets are ignored.
     pub fn from_assets(assets: &[CoverageAsset<'_>]) -> Self {
         let mut total = Counts::default();
         let mut services = BTreeMap::<ServiceId, Counts>::new();
@@ -137,7 +130,6 @@ impl OwnershipReport {
         &self.coverage
     }
 
-    /// Stable, offline-friendly tabular output. Empty denominators render N/A.
     pub fn render(&self) -> String {
         let mut output = String::from("ownership-coverage-v1\n");
         render_counts(&mut output, "total", "all", &self.coverage.total);

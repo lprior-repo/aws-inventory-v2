@@ -174,4 +174,4 @@ fn main() {
     assert(published_evidence_dates.0 != published_evidence_dates.1);
 }
 
-} // verus!
+}

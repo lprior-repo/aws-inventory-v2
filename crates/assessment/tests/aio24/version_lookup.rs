@@ -751,7 +751,6 @@ proptest! {
             prop_assert_eq!(charge.get("enrollment_source").and_then(serde_json::Value::as_str), Some(accepted_id.as_str()));
         }
 
-        // Independent policy oracle: unknown enrollment is conditional regardless of valid pricing evidence.
         prop_assert_eq!(
             json_path(&adverse_json, &["rds_extended_support", "status"]).and_then(serde_json::Value::as_str),
             Some("conditional"),

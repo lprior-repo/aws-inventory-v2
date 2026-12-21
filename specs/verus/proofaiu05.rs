@@ -57,4 +57,4 @@ fn non_deployed_or_ineligible_asset_is_excluded(eligible: bool, deployed: bool) 
 fn main() {
 }
 
-} // verus!
+}

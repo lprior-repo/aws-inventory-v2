@@ -57,8 +57,6 @@ const THIRD_SKU: &str = "R7MU59ZFHN93NJAJ";
 const FIRST_RATE: &str = "UMFCFZSDUDYBGTKN.JRTCKXETXF.6YS6EN2CT7";
 const THIRD_RATE: &str = "R7MU59ZFHN93NJAJ.JRTCKXETXF.6YS6EN2CT7";
 const SUPPORT_START: &str = "2024-03-01T00:00:00Z";
-// Excerpt of the us-east-1 AmazonRDS index, published 2026-12-18 (version 20261218175724).
-// Source: https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-east-1/index.json
 const CAPTURED_RDS_PRICES: &[u8] = include_bytes!("aio24/rds_us_east_1_20261218.json");
 
 const FIRST_TIER_END: &str = "2026-03-01T00:00:00Z";
@@ -100,7 +98,6 @@ const OFFICIAL_THIRD_DIMENSIONS: [(&str, &str); 11] = [
     ("servicename", "Amazon Relational Database Service"),
 ];
 
-// Handcrafted deterministic rate data for boundary cases; these dates are not official AWS prices.
 fn source_with_effective_dates(
     first_effective: &str,
     third_effective: &str,

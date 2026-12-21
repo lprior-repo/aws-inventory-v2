@@ -94,4 +94,4 @@ proof fn missing_class_is_the_typed_missing_rank()
 fn main() {
 }
 
-} // verus!
+}
