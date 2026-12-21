@@ -140,9 +140,6 @@ fn finding_for(
     provenance: EvidenceProvenanceInput<'_>,
     classification: Classification,
 ) -> Result<Finding, RecommendationError> {
-    if evidence.inventory_key.as_ref() != Some(key) {
-        return Err(RecommendationError::InventoryBindingMismatch);
-    }
     if evidence.kind != check.kind() {
         return Err(RecommendationError::KindMismatch);
     }
@@ -150,6 +147,9 @@ fn finding_for(
         return Err(RecommendationError::InventoryKindMismatch {
             actual: key.kind.as_str().to_owned(),
         });
+    }
+    if evidence.inventory_key.as_ref() != Some(key) {
+        return Err(RecommendationError::InventoryBindingMismatch);
     }
     if classification != Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence) {
         return Err(match classification {
@@ -243,6 +243,14 @@ pub fn prepare_subject(
     key: &ResourceKey,
     provenance: EvidenceProvenanceInput<'_>,
 ) -> Result<PreparedSubject, RecommendationError> {
+    if evidence.kind != check.kind() {
+        return Err(RecommendationError::KindMismatch);
+    }
+    if key.kind.as_str() != check.inventory_kind() {
+        return Err(RecommendationError::InventoryKindMismatch {
+            actual: key.kind.as_str().to_owned(),
+        });
+    }
     if evidence.inventory_key.as_ref() != Some(key) {
         return Err(RecommendationError::InventoryBindingMismatch);
     }
@@ -320,7 +328,7 @@ pub fn assessment_view<'a>(
     builder
         .add_section(crate::evidence::view::SectionInput {
             id: super::SECTION_ID,
-            status: crate::evidence::view::SectionStatus::Complete,
+            status: crate::evidence::view::SectionStatus::Partial,
             findings: &findings,
             eligible_resources: crate::evidence::view::ResourceDenominator::Known {
                 eligible: 1,

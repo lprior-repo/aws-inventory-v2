@@ -20,6 +20,40 @@ use inventory_assessment::waste::wother07::{
 use inventory_assessment::waste::wother07::{assessment_view, recommendation_input};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(std::io::Error::other(format!(
+                "{left:?} != {right:?}"
+            ))
+            .into());
+        }
+    }};
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left == right {
+            return Err(std::io::Error::other(format!(
+                "{left:?} == {right:?}"
+            ))
+            .into());
+        }
+    }};
+}
+
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(std::io::Error::other(stringify!($condition)).into());
+        }
+    };
+}
+
 const ACCOUNT: &str = "123456789012";
 
 fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -31,8 +65,8 @@ fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -110,7 +144,7 @@ fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity(
     let mut examples = cases()?;
     for case in &examples {
         let wrong_key = key(case.key.kind.as_str(), "different-resource-id")?;
-        assert_eq!(
+        check_eq!(
             prepare_subject(case.check, &case.evidence, &wrong_key, case.provenance),
             Err(RecommendationError::InventoryBindingMismatch)
         );
@@ -118,18 +152,18 @@ fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity(
             CheckId::IdleMemoryDbCluster => CheckId::UnusedRoute53HealthCheck,
             CheckId::UnusedRoute53HealthCheck => CheckId::IdleMemoryDbCluster,
         };
-        assert_eq!(
+        check_eq!(
             prepare_subject(wrong_check, &case.evidence, &case.key, case.provenance),
             Err(RecommendationError::KindMismatch)
         );
         let wrong_kind_key = key(wrong_check.inventory_kind(), "different-kind")?;
-        assert_eq!(
+        check_eq!(
             prepare_subject(case.check, &case.evidence, &wrong_kind_key, case.provenance),
             Err(RecommendationError::InventoryKindMismatch {
                 actual: wrong_kind_key.kind.as_str().to_owned(),
             })
         );
-        assert_eq!(
+        check_eq!(
             batch_recommendation_inputs(
                 case.check,
                 &[(case.evidence.clone(), wrong_key, case.provenance)],
@@ -178,22 +212,22 @@ fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity(
             ),
         ],
     )?;
-    assert_eq!(prepared.len(), 2);
+    check_eq!(prepared.len(), 2);
     let prepared_first = prepared
         .first()
         .ok_or_else(|| std::io::Error::other("missing first prepared result"))?;
     let prepared_second = prepared
         .get(1)
         .ok_or_else(|| std::io::Error::other("missing second prepared result"))?;
-    assert_ne!(prepared_first.key.region, prepared_second.key.region);
-    assert_eq!(
+    check_ne!(prepared_first.key.region, prepared_second.key.region);
+    check_eq!(
         prepared_first
             .finding
             .selected_provenance()
             .evidence_reference(),
         memorydb_case.provenance.reference
     );
-    assert_eq!(
+    check_eq!(
         prepared_second
             .finding
             .selected_provenance()
@@ -208,16 +242,16 @@ fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity(
     ];
     let results = consume_batch(memorydb_case.check, &evidence)
         .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
-    assert_eq!(results.len(), 2);
+    check_eq!(results.len(), 2);
     let results_first = results
         .first()
         .ok_or_else(|| std::io::Error::other("missing first batch result"))?;
     let results_second = results
         .get(1)
         .ok_or_else(|| std::io::Error::other("missing second batch result"))?;
-    assert_eq!(results_first.subject_id, memorydb_case.evidence.subject_id);
-    assert_eq!(results_second.subject_id, memorydb_case.evidence.subject_id);
-    assert_ne!(results_first.region_id, results_second.region_id);
+    check_eq!(results_first.subject_id, memorydb_case.evidence.subject_id);
+    check_eq!(results_second.subject_id, memorydb_case.evidence.subject_id);
+    check_ne!(results_first.region_id, results_second.region_id);
     Ok(())
 }
 
@@ -228,37 +262,37 @@ fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<
             case.check,
             &[(case.evidence.clone(), case.key.clone(), case.provenance)],
         )?;
-        assert_eq!(prepared.len(), 1);
+        check_eq!(prepared.len(), 1);
         let subject = prepared
             .first()
             .ok_or_else(|| std::io::Error::other("missing prepared subject"))?;
-        assert_eq!(
+        check_eq!(
             subject.classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
-        assert_eq!(subject.evidence_source, case.provenance.source);
-        assert_eq!(subject.finding.evidence_source(), case.provenance.source);
-        assert_eq!(subject.observed_signal, case.evidence.observed_signal);
+        check_eq!(subject.evidence_source, case.provenance.source);
+        check_eq!(subject.finding.evidence_source(), case.provenance.source);
+        check_eq!(subject.observed_signal, case.evidence.observed_signal);
         let envelope = subject.finding.envelope();
-        assert_eq!(envelope.amount_basis(), AmountBasis::Absent);
-        assert_eq!(envelope.coverage_class(), CoverageClass::NoCoverage);
-        assert_eq!(envelope.reason_code(), ReasonCode::FieldAbsent);
-        let view = assessment_view(&subject)?;
-        let recommendation = recommendation_input(&view, &subject, "USD")?;
-        assert_eq!(recommendation.amount(), None);
+        check_eq!(envelope.amount_basis(), AmountBasis::Absent);
+        check_eq!(envelope.coverage_class(), CoverageClass::NoCoverage);
+        check_eq!(envelope.reason_code(), ReasonCode::FieldAbsent);
+        let view = assessment_view(subject)?;
+        let recommendation = recommendation_input(&view, subject, "USD")?;
+        check_eq!(recommendation.amount(), None);
         let view_finding = view.findings().next().ok_or("view has no finding")?;
-        assert_eq!(
+        check_eq!(
             view_finding.finding().rule_id(),
             case.check.as_str().as_bytes()
         );
-        assert_eq!(
+        check_eq!(
             view_finding.finding().evidence_source(),
             case.provenance.source
         );
-        assert_eq!(recommendation.finding_id(), view_finding.stable_id());
+        check_eq!(recommendation.finding_id(), view_finding.stable_id());
         let safe = safe_report(&view)?;
         let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-        assert_eq!(
+        check_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
@@ -304,11 +338,33 @@ fn missing_observation_scope_or_signal_remains_unknown() -> Result<(), Box<dyn E
             ),
         ];
         for (evidence, reason) in expected {
-            assert_eq!(
+            check_eq!(
                 prepare_subject(case.check, &evidence, &case.key, case.provenance),
                 Err(RecommendationError::Unpriced(reason))
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn active_subject_signal_is_preserved_in_public_results_for_both_policies() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let active = OtherEvidence {
+            observed_signal: Some(1),
+            ..case.evidence.clone()
+        };
+        let results = consume_batch(case.check, std::slice::from_ref(&active))
+            .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
+        let result = results
+            .first()
+            .ok_or_else(|| std::io::Error::other("missing active result"))?;
+        check_eq!(
+            result.classification,
+            Classification::NotIdle { observed_signal: 1 }
+        );
+        check_eq!(result.monthly_savings_cents(), 0);
+        check_eq!(result.cleanup_guidance(), None);
     }
     Ok(())
 }
@@ -320,7 +376,18 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
             observed_signal: Some(1),
             ..case.evidence.clone()
         };
-        assert_eq!(
+        let active_results = consume_batch(case.check, std::slice::from_ref(&active))
+            .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
+        let active_result = active_results
+            .first()
+            .ok_or_else(|| std::io::Error::other("missing active result"))?;
+        check_eq!(
+            active_result.classification,
+            Classification::NotIdle { observed_signal: 1 }
+        );
+        check_eq!(active_result.monthly_savings_cents(), 0);
+        check_eq!(active_result.cleanup_guidance(), None);
+        check_eq!(
             prepare_subject(case.check, &active, &case.key, case.provenance),
             Err(RecommendationError::NotIdle(1))
         );
@@ -329,7 +396,7 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
                 exclusion: Some(exclusion),
                 ..case.evidence.clone()
             };
-            assert_eq!(
+            check_eq!(
                 prepare_subject(case.check, &excluded, &case.key, case.provenance),
                 Err(RecommendationError::Excluded(exclusion))
             );
@@ -364,7 +431,9 @@ proptest! {
                 CheckId::UnusedRoute53HealthCheck => 50,
             };
             prop_assert_eq!(row_for(check).savings_threshold_cents, expected_threshold);
-            let cost = expected_threshold + threshold_delta;
+            let cost = expected_threshold
+                .checked_add(threshold_delta)
+                .ok_or_else(|| TestCaseError::fail("threshold cost overflow"))?;
             let expected_helper = if cost > 0 && cost >= expected_threshold {
                 Classification::Priced { monthly_savings: cost }
             } else {
@@ -397,7 +466,9 @@ proptest! {
             };
             for boundary_delta in [-1_i128, 0, 1] {
                 let boundary_evidence = OtherEvidence {
-                    monthly_cost_cents: Some(expected_threshold + boundary_delta),
+                    observed_signal: Some(0),
+                    monthly_cost_cents: Some(expected_threshold.checked_add(boundary_delta)
+                        .ok_or_else(|| TestCaseError::fail("boundary cost overflow"))?),
                     ..evidence.clone()
                 };
                 let boundary_result = consume_batch(check, &[boundary_evidence])
@@ -420,10 +491,11 @@ proptest! {
                 Classification::NotIdle { observed_signal: signal }
             };
             let other_region = OtherEvidence {
-                region_id: region_id + 100,
+                region_id: region_id.checked_add(100)
+                    .ok_or_else(|| TestCaseError::fail("region identity overflow"))?,
                 ..evidence.clone()
             };
-            let policy_result = consume_batch(check, &[evidence.clone()])
+            let policy_result = consume_batch(check, std::slice::from_ref(&evidence))
                 .map_err(|error| TestCaseError::fail(format!("policy batch failed: {error:?}")))?;
             prop_assert_eq!(policy_result.len(), 1);
             let policy_item = policy_result
@@ -453,7 +525,7 @@ proptest! {
             prop_assert_eq!(second_batch_item.region_id, other_region.region_id);
             prop_assert_eq!(second_batch_item.classification, expected);
 
-            let wrong_policy = consume_batch(expected_other_region, &[evidence.clone()])
+            let wrong_policy = consume_batch(expected_other_region, std::slice::from_ref(&evidence))
                 .map_err(|error| TestCaseError::fail(format!("wrong policy batch failed: {error:?}")))?;
             prop_assert_eq!(wrong_policy.len(), 1);
             let wrong_policy_item = wrong_policy
@@ -495,15 +567,15 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
                 (case.evidence.clone(), case.key.clone(), case.provenance),
             ],
         )?;
-        assert_eq!(prepared.len(), 1);
+        check_eq!(prepared.len(), 1);
         let valid_subject = prepared
             .first()
             .ok_or_else(|| std::io::Error::other("valid batch omitted its subject"))?;
-        assert_eq!(
+        check_eq!(
             valid_subject.classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
-        assert_eq!(
+        check_eq!(
             valid_subject
                 .finding
                 .selected_provenance()
@@ -514,18 +586,18 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         let valid_recommendation = recommendation_input(&valid_view, valid_subject, "USD")?;
         let valid_safe = safe_report(&valid_view)?;
         let valid_csv = encode_savings_csv(&valid_view, &valid_safe, &[valid_recommendation])?;
-        assert_eq!(
+        check_eq!(
             valid_csv,
             format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
-        let accepted = consume_batch(case.check, &[case.evidence.clone()])
+        let accepted = consume_batch(case.check, std::slice::from_ref(&case.evidence))
             .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
-        assert_eq!(accepted.len(), 1);
+        check_eq!(accepted.len(), 1);
         let accepted_item = accepted
             .first()
             .ok_or_else(|| std::io::Error::other("missing accepted result"))?;
-        assert_eq!(accepted_item.check_id, case.check.as_str());
-        assert_eq!(
+        check_eq!(accepted_item.check_id, case.check.as_str());
+        check_eq!(
             accepted_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
@@ -534,7 +606,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             dependency_scope: None,
             ..case.evidence.clone()
         };
-        assert_eq!(
+        check_eq!(
             batch_recommendation_inputs(
                 case.check,
                 &[(adverse.clone(), case.key.clone(), case.provenance)],
@@ -543,7 +615,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
                 NotAssessedReason::MissingDependencyScope
             ))
         );
-        assert_eq!(
+        check_eq!(
             prepare_subject(case.check, &adverse, &case.key, case.provenance),
             Err(RecommendationError::Unpriced(
                 NotAssessedReason::MissingDependencyScope
@@ -557,69 +629,69 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             case.check,
             &[(rejected, case.key.clone(), case.provenance)],
         );
-        assert!(matches!(
+        check!(matches!(
             rejected_batch,
             Err(RecommendationError::Unpriced(
                 NotAssessedReason::MissingDependencyScope
             ))
         ));
-        let adverse_results = consume_batch(case.check, &[adverse.clone()])
+        let adverse_results = consume_batch(case.check, std::slice::from_ref(&adverse))
             .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
-        assert_eq!(adverse_results.len(), 1);
+        check_eq!(adverse_results.len(), 1);
         let adverse_item = adverse_results
             .first()
             .ok_or_else(|| std::io::Error::other("missing adverse result"))?;
-        assert_eq!(
+        check_eq!(
             adverse_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
-        assert_eq!(adverse_item.monthly_savings_cents(), 0);
-        assert_eq!(adverse_item.cleanup_guidance(), None);
-        let recovered_results = consume_batch(case.check, &[case.evidence.clone()])
+        check_eq!(adverse_item.monthly_savings_cents(), 0);
+        check_eq!(adverse_item.cleanup_guidance(), None);
+        let recovered_results = consume_batch(case.check, std::slice::from_ref(&case.evidence))
             .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
-        assert_eq!(recovered_results.len(), 1);
+        check_eq!(recovered_results.len(), 1);
         let recovered_item = recovered_results
             .first()
             .ok_or_else(|| std::io::Error::other("missing recovered batch result"))?;
-        assert_eq!(recovered_item.check_id, accepted_item.check_id);
-        assert_eq!(recovered_item.subject_id, accepted_item.subject_id);
-        assert_eq!(recovered_item.region_id, accepted_item.region_id);
-        assert_eq!(recovered_item.classification, accepted_item.classification);
-        assert_eq!(recovered_item.monthly_savings_cents(), 0);
-        assert_eq!(recovered_item.cleanup_guidance(), None);
+        check_eq!(recovered_item.check_id, accepted_item.check_id);
+        check_eq!(recovered_item.subject_id, accepted_item.subject_id);
+        check_eq!(recovered_item.region_id, accepted_item.region_id);
+        check_eq!(recovered_item.classification, accepted_item.classification);
+        check_eq!(recovered_item.monthly_savings_cents(), 0);
+        check_eq!(recovered_item.cleanup_guidance(), None);
         let conflicting_results =
             consume_batch(case.check, &[case.evidence.clone(), adverse.clone()]).map_err(
                 |error| std::io::Error::other(format!("consume_batch failed: {error:?}")),
             )?;
-        assert_eq!(conflicting_results.len(), 1);
+        check_eq!(conflicting_results.len(), 1);
         let conflicting_item = conflicting_results
             .first()
             .ok_or_else(|| std::io::Error::other("missing conflicting result"))?;
-        assert_eq!(
+        check_eq!(
             conflicting_item.classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        assert_eq!(conflicting_item.monthly_savings_cents(), 0);
-        assert_eq!(conflicting_item.cleanup_guidance(), None);
+        check_eq!(conflicting_item.monthly_savings_cents(), 0);
+        check_eq!(conflicting_item.cleanup_guidance(), None);
 
         let recovered = batch_recommendation_inputs(
             case.check,
             &[(case.evidence.clone(), case.key.clone(), case.provenance)],
         )?;
-        assert_eq!(recovered.len(), 1);
+        check_eq!(recovered.len(), 1);
         let recovered_subject = recovered
             .first()
             .ok_or_else(|| std::io::Error::other("missing recovered subject"))?;
-        assert_eq!(
+        check_eq!(
             recovered_subject.classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
-        assert_eq!(recovered_subject.evidence_source, case.provenance.source);
-        assert_eq!(
+        check_eq!(recovered_subject.evidence_source, case.provenance.source);
+        check_eq!(
             recovered_subject.finding.evidence_source(),
             case.provenance.source
         );
-        assert_eq!(
+        check_eq!(
             recovered_subject.observed_signal,
             case.evidence.observed_signal
         );
@@ -630,7 +702,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             .findings()
             .next()
             .ok_or("recovered view has no finding")?;
-        assert_eq!(
+        check_eq!(
             recovered_view_finding.finding().evidence_source(),
             case.provenance.source
         );
@@ -640,7 +712,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             &recovered_safe,
             &[recovered_recommendation],
         )?;
-        assert_eq!(recovered_csv, valid_csv);
+        check_eq!(recovered_csv, valid_csv);
     }
     Ok(())
 }

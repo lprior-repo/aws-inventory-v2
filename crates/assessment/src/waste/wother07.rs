@@ -197,6 +197,7 @@ shared_decisions! {
             assert(result == classify_spec(check, ev, policy)) by {
                 reveal(classify_spec);
                 reveal(kind_of);
+                reveal(check_matches_kind);
                 reveal(policy_for);
                 reveal(memorydb_policy);
                 reveal(route53_policy);
