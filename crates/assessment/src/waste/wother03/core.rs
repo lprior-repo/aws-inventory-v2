@@ -84,22 +84,67 @@ pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     capacity_gib.checked_mul(1_073_741_824)
 }
 
+/// Raw FSx protection gate. Presence and value are separate so Flux does not
+/// need to reflect a Boolean payload constructor inside standard `Option`.
+#[cfg_attr(flux, flux::sig(fn(protected_present: bool, protected: bool) -> bool[
+    !protected_present || !protected
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (!protected_present || !protected),
+))]
+pub(crate) fn fsx_protection_allows_evaluation_kernel(
+    protected_present: bool,
+    protected: bool,
+) -> bool {
+    !protected_present || !protected
+}
+
 /// Preserve the three-way protection evidence distinction for the FSx classifier.
-#[cfg_attr(flux, flux::sig(fn(protected: Option<bool>[@protected]) -> bool[protected != Some(true)]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (protected != Some(true)),
 ))]
 pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
-    protected != Some(true)
+    let (protected_present, protected_value) = match protected {
+        Some(value) => (true, value),
+        None => (false, false),
+    };
+    fsx_protection_allows_evaluation_kernel(protected_present, protected_value)
 }
 
-/// Extract capacity only when its evidence is complete and deletion is allowed.
+/// Raw FSx required-field extraction with explicit protection evidence.
 #[cfg_attr(flux, flux::sig(fn(
     capacity_gib: Option<u64>[@capacity_present],
     minimum_free_bytes: Option<u64>[@free_present],
-    protected: Option<bool[@protected]>[@protected_present]
+    protected_present: bool,
+    protected: bool
 ) -> Option<(u64, u64)>[capacity_present && free_present && protected_present && !protected]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == match (capacity_gib, minimum_free_bytes, protected_present, protected) {
+        (Some(capacity), Some(free), true, false) => Some((capacity, free)),
+        _ => None,
+    },
+))]
+pub(crate) fn fsx_required_fields_kernel(
+    capacity_gib: Option<u64>,
+    minimum_free_bytes: Option<u64>,
+    protected_present: bool,
+    protected: bool,
+) -> Option<(u64, u64)> {
+    match (
+        capacity_gib,
+        minimum_free_bytes,
+        protected_present,
+        protected,
+    ) {
+        (Some(capacity), Some(free), true, false) => Some((capacity, free)),
+        _ => None,
+    }
+}
+
+/// Extract capacity only when its evidence is complete and deletion is allowed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == match (capacity_gib, minimum_free_bytes, protected) {
@@ -112,10 +157,16 @@ pub fn fsx_required_fields(
     minimum_free_bytes: Option<u64>,
     protected: Option<bool>,
 ) -> Option<(u64, u64)> {
-    match (capacity_gib, minimum_free_bytes, protected) {
-        (Some(capacity), Some(free), Some(false)) => Some((capacity, free)),
-        _ => None,
-    }
+    let (protected_present, protected_value) = match protected {
+        Some(value) => (true, value),
+        None => (false, false),
+    };
+    fsx_required_fields_kernel(
+        capacity_gib,
+        minimum_free_bytes,
+        protected_present,
+        protected_value,
+    )
 }
 
 /// The exact invalid-quantity predicate used by FSx classification.
