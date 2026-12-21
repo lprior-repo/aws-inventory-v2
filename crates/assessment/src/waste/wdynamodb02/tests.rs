@@ -1,6 +1,5 @@
 use super::*;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use proptest::prelude::*;
 use proptest::{prop_assert, prop_assert_eq};
 
 const SOURCE: &[u8] = b"cloudwatch://dynamodb-metrics";
@@ -187,6 +186,18 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
+fn assess_against_input(
+    canonical: &DynamoDbInput,
+    request: &DynamoDbRequest,
+) -> DynamoDbAssessment {
+    let inputs = std::slice::from_ref(canonical);
+    let findings = view_findings(inputs);
+    let keys = view_keys(inputs);
+    let finding_refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&finding_refs, &keys).expect("valid authoritative view");
+    assess_dynamodb(&view, request)
+}
+
 fn assess_authoritative(request: &DynamoDbRequest) -> DynamoDbAssessment {
     let inputs = &request.inputs;
     let findings = view_findings(inputs);
@@ -231,10 +242,10 @@ proptest::proptest! {
         prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_read + expected_write, "priced total");
         prop_assert_eq!(assessment.items()[0].check, CheckId::ExcessReadUnits, "read check ID");
         prop_assert_eq!(assessment.items()[0].evidence.dimension, CapacityDimension::Read, "read dimension");
-        prop_assert_eq!(assessment.items()[0].classification, (Classification::Priced { monthly_savings: expected_read }), "read pricing");
+        prop_assert_eq!(assessment.items()[0].classification, Classification::Priced { monthly_savings: expected_read }, "read pricing");
         prop_assert_eq!(assessment.items()[1].check, CheckId::ExcessWriteUnits, "write check ID");
         prop_assert_eq!(assessment.items()[1].evidence.dimension, CapacityDimension::Write, "write dimension");
-        prop_assert_eq!(assessment.items()[1].classification, (Classification::Priced { monthly_savings: expected_write }), "write pricing");
+        prop_assert_eq!(assessment.items()[1].classification, Classification::Priced { monthly_savings: expected_write }, "write pricing");
 
         let recommendations = current_recommendations(&view, &assessment);
         prop_assert_eq!(recommendations.len(), 2, "recommendation count");
@@ -917,7 +928,7 @@ fn duplicate_conflicts_rejected_in_both_orders_and_exact_duplicates_are_idempote
         vec![valid.clone(), different_evidence.clone()],
         vec![different_evidence, valid.clone()],
     ] {
-        let assessment = assess_authoritative(&request(inputs, DynamoDbRates::resolved(1)));
+        let assessment = assess_against_input(&valid, &request(inputs, DynamoDbRates::resolved(1)));
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(
             assessment.items()[0].classification,
@@ -927,10 +938,10 @@ fn duplicate_conflicts_rejected_in_both_orders_and_exact_duplicates_are_idempote
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
     }
 
-    let assessment = assess_authoritative(&request(
-        vec![valid.clone(), valid],
-        DynamoDbRates::resolved(1),
-    ));
+    let assessment = assess_against_input(
+        &valid,
+        &request(vec![valid.clone(), valid], DynamoDbRates::resolved(1)),
+    );
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(
         assessment.items()[0].classification,
@@ -953,6 +964,7 @@ fn same_subject_check_conflicts_on_source_or_stable_id_in_both_orders() {
         if vary_source {
             alternate.binding.source = "cloudwatch://other-source".to_owned();
         } else {
+            alternate.binding.evidence_reference = EvidenceReference::from_bytes([0x99; 32]);
             alternate.binding.stable_id = ddb_finding(
                 canonical.check.finding_rule_id(),
                 canonical.binding.resource.id.as_str(),
@@ -962,12 +974,19 @@ fn same_subject_check_conflicts_on_source_or_stable_id_in_both_orders() {
             )
             .expect("valid alternate finding identity")
             .stable_id();
+            assert_ne!(alternate.binding.stable_id, canonical.binding.stable_id);
         }
+        let authoritative_view_inputs = [canonical.clone()];
+        let authoritative_findings = view_findings(&authoritative_view_inputs);
+        let authoritative_keys = view_keys(&authoritative_view_inputs);
+        let authoritative_refs: Vec<_> = authoritative_findings.iter().collect();
+        let view = view_for(&authoritative_refs, &authoritative_keys)
+            .expect("canonical authoritative view");
         for inputs in [
             vec![canonical.clone(), alternate.clone()],
             vec![alternate.clone(), canonical.clone()],
         ] {
-            let assessment = assess_authoritative(&request(inputs, DynamoDbRates::resolved(1)));
+            let assessment = assess_dynamodb(&view, &request(inputs, DynamoDbRates::resolved(1)));
             assert_eq!(assessment.items().len(), 1);
             assert_eq!(
                 assessment.items()[0].classification,
@@ -1151,6 +1170,7 @@ fn updated_rates_recompute_and_unpriced_revision_clears_prior_publication() {
     assert_eq!(recovered.priced_total_monthly_savings(), 7_300);
 }
 
+#[cfg(test)]
 include!("report_tests.rs");
 include!("consumer_tests.rs");
 include!("kind_tests.rs");

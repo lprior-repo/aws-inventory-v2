@@ -483,7 +483,11 @@ fn replacement_keeps_same_current_finding_assessable() -> Result<(), Box<dyn Err
         };
         let mut builder = ViewBuilder::new();
         builder.add_section(input)?;
-        builder.replace_section(input)?;
+        let replacement_input = SectionInput {
+            observed_at_ms: OBSERVED_AT_MS + 1,
+            ..input
+        };
+        builder.replace_section(replacement_input)?;
         let view = builder.finish();
         assert_eq!(view.historical_sections().len(), 1);
 

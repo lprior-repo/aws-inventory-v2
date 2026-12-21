@@ -639,11 +639,10 @@ fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
     result == resolved_rate_spec(dimension, rates),
 ))]
 fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Option<i128> {
-    let rate = match dimension {
+    match dimension {
         CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
         CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
-    };
-    rate
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

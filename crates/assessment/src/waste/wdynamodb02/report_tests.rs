@@ -39,6 +39,7 @@ fn batch_report_prices_distinct_dimension_rates_and_retention_blocks_only_affect
     assert_eq!(report.priced_total_monthly_savings(), 219_000);
 }
 
+#[test]
 fn batch_report_prices_read_and_write_with_distinct_dimension_rates() {
     let inputs = [
         input(
