@@ -65,6 +65,9 @@ PartialScope ==
 MissingCostEv ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
              0, 14, "complete", MissingCost, "none")
+MissingSignalEv ==
+    Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
+             MissingSignal, 14, "complete", 4000, "none")
 BelowThresholdCost ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
              0, 14, "complete", 99, "none")
@@ -81,21 +84,24 @@ UnusedHealthCheck ==
 BelowGateHealthCheck ==
     Evidence("wother07.unused_route53_health_check", 9002, "route53-health-check",
              0, 7, "complete", 49, "none")
+AdverseScope ==
+    Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
+             0, 14, "none", 4000, "none")
 WrongKind ==
     Evidence("wother07.unused_route53_health_check", 7001, "memorydb-cluster",
              0, 7, "complete", 50, "none")
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
-                BelowGateHealthCheck, WrongKind}
+                BelowGateHealthCheck, AdverseScope, MissingSignalEv, WrongKind}
 
 Eligible(ev) == ev.kind = CheckKind(ev.check)
 Excluded(ev) == ev.exclusion # "none"
 SignalProven(ev) == ev.signal # MissingSignal
 DaysProven(ev) == ev.days # MissingDays
 ScopeComplete(ev) == ev.scope = "complete"
-CostProven(ev) == ev.cost # MissingCost
 
-\* Mirrors cargo `classify` ordering exactly.
+\* No input contains a validated rate binding, so an idle observation remains
+\* unpriced regardless of the raw monthly cents field.
 Classify(ev) ==
     IF ~Eligible(ev) THEN "not-eligible"
     ELSE IF Excluded(ev) THEN "excluded"
@@ -104,38 +110,28 @@ Classify(ev) ==
     ELSE IF ~ScopeComplete(ev) THEN "not-assessed"
     ELSE IF ~SignalProven(ev) THEN "not-assessed"
     ELSE IF ev.signal > 0 THEN "not-idle"
-    ELSE IF ~CostProven(ev) THEN "not-assessed"
-    ELSE IF ev.cost > 0 /\ ev.cost >= CheckThreshold(ev.check) THEN "priced"
-    ELSE "below-threshold"
+    ELSE "not-assessed"
 
-PricedSavings(ev) == IF Classify(ev) = "priced" THEN ev.cost ELSE 0
+PricedSavings(ev) == 0
 
-\* The currency is a consumer request, not provider evidence. In the edge
-\* scenario, the consumer requests EUR for a priced subject, then recovers with
-\* a USD request for that same subject. Other scenarios request USD.
+\* The consumer currency cannot establish price evidence.
 RequestedCurrencyAt(index) ==
     IF Scenario = "edge" /\ index = 2 THEN "EUR" ELSE "USD"
 
-RecommendationAllowed(classification, currency) ==
-    classification = "priced" /\ currency = "USD"
+RecommendationAllowed(classification, currency) == FALSE
 
-RecommendationStatus(ev, currency) ==
-    IF RecommendationAllowed(Classify(ev), currency) THEN "accepted"
-    ELSE IF Classify(ev) # "priced" THEN "not-priced"
-    ELSE "currency-mismatch"
+RecommendationStatus(ev, currency) == "not-priced"
 
 PublicResult(ev) ==
     [classification |-> Classify(ev),
-     savings |-> PricedSavings(ev),
+     savings |-> 0,
      evidence |-> ev]
 
-\* The public consumer result retains the core outcome while applying its
-\* currency argument independently; rejected recommendations carry no savings.
 ResultFor(ev, currency) ==
     [classification |-> Classify(ev),
-     savings |-> IF RecommendationStatus(ev, currency) = "accepted" THEN ev.cost ELSE 0,
+     savings |-> 0,
      currency |-> currency,
-     recommendation |-> RecommendationStatus(ev, currency),
+     recommendation |-> "not-priced",
      evidence |-> ev]
 
 Result(ev) == ResultFor(ev, "USD")
@@ -156,7 +152,7 @@ NoConsumerResult ==
 Calls ==
     CASE Scenario = "happy" -> <<IdleMemoryDb, UnusedHealthCheck>>
       [] Scenario = "failure" -> <<IdleMemoryDb, NoScope>>
-      [] Scenario = "edge" -> <<BelowGateHealthCheck, UnusedHealthCheck, UnusedHealthCheck>>
+      [] Scenario = "edge" -> <<IdleMemoryDb, AdverseScope, IdleMemoryDb>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {PublicResult(ev) : ev \in AllEvidence}
 ConsumerResultDomain == {NoConsumerResult}
@@ -198,15 +194,13 @@ Terminal ==
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
-USDOnlyPricedRecommendation ==
-    \A result \in ConsumerResultDomain :
-        (result.recommendation = "accepted" <=>
-            RecommendationAllowed(result.classification, result.currency))
-        /\ (result.recommendation = "currency-mismatch" =>
-            result.classification = "priced" /\ result.currency # "USD")
-        /\ (result.recommendation = "not-priced" =>
-            result.classification # "priced")
-        /\ (result.recommendation # "accepted" => result.savings = 0)
+NoPriceEvidenceHasNoSavings ==
+    \A ev \in AllEvidence :
+        Classify(ev) = "not-assessed" /\ PricedSavings(ev) = 0
+        /\ Classify(IdleMemoryDb) = "not-assessed"
+        /\ Classify(UnusedHealthCheck) = "not-assessed"
+        /\ RecommendationStatus(IdleMemoryDb, "USD") = "not-priced"
+        /\ RecommendationStatus(UnusedHealthCheck, "USD") = "not-priced"
 
 ResultHistoryMatchesPublic ==
     \A i \in 1..Len(history) :
@@ -244,8 +238,8 @@ EligibilityIsolatesCheck ==
     \A ev \in AllEvidence :
         (Eligible(ev) <=> Classify(ev) # "not-eligible")
     /\ Classify(WrongKind) = "not-eligible"
-    /\ Classify(IdleMemoryDb) = "priced"
-    /\ Classify(UnusedHealthCheck) = "priced"
+    /\ Classify(IdleMemoryDb) = "not-assessed"
+    /\ Classify(UnusedHealthCheck) = "not-assessed"
 
 NotAssessedHasNoSavings ==
     \A ev \in AllEvidence :
@@ -255,6 +249,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(PartialScope) = "not-assessed"
     /\ Classify(MissingCostEv) = "not-assessed"
     /\ Classify(ShortLookback) = "not-assessed"
+    /\ Classify(ActiveMemoryDb) = "not-idle"
+    /\ Classify(ProtectedMemoryDb) = "excluded"
     /\ PricedSavings(NoScope) = 0
 
 \* Protection and retention exclusions never price and never publish guidance.
@@ -262,7 +258,7 @@ ExcludedHasNoSavings ==
     \A ev \in AllEvidence :
         (Excluded(ev) => Classify(ev) = "excluded" /\ PricedSavings(ev) = 0)
     /\ Classify(ProtectedMemoryDb) = "excluded"
-    /\ (publication # <<>> => public_result.classification = "priced")
+    /\ (publication # <<>> => public_result.classification = "not-assessed")
 
 AnActiveSubjectIsNotIdle ==
     \A ev \in AllEvidence :
@@ -270,101 +266,75 @@ AnActiveSubjectIsNotIdle ==
             => Classify(ev) = "not-idle" /\ PricedSavings(ev) = 0)
     /\ Classify(ActiveMemoryDb) = "not-idle"
 
-\* Mirrors production: only evidence that passes every gate, including the
-\* observation window, reaches the threshold decision. A short lookback is
-\* not-assessed (ShortObservationWindow), never below-threshold.
-BelowThresholdCostHasNoSavings ==
-    /\ Classify(BelowThresholdCost) = "below-threshold"
+RawCostNeverPrices ==
+    /\ Classify(BelowThresholdCost) = "not-assessed"
+    /\ Classify(BelowGateHealthCheck) = "not-assessed"
+    /\ Classify(IdleMemoryDb) = "not-assessed"
+    /\ Classify(UnusedHealthCheck) = "not-assessed"
     /\ PricedSavings(BelowThresholdCost) = 0
-
-ThresholdEitherSide ==
-    \A ev \in AllEvidence :
-        (Eligible(ev) /\ ~Excluded(ev) /\ DaysProven(ev) /\ ScopeComplete(ev)
-            /\ ev.days >= CheckDays(ev.check)
-            /\ SignalProven(ev) /\ ev.signal <= 0 /\ CostProven(ev) =>
-            (Classify(ev) = "priced" <=>
-                ev.cost > 0 /\ ev.cost >= CheckThreshold(ev.check))
-            /\ (Classify(ev) = "below-threshold" <=>
-                ev.cost <= 0 \/ ev.cost < CheckThreshold(ev.check)))
-    /\ Classify(UnusedHealthCheck) = "priced"
-    /\ Classify(BelowGateHealthCheck) = "below-threshold"
-    /\ Classify(BelowThresholdCost) = "below-threshold"
     /\ IdleMemoryDb.cost = 4000
     /\ BelowThresholdCost.cost = MemoryDbThreshold - 1
 
-PricedSavingsEqualsCost ==
-    \A ev \in AllEvidence :
-        Classify(ev) = "priced" => PricedSavings(ev) = ev.cost
+SavingsAlwaysAbsent ==
+    \A ev \in AllEvidence : PricedSavings(ev) = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history) : history[i] = ResultFor(Calls[i], RequestedCurrencyAt(i))
     /\ ResultHistoryMatchesPublic
-    /\ (Scenario = "edge" /\ Len(history) >= 2 =>
-          history[2] = ResultFor(UnusedHealthCheck, "EUR")
-          /\ history[2].classification = "priced"
-          /\ history[2].recommendation = "currency-mismatch"
-          /\ history[2].savings = 0)
-    /\ (Scenario = "edge" /\ Len(history) = 3 =>
-          history[3] = ResultFor(UnusedHealthCheck, "USD")
-          /\ history[3].recommendation = "accepted"
-          /\ history[3].savings = 50)
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = PublicResult(Calls[Len(history)]))
 
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result.classification = public_result.classification
     /\ consumer_result.evidence = public_result.evidence
-    /\ (consumer_result.recommendation = "accepted" =>
-          /\ public_result.classification = "priced"
-          /\ consumer_result.savings = public_result.savings)
-    /\ (consumer_result.recommendation # "accepted" => consumer_result.savings = 0)
+    /\ consumer_result.recommendation = "not-priced"
+    /\ consumer_result.savings = 0
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
-    /\ (consumer_result.recommendation # "accepted" => publication = <<>>)
-    /\ (consumer_result.recommendation = "accepted" =>
-          /\ consumer_result.classification = "priced"
-          /\ consumer_result.currency = "USD"
-          /\ consumer_result.savings = public_result.savings
-          /\ consumer_result.savings = consumer_result.evidence.cost
-          /\ publication = <<consumer_result.savings>>)
-    /\ (consumer_result.recommendation = "currency-mismatch" =>
-          /\ consumer_result.classification = "priced"
-          /\ consumer_result.currency # "USD"
-          /\ consumer_result.savings = 0)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ consumer_result.recommendation = "not-priced"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
 
-CurrencyMismatchPreservesPublicValue ==
+ValidAdverseRecoveryHasNoStalePublication ==
+    /\ (Scenario = "edge" /\ Len(history) >= 1 =>
+          /\ history[1] = ResultFor(IdleMemoryDb, "USD")
+          /\ history[1].classification = "not-assessed"
+          /\ history[1].savings = 0
+          /\ publication = <<>>)
     /\ (Scenario = "edge" /\ Len(history) >= 2 =>
-          /\ history[2] = ResultFor(UnusedHealthCheck, "EUR")
-          /\ history[2].classification = "priced"
-          /\ history[2].recommendation = "currency-mismatch"
-          /\ history[2].savings = 0)
-    /\ (Scenario = "edge" /\ Len(history) = 2 =>
-          /\ public_result = PublicResult(UnusedHealthCheck)
-          /\ public_result.classification = "priced"
-          /\ public_result.savings = 50
-          /\ consumer_result = history[2])
+          /\ history[2] = ResultFor(AdverseScope, "EUR")
+          /\ history[2].classification = "not-assessed"
+          /\ history[2].recommendation = "not-priced"
+          /\ history[2].savings = 0
+          /\ publication = <<>>)
+    /\ (Scenario = "edge" /\ Len(history) = 3 =>
+          /\ history[3] = ResultFor(IdleMemoryDb, "USD")
+          /\ history[3].classification = "not-assessed"
+          /\ history[3].savings = 0
+          /\ consumer_result = history[3]
+          /\ publication = <<>>)
+
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Result(IdleMemoryDb)
-    /\ history[1].classification = "priced"
+    /\ history[1].classification = "not-assessed"
     /\ history[1].currency = "USD"
-    /\ history[1].recommendation = "accepted"
-    /\ history[1].savings = 4000
+    /\ history[1].recommendation = "not-priced"
+    /\ history[1].savings = 0
     /\ history[2] = Result(UnusedHealthCheck)
-    /\ history[2].classification = "priced"
+    /\ history[2].classification = "not-assessed"
     /\ history[2].currency = "USD"
-    /\ history[2].recommendation = "accepted"
-    /\ history[2].savings = 50
+    /\ history[2].recommendation = "not-priced"
+    /\ history[2].savings = 0
     /\ public_result = PublicResult(UnusedHealthCheck)
     /\ consumer_result = ResultFor(UnusedHealthCheck, "USD")
-    /\ publication = <<50>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -372,8 +342,8 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Result(IdleMemoryDb)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 4000
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[2] = Result(NoScope)
     /\ history[2].classification = "not-assessed"
     /\ history[2].recommendation = "not-priced"
@@ -387,24 +357,23 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(BelowGateHealthCheck)
-    /\ history[1].classification = "below-threshold"
+    /\ history[1] = Result(IdleMemoryDb)
+    /\ history[1].classification = "not-assessed"
     /\ history[1].recommendation = "not-priced"
     /\ history[1].savings = 0
-    /\ BelowGateHealthCheck.cost = Route53Threshold - 1
-    /\ history[2] = ResultFor(UnusedHealthCheck, "EUR")
-    /\ history[2].classification = "priced"
+    /\ history[2] = ResultFor(AdverseScope, "EUR")
+    /\ history[2].classification = "not-assessed"
     /\ history[2].currency = "EUR"
-    /\ history[2].recommendation = "currency-mismatch"
+    /\ history[2].recommendation = "not-priced"
     /\ history[2].savings = 0
-    /\ history[3] = ResultFor(UnusedHealthCheck, "USD")
-    /\ history[3].classification = "priced"
+    /\ history[3] = ResultFor(IdleMemoryDb, "USD")
+    /\ history[3].classification = "not-assessed"
     /\ history[3].currency = "USD"
-    /\ history[3].recommendation = "accepted"
-    /\ history[3].savings = 50
-    /\ public_result = PublicResult(UnusedHealthCheck)
-    /\ consumer_result = ResultFor(UnusedHealthCheck, "USD")
-    /\ publication = <<50>>
+    /\ history[3].recommendation = "not-priced"
+    /\ history[3].savings = 0
+    /\ public_result = PublicResult(IdleMemoryDb)
+    /\ consumer_result = ResultFor(IdleMemoryDb, "USD")
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

@@ -8,6 +8,12 @@ use std::error::Error;
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
 };
+use inventory_assessment::evidence::view::AssessmentView;
+use inventory_assessment::report::csv::savings::{
+    SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
+};
+use inventory_assessment::report::redaction::ShareSafeReport;
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother07::{
     CheckId, Classification, DependencyStatus, EvidenceProvenanceInput, Exclusion,
     NotAssessedReason, OtherEvidence, RecommendationError, ResourceKind,
@@ -25,6 +31,16 @@ fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
         kind: Kind::parse(kind)?,
         id: ResourceId::parse(id)?,
     })
+}
+
+fn safe_report<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    Ok(share_view(view, &policy)?)
 }
 
 fn provenance(source: &'static [u8]) -> EvidenceProvenanceInput<'static> {
@@ -81,7 +97,12 @@ fn cases() -> Result<[PublicCase; 2], Box<dyn Error>> {
 #[test]
 fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<dyn Error>> {
     for case in cases()? {
-        let subject = prepare_subject(case.check, &case.evidence, &case.key, case.provenance)?;
+        let prepared = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence, case.key.clone(), case.provenance)],
+        )?;
+        assert_eq!(prepared.len(), 1);
+        let subject = &prepared[0];
         assert_eq!(
             subject.classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
@@ -93,6 +114,18 @@ fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<
         let view = assessment_view(&subject)?;
         let recommendation = recommendation_input(&view, &subject, "USD")?;
         assert_eq!(recommendation.amount(), None);
+        let view_finding = view.findings().next().ok_or("view has no finding")?;
+        assert_eq!(
+            view_finding.finding().rule_id(),
+            case.check.as_str().as_bytes()
+        );
+        assert_eq!(recommendation.finding_id(), view_finding.stable_id());
+        let safe = safe_report(&view)?;
+        let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
     }
     Ok(())
 }
