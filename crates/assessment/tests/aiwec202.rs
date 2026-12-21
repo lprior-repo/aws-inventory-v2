@@ -52,12 +52,10 @@ macro_rules! ensure {
     };
 }
 
-#[test]
-fn public_price_binding_rejects_foreign_resource_ids() -> Result<(), String> {
+fn assert_public_price_binding_rejects_foreign_resource_id(foreign_id: &str) -> Result<(), String> {
     let index = price_index(true)?;
     let [memory_fixture, accelerator_fixture] = deployed_fixtures()?;
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
-    let foreign_id = "300";
 
     for (fixture, source_type, target_type, expected_savings) in [
         (memory_fixture, "mem.large", "mem.small", 3_650),
@@ -132,6 +130,27 @@ fn public_price_binding_rejects_foreign_resource_ids() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn public_price_binding_rejects_foreign_resource_id_300() -> Result<(), String> {
+    assert_public_price_binding_rejects_foreign_resource_id("300")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xAEC2_2026),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_price_binding_rejects_foreign_resource_ids(
+        foreign_id in 300_i128..=999_i128,
+    ) {
+        assert_public_price_binding_rejects_foreign_resource_id(&foreign_id.to_string())
+            .map_err(TestCaseError::fail)?;
+    }
 }
 
 #[derive(Clone)]
@@ -505,6 +524,20 @@ fn price_index_with_rate(
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&offer_document(include_memory_target, memory_rate))
         .map_err(|error| error.to_string())?;
+    ingest_offer_file(Partition::Aws, region, &bytes).map_err(|error| error.to_string())
+}
+
+fn price_index_with_zero_delta_memory_target() -> Result<PriceIndex, String> {
+    use serde_json::json;
+
+    let mut document = offer_document(true, "0.1000000000");
+    set_json_value(
+        &mut document,
+        &["products", "MEM-TARGET", "attributes", "memory"],
+        json!("224 GiB"),
+    )?;
+    let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
     ingest_offer_file(Partition::Aws, region, &bytes).map_err(|error| error.to_string())
 }
 
@@ -1243,10 +1276,11 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
             monthly_savings: 7_300
         }
     );
+    let zero_delta_index = price_index_with_zero_delta_memory_target()?;
     let adverse_signal = classify_with_ec2_prices(
         Ec2AssessmentContext {
             identity: fixture.identity,
-            index: &missing_target_index,
+            index: &zero_delta_index,
             source_query: ec2_query("mem.large", &region)?,
             target_query: ec2_query("mem.small", &region)?,
             remediation_target: remediation_target(CheckId::OversizedMemory, "mem.small"),
