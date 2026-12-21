@@ -32,6 +32,7 @@ pub open spec fn mem_inst(
         observation: obs(lookback),
         monthly_cost_cents: Some(cost),
         target_monthly_cost_cents: Some(target),
+        instance_type_digest: None,
         exclusion,
     }
 }
@@ -51,6 +52,7 @@ pub open spec fn accel_inst(
         observation: obs(Some(30)),
         monthly_cost_cents: Some(cost),
         target_monthly_cost_cents: Some(target),
+        instance_type_digest: None,
         exclusion: None,
     }
 }
@@ -69,6 +71,7 @@ proof fn witness_zero_day_requirement_not_assessed() {
             observation: ObservationEvidence { lookback_days: Some(0), required_min_days: 0 },
             monthly_cost_cents: Some(50000),
             target_monthly_cost_cents: Some(25000),
+            instance_type_digest: None,
             exclusion: None,
         },
         cfg_default(),

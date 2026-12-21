@@ -29,6 +29,7 @@ fn mem_inst(gib: i128, peak: Option<i128>, cost: i128, target: i128) -> Instance
         observation: obs(Some(30)),
         monthly_cost_cents: Some(cost),
         target_monthly_cost_cents: Some(target),
+        instance_type_digest: None,
         exclusion: None,
     }
 }
@@ -43,6 +44,7 @@ fn accel_inst(count: i128, pct: Option<i128>, cost: i128, target: i128) -> Insta
         observation: obs(Some(30)),
         monthly_cost_cents: Some(cost),
         target_monthly_cost_cents: Some(target),
+        instance_type_digest: None,
         exclusion: None,
     }
 }

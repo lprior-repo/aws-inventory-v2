@@ -158,6 +158,7 @@ fn unpriced_not_assessed(reason: NotAssessedReason) -> &'static str {
         NotAssessedReason::MissingSourceCost => "missing-source-cost",
         NotAssessedReason::MissingTargetCost => "missing-target-cost",
         NotAssessedReason::InvalidPriceQuote => "invalid-price-quote",
+        NotAssessedReason::InvalidRemediationTarget => "invalid-remediation-target",
         NotAssessedReason::ArithmeticOverflow => "arithmetic-overflow",
     }
 }
@@ -211,17 +212,19 @@ mod tests {
             observation: obs(Some(30)),
             monthly_cost_cents: Some(cost),
             target_monthly_cost_cents: Some(target),
+            instance_type_digest: None,
             exclusion: None,
         }
     }
 
-    fn priced_finding(subject_id: i128) -> Finding {
-        let classification = super::super::classify(
+    fn pure_projection_finding(subject_id: i128) -> Finding {
+        Finding::new(
+            subject_id,
             CheckId::OversizedMemory,
-            mem_inst(256, Some(32), 50000, 25000),
-            cfg(),
-        );
-        Finding::new(subject_id, CheckId::OversizedMemory, classification)
+            Classification::Priced {
+                monthly_savings: 25_000,
+            },
+        )
     }
 
     #[test]
@@ -230,17 +233,6 @@ mod tests {
         assert_eq!(
             csv,
             "subject_id,check_id,priced,amount_cents,unpriced_reason\n"
-        );
-    }
-
-    #[test]
-    fn priced_row_carries_delta_and_check_id() {
-        let csv =
-            encode_savings_csv_for_findings(&[priced_finding(1)]).expect("priced finding projects");
-        assert_eq!(
-            csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             1,wec202.oversized_memory,true,25000,\n"
         );
     }
 
@@ -283,23 +275,14 @@ mod tests {
     }
 
     #[test]
-    fn accelerator_row_uses_its_own_id() {
-        let inst = InstanceEvidence {
-            kind: InstanceKind::AcceleratedComputing,
-            provisioned_memory_gib: 96,
-            observed_peak_memory_gib: None,
-            accelerator_count: 4,
-            observed_peak_accelerator_pct: Some(5),
-            observation: obs(Some(30)),
-            monthly_cost_cents: Some(60000),
-            target_monthly_cost_cents: Some(40000),
-            exclusion: None,
-        };
-        let finding = Finding {
-            subject_id: 3,
-            check: CheckId::UnderusedAccelerator,
-            classification: super::super::classify(CheckId::UnderusedAccelerator, inst, cfg()),
-        };
+    fn pure_projection_preserves_supplied_accelerator_id() {
+        let finding = Finding::new(
+            3,
+            CheckId::UnderusedAccelerator,
+            Classification::Priced {
+                monthly_savings: 20_000,
+            },
+        );
         let csv = encode_savings_csv_for_findings(&[finding]).expect("projects");
         assert_eq!(
             csv,
@@ -317,8 +300,8 @@ mod tests {
                 monthly_savings: 20000,
             },
         );
-        let csv =
-            encode_savings_csv_for_findings(&[priced_finding(1), accelerator]).expect("projects");
+        let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator])
+            .expect("projects");
         assert_eq!(
             csv,
             "subject_id,check_id,priced,amount_cents,unpriced_reason\n\\
@@ -329,9 +312,14 @@ mod tests {
 
     #[test]
     fn exact_duplicate_same_key_collapses_to_one_row() {
-        let finding = priced_finding(1);
-        let csv = encode_savings_csv_for_findings(&[finding, priced_finding(2), finding, finding])
-            .expect("exact duplicates collapse");
+        let finding = pure_projection_finding(1);
+        let csv = encode_savings_csv_for_findings(&[
+            finding,
+            pure_projection_finding(2),
+            finding,
+            finding,
+        ])
+        .expect("exact duplicates collapse");
         let lines: Vec<&str> = csv.lines().collect();
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[1], "1,wec202.oversized_memory,true,25000,");
@@ -348,7 +336,7 @@ mod tests {
             },
         );
         assert_eq!(
-            encode_savings_csv_for_findings(&[priced_finding(1), conflicting]),
+            encode_savings_csv_for_findings(&[pure_projection_finding(1), conflicting]),
             Err(Wec202ProjectionError::ConflictingFinding)
         );
     }
@@ -362,7 +350,7 @@ mod tests {
                 monthly_savings: 20000,
             },
         );
-        let csv = encode_savings_csv_for_findings(&[priced_finding(1), accelerator])
+        let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator])
             .expect("different check keys remain distinct");
         assert_eq!(csv.lines().count(), 3);
     }
@@ -376,7 +364,7 @@ mod tests {
             classification: Classification::Priced { monthly_savings: 0 },
         };
         assert_eq!(
-            encode_savings_csv_for_findings(&[priced_finding(1), bad]),
+            encode_savings_csv_for_findings(&[pure_projection_finding(1), bad]),
             Err(Wec202ProjectionError::InvalidDelta)
         );
     }

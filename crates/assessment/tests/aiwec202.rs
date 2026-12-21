@@ -1,10 +1,8 @@
 //! External-consumer coverage for the public wec202 assessment boundary.
 //!
-//! Fixtures represent deployed `AWS::EC2::Instance` evidence: provisioned
-//! memory and accelerator count come from EC2, peaks are metered CloudWatch
-//! observations (GiB and percent). Public-price cases resolve current and
-//! target costs from dated, scoped USD EC2 quotes; pure policy cases accept
-//! already-resolved cents only to cover classifier behavior.
+//! Synthetic local EC2 product dimensions and rates exercise policy and quote
+//! binding only; these fixtures do not represent live deployments or actual
+//! AWS prices. Pure policy cases accept resolved cents only for classification.
 
 use inventory_assessment::prices::{
     p01::{Currency, DecimalScaled, Unit, UsageQuantity},
@@ -12,9 +10,9 @@ use inventory_assessment::prices::{
     p04::{EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy},
 };
 use inventory_assessment::waste::wec202::{
-    CheckId, Classification, Exclusion, Finding, InstanceEvidence, InstanceKind, NotAssessedReason,
-    ObservationEvidence, Wec202Config, classify, classify_with_ec2_prices,
-    encode_savings_csv_for_findings,
+    CheckId, Classification, Ec2RemediationTarget, Exclusion, Finding, InstanceEvidence,
+    InstanceKind, NotAssessedReason, ObservationEvidence, Wec202Config, classify,
+    classify_with_ec2_prices, encode_savings_csv_for_findings,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -51,6 +49,7 @@ fn deployed_fixtures() -> [DeployedEc2; 2] {
                 observation,
                 monthly_cost_cents: Some(50_000),
                 target_monthly_cost_cents: Some(25_000),
+                instance_type_digest: Some(*blake3::hash(b"mem.large").as_bytes()),
                 exclusion: None,
             },
             expected_savings: 25_000,
@@ -69,6 +68,7 @@ fn deployed_fixtures() -> [DeployedEc2; 2] {
                 observation,
                 monthly_cost_cents: Some(60_000),
                 target_monthly_cost_cents: Some(40_000),
+                instance_type_digest: Some(*blake3::hash(b"acc.large").as_bytes()),
                 exclusion: None,
             },
             expected_savings: 20_000,
@@ -86,13 +86,6 @@ fn assess(subject_id: i128, check: CheckId, evidence: InstanceEvidence) -> Findi
 
 fn publish(findings: &[Finding]) -> Result<String, String> {
     encode_savings_csv_for_findings(findings).map_err(|error| format!("{error:?}"))
-}
-
-fn accepted_csv(fixture: &DeployedEc2) -> String {
-    format!(
-        "{HEADER}{},{},true,{},\n",
-        fixture.subject_id, fixture.id, fixture.expected_savings
-    )
 }
 
 fn without_required_signal(check: CheckId, mut evidence: InstanceEvidence) -> InstanceEvidence {
@@ -114,7 +107,10 @@ fn active_counterexample(check: CheckId, mut evidence: InstanceEvidence) -> Inst
 }
 
 #[test]
-fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), String> {
+fn pure_classifier_adverse_counterexample_and_recovery_for_each_id() -> Result<(), String> {
+    // Pure classify() tests exercise decision behavior with explicitly supplied
+    // costs; they are not evidence that caller-supplied cents can be published
+    // through the price-backed API.
     for fixture in deployed_fixtures() {
         let accepted = assess(fixture.subject_id, fixture.check, fixture.evidence);
         assert_eq!(
@@ -141,20 +137,6 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
                 fixture.other_check.as_str()
             )
         );
-        assert_eq!(
-            publish(&[accepted, sibling])?,
-            format!(
-                "{HEADER}{},{},true,{},\n{},{},false,,not-eligible\n",
-                fixture.subject_id,
-                fixture.id,
-                fixture.expected_savings,
-                fixture.subject_id,
-                fixture.other_check.as_str()
-            )
-        );
-        let accepted_output = publish(&[accepted])?;
-        assert_eq!(accepted_output, accepted_csv(&fixture));
-        assert_eq!(accepted_output.lines().count(), 2);
 
         let adverse_cases = [
             (
@@ -190,18 +172,9 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
                 "missing-target-cost",
             ),
         ];
-        for (evidence, reason, reason_text) in adverse_cases {
+        for (evidence, reason, _reason_text) in adverse_cases {
             let rejected = assess(fixture.subject_id, fixture.check, evidence);
             assert_eq!(rejected.classification, Classification::NotAssessed(reason));
-            let rejected_output = publish(&[rejected])?;
-            assert_eq!(
-                rejected_output,
-                format!(
-                    "{HEADER}{},{},false,,{reason_text}\n",
-                    fixture.subject_id, fixture.id
-                )
-            );
-            assert!(!rejected_output.contains(",true,"));
         }
 
         let counterexample = assess(
@@ -215,24 +188,15 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
                 delta: fixture.expected_savings,
             }
         );
-        let counterexample_output = publish(&[counterexample])?;
-        assert_eq!(
-            counterexample_output,
-            format!(
-                "{HEADER}{},{},false,,below-threshold\n",
-                fixture.subject_id, fixture.id
-            )
-        );
 
         let recovered = assess(fixture.subject_id, fixture.check, fixture.evidence);
-        assert_eq!(recovered, accepted);
-        assert_eq!(publish(&[recovered])?, accepted_output);
+        assert_eq!(recovered.classification, accepted.classification);
     }
     Ok(())
 }
 
 #[test]
-fn public_zero_day_requested_window_cannot_publish_savings() -> Result<(), String> {
+fn pure_classifier_zero_day_requested_window_is_rejected() -> Result<(), String> {
     for fixture in deployed_fixtures() {
         let evidence = InstanceEvidence {
             observation: ObservationEvidence {
@@ -258,7 +222,7 @@ fn public_zero_day_requested_window_cannot_publish_savings() -> Result<(), Strin
 }
 
 #[test]
-fn public_zero_day_requested_window_recovers_at_fourteen_days() -> Result<(), String> {
+fn pure_classifier_fourteen_day_window_recovers() -> Result<(), String> {
     for fixture in deployed_fixtures() {
         let evidence = InstanceEvidence {
             observation: ObservationEvidence {
@@ -274,13 +238,12 @@ fn public_zero_day_requested_window_recovers_at_fourteen_days() -> Result<(), St
                 monthly_savings: fixture.expected_savings,
             }
         );
-        assert_eq!(publish(&[finding])?, accepted_csv(&fixture));
     }
     Ok(())
 }
 
 #[test]
-fn public_threshold_exact_and_one_below_for_each_id() -> Result<(), String> {
+fn pure_classifier_threshold_exact_and_one_below_for_each_id() -> Result<(), String> {
     for fixture in deployed_fixtures() {
         let (exact_source, below_source, target) = match fixture.check {
             CheckId::OversizedMemory => (11_000, 10_999, 10_000),
@@ -292,19 +255,10 @@ fn public_threshold_exact_and_one_below_for_each_id() -> Result<(), String> {
                 Classification::Priced {
                     monthly_savings: 1_000,
                 },
-                "true",
-                "1000",
-                "",
             ),
-            (
-                below_source,
-                Classification::BelowThreshold { delta: 999 },
-                "false",
-                "",
-                "below-threshold",
-            ),
+            (below_source, Classification::BelowThreshold { delta: 999 }),
         ];
-        for (source, expected, priced, amount, reason) in cases {
+        for (source, expected) in cases {
             let finding = assess(
                 fixture.subject_id,
                 fixture.check,
@@ -315,13 +269,6 @@ fn public_threshold_exact_and_one_below_for_each_id() -> Result<(), String> {
                 },
             );
             assert_eq!(finding.classification, expected);
-            assert_eq!(
-                publish(&[finding])?,
-                format!(
-                    "{HEADER}{},{},{priced},{amount},{reason}\n",
-                    fixture.subject_id, fixture.id
-                )
-            );
         }
     }
     Ok(())
@@ -331,14 +278,42 @@ fn offer_document(include_memory_target: bool, memory_rate: &'static str) -> ser
     use serde_json::json;
 
     let products = [
-        ("mem.large", "MEM-SOURCE", memory_rate),
-        ("mem.small", "MEM-TARGET", "0.0500000000"),
-        ("acc.large", "ACC-SOURCE", "0.2000000000"),
-        ("acc.small", "ACC-TARGET", "0.1000000000"),
+        (
+            "mem.large",
+            "MEM-SOURCE",
+            memory_rate,
+            "Memory optimized",
+            "256",
+            "N/A",
+        ),
+        (
+            "mem.small",
+            "MEM-TARGET",
+            "0.0500000000",
+            "Memory optimized",
+            "128",
+            "N/A",
+        ),
+        (
+            "acc.large",
+            "ACC-SOURCE",
+            "0.2000000000",
+            "GPU instance",
+            "96",
+            "4",
+        ),
+        (
+            "acc.small",
+            "ACC-TARGET",
+            "0.1000000000",
+            "GPU instance",
+            "96",
+            "2",
+        ),
     ];
     let mut product_map = serde_json::Map::new();
     let mut term_map = serde_json::Map::new();
-    for (instance_type, sku, amount) in products {
+    for (instance_type, sku, amount, instance_family, memory, gpu) in products {
         if !include_memory_target && sku == "MEM-TARGET" {
             continue;
         }
@@ -349,7 +324,10 @@ fn offer_document(include_memory_target: bool, memory_rate: &'static str) -> ser
             json!({
                 "sku": sku, "productFamily": EC2_FAMILY,
                 "attributes": {
-                    "instanceType": instance_type, "operatingSystem": "Linux",
+                    "instanceType": instance_type, "instanceFamily": instance_family,
+                    "memory": format!("{memory} GiB"), "gpu": gpu,
+                    "processorArchitecture": "64-bit",
+                    "operatingSystem": "Linux",
                     "platform": "NA", "regionCode": "us-east-1",
                     "tenancy": "Shared", "licenseModel": "No License required",
                     "servicecode": "AmazonEC2"
@@ -387,6 +365,17 @@ fn price_index_with_rate(
     let bytes = serde_json::to_vec(&offer_document(include_memory_target, memory_rate))
         .map_err(|error| error.to_string())?;
     ingest_offer_file(Partition::Aws, region, &bytes).map_err(|error| error.to_string())
+}
+
+fn remediation_target(
+    check: CheckId,
+    instance_type: &'static str,
+) -> Ec2RemediationTarget<'static> {
+    match check {
+        CheckId::OversizedMemory | CheckId::UnderusedAccelerator => {
+            Ec2RemediationTarget { instance_type }
+        }
+    }
 }
 
 fn ec2_query<'a>(instance_type: &'static str, region: &'a Region) -> Ec2Query<'a> {
@@ -436,6 +425,7 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
                 &index,
                 ec2_query(source_type, &region),
                 ec2_query(target_type, &region),
+                remediation_target(fixture.check, target_type),
                 Wec202Config::default(),
             ),
         );
@@ -453,12 +443,87 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
             "{HEADER}101,wec202.oversized_memory,true,3650,\n202,wec202.underused_accelerator,true,7300,\n"
         )
     );
+    let mismatched_source_type = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &index,
+        ec2_query("mem.other", &region),
+        ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        mismatched_source_type,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+
+    let unbound_source_type = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            instance_type_digest: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &index,
+        ec2_query("mem.large", &region),
+        ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        unbound_source_type,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+
+    let source_facts_disagree_with_offer = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            provisioned_memory_gib: 128,
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &index,
+        ec2_query("mem.large", &region),
+        ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        source_facts_disagree_with_offer,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+
+    let mismatched_target_type = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &index,
+        ec2_query("mem.large", &region),
+        ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.different"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        mismatched_target_type,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+
     let supplied_costs = classify_with_ec2_prices(
         CheckId::OversizedMemory,
         deployed_fixtures()[0].evidence,
         &index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -476,6 +541,7 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
         &inexact_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -496,6 +562,7 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
         &same_day_future_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -522,6 +589,7 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
             at: PriceInstant::parse("2026-02-01T00:00:01Z").unwrap(),
             ..ec2_query("mem.small", &region)
         },
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -560,6 +628,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
             index,
             ec2_query("mem.large", source_region),
             ec2_query(target_type, source_region),
+            remediation_target(CheckId::OversizedMemory, target_type),
             Wec202Config::default(),
         )
     };
@@ -567,15 +636,19 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
     let missing = run(&missing_target_index, &region, "mem.small");
     assert_eq!(
         missing,
-        Classification::NotAssessed(NotAssessedReason::MissingTargetCost)
+        Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
     );
     assert!(!matches!(missing, Classification::Priced { .. }));
     let missing_source = classify_with_ec2_prices(
         fixture.check,
-        evidence,
+        InstanceEvidence {
+            instance_type_digest: Some(*blake3::hash(b"mem.absent").as_bytes()),
+            ..evidence
+        },
         &full_index,
         ec2_query("mem.absent", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -591,7 +664,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
     let missing_finding = Finding::new(fixture.subject_id, fixture.check, missing);
     assert_eq!(
         publish(&[missing_finding])?,
-        format!("{HEADER}101,wec202.oversized_memory,false,,missing-target-cost\n")
+        format!("{HEADER}101,wec202.oversized_memory,false,,invalid-remediation-target\n")
     );
 
     let bad_scope = run(&full_index, &other_region, "mem.small");
@@ -620,6 +693,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &full_index,
         ec2_query("acc.large", &region),
         ec2_query("acc.small", &region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -634,7 +708,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
             accelerator.check,
             accelerator_accepted,
         )])?,
-        accepted_csv(&accelerator)
+        format!("{HEADER}202,wec202.underused_accelerator,true,7300,\n")
     );
     let accelerator_bad_scope = classify_with_ec2_prices(
         accelerator.check,
@@ -642,6 +716,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &full_index,
         ec2_query("acc.large", &other_region),
         ec2_query("acc.small", &other_region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -656,12 +731,48 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         )])?,
         format!("{HEADER}202,wec202.underused_accelerator,false,,invalid-price-quote\n")
     );
+    let invalid_remediation = classify_with_ec2_prices(
+        accelerator.check,
+        accelerator_evidence,
+        &full_index,
+        ec2_query("acc.large", &region),
+        ec2_query("acc.large", &region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.large"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        invalid_remediation,
+        Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
+    );
+    assert!(!matches!(
+        invalid_remediation,
+        Classification::Priced { .. }
+    ));
+
+    let memory_target_cannot_fit_peak = classify_with_ec2_prices(
+        fixture.check,
+        InstanceEvidence {
+            observed_peak_memory_gib: Some(200),
+            ..evidence
+        },
+        &full_index,
+        ec2_query("mem.large", &region),
+        ec2_query("mem.small", &region),
+        remediation_target(fixture.check, "mem.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        memory_target_cannot_fit_peak,
+        Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
+    );
+
     let accelerator_recovered = classify_with_ec2_prices(
         accelerator.check,
         accelerator_evidence,
         &full_index,
         ec2_query("acc.large", &region),
         ec2_query("acc.small", &region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -669,14 +780,6 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         Classification::Priced {
             monthly_savings: 7_300
         }
-    );
-    assert_eq!(
-        publish(&[Finding::new(
-            accelerator.subject_id,
-            accelerator.check,
-            accelerator_recovered,
-        )])?,
-        accepted_csv(&accelerator)
     );
     let adverse_signal = classify_with_ec2_prices(
         fixture.check,
@@ -687,16 +790,21 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &missing_target_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(adverse_signal, Classification::BelowThreshold { delta: 0 });
     assert!(!matches!(adverse_signal, Classification::Priced { .. }));
     let bad_dimensions = classify_with_ec2_prices(
         fixture.check,
-        evidence,
+        InstanceEvidence {
+            instance_type_digest: Some(*blake3::hash(b"mem.absent").as_bytes()),
+            ..evidence
+        },
         &full_index,
-        ec2_query("acc.large", &region),
+        ec2_query("mem.absent", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -715,6 +823,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &full_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -732,6 +841,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &full_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(wrong_kind, Classification::NotEligible);
@@ -741,6 +851,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         &future_index,
         ec2_query("mem.large", &region),
         ec2_query("mem.small", &region),
+        remediation_target(CheckId::OversizedMemory, "mem.small"),
         Wec202Config::default(),
     );
     assert_eq!(
@@ -759,9 +870,19 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
 #[test]
 fn public_duplicate_evidence_publishes_one_row_per_subject_and_id() -> Result<(), String> {
     for fixture in deployed_fixtures() {
-        let finding = assess(fixture.subject_id, fixture.check, fixture.evidence);
+        let finding = Finding::new(
+            fixture.subject_id,
+            fixture.check,
+            Classification::NotEligible,
+        );
         let output = publish(&[finding, finding, finding])?;
-        assert_eq!(output, accepted_csv(&fixture));
+        assert_eq!(
+            output,
+            format!(
+                "{HEADER}{},{},false,,not-eligible\n",
+                fixture.subject_id, fixture.id
+            )
+        );
         assert_eq!(output.lines().count(), 2);
     }
     Ok(())

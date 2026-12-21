@@ -87,6 +87,9 @@ pub struct InstanceEvidence {
     pub observation: ObservationEvidence,
     pub monthly_cost_cents: Option<i128>,
     pub target_monthly_cost_cents: Option<i128>,
+    /// Digest of the exact deployed EC2 `InstanceType` canonical fact associated
+    /// with these utilization observations; price-backed assessment requires an exact match.
+    pub instance_type_digest: Option<[u8; 32]>,
     pub exclusion: Option<Exclusion>,
 }
 
@@ -96,6 +99,14 @@ pub struct Wec202Config {
     pub memory_max_peak_pct: i128,
     pub accelerator_max_peak_pct: i128,
     pub savings_threshold_cents: i128,
+}
+
+/// The target instance type to price. Capacity and accelerator eligibility
+/// are derived from the exact canonical EC2 offer selected by the query.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ec2RemediationTarget<'a> {
+    pub instance_type: &'a str,
 }
 
 impl Wec202Config {
@@ -119,6 +130,7 @@ pub enum NotAssessedReason {
     MissingSourceCost,
     MissingTargetCost,
     InvalidPriceQuote,
+    InvalidRemediationTarget,
     ArithmeticOverflow,
 }
 
@@ -419,11 +431,12 @@ pub fn classify_with_ec2_prices(
     index: &crate::prices::p02::PriceIndex,
     mut source_query: crate::prices::p04::Ec2Query<'_>,
     mut target_query: crate::prices::p04::Ec2Query<'_>,
+    remediation_target: Ec2RemediationTarget<'_>,
     cfg: Wec202Config,
 ) -> Classification {
     use crate::prices::{
         p01::{Currency, DecimalScaled, Unit, UsageQuantity},
-        p02::PriceInstant,
+        p02::{PriceIndex, PriceInstant},
         p04::price_ec2_hours,
     };
 
@@ -443,6 +456,10 @@ pub fn classify_with_ec2_prices(
         || source_query.operating_system != target_query.operating_system
         || source_query.tenancy != target_query.tenancy
         || source_query.license_model != target_query.license_model
+        || inst.instance_type_digest.is_none_or(|digest| {
+            digest != *blake3::hash(source_query.instance_type.as_bytes()).as_bytes()
+        })
+        || target_query.instance_type != remediation_target.instance_type
     {
         return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote);
     }
@@ -477,10 +494,70 @@ pub fn classify_with_ec2_prices(
     let target_quote = match price_ec2_hours(index, target_query) {
         Ok(quote) => quote,
         Err(crate::prices::p04::Ec2PriceError::Unpriced) => {
-            return Classification::NotAssessed(NotAssessedReason::MissingTargetCost);
+            let target_type_exists = index.products().iter().any(|offer| {
+                offer.dimensions().iter().any(|(key, value)| {
+                    key == "instanceType" && value == target_query.instance_type
+                })
+            });
+            return if target_type_exists {
+                Classification::NotAssessed(NotAssessedReason::MissingTargetCost)
+            } else {
+                Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
+            };
         }
         Err(_) => return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote),
     };
+    let (source_memory_gib, source_accelerator_count, source_kind) =
+        match offer_capacity(source_quote.offer()) {
+            Some(capacity) => capacity,
+            None => return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote),
+        };
+    if source_memory_gib != inst.provisioned_memory_gib
+        || source_accelerator_count != inst.accelerator_count
+        || source_kind != inst.kind
+    {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote);
+    }
+    let (target_memory_gib, target_accelerator_count, target_kind) =
+        match offer_capacity(target_quote.offer()) {
+            Some(capacity) => capacity,
+            None => {
+                return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
+            }
+        };
+    if !same_product_dimension(
+        source_quote.offer(),
+        target_quote.offer(),
+        "processorArchitecture",
+    ) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
+    }
+    let target_is_eligible = match check {
+        CheckId::OversizedMemory => {
+            matches!(
+                inst.kind,
+                InstanceKind::GeneralPurpose | InstanceKind::MemoryOptimized
+            ) && target_memory_gib > 0
+                && target_memory_gib < source_memory_gib
+                && matches!(inst.observed_peak_memory_gib, Some(peak)
+                    if peak <= target_memory_gib)
+                && target_accelerator_count == source_accelerator_count
+                && matches!(
+                    target_kind,
+                    InstanceKind::GeneralPurpose | InstanceKind::MemoryOptimized
+                )
+        }
+        CheckId::UnderusedAccelerator => {
+            inst.kind == InstanceKind::AcceleratedComputing
+                && target_accelerator_count > 0
+                && target_accelerator_count < source_accelerator_count
+                && target_memory_gib == source_memory_gib
+                && target_kind == InstanceKind::AcceleratedComputing
+        }
+    };
+    if !target_is_eligible {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
+    }
     let source_cents = match exact_usd_cents(source_quote.amount()) {
         Some(cents) => cents,
         None => return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote),
@@ -492,6 +569,49 @@ pub fn classify_with_ec2_prices(
     inst.monthly_cost_cents = Some(source_cents);
     inst.target_monthly_cost_cents = Some(target_cents);
     classify(check, inst, cfg)
+}
+
+#[cfg(not(inventory_verus))]
+fn same_product_dimension(
+    source: &crate::prices::p02::SkuOffer,
+    target: &crate::prices::p02::SkuOffer,
+    key: &str,
+) -> bool {
+    let one_value = |offer: &crate::prices::p02::SkuOffer| {
+        let mut values = offer
+            .dimensions()
+            .iter()
+            .filter(|(dimension, _)| dimension == key)
+            .map(|(_, value)| value.as_str());
+        let value = values.next()?;
+        values.next().is_none().then_some(value)
+    };
+    matches!((one_value(source), one_value(target)), (Some(left), Some(right)) if left == right)
+}
+
+#[cfg(not(inventory_verus))]
+fn offer_capacity(offer: &crate::prices::p02::SkuOffer) -> Option<(i128, i128, InstanceKind)> {
+    let dimension = |key: &str| {
+        let mut values = offer
+            .dimensions()
+            .iter()
+            .filter(|(dimension, _)| dimension == key)
+            .map(|(_, value)| value.as_str());
+        let value = values.next()?;
+        values.next().is_none().then_some(value)
+    };
+    let memory_gib = dimension("memory")?.strip_suffix(" GiB")?.parse::<i128>()?;
+    let accelerator_count = match dimension("gpu")? {
+        "N/A" => 0,
+        value => value.parse::<i128>().ok()?,
+    };
+    let kind = match dimension("instanceFamily")? {
+        "General purpose" => InstanceKind::GeneralPurpose,
+        "Memory optimized" => InstanceKind::MemoryOptimized,
+        "GPU instance" => InstanceKind::AcceleratedComputing,
+        _ => return None,
+    };
+    (memory_gib > 0 && accelerator_count >= 0).then_some((memory_gib, accelerator_count, kind))
 }
 
 #[cfg(not(inventory_verus))]
