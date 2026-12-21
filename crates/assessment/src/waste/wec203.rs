@@ -633,6 +633,85 @@ pub fn encode_savings_projection(
     safe_report: &crate::report::redaction::ShareSafeReport<'_>,
     projection: &SavingsProjection<'_>,
 ) -> Result<String, ProjectionError> {
+    let input = recommendation_input(projection)?;
+    crate::report::csv::savings::encode_savings_csv(view, safe_report, &[input])
+        .map_err(ProjectionError::Report)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssessmentReportError {
+    TooManyEvidence { actual: usize, max: usize },
+    Evidence(EvidenceBatchError),
+    UnboundEvidence,
+    Allocation,
+    Projection(ProjectionError),
+    Report(crate::report::csv::savings::SavingsProjectionError),
+}
+
+impl std::fmt::Display for AssessmentReportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooManyEvidence { actual, max } => {
+                write!(formatter, "EC2 evidence batch has {actual} entries, max {max}")
+            }
+            Self::Evidence(error) => write!(formatter, "EC2 evidence batch failed: {error}"),
+            Self::UnboundEvidence => formatter.write_str(
+                "assessment outcome has no exact finding in the requested report",
+            ),
+            Self::Allocation => formatter.write_str("unable to allocate EC2 savings report"),
+            Self::Projection(error) => write!(formatter, "EC2 savings projection failed: {error}"),
+            Self::Report(error) => write!(formatter, "EC2 savings report failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for AssessmentReportError {}
+
+
+/// Assess unique subject evidence and build one share-safe savings CSV. Exact
+/// duplicates collapse; any conflict rejects the whole batch before output.
+pub fn encode_assessment_batch<'a>(
+    view: &crate::evidence::view::AssessmentView<'a>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'a>,
+    evidence: &[Ec2Evidence<'a>],
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<String, AssessmentReportError> {
+    const MAX_BATCH: usize = crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
+    if evidence.len() > MAX_BATCH {
+        return Err(AssessmentReportError::TooManyEvidence {
+            actual: evidence.len(),
+            max: MAX_BATCH,
+        });
+    }
+    let outcomes = assess_many(evidence).map_err(AssessmentReportError::Evidence)?;
+    let mut recommendations = Vec::new();
+    recommendations
+        .try_reserve_exact(outcomes.len())
+        .map_err(|_| AssessmentReportError::Allocation)?;
+    for outcome in outcomes.iter().filter(|outcome| outcome.classification != Classification::NotEligible) {
+        let finding = view
+            .findings()
+            .find(|finding| {
+                finding.resource() == outcome.resource
+                    && finding.finding().subject_key() == outcome.subject_key.as_bytes()
+                    && finding.finding().period() == outcome.evidence_period
+                    && finding.finding().selected_provenance().evidence_reference()
+                        == outcome.evidence_reference
+            })
+            .ok_or(AssessmentReportError::UnboundEvidence)?;
+        let projection = recommendation_projection(&outcome, finding, currency, billing_period)
+            .map_err(AssessmentReportError::Projection)?;
+        let input = recommendation_input(&projection).map_err(AssessmentReportError::Projection)?;
+        recommendations.push(input);
+    }
+    crate::report::csv::savings::encode_savings_csv(view, safe_report, &recommendations)
+        .map_err(AssessmentReportError::Report)
+}
+
+fn recommendation_input<'a>(
+    projection: &SavingsProjection<'a>,
+) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'a>, ProjectionError> {
     let binding = &projection.binding;
     if projection.check_id != binding.check_id
         || projection.resource != binding.resource
@@ -656,7 +735,7 @@ pub fn encode_savings_projection(
     if requested_currency != binding.currency {
         return Err(ProjectionError::CurrencyMismatch);
     }
-    let input = crate::report::csv::savings::SavingsRecommendationInput::new(
+    crate::report::csv::savings::SavingsRecommendationInput::new(
         projection.finding,
         projection.amount.as_deref(),
         projection.currency,
@@ -669,9 +748,7 @@ pub fn encode_savings_projection(
         crate::report::csv::savings::SavingsInputError::InvalidCurrency => {
             ProjectionError::InvalidCurrency
         }
-    })?;
-    crate::report::csv::savings::encode_savings_csv(view, safe_report, &[input])
-        .map_err(ProjectionError::Report)
+    })
 }
 
 #[cfg(test)]

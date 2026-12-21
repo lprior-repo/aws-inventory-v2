@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "conflict"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwec203"
@@ -42,6 +42,9 @@ LegacyNoWindow ==
 LegacyProtected ==
     Input("legacy-gap", "general", "legacy", WindowMillis, (665 * Scale) \div 10, (480 * Scale) \div 10,
           500 * Scale, Missing, Missing, "protection")
+LegacyConflict ==
+    Input("legacy-gap", "general", "legacy", WindowMillis, (665 * Scale) \div 10, (480 * Scale) \div 10,
+          499 * Scale, Missing, Missing, "none")
 (* 2,400 billed CPU credits / 60 = 40 vCPU-hours; CUR charge is $2. *)
 BurstableFull ==
     Input("burstable-premium", "burstable", "current", WindowMillis, Missing, Missing,
@@ -57,7 +60,7 @@ BoundaryExact ==
 BoundaryBelow ==
     Input("legacy-gap", "general", "legacy", WindowMillis, 2 * Scale - 1, Scale,
           720 * Scale, Missing, Missing, "none")
-AllInputs == {LegacyFull, LegacyNoTarget, LegacyNoWindow, LegacyProtected,
+AllInputs == {LegacyFull, LegacyNoTarget, LegacyNoWindow, LegacyProtected, LegacyConflict,
               BurstableFull, BurstableRetained, BoundaryExact, BoundaryBelow}
 
 Eligible(input) ==
@@ -133,31 +136,40 @@ Calls ==
     CASE Scenario = "happy" -> <<LegacyFull, BurstableFull>>
       [] Scenario = "failure" -> <<LegacyFull, LegacyNoTarget, LegacyNoWindow>>
       [] Scenario = "edge" -> <<BoundaryExact, BoundaryBelow, BurstableFull, BurstableFull, LegacyProtected, BurstableRetained>>
-CallLimit == Len(Calls)
+      [] Scenario = "conflict" -> <<LegacyFull, LegacyConflict>>
+UniqueCalls ==
+    IF Scenario = "edge" THEN <<BoundaryExact, BoundaryBelow, BurstableFull, LegacyProtected, BurstableRetained>>
+    ELSE IF Scenario = "conflict" THEN <<>>
+    ELSE Calls
+CallLimit == Len(UniqueCalls)
+InputCallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication, batchAccepted
+vars == <<phase, call, public_result, consumer_result, history, publication, batchAccepted>>
 
 Init ==
     /\ Scenario \in Scenarios
-    /\ phase = "ready"
+    /\ phase = IF Scenario = "conflict" THEN "done" ELSE "ready"
     /\ call = 1
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ batchAccepted = Scenario # "conflict"
 
 Evaluate ==
     /\ phase = "ready"
+    /\ CallLimit > 0
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET result == Result(UniqueCalls[call])
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
           /\ publication' = IF result.classification = "priced"
                             THEN Append(publication, result.savings)
                             ELSE publication
+    /\ batchAccepted' = batchAccepted
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -174,14 +186,16 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
-    /\ call \in 1..CallLimit
+    /\ (CallLimit = 0 => call = 1)
+    /\ (CallLimit > 0 => call \in 1..CallLimit)
     /\ Calls \in Seq(AllInputs)
-    /\ Len(Calls) = CallLimit
+    /\ Len(Calls) = InputCallLimit
     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in Seq({0, Threshold, 2 * Scale, (185 * Scale) \div 10})
+    /\ batchAccepted \in BOOLEAN
 
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
@@ -227,15 +241,22 @@ PricedSavingsEqualsDelta ==
                 (IF input.check = "legacy-gap" THEN LegacyDelta(input) ELSE input.creditCharge)
 
 DuplicateEvidenceOneItemPerID ==
-    /\ (Scenario = "edge" =>
-            (Len(Calls) = 6 /\ Calls[3] = Calls[4] /\ Result(Calls[3]) = Result(Calls[4])))
-    /\ \A i \in 1..Len(Calls) : Result(Calls[i]).check = Calls[i].check
-    /\ \A i \in 1..Len(Calls) : Calls[i].check \in Checks
+    /\ (Scenario = "edge" => Len(Calls) = 6 /\ Calls[3] = Calls[4]
+        /\ Len(UniqueCalls) = 5 /\ Len(history) = 5
+        /\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
+                       Result(BurstableFull), Result(LegacyProtected),
+                       Result(BurstableRetained)>>)
+    /\ (Scenario = "edge" => publication = <<Threshold, 2 * Scale>>)
+    /\ (Scenario = "conflict" => Len(Calls) = 2 /\ Calls[1] = LegacyFull
+        /\ Calls[2] = LegacyConflict /\ Len(UniqueCalls) = 0
+        /\ history = <<>> /\ publication = <<>> /\ phase = "done")
+    /\ \A i \in 1..Len(history) : history[i].check \in Checks
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = Result(UniqueCalls[i])
+    /\ (Scenario = "conflict" => Len(history) = 0 /\ phase = "done")
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
@@ -298,23 +319,31 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 6
+    /\ Len(history) = 5
     /\ history[1] = Result(BoundaryExact)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Threshold
     /\ history[2] = Result(BoundaryBelow)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
-    /\ history[3] = history[4]
+    /\ history[3] = Result(BurstableFull)
+    /\ history[4].classification = "excluded"
+    /\ history[4].guidance = ""
     /\ history[5].classification = "excluded"
     /\ history[5].guidance = ""
-    /\ history[6].classification = "excluded"
-    /\ history[6].guidance = ""
-    /\ public_result = history[6]
-    /\ consumer_result = history[6]
-    /\ publication = <<Threshold, 2 * Scale, 2 * Scale>>
+    /\ public_result = history[5]
+    /\ consumer_result = history[5]
+    /\ publication = <<Threshold, 2 * Scale>>
+
+ConflictWitness ==
+    /\ Scenario = "conflict"
+    /\ phase = "done"
+    /\ call = 1
+    /\ history = <<>>
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedConflict == ~ConflictWitness
 ====
