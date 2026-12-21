@@ -557,8 +557,7 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
             }
         }
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_max_pct, ev.memory_used_pct)
-    {
+    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_max_pct, ev.memory_used_pct) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
@@ -585,8 +584,7 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
         ev.memory_used_pct,
         policy.cpu_max_pct_threshold,
         policy.memory_used_pct_limit,
-    )
-    {
+    ) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotEligible == classify_low_cpu_spec(ev, policy, rates)) by {
@@ -1070,6 +1068,7 @@ use inventory_core::inventory::ResourceKey;
 #[cfg(test)]
 mod tests {
     include!("wrds01/tests.rs");
-    #[path = "consumer_tests.rs"]
-    mod consumer_tests;
+    mod consumer_tests {
+        include!("wrds01/consumer_tests.rs");
+    }
 }
