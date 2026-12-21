@@ -1,6 +1,8 @@
 use std::error::Error;
 
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -186,8 +188,8 @@ fn assert_unpriced_bound(
 }
 
 #[test]
-fn synthetic_report_binding_retains_explicit_unpriced_policy_result()
--> Result<(), Box<dyn Error>> {
+fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<(), Box<dyn Error>>
+{
     let cases = [
         (
             CheckId::ExpiringReservedCapacity,
@@ -227,7 +229,65 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result()
     Ok(())
 }
 
-#[test]
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        rng_seed: RngSeed::Fixed(0x5745_4332_3034),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn unbound_scalar_prices_never_create_public_consumer_savings(
+        first_scalar in 1i128..=1_000_000,
+        second_scalar in 1i128..=1_000_000,
+    ) {
+        for (check, subject, evidence) in [
+            (
+                CheckId::ExpiringReservedCapacity,
+                b"ri-0f123456".as_slice(),
+                Wec204Evidence {
+                    reserved_monthly_cents: Some(first_scalar),
+                    on_demand_monthly_cents: Some(second_scalar),
+                    ..reserved()
+                },
+            ),
+            (
+                CheckId::IdleDedicatedHost,
+                b"h-0123456789abcdef8".as_slice(),
+                Wec204Evidence {
+                    host_monthly_cents: Some(first_scalar),
+                    ..host()
+                },
+            ),
+        ] {
+            let period = 111;
+            let reference = EvidenceReference::from_bytes([111; 32]);
+            let (fact, resource) = current_finding(check, subject, period, reference)
+                .expect("generated policy case has a valid current finding");
+            let report = view(&fact, &resource).expect("generated finding has a valid view");
+            let safe_report = safe(&report).expect("generated view has a share-safe projection");
+            let classified = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+            let batch = consume_batch(&report, &safe_report, &[classified])
+                .expect("unpriced classified result remains consumable");
+
+            let row = match batch.publications() {
+                [Publication::Unpriced(row)] => row,
+                _ => return Err(TestCaseError::fail("public consumer returned priced output")),
+            };
+            prop_assert_eq!(row.check(), check);
+            prop_assert_eq!(row.subject(), subject);
+            prop_assert_eq!(row.period(), period);
+            prop_assert_eq!(row.evidence(), evidence);
+            prop_assert_eq!(row.evidence_reference(), reference);
+            prop_assert_eq!(
+                row.reason(),
+                UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            );
+            prop_assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
+        }
+    }
+}
+
 fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
 -> Result<(), Box<dyn Error>> {
     let cases = [
@@ -481,7 +541,8 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result() -> Result<(), Box<dyn Error>> {
+fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
+-> Result<(), Box<dyn Error>> {
     let check = CheckId::IdleDedicatedHost;
     let subject = b"h-0123456789abcdef5";
     let period = 103;
