@@ -173,7 +173,9 @@ pub(super) fn render_ownership_coverage(
                 .iter()
                 .find(|item| item.resource() == row.resource())
                 .and_then(ResourceMetadata::service);
-            if metadata_service != Some(binding.service) {
+            let inventory_service =
+                inventory_core::inventory::ServiceId::parse(binding.service.as_str()).ok();
+            if inventory_service.as_ref() != metadata_service {
                 return Err(OwnershipCoverageError::MetadataServiceMismatch);
             }
             if binding.deployed && row.eligibility() == Eligibility::Eligible {
