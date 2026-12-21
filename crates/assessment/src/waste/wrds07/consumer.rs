@@ -581,16 +581,21 @@ pub(super) mod tests {
             duplicate in any::<bool>(),
         ) {
             let scope = ReservationScope { account, region, engine, db_class, multi_az };
-            let keys = match [key("db-prop-live"), key("db-prop-stopped")] {
-                [Ok(live), Ok(stopped)] => [live, stopped],
-                _ => return Err(TestCaseError::fail("fixed RDS fixture key is invalid")),
+            let keys = match [
+                key("db-prop-live-a"),
+                key("db-prop-live-b"),
+                key("db-prop-stopped"),
+            ] {
+                [Ok(live_a), Ok(live_b), Ok(stopped)] => [live_a, live_b, stopped],
+                _ => return Err(TestCaseError::fail("fixed RDS fixture keys are invalid")),
             };
             let findings = match [
                 make_finding(&keys[0], CheckId::UnmatchedReservedDb, 71, 11),
-                make_finding(&keys[1], CheckId::StoppedRetainedCapacity, 72, 12),
+                make_finding(&keys[1], CheckId::UnmatchedReservedDb, 73, 13),
+                make_finding(&keys[2], CheckId::StoppedRetainedCapacity, 72, 12),
             ] {
-                [Ok(live), Ok(stopped)] => [live, stopped],
-                _ => return Err(TestCaseError::fail("fixed RDS fixture finding is invalid")),
+                [Ok(live_a), Ok(live_b), Ok(stopped)] => [live_a, live_b, stopped],
+                _ => return Err(TestCaseError::fail("fixed RDS fixture findings are invalid")),
             };
             let view = match view_for(&keys, &findings) {
                 Ok(view) => view,
@@ -598,14 +603,20 @@ pub(super) mod tests {
             };
             let mut rows = Vec::new();
             for finding in view.findings() {
-                let (index, lifecycle) = if finding.finding().rule_id()
+                let row_key = match keys.iter().find(|key| {
+                    key.id.as_str().as_bytes() == finding.finding().subject_key()
+                }) {
+                    Some(key) => key,
+                    None => return Err(TestCaseError::fail("RDS finding has no fixture resource")),
+                };
+                let lifecycle = if finding.finding().rule_id()
                     == CheckId::UnmatchedReservedDb.as_str().as_bytes()
                 {
-                    (0, super::super::Lifecycle::Available)
+                    super::super::Lifecycle::Available
                 } else {
-                    (1, super::super::Lifecycle::Stopped)
+                    super::super::Lifecycle::Stopped
                 };
-                let mut deployed = deployed(&keys[index], lifecycle);
+                let mut deployed = deployed(row_key, lifecycle);
                 deployed.scope = Some(scope);
                 rows.push(BoundDeployedDb { finding, deployed });
             }
@@ -632,7 +643,7 @@ pub(super) mod tests {
                 Err(error) => return Err(TestCaseError::fail(format!("valid generated report rejected: {error}"))),
             };
 
-            prop_assert_eq!(actual.items().len(), 2);
+            prop_assert_eq!(actual.items().len(), 3);
             let unmatched = actual.items().iter()
                 .find(|item| item.check() == CheckId::UnmatchedReservedDb);
             let stopped = actual.items().iter()
@@ -644,7 +655,16 @@ pub(super) mod tests {
 
             prop_assert_eq!(unmatched.finding().finding().period(), 11);
             prop_assert_eq!(unmatched.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([71; 32]));
-            prop_assert_eq!(unmatched.evidence().reservation_scope, Some(scope));
+            prop_assert_eq!(unmatched.evidence().subject, *keys[0].digest().as_bytes());
+            prop_assert_eq!(unmatched.finding().resource(), &keys[0]);
+            let unmatched_second = actual.items().iter()
+                .find(|item| item.check() == CheckId::UnmatchedReservedDb && item.finding().finding().period() == 13);
+            prop_assert!(unmatched_second.is_some());
+            let unmatched_second = unmatched_second.ok_or_else(|| TestCaseError::fail("second unmatched RDS result missing"))?;
+            prop_assert_eq!(unmatched_second.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([73; 32]));
+            prop_assert_eq!(unmatched_second.evidence().subject, *keys[1].digest().as_bytes());
+            prop_assert_eq!(unmatched_second.finding().resource(), &keys[1]);
+            prop_assert_eq!(unmatched_second.evidence().reservation_scope, Some(scope));
             prop_assert_eq!(unmatched.evidence().deployed_scope, Some(scope));
             prop_assert_eq!(unmatched.evidence().reserved_units, Some(active + 1));
             prop_assert_eq!(unmatched.evidence().active_matching_units, Some(active));
