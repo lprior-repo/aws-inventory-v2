@@ -15,7 +15,7 @@ use inventory_assessment::waste::wnetwork01::{
     Interval, NetworkConsumerError, NetworkKind, NetworkReportError, PriceEvidence,
     PriceObservation, Protection, Provenance, Source, Unit, UnknownReason, UnpricedReason,
     assess_batch, assess_deployed, assess_report_batch, classify, interval_within_lookback,
-    policy_for, stable_id,
+    policy_for, stable_id, stable_resource_subject_id,
 };
 use inventory_core::inventory::{AccountId, ResourceId};
 use proptest::prelude::*;
@@ -115,6 +115,7 @@ fn hygiene(check: CheckId) -> Evidence {
     };
     Evidence {
         subject: Some(SUBJECT),
+        resource_identity: None,
         kind: Some(kind),
         association,
         route_references: routes,
