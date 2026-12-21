@@ -826,7 +826,8 @@ fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata() {
+fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata()
+-> Result<(), Box<dyn Error>> {
     for (check, subject, evidence) in [
         (
             CheckId::S3VersionAccumulation,
@@ -847,8 +848,7 @@ fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata() {
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
         assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
-        let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
-            .expect("threshold finding must be retained");
+        let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)?;
         assert_eq!(finding.rule_id(), check.as_str().as_bytes());
         assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
         assert_eq!(
@@ -856,6 +856,7 @@ fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata() {
             ReasonCode::PartialCoverage
         );
     }
+    Ok(())
 }
 
 proptest! {
@@ -903,7 +904,7 @@ proptest! {
                 VERSION_COUNT_THRESHOLD,
                 COLD_DAYS_THRESHOLD,
                 SAVINGS_THRESHOLD,
-            ).expect("bounded subject must bind");
+            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
             if exactly_at_threshold {
                 prop_assert_eq!(
                     assessment.classification(),
@@ -919,26 +920,29 @@ proptest! {
             }
             prop_assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
             let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
-                .expect("production finding construction must succeed");
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
             prop_assert_eq!(finding.rule_id(), check.as_str().as_bytes());
             if signal_reached {
                 prop_assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
                 prop_assert_eq!(finding.envelope().reason_code(), ReasonCode::PartialCoverage);
             }
-            let key = bucket_key(subject).expect("fixed S3 subject must parse");
+            let key = bucket_key(subject)
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
             let view = view_for(&finding, &key, source.as_bytes(), SectionStatus::Partial)
-                .expect("production view construction must succeed");
-            let safe = safe_report(&view, true).expect("share-safe view must build");
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            let safe = safe_report(&view, true)
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
             let row = recommendation(
                 &view,
                 assessment,
                 Some(&amount),
                 "USD",
                 BillingPeriod::Monthly,
-            ).expect("bounded decimal amount must validate");
+            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
             prop_assert!(row.amount().is_none());
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &[row]).expect("CSV must encode"),
+                encode_savings_csv(&view, &safe, &[row])
+                    .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
             );
         }
