@@ -347,6 +347,15 @@ fn ingestion(groups: &[(i128, i128)]) -> DuplicateIngestionEvidence {
     }
 }
 
+fn ingestion_with_replication(
+    groups: &[(i128, i128)],
+    replication_status: ReplicationStatus,
+) -> DuplicateIngestionEvidence {
+    let mut evidence = ingestion(groups);
+    evidence.replication_status = replication_status;
+    evidence
+}
+
 fn duplicate_evidence() -> CloudWatchEvidence {
     CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1)]))
 }
@@ -1172,6 +1181,56 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
             BillingPeriod::Monthly,
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+    );
+
+    let intentional_replication = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: CloudWatchEvidence::Ingestion(ingestion_with_replication(
+            &[(1, 2), (2, 1)],
+            ReplicationStatus::IntentionallyReplicated,
+        )),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    let intentional_csv = publish_savings_batch(
+        &view,
+        &safe,
+        &intentional_replication,
+        &index,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        intentional_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
+    );
+
+    let unknown_replication = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: CloudWatchEvidence::Ingestion(ingestion_with_replication(
+            &[(1, 2), (2, 1)],
+            ReplicationStatus::Unknown,
+        )),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    let unknown_csv = publish_savings_batch(
+        &view,
+        &safe,
+        &unknown_replication,
+        &index,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        unknown_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
 
     let rejected = [CloudWatchSavingsInput {
