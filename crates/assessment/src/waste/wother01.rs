@@ -20,7 +20,6 @@
 //! `evidence::fact::Finding` observations (fresh, KnownZero, known account
 //! scope) for the shared fact intake; savings projection at
 //! `report::csv::savings` then renders them with no amount.
-
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -526,35 +525,37 @@ fn protection_reason(protected: bool, retained: bool) -> Option<IneligibleReason
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn idle_classification_contract(
-        classification: Classification,
-        expected_check: CheckId,
-        expected_resource_id: String,
-    ) -> bool {
-        match classification {
+
+pub open spec fn idle_classification_contract(
+    classification: Classification,
+    expected_check: CheckId,
+    expected_resource_id: String,
+) -> bool {
+    match classification {
         Classification::Idle { finding } => {
-            finding.check == expected_check
-                && finding.resource_id@ == expected_resource_id@
-                && finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity
-                && match (expected_check, finding.evidence) {
-                    (
-                        CheckId::IdleElastiCacheCluster,
-                        Evidence::CacheCluster { covered_nodes, days },
-                    ) => covered_nodes > 0 && covered_nodes <= MAX_NODES && days == LOOKBACK_DAYS,
-                    (
-                        CheckId::IdleRedshiftCluster,
-                        Evidence::RedshiftCluster { cpu_days, connection_days },
-                    ) => cpu_days == LOOKBACK_DAYS && connection_days == LOOKBACK_DAYS,
-                    _ => false,
-                }
+            finding.check == expected_check && finding.resource_id@ == expected_resource_id@
+                && finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity && match (
+                expected_check,
+                finding.evidence,
+            ) {
+                (
+                    CheckId::IdleElastiCacheCluster,
+                    Evidence::CacheCluster { covered_nodes, days },
+                ) => covered_nodes > 0 && covered_nodes <= MAX_NODES && days == LOOKBACK_DAYS,
+                (
+                    CheckId::IdleRedshiftCluster,
+                    Evidence::RedshiftCluster { cpu_days, connection_days },
+                ) => cpu_days == LOOKBACK_DAYS && connection_days == LOOKBACK_DAYS,
+                _ => false,
+            }
         },
         Classification::NotAssessed { check, .. } => check == expected_check,
         Classification::NotEligible { check, .. } => check == expected_check,
         Classification::NoFinding { check } => check == expected_check,
-        }
     }
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     idle_classification_contract(result, check, resource_id@),
@@ -578,24 +579,25 @@ pub(crate) fn idle_finding(
 
 #[cfg(inventory_verus)]
 verus! {
-    /// Exact continuation/adverse result shared by both resource classifiers.
-    pub open spec fn series_classification_contract(
-        result: Result<bool, Classification>,
-        decision: SeriesDecision,
-        expected_check: CheckId,
-    ) -> bool {
-        match (result, decision) {
-            (Ok(all_zero), SeriesDecision::Idle) => all_zero,
-            (Ok(all_zero), SeriesDecision::Active) => !all_zero,
-            (
-                Err(Classification::NotAssessed { check, reason }),
-                SeriesDecision::Unknown(expected_reason),
-            ) => check == expected_check && reason == expected_reason,
-            _ => false,
-        }
+
+/// Exact continuation/adverse result shared by both resource classifiers.
+pub open spec fn series_classification_contract(
+    result: Result<bool, Classification>,
+    decision: SeriesDecision,
+    expected_check: CheckId,
+) -> bool {
+    match (result, decision) {
+        (Ok(all_zero), SeriesDecision::Idle) => all_zero,
+        (Ok(all_zero), SeriesDecision::Active) => !all_zero,
+        (
+            Err(Classification::NotAssessed { check, reason }),
+            SeriesDecision::Unknown(expected_reason),
+        ) => check == expected_check && reason == expected_reason,
+        _ => false,
     }
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     series_classification_contract(result, decision, check),
@@ -831,68 +833,69 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
 
 #[cfg(inventory_verus)]
 verus! {
-    proof fn witness_idle_findings_are_unpriced() {
-        let cache = idle_finding(
-            CheckId::IdleElastiCacheCluster,
-            "cache-proof",
-            Evidence::CacheCluster { covered_nodes: 2, days: LOOKBACK_DAYS },
-        );
-        assert(idle_classification_contract(cache, CheckId::IdleElastiCacheCluster, "cache-proof"@));
-        match cache {
-            Classification::Idle { finding } => {
-                assert(finding.check == CheckId::IdleElastiCacheCluster);
-                assert(finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity);
-            }
-            _ => assert(false),
-        }
-        let redshift = idle_finding(
-            CheckId::IdleRedshiftCluster,
-            "redshift-proof",
-            Evidence::RedshiftCluster { cpu_days: LOOKBACK_DAYS, connection_days: LOOKBACK_DAYS },
-        );
-        assert(idle_classification_contract(redshift, CheckId::IdleRedshiftCluster, "redshift-proof"@));
-        match redshift {
-            Classification::Idle { finding } => {
-                assert(finding.check == CheckId::IdleRedshiftCluster);
-                assert(finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity);
-            }
-            _ => assert(false),
-        }
+
+proof fn witness_idle_findings_are_unpriced() {
+    let cache = idle_finding(
+        CheckId::IdleElastiCacheCluster,
+        "cache-proof",
+        Evidence::CacheCluster { covered_nodes: 2, days: LOOKBACK_DAYS },
+    );
+    assert(idle_classification_contract(cache, CheckId::IdleElastiCacheCluster, "cache-proof"@));
+    match cache {
+        Classification::Idle { finding } => {
+            assert(finding.check == CheckId::IdleElastiCacheCluster);
+            assert(finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity);
+        },
+        _ => assert(false),
     }
-
-    proof fn witness_adverse_classifications_are_check_bound() {
-        let cache = CheckId::IdleElastiCacheCluster;
-        let redshift = CheckId::IdleRedshiftCluster;
-
-        let active_result = classify_series_for_resource(cache, SeriesDecision::Active);
-        assert(matches!(active_result, Ok(false)));
-        let active = no_finding(cache);
-        assert(matches!(active, Classification::NoFinding { check } if check == cache));
-        assert(idle_classification_contract(active, cache, ""@));
-        assert(!idle_classification_contract(active, redshift, ""@));
-
-        let unknown_result = classify_series_for_resource(
-            cache,
-            SeriesDecision::Unknown(NotAssessedReason::WrongUnit),
-        );
-        match unknown_result {
-            Err(classification @ Classification::NotAssessed { check, reason }) => {
-                assert(check == cache);
-                assert(reason == NotAssessedReason::WrongUnit);
-                assert(idle_classification_contract(classification, cache, ""@));
-                assert(!idle_classification_contract(classification, redshift, ""@));
-            }
-            _ => assert(false),
-        }
-
-        let ineligible = not_eligible(redshift, IneligibleReason::Protected);
-        assert(matches!(ineligible, Classification::NotEligible { check, reason }
-            if check == redshift && reason == IneligibleReason::Protected));
-        assert(idle_classification_contract(ineligible, redshift, ""@));
-        assert(!idle_classification_contract(ineligible, cache, ""@));
+    let redshift = idle_finding(
+        CheckId::IdleRedshiftCluster,
+        "redshift-proof",
+        Evidence::RedshiftCluster { cpu_days: LOOKBACK_DAYS, connection_days: LOOKBACK_DAYS },
+    );
+    assert(idle_classification_contract(redshift, CheckId::IdleRedshiftCluster, "redshift-proof"@));
+    match redshift {
+        Classification::Idle { finding } => {
+            assert(finding.check == CheckId::IdleRedshiftCluster);
+            assert(finding.unpriced_reason == UnpricedReason::NoProvenBillableQuantity);
+        },
+        _ => assert(false),
     }
 }
 
+proof fn witness_adverse_classifications_are_check_bound() {
+    let cache = CheckId::IdleElastiCacheCluster;
+    let redshift = CheckId::IdleRedshiftCluster;
+
+    let active_result = classify_series_for_resource(cache, SeriesDecision::Active);
+    assert(matches!(active_result, Ok(false)));
+    let active = no_finding(cache);
+    assert(matches!(active, Classification::NoFinding { check } if check == cache));
+    assert(idle_classification_contract(active, cache, ""@));
+    assert(!idle_classification_contract(active, redshift, ""@));
+
+    let unknown_result = classify_series_for_resource(
+        cache,
+        SeriesDecision::Unknown(NotAssessedReason::WrongUnit),
+    );
+    match unknown_result {
+        Err(classification @ Classification::NotAssessed { check, reason }) => {
+            assert(check == cache);
+            assert(reason == NotAssessedReason::WrongUnit);
+            assert(idle_classification_contract(classification, cache, ""@));
+            assert(!idle_classification_contract(classification, redshift, ""@));
+        },
+        _ => assert(false),
+    }
+
+    let ineligible = not_eligible(redshift, IneligibleReason::Protected);
+    assert(matches!(ineligible, Classification::NotEligible { check, reason }
+            if check == redshift && reason == IneligibleReason::Protected));
+    assert(idle_classification_contract(ineligible, redshift, ""@));
+    assert(!idle_classification_contract(ineligible, cache, ""@));
+}
+
+} // verus!
 // The fact-intake link is kept out of the executable proof import. The
 // classifiers and their specifications remain shared by both cfgs.
 #[cfg(not(inventory_verus))]

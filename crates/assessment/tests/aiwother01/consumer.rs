@@ -1,21 +1,19 @@
 use super::*;
 
-use inventory_assessment::evidence::fact::{
-    AmountBasis, DedupOutcome, Eligibility, FindingLog,
-};
+use inventory_assessment::evidence::fact::{AmountBasis, DedupOutcome, Eligibility, FindingLog};
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
-    SAVINGS_CSV_HEADER, SavingsProjectionError, SavingsRecommendationInput,
-    encode_savings_csv,
+    SAVINGS_CSV_HEADER, SavingsProjectionError, SavingsRecommendationInput, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother01::{
-    IDLE_BILLING_PERIOD, IDLE_CURRENCY, IdleObservation, RecordError,
+    IDLE_BILLING_PERIOD, IDLE_CURRENCY, IdleEvidenceBinding, IdleObservation, RecordError,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use serde_json::Value;
 
 type ConsumerResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -91,9 +89,7 @@ fn idle_observation_is_bound_to_subject_period_and_known_scope() -> ConsumerResu
     recorded(&log)?;
     let entry = log.entries().first().ok_or("entry vanished")?;
     let scope = match entry.envelope().context().scope() {
-        inventory_assessment::evidence::fact::ResourceScope::Known(id) => {
-            id.as_bytes().to_vec()
-        }
+        inventory_assessment::evidence::fact::ResourceScope::Known(id) => id.as_bytes().to_vec(),
         inventory_assessment::evidence::fact::ResourceScope::Unknown => {
             return Err("scope should be known".into());
         }
@@ -199,7 +195,11 @@ fn replayed_idle_observations_dedup_and_replacement_tracks_the_newer_clock() -> 
             wother01::record_idle_observation(&classification, first.clone(), &mut log)?,
             DedupOutcome::Duplicate { observation_key },
         );
-        assert_eq!(log.len(), 1, "duplicate does not grow the log for {check:?}");
+        assert_eq!(
+            log.len(),
+            1,
+            "duplicate does not grow the log for {check:?}"
+        );
         let newer = IdleObservation {
             observed_at_ms: OBSERVED + 1,
             ..first
@@ -275,10 +275,7 @@ fn view_for<'a>(
 
 fn safe_report(
     view: &AssessmentView<'_>,
-) -> Result<
-    inventory_assessment::report::redaction::ShareSafeReport,
-    Box<dyn std::error::Error>,
-> {
+) -> Result<inventory_assessment::report::redaction::ShareSafeReport, Box<dyn std::error::Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
@@ -301,7 +298,11 @@ fn project_idle_savings_csv(
     let view = view_for(finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view)?;
-    Ok(wother01::encode_idle_savings_csv(&view, &safe, finding_view)?)
+    Ok(wother01::encode_idle_savings_csv(
+        &view,
+        &safe,
+        finding_view,
+    )?)
 }
 
 fn record_and_project_idle_savings_csv(
@@ -389,17 +390,12 @@ fn recommendation_from_another_evidence_reference_is_unbound() -> ConsumerResult
     let classification = idle_cache_classification();
     let mut original_log = FindingLog::new();
     let mut foreign_log = FindingLog::new();
-    let original_observation =
-        observation(CheckId::IdleElastiCacheCluster, CACHE_ID, ACCOUNT, 7);
+    let original_observation = observation(CheckId::IdleElastiCacheCluster, CACHE_ID, ACCOUNT, 7);
     let foreign_observation = IdleObservation {
         observed_at_ms: OBSERVED + 1,
         ..observation(CheckId::IdleElastiCacheCluster, CACHE_ID, ACCOUNT, 9)
     };
-    wother01::record_idle_observation(
-        &classification,
-        original_observation,
-        &mut original_log,
-    )?;
+    wother01::record_idle_observation(&classification, original_observation, &mut original_log)?;
     wother01::record_idle_observation(&classification, foreign_observation, &mut foreign_log)?;
     let original = original_log
         .entries()
@@ -418,12 +414,8 @@ fn recommendation_from_another_evidence_reference_is_unbound() -> ConsumerResult
     let original_view = view_for(original, &key)?;
     let foreign_view = view_for(foreign, &key)?;
     let foreign_finding = foreign_view.findings().next().ok_or("foreign view empty")?;
-    let foreign_recommendation = SavingsRecommendationInput::new(
-        foreign_finding,
-        None,
-        IDLE_CURRENCY,
-        IDLE_BILLING_PERIOD,
-    )?;
+    let foreign_recommendation =
+        SavingsRecommendationInput::new(foreign_finding, None, IDLE_CURRENCY, IDLE_BILLING_PERIOD)?;
     let safe_original = safe_report(&original_view)?;
     assert_eq!(
         encode_savings_csv(&original_view, &safe_original, &[foreign_recommendation]),
@@ -440,7 +432,12 @@ fn stable_id_is_stable_across_evidence_references() -> ConsumerResult {
     for (reference, log) in [(7_u8, &mut log_seven), (9_u8, &mut log_nine)] {
         wother01::record_idle_observation(
             &classification,
-            observation(CheckId::IdleElastiCacheCluster, CACHE_ID, ACCOUNT, reference),
+            observation(
+                CheckId::IdleElastiCacheCluster,
+                CACHE_ID,
+                ACCOUNT,
+                reference,
+            ),
             log,
         )?;
     }
@@ -454,6 +451,383 @@ fn stable_id_is_stable_across_evidence_references() -> ConsumerResult {
     assert_ne!(
         with_seven.evidence_reference(),
         with_nine.evidence_reference(),
+    );
+    Ok(())
+}
+
+#[test]
+fn deployed_batch_consumer_emits_two_isolated_unpriced_policy_findings() -> ConsumerResult {
+    let cache_input = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    let redshift_input = redshift();
+    let cache_evidence = [IdleEvidenceBinding {
+        source: SOURCE,
+        reference: [31; 32],
+        observed_at_ms: OBSERVED,
+    }];
+    let redshift_evidence = [IdleEvidenceBinding {
+        source: SOURCE,
+        reference: [32; 32],
+        observed_at_ms: OBSERVED,
+    }];
+    let report = wother01::assess_idle_batch(
+        &[cache_input.clone(), cache_input],
+        &[cache_evidence[0], cache_evidence[0]],
+        &[redshift_input],
+        &redshift_evidence,
+    )?;
+    assert_eq!(
+        report.unpriced_findings,
+        vec![
+            wother01::IdleUnpricedFinding {
+                check: CheckId::IdleElastiCacheCluster,
+                resource_id: CACHE_ID.to_owned(),
+                evidence: Evidence::CacheCluster {
+                    covered_nodes: 2,
+                    days: 30
+                },
+                reason: UnpricedReason::NoProvenBillableQuantity,
+            },
+            wother01::IdleUnpricedFinding {
+                check: CheckId::IdleRedshiftCluster,
+                resource_id: REDSHIFT_ID.to_owned(),
+                evidence: Evidence::RedshiftCluster {
+                    cpu_days: 30,
+                    connection_days: 30
+                },
+                reason: UnpricedReason::NoProvenBillableQuantity,
+            },
+        ],
+    );
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_elasticache_cluster")
+    );
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_redshift_cluster")
+    );
+    assert!(report.assessment_json.contains("cache-a"));
+    assert!(report.assessment_json.contains("redshift-a"));
+    assert_eq!(report.unpriced_findings.len(), 2);
+    assert_eq!(
+        report
+            .unpriced_findings
+            .iter()
+            .filter(|finding| finding.check == CheckId::IdleElastiCacheCluster)
+            .count(),
+        1,
+    );
+    assert_eq!(
+        report
+            .unpriced_findings
+            .iter()
+            .filter(|finding| finding.check == CheckId::IdleRedshiftCluster)
+            .count(),
+        1,
+    );
+    let public: Value = serde_json::from_str(&report.assessment_json)?;
+    let findings = public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("findings missing from assessment JSON")?;
+    assert_eq!(findings.len(), 2);
+    for expected_check in [
+        CheckId::IdleElastiCacheCluster,
+        CheckId::IdleRedshiftCluster,
+    ] {
+        let expected_id = match expected_check {
+            CheckId::IdleElastiCacheCluster => CACHE_ID,
+            CheckId::IdleRedshiftCluster => REDSHIFT_ID,
+        };
+        let finding = findings
+            .iter()
+            .find(|finding| {
+                finding["rule_id"]
+                    == serde_json::Value::Array(
+                        expected_check
+                            .as_str()
+                            .as_bytes()
+                            .iter()
+                            .copied()
+                            .map(Value::from)
+                            .collect(),
+                    )
+            })
+            .ok_or("expected check finding missing")?;
+        assert_eq!(finding["resource"]["id"], expected_id);
+        assert_eq!(
+            finding["rule_id"],
+            serde_json::Value::Array(
+                expected_check
+                    .as_str()
+                    .as_bytes()
+                    .iter()
+                    .copied()
+                    .map(Value::from)
+                    .collect()
+            ),
+        );
+        assert_eq!(
+            finding["subject_key"],
+            serde_json::Value::Array(
+                expected_id
+                    .as_bytes()
+                    .iter()
+                    .copied()
+                    .map(Value::from)
+                    .collect()
+            )
+        );
+        assert_eq!(
+            finding["evidence_source"],
+            serde_json::Value::Array(SOURCE.iter().copied().map(Value::from).collect())
+        );
+        assert_eq!(
+            finding["provenance"][0]["observation"]["observed_at_ms"],
+            OBSERVED
+        );
+        assert_eq!(finding["envelope"]["coverage"], "fresh");
+        assert_eq!(finding["envelope"]["amount_basis"]["state"], "known_zero");
+        assert_eq!(finding["envelope"]["context"]["eligibility"], "eligible");
+        assert_eq!(finding["envelope"]["context"]["scope"]["state"], "known");
+    }
+    assert_eq!(
+        report.unpriced_findings[0].evidence,
+        Evidence::CacheCluster {
+            covered_nodes: 2,
+            days: 30,
+        },
+    );
+    assert_eq!(
+        report.unpriced_findings[1].evidence,
+        Evidence::RedshiftCluster {
+            cpu_days: 30,
+            connection_days: 30,
+        },
+    );
+    assert_eq!(
+        report.savings_csv,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n123456789012,,USD,monthly,unknown\r\n"
+        ),
+    );
+    Ok(())
+}
+
+#[test]
+fn deployed_batch_consumer_replaces_valid_cache_with_adverse_evidence() -> ConsumerResult {
+    let valid = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    let mut active_values = zeros_count();
+    active_values[0] = 1;
+    let adverse = cache(vec![
+        node(CACHE_NODE_A, &active_values),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    let mut active_cpu = [0; 30];
+    active_cpu[0] = 1;
+    let mut active_connections = [0; 30];
+    active_connections[0] = 1;
+    let inputs = [valid, adverse];
+    let evidence = [
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [41; 32],
+            observed_at_ms: OBSERVED,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [42; 32],
+            observed_at_ms: OBSERVED + 1,
+        },
+    ];
+    let redshift_inputs = [
+        redshift(),
+        RedshiftInput {
+            cpu: redshift_cpu(&[0; 30]),
+            connections: redshift_connections(&[0; 30]),
+            ..redshift()
+        },
+        RedshiftInput {
+            cpu: redshift_cpu(&active_cpu),
+            connections: redshift_connections(&[0; 30]),
+            ..redshift()
+        },
+        RedshiftInput {
+            cpu: redshift_cpu(&[0; 30]),
+            connections: redshift_connections(&active_connections),
+            ..redshift()
+        },
+    ];
+    let redshift_evidence = [
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [43; 32],
+            observed_at_ms: OBSERVED,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [44; 32],
+            observed_at_ms: OBSERVED + 1,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [45; 32],
+            observed_at_ms: OBSERVED + 2,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [46; 32],
+            observed_at_ms: OBSERVED + 3,
+        },
+    ];
+    let report =
+        wother01::assess_idle_batch(&inputs, &evidence, &redshift_inputs, &redshift_evidence)?;
+    assert!(report.unpriced_findings.is_empty());
+    assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_elasticache_cluster")
+    );
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_redshift_cluster")
+    );
+    assert!(report.assessment_json.contains("cache-a"));
+    assert!(report.assessment_json.contains("redshift-a"));
+    let public: Value = serde_json::from_str(&report.assessment_json)?;
+    let findings = public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("adverse cache finding missing")?;
+    assert_eq!(findings.len(), 2);
+    let cache_finding = findings
+        .iter()
+        .find(|finding| {
+            finding["rule_id"]
+                == serde_json::Value::Array(
+                    CheckId::IdleElastiCacheCluster
+                        .as_str()
+                        .as_bytes()
+                        .iter()
+                        .copied()
+                        .map(Value::from)
+                        .collect(),
+                )
+        })
+        .ok_or("adverse cache finding missing")?;
+    assert_eq!(cache_finding["envelope"]["coverage"], "partial");
+    assert_eq!(cache_finding["envelope"]["amount_basis"]["state"], "absent");
+    assert_eq!(
+        cache_finding["envelope"]["context"]["eligibility"],
+        "unknown"
+    );
+    Ok(())
+}
+
+#[test]
+fn deployed_batch_consumer_replaces_valid_redshift_with_active_evidence() -> ConsumerResult {
+    let mut active_cpu = [0; 30];
+    active_cpu[0] = 1;
+    let inputs = [
+        redshift(),
+        RedshiftInput {
+            cpu: redshift_cpu(&active_cpu),
+            connections: redshift_connections(&[0; 30]),
+            ..redshift()
+        },
+    ];
+    let evidence = [
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [61; 32],
+            observed_at_ms: OBSERVED,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [62; 32],
+            observed_at_ms: OBSERVED + 1,
+        },
+    ];
+    let report = wother01::assess_idle_batch(&[], &[], &inputs, &evidence)?;
+    assert!(report.unpriced_findings.is_empty());
+    assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_redshift_cluster")
+    );
+    assert!(report.assessment_json.contains("redshift-a"));
+    let public: Value = serde_json::from_str(&report.assessment_json)?;
+    let findings = public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("adverse Redshift finding missing")?;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        findings[0]["rule_id"],
+        serde_json::Value::Array(
+            CheckId::IdleRedshiftCluster
+                .as_str()
+                .as_bytes()
+                .iter()
+                .copied()
+                .map(Value::from)
+                .collect()
+        )
+    );
+    assert_eq!(findings[0]["envelope"]["coverage"], "partial");
+    assert_eq!(findings[0]["envelope"]["amount_basis"]["state"], "absent");
+    assert_eq!(findings[0]["envelope"]["context"]["eligibility"], "unknown");
+    assert_eq!(
+        findings[0]["envelope"]["context"]["scope"]["state"],
+        "known"
+    );
+    Ok(())
+}
+
+#[test]
+fn deployed_batch_consumer_blocks_protected_or_retained_recommendations() -> ConsumerResult {
+    let mut protected_cache = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    protected_cache.protected = true;
+    let mut retained_redshift = redshift();
+    retained_redshift.retention_locked = true;
+    let cache_evidence = [IdleEvidenceBinding {
+        source: SOURCE,
+        reference: [51; 32],
+        observed_at_ms: OBSERVED,
+    }];
+    let redshift_evidence = [IdleEvidenceBinding {
+        source: SOURCE,
+        reference: [52; 32],
+        observed_at_ms: OBSERVED,
+    }];
+    let report = wother01::assess_idle_batch(
+        &[protected_cache],
+        &cache_evidence,
+        &[retained_redshift],
+        &redshift_evidence,
+    )?;
+    assert!(report.unpriced_findings.is_empty());
+    assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_elasticache_cluster")
+    );
+    assert!(
+        report
+            .assessment_json
+            .contains("wother01.idle_redshift_cluster")
     );
     Ok(())
 }
@@ -480,9 +854,10 @@ fn idle_savings_boundary_rejects_non_idle_and_unknown_facts() -> ConsumerResult 
     assert_eq!(recommendation.amount(), None);
     assert_eq!(recommendation.currency().as_str(), IDLE_CURRENCY);
     assert_eq!(recommendation.billing_period(), IDLE_BILLING_PERIOD);
-    assert!(wother01::encode_idle_savings_csv(&view, &safe, finding_view)?.ends_with(
-        ",monthly,unknown\r\n"
-    ));
+    assert!(
+        wother01::encode_idle_savings_csv(&view, &safe, finding_view)?
+            .ends_with(",monthly,unknown\r\n")
+    );
 
     let mut adverse_input = cache(vec![
         node(CACHE_NODE_A, &zeros_count()),
@@ -500,7 +875,10 @@ fn idle_savings_boundary_rejects_non_idle_and_unknown_facts() -> ConsumerResult 
         Err(RecordError::NotIdle),
     );
     assert_no_idle_savings(&adverse_log);
-    let unknown = adverse_log.entries().first().ok_or("unknown fact missing")?;
+    let unknown = adverse_log
+        .entries()
+        .first()
+        .ok_or("unknown fact missing")?;
     let unknown_key = resource_key(CheckId::IdleElastiCacheCluster, CACHE_ID)?;
     let unknown_view = view_for(unknown, &unknown_key)?;
     assert_eq!(
@@ -597,12 +975,9 @@ fn adverse_observation_after_success_does_not_leave_stale_idle_finding() -> Cons
             observed_at_ms: OBSERVED + 1,
             ..observation(check, cluster_id, ACCOUNT, 7)
         };
-        let error = record_and_project_idle_savings_csv(
-            &mut log,
-            &rejected_classification,
-            adverse,
-        )
-        .expect_err("adverse observation must not publish a savings CSV");
+        let error =
+            record_and_project_idle_savings_csv(&mut log, &rejected_classification, adverse)
+                .expect_err("adverse observation must not publish a savings CSV");
         assert_eq!(
             error.downcast_ref::<RecordError>(),
             Some(&RecordError::NotIdle)
@@ -635,7 +1010,10 @@ fn adverse_observation_after_success_does_not_leave_stale_idle_finding() -> Cons
         let recovered_finding = log.entries().first().ok_or("recovered finding missing")?;
         assert_eq!(recovered_finding.rule_id(), check.as_str().as_bytes());
         assert_eq!(recovered_finding.subject_key(), cluster_id.as_bytes());
-        assert_eq!(recovered_finding.envelope().amount_basis(), AmountBasis::KnownZero);
+        assert_eq!(
+            recovered_finding.envelope().amount_basis(),
+            AmountBasis::KnownZero
+        );
     }
     Ok(())
 }
@@ -658,7 +1036,10 @@ fn incomplete_telemetry_window_cannot_publish_idle_evidence() -> ConsumerResult 
         ),
         Err(RecordError::InvalidWindow),
     );
-    assert!(log.is_empty(), "incomplete telemetry cannot publish known zero");
+    assert!(
+        log.is_empty(),
+        "incomplete telemetry cannot publish known zero"
+    );
     Ok(())
 }
 
@@ -733,7 +1114,11 @@ fn account_and_window_are_bound_to_each_classification() -> ConsumerResult {
             wother01::record_idle_observation(&classification, stale, &mut log),
             Err(RecordError::StaleObservation),
         );
-        assert_eq!(log.len(), 1, "foreign observations cannot replace {check:?}");
+        assert_eq!(
+            log.len(),
+            1,
+            "foreign observations cannot replace {check:?}"
+        );
         let mut invalid_account = accepted.clone();
         invalid_account.account_id = "invalid";
         assert_eq!(
@@ -751,10 +1136,18 @@ fn account_and_window_are_bound_to_each_classification() -> ConsumerResult {
         );
         recorded_for(&log, check, cluster_id)?;
         assert_eq!(
-            log.entries().first().ok_or("entry missing")?.envelope().observed_at_ms(),
+            log.entries()
+                .first()
+                .ok_or("entry missing")?
+                .envelope()
+                .observed_at_ms(),
             OBSERVED,
         );
-        let observation_key = log.entries().first().ok_or("entry missing")?.observation_key();
+        let observation_key = log
+            .entries()
+            .first()
+            .ok_or("entry missing")?
+            .observation_key();
         assert_eq!(
             wother01::record_idle_observation(&classification, accepted, &mut log)?,
             DedupOutcome::Duplicate { observation_key },

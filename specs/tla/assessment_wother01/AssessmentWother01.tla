@@ -5,58 +5,172 @@ CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "active", "combined"}
 ASSUME Scenario \in Scenarios
 
-CacheCheck == "idle-elasticache-cluster"
-RedshiftCheck == "idle-redshift-cluster"
+CacheCheck == "wother01.idle_elasticache_cluster"
+RedshiftCheck == "wother01.idle_redshift_cluster"
 UnpricedReason == "no-proven-billable-quantity"
 Lookback == 30
 
 Cases == {
     "cache-idle", "cache-active", "cache-partial", "cache-duplicate",
     "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
-    "cache-bad-lookback", "cache-unsupported",
+    "cache-bad-lookback", "cache-unsupported", "cache-missing-node",
     "redshift-idle", "redshift-cpu-active", "redshift-connection-active",
     "redshift-partial-cpu", "redshift-partial-connections",
     "redshift-node-scoped", "redshift-wrong-metric", "redshift-wrong-unit",
     "redshift-scope-mismatch", "redshift-protected", "redshift-retained",
-    "redshift-bad-lookback"
+    "redshift-bad-lookback", "redshift-missing-connections"
 }
 
 CheckOf(case) ==
     IF case \in {"cache-idle", "cache-active", "cache-partial", "cache-duplicate",
                  "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
-                 "cache-bad-lookback", "cache-unsupported"}
+                 "cache-bad-lookback", "cache-unsupported", "cache-missing-node"}
     THEN CacheCheck ELSE RedshiftCheck
 
 IdleCases == {"cache-idle", "redshift-idle"}
 CacheCases == {"cache-idle", "cache-active", "cache-partial", "cache-duplicate",
                "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
-               "cache-bad-lookback", "cache-unsupported"}
+               "cache-bad-lookback", "cache-unsupported", "cache-missing-node"}
 SubjectOf(case) == IF case \in CacheCases THEN "cache-1" ELSE "redshift-1"
 ActiveCases == {"cache-active", "redshift-cpu-active", "redshift-connection-active"}
 RecoveryCases == {"cache-recovered"}
 ProtectedCases == {"cache-protected", "redshift-protected"}
 RetainedCases == {"cache-retained", "redshift-retained"}
 InvalidCases == {"cache-partial", "cache-duplicate", "cache-wrong-unit",
-                 "cache-bad-lookback", "redshift-partial-cpu",
+                 "cache-bad-lookback", "cache-missing-node", "redshift-partial-cpu",
                  "redshift-partial-connections", "redshift-node-scoped",
-                 "redshift-wrong-metric", "redshift-wrong-unit",
-                 "redshift-scope-mismatch", "redshift-bad-lookback"}
+    "redshift-wrong-metric", "redshift-wrong-unit", "redshift-scope-mismatch",
+    "redshift-bad-lookback", "redshift-missing-connections"}
 UnsupportedCases == {"cache-unsupported"}
 
-Classify(case) ==
-    IF case \in IdleCases \cup RecoveryCases THEN "idle"
-    ELSE IF case \in ActiveCases THEN "no-finding"
-    ELSE IF case \in ProtectedCases \cup RetainedCases \cup UnsupportedCases
-         THEN "not-eligible"
-    ELSE "not-assessed"
+SampleValues(case, signal) ==
+    [i \in 1..Lookback |-> IF i = 1 /\
+        (case = "cache-active" /\ signal = "cache" \/
+         case = "redshift-cpu-active" /\ signal = "cpu" \/
+         case = "redshift-connection-active" /\ signal = "connections")
+        THEN 1 ELSE 0]
+
+CacheNode(case, index) ==
+    [id |-> IF case = "cache-duplicate" /\ index = 2 THEN "node-a"
+            ELSE IF index = 1 THEN "node-a" ELSE "node-b",
+     namespace |-> "AWS/ElastiCache",
+     metric |-> "ProcessedCommands",
+     unit |-> IF case = "cache-wrong-unit" THEN "Bytes" ELSE "Count",
+     statistic |-> "Sum",
+     scope |-> "CacheNode",
+     present |-> TRUE,
+     owner_cluster_id |-> "cache-1",
+     region_id |-> "us-east-1",
+     samples |-> IF case = "cache-partial"
+                  THEN [i \in 1..29 |-> 0]
+                  ELSE SampleValues(case, "cache"),
+     idle_threshold |-> 0]
+
+CacheInput(case) ==
+    [engine_supported |-> case # "cache-unsupported",
+     protected |-> case = "cache-protected",
+     retained |-> case = "cache-retained",
+     cluster_id |-> "cache-1",
+     region_id |-> "us-east-1",
+     lookback |-> IF case = "cache-bad-lookback" THEN 29 ELSE Lookback,
+     expected_nodes |-> {"node-a", "node-b"},
+     nodes |-> IF case = "cache-missing-node" THEN <<CacheNode(case, 1)>>
+               ELSE <<CacheNode(case, 1), CacheNode(case, 2)>>]
+
+RedshiftSeries(case, signal) ==
+    [namespace |-> "AWS/Redshift",
+     metric |-> IF case = "redshift-wrong-metric" /\ signal = "cpu" THEN "NetworkTransmitThroughput"
+                ELSE IF signal = "cpu" THEN "CPUUtilization" ELSE "DatabaseConnections",
+     unit |-> IF case = "redshift-wrong-unit" /\ signal = "cpu" THEN "Bytes"
+              ELSE IF signal = "cpu" THEN "Percent" ELSE "Count",
+     statistic |-> IF signal = "cpu" THEN "Maximum" ELSE "Maximum",
+     scope |-> IF case = "redshift-node-scoped" THEN "Node" ELSE "Cluster",
+     owner_cluster_id |-> IF case = "redshift-scope-mismatch" THEN "other-cluster" ELSE "redshift-1",
+     region_id |-> "us-east-1",
+     present |-> ~(case = "redshift-missing-connections" /\ signal = "connections"),
+     samples |-> IF (case = "redshift-partial-cpu" /\ signal = "cpu") \/
+                     (case = "redshift-partial-connections" /\ signal = "connections")
+                  THEN [i \in 1..29 |-> 0]
+                  ELSE SampleValues(case, signal),
+     idle_threshold |-> 0]
+
+RedshiftInput(case) ==
+    [cluster_id |-> "redshift-1",
+     region_id |-> "us-east-1",
+     protected |-> case = "redshift-protected",
+     retained |-> case = "redshift-retained",
+     lookback |-> IF case = "redshift-bad-lookback" THEN 29 ELSE Lookback,
+     cpu |-> RedshiftSeries(case, "cpu"),
+     connections |-> RedshiftSeries(case, "connections")]
+
+SeriesValid(series, namespace, metric, unit, statistic, scope, cluster, region) ==
+    /\ series.namespace = namespace
+    /\ series.metric = metric
+    /\ series.unit = unit
+    /\ series.statistic = statistic
+    /\ series.scope = scope
+    /\ series.owner_cluster_id = cluster
+    /\ series.region_id = region
+    /\ series.present
+    /\ DOMAIN series.samples = 1..Lookback
+    /\ Cardinality(DOMAIN series.samples) = Lookback
+
+CacheValid(input) ==
+    /\ input.lookback = Lookback
+    /\ Cardinality({node.id : node \in Range(input.nodes)}) = Len(input.nodes)
+    /\ {node.id : node \in Range(input.nodes)} = input.expected_nodes
+    /\ \A node \in Range(input.nodes) :
+        /\ node.owner_cluster_id = input.cluster_id
+        /\ node.region_id = input.region_id
+        /\ SeriesValid(node, "AWS/ElastiCache", "ProcessedCommands", "Count", "Sum", "CacheNode",
+                       input.cluster_id, input.region_id)
+
+RedshiftValid(input) ==
+    /\ input.lookback = Lookback
+    /\ SeriesValid(input.cpu, "AWS/Redshift", "CPUUtilization", "Percent", "Maximum", "Cluster",
+                   input.cluster_id, input.region_id)
+    /\ SeriesValid(input.connections, "AWS/Redshift", "DatabaseConnections", "Count", "Maximum", "Cluster",
+                   input.cluster_id, input.region_id)
+
+ClassifyCache(input) ==
+    IF ~input.engine_supported THEN "not-eligible"
+    ELSE IF input.protected \/ input.retained THEN "not-eligible"
+    ELSE IF ~CacheValid(input) THEN "not-assessed"
+    ELSE IF \A node \in Range(input.nodes) :
+                \A i \in DOMAIN node.samples : node.samples[i] = node.idle_threshold
+         THEN "idle"
+    ELSE "no-finding"
+
+ClassifyRedshift(input) ==
+    IF ~RedshiftValid(input) THEN "not-assessed"
+    ELSE IF input.protected \/ input.retained THEN "not-eligible"
+    ELSE IF (\A i \in DOMAIN input.cpu.samples : input.cpu.samples[i] = input.cpu.idle_threshold)
+            /\ (\A i \in DOMAIN input.connections.samples :
+                   input.connections.samples[i] = input.connections.idle_threshold)
+         THEN "idle"
+    ELSE "no-finding"
+
+InputOf(case) ==
+    IF CheckOf(case) = CacheCheck THEN CacheInput(case) ELSE RedshiftInput(case)
+
+ClassifyInput(input, check) ==
+    IF check = CacheCheck THEN ClassifyCache(input) ELSE ClassifyRedshift(input)
 
 Result(case) ==
-    [check |-> CheckOf(case),
-     subject |-> SubjectOf(case),
-     classification |-> Classify(case),
-     savings |-> 0,
-     unpriced_reason |-> UnpricedReason,
-     case |-> case]
+    LET input == InputOf(case)
+        check == CheckOf(case)
+        classification == ClassifyInput(input, check)
+        evidence == IF check = CacheCheck
+                    THEN [covered_nodes |-> Cardinality(input.expected_nodes), days |-> Lookback]
+                    ELSE [cpu_days |-> Lookback, connection_days |-> Lookback]
+    IN [check |-> check,
+        subject |-> IF classification = "idle" THEN input.cluster_id ELSE SubjectOf(case),
+        input |-> input,
+        classification |-> classification,
+        evidence |-> IF classification = "idle" THEN evidence ELSE "none",
+        savings |-> IF classification = "idle" THEN "unknown" ELSE "none",
+        unpriced_reason |-> IF classification = "idle" THEN UnpricedReason ELSE "none",
+        case |-> case]
 
 NoResult == Result("cache-partial")
 
@@ -64,13 +178,17 @@ CacheIdleWitness ==
     Result("cache-idle").check = CacheCheck
     /\ Result("cache-idle").classification = "idle"
     /\ Result("cache-idle").unpriced_reason = UnpricedReason
-    /\ Result("cache-idle").savings = 0
+    /\ Result("cache-idle").evidence.covered_nodes = 2
+    /\ Result("cache-idle").evidence.days = Lookback
+    /\ Result("cache-idle").savings = "unknown"
 
 RedshiftIdleWitness ==
     Result("redshift-idle").check = RedshiftCheck
     /\ Result("redshift-idle").classification = "idle"
     /\ Result("redshift-idle").unpriced_reason = UnpricedReason
-    /\ Result("redshift-idle").savings = 0
+    /\ Result("redshift-idle").evidence.cpu_days = Lookback
+    /\ Result("redshift-idle").evidence.connection_days = Lookback
+    /\ Result("redshift-idle").savings = "unknown"
 
 Calls ==
     CASE Scenario = "happy" -> <<"cache-idle", "redshift-idle">>
@@ -100,9 +218,12 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "idle"
-                            THEN <<UnpricedReason>>
-                            ELSE <<>>
+          /\ LET current == SelectSeq(
+                   publication,
+                   LAMBDA item : item.check # result.check \/ item.subject # result.subject)
+             IN publication' = IF result.classification = "idle"
+                               THEN Append(current, Published(result))
+                               ELSE current
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -116,6 +237,23 @@ Terminal ==
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
+Published(result) ==
+    [check |-> result.check,
+     subject |-> result.subject,
+     evidence |-> result.evidence,
+     savings |-> result.savings,
+     unpriced_reason |-> result.unpriced_reason]
+
+PublicationDomain ==
+    {[check |-> c,
+      subject |-> s,
+      evidence |-> e,
+      savings |-> "unknown",
+      unpriced_reason |-> UnpricedReason]
+      : c \in {CacheCheck, RedshiftCheck}, s \in {"cache-1", "redshift-1"},
+        e \in {[covered_nodes |-> 2, days |-> Lookback],
+               [cpu_days |-> Lookback, connection_days |-> Lookback]}}
+
 TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
@@ -126,7 +264,7 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<>>, <<UnpricedReason>>}
+    /\ publication \in Seq(PublicationDomain)
 
 ActiveCounterexampleWitness ==
     Result("cache-active").classification = "no-finding"
@@ -137,11 +275,16 @@ ThreeIDSpecificWitnesses == CacheIdleWitness /\ RedshiftIdleWitness /\ ActiveCou
 
 PolicyEvidence ==
     /\ \A c \in Cases : CheckOf(c) \in {CacheCheck, RedshiftCheck}
-    /\ \A c \in Cases : Classify(c) \in {"idle", "no-finding", "not-assessed", "not-eligible"}
-    /\ Classify("cache-idle") = "idle"
-    /\ Classify("redshift-idle") = "idle"
-    /\ Classify("cache-unsupported") = "not-eligible"
-    /\ Classify("cache-bad-lookback") = "not-assessed"
+    /\ \A c \in Cases : Result(c).classification \in {"idle", "no-finding", "not-assessed", "not-eligible"}
+    /\ ClassifyInput(InputOf("cache-idle"), CacheCheck) = "idle"
+    /\ ClassifyInput(InputOf("redshift-idle"), RedshiftCheck) = "idle"
+    /\ ClassifyInput(InputOf("cache-unsupported"), CacheCheck) = "not-eligible"
+    /\ ClassifyInput(InputOf("cache-bad-lookback"), CacheCheck) = "not-assessed"
+    /\ ClassifyInput(InputOf("cache-missing-node"), CacheCheck) = "not-assessed"
+    /\ ClassifyInput(InputOf("redshift-missing-connections"), RedshiftCheck) = "not-assessed"
+    /\ ClassifyInput(InputOf("cache-active"), CacheCheck) = "no-finding"
+    /\ ClassifyInput(InputOf("redshift-cpu-active"), RedshiftCheck) = "no-finding"
+    /\ ClassifyInput(InputOf("redshift-connection-active"), RedshiftCheck) = "no-finding"
 
 FindingIsolation ==
     /\ \A c \in IdleCases \cup RecoveryCases : Result(c).check = CheckOf(c)
@@ -151,22 +294,37 @@ FindingIsolation ==
     /\ CacheCheck # RedshiftCheck
 
 NotAssessedHasNoSavings ==
-    \A c \in Cases : Classify(c) = "not-assessed" => Result(c).savings = 0
+    \A c \in Cases : Result(c).classification = "not-assessed" => Result(c).savings = "none"
 
 ActiveBlocksIdle ==
-    \A c \in ActiveCases : Classify(c) = "no-finding"
+    \A c \in ActiveCases : Result(c).classification = "no-finding"
 
 EvidenceGates ==
-    \A c \in InvalidCases : Classify(c) = "not-assessed"
+    \A c \in InvalidCases : Result(c).classification = "not-assessed"
 
 ProtectionAndRetentionGate ==
-    \A c \in ProtectedCases \cup RetainedCases : Classify(c) = "not-eligible"
+    \A c \in ProtectedCases \cup RetainedCases : Result(c).classification = "not-eligible"
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "no-finding" => publication = <<>>)
-    /\ (public_result.classification = "idle" => publication = <<UnpricedReason>>)
+    /\ \A i \in 1..Len(publication) :
+         \E j \in 1..Len(history) :
+             /\ history[j].check = publication[i].check
+             /\ history[j].subject = publication[i].subject
+             /\ history[j].classification = "idle"
+             /\ publication[i] = Published(history[j])
+             /\ \A k \in (j + 1)..Len(history) :
+                  ~(history[k].check = publication[i].check
+                    /\ history[k].subject = publication[i].subject)
+    /\ \A i \in 1..Len(history) :
+         history[i].classification = "idle"
+         /\ \A j \in (i + 1)..Len(history) :
+              ~(history[j].check = history[i].check
+                /\ history[j].subject = history[i].subject)
+         => \E k \in 1..Len(publication) :
+                publication[k] = Published(history[i])
+    /\ \A i, j \in 1..Len(publication) :
+         i # j => publication[i].check # publication[j].check
+                   \/ publication[i].subject # publication[j].subject
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HistoryMatchesCalls ==
@@ -177,9 +335,37 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
     /\ consumer_result = public_result
 
+IntegratedOutputInvariant ==
+    /\ public_result = consumer_result
+    /\ \A i \in 1..Len(history) :
+        IF history[i].classification = "idle"
+        THEN /\ history[i].savings = "unknown"
+             /\ history[i].unpriced_reason = UnpricedReason
+             /\ history[i].evidence # "none"
+        ELSE /\ history[i].savings = "none"
+             /\ history[i].unpriced_reason = "none"
+             /\ history[i].evidence = "none"
+    /\ NoUnverifiedPublication
+
+InputShape ==
+    /\ \A c \in CacheCases : DOMAIN InputOf(c) = {"cluster_id", "region_id", "engine_supported",
+                                                   "protected", "retained", "lookback",
+                                                   "expected_nodes", "nodes"}
+    /\ \A c \in Cases \ CacheCases : DOMAIN InputOf(c) = {"cluster_id", "region_id",
+                                                            "protected", "retained", "lookback",
+                                                            "cpu", "connections"}
+    /\ \A c \in CacheCases :
+         \A node \in Range(InputOf(c).nodes) :
+             DOMAIN node.samples = 1..(IF c = "cache-partial" THEN 29 ELSE Lookback)
+    /\ \A c \in Cases \ CacheCases :
+         DOMAIN InputOf(c).cpu.samples = 1..(IF c = "redshift-partial-cpu" THEN 29 ELSE Lookback)
+         /\ DOMAIN InputOf(c).connections.samples =
+              1..(IF c = "redshift-partial-connections" THEN 29 ELSE Lookback)
+
 NoSavingsClaim ==
-    /\ \A c \in Cases : Result(c).savings = 0
-    /\ \A c \in IdleCases \cup RecoveryCases : Result(c).unpriced_reason = UnpricedReason
+    /\ \A c \in Cases : Result(c).savings = "none" \/ Result(c).savings = "unknown"
+    /\ \A c \in IdleCases \cup RecoveryCases :
+         Result(c).classification = "idle" => Result(c).unpriced_reason = UnpricedReason
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -189,7 +375,7 @@ HappyWitness ==
     /\ history[2] = Result("redshift-idle")
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<UnpricedReason>>
+    /\ publication = <<Published(history[1]), Published(history[2])>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -198,7 +384,7 @@ FailureWitness ==
     /\ history[1] = Result("cache-idle")
     /\ history[2] = Result("cache-wrong-unit")
     /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = 0
+    /\ history[2].savings = "none"
     /\ history[3] = Result("cache-recovered")
     /\ history[3].classification = "idle"
     /\ history[3].check = CacheCheck
@@ -206,7 +392,9 @@ FailureWitness ==
     /\ history[1].subject = history[2].subject
     /\ history[2].subject = history[3].subject
     /\ history[1].subject = "cache-1"
-    /\ publication = <<UnpricedReason>>
+    /\ \A i \in 1..Len(publication) :
+         publication[i].check # CacheCheck \/ publication[i].subject # "cache-1"
+    /\ publication = <<Published(history[3])>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -227,7 +415,7 @@ CombinedWitness ==
     /\ history[2].classification = "idle"
     /\ history[3] = Result("cache-active")
     /\ history[3].classification = "no-finding"
-    /\ publication = <<>>
+    /\ publication = <<Published(history[2])>>
 
 ActiveWitness ==
     /\ Scenario = "active"
