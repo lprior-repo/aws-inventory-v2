@@ -651,12 +651,42 @@ fn repeated_classify_of_the_same_subject_is_deterministic() {
 // ---------------------------------------------------------------------
 #[test]
 fn overflowing_savings_is_not_assessed() {
-    let huge = evidence(Some(0), i128::MAX / 2, 2);
+    // The maximum lookback makes these hours valid; the first product overflows.
+    let mut huge = evidence(Some(0), i128::MAX / 60, u64::MAX);
+    huge.lookback_minutes = Some(i128::MAX);
     let result = classify(
         CheckId::IdleEndpoint,
         &huge,
+        RateQuote::unbound(Some(1)),
+        IDLE_THRESHOLD,
+    );
+    assert!(matches!(
+        result,
+        Classification::NotAssessed(super::decision::NotAssessedReason::ArithmeticOverflow)
+    ));
+}
+
+#[test]
+fn overflowing_rate_product_is_not_assessed_for_idle() {
+    let result = classify(
+        CheckId::IdleEndpoint,
+        &evidence(Some(0), 2, 1),
         RateQuote::unbound(Some(i128::MAX)),
         IDLE_THRESHOLD,
+    );
+    assert!(matches!(
+        result,
+        Classification::NotAssessed(super::decision::NotAssessedReason::ArithmeticOverflow)
+    ));
+}
+
+#[test]
+fn overflowing_rate_product_after_instance_reduction_is_not_assessed() {
+    let result = classify(
+        CheckId::OversizedInferenceMinimum,
+        &evidence(Some(5), 2, 2),
+        RateQuote::unbound(Some(i128::MAX)),
+        OVERSIZE_MIN_THRESHOLD,
     );
     assert!(matches!(
         result,

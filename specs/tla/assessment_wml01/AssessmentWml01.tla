@@ -16,7 +16,7 @@ Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 \* TLC-safe bounded abstraction; BoundedMul preserves overflow as Missing.
 MaxModeledInteger == 1000000
 MinutesDomain == {Missing, 0, 10079, 10080}
-HoursDomain == {Missing, 0, 1, 167, 168, 169, MaxModeledInteger}
+HoursDomain == {Missing, 0, 1, 2, 167, 168, 169, MaxModeledInteger}
 InvocationsDomain == {Missing, 0, 5, 9, 10, 11}
 InstancesDomain == {Missing, 1, 2, 3}
 RateDomain == {Missing, 0, 1, 999, 1000, 2000, MaxModeledInteger}
@@ -65,14 +65,16 @@ ActiveCounterexample == [IdleOK EXCEPT !.invocations = 5]
 SingleInstance == Base("oversized-inference-min", 5, 168, 1, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 
 BelowThresholdIdle == [IdleOK EXCEPT !.rate = 999]
-OverflowIdle == [IdleOK EXCEPT !.instance_hours = MaxModeledInteger, !.rate = MaxModeledInteger]
+\* Reachable rate-product overflow with valid hours and one deployed instance.
+OverflowIdle == [IdleOK EXCEPT !.instance_hours = 2, !.instances = 1, !.rate = MaxModeledInteger]
 OversizedOK == Base("oversized-inference-min", 5, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 AtThresholdOver == Base("oversized-inference-min", 10, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 TrafficAboveMin == Base("oversized-inference-min", 11, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 NoMeter == [OversizedOK EXCEPT !.source = MissingText, !.invocations = Missing, !.lookback = Missing]
 NoDependencyScopeOver == [OversizedOK EXCEPT !.dependency_scope_complete = FALSE]
 ProtectedOver == [OversizedOK EXCEPT !.protection = TRUE]
-OverflowOver == [OversizedOK EXCEPT !.instance_hours = MaxModeledInteger, !.rate = MaxModeledInteger]
+\* The reduced count is one, so this reaches the same rate-product overflow.
+OverflowOver == [OversizedOK EXCEPT !.instance_hours = 2, !.instances = 2, !.rate = MaxModeledInteger]
 LoweredOversizedFloor == [OversizedOK EXCEPT !.rate = 999, !.threshold = 1]
 ZeroTrafficTwoInstancesHighRate == [IdleOK EXCEPT !.rate = 2000]
 ZeroTrafficOversizedHighRate ==
@@ -257,6 +259,8 @@ EvidenceTypes ==
     /\ NoInstanceLine.line_observed = FALSE
     /\ NoDependencyScope.dependency_scope_complete = FALSE
     /\ NoDependencyScopeOver.dependency_scope_complete = FALSE
+    /\ QuantitiesValid(OverflowIdle)
+    /\ QuantitiesValid(OverflowOver)
     /\ Protected.protection = TRUE /\ ProtectedOver.protection = TRUE
     /\ WrongKind.kind = "other"
     /\ ShortLookback.lookback = 10079

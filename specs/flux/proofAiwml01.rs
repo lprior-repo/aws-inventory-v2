@@ -166,12 +166,27 @@ pub fn missing_hourly_rate_is_inadmissible() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn checked_savings_multiplication_overflow_is_unpriced() -> bool {
-    decision::flux_priced_delta(i128::MAX, 2, 1).is_none()
+    decision::idle_signal_matches(0)
+        && decision::lookback_sufficient(true, i128::MAX)
+        && decision::hours_fit_window(i128::MAX, i128::MAX / 60)
+        && decision::flux_priced_delta(i128::MAX / 60, 18_446_744_073_709_551_615, 1).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn checked_rate_multiplication_overflow_is_unpriced() -> bool {
-    decision::flux_priced_delta(2, 1, i128::MAX).is_none()
+    decision::idle_signal_matches(0)
+        && decision::lookback_sufficient(true, decision::MIN_LOOKBACK_MINUTES)
+        && decision::hours_fit_window(decision::MIN_LOOKBACK_MINUTES, 2)
+        && decision::flux_priced_delta(2, 1, i128::MAX).is_none()
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+pub fn checked_oversized_rate_overflow_after_reduction_is_unpriced() -> bool {
+    decision::oversized_signal_matches(5)
+        && decision::lookback_sufficient(true, decision::MIN_LOOKBACK_MINUTES)
+        && decision::hours_fit_window(decision::MIN_LOOKBACK_MINUTES, 2)
+        && decision::oversized_can_reduce(2)
+        && decision::flux_priced_delta(2, decision::removed_instance_count(2), i128::MAX).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[336000]>[true]))]

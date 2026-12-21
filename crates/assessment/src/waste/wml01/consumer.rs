@@ -436,6 +436,24 @@ mod tests {
             ),
             Err(ProjectionError::MissingAuthoritativeEvidence),
         );
+        let overflowing_oversized = EndpointEvidence {
+            instance_hours_per_instance: Some(2),
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                overflowing_oversized,
+                super::super::decision::RateQuote::unbound(Some(i128::MAX)),
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                NotAssessedReason::ArithmeticOverflow,
+            ))),
+        );
         let missing_oversized_instance_type = EndpointEvidence {
             instance_type_digest: None,
             ..oversized_evidence
