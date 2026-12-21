@@ -107,9 +107,7 @@ Init ==
     /\ unverified = FALSE
 
 Load ==
-    /\ IF Witness = "recovery"
-       THEN phase \in {"idle", "published", "rejected"}
-       ELSE phase = "idle"
+    /\ phase \in {"idle", "published", "rejected", "recovered"}
     /\ expectedRows' = ScenarioRows
     /\ pageItems' = ScenarioPageItems
     /\ outputLimit' = IF Witness = "recovery" /\ hadPriorSuccess /\ rejectedAfterSuccess
@@ -144,8 +142,8 @@ Reject ==
     /\ renderedRows' = <<>>
     /\ outputBytes' = 0
     /\ docPresent' = FALSE
-    /\ hadPriorSuccess' = hadPriorSuccess \/ docPresent
-    /\ rejectedAfterSuccess' = rejectedAfterSuccess \/ hadPriorSuccess \/ docPresent
+    /\ hadPriorSuccess' = (hadPriorSuccess \/ docPresent)
+    /\ rejectedAfterSuccess' = (rejectedAfterSuccess \/ hadPriorSuccess \/ docPresent)
     /\ phase' = "rejected"
     /\ UNCHANGED <<expectedRows, pageItems, outputLimit, unverified>>
 
