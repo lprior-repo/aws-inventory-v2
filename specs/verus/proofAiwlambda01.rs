@@ -13,9 +13,10 @@ use decision::*;
 
 exec fn policy() -> (result: LambdaPolicy)
     ensures
-        result.idle_threshold == 10 && result.excess_threshold == 10 && result.retention_days == 7,
+        result.idle_threshold == 1_000_000 && result.excess_threshold == 1_000_000
+            && result.retention_days == 7,
 {
-    LambdaPolicy { idle_threshold: 10, excess_threshold: 10, retention_days: 7 }
+    LambdaPolicy { idle_threshold: 1_000_000, excess_threshold: 1_000_000, retention_days: 7 }
 }
 
 exec fn price_source_digest() -> (result: [u8; 32])
@@ -175,24 +176,31 @@ exec fn evidence(
 
 exec fn rate() -> (result: ResolvedRate)
     ensures
-        result.usd_micros_per_concurrency_hour == Some(1i128) && result.memory_mib == Some(128)
-            && result.region_digest == Some(region_digest_spec()) && result.source_digest == Some(
-            price_source_digest(),
-        ),
+        resolved_rate_spec(result) == Some(1_125_000) && result.usd_micros_per_concurrency_hour
+            == Some(1_125_000) && result.memory_mib == Some(128) && result.region_digest == Some(
+            region_digest_spec(),
+        ) && result.source_digest == Some(price_source_digest()),
 {
-    ResolvedRate::for_published_quote(
-        Some(1i128),
+    let hourly_rate = decision::rate_micros_per_concurrency_hour(25_000_000, 128);
+    let result = ResolvedRate::for_published_quote(
+        hourly_rate,
         Some(128),
         Some(region_digest()),
         Some(price_source_digest()),
-    )
+    );
+    proof! {
+        assert(resolved_rate_spec(result) == Some(1_125_000)) by {
+            reveal(decision::resolved_rate_spec);
+        }
+    }
+    result
 }
 
 /// Linked to the production `decision.rs` executable `classify` function.
 exec fn idle_priced_only() {
-    let idle = evidence(ResourceKind::LambdaFunction, Some(2), Some(5), Some(0), None, 7);
+    let idle = evidence(ResourceKind::LambdaFunction, Some(10), Some(744), Some(0), None, 14);
     let result = classify(CheckId::IdleProvisionedConcurrency, idle, policy(), rate());
-    assert(result == Classification::Priced { monthly_savings: 1_460 }) by {
+    assert(result == Classification::Priced { monthly_savings: 8_212_500_000 }) by {
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);
@@ -237,9 +245,16 @@ exec fn idle_priced_only() {
 
 /// Deployed function with observed peak below provisioned level prices only excess.
 exec fn excess_priced_only() {
-    let excess = evidence(ResourceKind::LambdaFunction, Some(4), Some(5), Some(3), Some(2), 7);
+    let excess = evidence(
+        ResourceKind::LambdaFunction,
+        Some(10),
+        Some(744),
+        Some(120),
+        Some(3),
+        14,
+    );
     let result = classify(CheckId::ExcessProvisionedConcurrency, excess, policy(), rate());
-    assert(result == Classification::Priced { monthly_savings: 1_460 }) by {
+    assert(result == Classification::Priced { monthly_savings: 5_748_750_000 }) by {
         reveal(decision::classify_spec);
         reveal(decision::classify_excess_spec);
         reveal(decision::checked_excess_product_spec);
@@ -256,7 +271,7 @@ exec fn excess_priced_only() {
     );
     assert(missing_result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
     let recovery = classify(CheckId::ExcessProvisionedConcurrency, excess, policy(), rate());
-    assert(recovery == Classification::Priced { monthly_savings: 1_460 }) by {
+    assert(recovery == Classification::Priced { monthly_savings: 5_748_750_000 }) by {
         reveal(decision::classify_spec);
         reveal(decision::classify_excess_spec);
         reveal(decision::checked_excess_product_spec);

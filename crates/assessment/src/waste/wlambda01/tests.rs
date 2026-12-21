@@ -649,6 +649,21 @@ fn invalid_quantities_and_policy_are_not_assessed() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
+    for memory in [0, -1] {
+        let mut invalid_memory = idle_ev("fn-idle", 10, 744, 0, 14);
+        invalid_memory.memory_mib = Some(memory);
+        let rate = ResolvedRate::unpriced(Some(memory), invalid_memory.region_digest);
+        assert_eq!(
+            classify(
+                CheckId::IdleProvisionedConcurrency,
+                invalid_memory,
+                policy,
+                rate,
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+
     let bad_policy = LambdaPolicy {
         idle_threshold: -1,
         excess_threshold: 1_000_000,

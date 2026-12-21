@@ -122,17 +122,18 @@ fn excess_savings_one_below_monthly_policy_threshold_do_not_qualify() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn idle_provisioned_monthly_savings_at_exact_check_threshold_qualify() -> bool {
+fn idle_provisioned_published_quote_composes_monthly_savings() -> bool {
     if !decision::idle_observation_is_idle(Some(0)) {
         return false;
     }
-    match decision::checked_level_product(1, 730) {
+    match decision::checked_level_product(10, 730) {
         Some(monthly_capacity_hours) => {
-            match decision::rate_micros_per_concurrency_hour(5_120_000, 1) {
+            match decision::rate_micros_per_concurrency_hour(25_000_000, 128) {
                 Some(hourly_rate) => {
                     match decision::checked_rate_delta(monthly_capacity_hours, hourly_rate) {
                         Some(monthly_savings) => {
-                            decision::delta_meets_threshold(monthly_savings, 1_314_000)
+                            monthly_savings == 8_212_500_000
+                                && decision::delta_meets_threshold(monthly_savings, 1_000_000)
                         }
                         None => false,
                     }
@@ -145,17 +146,18 @@ fn idle_provisioned_monthly_savings_at_exact_check_threshold_qualify() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn idle_provisioned_monthly_savings_one_below_check_threshold_do_not_qualify() -> bool {
+fn idle_provisioned_published_quote_one_below_composed_threshold_does_not_qualify() -> bool {
     if !decision::idle_observation_is_idle(Some(0)) {
         return false;
     }
-    match decision::checked_level_product(1, 730) {
+    match decision::checked_level_product(10, 730) {
         Some(monthly_capacity_hours) => {
-            match decision::rate_micros_per_concurrency_hour(5_120_000, 1) {
+            match decision::rate_micros_per_concurrency_hour(25_000_000, 128) {
                 Some(hourly_rate) => {
                     match decision::checked_rate_delta(monthly_capacity_hours, hourly_rate) {
                         Some(monthly_savings) => {
-                            decision::delta_meets_threshold(monthly_savings, 1_314_001)
+                            monthly_savings == 8_212_500_000
+                                && decision::delta_meets_threshold(monthly_savings, 8_212_500_001)
                         }
                         None => false,
                     }
@@ -168,54 +170,54 @@ fn idle_provisioned_monthly_savings_one_below_check_threshold_do_not_qualify() -
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn excess_provisioned_monthly_savings_at_exact_check_threshold_qualify() -> bool {
-    if !decision::idle_observation_is_idle(Some(1))
-        && decision::excess_capacity_is_reducible(Some(100), Some(101))
+fn excess_provisioned_published_quote_composes_monthly_savings() -> bool {
+    if decision::idle_observation_is_idle(Some(120))
+        || !decision::excess_capacity_is_reducible(Some(3), Some(10))
     {
-        match decision::checked_excess_product(101, 100) {
-            Some(monthly_excess_hours) => {
-                match decision::rate_micros_per_concurrency_hour(5_120_000, 1) {
-                    Some(hourly_rate) => {
-                        match decision::checked_rate_delta(monthly_excess_hours, hourly_rate) {
-                            Some(monthly_savings) => {
-                                decision::delta_meets_threshold(monthly_savings, 1_314_000)
-                            }
-                            None => false,
+        return false;
+    }
+    match decision::checked_excess_product(10, 3) {
+        Some(monthly_excess_hours) => {
+            match decision::rate_micros_per_concurrency_hour(25_000_000, 128) {
+                Some(hourly_rate) => {
+                    match decision::checked_rate_delta(monthly_excess_hours, hourly_rate) {
+                        Some(monthly_savings) => {
+                            monthly_savings == 5_748_750_000
+                                && decision::delta_meets_threshold(monthly_savings, 1_000_000)
                         }
+                        None => false,
                     }
-                    None => false,
                 }
+                None => false,
             }
-            None => false,
         }
-    } else {
-        false
+        None => false,
     }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn excess_provisioned_monthly_savings_one_below_check_threshold_do_not_qualify() -> bool {
-    if !decision::idle_observation_is_idle(Some(1))
-        && decision::excess_capacity_is_reducible(Some(100), Some(101))
+fn excess_provisioned_published_quote_one_below_composed_threshold_does_not_qualify() -> bool {
+    if decision::idle_observation_is_idle(Some(120))
+        || !decision::excess_capacity_is_reducible(Some(3), Some(10))
     {
-        match decision::checked_excess_product(101, 100) {
-            Some(monthly_excess_hours) => {
-                match decision::rate_micros_per_concurrency_hour(5_120_000, 1) {
-                    Some(hourly_rate) => {
-                        match decision::checked_rate_delta(monthly_excess_hours, hourly_rate) {
-                            Some(monthly_savings) => {
-                                decision::delta_meets_threshold(monthly_savings, 1_314_001)
-                            }
-                            None => false,
+        return false;
+    }
+    match decision::checked_excess_product(10, 3) {
+        Some(monthly_excess_hours) => {
+            match decision::rate_micros_per_concurrency_hour(25_000_000, 128) {
+                Some(hourly_rate) => {
+                    match decision::checked_rate_delta(monthly_excess_hours, hourly_rate) {
+                        Some(monthly_savings) => {
+                            monthly_savings == 5_748_750_000
+                                && decision::delta_meets_threshold(monthly_savings, 5_748_750_001)
                         }
+                        None => false,
                     }
-                    None => false,
                 }
+                None => false,
             }
-            None => false,
         }
-    } else {
-        false
+        None => false,
     }
 }
 

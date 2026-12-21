@@ -186,6 +186,9 @@ impl ResolvedRate {
         region_digest: Option<[u8; 32]>,
         source_digest: Option<[u8; 32]>,
     ) -> Self {
+        let valid_quote = rate.is_some()
+            && matches!(memory_mib, Some(memory) if memory > 0)
+            && region_digest.is_some();
         let result = Self {
             usd_micros_per_concurrency_hour: rate,
             memory_mib,
@@ -197,12 +200,12 @@ impl ResolvedRate {
             quote_memory_mib: if rate.is_some() { memory_mib } else { None },
             quote_region_digest: if rate.is_some() { region_digest } else { None },
             quote_source_digest: if rate.is_some() { source_digest } else { None },
-            quote_validated: rate.is_some(),
+            quote_validated: valid_quote,
         };
         #[cfg(inventory_verus)]
         proof! {
             if let (Some(value), Some(_)) = (rate, source_digest) {
-                if value >= 0 {
+                if value >= 0 && valid_quote {
                     assert(resolved_rate_spec(result) == Some(value));
                 } else {
                     assert(resolved_rate_spec(result).is_none());
@@ -292,7 +295,7 @@ pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
 pub open spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
     match (rate.usd_micros_per_concurrency_hour, rate.source_digest, rate.quote_authority, rate.quote_unit, rate.quote_currency) {
         (Some(r), Some(source), true, Some(1), Some(1))
-            if r >= 0 && rate.memory_mib.is_some_and(|memory| memory > 0)
+            if r >= 0                 && matches!(rate.memory_mib, Some(memory) if memory > 0)
                 && rate.quote_memory_mib == rate.memory_mib
                 && rate.region_digest.is_some()
                 && rate.quote_region_digest == rate.region_digest
@@ -544,6 +547,7 @@ fn quantities_are_invalid(e: LambdaEvidence) -> bool {
         || matches!(e.observed_invocations, Some(count) if count < 0)
         || matches!(e.observed_peak_concurrency, Some(peak) if peak < 0)
         || e.age_days < 0
+        || matches!(e.memory_mib, Some(memory) if memory <= 0)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -551,10 +555,36 @@ fn quantities_are_invalid(e: LambdaEvidence) -> bool {
     result == resolved_rate_spec(rate),
 ))]
 fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
-    match rate.usd_micros_per_concurrency_hour {
-        Some(r) if r >= 0 && rate.quote_authority && rate.quote_validated => Some(r),
+    match (
+        rate.usd_micros_per_concurrency_hour,
+        rate.source_digest,
+        rate.quote_authority,
+        rate.quote_unit,
+        rate.quote_currency,
+    ) {
+        (Some(r), Some(source), true, Some(1), Some(1))
+            if r >= 0
+                && matches!(rate.memory_mib, Some(memory) if memory > 0)
+                && rate.quote_memory_mib == rate.memory_mib
+                && rate.region_digest.is_some()
+                && rate.quote_region_digest == rate.region_digest
+                && rate.quote_source_digest == Some(source)
+                && rate.quote_validated =>
+        {
+            Some(r)
+        }
         _ => None,
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == rate_invalid_spec(rate, e),
+))]
+fn rate_is_invalid(rate: ResolvedRate, e: LambdaEvidence) -> bool {
+    rate.memory_mib != e.memory_mib
+        || rate.region_digest != e.region_digest
+        || rate.usd_micros_per_concurrency_hour.is_some() && resolved_rate(rate).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
@@ -879,7 +909,7 @@ pub fn classify(
         }
         return Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration);
     }
-    if rate_invalid_spec(rate, e) {
+    if rate_is_invalid(rate, e) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidRate)
