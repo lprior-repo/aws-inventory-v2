@@ -985,14 +985,20 @@ mod tests {
         ) {
             let workspace = stopped_workspace(ws_days);
             let directory = unused_directory(dir_days);
-            let mut rows = Vec::with_capacity(duplicate_count * 2);
+            let second_workspace = SubjectEvidence {
+                evidence_reference: Some([8; 32]),
+                pricing_scope: Some([10; 32]),
+                ..stopped_workspace(ws_days)
+            };
+            let mut rows = Vec::with_capacity(duplicate_count * 3);
             for _ in 0..duplicate_count {
                 rows.push(("ws-property", workspace));
                 rows.push(("dir-property", directory));
+                rows.push(("ws-property-2", second_workspace));
             }
 
             let findings = assess_other(&rows, rates()).expect("bounded generated rows");
-            prop_assert_eq!(findings.len(), 2);
+            prop_assert_eq!(findings.len(), 3);
             prop_assert_eq!(findings[0].subject, "ws-property");
             prop_assert_eq!(findings[0].check, IDLE);
             prop_assert_eq!(findings[0].evidence_reference, workspace.evidence_reference);
@@ -1012,6 +1018,15 @@ mod tests {
                 Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
             };
             prop_assert_eq!(findings[1].classification, directory_expected);
+
+            prop_assert_eq!(findings[2].subject, "ws-property-2");
+            prop_assert_eq!(findings[2].check, IDLE);
+            prop_assert_eq!(findings[2].evidence_reference, second_workspace.evidence_reference);
+            prop_assert_eq!(findings[2].period, second_workspace.period);
+            prop_assert_eq!(
+                findings[2].classification,
+                priced(1000, Some(Remediation::StopWorkspace)),
+            );
         }
     }
 
