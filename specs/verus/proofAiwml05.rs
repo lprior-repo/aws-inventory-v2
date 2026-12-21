@@ -197,16 +197,165 @@ exec fn witness_invalid_vector_policy() {
 }
 
 exec fn witness_threshold_without_rate_stays_unpriced() {
-    let rates = WmlRates::unsupported();
     let policy = policy_default();
-    let component_ev = component(true, 0, 10, 14, 45);
-    let component_result = classify(CheckId::UnusedInferenceComponent, component_ev, policy, rates);
-    assert(component_result == Classification::NotAssessed(NotAssessedReason::MissingRate)) by {
+    let unsupported = WmlRates::unsupported();
+    let component_retained = component(true, 0, 10, 14, 29);
+    let vector_retained = vector(true, 5, 24, 14, 29);
+    let component_result = classify(
+        CheckId::UnusedInferenceComponent,
+        component_retained,
+        policy,
+        unsupported,
+    );
+    assert(component_result == Classification::NotEligible) by {
         reveal(priced_gate_spec);
     }
-    let vector_ev = vector(true, 5, 24, 14, 45);
-    let vector_result = classify(CheckId::OverprovisionedVectorCapacity, vector_ev, policy, rates);
-    assert(vector_result == Classification::NotAssessed(NotAssessedReason::MissingRate)) by {
+    let vector_result = classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_retained,
+        policy,
+        unsupported,
+    );
+    assert(vector_result == Classification::NotEligible) by {
+        reveal(priced_gate_spec);
+    }
+    let component_boundary = component(true, 0, 10, 14, 30);
+    let component_missing_rate = classify(
+        CheckId::UnusedInferenceComponent,
+        component_boundary,
+        policy,
+        unsupported,
+    );
+    assert(component_missing_rate == Classification::NotAssessed(NotAssessedReason::MissingRate))
+        by {
+        reveal(priced_gate_spec);
+    }
+    let vector_boundary = vector(true, 5, 24, 14, 30);
+    let vector_missing_rate = classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_boundary,
+        policy,
+        unsupported,
+    );
+    assert(vector_missing_rate == Classification::NotAssessed(NotAssessedReason::MissingRate)) by {
+        reveal(priced_gate_spec);
+    }
+    let component_overflow = component(true, 0, i128::MAX, 14, 30);
+    assert(
+        classify(
+            CheckId::UnusedInferenceComponent,
+            component_overflow,
+            policy,
+            WmlRates::test_rate(2),
+        ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    ) by {
+        reveal(priced_gate_spec);
+    }
+    let vector_overflow = vector(true, 5, i128::MAX, 14, 30);
+    assert(
+        classify(
+            CheckId::OverprovisionedVectorCapacity,
+            vector_overflow,
+            policy,
+            WmlRates::test_rate(2),
+        ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    ) by {
+        reveal(priced_gate_spec);
+    }
+    let invalid_rate = WmlRates::test_rate(-1);
+    assert(classify(CheckId::UnusedInferenceComponent, component_retained, policy, invalid_rate)
+        == Classification::NotEligible) by {
+        reveal(priced_gate_spec);
+    }
+    assert(classify(CheckId::OverprovisionedVectorCapacity, vector_retained, policy, invalid_rate)
+        == Classification::NotEligible) by {
+        reveal(priced_gate_spec);
+    }
+    let overflow_rate = WmlRates::test_rate(i128::MAX);
+    let negative_quantity = component(true, 0, -1, 14, 29);
+    assert(classify(CheckId::UnusedInferenceComponent, negative_quantity, policy, unsupported)
+        == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)) by {
+        reveal(priced_gate_spec);
+    }
+    let invalid_policy = WmlPolicy { retention_days: -1, ..policy };
+    assert(classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_retained,
+        invalid_policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)) by {
+        reveal(priced_gate_spec);
+    }
+    assert(classify(CheckId::UnusedInferenceComponent, component_retained, policy, overflow_rate)
+        == Classification::NotEligible) by {
+        reveal(priced_gate_spec);
+    }
+    assert(classify(CheckId::OverprovisionedVectorCapacity, vector_retained, policy, overflow_rate)
+        == Classification::NotEligible) by {
+        reveal(priced_gate_spec);
+    }
+    let component_boundary = component(true, 0, 10, 14, 30);
+    assert(classify(
+        CheckId::UnusedInferenceComponent,
+        component_boundary,
+        policy,
+        WmlRates::test_rate(1),
+    ) == Classification::Priced { monthly_savings: 10 }) by {
+        reveal(priced_gate_spec);
+        reveal(threshold_classification_spec);
+    }
+    let vector_boundary = vector(true, 5, 24, 14, 30);
+    assert(classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_boundary,
+        policy,
+        WmlRates::test_rate(1),
+    ) == Classification::Priced { monthly_savings: 24 }) by {
+        reveal(priced_gate_spec);
+        reveal(threshold_classification_spec);
+    }
+    let component_invalid_age = component(true, 0, 10, 14, -1);
+    assert(classify(
+        CheckId::UnusedInferenceComponent,
+        component_invalid_age,
+        policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidAge)) by {
+        reveal(priced_gate_spec);
+    }
+    let component_invalid_quantity = component(true, 0, -1, 14, 29);
+    assert(classify(
+        CheckId::UnusedInferenceComponent,
+        component_invalid_quantity,
+        policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)) by {
+        reveal(priced_gate_spec);
+    }
+    let vector_invalid_quantity = vector(true, 5, -1, 14, 29);
+    assert(classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_invalid_quantity,
+        policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)) by {
+        reveal(priced_gate_spec);
+    }
+    let component_bad_retention_policy = WmlPolicy { retention_days: -1, ..policy };
+    assert(classify(
+        CheckId::UnusedInferenceComponent,
+        component_retained,
+        component_bad_retention_policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)) by {
+        reveal(priced_gate_spec);
+    }
+    assert(classify(
+        CheckId::OverprovisionedVectorCapacity,
+        vector_retained,
+        component_bad_retention_policy,
+        unsupported,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)) by {
         reveal(priced_gate_spec);
     }
 }

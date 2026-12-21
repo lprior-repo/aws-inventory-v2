@@ -452,6 +452,24 @@ fn missing_rate_is_not_assessed_with_no_savings() {
     );
     assert_eq!(
         classify(
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 29),
+            WmlPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 30),
+            WmlPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(
+        classify(
             CheckId::OverprovisionedVectorCapacity,
             vector_ev(true, 5, 24, 14, 45),
             WmlPolicy::default_policy(),
@@ -459,6 +477,84 @@ fn missing_rate_is_not_assessed_with_no_savings() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
+    assert_eq!(
+        classify(
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 29),
+            WmlPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 30),
+            WmlPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    for (check, evidence, rate, expected) in [
+        (
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 29),
+            -1,
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 29),
+            i128::MAX,
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 30),
+            -1,
+            Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        ),
+        (
+            CheckId::UnusedInferenceComponent,
+            component_ev(true, 0, 10, 14, 30),
+            i128::MAX,
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        ),
+        (
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 29),
+            -1,
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 29),
+            i128::MAX,
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 30),
+            -1,
+            Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        ),
+        (
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 30),
+            i128::MAX,
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        ),
+    ] {
+        assert_eq!(
+            classify(
+                check,
+                evidence,
+                WmlPolicy::default_policy(),
+                WmlRates::test_rate(rate)
+            ),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -704,7 +800,6 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() -> TestResult<()> 
         assert!(current_recommendations(&view, &retained).is_empty());
         assert!(retained.publication().is_empty());
         assert_eq!(retained.priced_total_monthly_savings(), 0);
-
         let recovered_input = captured_input(check, kind, subject, source, 71, 18, recovered)?;
         let recovered_finding = consumer::wml_finding_for_input(&recovered_input)?;
         let recovered_keys = [recovered_input.binding.resource.clone()];
@@ -809,7 +904,16 @@ fn age_retention_classification_boundaries() {
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
-            component_ev(true, 0, 10, 14, 30),
+            component_ev(true, 0, 10, 14, 29),
+            bad_policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+    assert_eq!(
+        classify(
+            CheckId::OverprovisionedVectorCapacity,
+            vector_ev(true, 5, 24, 14, 29),
             bad_policy,
             rates
         ),
@@ -836,24 +940,26 @@ fn age_retention_classification_boundaries() {
 fn negative_or_overflowing_quantities_are_invalid() {
     let policy = WmlPolicy::default_policy();
     let rates = WmlRates::test_rate(1);
-    assert_eq!(
-        classify(
-            CheckId::UnusedInferenceComponent,
-            component_ev(true, 0, -1, 14, 45),
-            policy,
-            rates
-        ),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    );
-    assert_eq!(
-        classify(
-            CheckId::OverprovisionedVectorCapacity,
-            vector_ev(true, 5, -1, 14, 45),
-            policy,
-            rates
-        ),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    );
+    for age_days in [29, 45] {
+        assert_eq!(
+            classify(
+                CheckId::UnusedInferenceComponent,
+                component_ev(true, 0, -1, 14, age_days),
+                policy,
+                rates
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(
+            classify(
+                CheckId::OverprovisionedVectorCapacity,
+                vector_ev(true, 5, -1, 14, age_days),
+                policy,
+                rates
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
     let negative_rate = WmlRates {
         rate_per_unit: Some(-2),
     };
@@ -1715,7 +1821,7 @@ mod consumer {
             "cw://sagemaker",
             31,
             17,
-            component_ev(true, 0, 10, 14, 0),
+            component_ev(true, 0, 10, 14, 45),
         )?;
         let component_finding = consumer::wml_finding_for_input(&component_input)?;
         let component_keys = [component_key];
@@ -1770,7 +1876,7 @@ mod consumer {
             "cw://vectors",
             32,
             18,
-            vector_ev(false, 0, 24, 14, 0),
+            vector_ev(false, 0, 24, 14, 45),
         )?;
         let vector_finding = consumer::wml_finding_for_input(&vector_input)?;
         let vector_keys = [vector_key];

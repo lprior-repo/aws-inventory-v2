@@ -347,25 +347,119 @@ fn exercise_transitions(
     missing: WmlEvidence,
     active: WmlEvidence,
 ) -> TestResult<()> {
+    let retained = WmlEvidence {
+        age_days: 29,
+        ..valid
+    };
+    let boundary = WmlEvidence {
+        age_days: 30,
+        ..valid
+    };
     let states = [
         (
             valid,
+            WmlRates::test_rate(1),
+            Classification::Priced {
+                monthly_savings: if check == CheckId::UnusedInferenceComponent {
+                    10
+                } else {
+                    24
+                },
+            },
+            None,
+        ),
+        (
+            valid,
+            WmlRates::unsupported(),
             Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(NotAssessedReason::MissingRate),
+        ),
+        (
+            valid,
+            WmlRates::test_rate(-1),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Some(NotAssessedReason::InvalidRate),
+        ),
+        (
+            valid,
+            WmlRates::test_rate(i128::MAX),
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(NotAssessedReason::ArithmeticOverflow),
+        ),
+        (
+            retained,
+            WmlRates::unsupported(),
+            Classification::NotEligible,
+            None,
+        ),
+        (
+            retained,
+            WmlRates::test_rate(-1),
+            Classification::NotEligible,
+            None,
+        ),
+        (
+            retained,
+            WmlRates::test_rate(i128::MAX),
+            Classification::NotEligible,
+            None,
+        ),
+        (
+            boundary,
+            WmlRates::unsupported(),
+            Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(NotAssessedReason::MissingRate),
+        ),
+        (
+            boundary,
+            WmlRates::test_rate(1),
+            Classification::Priced {
+                monthly_savings: if check == CheckId::UnusedInferenceComponent {
+                    10
+                } else {
+                    24
+                },
+            },
+            None,
+        ),
+        (
+            boundary,
+            WmlRates::test_rate(-1),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Some(NotAssessedReason::InvalidRate),
+        ),
+        (
+            boundary,
+            WmlRates::test_rate(i128::MAX),
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(NotAssessedReason::ArithmeticOverflow),
         ),
         (
             missing,
+            WmlRates::unsupported(),
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
             Some(NotAssessedReason::MissingObservation),
         ),
-        (active, Classification::NotEligible, None),
+        (
+            active,
+            WmlRates::unsupported(),
+            Classification::NotEligible,
+            None,
+        ),
         (
             valid,
-            Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(NotAssessedReason::MissingRate),
+            WmlRates::test_rate(1),
+            Classification::Priced {
+                monthly_savings: if check == CheckId::UnusedInferenceComponent {
+                    10
+                } else {
+                    24
+                },
+            },
+            None,
         ),
     ];
-    for (index, (evidence, expected, unpriced_reason)) in states.into_iter().enumerate() {
+    for (index, (evidence, rates, expected, unpriced_reason)) in states.into_iter().enumerate() {
         let period = 17_u64
             .checked_add(u64::try_from(index)?)
             .ok_or("period overflow")?;
@@ -375,11 +469,108 @@ fn exercise_transitions(
         let view = view_for(&findings, &keys)?;
         let request = WmlRequest {
             inputs: vec![fixture.input.clone()],
-            rates: WmlRates::unsupported(),
+            rates,
             policy: policy(),
+        };
+        if evidence.age_days == 29 {
+            let recovery_fixture = fixture(
+                check,
+                kind,
+                subject,
+                source,
+                period.checked_add(1).ok_or("period overflow")?,
+                WmlEvidence {
+                    age_days: 30,
+                    ..evidence
+                },
+            )?;
+            let recovery_keys = [recovery_fixture.key.clone()];
+            let recovery_findings = [&recovery_fixture.finding];
+            let recovery_view = view_for(&recovery_findings, &recovery_keys)?;
+            let recovered = assess_wml(
+                &recovery_view,
+                &WmlRequest {
+                    inputs: vec![recovery_fixture.input.clone()],
+                    rates: WmlRates::test_rate(1),
+                    policy: policy(),
+                },
+            );
+            ensure_eq!(
+                recovered
+                    .items()
+                    .first()
+                    .ok_or("recovered item missing")?
+                    .classification,
+                Classification::Priced {
+                    monthly_savings: if check == CheckId::UnusedInferenceComponent {
+                        10
+                    } else {
+                        24
+                    }
+                }
+            );
+            ensure_eq!(recovered.publication().len(), 1);
+            let recovered_recommendation = current_recommendations(&recovery_view, &recovered)
+                .into_iter()
+                .next()
+                .ok_or("recovered recommendation missing")?;
+            ensure!(
+                savings_input(
+                    &recovery_view,
+                    &recovered,
+                    &recovered_recommendation,
+                    priced_amount_text(&recovered_recommendation).as_deref(),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )?
+                .is_some()
+            );
+        }
+        let prior_recommendation = if evidence.age_days == 29
+            || (evidence.age_days == 30
+                && (expected == Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                    || expected
+                        == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)))
+        {
+            let mut prior_policy = policy();
+            prior_policy.retention_days = 0;
+            let prior_rates = WmlRates::test_rate(1);
+            let prior_assessment = assess_wml(
+                &view,
+                &WmlRequest {
+                    inputs: vec![fixture.input.clone()],
+                    rates: prior_rates,
+                    policy: prior_policy,
+                },
+            );
+            Some(
+                current_recommendations(&view, &prior_assessment)
+                    .into_iter()
+                    .next()
+                    .ok_or("prior priced recommendation missing")?,
+            )
+        } else {
+            None
         };
         let assessment = assess_wml(&view, &request);
         ensure_eq!(assessment.items().len(), 1);
+        if let Some(prior_recommendation) = prior_recommendation.as_ref() {
+            ensure_eq!(
+                savings_input(
+                    &view,
+                    &assessment,
+                    prior_recommendation,
+                    Some(if check == CheckId::UnusedInferenceComponent {
+                        "0.000010"
+                    } else {
+                        "0.000024"
+                    }),
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidAmount)
+            );
+        }
         ensure_eq!(
             assessment
                 .items()
@@ -388,10 +579,45 @@ fn exercise_transitions(
                 .classification,
             expected
         );
-        ensure!(assessment.publication().is_empty());
-        ensure_eq!(assessment.priced_total_monthly_savings(), 0);
-
+        if evidence.age_days == 29 {
+            ensure!(current_recommendations(&view, &assessment).is_empty());
+            ensure!(assessment.publication().is_empty());
+            ensure_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
+        if expected == Classification::NotAssessed(NotAssessedReason::InvalidRate)
+            || expected == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        {
+            ensure!(assessment.publication().is_empty());
+            ensure_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
         let current = current_recommendations(&view, &assessment);
+        if let Classification::Priced { monthly_savings } = expected {
+            ensure_eq!(assessment.publication().len(), 1);
+            ensure_eq!(assessment.priced_total_monthly_savings(), monthly_savings);
+            ensure_eq!(current.len(), 1);
+            let recommendation = current.first().ok_or("priced recommendation missing")?;
+            let amount = priced_amount_text(recommendation);
+            let expected_amount = if monthly_savings == 10 {
+                "0.000010"
+            } else {
+                "0.000024"
+            };
+            ensure_eq!(amount.as_deref(), Some(expected_amount));
+            ensure!(
+                savings_input(
+                    &view,
+                    &assessment,
+                    recommendation,
+                    amount.as_deref(),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )?
+                .is_some()
+            );
+        } else {
+            ensure!(assessment.publication().is_empty());
+            ensure_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
         if let Some(reason) = unpriced_reason {
             ensure_eq!(current.len(), 1);
             let recommendation = current.first().ok_or("unpriced recommendation missing")?;
@@ -421,6 +647,8 @@ fn exercise_transitions(
             );
         } else {
             ensure!(current.is_empty());
+            ensure!(assessment.publication().is_empty());
+            ensure_eq!(assessment.priced_total_monthly_savings(), 0);
         }
     }
     Ok(())

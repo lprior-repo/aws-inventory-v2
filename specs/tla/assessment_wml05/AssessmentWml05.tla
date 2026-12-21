@@ -11,13 +11,20 @@ Cases == {"ComponentGood", "VectorGood", "ComponentMissingField", "VectorMissing
           "ComponentMissingScope", "VectorMissingScope", "ComponentActive", "VectorActive",
           "ComponentProtected", "VectorProtected", "ComponentUnsupported", "VectorUnsupported",
           "DuplicateComponent", "ComponentBelow", "ComponentAbove", "ComponentMultiSubject",
-          "DuplicateVector", "VectorBelow", "VectorAbove", "ComponentSameIdDistinctResources"}
+          "DuplicateVector", "VectorBelow", "VectorAbove", "ComponentSameIdDistinctResources",
+          "ComponentProtectedInvalidRate", "ComponentProtectedOverflow",
+          "VectorProtectedInvalidRate", "VectorProtectedOverflow",
+          "ComponentRetentionBoundary", "VectorRetentionBoundary",
+          "ComponentRetentionBoundaryPriced", "VectorRetentionBoundaryPriced",
+          "ComponentInvalidRate", "VectorInvalidRate",
+          "ComponentPriceOverflow", "VectorPriceOverflow"}
 Phases == {"ready", "evaluate", "batch", "consume", "complete", "done"}
 Statuses == {"priced", "below", "unknown", "ineligible"}
 QuoteStates == {"catalog-bound", "unsupported"}
 Reasons == {"none", "BelowThreshold", "MissingObservation", "InvalidLookback",
-           "InvalidBinding", "MissingRate", "ActiveCounterexample", "ProtectedRetention",
-           "DuplicateEvidence", "WrongKind"}
+           "InvalidBinding", "MissingRate", "InvalidRate", "ArithmeticOverflow",
+           "ActiveCounterexample", "ProtectedRetention", "ProtectedInvalidRate",
+           "ProtectedOverflow", "DuplicateEvidence", "WrongKind"}
 
 ComponentId == "wml05.unused_inference_component"
 VectorId == "wml05.overprovisioned_vector_capacity"
@@ -77,13 +84,43 @@ RowForCase(c) ==
       [] c = "VectorActive" -> EvidenceRow(VectorId, VectorKind, "vi-1",
              "utilization-at-or-above-20pct", 0, "ineligible", "ActiveCounterexample", "current", FALSE)
       [] c = "ComponentProtected" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
-             "zero-invocations/14d;retention-blocks-cleanup", 0,
+             "zero-invocations/14d;age/29d;quote-unsupported", 0,
              "ineligible", "ProtectedRetention", "current", FALSE)
-      [] c = "ComponentUnsupported" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
-             "zero-invocations/14d;catalog-quote-unsupported", 0,
+      [] c = "ComponentProtectedInvalidRate" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/29d;rate-invalid", 0,
+             "ineligible", "ProtectedInvalidRate", "current", FALSE)
+      [] c = "ComponentProtectedOverflow" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/29d;rate-product-overflow", 0,
+             "ineligible", "ProtectedOverflow", "current", FALSE)
+      [] c = "ComponentInvalidRate" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/45d;rate-invalid", 0,
+             "unknown", "InvalidRate", "current", FALSE)
+      [] c = "ComponentPriceOverflow" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/45d;rate-product-overflow", 0,
+             "unknown", "ArithmeticOverflow", "current", FALSE)
+      [] c = "ComponentRetentionBoundary" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/30d;catalog-quote-unsupported", 0,
              "unknown", "MissingRate", "current", FALSE)
+      [] c = "ComponentRetentionBoundaryPriced" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/30d;10-instance-hours", 10,
+             "priced", "none", "current", TRUE)
+      [] c = "ComponentUnsupported" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;age/45d;catalog-quote-unsupported", 0,
+             "unknown", "MissingRate", "current", FALSE)
+      [] c = "VectorInvalidRate" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/45d;rate-invalid", 0,
+             "unknown", "InvalidRate", "current", FALSE)
+      [] c = "VectorPriceOverflow" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/45d;rate-product-overflow", 0,
+             "unknown", "ArithmeticOverflow", "current", FALSE)
+      [] c = "VectorRetentionBoundary" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/30d;catalog-quote-unsupported", 0,
+             "unknown", "MissingRate", "current", FALSE)
+      [] c = "VectorRetentionBoundaryPriced" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/30d;24-capacity-unit-months", 24,
+             "priced", "none", "current", TRUE)
       [] c = "VectorUnsupported" -> EvidenceRow(VectorId, VectorKind, "vi-1",
-             "utilization/5pct/14d;catalog-quote-unsupported", 0,
+             "utilization/5pct/14d;age/45d;catalog-quote-unsupported", 0,
              "unknown", "MissingRate", "current", FALSE)
       [] c = "DuplicateComponent" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
              "zero-invocations/14d;10-instance-hours;duplicate", 10,
@@ -93,8 +130,14 @@ RowForCase(c) ==
       [] c = "ComponentAbove" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
              "zero-invocations/14d;11-instance-hours", 11, "priced", "none", "current", TRUE)
       [] c = "VectorProtected" -> EvidenceRow(VectorId, VectorKind, "vi-1",
-             "utilization/5pct/14d;retention-blocks-cleanup", 0,
+             "utilization/5pct/14d;age/29d;quote-unsupported", 0,
              "ineligible", "ProtectedRetention", "current", FALSE)
+      [] c = "VectorProtectedInvalidRate" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/29d;rate-invalid", 0,
+             "ineligible", "ProtectedInvalidRate", "current", FALSE)
+      [] c = "VectorProtectedOverflow" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;age/29d;rate-product-overflow", 0,
+             "ineligible", "ProtectedOverflow", "current", FALSE)
       [] c = "DuplicateVector" -> EvidenceRow(VectorId, VectorKind, "vi-1",
              "utilization/5pct/14d;24-capacity-unit-months;duplicate", 24,
              "priced", "DuplicateEvidence", "current", FALSE)
@@ -150,19 +193,25 @@ CrossRows(c) ==
     {EvidenceRow(OtherCheck, OtherKind, "cross-kind", "wrong-resource-kind",
                  0, "ineligible", "WrongKind", "current", FALSE)}
 
-RoundLimit == IF Scenario = "happy" THEN 3 ELSE IF Scenario = "adverse" THEN 9 ELSE 6
+RoundLimit == IF Scenario = "happy" THEN 3 ELSE IF Scenario = "adverse" THEN 16 ELSE 7
 CaseAt(n) ==
     IF Scenario = "happy" THEN
         IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
     ELSE IF Scenario = "adverse" THEN
-        CASE n = 0 -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
+        CASE n = 0 -> IF Check = "component" THEN "ComponentGood" ELSE "VectorGood"
           [] n = 1 -> IF Check = "component" THEN "ComponentMissingField" ELSE "VectorMissingField"
           [] n = 2 -> IF Check = "component" THEN "ComponentShortInterval" ELSE "VectorShortInterval"
           [] n = 3 -> IF Check = "component" THEN "ComponentZeroInterval" ELSE "VectorZeroInterval"
           [] n = 4 -> IF Check = "component" THEN "ComponentMissingScope" ELSE "VectorMissingScope"
           [] n = 5 -> IF Check = "component" THEN "ComponentActive" ELSE "VectorActive"
           [] n = 6 -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
-          [] n = 7 -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
+          [] n = 7 -> IF Check = "component" THEN "ComponentProtectedInvalidRate" ELSE "VectorProtectedInvalidRate"
+          [] n = 8 -> IF Check = "component" THEN "ComponentProtectedOverflow" ELSE "VectorProtectedOverflow"
+          [] n = 9 -> IF Check = "component" THEN "ComponentRetentionBoundary" ELSE "VectorRetentionBoundary"
+          [] n = 10 -> IF Check = "component" THEN "ComponentRetentionBoundaryPriced" ELSE "VectorRetentionBoundaryPriced"
+          [] n = 11 -> IF Check = "component" THEN "ComponentInvalidRate" ELSE "VectorInvalidRate"
+          [] n = 12 -> IF Check = "component" THEN "ComponentPriceOverflow" ELSE "VectorPriceOverflow"
+          [] n = 13 -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
           [] OTHER -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
      ELSE
          CASE n = 0 -> IF Check = "component" THEN "DuplicateComponent" ELSE "DuplicateVector"
@@ -170,6 +219,8 @@ CaseAt(n) ==
           [] n = 2 -> IF Check = "component" THEN "ComponentAbove" ELSE "VectorAbove"
           [] n = 3 -> IF Check = "component" THEN "ComponentMultiSubject" ELSE "VectorAbove"
           [] n = 4 -> IF Check = "component" THEN "ComponentSameIdDistinctResources" ELSE "VectorAbove"
+          [] n = 5 -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
+          [] n = 6 -> IF Check = "component" THEN "ComponentRetentionBoundaryPriced" ELSE "VectorRetentionBoundaryPriced"
           [] OTHER -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
 
 Init ==
@@ -327,11 +378,51 @@ NoStaleRejectedResult ==
                       "ComponentZeroInterval", "VectorZeroInterval",
                       "ComponentMissingScope", "VectorMissingScope",
                       "ComponentActive", "VectorActive", "ComponentProtected", "VectorProtected",
+                      "ComponentProtectedInvalidRate", "ComponentProtectedOverflow",
+                      "VectorProtectedInvalidRate", "VectorProtectedOverflow",
+                      "ComponentRetentionBoundary", "VectorRetentionBoundary",
+                      "ComponentInvalidRate", "VectorInvalidRate",
+                      "ComponentPriceOverflow", "VectorPriceOverflow",
                       "ComponentUnsupported", "VectorUnsupported"})
       => publication = {}
 
 ProtectionBlocksCleanup ==
-    \A i \in 1..Len(items) : (items[i].reason = "ProtectedRetention" => ~items[i].cleanup)
+    \A i \in 1..Len(items) :
+        (items[i].reason \in {"ProtectedRetention", "ProtectedInvalidRate", "ProtectedOverflow"}
+         => ~items[i].cleanup)
+
+ProtectedNeverRecommended ==
+    \A r \in recommendations :
+        r.reason \notin {"ProtectedRetention", "ProtectedInvalidRate", "ProtectedOverflow"}
+
+UnknownEligibleRemainsVisible ==
+    (phase \in {"consume", "complete", "done"}
+     /\ request \in {"ComponentUnsupported", "VectorUnsupported",
+                       "ComponentRetentionBoundary", "VectorRetentionBoundary"})
+      => \E r \in recommendations :
+           r.status = "unknown" /\ r.reason = "MissingRate" /\ r.quote = "unsupported"
+
+UnknownInvalidPricingRemainsVisible ==
+    (phase \in {"consume", "complete", "done"}
+     /\ request \in {"ComponentInvalidRate", "VectorInvalidRate",
+                       "ComponentPriceOverflow", "VectorPriceOverflow"})
+      => \E r \in recommendations :
+           r.status = "unknown"
+           /\ r.reason = IF request \in {"ComponentInvalidRate", "VectorInvalidRate"}
+                          THEN "InvalidRate" ELSE "ArithmeticOverflow"
+           /\ r.quote = "unsupported"
+
+ProtectedRateWitnesses ==
+    (phase \in {"consume", "complete", "done"}
+     /\ request \in {"ComponentProtectedInvalidRate", "ComponentProtectedOverflow",
+                        "VectorProtectedInvalidRate", "VectorProtectedOverflow"})
+      => /\ Len(items) = 1
+         /\ Head(items).status = "ineligible"
+         /\ Head(items).reason =
+              IF request \in {"ComponentProtectedInvalidRate", "VectorProtectedInvalidRate"}
+              THEN "ProtectedInvalidRate" ELSE "ProtectedOverflow"
+         /\ recommendations = {}
+         /\ publication = {}
 
 RepeatedSuccessIsFresh ==
     repeatObserved => everSuccess /\ accepted # {} /\ lastSuccess # {}
@@ -357,10 +448,24 @@ ReachHappy ==
          /\ r.reason = "MissingRate" /\ r.amount = 0 /\ r.quote = "unsupported"
 ReachAdverse ==
     Scenario = "adverse" /\ phase = "done" /\ everSuccess
-    /\ {"MissingObservation", "InvalidLookback", "InvalidBinding", "MissingRate",
-        "ActiveCounterexample", "ProtectedRetention"} \subseteq {r.reason : r \in history}
-    /\ publication = {} /\ lastSuccess # {}
-    /\ \A r \in lastSuccess : r.status = "unknown" /\ r.amount = 0
+    /\ IF Check = "component"
+       THEN {"zero-invocations/14d;idle/45d;10-instance-hours",
+             "zero-invocations/14d;age/29d;rate-invalid",
+             "zero-invocations/14d;age/29d;rate-product-overflow",
+             "zero-invocations/14d;age/30d;catalog-quote-unsupported",
+             "zero-invocations/14d;age/30d;10-instance-hours"}
+              \subseteq {r.evidence : r \in history}
+       ELSE {"utilization/5pct/14d;idle/45d;24-capacity-unit-months",
+             "utilization/5pct/14d;age/29d;rate-invalid",
+             "utilization/5pct/14d;age/29d;rate-product-overflow",
+             "utilization/5pct/14d;age/30d;catalog-quote-unsupported",
+             "utilization/5pct/14d;age/30d;24-capacity-unit-months"}
+              \subseteq {r.evidence : r \in history}
+     /\ {"MissingObservation", "InvalidLookback", "InvalidBinding", "MissingRate",
+         "InvalidRate", "ArithmeticOverflow", "ActiveCounterexample", "ProtectedRetention",
+         "ProtectedInvalidRate", "ProtectedOverflow"} \subseteq {r.reason : r \in history}
+     /\ publication = {} /\ lastSuccess # {}
+     /\ \A r \in lastSuccess : r.status = "unknown" /\ r.amount = 0
 
 ReachBoundary ==
     Scenario = "boundary" /\ phase = "done"
@@ -377,6 +482,9 @@ ReachBoundary ==
                  /\ r1.check = ComponentId /\ r1.subject = "ic-1" /\ r1.amount = 10 /\ r1.status = "priced"
                  /\ r2.check = ComponentId /\ r2.subject = "ic-2" /\ r2.amount = 10 /\ r2.status = "priced"
             /\ multiSubjectTotal = 20
+            /\ \E r \in history : r.check = ComponentId
+                 /\ r.evidence = "zero-invocations/14d;age/30d;10-instance-hours"
+                 /\ r.status = "priced" /\ r.amount = ComponentThreshold
             /\ \E r1, r2 \in history :
                  /\ r1.check = ComponentId /\ r2.check = ComponentId
                  /\ r1.subject = r2.subject /\ r1.account # r2.account
@@ -390,7 +498,18 @@ ReachBoundary ==
             /\ \E r \in history : r.check = VectorId /\ r.reason = "ProtectedRetention"
                                             /\ r.status = "ineligible" /\ ~r.cleanup
             /\ Len(RawCoreRows("DuplicateVector")) = 2
+            /\ \E r \in history : r.check = VectorId
+                 /\ r.evidence = "utilization/5pct/14d;age/30d;24-capacity-unit-months"
+                 /\ r.status = "priced" /\ r.amount = VectorThreshold
 
+SafetySpec == Init /\ [][Next]_vars
+
+SafetyInvariants ==
+    /\ ProtectionBlocksCleanup
+    /\ ProtectedNeverRecommended
+    /\ UnknownEligibleRemainsVisible
+    /\ UnknownInvalidPricingRemainsVisible
+    /\ ProtectedRateWitnesses
 NotReachedHappy == ~ReachHappy
 NotReachedAdverse == ~ReachAdverse
 NotReachedBoundary == ~ReachBoundary

@@ -100,6 +100,183 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestRe
 }
 
 #[test]
+fn retained_resources_never_project_savings_without_valid_pricing() -> TestResult<()> {
+    for (check, kind, subject, source, evidence) in [
+        (
+            CheckId::UnusedInferenceComponent,
+            "AWS::SageMaker::InferenceComponent",
+            "ic-retained-unpriced",
+            "cw://sagemaker",
+            component_ev(true, 0, 10, 14, 29),
+        ),
+        (
+            CheckId::OverprovisionedVectorCapacity,
+            "AWS::OpenSearch::Index",
+            "vi-retained-unpriced",
+            "cw://vectors",
+            vector_ev(true, 5, 24, 14, 29),
+        ),
+    ] {
+        let unsupported_input = captured_input(check, kind, subject, source, 32, 18, evidence)?;
+        let unsupported_finding = wml_finding_for_input(&unsupported_input)?;
+        let unsupported_keys = [unsupported_input.binding.resource.clone()];
+        let unsupported_findings = [&unsupported_finding];
+        let unsupported_view = view_for(&unsupported_findings, &unsupported_keys)?;
+        let unsupported_assessment = assess_wml(
+            &unsupported_view,
+            &request(vec![unsupported_input], WmlRates::unsupported()),
+        );
+        assert_eq!(unsupported_assessment.items().len(), 1);
+        assert_eq!(
+            unsupported_assessment.items()[0].classification,
+            Classification::NotEligible
+        );
+        assert!(unsupported_assessment.publication().is_empty());
+        assert_eq!(unsupported_assessment.priced_total_monthly_savings(), 0);
+        assert!(recommendations(&unsupported_view, &unsupported_assessment).is_empty());
+        assert!(current_recommendations(&unsupported_view, &unsupported_assessment).is_empty());
+
+        let boundary_input = captured_input(
+            check,
+            kind,
+            subject,
+            source,
+            34,
+            20,
+            WmlEvidence {
+                age_days: 30,
+                ..evidence
+            },
+        )?;
+        let boundary_finding = wml_finding_for_input(&boundary_input)?;
+        let boundary_keys = [boundary_input.binding.resource.clone()];
+        let boundary_findings = [&boundary_finding];
+        let boundary_view = view_for(&boundary_findings, &boundary_keys)?;
+        for rate in [-1, i128::MAX] {
+            let input = captured_input(
+                check,
+                kind,
+                subject,
+                source,
+                35,
+                21,
+                WmlEvidence {
+                    age_days: 30,
+                    ..evidence
+                },
+            )?;
+            let finding = wml_finding_for_input(&input)?;
+            let keys = [input.binding.resource.clone()];
+            let findings = [&finding];
+            let view = view_for(&findings, &keys)?;
+            let prior_assessment = assess_wml(
+                &view,
+                &WmlRequest {
+                    inputs: vec![input.clone()],
+                    rates: WmlRates::test_rate(1),
+                    policy: WmlPolicy {
+                        retention_days: 0,
+                        ..WmlPolicy::default_policy()
+                    },
+                },
+            );
+            let prior_recommendation = current_recommendations(&view, &prior_assessment)
+                .into_iter()
+                .next()
+                .ok_or("prior boundary recommendation missing")?;
+            let rejected = assess_wml(&view, &request(vec![input], WmlRates::test_rate(rate)));
+            assert_eq!(
+                rejected.items()[0].classification,
+                if rate < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                }
+            );
+            assert!(rejected.publication().is_empty());
+            assert_eq!(rejected.priced_total_monthly_savings(), 0);
+            assert_eq!(current_recommendations(&view, &rejected).len(), 1);
+            assert_eq!(
+                savings_input(
+                    &view,
+                    &rejected,
+                    &prior_recommendation,
+                    Some(if check == CheckId::UnusedInferenceComponent {
+                        "0.000010"
+                    } else {
+                        "0.000024"
+                    }),
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(SavingsInputError::InvalidAmount)
+            );
+        }
+        let recovered = assess_wml(
+            &boundary_view,
+            &request(vec![boundary_input], WmlRates::test_rate(1)),
+        );
+        assert_eq!(recovered.publication().len(), 1);
+        assert_eq!(current_recommendations(&boundary_view, &recovered).len(), 1);
+
+        for rate in [-1, i128::MAX] {
+            let input = captured_input(check, kind, subject, source, 33, 19, evidence)?;
+            let finding = wml_finding_for_input(&input)?;
+            let keys = [input.binding.resource.clone()];
+            let findings = [&finding];
+            let view = view_for(&findings, &keys)?;
+            let prior_assessment = assess_wml(
+                &view,
+                &WmlRequest {
+                    inputs: vec![input.clone()],
+                    rates: WmlRates::test_rate(1),
+                    policy: WmlPolicy {
+                        retention_days: 0,
+                        ..WmlPolicy::default_policy()
+                    },
+                },
+            );
+            let prior_recommendation = current_recommendations(&view, &prior_assessment)
+                .into_iter()
+                .next()
+                .ok_or("prior priced recommendation missing")?;
+            let rejected = assess_wml(
+                &view,
+                &WmlRequest {
+                    inputs: vec![input],
+                    rates: WmlRates::test_rate(rate),
+                    policy: WmlPolicy::default_policy(),
+                },
+            );
+            assert_eq!(rejected.items().len(), 1);
+            assert_eq!(
+                rejected.items()[0].classification,
+                Classification::NotEligible
+            );
+            assert!(rejected.publication().is_empty());
+            assert_eq!(rejected.priced_total_monthly_savings(), 0);
+            assert!(recommendations(&view, &rejected).is_empty());
+            assert!(current_recommendations(&view, &rejected).is_empty());
+            assert_eq!(
+                savings_input(
+                    &view,
+                    &rejected,
+                    &prior_recommendation,
+                    Some(if check == CheckId::UnusedInferenceComponent {
+                        "0.000010"
+                    } else {
+                        "0.000024"
+                    }),
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(SavingsInputError::InvalidAmount)
+            );
+        }
+    }
+    Ok(())
+}
+#[test]
 fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
     let old_input = captured_input(
         CheckId::UnusedInferenceComponent,

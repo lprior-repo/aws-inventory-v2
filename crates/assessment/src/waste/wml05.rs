@@ -185,6 +185,8 @@ verus! {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         } else if !policy_valid_spec(policy, threshold) {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+        } else if ev.age_days < policy.retention_days {
+            Classification::NotEligible
         } else {
             match rate_per_unit_spec(rates) {
                 None => Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -195,8 +197,6 @@ verus! {
                         let product = ev.quantity as int * rate as int;
                         if product < i128::MIN as int || product > i128::MAX as int {
                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                        } else if ev.age_days < policy.retention_days {
-                            Classification::NotEligible
                         } else {
                             threshold_classification_spec(product as i128, threshold)
                         }
@@ -619,19 +619,15 @@ fn priced_gate(
         || threshold < 0
     {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    } else if ev.age_days < policy.retention_days {
+        Classification::NotEligible
     } else {
         match rates.rate_per_unit {
             None => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
             Some(rate) => match ev.quantity.checked_mul(rate) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(monthly_cost) => {
-                    if ev.age_days < policy.retention_days {
-                        Classification::NotEligible
-                    } else {
-                        threshold_classification(monthly_cost, threshold)
-                    }
-                }
+                Some(monthly_cost) => threshold_classification(monthly_cost, threshold),
             },
         }
     };
