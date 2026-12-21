@@ -1,3 +1,5 @@
+use inventory_assessment::maps::application::ApplicationView;
+use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::ownership::app::{
     ApplicationId, ApplicationMembershipInput, ApplicationProvenance, ApprovedMapping,
     CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef,
@@ -116,6 +118,89 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
             tag: None,
             author: None,
         }
+    );
+    Ok(())
+}
+
+#[test]
+fn application_view_ownership_repeats_mapping_then_rejects_author_only()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource("u04-view-repository")?;
+    let nodes = [resource.clone()];
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &[],
+        evidence: &[],
+    })?;
+    let mapping = ApprovedMapping::new(
+        "mapping:view-reviewed".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/view-reviewed")?,
+        true,
+    )?;
+    let input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![],
+        vec![mapping.clone()],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let catalog = ServiceCatalogRef::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        vec![],
+        CatalogCoverage::Complete,
+    )?;
+    let accepted = ApplicationView::from_inputs(
+        &graph,
+        &[input],
+        SnapshotCoverage::Complete,
+        &catalog,
+        &[mapping],
+        &[],
+        &policy()?,
+    )?;
+    let assigned = accepted.repository_ownership_for(&resource, Some("app:tag"), Some("alice"));
+    assert!(matches!(
+        assigned,
+        Some(RepositoryOwnership::Assigned {
+            application_id: "app:payments",
+            provenance: ApplicationProvenance::ApprovedTagMapping { mapping_id, source_ref },
+            lower_tag: Some("app:tag"),
+        }) if mapping_id == "mapping:view-reviewed"
+            && source_ref.as_str() == "doc://mapping/view-reviewed"
+    ));
+    assert_eq!(
+        assigned,
+        accepted.repository_ownership_for(&resource, Some("app:tag"), Some("alice")),
+    );
+
+    let adverse = ApplicationView::from_inputs(
+        &graph,
+        &[],
+        SnapshotCoverage::Partial,
+        &catalog,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    assert_eq!(
+        adverse.repository_ownership_for(&resource, None, Some("alice")),
+        Some(RepositoryOwnership::Unknown {
+            tag: None,
+            author: Some("alice"),
+        }),
+    );
+    assert_eq!(
+        adverse.repository_ownership_for(&resource, None, None),
+        Some(RepositoryOwnership::Unknown {
+            tag: None,
+            author: None,
+        }),
     );
     Ok(())
 }
