@@ -112,13 +112,11 @@ NoRatesInput == AtSubject([OsInput EXCEPT !.rates.node = MissingRate], "domain:n
 QuoteFailureInput == AtSubject([OsInput EXCEPT !.quoteResolved = FALSE,
                                 !.quoteMonthlyMicros = MissingRate,
                                 !.quoteFailure = QuoteFailure], "domain:quote-failure")
-WrongQuoteCurrencyInput == AtSubject([OsInput EXCEPT !.quoteCurrency = "EUR",
-                                      !.quoteResolved = FALSE, !.quoteMonthlyMicros = MissingRate,
-                                      !.quoteFailure = QuoteFailure], "domain:quote-wrong-currency")
+WrongQuoteCurrencyInput == AtSubject([OsInput EXCEPT !.quoteCurrency = "EUR"], "domain:quote-failure")
 FutureQuoteInput == AtSubject([OsInput EXCEPT !.evaluatedAt = "2026-12-01", !.quoteResolved = FALSE,
                                 !.quoteMonthlyMicros = MissingRate,
                                 !.quoteFailure = QuoteFailure], "domain:future-quote")
-QuoteRecoveryInput == AtSubject(OsInput, "domain:quote-recovery")
+QuoteRecoveryInput == AtSubject(OsInput, "domain:quote-failure")
 NoIntervalInput == AtSubject([OsInput EXCEPT !.ev.meas.days = Missing], "domain:no-interval")
 ShortIntervalInput == AtSubject([OsInput EXCEPT !.ev.meas.days = 29], "domain:short-interval")
 ExcludedIntervalInput == AtSubject([OsInput EXCEPT !.ev.meas.excluded = TRUE], "domain:excluded-interval")
@@ -285,7 +283,7 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<OsInput, EfsInput, OsInput>>
-              [] Scenario = "failure" -> <<OsInput, ConflictInput, NoIntervalInput, NoScopeInput, CrossAccountInput, CrossSubjectInput,      ActiveInput, OtherKindInput, QuoteFailureInput, QuoteRecoveryInput>>
+              [] Scenario = "failure" -> <<OsInput, ConflictInput, NoIntervalInput, NoScopeInput, CrossAccountInput, CrossSubjectInput, ActiveInput, OtherKindInput, QuoteFailureInput, QuoteRecoveryInput, WrongQuoteCurrencyInput>>
       [] Scenario = "edge" -> <<BoundaryInput, BelowBoundaryInput, AboveBoundaryInput, ProtectedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs} \cup {ConflictResult(i) : i \in AllInputs}
@@ -294,10 +292,20 @@ SameInputIdentity(left, right) ==
     /\ left.check = right.check
     /\ left.scope = right.scope
     /\ left.subject = right.subject
+EvidenceIdentity(input) ==
+    [check |-> input.check, ev |-> input.ev, threshold |-> input.threshold,
+     scope |-> input.scope, rateScope |-> input.rateScope,
+     subject |-> input.subject, rateSubject |-> input.rateSubject,
+     deploymentSource |-> input.deploymentSource, signalSource |-> input.signalSource,
+     signal |-> input.signal, currency |-> input.currency,
+     rateCurrency |-> input.rateCurrency, rateUnit |-> input.rateUnit]
+SameObservation(left, right) ==
+    /\ EvidenceIdentity(left) = EvidenceIdentity(right)
+    /\ left.rates = right.rates
 HasConflict(input, priorResults) ==
     \E i \in 1..Len(priorResults) :
         /\ SameInputIdentity(input, priorResults[i].input)
-        /\ input # priorResults[i].input
+        /\ ~SameObservation(input, priorResults[i].input)
 
 VARIABLES phase, call, public_result, consumer_result, history, publication, published
 vars == <<phase, call, public_result, consumer_result, history, publication, published>>
@@ -324,13 +332,12 @@ Evaluate ==
           /\ publication' = IF result.classification = "priced" /\ result.guidance = "cleanup"
                             THEN <<result.savings>>
                             ELSE <<>>
-          /\ published' =
-                IF result.reason = ConflictingEvidence
-                THEN SelectSeq(published, LAMBDA prior : Identity(prior) # Identity(result))
-                ELSE IF result.classification = "priced" /\ result.guidance = "cleanup"
-                         /\ ~\E prior \in published : Identity(prior) = Identity(result)
+           /\ published' =
+                IF result.classification = "priced" /\ result.guidance = "cleanup"
+                THEN IF ~\E prior \in published : Identity(prior) = Identity(result)
                      THEN Append(published, result)
                      ELSE published
+                ELSE SelectSeq(published, LAMBDA prior : Identity(prior) # Identity(result))
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -550,7 +557,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 10
+    /\ Len(history) = 11
     /\ ValidThenConflictWitness
     /\ history[1].savings = 233_600_000
     /\ history[3] = Result(NoIntervalInput)
@@ -579,10 +586,17 @@ FailureWitness ==
     /\ history[10] = Result(QuoteRecoveryInput)
     /\ history[10].classification = "priced"
     /\ history[10].savings = 233_600_000
-    /\ public_result = history[10]
-    /\ consumer_result = history[10]
-    /\ publication = <<233_600_000>>
-    /\ published = <<Result(QuoteRecoveryInput)>>
+    /\ history[10].subject = history[9].subject
+    /\ history[11] = Result(WrongQuoteCurrencyInput)
+    /\ history[11].classification = "not-assessed"
+    /\ history[11].savings = "unknown"
+    /\ history[11].guidance = "not-recommended"
+    /\ history[11].subject = history[10].subject
+    /\ history[11].input.quoteResolved = FALSE
+    /\ public_result = history[11]
+    /\ consumer_result = history[11]
+    /\ publication = <<>>
+    /\ published = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
