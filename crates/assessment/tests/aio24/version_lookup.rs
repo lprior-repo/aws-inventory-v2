@@ -174,6 +174,12 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
         assert_eq!(accepted_json["rds_extended_support"]["total"]["currency"], "USD");
         assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["end"], SUPPORT_EXCLUSIVE_END);
         assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_code"], THIRD_RATE);
+        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_source_date"], "2026-12-17");
+        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_effective_start"], "2026-03-01T00:00:00Z");
+        assert_ne!(
+            accepted_json["rds_extended_support"]["charges"][0]["rate_source_date"],
+            accepted_json["rds_extended_support"]["charges"][0]["rate_effective_start"],
+        );
         assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["lifecycle_sources"][0], "calendar:mysql57-standard");
         assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["lifecycle_sources"][1], "calendar:mysql57-extended");
         assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_source_sha256"].as_str().map(str::len), Some(64));
@@ -190,6 +196,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
         assert_eq!(adverse_json["rds_extended_support"]["status"], "conditional");
         assert_eq!(adverse_json["rds_extended_support"]["reason"], "enrollment_unknown");
         assert_eq!(adverse_json["rds_extended_support"]["enrollment_source"], "support:unknown");
+        assert!(adverse_json["rds_extended_support"].get("total").is_none());
         assert!(adverse_json["rds_extended_support"].get("charges").is_none());
         let recovered = public_report(
             &fixture, &deployed, deployed_enrollment, &lifecycle, &usage_segments, usage_window, as_of,

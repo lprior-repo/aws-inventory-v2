@@ -1,3 +1,20 @@
-AssessmentAio24.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentAio24.adverse.expect-violation.cfg	12	Invariant NotReachedUnknownEnrollment is violated.
+AssessmentAio24.adverse.expect-violation.cfg	12	Invariant NotReachedUnknownEnrollment is violated after accepted publication; adverse JSON has no total/charges.
+AssessmentAio24.bad-item.expect-violation.cfg	12	Invariant NotReachedBadItem is violated.
 AssessmentAio24.before-boundary.expect-violation.cfg	12	Invariant NotReachedBeforeBoundary is violated.
+AssessmentAio24.bounded.expect-violation.cfg	12	Invariant NotReachedBounded is violated.
+AssessmentAio24.date-break.expect-violation.cfg	12	Invariant NotReachedDateBreak is violated.
+AssessmentAio24.disconnected.expect-violation.cfg	12	Invariant NotReachedDisconnected is violated.
+AssessmentAio24.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAio24.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAio24.inclusive-support-end.expect-violation.cfg	12	Invariant NotReachedInclusiveSupportEnd is violated.
+AssessmentAio24.minor-support-end.expect-violation.cfg	12	Invariant NotReachedMinorSupportEnd is violated.
+AssessmentAio24.minor-upgrade-boundary.expect-violation.cfg	12	Invariant NotReachedMinorUpgradeBoundary is violated.
+AssessmentAio24.minor-upgrade-edge.expect-violation.cfg	12	Invariant NotReachedMinorUpgradeEdge is violated.
+AssessmentAio24.not-enrolled.expect-violation.cfg	12	Invariant NotReachedNotEnrolled is violated.
+AssessmentAio24.rate-gap.expect-violation.cfg	12	Invariant NotReachedRateGap is violated.
+AssessmentAio24.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated after adverse reset; publication restores total/charges.
+AssessmentAio24.support-end.expect-violation.cfg	12	Invariant NotReachedSupportEnd is violated.
+AssessmentAio24.tier-gap.expect-violation.cfg	12	Invariant NotReachedTierGap is violated.
+AssessmentAio24.undercovered.expect-violation.cfg	12	Invariant NotReachedUndercovered is violated.
+AssessmentAio24.unknown-enrollment.expect-violation.cfg	12	Invariant NotReachedUnknownEnrollment is violated with no published total/charges.
+AssessmentAio24.wrong-tier.expect-violation.cfg	12	Invariant NotReachedWrongTier is violated.

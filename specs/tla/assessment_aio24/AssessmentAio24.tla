@@ -1,10 +1,11 @@
 ---- MODULE AssessmentAio24 ----
 EXTENDS Naturals, FiniteSets
 
-VARIABLES phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart
-vars == <<phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
+VARIABLES phase, scenario, enrollmentState, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart, hasTotal, chargeCount
+vars == <<phase, scenario, enrollmentState, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart, hasTotal, chargeCount>>
 
 Phases == {"ready", "checking", "priced", "published", "conditional", "not-eligible", "rejected"}
+EnrollmentStates == {"none", "enrolled", "not-enrolled", "unknown"}
 Scenarios == {"none", "happy", "unknown-enrollment", "not-enrolled",
               "before-boundary", "support-end", "undercovered", "tier-gap", "rate-gap",
               "wrong-tier", "bad-item", "recovery", "edge", "disconnected", "bounded",
@@ -20,6 +21,7 @@ PricableScenarios == {"happy", "recovery", "edge", "inclusive-support-end", "min
 Init ==
   /\ phase = "ready"
   /\ scenario = "none"
+  /\ enrollmentState = "none"
   /\ boundaryPassed = TRUE
   /\ supportEnd = 20290630
   /\ minorSupportEnd = 0
@@ -34,12 +36,15 @@ Init ==
   /\ rateEffectiveStart = 20260301
   /\ publishedSourceDate = 0
   /\ publishedRateEffectiveStart = 0
+  /\ hasTotal = FALSE
+  /\ chargeCount = 0
 
 Begin(s) ==
   /\ phase = "ready"
   /\ s \in InitialScenarios
   /\ phase' = "checking"
   /\ scenario' = s
+  /\ enrollmentState' = IF s = "not-enrolled" THEN "not-enrolled" ELSE "enrolled"
   /\ boundaryPassed' = (s # "before-boundary")
   /\ supportEnd' = 20290630
   /\ usageEnd' = IF s = "support-end" THEN 20290701
@@ -51,6 +56,8 @@ Begin(s) ==
   /\ minorUpgradeEnd' = IF s \in {"minor-upgrade-edge", "minor-upgrade-boundary"} THEN 20271231 ELSE 0
   /\ priced' = FALSE
   /\ published' = FALSE
+  /\ hasTotal' = FALSE
+  /\ chargeCount' = 0
   /\ attempt' = 1
   /\ substep' = 1
   /\ UNCHANGED <<lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
@@ -62,8 +69,11 @@ BeginUnknownEnrollment ==
   /\ lastAccepted
   /\ phase' = "checking"
   /\ scenario' = "unknown-enrollment"
+  /\ enrollmentState' = "unknown"
   /\ priced' = FALSE
   /\ published' = FALSE
+  /\ hasTotal' = FALSE
+  /\ chargeCount' = 0
   /\ attempt' = 2
   /\ substep' = 2
   /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
@@ -73,30 +83,39 @@ BeginRecovery ==
   /\ scenario = "unknown-enrollment"
   /\ phase' = "checking"
   /\ scenario' = "recovery"
+  /\ enrollmentState' = "enrolled"
   /\ priced' = FALSE
   /\ published' = FALSE
+  /\ hasTotal' = FALSE
+  /\ chargeCount' = 0
   /\ attempt' = 3
   /\ substep' = 3
   /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 Evaluate ==
   /\ phase = "checking"
-  /\ IF scenario \in PricableScenarios /\ usageEnd <= supportEnd
-        THEN /\ phase' = "priced"
-             /\ priced' = TRUE
+  /\ IF enrollmentState = "unknown"
+        THEN /\ phase' = "conditional"
+             /\ priced' = FALSE
              /\ published' = FALSE
-      ELSE IF scenario = "not-enrolled"
+        ELSE IF enrollmentState = "not-enrolled"
         THEN /\ phase' = "not-eligible"
              /\ priced' = FALSE
+             /\ published' = FALSE
+        ELSE IF scenario \in PricableScenarios /\ boundaryPassed /\ usageEnd <= supportEnd
+        THEN /\ phase' = "priced"
+             /\ priced' = TRUE
              /\ published' = FALSE
       ELSE IF scenario = "bounded"
         THEN /\ phase' = "rejected"
              /\ priced' = FALSE
              /\ published' = FALSE
-      ELSE /\ phase' = "conditional"
-           /\ priced' = FALSE
-           /\ published' = FALSE
-  /\ UNCHANGED <<scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
+           ELSE /\ phase' = "conditional"
+                /\ priced' = FALSE
+                /\ published' = FALSE
+  /\ hasTotal' = FALSE
+  /\ chargeCount' = 0
+  /\ UNCHANGED <<scenario, enrollmentState, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 Publish ==
   /\ phase = "priced"
@@ -104,10 +123,12 @@ Publish ==
   /\ ~published
   /\ phase' = "published"
   /\ published' = TRUE
+  /\ hasTotal' = TRUE
+  /\ chargeCount' = 1
   /\ lastAccepted' = TRUE
   /\ publishedSourceDate' = sourceDate
   /\ publishedRateEffectiveStart' = rateEffectiveStart
-  /\ UNCHANGED <<scenario, boundaryPassed, priced, minorSupportEnd, supportEnd, usageEnd, minorUpgradeEnd, attempt, substep, sourceDate, rateEffectiveStart>>
+  /\ UNCHANGED <<scenario, enrollmentState, boundaryPassed, priced, minorSupportEnd, supportEnd, usageEnd, minorUpgradeEnd, attempt, substep, sourceDate, rateEffectiveStart>>
 
 Terminal ==
    /\ phase \in {"published", "conditional", "not-eligible", "rejected"}
@@ -120,6 +141,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ phase \in Phases
   /\ scenario \in Scenarios
+  /\ enrollmentState \in EnrollmentStates
   /\ boundaryPassed \in BOOLEAN
   /\ supportEnd = 20290630
   /\ usageEnd \in {20271231, 20290630, 20290701, 20290702}
@@ -134,12 +156,21 @@ TypeOK ==
   /\ rateEffectiveStart = 20260301
   /\ publishedSourceDate \in {0, 20261217}
   /\ publishedRateEffectiveStart \in {0, 20260301}
+  /\ hasTotal \in BOOLEAN
+  /\ chargeCount \in 0..3
 
 PublicationDateIsNotRateEffectiveStart ==
   published => publishedSourceDate = sourceDate
     /\ publishedRateEffectiveStart = rateEffectiveStart
     /\ publishedSourceDate # publishedRateEffectiveStart
 NoChargeWithoutEvidence == priced => scenario \in PricableScenarios
+EnrollmentDispositionMatchesScenario ==
+  /\ (scenario = "unknown-enrollment" => enrollmentState = "unknown")
+  /\ (scenario = "not-enrolled" => enrollmentState = "not-enrolled")
+  /\ (scenario \in PricableScenarios => enrollmentState = "enrolled")
+BoundaryEvidenceRequired == priced => boundaryPassed
+NoPartialAssessmentPublication == hasTotal = (chargeCount > 0) /\ hasTotal = published
+UnknownEnrollmentHasNoPublishedAmount == scenario = "unknown-enrollment" => ~hasTotal /\ chargeCount = 0 /\ ~published
 UnknownEnrollmentNeverPriced == scenario = "unknown-enrollment" => ~priced /\ ~published
 NotEligibleNeverPriced == scenario = "not-enrolled" => ~priced /\ ~published
 NoChargeBeyondMajorFeeHorizon == priced => usageEnd <= supportEnd
@@ -152,22 +183,27 @@ MinorUpgradeDoesNotEndMajorFeeHorizon ==
       minorUpgradeEnd = 20271231 /\ supportEnd = 20290630 /\ usageEnd = 20290630)
   /\ (scenario = "minor-support-end" =>
       minorSupportEnd = 20271230 /\ supportEnd = 20290630 /\ usageEnd = 20290630)
-NoStaleOrPartialPublication == (phase = "checking" /\ attempt > 1) => ~published /\ ~priced
+NoStaleOrPartialPublication ==
+  (phase = "checking" /\ attempt > 1) =>
+    ~published /\ ~priced /\ ~hasTotal /\ chargeCount = 0
 NoPublicationWithoutPrice == published => priced
 EligiblePublicationHasRealEvidence == published => scenario \in PricableScenarios /\ priced
 UnknownEnrollmentDoesNotEraseHistory == scenario = "unknown-enrollment" => lastAccepted
-RecoveryClearsAdverseState == scenario = "recovery" => (phase = "checking" => ~published /\ ~priced)
+RecoveryClearsAdverseState == scenario = "recovery" =>
+  (phase = "checking" => ~published /\ ~priced /\ ~hasTotal /\ chargeCount = 0)
 NoChargeBeforeBoundary == ~boundaryPassed => ~priced /\ ~published
 NoChargeAfterSupportEnd == scenario = "support-end" => ~priced /\ ~published
 NoChargeOnOrAfterRateDateGap == scenario = "rate-gap" => ~priced /\ ~published
 NoChargeOnOrAfterTierGap == scenario = "tier-gap" => ~priced /\ ~published
 NoChargeOnOrAfterDateBreak == scenario = "date-break" => ~priced /\ ~published
-NoRepublishDuringEvidenceReplacement == substep > 1 /\ phase = "checking" => ~published /\ ~priced
+NoRepublishDuringEvidenceReplacement == substep > 1 /\ phase = "checking" =>
+  ~published /\ ~priced /\ ~hasTotal /\ chargeCount = 0
 
 InclusiveSupportEndOutcome == phase = "published" /\ scenario = "inclusive-support-end" /\ priced /\ published
 NotReachedInclusiveSupportEnd == ~InclusiveSupportEndOutcome
 HappyOutcome == phase = "published" /\ scenario = "happy" /\ priced /\ published
-UnknownEnrollmentOutcome == phase = "conditional" /\ scenario = "unknown-enrollment" /\ lastAccepted /\ ~priced /\ ~published
+  /\ hasTotal /\ chargeCount = 1
+UnknownEnrollmentOutcome == phase = "conditional" /\ scenario = "unknown-enrollment" /\ lastAccepted /\ ~priced /\ ~published /\ ~hasTotal /\ chargeCount = 0
 NotEnrolledOutcome == phase = "not-eligible" /\ scenario = "not-enrolled" /\ ~priced
 BeforeBoundaryOutcome == phase = "conditional" /\ scenario = "before-boundary" /\ ~boundaryPassed /\ ~priced /\ ~published
 UndercoveredOutcome == phase = "conditional" /\ scenario = "undercovered" /\ ~priced /\ ~published
@@ -176,6 +212,7 @@ BadItemOutcome == phase = "conditional" /\ scenario = "bad-item" /\ ~priced /\ ~
 DisconnectedOutcome == phase = "conditional" /\ scenario = "disconnected" /\ ~priced
 BoundedOutcome == phase = "rejected" /\ scenario = "bounded" /\ attempt = 1 /\ ~priced
 RecoveryOutcome == phase = "published" /\ scenario = "recovery" /\ attempt = 3 /\ priced /\ published /\ lastAccepted
+  /\ hasTotal /\ chargeCount = 1
 EdgeOutcome == phase = "published" /\ scenario = "edge" /\ priced
 MinorUpgradeEdgeOutcome == phase = "published" /\ scenario = "minor-upgrade-edge" /\ priced /\
   minorUpgradeEnd = 20271231 /\ usageEnd = 20271231

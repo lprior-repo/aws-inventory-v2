@@ -100,6 +100,12 @@ fn enrollment_gate_contract(state: production_decision::EnrollmentState)
 }
 
 fn main() {
+    assert(super::enrollment_disposition(super::EnrollmentState::Enrolled)
+        == super::EnrollmentDisposition::Eligible);
+    assert(super::enrollment_disposition(super::EnrollmentState::NotEnrolled)
+        == super::EnrollmentDisposition::NotEligible);
+    assert(super::enrollment_disposition(super::EnrollmentState::Unknown)
+        == super::EnrollmentDisposition::ConditionalOnly);
     assert(enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
         == production_decision::EnrollmentGate::Eligible);
     assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)

@@ -311,6 +311,32 @@ pub enum ExtendedSupportAssessment<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(state: int))]
+ enum EnrollmentDisposition {
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[0]))]
+    Eligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[1]))]
+    NotEligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[2]))]
+    ConditionalOnly,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentDisposition[s]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
+    EnrollmentState::Enrolled => EnrollmentDisposition::Eligible,
+    EnrollmentState::NotEnrolled => EnrollmentDisposition::NotEligible,
+    EnrollmentState::Unknown => EnrollmentDisposition::ConditionalOnly,
+},))]
+fn enrollment_disposition(state: EnrollmentState) -> EnrollmentDisposition {
+    match decision::enrollment_gate(state) {
+        decision::EnrollmentGate::Eligible => EnrollmentDisposition::Eligible,
+        decision::EnrollmentGate::NotEligible => EnrollmentDisposition::NotEligible,
+        decision::EnrollmentGate::ConditionalOnly => EnrollmentDisposition::ConditionalOnly,
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct UsageType<'a> {
     tier: ExtendedSupportTier,
     engine_version: &'a str,
@@ -398,15 +424,15 @@ pub fn assess_extended_support<'a>(
     {
         return Err(AssessmentInputError::TooManyItems);
     }
-    match decision::enrollment_gate(request.enrollment.state) {
-        decision::EnrollmentGate::ConditionalOnly => return Ok(ExtendedSupportAssessment::Conditional {
+    match enrollment_disposition(request.enrollment.state) {
+        EnrollmentDisposition::Eligible => {}
+        EnrollmentDisposition::NotEligible => return Ok(ExtendedSupportAssessment::NotEligible {
+            source_id: request.enrollment.source_id,
+        }),
+        EnrollmentDisposition::ConditionalOnly => return Ok(ExtendedSupportAssessment::Conditional {
             reason: ConditionalReason::EnrollmentUnknown,
             source_id: request.enrollment.source_id,
         }),
-        decision::EnrollmentGate::NotEligible => return Ok(ExtendedSupportAssessment::NotEligible {
-            source_id: request.enrollment.source_id,
-        }),
-        decision::EnrollmentGate::Eligible => {}
     }
     let lifecycle_ids = match validate_support_coverage(request)? {
         Ok(ids) => ids,
