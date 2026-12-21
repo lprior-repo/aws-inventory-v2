@@ -186,6 +186,9 @@ fn scalar<'a>(observation: &'a Observation, column: &Column) -> Result<Field<'a>
         (Some(ValueRef::Bool(value)), ScalarType::Bool) => Ok(Field::Boolean(value)),
         (Some(ValueRef::Int(value)), ScalarType::Integer) => Ok(Field::Bigint(value)),
         (Some(ValueRef::Float(value)), ScalarType::Real) => Ok(Field::Double(value.to_f64())),
+        (Some(ValueRef::Text(value)), ScalarType::Text) if value.contains('\0') => {
+            Err(arrays::nul_text())
+        }
         (Some(ValueRef::Text(value)), ScalarType::Text) => Ok(Field::Text(value)),
         (Some(ValueRef::Bytes(value)), ScalarType::Blob) => Ok(Field::Bytes(value)),
         (Some(ValueRef::Time(value)), ScalarType::Timestamp) => Ok(Field::Timestamp(value)),
@@ -326,3 +329,31 @@ fn conflict(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
 
 #[cfg(test)]
 mod probe;
+
+#[cfg(test)]
+mod text_tests {
+    use super::{Column, Observation, ResourceKey, ScalarType, scalar};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+    use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn text_scalar_with_nul_is_rejected_before_postgres() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let key = ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::Test::Resource")?,
+            id: ResourceId::parse("one")?,
+        };
+        let field = FieldId::new(1)?;
+        let record = Record::encode(&Value::Map(BTreeMap::from([(
+            Key::Field(field),
+            Value::Text("a\0b".to_owned()),
+        )])))?;
+        let observation = Observation::new(key, record, &Exclusions::none(), None)?;
+        let column = Column::new(vec![field], ScalarType::Text)?;
+        assert!(scalar(&observation, &column).is_err());
+        Ok(())
+    }
+}
