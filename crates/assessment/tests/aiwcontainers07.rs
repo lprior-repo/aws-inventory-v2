@@ -210,7 +210,10 @@ fn recommendation<'a>(
     classification: &Classification,
     amount: Option<&'a str>,
 ) -> Result<SavingsRecommendationInput<'a>, Box<dyn Error>> {
-    let finding = view.sections()[0]
+    let finding = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -237,7 +240,10 @@ fn assert_projection_rejected<'a>(
     billing_period: BillingPeriod,
     expected: SavingsProjectionError,
 ) -> Result<(), Box<dyn Error>> {
-    let finding = view.sections()[0]
+    let finding = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -367,7 +373,10 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
         b"aws.containers.scan",
         SectionStatus::Partial,
     )?;
-    let stale_view_finding = stale_view.sections()[0]
+    let stale_view_finding = stale_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -514,7 +523,10 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
             b"aws.containers.scan",
             SectionStatus::Complete,
         )?;
-        let stale_view_finding = stale_view.sections()[0]
+        let stale_view_finding = stale_view
+            .sections()
+            .first()
+            .ok_or("view has no section")?
             .findings()
             .first()
             .copied()
@@ -576,7 +588,10 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let view_finding = view.sections()[0]
+    let view_finding = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -590,7 +605,13 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
     let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(unique.len(), 1);
-    assert_eq!(unique[0].classification(), first.classification);
+    assert_eq!(
+        unique
+            .first()
+            .ok_or("missing unique assessment")?
+            .classification(),
+        first.classification
+    );
     let safe = safe_report(&view, true)?;
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
@@ -640,7 +661,10 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         b"aws.containers.scan",
         SectionStatus::Partial,
     )?;
-    let view_finding = view.sections()[0]
+    let view_finding = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -666,7 +690,13 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
             .amount()
             .is_none()
     );
-    assert_eq!(unique[0].classification(), classification);
+    assert_eq!(
+        unique
+            .first()
+            .ok_or("missing unique assessment")?
+            .classification(),
+        classification
+    );
     let safe = safe_report(&view, true)?;
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
@@ -785,7 +815,10 @@ fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dy
         )
         .is_err()
     );
-    let finding_view = view.sections()[0]
+    let finding_view = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()

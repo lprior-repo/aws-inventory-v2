@@ -155,9 +155,10 @@ pub const POLICY_TABLE: [Policy; 2] = [
 /// Look up policy metadata without duplicating the classifier's dispatch.
 #[cfg(not(inventory_verus))]
 pub fn policy(check: CheckId) -> &'static Policy {
+    let [provider, ecr] = &POLICY_TABLE;
     match check {
-        CheckId::EmptyEcsCapacityProvider => &POLICY_TABLE[0],
-        CheckId::UnreferencedEcrLayerBytes => &POLICY_TABLE[1],
+        CheckId::EmptyEcsCapacityProvider => provider,
+        CheckId::UnreferencedEcrLayerBytes => ecr,
     }
 }
 

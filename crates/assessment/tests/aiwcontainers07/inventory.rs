@@ -194,12 +194,18 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         ecr_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    let provider_batch_finding = provider_view.sections()[0]
+    let provider_batch_finding = provider_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
         .ok_or("view has no provider finding")?;
-    let ecr_batch_finding = ecr_view.sections()[0]
+    let ecr_batch_finding = ecr_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -218,7 +224,10 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(policy_reasons.len(), 1);
     assert_eq!(
-        policy_reasons[0].classification(),
+        policy_reasons
+            .first()
+            .ok_or("missing policy reason")?
+            .classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert!(
@@ -240,10 +249,20 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(projected.len(), 1);
     assert_eq!(
-        projected[0].classification(),
+        projected
+            .first()
+            .ok_or("missing projected assessment")?
+            .classification(),
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     );
-    assert!(projected[0].recommendation().amount().is_none());
+    assert!(
+        projected
+            .first()
+            .ok_or("missing projected assessment")?
+            .recommendation()
+            .amount()
+            .is_none()
+    );
     assert!(matches!(
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
             &[SavingsAssessment {
@@ -259,7 +278,10 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
     ));
     assert!(!ecr_csv.contains(",0,"));
 
-    let ecr_finding = ecr_view.sections()[0]
+    let ecr_finding = ecr_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -278,10 +300,17 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(reasons.len(), 1);
     assert_eq!(
-        reasons[0].classification(),
+        reasons.first().ok_or("missing reason")?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
-    assert!(reasons[0].recommendation().amount().is_none());
+    assert!(
+        reasons
+            .first()
+            .ok_or("missing reason")?
+            .recommendation()
+            .amount()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -390,7 +419,10 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let finding_view = view.sections()[0]
+    let finding_view = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -440,7 +472,10 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let finding_view = view.sections()[0]
+    let finding_view = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -496,7 +531,10 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let valid_finding_view = valid_view.sections()[0]
+    let valid_finding_view = valid_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -579,7 +617,10 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let active_finding_view = active_view.sections()[0]
+    let active_finding_view = active_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -624,7 +665,10 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let recovered_finding_view = recovered_view.sections()[0]
+    let recovered_finding_view = recovered_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -746,7 +790,10 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let view_finding = view.sections()[0]
+    let view_finding = view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -773,11 +820,12 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
     )
     .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(preserved.len(), 1);
+    let preserved_first = preserved.first().ok_or("missing preserved assessment")?;
     assert_eq!(
-        preserved[0].classification(),
+        preserved_first.classification(),
         Classification::Unpriced(UnpricedReason::NoDirectCharge)
     );
-    assert!(preserved[0].recommendation().amount().is_none());
+    assert!(preserved_first.recommendation().amount().is_none());
     let safe = safe_report(&view, true)?;
     let csv_inputs =
         inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(
@@ -905,7 +953,10 @@ fn inventory_ecr_missing_lookback_then_recovery_remains_unpriced() -> Result<(),
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let active_finding_view = active_view.sections()[0]
+    let active_finding_view = active_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -1054,7 +1105,10 @@ fn inventory_both_checks_missing_scope_recover_through_savings_consumer()
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let provider_recovered_finding_view = provider_recovered_view.sections()[0]
+    let provider_recovered_finding_view = provider_recovered_view
+        .sections()
+        .first()
+        .ok_or("view has no section")?
         .findings()
         .first()
         .copied()
@@ -1225,7 +1279,8 @@ fn inventory_ecr_retention_and_protection_block_cleanup_without_savings()
 }
 
 #[test]
-fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
+fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts()
+-> Result<(), Box<dyn Error>> {
     let mut runner = TestRunner::new(ProptestConfig {
         cases: 16,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0007),
@@ -1253,7 +1308,7 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
                     b"aws.containers.scan",
                     SectionStatus::Complete,
                 )?;
-                let finding_view = view.sections()[0]
+                let finding_view = view.sections().first().ok_or("view has no section")?
                     .findings()
                     .first()
                     .copied()
@@ -1279,8 +1334,8 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
                 )
                 .map_err(|error| std::io::Error::other(format!("duplicate projection: {error:?}")))?;
                 if projected.len() != 1
-                    || projected[0].recommendation().amount().is_some()
-                    || projected[0].classification()
+                    || projected.first().ok_or("missing projected assessment")?.recommendation().amount().is_some()
+                    || projected.first().ok_or("missing projected assessment")?.classification()
                         != Classification::Unpriced(UnpricedReason::NoDirectCharge)
                 {
                     return Err(std::io::Error::other(format!(
@@ -1333,7 +1388,7 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
                     b"aws.containers.scan",
                     SectionStatus::Complete,
                 )?;
-                let ecr_finding_view = ecr_view.sections()[0]
+                let ecr_finding_view = ecr_view.sections().first().ok_or("view has no section")?
                     .findings()
                     .first()
                     .copied()
@@ -1359,8 +1414,8 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
                 )
                 .map_err(|error| std::io::Error::other(format!("ECR duplicate projection: {error:?}")))?;
                 if ecr_projected.len() != 1
-                    || ecr_projected[0].recommendation().amount().is_some()
-                    || ecr_projected[0].classification()
+                    || ecr_projected.first().ok_or("missing projected assessment")?.recommendation().amount().is_some()
+                    || ecr_projected.first().ok_or("missing projected assessment")?.classification()
                         != Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
                 {
                     return Err(std::io::Error::other(format!(
@@ -1404,7 +1459,8 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
             })();
             result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
         })
-        .expect("fixed-seed Containers consumer property must hold");
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
 }
 
 #[test]
