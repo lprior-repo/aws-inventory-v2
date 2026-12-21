@@ -393,10 +393,7 @@ fn wml_payload_reference(
     evidence: WmlEvidence,
 ) -> EvidenceReference {
     fn hash_field(hasher: &mut blake3::Hasher, field: &[u8]) {
-        let length = match u64::try_from(field.len()) {
-            Ok(length) => length,
-            Err(_) => u64::MAX,
-        };
+        let length = u64::try_from(field.len()).unwrap_or(u64::MAX);
         hasher.update(&length.to_le_bytes());
         hasher.update(field);
     }

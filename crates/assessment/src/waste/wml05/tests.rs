@@ -1,4 +1,5 @@
 use super::*;
+use crate::evidence::view::AssessmentView;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 type TestError = Box<dyn std::error::Error>;
@@ -151,19 +152,6 @@ fn request(inputs: Vec<WmlInput>, rates: WmlRates) -> WmlRequest {
         rates,
         policy: WmlPolicy::default_policy(),
     }
-}
-
-fn assessment_view_for(authoritative: &[WmlInput]) -> TestResult<consumer::AssessmentView<'_>> {
-    let findings = authoritative
-        .iter()
-        .map(consumer::wml_finding_for_input)
-        .collect::<Result<Vec<_>, _>>()?;
-    let keys = authoritative
-        .iter()
-        .map(|input| input.binding.resource.clone())
-        .collect::<Vec<_>>();
-    let finding_refs = findings.iter().collect::<Vec<_>>();
-    consumer::view_for(&finding_refs, &keys)
 }
 
 fn assess_against(request: &WmlRequest, authoritative: &[WmlInput]) -> TestResult<WmlAssessment> {
@@ -395,7 +383,16 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> TestResult<()> {
         vector_input("vi-1", 24)?,
         component_input("ic-2", 10)?,
     ];
-    let view = assessment_view_for(&authoritative)?;
+    let findings = authoritative
+        .iter()
+        .map(consumer::wml_finding_for_input)
+        .collect::<Result<Vec<_>, _>>()?;
+    let keys = authoritative
+        .iter()
+        .map(|input| input.binding.resource.clone())
+        .collect::<Vec<_>>();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view: AssessmentView<'_> = consumer::view_for(&finding_refs, &keys)?;
     let assessment = assess_wml(&view, &request(inputs, WmlRates::test_rate(1)));
     let results = assessment.items();
     assert_eq!(results.len(), 3);

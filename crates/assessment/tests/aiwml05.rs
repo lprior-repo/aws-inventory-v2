@@ -20,6 +20,28 @@ const SCOPE: &[u8] = b"aws/123456789012";
 type TestError = Box<dyn std::error::Error>;
 type TestResult<T> = Result<T, TestError>;
 
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let (left, right) = (&$left, &$right);
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {} (left: {left:?}, right: {right:?})",
+                stringify!($left),
+                stringify!($right),
+            )
+            .into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    }};
+}
+
 fn resource(kind: &str, id: &str) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -241,14 +263,14 @@ fn public_unsupported_rates_preserve_ids_duplicates_and_unpriced_projection() ->
     };
     let assessment = assess_wml(&view, &request);
 
-    assert_eq!(assessment.items().len(), 2);
-    assert!(assessment.publication().is_empty());
-    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    ensure_eq!(assessment.items().len(), 2);
+    ensure!(assessment.publication().is_empty());
+    ensure_eq!(assessment.priced_total_monthly_savings(), 0);
     for (check, subject, expected) in [
         (CheckId::UnusedInferenceComponent, "ic-public", &component),
         (CheckId::OverprovisionedVectorCapacity, "vi-public", &vector),
     ] {
-        assert_eq!(
+        ensure_eq!(
             assessment
                 .items()
                 .iter()
@@ -260,51 +282,51 @@ fn public_unsupported_rates_preserve_ids_duplicates_and_unpriced_projection() ->
             .items()
             .iter()
             .find(|item| item.check == check)
-            .expect("deployed check ID missing");
-        assert_eq!(item.binding.resource.id.as_str(), subject);
-        assert_eq!(
+            .ok_or("deployed check ID missing")?;
+        ensure_eq!(item.binding.resource.id.as_str(), subject);
+        ensure_eq!(
             item.binding.evidence_reference,
             expected.input.binding.evidence_reference
         );
-        assert_eq!(
+        ensure_eq!(
             item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
 
     let current = current_recommendations(&view, &assessment);
-    assert_eq!(current.len(), 2);
-    assert_eq!(recommendations(&view, &assessment), current);
+    ensure_eq!(current.len(), 2);
+    ensure_eq!(recommendations(&view, &assessment), current);
     for recommendation in &current {
         let expected = match recommendation.check {
             CheckId::UnusedInferenceComponent => &component,
             CheckId::OverprovisionedVectorCapacity => &vector,
         };
-        assert_eq!(
+        ensure_eq!(
             recommendation.subject_id(),
             expected.input.binding.resource.id.as_str()
         );
-        assert_eq!(
+        ensure_eq!(
             recommendation.rule_id(),
             recommendation.check.as_str().as_bytes()
         );
-        assert_eq!(
+        ensure_eq!(
             recommendation.evidence_reference(),
             expected.input.binding.evidence_reference
         );
-        assert_eq!(
+        ensure_eq!(
             recommendation.evidence_period(),
             expected.input.binding.period
         );
-        assert_eq!(
+        ensure_eq!(
             recommendation.outcome,
             SavingsOutcome::NotPriced {
                 reason: NotAssessedReason::MissingRate,
             }
         );
-        assert_eq!(recommendation.priced_monthly_savings_micros(), None);
-        assert!(priced_amount_text(recommendation).is_none());
-        assert!(
+        ensure_eq!(recommendation.priced_monthly_savings_micros(), None);
+        ensure!(priced_amount_text(recommendation).is_none());
+        ensure!(
             savings_input(
                 &view,
                 &assessment,
@@ -320,8 +342,8 @@ fn public_unsupported_rates_preserve_ids_duplicates_and_unpriced_projection() ->
     // Replaying the same accepted request is deterministic and does not turn
     // duplicate evidence or an unsupported rate into a savings claim.
     let repeated = assess_wml(&view, &request);
-    assert_eq!(repeated, assessment);
-    assert_eq!(current_recommendations(&view, &repeated), current);
+    ensure_eq!(repeated, assessment);
+    ensure_eq!(current_recommendations(&view, &repeated), current);
     Ok(())
 }
 
@@ -354,7 +376,10 @@ fn exercise_transitions(
         ),
     ];
     for (index, (evidence, expected, unpriced_reason)) in states.into_iter().enumerate() {
-        let fixture = fixture(check, kind, subject, source, 17 + index as u64, evidence)?;
+        let period = 17_u64
+            .checked_add(u64::try_from(index)?)
+            .ok_or("period overflow")?;
+        let fixture = fixture(check, kind, subject, source, period, evidence)?;
         let keys = [fixture.key.clone()];
         let findings = [&fixture.finding];
         let view = view_for(&findings, &keys)?;
@@ -364,29 +389,36 @@ fn exercise_transitions(
             policy: policy(),
         };
         let assessment = assess_wml(&view, &request);
-        assert_eq!(assessment.items().len(), 1);
-        assert_eq!(assessment.items()[0].classification, expected);
-        assert!(assessment.publication().is_empty());
-        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        ensure_eq!(assessment.items().len(), 1);
+        ensure_eq!(
+            assessment
+                .items()
+                .get(0)
+                .ok_or("assessment item missing")?
+                .classification,
+            expected
+        );
+        ensure!(assessment.publication().is_empty());
+        ensure_eq!(assessment.priced_total_monthly_savings(), 0);
 
         let current = current_recommendations(&view, &assessment);
         if let Some(reason) = unpriced_reason {
-            assert_eq!(current.len(), 1);
-            let recommendation = current.first().expect("unpriced recommendation missing");
-            assert_eq!(recommendation.check, check);
-            assert_eq!(recommendation.subject_id(), subject);
-            assert_eq!(
+            ensure_eq!(current.len(), 1);
+            let recommendation = current.first().ok_or("unpriced recommendation missing")?;
+            ensure_eq!(recommendation.check, check);
+            ensure_eq!(recommendation.subject_id(), subject);
+            ensure_eq!(
                 recommendation.evidence_reference(),
                 fixture.input.binding.evidence_reference
             );
-            assert_eq!(
+            ensure_eq!(
                 recommendation.evidence_period(),
                 fixture.input.binding.period
             );
-            assert_eq!(recommendation.outcome, SavingsOutcome::NotPriced { reason });
-            assert_eq!(recommendation.priced_monthly_savings_micros(), None);
-            assert!(priced_amount_text(recommendation).is_none());
-            assert!(
+            ensure_eq!(recommendation.outcome, SavingsOutcome::NotPriced { reason });
+            ensure_eq!(recommendation.priced_monthly_savings_micros(), None);
+            ensure!(priced_amount_text(recommendation).is_none());
+            ensure!(
                 savings_input(
                     &view,
                     &assessment,
@@ -398,7 +430,7 @@ fn exercise_transitions(
                 .is_none()
             );
         } else {
-            assert!(current.is_empty());
+            ensure!(current.is_empty());
         }
     }
     Ok(())
