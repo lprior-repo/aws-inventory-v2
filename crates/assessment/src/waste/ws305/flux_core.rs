@@ -1,10 +1,30 @@
 //! Small scalar decision kernel shared by production classification and Flux.
 
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(inventory_verus)]
+verus! {
+
+/// Mathematical checked multiplication used by the production helper contract.
+pub open spec fn monthly_charge_cents_spec(gib: i128, rate: i128) -> Option<i128> {
+    let product = (gib as int) * (rate as int);
+    if product >= i128::MIN as int && product <= i128::MAX as int {
+        Some(product as i128)
+    } else {
+        None
+    }
+}
+
+} // verus!
+
 /// Policy thresholds, in monthly USD cents, shared with the policy rows.
 pub(crate) const TRANSITION_THRESHOLD_CENTS: i128 = 100;
 pub(crate) const REPLICATION_THRESHOLD_CENTS: i128 = 100;
 
 /// Monthly USD cents are GiB multiplied by the resolved monthly cents/GiB rate.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == monthly_charge_cents_spec(gib, rate)))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,

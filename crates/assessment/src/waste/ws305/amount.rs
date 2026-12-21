@@ -111,7 +111,7 @@ pub open spec fn priced_amount_micros_spec(
     match classification {
         Classification::Priced { monthly_cents } => {
             let amount = (monthly_cents as int) * 10000;
-            if amount > 0 && amount <= i128::from(u64::MAX) as int {
+            if amount > 0 && amount <= u64::MAX as int {
                 u64::try_from(amount)
                     .map(Some)
                     .map_err(|_| PricedAmountError::InvalidPricedAmount)
@@ -348,7 +348,7 @@ pub fn priced_amount_micros_from_classification(
             proof! {
                 assert((monthly_cents as int) * 10000 == amount as int);
                 assert((monthly_cents as int) * 10000 >= i128::MIN as int);
-                assert((monthly_cents as int) * 10000 <= i128::from(u64::MAX) as int);
+                assert((monthly_cents as int) * 10000 <= i128::MAX as int);
             }
             if amount <= 0 || u64::try_from(amount).is_err() {
                 #[cfg(inventory_verus)]
@@ -357,7 +357,7 @@ pub fn priced_amount_micros_from_classification(
                     if amount <= 0 {
                         assert((monthly_cents as int) * 10000 <= 0);
                     } else {
-                        assert((monthly_cents as int) * 10000 > i128::from(u64::MAX) as int);
+                        assert((monthly_cents as int) * 10000 > u64::MAX as int);
                     }
                     assert(Err(PricedAmountError::InvalidPricedAmount)
                         == priced_amount_micros_spec(Classification::Priced { monthly_cents })) by {
@@ -373,7 +373,7 @@ pub fn priced_amount_micros_from_classification(
                 assert(micros as int == amount as int) by(bit_vector);
                 assert((monthly_cents as int) * 10000 == micros as int);
                 assert(micros as int > 0);
-                assert(micros as int <= i128::from(u64::MAX) as int);
+                assert(micros as int <= u64::MAX as int);
                 assert(Ok(Some(micros)) == priced_amount_micros_spec(Classification::Priced { monthly_cents })) by {
                     reveal(priced_amount_micros_spec);
                 }
@@ -510,6 +510,18 @@ mod tests {
                 Err(PricedAmountError::InvalidPricedAmount)
             );
         }
+    }
+
+    #[test]
+    fn checked_amount_above_u64_range_is_rejected() {
+        let monthly_cents = 1_844_674_407_370_956_i128;
+        let amount = monthly_cents.checked_mul(10_000);
+        assert_eq!(amount, Some(18_446_744_073_709_560_000));
+        assert!(amount.is_some_and(|amount| amount > i128::from(u64::MAX)));
+        assert_eq!(
+            priced_amount_micros_from_classification(Classification::Priced { monthly_cents }),
+            Err(PricedAmountError::InvalidPricedAmount)
+        );
     }
 
     #[test]

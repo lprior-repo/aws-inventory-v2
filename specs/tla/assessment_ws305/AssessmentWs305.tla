@@ -15,18 +15,19 @@ Input(id, outcome, amount, complete, evidence, remediation, usageCharge, observa
      observationDays |-> observationDays, storageSavings |-> storageSavings]
 TransitionGood == Input("transition", "priced", 995, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition", 12167, 365, 5)
 ReplicationGood == Input("replication", "priced", 123, TRUE, "replication-only-destination-GiB", "remove-unused-destination", 0, 0, 0)
-TransitionMissing == Input("transition", "unknown", 0, FALSE, "missing-small-object-GiB", "none", 0, 0, 0)
-ReplicationMissingInterval == Input("replication", "unknown", 0, FALSE, "missing-inactivity-interval", "none", 0, 0, 0)
-ReplicationMissingScope == Input("replication", "unknown", 0, FALSE, "missing-dependency-scope", "none", 0, 0, 0)
+\* Incomplete evidence rejected by BucketEvidenceRecord::new is not an Evaluate
+\* input: it returns before classification and does not mutate the ledger/section.
+TransitionInsideLookback == Input("transition", "below", 995, TRUE, "transitioned-small-object-GiB", "none", 99, 29, 5)
+ReplicationInsideLookback == Input("replication", "below", 123, TRUE, "replication-only-destination-GiB", "none", 0, 0, 0)
 TransitionBoundary == Input("transition", "priced", 100, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition", 100, 30, 0)
 TransitionBelow == Input("transition", "below", 99, TRUE, "transitioned-small-object-GiB", "none", 99, 30, 0)
-Inputs == {TransitionGood, ReplicationGood, TransitionMissing, ReplicationMissingInterval,
-           ReplicationMissingScope, TransitionBoundary, TransitionBelow}
+Inputs == {TransitionGood, ReplicationGood, TransitionInsideLookback,
+           ReplicationInsideLookback, TransitionBoundary, TransitionBelow}
 Calls == CASE Scenario = "happy" -> <<TransitionGood, ReplicationGood>>
-          [] Scenario = "failure" -> <<TransitionGood, ReplicationMissingScope>>
+          [] Scenario = "failure" -> <<TransitionGood, ReplicationInsideLookback>>
           [] Scenario = "edge" -> <<TransitionBoundary, TransitionBelow>>
-          [] Scenario = "recovery" -> <<TransitionGood, TransitionMissing, TransitionGood>>
-          [] Scenario = "replication-recovery" -> <<ReplicationGood, ReplicationMissingScope, ReplicationGood>>
+          [] Scenario = "recovery" -> <<TransitionGood, TransitionInsideLookback, TransitionGood>>
+          [] Scenario = "replication-recovery" -> <<ReplicationGood, ReplicationInsideLookback, ReplicationGood>>
 CallLimit == Len(Calls)
 NoCurrent == [id |-> "", outcome |-> "unknown", amount |-> 0, complete |-> FALSE,
               evidence |-> "none", remediation |-> "none", usageCharge |-> 0,
@@ -37,6 +38,7 @@ Published(input) ==
     IF input.complete /\ input.outcome = "priced"
     THEN IF input.id = "transition" THEN TransitionMonthly(input) ELSE input.amount
     ELSE 0
+Publishes(input) == input.complete /\ input.outcome = "priced" /\ Published(input) > 0
 
 VARIABLES phase, call, current, consumer, history, publication, publicationHistory, duplicates
 vars == <<phase, call, current, consumer, history, publication, publicationHistory, duplicates>>
@@ -51,16 +53,22 @@ Init ==
     /\ publicationHistory = <<>>
     /\ duplicates = 0
 
+\* History retains priced observations only. An unpriced observation tombstones
+\* the current section/publication without erasing that retained history.
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET nextInput == Calls[call]
-       IN /\ history' = Append(history, nextInput)
-          /\ current' = nextInput
-          /\ consumer' = nextInput
-          /\ publication' = Published(nextInput)
-          /\ publicationHistory' = Append(publicationHistory, Published(nextInput))
-          /\ duplicates' = duplicates
+       IN /\ current' = nextInput
+          /\ IF Publishes(nextInput)
+             THEN /\ consumer' = nextInput
+                  /\ publication' = Published(nextInput)
+                  /\ history' = Append(history, nextInput)
+                  /\ publicationHistory' = Append(publicationHistory, Published(nextInput))
+             ELSE /\ consumer' = NoCurrent
+                  /\ publication' = 0
+                  /\ UNCHANGED <<history, publicationHistory>>
+          /\ duplicates' = 0
     /\ IF call < CallLimit
        THEN /\ call' = call + 1
             /\ phase' = "ready"
@@ -69,12 +77,14 @@ Evaluate ==
 
 ReplayCurrent ==
     /\ phase = "ready"
-    /\ current # NoCurrent
+    /\ Publishes(current)
+    /\ consumer = current
+    /\ publication = Published(current)
     /\ duplicates = 0
     /\ consumer' = current
     /\ publication' = publication
     /\ duplicates' = 1
-    /\ UNCHANGED <<phase, call, current, history>>
+    /\ UNCHANGED <<phase, call, current, history, publicationHistory>>
 
 Terminal == /\ phase = "done" /\ UNCHANGED vars
 Next == Evaluate \/ ReplayCurrent \/ Terminal
@@ -114,35 +124,36 @@ NoAnnualUndercharge ==
 ThresholdAndUnknown ==
     /\ Published(TransitionBoundary) = 100
     /\ Published(TransitionBelow) = 0
-    /\ Published(TransitionMissing) = 0
-    /\ Published(ReplicationMissingInterval) = 0
-    /\ Published(ReplicationMissingScope) = 0
+    /\ Published(TransitionInsideLookback) = 0
+    /\ Published(ReplicationInsideLookback) = 0
+    /\ ~Publishes(TransitionBelow)
+    /\ ~Publishes(TransitionInsideLookback)
+    /\ ~Publishes(ReplicationInsideLookback)
     /\ TransitionBelow.remediation = "none"
-    /\ TransitionMissing.remediation = "none"
-    /\ ReplicationMissingInterval.remediation = "none"
-    /\ ReplicationMissingScope.remediation = "none"
+    /\ TransitionInsideLookback.remediation = "none"
+    /\ ReplicationInsideLookback.remediation = "none"
 
 NoUnverifiedPublication ==
-    /\ (current.outcome # "priced" => publication = 0)
-    /\ (current.outcome = "priced" => publication = Published(current))
-    /\ (consumer = current)
-    /\ (current.complete = FALSE => current.outcome = "unknown")
+    /\ (Publishes(current) => /\ consumer = current /\ publication = Published(current))
+    /\ (~Publishes(current) => /\ consumer = NoCurrent /\ publication = 0)
     /\ (current.outcome = "unknown" => current.remediation = "none")
 
 CurrentMatchesHistory ==
-    /\ (phase = "ready" => Len(history) = call - 1 \/ Len(history) = call)
-    /\ (phase = "done" => Len(history) = call)
-    /\ (Len(history) = 0 => current = NoCurrent)
-    /\ (Len(history) > 0 => current = history[Len(history)])
-    /\ (Len(history) > 0 => consumer = history[Len(history)])
+    /\ (phase = "ready" => Len(history) <= call - 1)
+    /\ (phase = "done" => Len(history) <= call)
+    /\ (Len(history) = 0 => consumer = NoCurrent)
+    /\ (consumer # NoCurrent => current = consumer)
+    /\ (consumer # NoCurrent => Len(history) > 0 /\ consumer = history[Len(history)])
+    /\ \A i \in 1..Len(history): history[i].outcome = "priced" /\ history[i].complete
 
 NoStaleAfterAdverse ==
     /\ Len(publicationHistory) = Len(history)
-    /\ \A i \in 1..Len(history): history[i].outcome = "unknown" => publicationHistory[i] = 0
+    /\ \A i \in 1..Len(history): publicationHistory[i] = Published(history[i])
+    /\ (~Publishes(current) => publication = 0 /\ consumer = NoCurrent)
 
 DuplicateIdempotent ==
     /\ duplicates \in 0..1
-    /\ (duplicates = 1 => consumer = current)
+    /\ (duplicates = 1 => Publishes(current) /\ consumer = current)
     /\ (duplicates = 1 => publication = Published(current))
 
 \* Reachability witnesses for the expect-violation configs: each names the
@@ -154,24 +165,23 @@ NotReachedHappy ==
       /\ current = ReplicationGood /\ consumer = ReplicationGood
       /\ publication = 123)
 NotReachedFailure ==
-    ~(/\ Scenario = "failure" /\ phase = "done" /\ Len(history) = 2
-      /\ history[1] = TransitionGood /\ history[2] = ReplicationMissingScope
-      /\ current = ReplicationMissingScope /\ consumer = ReplicationMissingScope
-      /\ publication = 0)
+    ~(/\ Scenario = "failure" /\ phase = "done" /\ call = 2 /\ Len(history) = 1
+      /\ history[1] = TransitionGood
+      /\ current = ReplicationInsideLookback /\ consumer = NoCurrent
+      /\ publication = 0 /\ publicationHistory[1] = 995)
 NotReachedEdge ==
-    ~(/\ Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
-      /\ history[1] = TransitionBoundary /\ history[2] = TransitionBelow
-      /\ current = TransitionBelow /\ consumer = TransitionBelow /\ publication = 0)
+    ~(/\ Scenario = "edge" /\ phase = "done" /\ call = 2 /\ Len(history) = 1
+      /\ history[1] = TransitionBoundary
+      /\ current = TransitionBelow /\ consumer = NoCurrent /\ publication = 0
+      /\ publicationHistory[1] = 100)
 NotReachedRecovery ==
-    ~(/\ Scenario = "recovery" /\ phase = "done" /\ Len(history) = 3
-      /\ history[1] = TransitionGood /\ history[2] = TransitionMissing
-      /\ history[3] = TransitionGood
+    ~(/\ Scenario = "recovery" /\ phase = "done" /\ call = 3 /\ Len(history) = 2
+      /\ history[1] = TransitionGood /\ history[2] = TransitionGood
       /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 995
-      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 995)
+      /\ publicationHistory[1] = 995 /\ publicationHistory[2] = 995)
 NotReachedReplicationRecovery ==
-    ~(/\ Scenario = "replication-recovery" /\ phase = "done" /\ Len(history) = 3
-      /\ history[1] = ReplicationGood /\ history[2] = ReplicationMissingScope
-      /\ history[3] = ReplicationGood
+    ~(/\ Scenario = "replication-recovery" /\ phase = "done" /\ call = 3 /\ Len(history) = 2
+      /\ history[1] = ReplicationGood /\ history[2] = ReplicationGood
       /\ current = ReplicationGood /\ consumer = ReplicationGood /\ publication = 123
-      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 123)
+      /\ publicationHistory[1] = 123 /\ publicationHistory[2] = 123)
 ====

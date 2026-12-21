@@ -467,6 +467,7 @@ pub fn transition_overhead_cents(
     };
     #[cfg(inventory_verus)]
     proof! {
+        reveal(flux_core::monthly_charge_cents_spec);
         assert((gib as int) * (rate_per_gib_month as int) == amount as int);
         assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
         assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
@@ -492,6 +493,7 @@ pub fn destination_waste_cents(
     };
     #[cfg(inventory_verus)]
     proof! {
+        reveal(flux_core::monthly_charge_cents_spec);
         assert((gib as int) * (rate_per_gib_month as int) == amount as int);
         assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
         assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
