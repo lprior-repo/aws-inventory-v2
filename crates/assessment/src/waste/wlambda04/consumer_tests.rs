@@ -364,6 +364,17 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
             valid_csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
         );
+        assert_eq!(
+            assess_lambda_savings_csv(
+                &view,
+                &report,
+                &[valid.clone()],
+                policy,
+                LambdaRates::unresolved(),
+            )
+            .expect("unresolved price index rate is not a savings claim"),
+            SAVINGS_CSV_HEADER
+        );
 
         let mut adverse = valid.clone();
         match check {
@@ -386,6 +397,30 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         )
         .expect("duplicate consumer CSV");
         assert_eq!(repeated_csv, valid_csv);
+        let mut invalid_binding = valid.clone();
+        invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
+        let recovered_after_invalid = assess_lambda_savings_csv(
+            &view,
+            &report,
+            &[invalid_binding, valid.clone()],
+            policy,
+            rates,
+        )
+        .expect("valid observation recovers after invalid-bound duplicate");
+        assert_eq!(recovered_after_invalid, valid_csv);
+        let retained_before_invalid = assess_lambda_savings_csv(
+            &view,
+            &report,
+            &[valid.clone(), {
+                let mut invalid_binding = valid.clone();
+                invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
+                invalid_binding
+            }],
+            policy,
+            rates,
+        )
+        .expect("valid observation is retained before invalid-bound duplicate");
+        assert_eq!(retained_before_invalid, valid_csv);
     }
 }
 

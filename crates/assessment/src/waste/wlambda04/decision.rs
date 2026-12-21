@@ -161,12 +161,22 @@ impl LambdaPolicy {
     }
 }
 
-/// Resolved rate in USD micros per GB-second. `None` means unresolved — the
-/// subject is not-assessed rather than priced at a guess.
+/// Optional USD-micros-per-GB-second rate. Production exposes only
+/// [`LambdaRates::unresolved`] until a rate can be resolved from the authoritative
+/// price index; resolved scalar fixtures are test/proof-only.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
-    pub usd_micros_per_gb_second: Option<i128>,
+    usd_micros_per_gb_second: Option<i128>,
+}
+
+impl LambdaRates {
+    /// No authoritative price-index rate has been resolved for this assessment.
+    pub const fn unresolved() -> Self {
+        Self {
+            usd_micros_per_gb_second: None,
+        }
+    }
 }
 
 #[cfg(any(test, inventory_verus))]

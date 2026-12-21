@@ -22,9 +22,7 @@ fn resolved() -> LambdaRates {
 }
 
 fn missing() -> LambdaRates {
-    LambdaRates {
-        usd_micros_per_gb_second: None,
-    }
+    LambdaRates::unresolved()
 }
 
 /// Table-driven evidence builder: every control is one row.
@@ -660,10 +658,8 @@ fn overflow_is_bounded_not_panicked() {
 }
 
 #[test]
-fn negative_rate_is_not_resolved() {
-    let rates = LambdaRates {
-        usd_micros_per_gb_second: Some(-1),
-    };
+fn unresolved_rate_is_not_resolved() {
+    let rates = LambdaRates::unresolved();
     assert_eq!(
         classify(CheckId::HighRetrySpend, retry_priced(), policy(), rates),
         na(NotAssessedReason::MissingRate)

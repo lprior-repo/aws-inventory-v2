@@ -18,7 +18,7 @@ const POLICY: LambdaPolicy = LambdaPolicy {
     retention_days: 30,
 };
 
-const RATES: LambdaRates = LambdaRates { usd_micros_per_gb_second: Some(1_000) };
+const RATES: LambdaRates = LambdaRates::resolved(1_000);
 
 /// Both positive IDs price only their own evidenced monthly GB-second quantity
 /// using the production classifier's specification.
