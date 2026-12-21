@@ -20,7 +20,8 @@ fn publish_batch(
         .iter()
         .find(|outcome| outcome.check_id == check)
         .ok_or("assessment did not return the requested check")?;
-    let finding = finding(
+    let finding = finding_for_check(
+        check,
         source,
         outcome.subject_key.as_bytes(),
         outcome.evidence_period,

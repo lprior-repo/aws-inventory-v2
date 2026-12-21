@@ -68,7 +68,34 @@ fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
+fn finding_for_check(
+    check: CheckId,
+    source: &[u8],
+    subject: &[u8],
+    period: u64,
+) -> Result<Finding, Box<dyn Error>> {
+    let rule_id = match check {
+        CheckId::LegacyGenerationPriceGap => b"aws.ec2.legacy_generation_price_gap".as_slice(),
+        CheckId::BurstableCreditPremium => b"aws.ec2.burstable_credit_premium".as_slice(),
+    };
+    finding_with_rule(rule_id, source, subject, period)
+}
+
 fn finding(source: &[u8], subject: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
+    finding_with_rule(
+        b"aws.ec2.legacy_generation_price_gap",
+        source,
+        subject,
+        period,
+    )
+}
+
+fn finding_with_rule(
+    rule_id: &[u8],
+    source: &[u8],
+    subject: &[u8],
+    period: u64,
+) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
     scope.try_reserve_exact(b"aws/123456789012".len())?;
     scope.extend_from_slice(b"aws/123456789012");
@@ -81,7 +108,7 @@ fn finding(source: &[u8], subject: &[u8], period: u64) -> Result<Finding, Box<dy
         AmountBasis::Gross { usd_micros: 10 },
     )?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
+        rule_id,
         b"2",
         subject,
         source,
@@ -535,6 +562,12 @@ fn check_table_and_registration_are_stable() {
     assert_eq!(wec203::registration_entries().len(), 2);
     let legacy = wec203::spec_for(CheckId::LegacyGenerationPriceGap);
     assert_eq!(legacy.check_id.as_str(), "legacy-generation-price-gap");
+    assert_eq!(
+        finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)
+            .expect("valid legacy finding")
+            .rule_id(),
+        b"aws.ec2.legacy_generation_price_gap",
+    );
     assert_eq!(legacy.source, "inventory+price-index");
     assert_eq!(legacy.unit, "hourly-cost");
     assert_eq!(
@@ -547,6 +580,12 @@ fn check_table_and_registration_are_stable() {
     assert!(!legacy.remediation.is_empty());
     let burstable = wec203::spec_for(CheckId::BurstableCreditPremium);
     assert_eq!(burstable.check_id.as_str(), "burstable-credit-premium");
+    assert_eq!(
+        finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)
+            .expect("valid burstable finding")
+            .rule_id(),
+        b"aws.ec2.burstable_credit_premium",
+    );
     assert_eq!(burstable.source, "billing-ledger");
     assert_eq!(burstable.unit, "credit-charge");
     assert_eq!(
@@ -1303,7 +1342,7 @@ fn burstable_consumer_projects_billed_credit_conversion_and_provenance()
     let evidence = full_burstable(&case, &key)?;
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.cur.line-item";
-    let finding = finding(source, b"i-0abc1234", 17)?;
+    let finding = finding_for_check(CheckId::BurstableCreditPremium, source, b"i-0abc1234", 17)?;
     let (view, bound) = view_of(&finding, &key, source)?;
     assert_eq!(bound.finding().selected_provenance().source(), source);
     assert_eq!(
@@ -1405,11 +1444,18 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
 
     let burstable = full_burstable(&case, &key)?;
     let burstable_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burstable);
+    let burstable_finding = finding_with_rule(
+        b"aws.ec2.burstable_credit_premium",
+        source,
+        b"i-0abc1234",
+        17,
+    )?;
+    let (burstable_view, burstable_bound) = view_of(&burstable_finding, &key, source)?;
     assert_eq!(burstable_outcome.lookback_hours, Some(720));
     assert!(matches!(
         wec203::recommendation_projection(
             &burstable_outcome,
-            bound,
+            burstable_bound,
             "USD",
             Wec203BillingPeriod::Annual,
         ),
@@ -1417,7 +1463,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
     ));
     let burstable_projection = wec203::recommendation_projection(
         &burstable_outcome,
-        bound,
+        burstable_bound,
         "USD",
         Wec203BillingPeriod::Monthly,
     )?;
@@ -1426,12 +1472,54 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
     let safe = safe_report_of(&view)?;
     let legacy_csv = wec203::encode_savings_projection(&view, &safe, &legacy_projection)?;
     assert!(legacy_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
-    let burstable_csv = wec203::encode_savings_projection(&view, &safe, &burstable_projection)?;
+    let burstable_safe = safe_report_of(&burstable_view)?;
+    let burstable_csv =
+        wec203::encode_savings_projection(&burstable_view, &burstable_safe, &burstable_projection)?;
     assert!(burstable_csv.ends_with("123456789012,2.0000000000,USD,monthly,known\r\n"));
     Ok(())
 }
 
 #[test]
+fn recommendation_projection_rejects_unrelated_rule_with_matching_evidence()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let unrelated = finding_with_rule(b"aws.ec2.cost", source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&unrelated, &key, source)?;
+    let result =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
+    assert!(
+        matches!(result, Err(wec203::ProjectionError::RuleIdMismatch)),
+        "unrelated finding rule must not carry EC2 check savings: {result:?}"
+    );
+    let safe = safe_report_of(&view)?;
+    assert!(matches!(
+        wec203::encode_assessment_batch(
+            &view,
+            &safe,
+            &[evidence],
+            "USD",
+            Wec203BillingPeriod::Monthly,
+        ),
+        Err(wec203::AssessmentReportError::UnboundEvidence),
+    ));
+    Ok(())
+}
+
 fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(

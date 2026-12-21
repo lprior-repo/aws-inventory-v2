@@ -221,6 +221,13 @@ pub fn spec_for(check: CheckId) -> &'static CheckSpec {
     }
 }
 
+fn rule_id_for(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::LegacyGenerationPriceGap => b"aws.ec2.legacy_generation_price_gap",
+        CheckId::BurstableCreditPremium => b"aws.ec2.burstable_credit_premium",
+    }
+}
+
 fn legacy_index_cost<'a>(
     pricing: LegacyPricing<'a>,
     instance_type: &'a str,
@@ -486,6 +493,7 @@ pub enum ProjectionError {
     SubjectKeyMismatch,
     EvidencePeriodMismatch,
     EvidenceReferenceMismatch,
+    RuleIdMismatch,
     BillingPeriodMismatch,
     Report(crate::report::csv::savings::SavingsProjectionError),
 }
@@ -520,6 +528,7 @@ impl ProjectionError {
             Self::EvidenceReferenceMismatch => {
                 "finding evidence reference does not match the evidence binding"
             }
+            Self::RuleIdMismatch => "finding rule does not match the assessment check",
             Self::BillingPeriodMismatch => {
                 "savings billing period does not match the measured observation window"
             }
@@ -585,6 +594,9 @@ pub fn recommendation_projection<'a>(
     }
     if finding.finding().selected_provenance().evidence_reference() != outcome.evidence_reference {
         return Err(ProjectionError::EvidenceReferenceMismatch);
+    }
+    if finding.finding().rule_id() != rule_id_for(outcome.check_id) {
+        return Err(ProjectionError::RuleIdMismatch);
     }
     let requested_currency =
         Currency::parse(currency).map_err(|_| ProjectionError::InvalidCurrency)?;
@@ -652,12 +664,14 @@ impl std::fmt::Display for AssessmentReportError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::TooManyEvidence { actual, max } => {
-                write!(formatter, "EC2 evidence batch has {actual} entries, max {max}")
+                write!(
+                    formatter,
+                    "EC2 evidence batch has {actual} entries, max {max}"
+                )
             }
             Self::Evidence(error) => write!(formatter, "EC2 evidence batch failed: {error}"),
-            Self::UnboundEvidence => formatter.write_str(
-                "assessment outcome has no exact finding in the requested report",
-            ),
+            Self::UnboundEvidence => formatter
+                .write_str("assessment outcome has no exact finding in the requested report"),
             Self::Allocation => formatter.write_str("unable to allocate EC2 savings report"),
             Self::Projection(error) => write!(formatter, "EC2 savings projection failed: {error}"),
             Self::Report(error) => write!(formatter, "EC2 savings report failed: {error}"),
@@ -666,7 +680,6 @@ impl std::fmt::Display for AssessmentReportError {
 }
 
 impl std::error::Error for AssessmentReportError {}
-
 
 /// Assess unique subject evidence and build one share-safe savings CSV. Exact
 /// duplicates collapse; any conflict rejects the whole batch before output.
@@ -689,7 +702,10 @@ pub fn encode_assessment_batch<'a>(
     recommendations
         .try_reserve_exact(outcomes.len())
         .map_err(|_| AssessmentReportError::Allocation)?;
-    for outcome in outcomes.iter().filter(|outcome| outcome.classification != Classification::NotEligible) {
+    for outcome in outcomes
+        .iter()
+        .filter(|outcome| outcome.classification != Classification::NotEligible)
+    {
         let finding = view
             .findings()
             .find(|finding| {
@@ -698,6 +714,7 @@ pub fn encode_assessment_batch<'a>(
                     && finding.finding().period() == outcome.evidence_period
                     && finding.finding().selected_provenance().evidence_reference()
                         == outcome.evidence_reference
+                    && finding.finding().rule_id() == spec_for(outcome.check_id).rule_id
             })
             .ok_or(AssessmentReportError::UnboundEvidence)?;
         let projection = recommendation_projection(&outcome, finding, currency, billing_period)
