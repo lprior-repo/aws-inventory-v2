@@ -415,8 +415,10 @@ verus! {
         rate_has_valid_binding_spec(rate)
             && match (evidence.dependency_scope, evidence.observation_interval) {
             (Some(scope), Some(interval)) => rate.dependency_scope@ == scope@
-                    && rate.effective_from_ms <= interval.started_at_ms
-                    && rate.effective_through_ms >= interval.observed_at_ms,
+                && interval.started_at_ms >= 0
+                && interval.observed_at_ms >= interval.started_at_ms
+                && rate.effective_from_ms <= interval.started_at_ms
+                && rate.effective_through_ms >= interval.observed_at_ms,
                 _ => false,
             }
     }
@@ -468,8 +470,8 @@ fn required_text_missing(value: Option<&str>) -> bool {
         && rate.fractional_digits == 2
         && match (evidence.dependency_scope, evidence.observation_interval) {
             (Some(scope), Some(interval)) => rate.dependency_scope == scope
-                && rate.effective_from_ms <= interval.started_at_ms
-                && rate.effective_through_ms >= interval.observed_at_ms,
+                && flux_core::rate_interval_covers_observation(rate.effective_from_ms,
+                    rate.effective_through_ms, interval.started_at_ms, interval.observed_at_ms),
             _ => false,
         })
 }))]
@@ -486,8 +488,12 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
         && rate.currency == "USD"
         && rate.fractional_digits == 2
         && rate.dependency_scope == scope
-        && rate.effective_from_ms <= interval.started_at_ms
-        && rate.effective_through_ms >= interval.observed_at_ms
+        && flux_core::rate_interval_covers_observation(
+            rate.effective_from_ms,
+            rate.effective_through_ms,
+            interval.started_at_ms,
+            interval.observed_at_ms,
+        )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1534,6 +1540,43 @@ mod tests {
     }
 
     #[test]
+    fn rate_matching_rejects_invalid_rate_and_observation_intervals() {
+        let base = orphan_evidence();
+        let valid_rate = base.rate.unwrap();
+        for rate in [
+            ScopedMonthlyRate {
+                effective_from_ms: -1,
+                ..valid_rate
+            },
+            ScopedMonthlyRate {
+                effective_from_ms: 2,
+                effective_through_ms: 1,
+                ..valid_rate
+            },
+        ] {
+            assert!(!rate_matches_evidence(rate, base));
+        }
+        for interval in [
+            ObservationInterval {
+                started_at_ms: -1,
+                observed_at_ms: 30,
+            },
+            ObservationInterval {
+                started_at_ms: 30,
+                observed_at_ms: 29,
+            },
+        ] {
+            assert!(!rate_matches_evidence(
+                valid_rate,
+                BackupEvidence {
+                    observation_interval: Some(interval),
+                    ..base
+                }
+            ));
+        }
+    }
+
+    #[test]
     fn minor_units_convert_to_usd_major_units_at_currency_precision() {
         assert_eq!(minor_units_as_decimal(12_500, 2).as_deref(), Some("125.00"));
         assert_eq!(minor_units_as_decimal(10, 2).as_deref(), Some("0.10"));
@@ -1557,6 +1600,19 @@ mod tests {
                 "USD",
                 "scope",
                 2,
+                1,
+                "source"
+            ),
+            Err(PricingEvidenceError::InvalidInterval)
+        ));
+        assert!(matches!(
+            ScopedMonthlyRate::new(
+                1,
+                PriceUnit::GibibyteMonth,
+                2,
+                "USD",
+                "scope",
+                -1,
                 1,
                 "source"
             ),

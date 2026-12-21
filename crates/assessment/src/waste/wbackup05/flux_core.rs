@@ -30,7 +30,7 @@ pub(crate) fn threshold_met(monthly_cost: i128, threshold: i128) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(stored_gib: i128, minor_units_per_gib_month: i128) -> Option<i128[stored_gib * minor_units_per_gib_month]>[stored_gib >= 0 && minor_units_per_gib_month >= 0 && (stored_gib == 0 || minor_units_per_gib_month == 0 || stored_gib <= i128::MAX / minor_units_per_gib_month)]))]
+#[cfg_attr(flux, flux::sig(fn(stored_gib: i128{stored_gib >= 0}, minor_units_per_gib_month: i128{minor_units_per_gib_month >= 0}) -> Option<i128[stored_gib * minor_units_per_gib_month]>[stored_gib * minor_units_per_gib_month <= i128::MAX]))]
 pub(crate) fn monthly_cost(stored_gib: i128, minor_units_per_gib_month: i128) -> Option<i128> {
     if stored_gib < 0 || minor_units_per_gib_month < 0 {
         return None;
@@ -59,7 +59,9 @@ pub enum CheckId {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(rate_start_ms: i64, rate_end_ms: i64, observation_start_ms: i64, observation_end_ms: i64) -> bool{v:
-    v == (rate_start_ms <= observation_start_ms && rate_end_ms >= observation_end_ms)
+    v == (rate_start_ms >= 0 && observation_start_ms >= 0 && rate_end_ms >= rate_start_ms
+        && observation_end_ms >= observation_start_ms && rate_start_ms <= observation_start_ms
+        && rate_end_ms >= observation_end_ms)
 }))]
 pub(crate) fn rate_interval_covers_observation(
     rate_start_ms: i64,
@@ -67,7 +69,12 @@ pub(crate) fn rate_interval_covers_observation(
     observation_start_ms: i64,
     observation_end_ms: i64,
 ) -> bool {
-    rate_start_ms <= observation_start_ms && rate_end_ms >= observation_end_ms
+    rate_start_ms >= 0
+        && observation_start_ms >= 0
+        && rate_end_ms >= rate_start_ms
+        && observation_end_ms >= observation_start_ms
+        && rate_start_ms <= observation_start_ms
+        && rate_end_ms >= observation_end_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

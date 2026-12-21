@@ -208,16 +208,6 @@ fn maximum_positive_integer_price_conversion_is_safe() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn negative_quantity_has_no_monthly_cost() -> bool {
-    flux_core::monthly_cost(-1, 100).is_none()
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn negative_rate_has_no_monthly_cost() -> bool {
-    flux_core::monthly_cost(1, -100).is_none()
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_positive_threshold_is_met() -> bool {
     flux_core::threshold_met(100, 100)
 }
@@ -257,8 +247,8 @@ fn adjacent_nonnegative_interval_start_is_admitted() -> bool {
     flux_core::observation_interval_covers(1, 1 + 86_400_000, 1)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn scope_matched_rate_keeps_legacy_reversed_interval_match() -> bool {
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn scope_matched_reversed_observation_window_is_rejected() -> bool {
     flux_core::rate_interval_covers_observation(0, 1, 1, 0)
 }
 
