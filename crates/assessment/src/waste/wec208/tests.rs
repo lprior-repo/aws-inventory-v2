@@ -921,7 +921,12 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
 
         evidence.lookback_hours = None;
         let missing_lookback = publish_one(&evidence, 2, 2, &mut log);
-        let fields: Vec<&str> = missing_lookback.lines().nth(1).unwrap().split(',').collect();
+        let fields: Vec<&str> = missing_lookback
+            .lines()
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .collect();
         assert_eq!(fields[0], id.as_str());
         assert_eq!(fields[7], "absent");
         assert_eq!(fields[10], "not_assessed");
@@ -940,14 +945,22 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         evidence.lookback_hours = Some(REQUIRED_LOOKBACK_HOURS);
         evidence.coverage_permille = None;
         let missing_coverage = publish_one(&evidence, 3, 3, &mut log);
-        let fields: Vec<&str> = missing_coverage.lines().nth(1).unwrap().split(',').collect();
+        let fields: Vec<&str> = missing_coverage
+            .lines()
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .collect();
         assert_eq!(fields[0], id.as_str());
         assert_eq!(fields[5], "no_coverage");
         assert_eq!(fields[7], "absent");
         assert_eq!(fields[10], "not_assessed");
         assert_eq!(fields[11], "missing_coverage_observation");
         assert_eq!(log.len(), 1);
-        assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
 
         evidence.coverage_permille = Some(900);
         let recovered = publish_one(&evidence, 4, 4, &mut log);
@@ -1037,11 +1050,85 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
     }
 }
 
+#[test]
+fn bounded_lookback_hour_maximum_prices_and_overage_replaces_success_as_unknown() {
+    let (resource, _) = fixture();
+    let index = price_index();
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let max_hours = UsageQuantity::new(
+            Unit::Hours,
+            DecimalScaled::from_scaled(720_i128 * 10_000_000_000),
+        )
+        .unwrap();
+        let max_price = priced(&index, max_hours);
+        let maximum = evidence(&resource, max_hours, Some(max_price), plan_kind);
+        let mut log = FindingLog::new();
+        let accepted = publish_batch(
+            &[PublicationRequest {
+                id,
+                evidence: &maximum,
+                observation: publication(1, 1),
+            }],
+            &mut log,
+        )
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .unwrap();
+        let fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[7], "gross");
+        assert_eq!(fields[8], "144000000");
+        assert_eq!(fields[10], "flagged_priced");
+
+        let over_max_hours = UsageQuantity::new(
+            Unit::Hours,
+            DecimalScaled::from_scaled(721_i128 * 10_000_000_000),
+        )
+        .unwrap();
+        let over_max_price = priced(&index, over_max_hours);
+        let over_max = evidence(&resource, over_max_hours, Some(over_max_price), plan_kind);
+        let rejected = publish_batch(
+            &[PublicationRequest {
+                id,
+                evidence: &over_max,
+                observation: publication(2, 2),
+            }],
+            &mut log,
+        )
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .unwrap();
+        let fields: Vec<&str> = rejected.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[5], "no_coverage");
+        assert_eq!(fields[7], "absent");
+        assert_eq!(fields[10], "not_assessed");
+        assert_eq!(fields[11], "invalid_quantity");
+        assert_eq!(fields[15], "collect_missing");
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 32, rng_seed: RngSeed::Fixed(20816), ..ProptestConfig::default() })]
     #[test]
     fn public_batch_preserves_bounded_hour_cost_and_replaces_adverse_state(
-        hours in 1_u16..1001_u16,
+        hours in 1_u16..721_u16,
         coverage in 949_i128..952_i128,
     ) {
         let (resource, _) = fixture();
