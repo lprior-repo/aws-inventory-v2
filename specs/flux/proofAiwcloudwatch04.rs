@@ -14,7 +14,11 @@ pub fn unused_stream_exact_and_adjacent(days: i128, lookback: i128) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(observed: bool, days: i128, lookback: i128) -> bool[observed && days >= 0 && lookback > 0]))]
-pub fn age_input_gate_covers_missing_and_invalid_values(observed: bool, days: i128, lookback: i128) -> bool {
+pub fn age_input_gate_covers_missing_and_invalid_values(
+    observed: bool,
+    days: i128,
+    lookback: i128,
+) -> bool {
     flux_core::age_input_is_admissible(observed, days, lookback)
 }
 
@@ -49,7 +53,10 @@ pub fn nonpositive_stream_lookback_is_rejected() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(records_known: bool, records: i128) -> bool[records_known && records >= 0]))]
-pub fn record_quantity_gate_covers_missing_and_negative(records_known: bool, records: i128) -> bool {
+pub fn record_quantity_gate_covers_missing_and_negative(
+    records_known: bool,
+    records: i128,
+) -> bool {
     flux_core::record_quantity_is_admissible(records_known, records)
 }
 
@@ -78,14 +85,16 @@ pub fn negative_offer_amount_is_rejected() -> bool {
     flux_core::offer_amount_is_admissible(-1)
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(records: i128{records >= 0}) -> i128[records / 1000 + if records % 1000 > 0 { 1 } else { 0 }]))]
 pub fn proven_records_round_up_to_whole_thousands(records: i128) -> i128 {
     flux_core::monthly_record_units(records)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
-pub fn stream_threshold_is_inclusive_but_requires_positive_cost(cost: i128, threshold: i128) -> bool {
+pub fn stream_threshold_is_inclusive_but_requires_positive_cost(
+    cost: i128,
+    threshold: i128,
+) -> bool {
     flux_core::stream_threshold_met(cost, threshold)
 }
 
@@ -142,6 +151,20 @@ pub fn one_record_over_thousand_rounds_up() -> i128 {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn exact_positive_threshold_is_included() -> bool {
     flux_core::stream_threshold_met(100, 100)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+pub fn one_record_offer_price_converts_to_default_threshold_cost() -> bool {
+    let offer_scaled_usd_per_update = 1_000_000_000i128;
+    let admissible = flux_core::offer_amount_is_admissible(offer_scaled_usd_per_update);
+    let monthly_rate_per_thousand =
+        flux_core::monthly_rate_from_offer_amount(offer_scaled_usd_per_update);
+    let monthly_cost = flux_core::monthly_record_units(1) * monthly_rate_per_thousand;
+    admissible
+        && monthly_rate_per_thousand == 100_000_000
+        && flux_core::monthly_record_units(1) == 1
+        && monthly_cost == 100_000_000
+        && flux_core::stream_threshold_met(monthly_cost, 100_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]

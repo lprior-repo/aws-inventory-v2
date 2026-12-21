@@ -83,10 +83,6 @@ impl CheckId {
 const DASHBOARD_LOOKBACK_DAYS: i128 = 90;
 const STREAM_LOOKBACK_DAYS: i128 = 7;
 const STREAM_THRESHOLD_USD_MICROS: i128 = 100_000_000;
-// The metric-stream rule accepts only this AWS offer identity. It is policy
-// metadata for the resolver, not a caller-selectable scalar price.
-#[cfg(not(inventory_verus))]
-const METRIC_STREAM_OFFER_SKU: &str = "CW-STREAM-SKU";
 
 /// Immutable source, policy and remediation metadata for a stable check ID.
 #[cfg(not(inventory_verus))]
@@ -507,10 +503,11 @@ impl StreamRates {
     }
 
     /// Resolve one exact OnDemand MetricUpdate price for this resource, day,
-    /// AWS region, USD currency, SKU, and CloudWatch dimensions. Only matching
-    /// offer evidence can produce a reportable rate. The price-list amount is
-    /// converted from USD per update (ten-decimal scale) to USD micros per
-    /// thousand updates.
+    /// AWS region, USD currency, and CloudWatch product dimensions. `sku` is
+    /// only a lookup selector: admissibility comes from the indexed product
+    /// attributes, matching service/region, rate dimension, unit, source, and
+    /// resource/time bindings. The price-list amount is converted from USD per
+    /// update (ten-decimal scale) to USD micros per thousand updates.
     #[cfg(not(inventory_verus))]
     pub fn resolve(
         index: &PriceIndex,
@@ -530,6 +527,7 @@ impl StreamRates {
             return Self::unresolved();
         };
         if index.partition() != Partition::Aws
+            || resource.kind.as_str() != "AWS::CloudWatch::MetricStream"
             || index.source_date() != date
             || index.region() != &resource.region
             || !publication_time_available(
@@ -540,8 +538,19 @@ impl StreamRates {
         {
             return Self::unresolved();
         }
+        // Resolve the caller's symbol only when it names a product with the
+        // required catalog dimensions. The symbol itself grants no authority.
+        let Some(indexed_offer) = index.sku(sku, dimensions) else {
+            return Self::unresolved();
+        };
+        if indexed_offer.product_family() != Some("Metrics")
+            || !exact_product_dimension(dimensions, "regionCode", resource.region.as_str())
+            || !exact_product_dimension(dimensions, "servicecode", "AmazonCloudWatch")
+        {
+            return Self::unresolved();
+        }
         let candidates = [RateCandidate {
-            sku: METRIC_STREAM_OFFER_SKU,
+            sku,
             dimension_code,
         }];
         let query = ItemRateQuery {
@@ -562,8 +571,7 @@ impl StreamRates {
         };
         let offer = resolved.offer();
         let rate = resolved.rate();
-        if offer.sku() != METRIC_STREAM_OFFER_SKU
-            || offer.sku() != sku
+        if !std::ptr::eq(offer, indexed_offer)
             || rate.dimension_code() != dimension_code
             || rate.unit() != "MetricUpdate"
             || rate.amount().currency() != currency
@@ -579,7 +587,9 @@ impl StreamRates {
         let Some(per_1000_records_month) = scaled.checked_div(10) else {
             return Self::unresolved();
         };
-        if per_1000_records_month != flux_core::monthly_rate_from_offer_amount(scaled) {
+        if per_1000_records_month != flux_core::monthly_rate_from_offer_amount(scaled)
+            || per_1000_records_month.checked_mul(10) != Some(scaled)
+        {
             return Self::unresolved();
         }
         let Some(offer_binding) = offer_binding(index, offer, rate, at) else {
@@ -645,6 +655,13 @@ verus! {
 }
 
 #[cfg(not(inventory_verus))]
+fn exact_product_dimension(dimensions: &[(&str, &str)], key: &str, expected: &str) -> bool {
+    let mut matching = dimensions.iter().filter(|(name, _)| *name == key);
+    matching
+        .next()
+        .is_some_and(|(_, value)| *value == expected && matching.next().is_none())
+}
+
 fn offer_binding(
     index: &PriceIndex,
     offer: &SkuOffer,
@@ -686,6 +703,7 @@ fn offer_binding(
         date.day().to_be_bytes().as_slice(),
         index.region().as_str().as_bytes(),
         offer.sku().as_bytes(),
+        offer.product_family()?.as_bytes(),
         rate.dimension_code().as_bytes(),
         rate.offer_term_code().as_bytes(),
         rate.unit().as_bytes(),

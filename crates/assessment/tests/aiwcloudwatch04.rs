@@ -24,7 +24,9 @@ use proptest::prelude::*;
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const SCOPE: &[u8] = b"aws/123456789012";
-const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+// Synthetic, in-memory fixture exercising indexed-offer binding. This is not
+// represented as an authentic AWS catalog record or live AWS price.
+const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
 
 fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -617,47 +619,64 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         "CW-STREAM-SKU.T1.Update",
         &[
             ("regionCode", key.region.as_str()),
-            ("servicecode", "AmazonCloudWatch")
+            ("servicecode", "AmazonCloudWatch"),
         ],
         OBSERVED_AT_MS,
     );
     assert_eq!(wrong_caller_rate, StreamRates::unresolved());
-    let wrong_sku_offer = STREAM_OFFER.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
-    let wrong_sku_index = ingest_offer_file(
-        Partition::Aws,
-        key.region.clone(),
-        wrong_sku_offer.as_bytes(),
-    )?;
-    assert_eq!(
-        StreamRates::resolve(
-            &wrong_sku_index,
-            &key,
-            "CALLER-SUPPLIED-PRICE",
-            "CALLER-SUPPLIED-PRICE.T1.Update",
-            &[
-                ("regionCode", key.region.as_str()),
-                ("servicecode", "AmazonCloudWatch")
-            ],
-            OBSERVED_AT_MS,
-        ),
-        StreamRates::unresolved()
-    );
-    let mut wrong_sku_input = input(
+    let mut unbound_sku_input = input(
         CheckId::UnusedMetricStream,
         &key,
         stream_evidence(),
-        b"cw://wrong-sku-stream-rate",
+        b"cw://unbound-arbitrary-sku",
     );
-    wrong_sku_input.rates = wrong_caller_rate;
-    let wrong_sku_assessment = assess(wrong_sku_input)?;
+    unbound_sku_input.rates = wrong_caller_rate;
+    let unbound_sku_assessment = assess(unbound_sku_input)?;
     assert_eq!(
-        wrong_sku_assessment.classification(),
+        unbound_sku_assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(wrong_sku_assessment.amount(), None);
+    assert_eq!(unbound_sku_assessment.amount(), None);
     assert_eq!(
-        publish(&[&wrong_sku_assessment])?,
+        publish(&[&unbound_sku_assessment])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+    );
+    let arbitrary_sku_offer = STREAM_OFFER.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
+    let arbitrary_sku_index = ingest_offer_file(
+        Partition::Aws,
+        key.region.clone(),
+        arbitrary_sku_offer.as_bytes(),
+    )?;
+    let arbitrary_bound_rate = StreamRates::resolve(
+        &arbitrary_sku_index,
+        &key,
+        "CALLER-SUPPLIED-PRICE",
+        "CALLER-SUPPLIED-PRICE.T1.Update",
+        &[
+            ("regionCode", key.region.as_str()),
+            ("servicecode", "AmazonCloudWatch"),
+        ],
+        OBSERVED_AT_MS,
+    );
+    assert_ne!(arbitrary_bound_rate, StreamRates::unresolved());
+    let mut arbitrary_sku_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://arbitrary-sku-stream-rate",
+    );
+    arbitrary_sku_input.rates = arbitrary_bound_rate;
+    let arbitrary_sku_assessment = assess(arbitrary_sku_input)?;
+    assert_eq!(
+        arbitrary_sku_assessment.classification(),
+        Classification::Priced {
+            monthly_savings: 3_000_000_000
+        }
+    );
+    assert_eq!(arbitrary_sku_assessment.amount(), Some("3000"));
+    assert_eq!(
+        publish(&[&arbitrary_sku_assessment])?,
+        expected_row(Some("3000"), "known")
     );
     assert_eq!(
         stream_rates(&key, OBSERVED_AT_MS + 86_400_000),
@@ -994,9 +1013,12 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
 #[test]
 fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
     let key = stream_key()?;
-    for (records, expected, expected_basis, amount, csv) in [
+    // Synthetic indexed prices model the default $100 threshold with exact
+    // one-record costs on either side; no fixture is represented as an AWS
+    // catalog quote.
+    for (price, expected, expected_basis, amount, csv) in [
         (
-            99_000,
+            "0.099",
             Classification::BelowThreshold {
                 monthly_cost: 99_000_000,
             },
@@ -1007,7 +1029,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
             SAVINGS_CSV_HEADER.to_string(),
         ),
         (
-            100_000,
+            "0.1",
             Classification::Priced {
                 monthly_savings: 100_000_000,
             },
@@ -1018,7 +1040,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
             expected_row(Some("100"), "known"),
         ),
         (
-            101_000,
+            "0.101",
             Classification::Priced {
                 monthly_savings: 101_000_000,
             },
@@ -1030,14 +1052,15 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         ),
     ] {
         let mut evidence = stream_evidence();
-        evidence.monthly_metric_records = Some(records);
+        evidence.monthly_metric_records = Some(1);
         let mut input = input(
             CheckId::UnusedMetricStream,
             &key,
             evidence,
             b"cw://stream-threshold",
         );
-        input.rates = stream_rates(&key, OBSERVED_AT_MS);
+        let offer = STREAM_OFFER.replace("\"0.003\"", &format!("\"{price}\""));
+        input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &offer);
         let assessment = assess(input)?;
         assert_eq!(assessment.classification(), expected);
         assert_eq!(
@@ -1162,8 +1185,12 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         stream_evidence(),
         b"cw://stream-conflict",
     );
-    at_input.evidence.monthly_metric_records = Some(100_000);
-    at_input.rates = stream_rates(&key, OBSERVED_AT_MS);
+    at_input.evidence.monthly_metric_records = Some(1);
+    at_input.rates = stream_rate_with_offer(
+        &key,
+        OBSERVED_AT_MS,
+        &STREAM_OFFER.replace("\"0.003\"", "\"0.1\""),
+    );
     let at = assess(at_input)?;
     let expected_at = expected_row(Some("100"), "known");
     assert_eq!(publish(&[&at])?, expected_at);

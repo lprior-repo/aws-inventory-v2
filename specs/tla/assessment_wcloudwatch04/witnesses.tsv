@@ -1,6 +1,7 @@
 # Positive offer acceptance and USD savings are covered by the happy safety/witness pair.
 # Existing failure, edge, recovery and missing-record paths retain distinct traces.
 # Each malformed offer binding below is an independent one-call not-assessed trace.
+# Service, product family and resource-kind mismatches are explicit too.
 AssessmentWcloudwatch04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWcloudwatch04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcloudwatch04.future-publication-instant.expect-counterexample.cfg	12	Invariant NotReachedFuturePublicationInstant is violated.
@@ -19,4 +20,9 @@ AssessmentWcloudwatch04.wrong-price-dimension.expect-counterexample.cfg	12	Invar
 AssessmentWcloudwatch04.wrong-publication.expect-counterexample.cfg	12	Invariant NotReachedWrongPublication is violated.
 AssessmentWcloudwatch04.wrong-region.expect-counterexample.cfg	12	Invariant NotReachedWrongRegion is violated.
 AssessmentWcloudwatch04.wrong-sku.expect-counterexample.cfg	12	Invariant NotReachedWrongSku is violated.
+AssessmentWcloudwatch04.unbound-arbitrary-sku.expect-counterexample.cfg	12	Invariant NotReachedUnboundArbitrarySku is violated.
+AssessmentWcloudwatch04.unbound-source.expect-counterexample.cfg	12	Invariant NotReachedUnboundSource is violated.
+AssessmentWcloudwatch04.wrong-service.expect-counterexample.cfg	12	Invariant NotReachedWrongService is violated.
+AssessmentWcloudwatch04.wrong-family.expect-counterexample.cfg	12	Invariant NotReachedWrongFamily is violated.
+AssessmentWcloudwatch04.wrong-resource-kind.expect-counterexample.cfg	12	Invariant NotReachedWrongResourceKind is violated.
 AssessmentWcloudwatch04.wrong-unit.expect-counterexample.cfg	12	Invariant NotReachedWrongUnit is violated.

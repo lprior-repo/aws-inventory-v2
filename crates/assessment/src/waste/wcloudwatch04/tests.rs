@@ -72,21 +72,77 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties()
         kind: Kind::parse("AWS::CloudWatch::MetricStream")?,
         id: ResourceId::parse("stream-prod")?,
     };
-    let offer = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+    // Synthetic parser fixture only; not an AWS catalog record. It tests that
+    // the indexed product and its offer dimensions, not a symbol allowlist,
+    // authorize the rate.
+    let offer = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
     let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes())?;
     let dimensions = [
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonCloudWatch"),
     ];
-    let wrong_sku_offer = offer.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
-    let wrong_sku_index = ingest_offer_file(
+    // A different, otherwise identical symbol is admissible when the indexed
+    // product itself carries the exact service and regional dimensions.
+    let arbitrary_bound_offer = offer.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
+    let arbitrary_bound_index = ingest_offer_file(
         Partition::Aws,
         resource.region.clone(),
-        wrong_sku_offer.as_bytes(),
+        arbitrary_bound_offer.as_bytes(),
+    )?;
+    let arbitrary_bound_rate = StreamRates::resolve(
+        &arbitrary_bound_index,
+        &resource,
+        "CALLER-SUPPLIED-PRICE",
+        "CALLER-SUPPLIED-PRICE.T1.Update",
+        &dimensions,
+        1_735_689_600_000,
+    );
+    assert_ne!(arbitrary_bound_rate, StreamRates::unresolved());
+    assert!(arbitrary_bound_rate.is_bound_to(&resource, 1_735_689_600_000));
+
+    let untrusted_dimensions_offer = offer
+        .replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE")
+        .replace("AmazonCloudWatch", "UntrustedService");
+    let untrusted_dimensions_index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        untrusted_dimensions_offer.as_bytes(),
+    )?;
+    let untrusted_dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "UntrustedService"),
+    ];
+    assert_eq!(
+        StreamRates::resolve(
+            &untrusted_dimensions_index,
+            &resource,
+            "CALLER-SUPPLIED-PRICE",
+            "CALLER-SUPPLIED-PRICE.T1.Update",
+            &untrusted_dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &resource,
+            "ARBITRARY-UNBOUND-SYMBOL",
+            "CW-STREAM-SKU.T1.Update",
+            &dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+    let wrong_family_offer = arbitrary_bound_offer.replace("Metrics", "UntrustedFamily");
+    let wrong_family_index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        wrong_family_offer.as_bytes(),
     )?;
     assert_eq!(
         StreamRates::resolve(
-            &wrong_sku_index,
+            &wrong_family_index,
             &resource,
             "CALLER-SUPPLIED-PRICE",
             "CALLER-SUPPLIED-PRICE.T1.Update",
@@ -95,10 +151,25 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties()
         ),
         StreamRates::unresolved(),
     );
+    let wrong_kind_resource = ResourceKey {
+        kind: Kind::parse("AWS::CloudWatch::Dashboard")?,
+        ..resource.clone()
+    };
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &wrong_kind_resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
     let stale_index = ingest_offer_file(
         Partition::Aws,
         resource.region.clone(),
-        br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"EUR":"0.003"}}}}}}}}"#,
+        br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"EUR":"0.003"}}}}}}}}"#,
     )?;
     assert_eq!(
         StreamRates::resolve(

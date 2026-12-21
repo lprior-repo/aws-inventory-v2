@@ -129,6 +129,7 @@ pub fn witness_production_cost_boundaries() {
 }
 
 pub fn witness_production_threshold_boundaries() {
+    assert(stream_monthly_cost(1, Some(100_000_000i128)) == Ok(100_000_000i128));
     assert(threshold_classification(100_000_000, 100_000_000) == (Classification::Priced {
         monthly_savings: 100_000_000,
     }));
