@@ -145,12 +145,20 @@ Classify(ev) ==
 
 AmountBasis(ev) == IF Classify(ev) = "priced" THEN "gross" ELSE "absent"
 
+FactReasonCode(ev) ==
+    IF Classify(ev) = "priced" THEN "none"
+    ELSE "field-absent"
+
+LedgerOutcome(ev) == "published"
+
 Savings(ev) == IF Classify(ev) = "priced"
                THEN Checked(ev.bytes,
                             IF ev.check = ExpiredCheck THEN ev.rate ELSE ev.copyRate)
                ELSE NoValue
 
 Result(ev) == [classification |-> Classify(ev),
+               intakeOutcome |-> LedgerOutcome(ev),
+               factReasonCode |-> FactReasonCode(ev),
                amountBasis |-> AmountBasis(ev),
                savings |-> Savings(ev), evidence |-> ev]
 
@@ -168,8 +176,10 @@ Calls ==
                                            RedundantIneligibleScope, RedundantHealthy>>
 CallLimit == Len(Calls)
 
-NoResult == [classification |-> "none", amountBasis |-> "absent",
-             savings |-> NoValue, evidence |-> ExpiredHealthy]
+NoResult == [classification |-> "none", intakeOutcome |-> "none",
+             factReasonCode |-> "none", amountBasis |-> "absent",
+             savings |-> NoValue,
+             evidence |-> ExpiredHealthy]
 ResultDomain == {NoResult} \cup {Result(ev) : ev \in AllEvidence}
 
 VARIABLES phase, call, current_result, history, publication
@@ -260,6 +270,19 @@ MissingPriceIsAbsent ==
         /\ Classify(ev) = "not-assessed-missing-rate"
         /\ AmountBasis(ev) = "absent"
         /\ Savings(ev) = NoValue
+
+\* Keep typed policy classification beside the shared generic fact reason;
+\* unpriced outcomes use FieldAbsent without inventing a shared reason.
+ConsumerClassificationAndFactReasonStayDistinct ==
+    /\ \A ev \in AllEvidence :
+          Result(ev).intakeOutcome = "published"
+          /\ Result(ev).classification = Classify(ev)
+          /\ Result(ev).factReasonCode = FactReasonCode(ev)
+    /\ Classify(ExpiredNoLifecycle) = "not-assessed-missing-lifecycle"
+    /\ Result(ExpiredNoLifecycle).factReasonCode = "field-absent"
+    /\ Classify(ExpiredLegalHold) = "excluded-legal-hold"
+    /\ Result(ExpiredLegalHold).factReasonCode = "field-absent"
+
 
 MissingScopeCannotPrice ==
     \A ev \in {ExpiredMissingScope, ExpiredUnknownScope,

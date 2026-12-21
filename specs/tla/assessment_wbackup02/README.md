@@ -19,6 +19,7 @@ classification → history append → priced-only publication.
 | `TypeOK` | Variables stay in bounded domains. |
 | `EvidenceWellFormed` | Evidence domains are finite and bounded. |
 | `OnlyPricedPublication` | Only priced results publish, at or above the threshold (`wbackup02.rs:threshold_classification`). |
+| `ConsumerClassificationAndFactReasonStayDistinct` | The policy consumer retains typed exclusions/missing-signal classification while the shared fact schema continues to express unpriced results as `FieldAbsent`. |
 | `OverflowNeverPrices` | `bytes*rate` overflow → `not-assessed-overflow`, amount absent (`wbackup02.rs:checked_product` → `NotAssessedReason::ArithmeticOverflow`). |
 | `MissingPriceIsAbsent` | Missing storage-rate evidence is not assessed and emits no savings amount. |
 | `MissingScopeCannotPrice` | Missing or unknown resource scope blocks a source-priced result from becoming a savings claim. |

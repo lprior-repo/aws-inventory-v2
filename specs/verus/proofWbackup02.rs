@@ -480,6 +480,29 @@ proof fn witness_zero_cost_never_prices() {
         == Classification::BelowThreshold { delta: 0 });
 }
 
+/// Non-priced assessment still retains typed window failure at the classifier.
+proof fn witness_missing_window_retains_reason() {
+    let base = expired_vol(Some(45), 100, 10);
+    let ev = RecoveryPointEvidence {
+        observed_window_days: None,
+        subject_id: base.subject_id,
+        kind: base.kind,
+        primary_region: base.primary_region,
+        copy_region: base.copy_region,
+        copy_region_dr_role: base.copy_region_dr_role,
+        copy_region_inventory_complete: base.copy_region_inventory_complete,
+        legal_hold: base.legal_hold,
+        vault_lock: base.vault_lock,
+        lifecycle_configured: base.lifecycle_configured,
+        days_since_expiry: base.days_since_expiry,
+        storage_bytes: base.storage_bytes,
+        storage_rate_per_byte_month: base.storage_rate_per_byte_month,
+        copy_storage_rate_per_byte_month: base.copy_storage_rate_per_byte_month,
+    };
+    assert(classify(CheckId::ExpiredRecoveryPoint, ev, policy_default())
+        == Classification::NotAssessed(NotAssessedReason::MissingObservationWindow));
+}
+
 /// Production API witness: the public classifier computes the exact savings
 /// for a one-byte priced point at one USD per byte-month (1,000,000 micros).
 proof fn witness_usd_micros_are_not_whole_dollars() {

@@ -21,7 +21,9 @@
 //! canonical [`ResourceKey::digest`]) and is matched across every retained
 //! provenance, so a finding can never be attributed across accounts,
 //! regions or kinds. Subject keys longer than the ledger's subject-key bound
-//! fail closed.
+//! fail closed. [`BackupIntakeResult`] also exposes the typed classifier
+//! outcome next to the ledger outcome, tied to the exact check, evidence,
+//! borrowed resource identity, and period used for the same intake.
 //!
 //! # Borrow model
 //!
@@ -105,6 +107,45 @@ fn finding_scope_matches(resource: &ResourceKey, finding: &Finding) -> bool {
 pub const BACKUP_RULE_ID: &[u8] = b"wbackup02.expired_recovery_point";
 pub const REDUNDANT_BACKUP_RULE_ID: &[u8] = b"wbackup02.redundant_cross_region_copy";
 pub const BACKUP_RULE_VERSION: &[u8] = b"1";
+
+/// Public result of classifying and recording one recovery-point observation.
+/// The typed classification remains available beside the generic ledger outcome
+/// and is bound to the exact check, resource scope, and period used for intake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackupIntakeResult<'resource> {
+    intake_outcome: BackupIntakeOutcome,
+    check: CheckId,
+    classification: Classification,
+    evidence: RecoveryPointEvidence,
+    resource: &'resource ResourceKey,
+    period: u64,
+}
+
+impl<'resource> BackupIntakeResult<'resource> {
+    pub fn intake_outcome(self) -> BackupIntakeOutcome {
+        self.intake_outcome
+    }
+
+    pub fn check(self) -> CheckId {
+        self.check
+    }
+
+    pub fn classification(self) -> Classification {
+        self.classification
+    }
+
+    pub fn evidence(self) -> RecoveryPointEvidence {
+        self.evidence
+    }
+
+    pub fn resource(self) -> &'resource ResourceKey {
+        self.resource
+    }
+
+    pub fn period(self) -> u64 {
+        self.period
+    }
+}
 
 /// Internal ledger entry created only by the classification adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,23 +396,24 @@ impl BackupIntake {
     /// derived from the executable classifier. The evidence's storage rates
     /// are USD micros per byte-month; classification's result remains USD
     /// micros as it flows into the ledger and its decimal-USD consumers.
-    pub fn record_classified<'a>(
+    pub fn record_classified<'a, 'resource>(
         &'a self,
         builder: &mut ViewBuilder<'a>,
         check: CheckId,
         evidence: RecoveryPointEvidence,
         policy: BackupPolicy,
-        resource: &'_ ResourceKey,
+        resource: &'resource ResourceKey,
         evidence_source: &'_ [u8],
         evidence_reference: EvidenceReference,
         period: u64,
         observed_at_ms: u64,
         section_id: &str,
-    ) -> Result<BackupIntakeOutcome, BackupIntakeError> {
+    ) -> Result<BackupIntakeResult<'resource>, BackupIntakeError> {
         // The check ID, evidence, policy and provenance metadata are explicit
         // inputs to a single operation so there is no caller-supplied amount
         // or rule ID to drift from the classifier's result.
-        let monthly_savings_micros = match classify(check, evidence, policy) {
+        let classification = classify(check, evidence, policy);
+        let monthly_savings_micros = match classification {
             Classification::Priced { monthly_savings } => match u64::try_from(monthly_savings) {
                 Ok(amount) => Some(amount),
                 Err(_) => {
@@ -388,7 +430,7 @@ impl BackupIntake {
             CheckId::ExpiredRecoveryPoint => BACKUP_RULE_ID,
             CheckId::RedundantCrossRegionCopy => REDUNDANT_BACKUP_RULE_ID,
         };
-        self.record(
+        let intake_outcome = self.record(
             builder,
             BackupObservation {
                 rule_id,
@@ -401,7 +443,15 @@ impl BackupIntake {
                 monthly_savings_micros,
             },
             section_id,
-        )
+        )?;
+        Ok(BackupIntakeResult {
+            intake_outcome,
+            check,
+            classification,
+            evidence,
+            resource,
+            period,
+        })
     }
 
     /// Record the classified observation and publish or replace the current

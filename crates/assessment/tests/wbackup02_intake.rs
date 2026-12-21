@@ -75,6 +75,7 @@ fn record_backup_observation<'a>(
         observation.observed_at_ms,
         section_id,
     )
+    .map(|result| result.intake_outcome())
 }
 
 fn key() -> inventory_core::inventory::ResourceKey {
@@ -788,7 +789,7 @@ fn zero_cost_classifier_result_does_not_publish_a_savings_claim() {
             1,
             1_000,
             SECTION,
-        ),
+        ).map(|result| result.intake_outcome()),
         Ok(BackupIntakeOutcome::Published)
     );
     let identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
@@ -893,36 +894,40 @@ fn classified_record_api_derives_identity_and_amount_from_classifier() {
     let key = key();
     let mut intake = BackupIntake::new();
     let mut builder = ViewBuilder::new();
-    assert_eq!(
-        intake.record_classified(
-            &mut builder,
-            CheckId::ExpiredRecoveryPoint,
-            RecoveryPointEvidence {
-                subject_id: 7,
-                kind: RecoveryPointKind::AwsBackupVault,
-                primary_region: 1,
-                copy_region: None,
-                copy_region_dr_role: None,
-                copy_region_inventory_complete: None,
-                legal_hold: Some(false),
-                vault_lock: Some(false),
-                lifecycle_configured: Some(true),
-                days_since_expiry: Some(45),
-                observed_window_days: Some(31),
-                storage_bytes: Some(100),
-                storage_rate_per_byte_month: Some(10),
-                copy_storage_rate_per_byte_month: Some(10),
-            },
-            BackupPolicy::aws_default(),
-            &key,
-            SOURCE,
-            EvidenceReference::from_bytes([6; 32]),
-            1,
-            1_000,
-            SECTION,
-        ),
-        Ok(BackupIntakeOutcome::Published)
-    );
+    let result = intake.record_classified(
+        &mut builder,
+        CheckId::ExpiredRecoveryPoint,
+        RecoveryPointEvidence {
+            subject_id: 7,
+            kind: RecoveryPointKind::AwsBackupVault,
+            primary_region: 1,
+            copy_region: None,
+            copy_region_dr_role: None,
+            copy_region_inventory_complete: None,
+            legal_hold: Some(false),
+            vault_lock: Some(false),
+            lifecycle_configured: Some(true),
+            days_since_expiry: Some(45),
+            observed_window_days: Some(31),
+            storage_bytes: Some(100),
+            storage_rate_per_byte_month: Some(10),
+            copy_storage_rate_per_byte_month: Some(10),
+        },
+        BackupPolicy::aws_default(),
+        &key,
+        SOURCE,
+        EvidenceReference::from_bytes([6; 32]),
+        1,
+        1_000,
+        SECTION,
+    ).expect("record classified evidence");
+    assert_eq!(result.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(result.check(), CheckId::ExpiredRecoveryPoint);
+    assert_eq!(result.classification(), Classification::Priced { monthly_savings: 1_000 });
+    assert_eq!(result.evidence().storage_bytes, Some(100));
+    assert_eq!(result.evidence().storage_rate_per_byte_month, Some(10));
+    assert_eq!(result.resource(), &key);
+    assert_eq!(result.period(), 1);
     let findings = builder.section(SECTION).expect("published section").findings();
     assert_eq!(findings.len(), 1);
     let finding = findings[0].finding();
@@ -933,6 +938,88 @@ fn classified_record_api_derives_identity_and_amount_from_classifier() {
             usd_micros: 1_000,
         }
     );
+}
+
+#[test]
+fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
+    let key = key();
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let missing_window = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: None,
+        copy_region_dr_role: None,
+        copy_region_inventory_complete: None,
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(45),
+        observed_window_days: None,
+        storage_bytes: Some(100),
+        storage_rate_per_byte_month: Some(10),
+        copy_storage_rate_per_byte_month: Some(10),
+    };
+    let missing = intake.record_classified(
+        &mut builder,
+        CheckId::ExpiredRecoveryPoint,
+        missing_window,
+        BackupPolicy::aws_default(),
+        &key,
+        SOURCE,
+        EvidenceReference::from_bytes([31; 32]),
+        31,
+        31_000,
+        "wbackup02.missing-window",
+    ).expect("publish missing-window observation");
+    let missing_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 31);
+    assert_eq!(
+        project(&builder, &missing_identity, 31, "USD", "wbackup02.missing-window"),
+        Err(BackupProjectionError::MissingAmount)
+    );
+    assert_eq!(missing.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(missing.check(), CheckId::ExpiredRecoveryPoint);
+    assert_eq!(missing.resource(), &key);
+    assert_eq!(missing.evidence().observed_window_days, None);
+    assert_eq!(missing.classification(), Classification::NotAssessed(
+        inventory_assessment::waste::wbackup02::NotAssessedReason::MissingObservationWindow
+    ));
+    assert_eq!(missing.period(), 31);
+    let missing_finding = builder.section("wbackup02.missing-window").expect("published missing result").findings()[0].finding();
+    assert_eq!(missing_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
+    assert_eq!(missing_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
+    assert_eq!(missing_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
+
+    let excluded = intake.record_classified(
+        &mut builder,
+        CheckId::ExpiredRecoveryPoint,
+        RecoveryPointEvidence { legal_hold: Some(true), ..missing_window },
+        BackupPolicy::aws_default(),
+        &key,
+        SOURCE,
+        EvidenceReference::from_bytes([32; 32]),
+        32,
+        32_000,
+        "wbackup02.excluded",
+    ).expect("publish excluded observation");
+    let excluded_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 32);
+    assert_eq!(
+        project(&builder, &excluded_identity, 32, "USD", "wbackup02.excluded"),
+        Err(BackupProjectionError::MissingAmount)
+    );
+    assert_eq!(excluded.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(excluded.check(), CheckId::ExpiredRecoveryPoint);
+    assert_eq!(excluded.resource(), &key);
+    assert_eq!(excluded.evidence().legal_hold, Some(true));
+    assert_eq!(excluded.classification(), Classification::Excluded(
+        inventory_assessment::waste::wbackup02::ExclusionReason::LegalHold
+    ));
+    assert_eq!(excluded.period(), 32);
+    let excluded_finding = builder.section("wbackup02.excluded").expect("published excluded result").findings()[0].finding();
+    assert_eq!(excluded_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
+    assert_eq!(excluded_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
+    assert_eq!(excluded_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
 }
 
 #[test]
@@ -968,7 +1055,7 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
             1,
             1_000,
             SECTION,
-        ),
+        ).map(|result| result.intake_outcome()),
         Ok(BackupIntakeOutcome::Published)
     );
     let old = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
@@ -1009,7 +1096,7 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
             3,
             3_000,
             SECTION,
-        ),
+        ).map(|result| result.intake_outcome()),
         Ok(BackupIntakeOutcome::Published)
     );
     let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
@@ -1121,7 +1208,7 @@ fn usd_micros_input_is_rendered_as_decimal_dollars_in_current_csv() {
             1,
             1_000,
             SECTION,
-        ),
+        ).map(|result| result.intake_outcome()),
         Ok(BackupIntakeOutcome::Published)
     );
     let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
