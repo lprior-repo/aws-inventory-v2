@@ -9,7 +9,8 @@ EXTENDS Naturals, Integers, FiniteSets, Sequences
 \* Lookback: expiry_days = 90; threshold: min_savings_cents = 1000.
 \* Quote bridge: source date and assessment date are at most 31 days apart;
 \* the selected AWS region/service/SKU/term scope rate is already effective and
-\* USD; its rate unit must match usage and usage must be proven monthly.
+\* USD; stack and member-resource identities, account/region, and service must
+\* match; its rate unit must match proven monthly usage.
 \* Amounts publish as cents only when the price-times-usage product is exact.
 \* An absent quote is distinct from an observed quote with missing quantity or
 \* from malformed, stale, wrong-currency, or wrong-unit data.
@@ -72,7 +73,8 @@ PolicyBound(id) ==
 PolicyRowsStable == \A id \in IDs : PolicyBound(id)
 QuoteValid(ev) ==
   IF ev.quoteCurrency = "USD" /\ QuoteDateValid(ev)
-      /\ ev.effectiveAge >= 0 /\ ev.awsScopeMatches /\ ev.termMatches
+      /\ ev.effectiveAge >= 0 /\ ev.awsScopeMatches
+      /\ ev.stackIdentityMatches /\ ev.resourceIdentityMatches /\ ev.termMatches
       /\ ev.priceUnit \in {"Requests", "Hours"}
       /\ ev.priceUnit = ev.usageUnit
       /\ ev.usagePeriod = "Monthly"
@@ -100,6 +102,7 @@ Classify(ev, id) ==
   ELSE IF ev.effectiveAge = "unobserved" THEN "not_assessed_stale_quote"
   ELSE IF ~CurrentQuoteDateValid(ev) \/ ev.effectiveAge < 0 THEN "not_assessed_stale_quote"
   ELSE IF ~ev.awsScopeMatches THEN "not_assessed_wrong_scope"
+  ELSE IF ~ev.stackIdentityMatches \/ ~ev.resourceIdentityMatches THEN "not_assessed_wrong_scope"
   ELSE IF ~ev.termMatches THEN "not_assessed_invalid_quote"
   ELSE IF ~ev.dimensionMatches THEN "not_assessed_invalid_quote"
   ELSE IF ev.usagePeriod # "Monthly" THEN "not_assessed_invalid_quote"
@@ -125,14 +128,17 @@ vars == <<evidence, assessed, published, phase, adverseSeen, recovered>>
 
 Init ==
   /\ phase = "assess"
-  /\ evidence = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
-                                     age |-> 120, protected |-> "unprotected", cost |-> 2500,
-                                     quoteCurrency |-> "USD", sourceAge |-> 0, quoteAge |-> 1, effectiveAge |-> 1,
-                                     awsScopeMatches |-> TRUE, termMatches |-> TRUE,
-                                     dimensionMatches |-> TRUE,
-                                     usagePeriod |-> "Monthly",
-                                     priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
-                                     monthlyQuantity |-> 25_000_000]]
+  /\ evidence' = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
+                                      age |-> 120, protected |-> "unprotected", cost |-> 2500,
+                                      quoteCurrency |-> "USD", sourceAge |-> 0, quoteAge |-> 1, effectiveAge |-> 1,
+                                      awsScopeMatches |-> TRUE,
+                                      stackIdentityMatches |-> TRUE,
+                                      resourceIdentityMatches |-> TRUE,
+                                      termMatches |-> TRUE,
+                                      dimensionMatches |-> TRUE,
+                                      usagePeriod |-> "Monthly",
+                                      priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
+                                      monthlyQuantity |-> 25_000_000]]
   /\ assessed = [s \in Subjects |-> {}]
   /\ published = [s \in Subjects |-> {}]
   /\ adverseSeen = FALSE
@@ -206,6 +212,20 @@ SetWrongScope(s) ==
   /\ adverseSeen' = TRUE
   /\ UNCHANGED <<assessed, published, recovered>>
 
+SetWrongStackIdentity(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].stackIdentityMatches = FALSE, ![s].cost = CostMissing]
+  /\ phase' = "dirty"
+  /\ adverseSeen' = TRUE
+  /\ UNCHANGED <<assessed, published, recovered>>
+
+SetWrongResourceIdentity(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].resourceIdentityMatches = FALSE, ![s].cost = CostMissing]
+  /\ phase' = "dirty"
+  /\ adverseSeen' = TRUE
+  /\ UNCHANGED <<assessed, published, recovered>>
+
 SetWrongDimension(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].dimensionMatches = FALSE, ![s].cost = CostMissing]
@@ -223,12 +243,6 @@ SetWrongUsagePeriod(s) ==
 SetWrongTerm(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].termMatches = FALSE, ![s].cost = CostMissing]
-  /\ phase' = "dirty"
-  /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
-SetWrongUsagePeriod(s) ==
-  /\ phase = "assess"
-  /\ evidence' = [evidence EXCEPT ![s].usagePeriod = "Annual", ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
   /\ UNCHANGED <<assessed, published, recovered>>
@@ -293,7 +307,10 @@ Recover ==
   /\ evidence' = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
                                       age |-> 120, protected |-> "unprotected", cost |-> 2500,
                                       quoteCurrency |-> "USD", sourceAge |-> 0, quoteAge |-> 1, effectiveAge |-> 1,
-                                      awsScopeMatches |-> TRUE, termMatches |-> TRUE,
+                                      awsScopeMatches |-> TRUE,
+                                      stackIdentityMatches |-> TRUE,
+                                      resourceIdentityMatches |-> TRUE,
+                                      termMatches |-> TRUE,
                                       dimensionMatches |-> TRUE,
                                       usagePeriod |-> "Monthly",
                                       priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
@@ -307,8 +324,9 @@ Next ==
   \/ (\E s \in Subjects :
         LoseObservation(s) \/ DropInterval(s) \/ LoseCost(s)
         \/ SetWrongCurrency(s) \/ SetStaleQuote(s) \/ SetFutureEffectiveDate(s)
-        \/ SetWrongScope(s) \/ SetWrongTerm(s) \/ SetWrongDimension(s)
-        \/ SetWrongUsagePeriod(s) \/ SetWrongUsageUnit(s) \/ LoseQuote(s)
+        \/ SetWrongScope(s) \/ SetWrongStackIdentity(s) \/ SetWrongResourceIdentity(s)
+        \/ SetWrongTerm(s) \/ SetWrongDimension(s) \/ SetWrongUsagePeriod(s)
+        \/ SetWrongUsageUnit(s) \/ LoseQuote(s)
         \/ SetNegativeAge(s) \/ SetNegativeCost(s)
         \/ SetProduction(s) \/ SetActive(s) \/ LoseEnvironment(s) \/ LoseProtection(s))
   \/ Recover
@@ -604,6 +622,32 @@ WrongScope(s) ==
   /\ published[s] = {}
 ReachedWrongScope == \E s \in Subjects : WrongScope(s)
 NotReachedWrongScope == ~ReachedWrongScope
+
+WrongStackIdentity(s) ==
+  /\ phase = "done"
+  /\ evidence[s].env = "sandbox"
+  /\ evidence[s].status = "update_complete"
+  /\ evidence[s].age >= 90
+  /\ evidence[s].protected = "unprotected"
+  /\ ~evidence[s].stackIdentityMatches
+  /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
+                     outcome |-> "not_assessed_wrong_scope"]}
+  /\ published[s] = {}
+ReachedWrongStackIdentity == \E s \in Subjects : WrongStackIdentity(s)
+NotReachedWrongStackIdentity == ~ReachedWrongStackIdentity
+
+WrongResourceIdentity(s) ==
+  /\ phase = "done"
+  /\ evidence[s].env = "sandbox"
+  /\ evidence[s].status = "update_complete"
+  /\ evidence[s].age >= 90
+  /\ evidence[s].protected = "unprotected"
+  /\ ~evidence[s].resourceIdentityMatches
+  /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
+                     outcome |-> "not_assessed_wrong_scope"]}
+  /\ published[s] = {}
+ReachedWrongResourceIdentity == \E s \in Subjects : WrongResourceIdentity(s)
+NotReachedWrongResourceIdentity == ~ReachedWrongResourceIdentity
 
 WrongTerm(s) ==
   /\ phase = "done"

@@ -13,6 +13,8 @@ AssessmentWother08.stale-quote.expect-violation.cfg	12	Invariant NotReachedStale
 AssessmentWother08.future-effective.expect-violation.cfg	12	Invariant NotReachedFutureEffectiveDate is violated.
 AssessmentWother08.unit-mismatch.expect-violation.cfg	12	Invariant NotReachedWrongUsageUnit is violated.
 AssessmentWother08.wrong-scope.expect-violation.cfg	12	Invariant NotReachedWrongScope is violated.
+AssessmentWother08.wrong-stack-identity.expect-violation.cfg	12	Invariant NotReachedWrongStackIdentity is violated.
+AssessmentWother08.wrong-resource-identity.expect-violation.cfg	12	Invariant NotReachedWrongResourceIdentity is violated.
 AssessmentWother08.wrong-term.expect-violation.cfg	12	Invariant NotReachedWrongTerm is violated.
 AssessmentWother08.dimension-mismatch.expect-violation.cfg	12	Invariant NotReachedWrongDimension is violated.
 AssessmentWother08.monthly-scope.expect-violation.cfg	12	Invariant NotReachedUsagePeriodMissing is violated.

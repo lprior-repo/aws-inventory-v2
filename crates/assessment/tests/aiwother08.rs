@@ -84,6 +84,9 @@ fn stack_evidence(protected: Option<bool>) -> StackEvidence {
     }
 }
 
+const STACK_ID: &str = "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-001";
+const RESOURCE_ID: &str = "arn:aws:lambda:us-east-1:123456789012:function:sandbox-handler";
+
 fn record<'a>(
     subject: i128,
     evidence: StackEvidence,
@@ -91,6 +94,10 @@ fn record<'a>(
 ) -> Record<'a> {
     Record {
         subject,
+        stack_id: STACK_ID,
+        resource_id: RESOURCE_ID,
+        resource_service: "lambda",
+        resource_service_code: SERVICE,
         evidence,
         price,
     }
@@ -101,7 +108,23 @@ fn quote<'a>(
     region: &'a Region,
     currency: Currency,
 ) -> StackPriceEvidence<'a> {
+    quote_for(STACK_ID, RESOURCE_ID, "lambda", SERVICE, index, region, currency)
+}
+
+fn quote_for<'a>(
+    stack_id: &'a str,
+    resource_id: &'a str,
+    resource_service: &'a str,
+    resource_service_code: &'a str,
+    index: &'a inventory_assessment::prices::p02::PriceIndex,
+    region: &'a Region,
+    currency: Currency,
+) -> StackPriceEvidence<'a> {
     StackPriceEvidence {
+        stack_id,
+        resource_id,
+        resource_service,
+        resource_service_code,
         index,
         region,
         service_code: SERVICE,
@@ -145,6 +168,19 @@ fn stable_check_ids_and_table_rows_are_registered() {
 fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quotes() {
     // Explicit synthetic fixture: $0.000001/request × 25,000,000 requests = $25/month.
     let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z", "USD");
+    let wrong_resource_service_quote = quote_for(
+        STACK_ID,
+        RESOURCE_ID,
+        "dynamodb",
+        "AmazonDynamoDB",
+        &index,
+        &region,
+        Currency::USD,
+    );
+    assert_eq!(
+        consume(&[record(35, stack_evidence(Some(false)), Some(wrong_resource_service_quote))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::WrongService)
+    );
     let priced = consume(&[record(
         11,
         stack_evidence(Some(false)),
@@ -328,18 +364,62 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         },
         good.price,
     );
-    assert!(
-        consume(&[no_interval])
-            .iter()
-            .all(|item| item.classification
-                == Classification::NotAssessed(NotAssessedReason::MissingLastUpdate))
+    assert_eq!(
+        consume(&[no_interval]),
+        vec![
+            Assessment {
+                subject: 23,
+                check: CheckId::SandboxStackExpiredCleanup,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
+            },
+            Assessment {
+                subject: 23,
+                check: CheckId::SandboxStackExpiredRetained,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
+            },
+        ]
     );
     let no_protection = record(24, stack_evidence(None), good.price);
-    assert!(
-        consume(&[no_protection])
-            .iter()
-            .all(|item| item.classification
-                == Classification::NotAssessed(NotAssessedReason::MissingProtection))
+    assert_eq!(
+        consume(&[no_protection]),
+        vec![
+            Assessment {
+                subject: 24,
+                check: CheckId::SandboxStackExpiredCleanup,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingProtection),
+            },
+            Assessment {
+                subject: 24,
+                check: CheckId::SandboxStackExpiredRetained,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingProtection),
+            },
+        ]
+    );
+    let unrelated_resource_quote = quote_for(
+        STACK_ID,
+        "arn:aws:lambda:us-east-1:123456789012:function:unrelated",
+        "lambda",
+        SERVICE,
+        &index,
+        &region,
+        Currency::USD,
+    );
+    assert_eq!(
+        consume(&[record(26, stack_evidence(Some(false)), Some(unrelated_resource_quote))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::WrongScope)
+    );
+    let unrelated_stack_quote = quote_for(
+        "arn:aws:cloudformation:us-east-1:123456789012:stack/other/stack-999",
+        RESOURCE_ID,
+        "lambda",
+        SERVICE,
+        &index,
+        &region,
+        Currency::USD,
+    );
+    assert_eq!(
+        consume(&[record(27, stack_evidence(Some(false)), Some(unrelated_stack_quote))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut wrong_unit = quote(&index, &region, Currency::USD);
     wrong_unit.monthly_quantity = UsageQuantity::new(
@@ -350,6 +430,20 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
     assert_eq!(
         consume(&[record(25, stack_evidence(Some(false)), Some(wrong_unit))])[0].classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuoteUnit)
+    );
+    let mut conflicting_resource = good;
+    conflicting_resource.resource_id = "arn:aws:lambda:us-east-1:123456789012:function:other";
+    assert_eq!(
+        consume(&[good, conflicting_resource]),
+        vec![Assessment {
+            subject: 21,
+            check: CheckId::SandboxStackExpiredCleanup,
+            classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        }, Assessment {
+            subject: 21,
+            check: CheckId::SandboxStackExpiredRetained,
+            classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        }]
     );
     let active = record(
         21,

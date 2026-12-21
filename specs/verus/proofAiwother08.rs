@@ -7,13 +7,15 @@ use wother08::*;
 
 verus! {
 
-/// Compact formal bridge for one resolved PriceIndex rate and proven monthly
-/// usage. Runtime constructs this obligation only after selecting the dated
-/// USD OnDemand offer and matching the AWS partition, region, service, SKU,
-/// rate dimension and proven monthly usage unit.
+/// Abstract arithmetic witness for dated/scoped/USD offer metadata and
+/// measured monthly usage. The witness values are synthetic, not an AWS
+/// offer claim. The proof calls the runtime's cents conversion helper, but
+/// does not prove PriceIndex selection or the provenance of its inputs.
 #[derive(Clone, Copy)]
 struct PriceOfferBridge {
-    publication_age_days: i128,
+    source_date_day: i128,
+    assessment_date_day: i128,
+    effective_date_day: i128,
     effective_age_days: i128,
     aws_scope_matches: bool,
     usd: bool,
@@ -24,16 +26,21 @@ struct PriceOfferBridge {
 }
 
 open spec fn price_offer_bridge_valid(bridge: PriceOfferBridge) -> bool {
-    0 <= bridge.publication_age_days <= 31 && bridge.effective_age_days >= 0
+    0 <= bridge.assessment_date_day - bridge.source_date_day <= 31
+        && bridge.effective_date_day <= bridge.assessment_date_day
+        && bridge.effective_age_days == bridge.assessment_date_day - bridge.effective_date_day
+        && bridge.effective_age_days >= 0
         && bridge.aws_scope_matches && bridge.usd && bridge.unit_matches
-        && bridge.rate_microusd_per_unit >= 0 && bridge.monthly_quantity >= 0
-        && bridge.rate_microusd_per_unit * bridge.monthly_quantity == bridge.monthly_cost_cents
-        * 10_000
+        && bridge.rate_microusd_per_unit >= 0 && bridge.monthly_quantity > 0
+        && bridge.rate_microusd_per_unit * bridge.monthly_quantity
+            == bridge.monthly_cost_cents * 10_000
 }
 
 proof fn witness_quote_bridge_contract() {
     let offer = PriceOfferBridge {
-        publication_age_days: 1,
+        source_date_day: 20_788,
+        assessment_date_day: 20_789,
+        effective_date_day: 20_788,
         effective_age_days: 1,
         aws_scope_matches: true,
         usd: true,
@@ -43,18 +50,21 @@ proof fn witness_quote_bridge_contract() {
         monthly_cost_cents: 2500,
     };
     assert(price_offer_bridge_valid(offer));
-    assert(offer.rate_microusd_per_unit * offer.monthly_quantity == offer.monthly_cost_cents
-        * 10_000);
+    assert(offer.rate_microusd_per_unit * offer.monthly_quantity
+        == offer.monthly_cost_cents * 10_000);
     assert(policy_cleanup().min_savings_cents == 1000);
     assert(policy_cleanup().expiry_days == 90);
     assert(PolicyRow::TABLE[0] == policy_cleanup());
     assert(PolicyRow::TABLE[1] == policy_retained());
+    let scaled_usd_amount = offer.rate_microusd_per_unit * offer.monthly_quantity * 10_000;
+    let resolved_monthly_cents = wother08::price_amount_to_monthly_cents(scaled_usd_amount);
+    assert(resolved_monthly_cents == Ok(offer.monthly_cost_cents));
     let ev = StackEvidence {
         environment: Some(Environment::Sandbox),
         status: Some(StackState::UpdateComplete),
         age_days: Some(120),
         retention_protected: Some(false),
-        monthly_cost_cents: Some(offer.monthly_cost_cents),
+        monthly_cost_cents: resolved_monthly_cents.ok(),
     };
     assert(classify(CheckId::SandboxStackExpiredCleanup, ev, policy_cleanup())
         == Classification::Priced { monthly_savings: offer.monthly_cost_cents });
@@ -64,30 +74,6 @@ proof fn witness_quote_bridge_contract() {
         == Classification::BelowThreshold { monthly_cost: 999 });
 }
 
-/// Deployed expired sandbox example: sandbox-tagged, terminal, 120 days
-/// old, unprotected, proven $25.00/month >= $10.00 threshold => Priced(2500)
-/// on the cleanup ID only.
-/// Production bridge obligation: price is not a StackEvidence field. A priced
-/// result requires the resolver to supply a cost proven from a dated USD offer
-/// for the exact AWS service, region, SKU, rate dimension and monthly quantity;
-/// quote resolver failures map to typed non-priced outcomes in `assess_table`.
-/// This proof covers the integer unit conversion only; the production path
-/// obtains currency/date/scope/term/unit from the PriceIndex resolver and is
-/// exercised by integration tests, not assumed from this pure numeric lemma.
-fn witness_quote_bridge_contract() {
-    assert(policy_cleanup().min_savings_cents == 1000);
-    assert(policy_cleanup().expiry_days == 90);
-    // AWS price list rates are USD per offer unit in millionths of USD;
-    // 1 micro-dollar x 25,000,000 monthly requests = 25 USD = 2,500 cents.
-    let rate_micro_usd_per_request: i128 = 1;
-    let monthly_requests: i128 = 25_000_000;
-    let monthly_usd_cents: i128 = rate_micro_usd_per_request * monthly_requests / 10_000;
-    assert(monthly_usd_cents == 2500);
-    assert(threshold_classification(monthly_usd_cents, policy_cleanup().min_savings_cents)
-        == Classification::Priced { monthly_savings: 2500 });
-    assert(threshold_classification(999, policy_cleanup().min_savings_cents)
-        == Classification::BelowThreshold { monthly_cost: 999 });
-}
 
 fn witness_cleanup_priced() {
     let ev = StackEvidence {

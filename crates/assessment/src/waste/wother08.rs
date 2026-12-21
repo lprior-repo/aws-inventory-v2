@@ -305,6 +305,11 @@ fn classify_core(
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StackPriceEvidence<'a> {
+    /// Identity of the CloudFormation stack and concrete priced member.
+    pub stack_id: &'a str,
+    pub resource_id: &'a str,
+    pub resource_service: &'a str,
+    pub resource_service_code: &'a str,
     /// Regional AWS offer index produced by the validated price-ingestion path.
     pub index: &'a crate::prices::p02::PriceIndex,
     /// Exact resource region/service/SKU/rate dimensions from inventory identity.
@@ -326,6 +331,12 @@ pub struct StackPriceEvidence<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Record<'a> {
     pub subject: i128,
+    /// Stack identity associated with this record; quote identity must match.
+    pub stack_id: &'a str,
+    /// Resource identity whose measured usage is the priced monthly quantity.
+    pub resource_id: &'a str,
+    pub resource_service: &'a str,
+    pub resource_service_code: &'a str,
     pub evidence: StackEvidence,
     pub price: Option<StackPriceEvidence<'a>>,
 }
@@ -353,6 +364,69 @@ fn ordinal_day(date: crate::prices::p01::PriceDate) -> i64 {
     let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era
+}
+
+#[cfg(not(inventory_verus))]
+fn arn_scope(value: &str) -> Option<(&str, &str, &str, &str, &str)> {
+    let mut parts = value.splitn(6, ':');
+    let (Some("arn"), Some(partition), Some(service), Some(region), Some(account), Some(resource)) =
+        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    if service == "cloudformation" && !resource.starts_with("stack/") {
+        return None;
+    }
+    if !matches!(partition, "aws" | "aws-us-gov" | "aws-cn")
+        || region.is_empty()
+        || account.len() != 12
+        || !account.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((partition, service, region, account, resource))
+}
+
+#[cfg(not(inventory_verus))]
+fn quote_scope_matches(quote: StackPriceEvidence<'_>, record: Record<'_>) -> bool {
+    let Some((stack_partition, "cloudformation", stack_region, stack_account, _)) =
+        arn_scope(quote.stack_id)
+    else {
+        return false;
+    };
+    let Some((resource_partition, resource_service, resource_region, resource_account, _)) =
+        arn_scope(quote.resource_id)
+    else {
+        return false;
+    };
+    quote.stack_id == record.stack_id
+        && quote.resource_id == record.resource_id
+        && quote.resource_service == record.resource_service
+        && quote.resource_service_code == record.resource_service_code
+        && resource_service == record.resource_service
+        && stack_partition == "aws"
+        && stack_partition == resource_partition
+        && stack_region == resource_region
+        && stack_account == resource_account
+        && resource_region == quote.region.as_str()
+}
+/// Converts a production price amount (scaled USD units) to exact cents.
+/// This shared arithmetic is called only after offer and usage resolution.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    amount >= 0 && amount % 100_000_000 == 0 ==> result == Ok(amount / 100_000_000),
+    amount < 0 ==> result == Err(NotAssessedReason::InvalidQuote),
+    amount >= 0 && amount % 100_000_000 != 0 ==> result == Err(NotAssessedReason::FractionalCentQuote),
+))]
+pub(crate) fn price_amount_to_monthly_cents(amount: i128) -> Result<i128, NotAssessedReason> {
+    const SCALED_UNITS_PER_CENT: i128 = 100_000_000;
+    if amount < 0 {
+        return Err(NotAssessedReason::InvalidQuote);
+    }
+    if amount % SCALED_UNITS_PER_CENT != 0 {
+        return Err(NotAssessedReason::FractionalCentQuote);
+    }
+    Ok(amount / SCALED_UNITS_PER_CENT)
 }
 
 #[cfg(not(inventory_verus))]
@@ -447,15 +521,7 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     if priced.priced().amount().currency() != quote.currency {
         return Err(NotAssessedReason::WrongCurrency);
     }
-    let amount = priced.priced().amount().scaled_units();
-    const SCALED_UNITS_PER_CENT: i128 = 100_000_000;
-    if amount < 0 {
-        return Err(NotAssessedReason::InvalidQuote);
-    }
-    if amount % SCALED_UNITS_PER_CENT != 0 {
-        return Err(NotAssessedReason::FractionalCentQuote);
-    }
-    Ok(amount / SCALED_UNITS_PER_CENT)
+    price_amount_to_monthly_cents(priced.priced().amount().scaled_units())
 }
 
 #[cfg(not(inventory_verus))]
@@ -477,7 +543,12 @@ pub fn assess_table(records: &[Record<'_>], policy: &[PolicyRow]) -> Vec<Assessm
             let conflicting = records[index + 1..]
                 .iter()
                 .filter(|record| record.subject == first.subject)
-                .any(|record| record.evidence != first.evidence || record.price != first.price);
+                .any(|record| record.stack_id != first.stack_id
+                    || record.resource_id != first.resource_id
+                    || record.resource_service != first.resource_service
+                    || record.resource_service_code != first.resource_service_code
+                    || record.evidence != first.evidence
+                    || record.price != first.price);
             let classification = if conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             } else if row.check == CheckId::SandboxStackExpiredCleanup {
@@ -491,10 +562,20 @@ pub fn assess_table(records: &[Record<'_>], policy: &[PolicyRow]) -> Vec<Assessm
                         .monthly_cost_cents
                         .ok_or(NotAssessedReason::MissingCost);
                     #[cfg(not(test))]
-                    let quoted = first
-                        .price
-                        .ok_or(NotAssessedReason::QuoteUnavailable)
-                        .and_then(quoted_monthly_cost_cents);
+                    let quoted = match first.price {
+                        None => Err(NotAssessedReason::QuoteUnavailable),
+                        Some(quote)
+                            if quote.resource_service != first.resource_service
+                                || quote.resource_service_code != first.resource_service_code
+                                || quote.service_code != first.resource_service_code =>
+                        {
+                            Err(NotAssessedReason::WrongService)
+                        }
+                        Some(quote) if !quote_scope_matches(quote, *first) => {
+                            Err(NotAssessedReason::WrongScope)
+                        }
+                        Some(quote) => quoted_monthly_cost_cents(quote),
+                    };
                     match quoted {
                         Ok(cost) => classify_core(row.check, first.evidence, Some(cost), *row),
                         Err(NotAssessedReason::MissingCost) => {
@@ -541,6 +622,10 @@ mod tests {
     fn record(subject: i128, evidence: StackEvidence) -> Record<'static> {
         Record {
             subject,
+            stack_id: "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-001",
+            resource_id: "arn:aws:lambda:us-east-1:123456789012:function:sandbox-handler",
+            resource_service: "lambda",
+            resource_service_code: "AWSLambda",
             evidence,
             price: None,
         }
