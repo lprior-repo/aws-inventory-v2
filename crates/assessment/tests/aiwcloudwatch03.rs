@@ -618,12 +618,21 @@ fn threshold_exact_equality_flags_both_ids() {
 fn threshold_one_below_publishes_no_finding_not_an_error() {
     let mut p = policy();
     p.metrics_flag_threshold = 100;
-    let inputs = [PackInput {
-        check: CheckId::UnusedCustomMetrics,
-        subject: subject("metric/below"),
-        observed_at_ms: OBSERVED_AT_MS,
-        evidence: metric_evidence(49),
-    }];
+    p.alarms_flag_threshold = 30;
+    let inputs = [
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/below"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: metric_evidence(49),
+        },
+        PackInput {
+            check: CheckId::OrphanedPaidAlarms,
+            subject: subject("alarm/below"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: alarm_evidence(2),
+        },
+    ];
     let out = evaluate_pack(&inputs, p);
     assert_eq!(out, PackOutcome::Published(Vec::new()));
 }

@@ -911,6 +911,237 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
     Ok(())
 }
 
+#[test]
+fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), Box<dyn Error>> {
+    let resource = alarm_key("alarm/below-threshold")?;
+    let policy = CloudWatchPolicy {
+        alarms_flag_threshold: 10_000_001,
+        ..CloudWatchPolicy::default_policy()
+    };
+    // The fixture's one alarm costs exactly $10/month; one micro above that
+    // must leave it below threshold rather than manufacture a savings claim.
+    let current = CloudWatchObservation {
+        policy,
+        ..observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(1),
+            &resource,
+            11,
+        )
+    };
+    let mut log = FindingLog::new();
+    let mut snapshot = Vec::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut snapshot,
+            current,
+            "alarm-below"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    let findings = cloudwatch_subject_findings(&log, &resource);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].period(), 11);
+    assert_eq!(
+        findings[0].envelope().amount_basis(),
+        AmountBasis::KnownZero
+    );
+    let mut amount = String::new();
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &current,
+            "alarm-below",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::NoPricedAmount)
+    );
+    Ok(())
+}
+
+#[test]
+fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<(), Box<dyn Error>> {
+    let resource = alarm_key("alarm/signal-recovery")?;
+    let mut log = FindingLog::new();
+    let mut initial_snapshot = Vec::new();
+    let mut missing_observation_snapshot = Vec::new();
+    let mut observation_recovery_snapshot = Vec::new();
+    let mut missing_dependency_snapshot = Vec::new();
+    let mut dependency_recovery_snapshot = Vec::new();
+    let mut builder = ViewBuilder::new();
+    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut initial_snapshot,
+            valid,
+            "alarm-signal"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    let mut amount = String::new();
+    {
+        let recommendation = current_savings_recommendation(
+            &builder,
+            &valid,
+            "alarm-signal",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        assert_eq!(recommendation.evidence_period(), 1);
+        assert_eq!(
+            recommendation.amount().map(|value| value.as_str()),
+            Some("30")
+        );
+    }
+
+    let mut missing_signal = alarm_evidence(3);
+    missing_signal.alarm_metric_present = None;
+    let missing_observation = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_001,
+        ..observation(CheckId::OrphanedPaidAlarms, missing_signal, &resource, 2)
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut missing_observation_snapshot,
+            missing_observation,
+            "alarm-signal",
+        ),
+        Ok(CloudWatchIntakeOutcome::NotAssessed(
+            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingObservation
+        ))
+    );
+    assert!(matches!(
+        current_savings_recommendation(
+            &builder,
+            &missing_observation,
+            "alarm-signal",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::Intake(
+            CloudWatchIntakeError::NotAssessed(
+                inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingObservation
+            )
+        ))
+    ));
+    assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
+    assert_eq!(
+        cloudwatch_subject_findings(&log, &resource)[0]
+            .envelope()
+            .amount_basis(),
+        AmountBasis::Absent
+    );
+
+    let observation_recovery = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_002,
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 3)
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut observation_recovery_snapshot,
+            observation_recovery,
+            "alarm-signal",
+        ),
+        Ok(CloudWatchIntakeOutcome::Replaced)
+    );
+    {
+        let recommendation = current_savings_recommendation(
+            &builder,
+            &observation_recovery,
+            "alarm-signal",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        assert_eq!(recommendation.evidence_period(), 3);
+        assert_eq!(
+            recommendation.amount().map(|value| value.as_str()),
+            Some("30")
+        );
+    }
+
+    let mut missing_scope = alarm_evidence(3);
+    missing_scope.dependency_references = None;
+    let missing_dependency = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_003,
+        ..observation(CheckId::OrphanedPaidAlarms, missing_scope, &resource, 4)
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut missing_dependency_snapshot,
+            missing_dependency,
+            "alarm-signal",
+        ),
+        Ok(CloudWatchIntakeOutcome::NotAssessed(
+            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingDependencyScope
+        ))
+    );
+    assert!(matches!(
+        current_savings_recommendation(
+            &builder,
+            &missing_dependency,
+            "alarm-signal",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::Intake(CloudWatchIntakeError::NotAssessed(
+            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingDependencyScope
+        )))
+    ));
+    assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
+    assert_eq!(
+        cloudwatch_subject_findings(&log, &resource)[0]
+            .envelope()
+            .amount_basis(),
+        AmountBasis::Absent
+    );
+
+    let dependency_recovery = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_004,
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &resource, 5)
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut dependency_recovery_snapshot,
+            dependency_recovery,
+            "alarm-signal",
+        ),
+        Ok(CloudWatchIntakeOutcome::Replaced)
+    );
+    let recommendation = current_savings_recommendation(
+        &builder,
+        &dependency_recovery,
+        "alarm-signal",
+        &mut amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recommendation.evidence_period(), 5);
+    assert_eq!(
+        recommendation.amount().map(|value| value.as_str()),
+        Some("10")
+    );
+    Ok(())
+}
+
 fn assert_unavailable_then_recovered<'a>(
     log: &mut FindingLog,
     builder: &mut ViewBuilder<'a>,
