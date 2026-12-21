@@ -31,7 +31,7 @@ use inventory_assessment::waste::webs06::NotAssessedReason;
 use inventory_assessment::waste::webs06::{
     CheckId, Classification, EbsRates, FilesystemObservation, Guidance, IntakeError,
     PricingAuthority, Protection, VolumeEvidence, VolumeId, VolumeType, Webs06Identity, classify,
-    current_savings_recommendation, finding_for,
+    current_savings_recommendation, evaluate_webs06, finding_for,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -486,6 +486,20 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
     );
+    Ok(())
+}
+
+#[test]
+fn public_batch_deduplicates_legacy_findings_by_subject_and_check() -> Result<(), Box<dyn Error>> {
+    let rates = rates_from_index("USD")?;
+    let volume = standard_volume();
+    let emitted = evaluate_webs06(&[volume, volume], rates, 100);
+
+    assert_eq!(emitted.len(), 1);
+    assert_eq!(emitted[0].volume_id, volume.volume_id);
+    assert_eq!(emitted[0].check_id, CheckId::LegacyMagneticRateGap);
+    assert_eq!(emitted[0].priced_monthly, Some(200));
+    assert_eq!(emitted[0].unpriced_reason, None);
     Ok(())
 }
 
