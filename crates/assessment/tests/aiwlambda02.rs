@@ -238,9 +238,7 @@ fn assert_projection(
         input.evidence_reference
     );
     let expected_source = match input.check {
-        CheckId::UnusedFunctionHygiene => {
-            b"cloudwatch:GetMetricData+lambda:GetFunction".as_slice()
-        }
+        CheckId::UnusedFunctionHygiene => b"cloudwatch:GetMetricData+lambda:GetFunction".as_slice(),
         CheckId::UnreferencedPublishedVersion => {
             b"lambda:ListVersionsByFunction+lambda:ListAliases".as_slice()
         }
@@ -332,7 +330,6 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let unrelated_source_finding = finding_with_source_period_reference(
         &accepted,
         &key,
-        54,
         AmountBasis::Absent,
         LambdaEvidenceSource::VersionAndAliasInventory,
         accepted.period,
@@ -353,7 +350,6 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let different_period_finding = finding_with_source_period_reference(
         &different_period,
         &key,
-        55,
         AmountBasis::Absent,
         different_period.evidence_source,
         different_period.period,
@@ -374,7 +370,6 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let different_reference_finding = finding_with_source_period_reference(
         &different_reference,
         &key,
-        56,
         AmountBasis::Absent,
         different_reference.evidence_source,
         different_reference.period,
