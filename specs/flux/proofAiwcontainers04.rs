@@ -120,13 +120,10 @@ pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classificatio
     )
 }
 
+#[flux::sig(fn() -> bool[true])]
 pub fn policy_rows_cover_both_container_checks() -> bool {
-    wcontainers04::POLICY_TABLE[0].check == wcontainers04::CheckId::ExtendedSupportPremium
-        && wcontainers04::POLICY_TABLE[1].check == wcontainers04::CheckId::IdleFargateProfile
-        && wcontainers04::POLICY_TABLE[0].remediation
-            == "upgrade the EKS cluster to a standard-support version"
-        && wcontainers04::POLICY_TABLE[1].remediation
-            == "delete the idle Fargate profile after confirming no dependents"
+    wcontainers04::extended_support_policy_is_documented()
+        && wcontainers04::idle_profile_policy_is_documented()
 }
 
 pub fn remediation_reflects_the_classified_signal() -> bool {

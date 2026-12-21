@@ -159,7 +159,7 @@ verus! {
         lookback_days > 0 && idle_days > lookback_days
     }
 
-    open spec fn protection_spec(ev: ContainerEvidence) -> Option<NotAssessedReason> {
+    pub open spec fn protection_spec(ev: ContainerEvidence) -> Option<NotAssessedReason> {
         if ev.retention_days < 0 {
             Some(NotAssessedReason::InvalidQuantity)
         } else if ev.deletion_protected || ev.retention_days > 0 {
@@ -169,7 +169,7 @@ verus! {
         }
     }
 
-    open spec fn priced_spec(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
+    pub open spec fn priced_spec(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
         match quantity {
             None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
             Some(q) if q < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
@@ -190,7 +190,7 @@ verus! {
         }
     }
 
-    open spec fn classify_spec(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy, rates: ContainerRates) -> Classification {
+    pub open spec fn classify_spec(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy, rates: ContainerRates) -> Classification {
         match check {
             CheckId::ExtendedSupportPremium => match ev.resource_kind {
                 ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
@@ -304,6 +304,26 @@ pub struct PolicyRow {
     pub lookback: &'static str,
     pub exclusions: &'static str,
     pub remediation: &'static str,
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == (
+    POLICY_TABLE[0].check == CheckId::ExtendedSupportPremium
+        && POLICY_TABLE[0].remediation == "upgrade the EKS cluster to a standard-support version"
+)}))]
+pub(crate) fn extended_support_policy_is_documented() -> bool {
+    let row: &PolicyRow = &POLICY_TABLE[0];
+    row.check == CheckId::ExtendedSupportPremium
+        && row.remediation == "upgrade the EKS cluster to a standard-support version"
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == (
+    POLICY_TABLE[1].check == CheckId::IdleFargateProfile
+        && POLICY_TABLE[1].remediation == "delete the idle Fargate profile after confirming no dependents"
+)}))]
+pub(crate) fn idle_profile_policy_is_documented() -> bool {
+    let row: &PolicyRow = &POLICY_TABLE[1];
+    row.check == CheckId::IdleFargateProfile
+        && row.remediation == "delete the idle Fargate profile after confirming no dependents"
 }
 
 pub const POLICY_TABLE: [PolicyRow; 2] = [

@@ -348,12 +348,17 @@ ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
-NoUnverifiedPublication ==
+ValidPublicationOnly ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
     /\ (public_result.classification = "hygiene-only" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (Len(publication) > 0 =>
+          public_result.classification = "priced"
+              /\ publication = <<public_result.savings>>)
+NoUnverifiedPublication ==
+    /\ ValidPublicationOnly
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==

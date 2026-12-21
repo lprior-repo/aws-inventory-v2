@@ -1368,20 +1368,25 @@ proptest! {
         cases in prop::collection::vec((0_u8..=100, 0_u8..=64), 1..=8),
     ) {
         let account = *b"123456789012";
-        let observation_capacity = cases.len().checked_mul(4).ok_or("observation capacity overflow")?;
-        let expected_capacity = cases.len().checked_mul(2).ok_or("expected capacity overflow")?;
+        let observation_capacity = cases.len().checked_mul(4)
+            .ok_or_else(|| TestCaseError::fail("observation capacity overflow"))?;
+        let expected_capacity = cases.len().checked_mul(2)
+            .ok_or_else(|| TestCaseError::fail("expected capacity overflow"))?;
         let mut observations = Vec::with_capacity(observation_capacity);
         let mut expected = Vec::with_capacity(expected_capacity);
         let mut expected_total = 0_i128;
 
         for (position, (hours, idle_days)) in cases.iter().copied().enumerate() {
-            let cluster_id = u64::try_from(position).map_err(|_| "cluster position exceeds u64")?
-                .checked_add(1).ok_or("cluster ID overflow")?;
+            let cluster_id = u64::try_from(position)
+                .map_err(|_| TestCaseError::fail("cluster position exceeds u64"))?
+                .checked_add(1)
+                .ok_or_else(|| TestCaseError::fail("cluster ID overflow"))?;
             let cluster_cost = i128::from(hours)
                 .checked_mul(2)
-                .ok_or("cluster cost overflow")?;
+                .ok_or_else(|| TestCaseError::fail("cluster cost overflow"))?;
             let cluster_classification = if cluster_cost > 0 && cluster_cost >= 100 {
-                expected_total = expected_total.checked_add(cluster_cost).ok_or("expected total overflow")?;
+                expected_total = expected_total.checked_add(cluster_cost)
+                    .ok_or_else(|| TestCaseError::fail("expected total overflow"))?;
                 Classification::Priced {
                     monthly_savings: cluster_cost,
                 }
@@ -1406,7 +1411,7 @@ proptest! {
             let mut profile = profile_observation_at_idle_days(account, i128::from(idle_days));
             profile.evidence.subject_id = cluster_id
                 .checked_add(1_000)
-                .ok_or("profile ID overflow")?;
+                .ok_or_else(|| TestCaseError::fail("profile ID overflow"))?;
             observations.extend([profile, profile]);
             if idle_days > 30 {
                 expected.push((

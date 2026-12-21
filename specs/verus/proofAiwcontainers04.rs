@@ -118,7 +118,9 @@ exec fn witness_profile_scope_missing_then_recovered() {
     let rates = ContainerRates { extended_support_premium_per_hour: None };
     let missing_result = classify(CheckId::IdleFargateProfile, missing, policy, rates);
     let recovered_result = classify(CheckId::IdleFargateProfile, recovered, policy, rates);
-    assert(missing_result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
+    assert(missing_result == Classification::NotAssessed(
+        NotAssessedReason::MissingDependencyScope,
+    ));
     assert(recovered_result == Classification::HygieneOnly);
 }
 
@@ -228,7 +230,9 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
         ContainerPolicy::default_policy(),
         ContainerRates::resolved(2),
     );
-    assert(expired_with_invalid_quantity == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+    assert(expired_with_invalid_quantity == Classification::NotAssessed(
+        NotAssessedReason::InvalidQuantity,
+    ));
 }
 
 /// A negative threshold never turns a zero or negative cost into a claim.
