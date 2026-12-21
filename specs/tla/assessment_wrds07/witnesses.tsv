@@ -1,0 +1,4 @@
+AssessmentWrds07.happy.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
+AssessmentWrds07.adverse.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
+AssessmentWrds07.boundary.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
+AssessmentWrds07.binding-fault.expect-violation.cfg	12	Invariant NotReachedBindingFault is violated.
