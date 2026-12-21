@@ -12,10 +12,16 @@ const RETAIN_THRESHOLD: i128 = 100;
 const STALE_THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 90;
 const QUOTED_LOG_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"CW-LOG-STORAGE":{"sku":"CW-LOG-STORAGE","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-LOG-STORAGE":{"CW-LOG-STORAGE.ONDEMAND":{"sku":"CW-LOG-STORAGE","offerTermCode":"ONDEMAND","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"CW-LOG-STORAGE.ONDEMAND.GBMONTH":{"rateCode":"CW-LOG-STORAGE.ONDEMAND.GBMONTH","description":"CloudWatch Logs storage fixture","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.00"}}}}}}}}"#;
+const FRACTIONAL_LOG_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"CW-LOG-STORAGE":{"sku":"CW-LOG-STORAGE","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-LOG-STORAGE":{"CW-LOG-STORAGE.ONDEMAND":{"sku":"CW-LOG-STORAGE","offerTermCode":"ONDEMAND","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"CW-LOG-STORAGE.ONDEMAND.GBMONTH":{"rateCode":"CW-LOG-STORAGE.ONDEMAND.GBMONTH","description":"CloudWatch Logs storage fractional fixture","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.03"}}}}}}}}"#;
 
 fn quote_index() -> PriceIndex {
     let region = Region::parse("us-east-1").expect("fixture region");
     ingest_offer_file(Partition::Aws, region, QUOTED_LOG_OFFER).expect("valid price offer fixture")
+}
+fn fractional_quote_index() -> PriceIndex {
+    let region = Region::parse("us-east-1").expect("fixture region");
+    ingest_offer_file(Partition::Aws, region, FRACTIONAL_LOG_OFFER)
+        .expect("valid fractional price offer fixture")
 }
 
 fn quote_query<'a>(region: &'a Region, currency: Currency, at: PriceInstant) -> ItemRateQuery<'a> {
@@ -133,6 +139,77 @@ fn stream(gib: i128) -> LogGroupEvidence {
 // ---- happy paths: one priced ID per satisfied signal ----
 
 #[test]
+fn threshold_keeps_fractional_currency_until_comparison() {
+    assert_eq!(
+        threshold_classification(999_999_999_999, 100),
+        Classification::BelowThreshold {
+            monthly_cost: 999_999_999_999,
+        }
+    );
+    assert_eq!(
+        threshold_classification(1_000_000_000_000, 100),
+        Classification::Priced {
+            monthly_savings: 1_000_000_000_000,
+            remediation: None,
+        }
+    );
+}
+#[test]
+fn fractional_cloudwatch_rate_survives_quote_assessment_and_report() {
+    let index = fractional_quote_index();
+    let region = Region::parse("us-east-1").expect("fixture region");
+    let evidence = group_unlocked(Some(365), Some(200), 4_000);
+    let rows = [RegionalLogGroupEvidence {
+        subject: "fractional-log",
+        region: &region,
+        evidence,
+    }];
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .expect("one GiB-month");
+    let projected = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    )
+    .expect("fractional indexed quote remains valid authority");
+
+    assert_eq!(projected.len(), 2);
+    let stale = projected[1];
+    assert_eq!(stale.subject(), "fractional-log");
+    assert_eq!(stale.check(), CheckId::StaleBilledStorage);
+    assert_eq!(stale.evidence(), evidence);
+    assert_eq!(stale.authority().rate_per_gib_month(), 300_000_000);
+    assert_eq!(
+        threshold_classification(999_000_000_000, 100),
+        Classification::BelowThreshold {
+            monthly_cost: 999_000_000_000,
+        }
+    );
+    assert_eq!(
+        threshold_classification(1_000_200_000_000, 100),
+        Classification::Priced {
+            monthly_savings: 1_000_200_000_000,
+            remediation: None,
+        }
+    );
+    assert_eq!(
+        stale.outcome(),
+        SavingsOutcome::Priced {
+            monthly_savings: 120 * CLOUDWATCH_MONEY_SCALE,
+            remediation: Some(Remediation::DeleteStaleGroup),
+        }
+    );
+}
+#[test]
 fn quote_authority_rejects_wrong_currency_and_ineffective_date() {
     let index = quote_index();
     let region = Region::parse("us-east-1").expect("fixture region");
@@ -227,7 +304,7 @@ fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
     assert_eq!(
         projected[1].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -245,7 +322,7 @@ fn infinite_retention_priced_when_cost_meets_threshold() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -263,7 +340,7 @@ fn stale_priced_when_inactive_beyond_lookback() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -283,7 +360,7 @@ fn infinite_threshold_exact_equality_flags() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 100,
+            monthly_savings: 100 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -297,7 +374,12 @@ fn infinite_threshold_one_below_does_not_flag() {
         policy(),
         quote_rates(),
     );
-    assert_eq!(c, Classification::BelowThreshold { monthly_cost: 98 });
+    assert_eq!(
+        c,
+        Classification::BelowThreshold {
+            monthly_cost: 98 * CLOUDWATCH_MONEY_SCALE
+        }
+    );
 }
 
 #[test]
@@ -311,7 +393,7 @@ fn infinite_threshold_one_above_flags() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 202,
+            monthly_savings: 202 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -328,7 +410,7 @@ fn stale_threshold_exact_equality_flags() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 100,
+            monthly_savings: 100 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -342,7 +424,12 @@ fn stale_threshold_one_below_does_not_flag() {
         policy(),
         quote_rates(),
     );
-    assert_eq!(c, Classification::BelowThreshold { monthly_cost: 98 });
+    assert_eq!(
+        c,
+        Classification::BelowThreshold {
+            monthly_cost: 98 * CLOUDWATCH_MONEY_SCALE
+        }
+    );
 }
 
 // ---- eligibility isolation ----
@@ -381,7 +468,7 @@ fn days_one_over_lookback_is_assessed() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -407,7 +494,7 @@ fn stale_group_with_finite_retention_priced_only_by_stale_check() {
     assert_eq!(
         classify(CheckId::StaleBilledStorage, ev, policy(), quote_rates()),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -419,7 +506,7 @@ fn active_infinite_group_priced_only_by_infinite_check() {
     assert_eq!(
         classify(CheckId::InfiniteLogRetention, ev, policy(), quote_rates()),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -485,7 +572,7 @@ fn missing_observation_does_not_block_infinite_check() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -565,7 +652,7 @@ fn quote_authority_rejects_mismatched_region_and_quantity() {
             rates,
         ),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -702,7 +789,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
             quote_rates()
         ),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: None,
         }
     );
@@ -715,7 +802,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
             quote_rates()
         ),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: None,
         }
     );
@@ -732,7 +819,7 @@ fn unlocked_groups_keep_their_check_remediation() {
     assert_eq!(
         infinite,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -745,7 +832,7 @@ fn unlocked_groups_keep_their_check_remediation() {
     assert_eq!(
         stale,
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -824,11 +911,13 @@ fn consumer_emits_one_item_per_subject_and_id() {
     assert_eq!(
         out[0].classification(),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
+    assert_eq!(out[1].subject(), "log-1");
     assert_eq!(out[1].check(), CheckId::StaleBilledStorage);
+    assert_eq!(out[1].evidence(), rows[0].1);
     assert_eq!(out[1].classification(), Classification::NotEligible);
 }
 
@@ -859,13 +948,15 @@ fn consumer_preserves_its_valid_result_after_a_rejected_subject() {
     assert_eq!(
         out[0].classification(),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
     // log-2 carries missing-observation evidence for the stale ID only; the
     // infinite ID of log-1 is untouched by the later rejection.
     assert_eq!(out[1].classification(), Classification::NotEligible);
+    assert_eq!(out[1].subject(), "log-1");
+    assert_eq!(out[1].evidence(), rows[0].1);
     assert_eq!(out[2].classification(), Classification::NotEligible);
     assert_eq!(
         out[3].classification(),
@@ -899,7 +990,7 @@ fn consumer_locked_group_prices_without_guidance() {
     assert_eq!(
         out[0].classification(),
         Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: None,
         }
     );
@@ -929,7 +1020,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
             evidence: group_unlocked(None, Some(5), 100),
             evidence_period: 7,
             classification: Classification::Priced {
-                monthly_savings: 200,
+                monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
                 remediation: Some(Remediation::SetRetention),
             },
         },
@@ -946,7 +1037,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
             evidence: group_unlocked(Some(365), Some(200), 200),
             evidence_period: 6,
             classification: Classification::Priced {
-                monthly_savings: 400,
+                monthly_savings: 400 * CLOUDWATCH_MONEY_SCALE,
                 remediation: Some(Remediation::DeleteStaleGroup),
             },
         },
@@ -967,7 +1058,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
     assert_eq!(
         projected[0].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -993,7 +1084,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
         },
         evidence_period: 7,
         classification: Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         },
         ..current[0]
@@ -1009,7 +1100,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
     let wrong_remediation = Assessment {
         evidence: group_unlocked(None, Some(5), 100),
         classification: Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         },
         ..current[0]
@@ -1134,7 +1225,7 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
     assert_eq!(
         recovered[1].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -1172,7 +1263,7 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
     assert_eq!(
         separate[2].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -1199,7 +1290,7 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         authority.dimension_code(),
         "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
     );
-    assert_eq!(authority.rate_per_gib_month(), 2);
+    assert_eq!(authority.rate_per_gib_month(), 2 * CLOUDWATCH_MONEY_SCALE);
     assert_eq!(authority.evidence_period(), recovered[1].evidence_period());
     let unavailable_currency = assess_and_project_log_groups(
         &rows,
@@ -1349,7 +1440,7 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
     assert_eq!(
         recovered_after_rejections[1].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         },
     );
@@ -1369,7 +1460,7 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     assert_eq!(
         accepted_savings[0].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -1396,7 +1487,7 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     assert_eq!(
         accepted_savings[1].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -1425,7 +1516,7 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     assert_eq!(
         recovered_savings[1].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         }
     );
@@ -1442,7 +1533,7 @@ fn savings_projection_preserves_locked_remediation_boundary() {
     assert_eq!(
         projected[0].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: None,
         }
     );
@@ -1455,7 +1546,7 @@ fn savings_projection_preserves_locked_remediation_boundary() {
     assert_eq!(
         projected[0].outcome(),
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );
@@ -1469,16 +1560,20 @@ fn savings_projection_deduplicates_identical_rows_and_fails_closed_on_conflicts(
         evidence: group_unlocked(None, Some(5), 100),
         evidence_period: 7,
         classification: Classification::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         },
     };
     let identical = project_savings(&[valid, valid], 7).expect("bounded projection");
     assert_eq!(identical.len(), 1);
+    assert_eq!(identical[0].subject(), valid.subject);
+    assert_eq!(identical[0].evidence(), valid.evidence);
+    assert_eq!(identical[0].evidence_period(), valid.evidence_period);
+    assert_eq!(identical[0].check(), valid.check);
     assert_eq!(
         identical[0].outcome,
         SavingsOutcome::Priced {
-            monthly_savings: 200,
+            monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         }
     );

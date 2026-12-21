@@ -12,7 +12,7 @@ Checks == {"wcloudwatch01.infinite_log_retention", "wcloudwatch01.stale_billed_s
 ResourceKinds == {"log-group", "log-stream"}
 MissingRate == -1
 MissingObservation == -1
-RateDomain == {MissingRate, 2, 3}
+RateDomain == {MissingRate, 300_000_000, 20_000_000_000, 30_000_000_000, 70_000_000_000}
 IndefiniteRetention == -2
 
 StaleAfterDays == 90
@@ -22,27 +22,30 @@ RecommendedRetentionDays == 365
 
 LogGroup(retention, days_ago, gib) ==
     [kind |-> "log-group", retention |-> retention, days_ago |-> days_ago,
-     gib |-> gib, period |-> "current", region |-> "us-east-1"]
+     gib |-> gib, period |-> "current", region |-> "us-east-1", locked |-> FALSE]
+LockedLogGroup(retention, days_ago, gib) ==
+    [LogGroup(retention, days_ago, gib) EXCEPT !.locked = TRUE]
 LogStream(gib) ==
     [kind |-> "log-stream", retention |-> IndefiniteRetention, days_ago |-> 0,
-     gib |-> gib, period |-> "current", region |-> "us-east-1"]
+     gib |-> gib, period |-> "current", region |-> "us-east-1", locked |-> FALSE]
 
 Rates(rate, period, region) ==
      [storage |-> rate, quoted_rate |-> rate, period |-> period, region |-> region,
      partition |-> "aws", currency |-> "USD", unit |-> "GB-Mo",
      sku |-> "CW-LOG-STORAGE",
      dimension |-> "CW-LOG-STORAGE.ONDEMAND.GBMONTH", indexed |-> TRUE]
-FullRates == Rates(2, "current", "us-east-1")
+FullRates == Rates(20_000_000_000, "current", "us-east-1")
 NoRates == Rates(MissingRate, "current", "us-east-1")
-OldPeriodRates == Rates(2, "previous", "us-east-1")
-WrongRegionRates == Rates(2, "current", "us-west-2")
+OldPeriodRates == Rates(20_000_000_000, "previous", "us-east-1")
+WrongRegionRates == Rates(20_000_000_000, "current", "us-west-2")
+FractionalRates == Rates(300_000_000, "current", "us-east-1")
 WrongPartitionRates == [FullRates EXCEPT !.partition = "aws-us-gov"]
 WrongCurrencyRates == [FullRates EXCEPT !.currency = "EUR"]
 WrongUnitRates == [FullRates EXCEPT !.unit = "GB"]
 WrongSkuRates == [FullRates EXCEPT !.sku = "other-sku"]
 WrongDimensionRates == [FullRates EXCEPT !.dimension = "other-dimension"]
 UnindexedRates == [FullRates EXCEPT !.indexed = FALSE]
-FabricatedRateRates == [FullRates EXCEPT !.storage = 3]
+FabricatedRateRates == [FullRates EXCEPT !.storage = 300_000_000]
 
 Policy ==
     [retain_threshold |-> RetainFlagThreshold,
@@ -58,7 +61,11 @@ AuthorityInput(subject, check, ev, rates, projection_period) ==
      projection_period |-> projection_period, policy |-> Policy]
 
 InfPricedInput == Input("log-infinite", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 100), FullRates)
+InfLockedInput == Input("log-infinite-locked", "wcloudwatch01.infinite_log_retention", LockedLogGroup(IndefiniteRetention, 5, 100), FullRates)
 StalePricedInput == Input("log-stale", "wcloudwatch01.stale_billed_storage", LogGroup(365, 200, 100), FullRates)
+StaleLockedInput == Input("log-stale-locked", "wcloudwatch01.stale_billed_storage", LockedLogGroup(365, 200, 100), FullRates)
+FractionalPricedInput == Input("log-fractional-priced", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 3334), FractionalRates)
+FractionalBelowInput == Input("log-fractional-below", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 3333), FractionalRates)
 InfNoRateInput == Input("log-infinite", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 100), NoRates)
 StaleRateInput == Input("log-stale", "wcloudwatch01.stale_billed_storage", LogGroup(365, 200, 100), OldPeriodRates)
 WrongRegionInput == Input("log-stale", "wcloudwatch01.stale_billed_storage", LogGroup(365, 200, 100), WrongRegionRates)
@@ -77,12 +84,17 @@ ActiveInput == Input("log-active", "wcloudwatch01.stale_billed_storage", LogGrou
 BoundaryInput == Input("log-boundary", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 50), FullRates)
 BelowBoundaryInput == Input("log-below", "wcloudwatch01.infinite_log_retention", LogGroup(IndefiniteRetention, 5, 49), FullRates)
 StreamInput == Input("log-stream", "wcloudwatch01.infinite_log_retention", LogStream(100), FullRates)
-AllInputs == {InfPricedInput, StalePricedInput, InfNoRateInput, StaleRateInput,
+AllInputs == {InfPricedInput, InfLockedInput, StalePricedInput, StaleLockedInput, FractionalPricedInput,
+               FractionalBelowInput, InfNoRateInput, StaleRateInput,
                WrongRegionInput, WrongProjectionInput, WrongPartitionInput, WrongCurrencyInput, WrongUnitInput,
                WrongSkuInput, WrongDimensionInput, UnindexedInput, FabricatedRateInput,
                StaleMissingObservationInput, ActiveInput, BoundaryInput, BelowBoundaryInput, StreamInput}
 
 MonthlyCost(input) == input.ev.gib * input.rates.storage
+Remediation(input) ==
+    IF input.ev.locked THEN "none"
+    ELSE IF input.check = "wcloudwatch01.infinite_log_retention" THEN "set-retention"
+    ELSE "delete-stale-group"
 
 InfiniteSignal(input) == input.ev.retention = IndefiniteRetention
 StaleSignal(input) == input.ev.days_ago > Policy.stale_after
@@ -105,6 +117,11 @@ RateAuthorityMatches(input) ==
 
 InputAuthorityRejected(input) == ~RateAuthorityMatches(input)
 
+ThresholdAmount(check) ==
+    IF check = "wcloudwatch01.infinite_log_retention"
+    THEN RetainFlagThreshold
+    ELSE StaleFlagThreshold
+
 Classify(input) ==
     IF input.ev.kind # "log-group" \/ input.check \notin Checks
     THEN "not-eligible"
@@ -117,7 +134,7 @@ Classify(input) ==
                         THEN "not-assessed"
                         ELSE IF ~RateAuthorityMatches(input)
                              THEN "not-assessed"
-                        ELSE IF MonthlyCost(input) >= RetainFlagThreshold
+                        ELSE IF input.ev.gib * input.rates.storage >= ThresholdAmount(input.check) * 10_000_000_000
                         THEN "priced"
                         ELSE "below-threshold"
          ELSE IF input.ev.days_ago = MissingObservation
@@ -130,11 +147,12 @@ Classify(input) ==
                         THEN "not-assessed"
                         ELSE IF ~RateAuthorityMatches(input)
                              THEN "not-assessed"
-                        ELSE IF MonthlyCost(input) >= StaleFlagThreshold
+                        ELSE IF input.ev.gib * input.rates.storage >= ThresholdAmount(input.check) * 10_000_000_000
                         THEN "priced"
                         ELSE "below-threshold"
 
-PricedSavings(input) == IF Classify(input) = "priced" THEN MonthlyCost(input) ELSE 0
+PricedSavings(input) ==
+    IF Classify(input) = "priced" THEN input.ev.gib * input.rates.storage ELSE 0
 
 Projection(input, requestedPeriod) ==
     [subject |-> input.subject,
@@ -143,6 +161,8 @@ Projection(input, requestedPeriod) ==
      evidence |-> input.ev,
      policy |-> input.policy,
      classification |-> Classify(input),
+     remediation |-> IF input.ev.period = requestedPeriod /\ Classify(input) = "priced"
+                      THEN Remediation(input) ELSE "none",
      outcome |-> IF input.ev.period # requestedPeriod
                   THEN "out-of-projection-period"
                   ELSE IF Classify(input) = "priced"
@@ -158,12 +178,28 @@ Result(input) ==
       input |-> input,
       assessment |-> Projection(input, input.projection_period)]
 
+ConsumerAssessment(input) ==
+    LET classification == Classify(input)
+        outcome == IF input.ev.period # input.projection_period
+                   THEN "out-of-projection-period"
+                   ELSE IF classification = "priced" THEN "priced" ELSE "unpriced"
+    IN [subject |-> input.subject,
+        check |-> input.check,
+        evidencePeriod |-> input.ev.period,
+        evidence |-> input.ev,
+        policy |-> input.policy,
+        classification |-> classification,
+        remediation |-> IF input.ev.period = input.projection_period /\ classification = "priced"
+                         THEN Remediation(input) ELSE "none",
+        outcome |-> outcome,
+        savings |-> IF outcome = "priced" THEN MonthlyCost(input) ELSE 0]
 ConsumerResult(result) ==
-    [subject |-> result.subject,
-     classification |-> result.classification,
-     savings |-> result.assessment.savings,
-     input |-> result.input,
-     assessment |-> result.assessment]
+    LET assessment == ConsumerAssessment(result.input)
+    IN [subject |-> assessment.subject,
+        classification |-> assessment.classification,
+        savings |-> assessment.savings,
+        input |-> result.input,
+        assessment |-> assessment]
 
 NoResultInput == Input("", "", LogStream(0), NoRates)
 NoResult ==
@@ -240,7 +276,7 @@ TypeOK ==
     /\ consumer_history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ Len(consumer_history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
+    /\ publication \in {<<n>> : n \in 0..100_000_000_000_000} \cup {<<>>}
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -250,6 +286,7 @@ EvidenceTypes ==
          /\ input.ev.days_ago \in {MissingObservation} \cup 0..1000
          /\ input.ev.gib \in 0..1000
          /\ input.ev.region = "us-east-1"
+         /\ input.ev.locked \in BOOLEAN
          /\ input.rates.storage \in RateDomain
          /\ input.projection_period \in {"current", "previous"}
          /\ input.rates.quoted_rate \in RateDomain
@@ -266,7 +303,8 @@ EvidenceTypes ==
     /\ \A ev \in {LogGroup(IndefiniteRetention, 5, 100), LogGroup(365, 200, 100),
                   LogGroup(365, 90, 100), LogGroup(IndefiniteRetention, 5, 50),
                   LogGroup(IndefiniteRetention, 5, 49),
-                  LogGroup(365, MissingObservation, 100), LogStream(100)} :
+                  LogGroup(365, MissingObservation, 100), LockedLogGroup(IndefiniteRetention, 5, 100),
+                  LockedLogGroup(365, 200, 100), LogStream(100)} :
          /\ ev.gib \in 0..1000
 
 EligibilityIsolatesCheck ==
@@ -288,14 +326,14 @@ ThresholdEitherSide ==
          /\ input.rates.period = input.ev.period
          /\ input.projection_period = input.ev.period
          /\ RateAuthorityMatches(input)) =>
-            (Classify(input) = "priced" <=> MonthlyCost(input) >=
+            (Classify(input) = "priced" <=> input.ev.gib * input.rates.storage >=
                 (IF input.check = "wcloudwatch01.infinite_log_retention"
-                 THEN RetainFlagThreshold ELSE StaleFlagThreshold))
-            /\ (Classify(input) = "below-threshold" <=> MonthlyCost(input) <
+                 THEN RetainFlagThreshold ELSE StaleFlagThreshold) * 10_000_000_000)
+            /\ (Classify(input) = "below-threshold" <=> input.ev.gib * input.rates.storage <
                 (IF input.check = "wcloudwatch01.infinite_log_retention"
-                 THEN RetainFlagThreshold ELSE StaleFlagThreshold))
-    /\ MonthlyCost(InfPricedInput) = 200
-    /\ MonthlyCost(BoundaryInput) = RetainFlagThreshold
+                 THEN RetainFlagThreshold ELSE StaleFlagThreshold) * 10_000_000_000)
+    /\ MonthlyCost(InfPricedInput) = 2_000_000_000_000
+    /\ MonthlyCost(BoundaryInput) = 1_000_000_000_000
     /\ Classify(BoundaryInput) = "priced"
     /\ Classify(BelowBoundaryInput) = "below-threshold"
 
@@ -306,6 +344,34 @@ NoUnverifiedAuthoritySavings ==
     /\ \A input \in AllInputs :
          input.projection_period # input.ev.period
          => Projection(input, input.projection_period).savings = 0
+
+InfLockedInputGuidanceSuppressed ==
+    /\ Classify(InfLockedInput) = "priced"
+    /\ Result(InfLockedInput).assessment.savings = MonthlyCost(InfLockedInput)
+    /\ Result(InfLockedInput).assessment.remediation = "none"
+
+StaleLockedInputGuidanceSuppressed ==
+    /\ Classify(StaleLockedInput) = "priced"
+    /\ Result(StaleLockedInput).assessment.savings = MonthlyCost(StaleLockedInput)
+    /\ Result(StaleLockedInput).assessment.remediation = "none"
+
+LockedGuidanceSuppressed ==
+    /\ Classify(InfLockedInput) = "priced"
+    /\ Projection(InfLockedInput, "current").savings = MonthlyCost(InfLockedInput)
+    /\ Projection(InfLockedInput, "current").remediation = "none"
+    /\ Remediation(InfPricedInput) = "set-retention"
+    /\ Projection(InfPricedInput, "current").remediation = "set-retention"
+    /\ Classify(StaleLockedInput) = "priced"
+    /\ Projection(StaleLockedInput, "current").savings = MonthlyCost(StaleLockedInput)
+    /\ Projection(StaleLockedInput, "current").remediation = "none"
+    /\ Classify(FractionalPricedInput) = "priced"
+    /\ MonthlyCost(FractionalPricedInput) = 1_000_200_000_000
+    /\ PricedSavings(FractionalPricedInput) = 1_000_200_000_000
+    /\ Projection(FractionalPricedInput, "current").savings = 1_000_200_000_000
+    /\ Projection(FractionalBelowInput, "current").savings = 0
+    /\ Classify(FractionalBelowInput) = "below-threshold"
+    /\ MonthlyCost(FractionalBelowInput) = 999_900_000_000
+    /\ Projection(StalePricedInput, "current").remediation = "delete-stale-group"
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
@@ -357,7 +423,32 @@ ConsumerBoundaryMatchesPublic ==
     /\ (phase # "consume" /\ Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
     /\ (phase = "consume" /\ Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
     /\ (phase # "consume" => consumer_result = ConsumerResult(public_result))
+    /\ (phase # "consume" => consumer_result.subject = public_result.subject)
+    /\ (phase # "consume" => consumer_result.assessment.check = public_result.assessment.check)
+    /\ (phase # "consume" => consumer_result.assessment.evidence = public_result.assessment.evidence)
+    /\ (phase # "consume" => consumer_result.assessment.evidencePeriod = public_result.assessment.evidencePeriod)
+    /\ (phase # "consume" => consumer_result.classification = public_result.classification)
+    /\ (phase # "consume" => consumer_result.savings = IF public_result.assessment.outcome = "priced"
+                                      THEN public_result.assessment.savings ELSE 0)
+    /\ (phase # "consume" => consumer_result.assessment.remediation =
+          ConsumerAssessment(public_result.input).remediation)
+    /\ (phase # "consume" => consumer_result.assessment.savings =
+          IF ConsumerAssessment(public_result.input).outcome = "priced"
+          THEN MonthlyCost(public_result.input) ELSE 0)
+    /\ (phase # "consume" => consumer_result.classification =
+          ConsumerAssessment(public_result.input).classification)
+    /\ (phase # "consume" => consumer_result.assessment.evidence = public_result.input.ev)
+    /\ (phase # "consume" => consumer_result.assessment.check = public_result.input.check)
+    /\ (phase # "consume" => consumer_result.assessment.policy = public_result.input.policy)
+    /\ (phase # "consume" => consumer_result.assessment.outcome =
+          IF public_result.input.projection_period # public_result.input.ev.period
+          THEN "out-of-projection-period"
+          ELSE IF ConsumerAssessment(public_result.input).classification = "priced"
+               THEN "priced" ELSE "unpriced")
     /\ (phase = "consume" => publication = <<>>)
+    /\ (phase = "consume" => consumer_result.savings =
+          IF ConsumerAssessment(public_result.input).outcome = "priced"
+          THEN MonthlyCost(public_result.input) ELSE 0)
     /\ \A i \in 1..Len(consumer_history) :
          /\ consumer_history[i] = ConsumerResult(history[i])
          /\ consumer_history[i].subject = history[i].subject
@@ -365,6 +456,11 @@ ConsumerBoundaryMatchesPublic ==
          /\ consumer_history[i].assessment.check = history[i].assessment.check
          /\ consumer_history[i].assessment.evidence = history[i].assessment.evidence
          /\ consumer_history[i].assessment.evidencePeriod = history[i].assessment.evidencePeriod
+         /\ consumer_history[i].assessment.remediation = history[i].assessment.remediation
+         /\ consumer_history[i].classification = history[i].classification
+         /\ consumer_history[i].assessment.classification = history[i].assessment.classification
+         /\ consumer_history[i].savings = IF history[i].assessment.outcome = "priced"
+                                             THEN history[i].assessment.savings ELSE 0
     /\ SubjectBinding
 
 NoUnverifiedPublication ==
@@ -381,28 +477,28 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(InfPricedInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 2_000_000_000_000
     /\ history[1].assessment.check = "wcloudwatch01.infinite_log_retention"
     /\ history[1].assessment.evidence.retention = IndefiniteRetention
     /\ history[1].assessment.evidence.gib = 100
     /\ history[1].assessment.evidencePeriod = history[1].input.ev.period
     /\ history[1].assessment.subject = history[1].subject
-    /\ history[1].assessment.savings = 200
+    /\ history[1].assessment.savings = 2_000_000_000_000
     /\ history[2].classification = "priced"
-    /\ history[2].savings = 200
+    /\ history[2].savings = 2_000_000_000_000
     /\ history[2].assessment.check = "wcloudwatch01.stale_billed_storage"
     /\ history[2].assessment.evidence.days_ago > StaleAfterDays
     /\ history[2].assessment.evidence.gib = 100
     /\ history[2].assessment.evidencePeriod = history[2].input.ev.period
     /\ history[2].assessment.subject = history[2].subject
-    /\ history[2].assessment.savings = 200
+    /\ history[2].assessment.savings = 2_000_000_000_000
     /\ Projection(InfPricedInput, "current").outcome = "priced"
-    /\ Projection(InfPricedInput, "current").savings = 200
+    /\ Projection(InfPricedInput, "current").savings = 2_000_000_000_000
     /\ Projection(StalePricedInput, "current").outcome = "priced"
-    /\ Projection(StalePricedInput, "current").savings = 200
+    /\ Projection(StalePricedInput, "current").savings = 2_000_000_000_000
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<200>>
+    /\ publication = <<2_000_000_000_000>>
 
 RecoverySubjectBinding ==
     /\ Scenario = "failure"
@@ -423,7 +519,7 @@ RecoverySubjectBinding ==
     /\ history[3].classification = "priced"
     /\ history[3].assessment.classification = "priced"
     /\ history[3].assessment.outcome = "priced"
-    /\ history[3].assessment.savings = 200
+    /\ history[3].assessment.savings = 2_000_000_000_000
     /\ consumer_history[2].input.subject = consumer_history[3].input.subject
     /\ consumer_history[2].input.check = consumer_history[3].input.check
     /\ consumer_history[2].input.ev = consumer_history[3].input.ev
@@ -445,9 +541,9 @@ RecoverySubjectBinding ==
     /\ consumer_history[2].assessment.classification = "not-assessed"
     /\ consumer_history[3].classification = "priced"
     /\ consumer_history[3].assessment.classification = "priced"
-    /\ consumer_history[3].savings = 200
+    /\ consumer_history[3].savings = 2_000_000_000_000
     /\ consumer_history[3].assessment.outcome = "priced"
-    /\ consumer_history[3].assessment.savings = 200
+    /\ consumer_history[3].assessment.savings = 2_000_000_000_000
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -456,12 +552,12 @@ FailureWitness ==
     /\ Len(history) = 3
     /\ history[1] = Result(InfPricedInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 2_000_000_000_000
     /\ history[1].assessment.check = "wcloudwatch01.infinite_log_retention"
     /\ history[1].assessment.evidence.retention = IndefiniteRetention
     /\ history[1].assessment.evidence.gib = 100
     /\ history[1].assessment.outcome = "priced"
-    /\ history[1].assessment.savings = 200
+    /\ history[1].assessment.savings = 2_000_000_000_000
     /\ history[2] = Result(StaleRateInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].assessment.classification = "not-assessed"
@@ -483,7 +579,7 @@ FailureWitness ==
     /\ history[3].subject = "log-stale"
     /\ history[3].classification = "priced"
     /\ history[3].assessment.classification = "priced"
-    /\ history[3].savings = 200
+    /\ history[3].savings = 2_000_000_000_000
     /\ history[3].assessment.subject = "log-stale"
     /\ history[3].assessment.check = "wcloudwatch01.stale_billed_storage"
     /\ history[3].assessment.evidence.days_ago > StaleAfterDays
@@ -492,16 +588,16 @@ FailureWitness ==
     /\ history[3].assessment.evidence = history[3].input.ev
     /\ history[3].assessment.subject = history[3].subject
     /\ history[3].assessment.outcome = "priced"
-    /\ history[3].assessment.savings = 200
+    /\ history[3].assessment.savings = 2_000_000_000_000
     /\ Projection(StaleRateInput, "current").outcome = "unpriced"
     /\ Projection(StaleRateInput, "current").savings = 0
     /\ Projection(StalePricedInput, "current").outcome = "priced"
-    /\ Projection(StalePricedInput, "current").savings = 200
+    /\ Projection(StalePricedInput, "current").savings = 2_000_000_000_000
     /\ Classify(InfNoRateInput) = "not-assessed"
     /\ PricedSavings(InfNoRateInput) = 0
     /\ public_result = history[3]
     /\ consumer_result = history[3]
-    /\ publication = <<200>>
+    /\ publication = <<2_000_000_000_000>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -512,10 +608,10 @@ EdgeWitness ==
     /\ history[1].assessment.check = "wcloudwatch01.infinite_log_retention"
     /\ history[1].assessment.evidence.retention = IndefiniteRetention
     /\ history[1].assessment.evidence.gib = 50
-    /\ history[1].assessment.savings = RetainFlagThreshold
+    /\ history[1].assessment.savings = 1_000_000_000_000
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
-    /\ MonthlyCost(BoundaryInput) = RetainFlagThreshold
+    /\ history[1].savings = 1_000_000_000_000
+    /\ MonthlyCost(BoundaryInput) = 1_000_000_000_000
     /\ history[2] = Result(BelowBoundaryInput)
     /\ history[2].assessment.check = "wcloudwatch01.infinite_log_retention"
     /\ history[2].assessment.evidence.retention = IndefiniteRetention
@@ -551,13 +647,13 @@ AuthorityWitness ==
     /\ history[12].assessment.outcome = "out-of-projection-period"
     /\ history[12].assessment.savings = 0
     /\ history[13].classification = "priced"
-    /\ history[13].savings = 200
+    /\ history[13].savings = 2_000_000_000_000
     /\ history[2].input.subject = history[13].input.subject
     /\ history[2].input.ev = history[13].input.ev
     /\ history[2].assessment.evidence = history[13].assessment.evidence
     /\ history[2].assessment.evidencePeriod = history[13].assessment.evidencePeriod
-    /\ history[13].assessment.savings = 200
-    /\ publication = <<200>>
+    /\ history[13].assessment.savings = 2_000_000_000_000
+    /\ publication = <<2_000_000_000_000>>
 
 AuthorityWitnessOrPending == Scenario # "authority" \/ phase # "done" \/ AuthorityWitness
 NotReachedAuthority == ~AuthorityWitness

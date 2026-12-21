@@ -11,8 +11,8 @@
 //!
 //! | ID | Eligible kind | AWS source / units | Evidenced signal | Threshold / lookback | Exclusions | Remediation | Priced component |
 //! |---|---|---|---|---|---|---|---|
-//! | `wcloudwatch01.infinite_log_retention` | evidenced CloudWatch Logs log group | `logs:DescribeLogGroups` `retentionInDays` absent; GiB-month | indefinite retention (no `retentionInDays`) plus proven billed storage | cost >= retention flag threshold (default 100/GiB-month scaled); recommended retention 365 days | log streams, finite retention, negative quantities, invalid policy, unresolved or negative rate | set explicit retention (`recommended_retention_days`) | `storage_gib * storage_per_gib_month` |
-//! | `wcloudwatch01.stale_billed_storage` | evidenced CloudWatch Logs log group still billed for storage | `logs:DescribeLogGroups` `lastIngestionTime`; GiB-month | billed storage plus last ingestion strictly older than the lookback | ingestion > `stale_after_days` (default 90) and cost >= stale flag threshold (default 100/GiB-month scaled) | log streams, groups at or inside the lookback (active), missing observation interval, negative quantities, invalid policy, unresolved or negative rate | delete the stale group after capture | `storage_gib * storage_per_gib_month` |
+//! | `wcloudwatch01.infinite_log_retention` | evidenced CloudWatch Logs log group | `logs:DescribeLogGroups` `retentionInDays` absent; GiB-month | indefinite retention (no `retentionInDays`) plus proven billed storage | cost >= retention flag threshold (default 100 whole currency units/GiB-month); recommended retention 365 days | log streams, finite retention, negative quantities, invalid policy, unresolved or negative rate | set explicit retention (`recommended_retention_days`) | `storage_gib * storage_per_gib_month` |
+//! | `wcloudwatch01.stale_billed_storage` | evidenced CloudWatch Logs log group still billed for storage | `logs:DescribeLogGroups` `lastIngestionTime`; GiB-month | billed storage plus last ingestion strictly older than the lookback | ingestion > `stale_after_days` (default 90) and cost >= stale flag threshold (default 100 whole currency units/GiB-month) | log streams, groups at or inside the lookback (active), missing observation interval, negative quantities, invalid policy, unresolved or negative rate | delete the stale group after capture | `storage_gib * storage_per_gib_month` |
 //!
 //! Each check ID is isolated: a log group only ever matches the check whose
 //! signal it actually exhibits, and only its own evidence and priced component
@@ -146,12 +146,12 @@ pub enum Classification {
     NotEligible,
 }
 
-/// Mirrors cargo `LogRates::resolved`.
+/// Mirrors the quote-backed rate using the same fixed point scale as Cargo.
 pub open spec fn rates_all() -> LogRates {
-    LogRates { storage_per_gib_month: Some(2), storage_rate_period: 7 }
+    LogRates { storage_per_gib_month: Some(20_000_000_000), storage_rate_period: 7 }
 }
 
-/// Mirrors cargo `CloudWatchPolicy::default_policy`.
+/// Mirrors cargo `CloudWatchPolicy::default_policy` with whole-unit thresholds.
 pub open spec fn policy_default() -> CloudWatchPolicy {
     CloudWatchPolicy {
         retention_flag_threshold: 100,
@@ -169,11 +169,10 @@ pub open spec fn remediation_for(check: CheckId) -> Remediation {
     }
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else does not, so a non-positive threshold can
-/// never turn a zero or a loss into a savings claim.
+/// Amounts use the fixed-point scale in `Money::scaled_units`; thresholds
+/// remain whole currency units. Non-positive costs never flag.
 pub open spec fn threshold_classification(cost: int, threshold: int) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if cost > 0 && cost >= threshold * 10_000_000_000 {
         Classification::Priced {
             monthly_savings: cost,
             remediation: None,
@@ -215,10 +214,10 @@ pub open spec fn checked_monthly_cost_spec(
 pub open spec fn either_side(cost: int, threshold: int) -> bool {
     match threshold_classification(cost, threshold) {
         Classification::Priced { monthly_savings, .. } => {
-            monthly_savings == cost && cost > 0 && cost >= threshold
+            monthly_savings == cost && cost > 0 && cost >= threshold * 10_000_000_000
         }
         Classification::BelowThreshold { monthly_cost: c } => {
-            c == cost && (cost <= 0 || cost < threshold)
+            c == cost && (cost <= 0 || cost < threshold * 10_000_000_000)
         }
         _ => false,
     }
@@ -433,7 +432,7 @@ pub struct CloudWatchPolicy {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchPolicy {
-    /// Conservative starting policy: 100/GiB-month cost gates, one-year
+    /// Conservative starting policy: 100 whole-currency-unit/GiB-month gates,
     /// remediation retention, 90-day staleness lookback.
     pub const fn default_policy() -> Self {
         Self {
@@ -445,8 +444,9 @@ impl CloudWatchPolicy {
     }
 }
 
-/// Resolved per-GiB monthly storage rate for the group's region. `None` means
-/// unresolved — the group is then not-assessed rather than priced at a guess.
+/// Resolved per-GiB monthly storage rate in `Money::scaled_units` for the
+/// group's region. `None` means unresolved — the group is then not-assessed
+/// rather than priced at a guess.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogRates {
@@ -481,7 +481,7 @@ impl LogRates {
 
     /// Build billing authority only from an exact one-GiB-month CloudWatch
     /// quote in the expected partition and region. The internal scalar is
-    /// normalized to major currency units after checking the typed quote.
+    /// retained in `Money::scaled_units` after checking the typed quote.
     pub fn from_quote(
         quote: crate::prices::quote::PricedItemRate<'_, '_>,
         quantity: UsageQuantity,
@@ -526,12 +526,7 @@ impl LogRates {
         if !exact_quote {
             return Err(LogRateResolutionError::InvalidQuoteAuthority);
         }
-        let scaled_rate = money.amount().scaled_units();
-        let currency_scale = 10_i128.pow(crate::prices::p01::MONEY_SCALE);
-        let rate = scaled_rate
-            .checked_div(currency_scale)
-            .filter(|_| scaled_rate % currency_scale == 0)
-            .ok_or(LogRateResolutionError::InvalidRateAmount)?;
+        let rate = money.amount().scaled_units();
         if rate < 0 {
             return Err(LogRateResolutionError::InvalidRateAmount);
         }
@@ -588,8 +583,8 @@ pub enum Classification {
         monthly_savings: i128,
         remediation: Option<Remediation>,
     },
-    /// Cost computed but strictly below the check's flag threshold (or
-    /// non-positive).
+    /// Fixed-point cost computed but strictly below the whole-currency check
+    /// threshold (or non-positive).
     BelowThreshold { monthly_cost: i128 },
     /// Evidence insufficient — no savings claim is made.
     NotAssessed(NotAssessedReason),
@@ -694,13 +689,18 @@ pub const fn spec_for(check: CheckId) -> CheckSpec {
     }
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero or a loss into a
-/// savings claim.
+/// Cost is in `Money::scaled_units`; thresholds remain whole currency units.
+/// A positive threshold that cannot be scaled is unreachable by any i128 cost.
 #[cfg(not(inventory_verus))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    let meets_threshold = if threshold <= 0 {
+        cost > 0
+    } else {
+        threshold
+            .checked_mul(CLOUDWATCH_MONEY_SCALE)
+            .is_some_and(|scaled_threshold| cost >= scaled_threshold)
+    };
+    if cost > 0 && meets_threshold {
         Classification::Priced {
             monthly_savings: cost,
             remediation: None,
@@ -810,6 +810,10 @@ pub const MAX_EVIDENCE_ROWS: usize = 1024;
 /// Deterministic period used by the compact default evidence/rate fixtures.
 #[cfg(not(inventory_verus))]
 pub const FIXTURE_PERIOD: u64 = 7;
+/// Scale used by `Money::scaled_units`; reported monthly amounts and rates
+/// retain this fixed-point precision instead of rounding to whole currency.
+#[cfg(not(inventory_verus))]
+pub const CLOUDWATCH_MONEY_SCALE: i128 = 10_i128.pow(crate::prices::p01::MONEY_SCALE);
 
 /// One observed log group with the AWS region that scopes both evidence and price.
 #[cfg(not(inventory_verus))]
@@ -1003,6 +1007,7 @@ impl<'a> CloudWatchPriceAuthority<'a> {
     pub const fn dimension_code(&self) -> &'static str {
         self.dimension_code
     }
+    /// Fixed-point rate in `Money::scaled_units`.
     pub const fn rate_per_gib_month(&self) -> i128 {
         self.rate_per_gib_month
     }
