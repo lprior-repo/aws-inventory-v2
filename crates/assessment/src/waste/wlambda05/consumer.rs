@@ -10,7 +10,7 @@
 //! Expired-test-alias findings are hygiene-only: they carry no priced amount.
 
 use super::{
-    CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
+    CheckId, Classification, FunctionEvidence, LambdaPolicy, NotAssessedReason,
 };
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
@@ -62,7 +62,6 @@ pub struct LambdaResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaRequest {
     pub inputs: Vec<LambdaInput>,
-    pub rates: LambdaRates,
     pub policy: LambdaPolicy,
 }
 
@@ -87,11 +86,10 @@ pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
-    rates: LambdaRates,
 ) -> Vec<LambdaResult> {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
-        let input_classification = super::classify(input.check, input.evidence, policy, rates);
+        let input_classification = super::classify_without_rates(input.check, input.evidence, policy);
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,
@@ -126,7 +124,7 @@ pub fn classify_batch(
 /// Consuming boundary: evaluates publication and publishes only priced items.
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     LambdaAssessment {
-        items: classify_batch(view, &request.inputs, request.policy, request.rates),
+        items: classify_batch(view, &request.inputs, request.policy),
     }
 }
 
@@ -268,8 +266,8 @@ fn finding_for_result<'view>(
 /// finding. Active counterexamples (`NotEligible`) produce no recommendation. Priced results
 /// carry their proven component; not-assessed and below-threshold results
 /// (including hygiene-only expired test aliases) retain an explicit unpriced
-/// outcome. A subject with no matching current finding is skipped, never priced
-/// at a guess.
+/// outcomes, including `MissingRate` when supported pricing data is unavailable.
+/// A subject with no matching current finding is skipped, never priced at a guess.
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,
@@ -338,7 +336,7 @@ fn format_priced_amount(micros: i128) -> String {
 /// its finding, subject, check and outcome must all match that assessment, and
 /// nonpositive priced outcomes are rejected. Priced micro-USD is published only
 /// with currency `USD`. A finding in any historical section is rejected.
-/// Unpriced outcomes are never projected.
+/// Unpriced outcomes are validated against the assessment and yield no savings input.
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
     assessment: &LambdaAssessment,

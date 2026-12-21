@@ -344,8 +344,9 @@ impl LambdaPolicy {
     }
 }
 
-/// Resolved micro-USD/GB-second rates; `None` means unresolved, never a guessed price.
-#[cfg(not(inventory_verus))]
+/// Test-only micro-USD/GB-second values for arithmetic boundary coverage.
+/// Production classification has no rate injection point.
+#[cfg(any(test, kani))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
     pub x86_rate_per_gb_second: Option<i128>,
@@ -416,7 +417,7 @@ fn quantities_valid(ev: FunctionEvidence) -> bool {
         && ev.alias_age_days.is_none_or(|v| v >= 0)
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(any(test, kani))]
 fn rates_valid(rates: LambdaRates) -> bool {
     rates.x86_rate_per_gb_second.is_none_or(|v| v >= 0)
         && rates.arm_rate_per_gb_second.is_none_or(|v| v >= 0)
@@ -427,12 +428,9 @@ fn policy_valid(policy: LambdaPolicy) -> bool {
     policy.arch_threshold >= 0 && policy.alias_threshold >= 0 && policy.retention_days >= 0
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero or a loss into a
-/// savings claim.
-#[cfg(not(inventory_verus))]
-pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
+/// Test/proof-only scalar threshold arithmetic helper.
+#[cfg(any(test, kani))]
+fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if cost > 0 && cost >= threshold {
         Classification::Priced {
             monthly_savings: cost,
@@ -448,8 +446,8 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 /// `Priced` vs `BelowThreshold`. The expired-test-alias check never prices:
 /// its only non-NotEligible outcomes are `BelowThreshold` (hygiene guidance)
 /// or an explicit `NotAssessed` reason.
-#[cfg(not(inventory_verus))]
-pub fn classify(
+#[cfg(any(test, kani))]
+fn classify_with_rates(
     check: CheckId,
     ev: FunctionEvidence,
     policy: LambdaPolicy,
@@ -462,6 +460,41 @@ pub fn classify(
 }
 
 #[cfg(not(inventory_verus))]
+fn classify_without_rates(
+    check: CheckId,
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+) -> Classification {
+    match check {
+        CheckId::ArchPriceDelta => classify_arch_without_rates(ev, policy),
+        CheckId::ExpiredTestAlias => classify_alias(ev, policy),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
+    if ev.architecture != Architecture::X86_64 {
+        return Classification::NotEligible;
+    }
+    if ev.duration_gb_seconds.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingDuration);
+    }
+    if ev.requests.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingRequests);
+    }
+    if ev.arch_share_scaled.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingArchShare);
+    }
+    if !quantities_valid(ev) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if !policy_valid(policy) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    Classification::NotAssessed(NotAssessedReason::MissingRate)
+}
+
+#[cfg(any(test, kani))]
 fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
     if ev.architecture != Architecture::X86_64 {
         return Classification::NotEligible;
@@ -586,7 +619,7 @@ mod tests {
     fn arch_delta_priced_when_delta_meets_threshold() {
         // 100 GB-s × 5000/10_000 × 1 micro-USD/GB-s = 50 micro-USD.
         // Below the 100 micro-USD threshold.
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(100), Some(10_000), Some(5000)),
             policy(),
@@ -598,7 +631,7 @@ mod tests {
     #[test]
     fn arch_delta_priced_above_threshold() {
         // 200 GB-s × 10_000/10_000 × 1 micro-USD/GB-s = 200 micro-USD.
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(200), Some(10_000), Some(10_000)),
             policy(),
@@ -615,7 +648,7 @@ mod tests {
     #[test]
     fn arch_delta_exactly_at_threshold_is_priced() {
         // 100 GB-s × 10_000/10_000 × 1 micro-USD/GB-s = 100 micro-USD.
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(100), Some(10_000), Some(10_000)),
             policy(),
@@ -632,7 +665,7 @@ mod tests {
     #[test]
     fn arch_delta_one_below_threshold_is_below() {
         // 99 GB-s × 10_000/10_000 × 1 micro-USD/GB-s = 99 micro-USD.
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(99), Some(10_000), Some(10_000)),
             policy(),
@@ -643,7 +676,7 @@ mod tests {
 
     #[test]
     fn zero_delta_is_below_threshold() {
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(1000), Some(10_000), Some(0)),
             policy(),
@@ -657,7 +690,7 @@ mod tests {
         let mut ev = x86_fn(Some(2000), Some(10_000), Some(10_000));
         ev.architecture = Architecture::Arm64;
         assert_eq!(
-            classify(CheckId::ArchPriceDelta, ev, policy(), rates()),
+            classify_with_rates(CheckId::ArchPriceDelta, ev, policy(), rates()),
             Classification::NotEligible
         );
     }
@@ -668,7 +701,7 @@ mod tests {
     #[test]
     fn missing_duration_is_not_assessed_not_zero() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(None, Some(10_000), Some(10_000)),
                 policy(),
@@ -681,7 +714,7 @@ mod tests {
     #[test]
     fn missing_requests_is_not_assessed() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), None, Some(10_000)),
                 policy(),
@@ -694,7 +727,7 @@ mod tests {
     #[test]
     fn missing_arch_share_is_not_assessed() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), None),
                 policy(),
@@ -711,7 +744,7 @@ mod tests {
             arm_rate_per_gb_second: None,
         };
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), Some(10_000)),
                 policy(),
@@ -728,7 +761,7 @@ mod tests {
             arm_rate_per_gb_second: Some(2),
         };
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), Some(10_000)),
                 policy(),
@@ -741,7 +774,7 @@ mod tests {
     #[test]
     fn negative_quantity_is_invalid_not_savings() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(-1), Some(10_000), Some(10_000)),
                 policy(),
@@ -750,7 +783,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(-1), Some(10_000)),
                 policy(),
@@ -763,7 +796,7 @@ mod tests {
     #[test]
     fn share_above_10_000_is_invalid_quantity() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), Some(10_001)),
                 policy(),
@@ -777,7 +810,7 @@ mod tests {
     fn negative_rate_is_invalid_rate() {
         let r = LambdaRates::resolved(-3, 2);
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), Some(10_000)),
                 policy(),
@@ -789,7 +822,7 @@ mod tests {
 
     #[test]
     fn overflow_is_bounded_not_panicked() {
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ArchPriceDelta,
             x86_fn(Some(i128::MAX), Some(10_000), Some(10_000)),
             policy(),
@@ -808,7 +841,7 @@ mod tests {
             ..policy()
         };
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(2000), Some(10_000), Some(10_000)),
                 p,
@@ -823,7 +856,7 @@ mod tests {
     // ------------------------------------------------------------------
     #[test]
     fn expired_test_alias_is_hygiene_only_never_priced() {
-        let c = classify(
+        let c = classify_with_rates(
             CheckId::ExpiredTestAlias,
             alias_fn(AliasState::ExpiredTest, Some(45)),
             policy(),
@@ -835,7 +868,7 @@ mod tests {
     #[test]
     fn young_expired_alias_is_blocked_by_retention() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(29)),
                 policy(),
@@ -852,7 +885,7 @@ mod tests {
             ..policy()
         };
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(44)),
                 p,
@@ -865,7 +898,7 @@ mod tests {
     #[test]
     fn alias_exactly_at_retention_boundary_is_guidance() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(30)),
                 policy(),
@@ -878,7 +911,7 @@ mod tests {
     #[test]
     fn active_alias_near_boundary_is_not_eligible() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::Active, Some(44)),
                 LambdaPolicy {
@@ -898,7 +931,7 @@ mod tests {
             alias_threshold: 45,
             ..policy()
         };
-        let near_boundary = classify(
+        let near_boundary = classify_with_rates(
             CheckId::ExpiredTestAlias,
             alias_fn(AliasState::ExpiredTest, Some(44)),
             p,
@@ -906,7 +939,7 @@ mod tests {
         );
         assert_eq!(near_boundary, Classification::NotEligible);
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(45)),
                 p,
@@ -919,7 +952,7 @@ mod tests {
     #[test]
     fn active_alias_is_not_eligible_for_alias_check() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::Active, Some(29)),
                 policy(),
@@ -932,7 +965,7 @@ mod tests {
     #[test]
     fn unobserved_alias_is_not_eligible_not_assessed() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::Unobserved, None),
                 policy(),
@@ -945,7 +978,7 @@ mod tests {
     #[test]
     fn expired_test_alias_without_age_is_not_assessed() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, None),
                 policy(),
@@ -958,7 +991,7 @@ mod tests {
     #[test]
     fn negative_alias_age_is_invalid() {
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(-1)),
                 policy(),
@@ -975,7 +1008,7 @@ mod tests {
             ..policy()
         };
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ExpiredTestAlias,
                 alias_fn(AliasState::ExpiredTest, Some(45)),
                 p,
@@ -994,34 +1027,34 @@ mod tests {
         // the alias check. Neither ID can claim the other's evidence.
         let arch = x86_fn(Some(200), Some(10_000), Some(10_000));
         assert_eq!(
-            classify(CheckId::ArchPriceDelta, arch, policy(), rates()),
+            classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates()),
             Classification::Priced {
                 monthly_savings: 200
             }
         );
         assert_eq!(
-            classify(CheckId::ExpiredTestAlias, arch, policy(), rates()),
+            classify_with_rates(CheckId::ExpiredTestAlias, arch, policy(), rates()),
             Classification::NotEligible
         );
         let alias = alias_fn(AliasState::ExpiredTest, Some(45));
         assert_eq!(
-            classify(CheckId::ArchPriceDelta, alias, policy(), rates()),
+            classify_with_rates(CheckId::ArchPriceDelta, alias, policy(), rates()),
             Classification::NotEligible
         );
         assert_eq!(
-            classify(CheckId::ExpiredTestAlias, alias, policy(), rates()),
+            classify_with_rates(CheckId::ExpiredTestAlias, alias, policy(), rates()),
             Classification::BelowThreshold { monthly_cost: 0 }
         );
     }
 
     #[test]
     fn duplicate_evidence_yields_one_item_per_subject_and_id() {
-        // classify is a pure per-(check, subject) function: repeating the same
+        // classify_with_rates is a pure per-(check, subject) function: repeating the same
         // evidence cannot create a second priced item; identity is the caller's
         // (check, subject) key, so identical duplicates collapse to one result.
         let arch = x86_fn(Some(2000), Some(10_000), Some(10_000));
-        let first = classify(CheckId::ArchPriceDelta, arch, policy(), rates());
-        let second = classify(CheckId::ArchPriceDelta, arch, policy(), rates());
+        let first = classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates());
+        let second = classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates());
         assert_eq!(first, second);
         assert!(matches!(first, Classification::Priced { .. }));
     }
@@ -1054,7 +1087,7 @@ mod tests {
         };
         // Zero delta with a zero threshold: still BelowThreshold, never Priced.
         assert_eq!(
-            classify(
+            classify_with_rates(
                 CheckId::ArchPriceDelta,
                 x86_fn(Some(1000), Some(10_000), Some(0)),
                 p,

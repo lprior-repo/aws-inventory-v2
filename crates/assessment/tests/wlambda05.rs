@@ -14,7 +14,7 @@ use inventory_assessment::waste::wlambda05::consumer::{
     current_recommendations, priced_amount_text, recommendations, savings_input,
 };
 use inventory_assessment::waste::wlambda05::{
-    AliasState, Architecture, CheckId, FunctionEvidence, LambdaPolicy, LambdaRates,
+    AliasState, Architecture, CheckId, FunctionEvidence, LambdaPolicy,
     NotAssessedReason,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -179,10 +179,6 @@ fn request_for(
             check,
             evidence,
         }],
-        rates: LambdaRates {
-            x86_rate_per_gb_second: Some(3),
-            arm_rate_per_gb_second: Some(2),
-        },
         policy: LambdaPolicy::default_policy(),
     }
 }
@@ -221,55 +217,25 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
     assert_eq!(initial_recommendations.len(), 1);
     assert_eq!(
         initial_recommendations[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
     assert_eq!(
         priced_amount_text(&initial_recommendations[0]).as_deref(),
-        Some("0.000200")
+        None
     );
     assert!(
         savings_input(
             &initial_view,
             &initial_assessment,
             &initial_recommendations[0],
-            Some("0.000200"),
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?
-        .is_some()
+        .is_none()
     );
-    assert_eq!(
-        priced_amount_text(&initial_recommendations[0]).as_deref(),
-        Some("0.000200")
-    );
-    assert!(matches!(
-        savings_input(
-            &initial_view,
-            &initial_assessment,
-            &initial_recommendations[0],
-            Some("0.000200"),
-            "EUR",
-            BillingPeriod::Monthly,
-        ),
-        Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidCurrency)
-    ));
-    let recovered_input = savings_input(
-        &initial_view,
-        &initial_assessment,
-        &initial_recommendations[0],
-        Some("0.000200"),
-        "USD",
-        BillingPeriod::Monthly,
-    )?
-    .ok_or("valid USD savings input was not recovered")?;
-    assert_eq!(
-        recovered_input.amount().map(|amount| amount.as_str()),
-        Some("0.000200")
-    );
-    assert_eq!(recovered_input.currency().as_str(), "USD");
-
     let replaced = finding(2, 18)?;
     let replaced_view = view_for(&replaced, &resource)?;
     // Reusing the successful assessment with a replaced current observation
@@ -282,8 +248,8 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
     assert_eq!(recovered_recommendations.len(), 1);
     assert_eq!(
         recovered_recommendations[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
     assert!(
@@ -291,11 +257,11 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
             &replaced_view,
             &recovered_assessment,
             &recovered_recommendations[0],
-            Some("0.000200"),
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?
-        .is_some()
+        .is_none()
     );
     Ok(())
 }
@@ -306,8 +272,10 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
     let evidence = finding(4, 20)?;
     let view = view_for(&evidence, &resource)?;
     let mut unknown_request = request(&evidence, &resource);
-    unknown_request.rates.arm_rate_per_gb_second = None;
     let assessment = assess_lambda(&view, &unknown_request);
+    assert_eq!(assessment.items()[0].evidence.duration_gb_seconds, Some(200));
+    assert_eq!(assessment.items()[0].evidence.requests, Some(10_000));
+    assert_eq!(assessment.items()[0].evidence.arch_share_scaled, Some(10_000));
     let projected = current_recommendations(&view, &assessment);
     assert_eq!(projected.len(), 1);
     assert_eq!(
@@ -330,7 +298,6 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
     );
 
     unknown_request.inputs[0].evidence.duration_gb_seconds = None;
-    unknown_request.rates.arm_rate_per_gb_second = Some(2);
     let missing_duration = assess_lambda(&view, &unknown_request);
     let missing_duration_projection = current_recommendations(&view, &missing_duration);
     assert_eq!(missing_duration_projection.len(), 1);
@@ -356,32 +323,15 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
 }
 
 #[test]
-fn consumer_threshold_boundaries_are_table_driven() -> Result<(), Box<dyn Error>> {
+fn consumer_supported_duration_without_rates_never_publishes() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
-    for (reference, duration, expected_outcome, expected_amount) in [
-        (10_u8, 99_i128, SavingsOutcome::BelowThreshold, None),
-        (
-            11,
-            100,
-            SavingsOutcome::Priced {
-                monthly_savings_micros: 100,
-            },
-            Some("0.000100"),
-        ),
-        (
-            12,
-            101,
-            SavingsOutcome::Priced {
-                monthly_savings_micros: 101,
-            },
-            Some("0.000101"),
-        ),
-    ] {
+    for (reference, duration) in [(11_u8, 100_i128), (12, 101)] {
         let evidence = finding(reference, 40 + u64::from(reference))?;
         let view = view_for(&evidence, &resource)?;
         let mut request = request(&evidence, &resource);
         request.inputs[0].evidence.duration_gb_seconds = Some(duration);
         let assessment = assess_lambda(&view, &request);
+        assert_eq!(assessment.items()[0].evidence.duration_gb_seconds, Some(duration));
         let projected = current_recommendations(&view, &assessment);
 
         assert_eq!(projected.len(), 1);
@@ -392,20 +342,22 @@ fn consumer_threshold_boundaries_are_table_driven() -> Result<(), Box<dyn Error>
             projected[0].evidence_reference(),
             evidence.selected_provenance().evidence_reference()
         );
-        assert_eq!(projected[0].outcome, expected_outcome);
         assert_eq!(
-            priced_amount_text(&projected[0]).as_deref(),
-            expected_amount
+            projected[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingRate,
+            }
         );
+        assert_eq!(priced_amount_text(&projected[0]), None);
         let published = savings_input(
             &view,
             &assessment,
             &projected[0],
-            expected_amount,
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?;
-        assert_eq!(published.is_some(), expected_amount.is_some());
+        assert!(published.is_none());
     }
     Ok(())
 }
@@ -427,16 +379,15 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
         &view,
         &LambdaRequest {
             inputs,
-            rates: arch_request.rates,
             policy: arch_request.policy,
         },
     );
     assert_eq!(assessment.items().len(), 2);
     assert_eq!(
         assessment.items()[0].classification,
-        inventory_assessment::waste::wlambda05::Classification::Priced {
-            monthly_savings: 200,
-        }
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::MissingRate,
+        )
     );
     assert_eq!(assessment.items()[1].check, CheckId::ExpiredTestAlias);
     assert_eq!(assessment.items()[1].binding.resource, resource);
@@ -450,8 +401,8 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     assert_eq!(projected[0].check_id().as_bytes(), RULE);
     assert_eq!(
         projected[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
     assert_eq!(projected[1].check_id().as_bytes(), ALIAS_RULE);
@@ -480,20 +431,18 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
         &view,
         &[invalid, valid],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(3, 2),
     );
     assert_eq!(results.len(), 1);
     assert_eq!(
         results[0].classification,
-        inventory_assessment::waste::wlambda05::Classification::Priced {
-            monthly_savings: 200,
-        }
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::MissingRate,
+        )
     );
     let assessment = assess_lambda(
         &view,
         &LambdaRequest {
             inputs: vec![invalid, valid],
-            rates: LambdaRates::resolved(3, 2),
             policy: LambdaPolicy::default_policy(),
         },
     );
@@ -503,8 +452,8 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
     assert_eq!(projected[0].check_id().as_bytes(), RULE);
     assert_eq!(
         projected[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
     assert!(
@@ -512,11 +461,11 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
             &view,
             &assessment,
             &projected[0],
-            Some("0.000200"),
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?
-        .is_some()
+        .is_none()
     );
     Ok(())
 }
@@ -532,8 +481,8 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
     assert_eq!(initial.len(), 1);
     assert_eq!(
         initial[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
 
@@ -554,8 +503,8 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
     assert_eq!(recommendation.len(), 1);
     assert_eq!(
         recommendation[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
     assert!(
@@ -563,11 +512,11 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
             &view,
             &recovered,
             &recommendation[0],
-            Some("0.000200"),
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?
-        .is_some()
+        .is_none()
     );
     Ok(())
 }
@@ -744,8 +693,8 @@ fn consumer_unknown_dependency_scope_rejects_then_recovers() -> Result<(), Box<d
     assert_eq!(valid_projected.len(), 1);
     assert_eq!(
         valid_projected[0].outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros: 200,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
         }
     );
 
@@ -766,11 +715,11 @@ fn consumer_unknown_dependency_scope_rejects_then_recovers() -> Result<(), Box<d
             &valid_view,
             &assessment,
             &recovered[0],
-            Some("0.000200"),
+            None,
             "USD",
             BillingPeriod::Monthly,
         )?
-        .is_some()
+        .is_none()
     );
     Ok(())
 }
