@@ -98,6 +98,7 @@ fn scoped_inputs<'a>(
         inventory_assessment::waste::wec206::Wec206ScopedEvidence {
             check,
             subject_key,
+            binding: evidence_binding(check, subject_key, &evidence),
             evidence,
         },
         inventory_assessment::waste::wec206::Wec206ScopedPriceContext {
@@ -106,6 +107,73 @@ fn scoped_inputs<'a>(
             currency: "USD",
         },
     )
+}
+
+fn evidence_binding(
+    check: Wec206Check,
+    subject_key: &[u8],
+    evidence: &Wec206Evidence,
+) -> inventory_assessment::waste::wec206::Wec206EvidenceBinding {
+    use inventory_assessment::waste::wec206::{
+        Wec206EvidenceBinding, Wec206TimedSample,
+    };
+    const OBSERVED_AT: i64 = 1_735_689_600_000;
+    let deployed_version_id = match check {
+        Wec206Check::StaleLaunchTemplate => "17".to_owned(),
+        Wec206Check::UnderusedInstanceStorage => "i-0wec206is".to_owned(),
+    };
+    let (version_in_use_id, version_created_at_ms, metric_name, samples) = match evidence {
+        Wec206Evidence::LaunchTemplate { version_in_use_age_days, .. } => {
+            let age = version_in_use_age_days.unwrap_or(0);
+            (
+                Some("17".to_owned()),
+                Some(OBSERVED_AT - age as i64 * 86_400_000),
+                None,
+                Vec::new(),
+            )
+        }
+        Wec206Evidence::InstanceStorage { proven_windows, .. } => {
+            let metric = "custom/instance-store-utilization";
+            let count = proven_windows.and_then(|value| usize::try_from(value).ok()).unwrap_or(0);
+            let samples = (0..count)
+                .map(|index| {
+                    let end = OBSERVED_AT - (count - index) as i64 * 86_400_000;
+                    Wec206TimedSample {
+                        account_id: "123456789012".to_owned(),
+                        region: "us-east-1".to_owned(),
+                        resource_id: String::from_utf8_lossy(subject_key).into_owned(),
+                        deployed_version_id: deployed_version_id.clone(),
+                        metric_namespace: "Custom/EC2".to_owned(),
+                        metric_name: metric.to_owned(),
+                        metric_dimensions: vec![("InstanceId".to_owned(), String::from_utf8_lossy(subject_key).into_owned())],
+                        window_start_ms: end - 86_400_000,
+                        window_end_ms: end,
+                        cadence_ms: 60_000,
+                        query_complete: true,
+                        observed_at_ms: end,
+                    }
+                })
+                .collect();
+            (None, None, Some(metric.to_owned()), samples)
+        }
+    };
+    Wec206EvidenceBinding {
+        account_id: "123456789012".to_owned(),
+        region: "us-east-1".to_owned(),
+        source_operation: match check {
+            Wec206Check::StaleLaunchTemplate => "DescribeLaunchTemplateVersions",
+            Wec206Check::UnderusedInstanceStorage => "GetMetricData",
+        }.to_owned(),
+        scope_complete: true,
+        deployed_version_id,
+        deployment_evidence_id: "deployment-observation-17".to_owned(),
+        measurement_evidence_id: "measurement-window-17".to_owned(),
+        version_in_use_id,
+        version_created_at_ms,
+        observed_at_ms: Some(OBSERVED_AT),
+        metric_name,
+        samples,
+    }
 }
 
 fn view_for<'a>(
@@ -450,6 +518,8 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     assert_eq!(outcome.findings[0].check, Wec206Check::StaleLaunchTemplate);
     assert_eq!(outcome.findings[0].rule_id, "wec206.stale_launch_template");
     assert_eq!(outcome.findings[0].evidence, observations[0].evidence);
+    assert_eq!(outcome.findings[0].resource_type, "AWS::EC2::LaunchTemplate");
+    assert_eq!(outcome.findings[0].resource_id, "lt-0wec206");
     assert_eq!(
         outcome.findings[0].classification,
         Wec206Classification::Unpriced {
@@ -460,6 +530,8 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     assert_eq!(outcome.findings[1].check, Wec206Check::UnderusedInstanceStorage);
     assert_eq!(outcome.findings[1].rule_id, "wec206.underused_instance_storage");
     assert_eq!(outcome.findings[1].evidence, observations[1].evidence);
+    assert_eq!(outcome.findings[1].resource_type, "AWS::EC2::Instance");
+    assert_eq!(outcome.findings[1].resource_id, "i-0wec206is");
     assert_eq!(
         outcome.findings[1].classification,
         Wec206Classification::Unpriced {
@@ -468,7 +540,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     );
     assert_eq!(outcome.findings[1].monthly_savings, None);
     assert_eq!(
-        outcome.savings_csv,
+        outcome.csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
 
@@ -481,6 +553,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     )?;
     assert_eq!(recovered.findings.len(), 1);
     assert_eq!(recovered.findings[0].rule_id, "wec206.stale_launch_template");
+    assert!(recovered.csv.starts_with("rule_id,resource_type,resource_id,evidence_kind,"));
     assert_eq!(recovered.findings[0].classification,
         Wec206Classification::Unpriced { reason: Wec206NotAssessedReason::MissingRate });
     let duplicates = [observation.clone(), observation.clone()];
@@ -1029,10 +1102,13 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
-    assert!(recommendation_for_finding(
-        &priced_f, view_finding, missing_observation, scoped_context, "USD", BillingPeriod::Monthly,
-        &mut amount_buffer,
-    )?.is_none());
+    assert_eq!(
+        recommendation_for_finding(
+            &priced_f, view_finding, missing_observation, scoped_context, "USD", BillingPeriod::Monthly,
+            &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
     let (observation, missing_price_context) = scoped_inputs(
         &priced_f,
         Wec206Check::StaleLaunchTemplate,
@@ -1103,6 +1179,75 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Some(1200),
     )?;
     assert!(storage_csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
+    let (valid_observation, valid_context) = scoped_inputs(
+        &storage_f,
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 50,
+            proven_windows: Some(6),
+            protected: false,
+        },
+    );
+    let mut wrong_timing = valid_observation.clone();
+    if let Some(sample) = wrong_timing.binding.samples.get_mut(0) {
+        sample.observed_at_ms += 31 * 24 * 60 * 60 * 1_000;
+    }
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, wrong_timing, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    let mut wrong_account = valid_observation.clone();
+    wrong_account.binding.account_id = "999999999999".to_owned();
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, wrong_account, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    let mut incomplete_scope = valid_observation.clone();
+    incomplete_scope.binding.scope_complete = false;
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, incomplete_scope, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    let mut wrong_dimension = valid_observation.clone();
+    if let Some(sample) = wrong_dimension.binding.samples.get_mut(0) {
+        sample.metric_dimensions[0].1 = "i-other".to_owned();
+    }
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, wrong_dimension, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    let mut incomplete_query = valid_observation.clone();
+    if let Some(sample) = incomplete_query.binding.samples.get_mut(0) {
+        sample.query_complete = false;
+    }
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, incomplete_query, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    let mut wrong_deployment = valid_observation.clone();
+    wrong_deployment.binding.deployed_version_id = "i-old-deployment".to_owned();
+    assert_eq!(
+        recommendation_for_finding(
+            &storage_f, storage_view_finding, wrong_deployment, valid_context, "USD",
+            BillingPeriod::Monthly, &mut amount_buffer,
+        ).err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
     // Fresh observation recovers assessment, but never becomes a hygiene savings claim.
     let recovered_f = lt_finding(AmountBasis::KnownZero)?;
     let recovered_view = view_for(&recovered_f, &lt_key, LT_SOURCE, SectionStatus::Complete)?;

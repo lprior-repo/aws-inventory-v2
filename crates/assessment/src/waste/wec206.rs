@@ -220,6 +220,13 @@ pub const FRESH_VERSION_MAX_AGE_DAYS: i128 = 30;
 pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = 200;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const UNDERUSED_MIN_WINDOWS: i128 = 6;
+/// A telemetry sample must be no older than this bounded observation window.
+#[cfg(not(inventory_verus))]
+pub const WEC206_MAX_SAMPLE_AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+/// Samples must represent distinct windows rather than repeated reads.
+#[cfg(not(inventory_verus))]
+pub const WEC206_MIN_SAMPLE_SPACING_MS: i64 = 60 * 1_000;
+
 
 // =====================================================================
 // Spec layer. In Verus mode these are the trusted definitions the exec
@@ -614,6 +621,8 @@ pub enum Wec206IntakeError {
     /// The finding is not fresh, its view is not the exact finding, or the
     /// observation/rate is absent or malformed.
     UnfittedEvidence,
+    /// Deployment identity or required observation timing is absent or invalid.
+    InvalidEvidenceBinding,
 }
 
 #[must_use]
@@ -629,10 +638,55 @@ pub fn rule_id_for(check: Wec206Check) -> &'static str {
 /// caller-supplied observation's origin.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wec206TimedSample {
+    pub account_id: String,
+    pub region: String,
+    pub resource_id: String,
+    pub deployed_version_id: String,
+    pub metric_namespace: String,
+    pub metric_name: String,
+    pub metric_dimensions: Vec<(String, String)>,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub cadence_ms: i64,
+    pub query_complete: bool,
+    pub observed_at_ms: i64,
+}
+
+/// Runtime provenance the scalar policy classifier cannot carry. A launch
+/// template must bind its age to the exact deployed version and timestamps;
+/// instance-storage samples must all bind to the same resource, deployment,
+/// metric, and bounded, ordered observation window.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wec206EvidenceBinding {
+    /// AWS account and region to which the source query is explicitly scoped.
+    pub account_id: String,
+    pub region: String,
+    /// Source operation and completed scope outcome for this identity.
+    pub source_operation: String,
+    pub scope_complete: bool,
+    /// Exact deployment identity. For a launch template this is its version ID.
+    pub deployed_version_id: String,
+    /// Source evidence identity binding this deployment to the resource.
+    pub deployment_evidence_id: String,
+    /// Source evidence identity binding timestamped measurements to the deployment.
+    pub measurement_evidence_id: String,
+    /// Independently observed version-in-use identity for launch templates.
+    pub version_in_use_id: Option<String>,
+    pub version_created_at_ms: Option<i64>,
+    pub observed_at_ms: Option<i64>,
+    pub metric_name: Option<String>,
+    pub samples: Vec<Wec206TimedSample>,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206ScopedEvidence<'a> {
     pub check: Wec206Check,
     pub subject_key: &'a [u8],
     pub evidence: Wec206Evidence,
+    pub binding: Wec206EvidenceBinding,
 }
 
 /// Currency and identity context for an intentionally unpriced hygiene finding.
@@ -650,6 +704,104 @@ pub struct Wec206ScopedPriceContext<'a> {
 fn finding_admits_intake(finding: &Finding) -> bool {
     finding.envelope().reason_code() == ReasonCode::None
         && finding.envelope().coverage_class() == CoverageClass::Fresh
+}
+#[cfg(not(inventory_verus))]
+pub fn valid_evidence_binding(
+    observation: &Wec206ScopedEvidence<'_>,
+    resource: &crate::evidence::view::ResourceKey,
+    finding_observed_at_ms: u64,
+) -> bool {
+    let binding = &observation.binding;
+    let Some(observed_at) = binding.observed_at_ms else {
+        return false;
+    };
+    if binding.account_id != resource.account.as_str()
+        || binding.region != resource.region.as_str()
+        || binding.source_operation.is_empty()
+        || !binding.scope_complete
+        || binding.deployed_version_id.is_empty()
+        || binding.deployment_evidence_id.is_empty()
+        || binding.measurement_evidence_id.is_empty()
+        || observed_at < 0
+        || u64::try_from(observed_at).ok() != Some(finding_observed_at_ms)
+    {
+        return false;
+    }
+    match &observation.evidence {
+        Wec206Evidence::LaunchTemplate { version_in_use_age_days, .. } => {
+            let (Some(version_id), Some(created_at)) = (
+                binding.version_in_use_id.as_deref(),
+                binding.version_created_at_ms,
+            ) else {
+                return false;
+            };
+            let elapsed = i128::from(observed_at) - i128::from(created_at);
+            !version_id.is_empty()
+                && version_id == binding.deployed_version_id
+                && created_at >= 0
+                && elapsed >= 0
+                && version_in_use_age_days.is_none_or(|age| elapsed / 86_400_000 == age)
+                && binding.metric_name.is_none()
+                && binding.samples.is_empty()
+        }
+        Wec206Evidence::InstanceStorage { proven_windows, .. } => {
+            let Some(metric) = binding.metric_name.as_deref() else {
+                return false;
+            };
+            if metric.trim().is_empty()
+                || binding.version_in_use_id.is_some()
+                || binding.version_created_at_ms.is_some()
+            {
+                return false;
+            }
+            let Some(windows) = *proven_windows else {
+                return binding.samples.is_empty();
+            };
+            let Ok(window_count) = usize::try_from(windows) else {
+                return false;
+            };
+            if metric.trim().is_empty()
+                || binding.version_in_use_id.is_some()
+                || binding.version_created_at_ms.is_some()
+                || window_count < UNDERUSED_MIN_WINDOWS as usize
+                || window_count != binding.samples.len()
+                || binding.samples.len() > crate::evidence::view::MAX_FINDINGS
+            {
+                return false;
+            }
+            let mut previous = None;
+            for sample in &binding.samples {
+                let age = i128::from(observed_at) - i128::from(sample.observed_at_ms);
+                if sample.account_id != binding.account_id
+                    || sample.region != binding.region
+                    || sample.resource_id.as_bytes() != resource.id.as_str().as_bytes()
+                    || sample.deployed_version_id != binding.deployed_version_id
+                    || sample.metric_namespace.trim().is_empty()
+                    || sample.metric_name != metric
+                    || sample.metric_dimensions.is_empty()
+                    || !sample.metric_dimensions.iter().any(|(key, value)| {
+                        key == "InstanceId" && value == resource.id.as_str()
+                    })
+                    || sample.window_start_ms < 0
+                    || sample.window_end_ms <= sample.window_start_ms
+                    || sample.cadence_ms <= 0
+                    || sample.window_end_ms > sample.observed_at_ms
+                    || sample.window_end_ms - sample.window_start_ms < sample.cadence_ms
+                    || !sample.query_complete
+                    || sample.observed_at_ms < 0
+                    || age < 0
+                    || age > i128::from(WEC206_MAX_SAMPLE_AGE_MS)
+                    || previous.is_some_and(|last| {
+                        sample.observed_at_ms - last < WEC206_MIN_SAMPLE_SPACING_MS
+                    })
+                {
+                    return false;
+                }
+                previous = Some(sample.observed_at_ms);
+            }
+            true
+        }
+    }
 }
 
 
@@ -697,7 +849,13 @@ pub fn recommendation_for_finding<'a>(
     if !finding_admits_intake(finding) {
         return Err(Wec206IntakeError::UnfittedEvidence);
     }
-    let classification = classify_intake(observation.check, observation.evidence);
+    let classification = classify_intake(observation.check, observation.evidence.clone());
+    if classification == Wec206Classification::NotEligible {
+        return Err(Wec206IntakeError::IneligibleEvidence);
+    }
+    if !valid_evidence_binding(&observation, resource, finding.envelope().observed_at_ms()) {
+        return Err(Wec206IntakeError::InvalidEvidenceBinding);
+    }
     *amount_buffer = priced_amount_decimal(classification);
     match amount_buffer.as_deref() {
         Some(amount) => SavingsRecommendationInput::new(
@@ -813,9 +971,6 @@ pub fn build_report<'data>(
         )
         .map_err(Wec206BatchError::InvalidIntake)?;
         let classification = classify_intake(observation.check, observation.evidence.clone());
-        if classification == Wec206Classification::NotEligible {
-            return Err(Wec206BatchError::InvalidIntake(Wec206IntakeError::IneligibleEvidence));
-        }
         if projected.is_some() || amount_buffer.is_some() {
             return Err(Wec206BatchError::UnexpectedPrice);
         }

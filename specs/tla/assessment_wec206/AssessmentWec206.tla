@@ -10,6 +10,9 @@ CurInputID == "aws-inventory-v2-aiwec206"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"wec206.stale_launch_template", "wec206.underused_instance_storage"}
+DeploymentVersions == {"lt-17", "lt-18", "i-deploy-1", "i-deploy-2"}
+ObservationTimes == {0, 60000, 86400000, 172800000, 259200000, 345600000, 432000000, 518400000}
+Metrics == {"custom/instance-store-utilization", ""}
 EvidenceKinds == {"launch-template", "instance-storage"}
 Classifications == {"priced", "unpriced", "not-assessed", "not-eligible"}
 MissingRate == -1
@@ -20,12 +23,28 @@ ProductionCalls == {ProductionLtInput, ProductionIsInput}
 UnderusedMinPeakMilli == 200
 UnderusedMinWindows == 6
 
-LtEvidence(total, age) ==
+LtEvidence(total, age, deployed, observed, created) ==
     [kind |-> "launch-template", total_versions |-> total, age_days |-> age,
-     peak_milli |-> 0, windows |-> 0]
-IsEvidence(peak, windows) ==
+     peak_milli |-> 0, windows |-> 0, deployed |-> deployed,
+     observed |-> observed, created |-> created, metric |-> "", samples |-> <<>>]
+IsEvidence(peak, windows, deployed, observed, samples, metric) ==
     [kind |-> "instance-storage", total_versions |-> 0, age_days |-> 0,
-     peak_milli |-> peak, windows |-> windows]
+     peak_milli |-> peak, windows |-> windows, deployed |-> deployed,
+     observed |-> observed, created |-> -1, metric |-> metric, samples |-> samples]
+TimedSample(resource, deployed, metric, at) ==
+    [resource |-> resource, deployed |-> deployed, metric |-> metric, at |-> at]
+LtGood == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 200 * 86400000)
+LtBadVersion == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 199 * 86400000)
+LtMissingVersion == LtEvidence(2, 200, "", 518400000, 518400000 - 200 * 86400000)
+IsSamples == <<TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 0),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 86400000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 172800000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 259200000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 345600000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 432000000)>>
+IsGood == IsEvidence(50, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization")
+IsWrongScope == IsEvidence(50, 6, "i-deploy-1", 518400000, <<TimedSample("i-other", "i-deploy-1", "custom/instance-store-utilization", 0)>>, "custom/instance-store-utilization")
+IsUntimed == IsEvidence(50, 6, "i-deploy-1", 518400000, <<>>, "custom/instance-store-utilization")
 
 Rates(lt_rate, is_rate) ==
     [stale_version_monthly_micros |-> lt_rate,
@@ -33,27 +52,44 @@ Rates(lt_rate, is_rate) ==
 FullRates == Rates(500, 1200)
 NoLtRate == Rates(MissingRate, 1200)
 NoRates == Rates(MissingRate, MissingRate)
-ProductionLtInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), NoRates)
-ProductionIsInput == Input("wec206.underused_instance_storage", IsEvidence(50, 6), NoRates)
+ProductionLtInput == Input("wec206.stale_launch_template", LtGood, NoRates)
+ProductionIsInput == Input("wec206.underused_instance_storage", IsGood, NoRates)
 
 Input(check, evidence, rates) ==
     [check |-> check, evidence |-> evidence, rates |-> rates]
+BindingValid(input) ==
+    LET e == input.evidence IN
+    IF input.check = "wec206.stale_launch_template"
+    THEN e.deployed # "" /\ e.deployed = "lt-17" /\ e.created >= 0
+         /\ e.observed >= e.created /\ (e.observed - e.created) \div 86400000 = e.age_days
+         /\ e.metric = "" /\ e.samples = <<>>
+    ELSE e.deployed # "" /\ e.observed >= 0 /\ e.metric = "custom/instance-store-utilization"
+         /\ Len(e.samples) = e.windows /\ e.windows >= UnderusedMinWindows
+         /\ \A i \in 1..Len(e.samples) :
+              e.samples[i].resource = "i-1" /\ e.samples[i].deployed = e.deployed
+              /\ e.samples[i].metric = e.metric /\ e.samples[i].at <= e.observed
+         /\ \A i \in 2..Len(e.samples) : e.samples[i].at - e.samples[i - 1].at >= 60000
+         /\ e.observed - e.samples[1].at <= 2592000000
+EvidenceBound(input) == BindingValid(input)
 
-LtInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), FullRates)
-LtBoundaryInput == Input("wec206.stale_launch_template", LtEvidence(2, 180), FullRates)
-LtPastInput == Input("wec206.stale_launch_template", LtEvidence(2, 181), FullRates)
-LtNoRateInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), NoLtRate)
-LtMissingAgeInput == Input("wec206.stale_launch_template", LtEvidence(2, -1), FullRates)
-IsInput == Input("wec206.underused_instance_storage", IsEvidence(50, 6), FullRates)
-IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6), FullRates)
-IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6), FullRates)
-IsShortInput == Input("wec206.underused_instance_storage", IsEvidence(50, 5), FullRates)
-WrongKindInput == Input("wec206.underused_instance_storage", LtEvidence(2, 200), FullRates)
-WrongKindLtInput == Input("wec206.stale_launch_template", IsEvidence(50, 6), FullRates)
+LtInput == Input("wec206.stale_launch_template", LtGood, FullRates)
+LtBoundaryInput == Input("wec206.stale_launch_template", LtEvidence(2, 180, "lt-17", 518400000, 518400000 - 180 * 86400000), FullRates)
+LtPastInput == Input("wec206.stale_launch_template", LtEvidence(2, 181, "lt-17", 518400000, 518400000 - 181 * 86400000), FullRates)
+LtNoRateInput == Input("wec206.stale_launch_template", LtGood, NoLtRate)
+LtMissingAgeInput == Input("wec206.stale_launch_template", LtEvidence(2, -1, "lt-17", 518400000, 518400000), FullRates)
+IsInput == Input("wec206.underused_instance_storage", IsGood, FullRates)
+IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization"), FullRates)
+IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization"), FullRates)
+IsShortInput == Input("wec206.underused_instance_storage", IsEvidence(50, 5, "i-deploy-1", 518400000, <<>>, "custom/instance-store-utilization"), FullRates)
+WrongKindInput == Input("wec206.underused_instance_storage", LtGood, FullRates)
+WrongKindLtInput == Input("wec206.stale_launch_template", IsGood, FullRates)
+BindingFailureInputs == {Input("wec206.stale_launch_template", LtBadVersion, NoRates),
+                         Input("wec206.stale_launch_template", LtMissingVersion, NoRates),
+                         Input("wec206.underused_instance_storage", IsWrongScope, NoRates),
+                         Input("wec206.underused_instance_storage", IsUntimed, NoRates)}
 AllInputs == {LtInput, LtBoundaryInput, LtPastInput, LtNoRateInput, LtMissingAgeInput,
               IsInput, IsBoundaryInput, IsPastInput, IsShortInput, WrongKindInput,
-              WrongKindLtInput,
-              ProductionLtInput, ProductionIsInput}
+              WrongKindLtInput, ProductionLtInput, ProductionIsInput} \cup BindingFailureInputs
 
 LtAge(input) == input.evidence.age_days
 LtTotal(input) == input.evidence.total_versions
@@ -79,6 +115,9 @@ SignalPresent(input) ==
     THEN LtAge(input) >= 0 /\ LtTotal(input) >= 0
     ELSE IsPeak(input) >= 0 /\ IsWindows(input) >= 0
 
+ValidEvidence(input) ==
+    IF ~SignalPresent(input) THEN TRUE ELSE EvidenceBound(input)
+
 Flagged(input) ==
     IF input.check = "wec206.stale_launch_template"
     THEN StaleFlagged(input) ELSE UnderusedFlagged(input)
@@ -92,8 +131,10 @@ Delta(input) == RateOf(input) * ProvenQuantity(input)
 Classify(input) ==
     IF ~Eligible(input)
     THEN "not-eligible"
-    ELSE IF ~SignalPresent(input)
+    ELSE IF ~ValidEvidence(input)
          THEN "not-assessed"
+         ELSE IF ~SignalPresent(input)
+              THEN "not-assessed"
          ELSE IF ~Flagged(input)
               THEN "not-assessed"
               ELSE IF RateOf(input) = MissingRate
@@ -105,13 +146,16 @@ Classify(input) ==
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 
 ProductionClassify(input) ==
-    IF Classify(input) = "priced"
-    THEN "unpriced"
-    ELSE Classify(input)
+    IF ~Eligible(input) THEN "not-eligible"
+    ELSE IF ~SignalPresent(input) THEN "not-assessed"
+    ELSE IF ~ValidEvidence(input) THEN "not-assessed"
+    ELSE IF Flagged(input) /\ RateOf(input) = MissingRate THEN "unpriced"
+    ELSE IF Flagged(input) THEN "unpriced"
+    ELSE "not-assessed"
 
 ProductionSavings(input) == 0
 ProductionNotEligible(input) == ~Eligible(input)
-ProductionMissingSignal(input) == ~SignalPresent(input)
+ProductionMissingSignal(input) == ~SignalPresent(input) \/ ~EvidenceBound(input)
 ProductionUnflagged(input) == SignalPresent(input) /\ ~Flagged(input)
 ProductionMissingRate(input) == Flagged(input) /\ RateOf(input) = MissingRate
 
@@ -131,13 +175,13 @@ ProductionRejectsSyntheticPrices ==
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1), Rates(MissingRate, MissingRate))]
+     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1, "lt-17", 518400000, 518400000), Rates(MissingRate, MissingRate))]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProductionLtInput, ProductionIsInput>>
       [] Scenario = "failure" -> <<ProductionLtInput, LtNoRateInput>>
-      [] Scenario = "edge" -> <<LtBoundaryInput, Input("wec206.stale_launch_template", LtEvidence(2, 181), NoRates),
-                                  IsBoundaryInput, Input("wec206.underused_instance_storage", IsEvidence(199, 6), NoRates)>>
+      [] Scenario = "edge" -> <<LtBoundaryInput, Input("wec206.stale_launch_template", LtGood, NoRates),
+                                  IsBoundaryInput, Input("wec206.underused_instance_storage", IsGood, NoRates)>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -220,6 +264,12 @@ ProductionProjectionHasNoSavings ==
     /\ Classify(IsInput) = "priced"
     /\ ProductionClassify(IsInput) = "unpriced"
 
+EvidenceBindingRejectsUnverifiedInputs ==
+    /\ \A input \in BindingFailureInputs : ~EvidenceBound(input)
+    /\ \A input \in BindingFailureInputs : ProductionClassify(input) = "not-assessed"
+    /\ ProductionClassify(LtInput) = "unpriced"
+    /\ ProductionClassify(IsInput) = "unpriced"
+
 ProductionNeverPublishesSyntheticSavings ==
     /\ \A input \in AllInputs : ProductionSavings(input) = 0
     /\ ProductionResultNoSavings(LtInput)
@@ -255,6 +305,7 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(LtNoRateInput) = 0
     /\ ProductionClassify(LtNoRateInput) = "unpriced"
     /\ ProductionSavings(LtNoRateInput) = 0
+    /\ EvidenceBindingRejectsUnverifiedInputs
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs : ProductionSavings(input) = 0
