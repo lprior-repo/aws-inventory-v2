@@ -109,7 +109,8 @@ fn proven_price(
 /// The inventory key is authoritative for eligibility: a different known kind
 /// cannot produce even an unpriced NAT hygiene finding.
 fn assessment_time_matches(observation: NetworkingObservation<'_>) -> bool {
-    observation.evidence.assessment_at_unix_ms == instant_unix_millis(observation.at)
+    instant_unix_millis(observation.at)
+        .is_some_and(|millis| observation.evidence.assessment_at_unix_ms == millis)
 }
 
 fn assess_observation(
@@ -130,19 +131,37 @@ fn assess_observation(
 }
 
 /// Convert a validated Gregorian price instant to Unix milliseconds.
-fn instant_unix_millis(at: PriceInstant) -> i128 {
+fn instant_unix_millis(at: PriceInstant) -> Option<i128> {
     let date = at.date();
     let year = i128::from(date.year());
     let month = i128::from(date.month());
     let day = i128::from(date.day());
-    let adjusted_year = year - if month <= 2 { 1 } else { 0 };
-    let era = adjusted_year / 400;
-    let year_of_era = adjusted_year - era * 400;
-    let adjusted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days_since_epoch = era * 146_097 + day_of_era - 719_468;
-    days_since_epoch * 86_400_000 + i128::from(at.second_of_day()) * 1_000
+    let adjusted_year = year.checked_sub(i128::from(month <= 2))?;
+    let era = adjusted_year.checked_div(400)?;
+    let year_of_era = adjusted_year.checked_sub(era.checked_mul(400)?)?;
+    let adjusted_month = if month > 2 {
+        month.checked_sub(3)?
+    } else {
+        month.checked_add(9)?
+    };
+    let day_of_year = 153_i128
+        .checked_mul(adjusted_month)?
+        .checked_add(2)?
+        .checked_div(5)?
+        .checked_add(day)?
+        .checked_sub(1)?;
+    let day_of_era = year_of_era
+        .checked_mul(365)?
+        .checked_add(year_of_era.checked_div(4)?)?
+        .checked_sub(year_of_era.checked_div(100)?)?
+        .checked_add(day_of_year)?;
+    let days_since_epoch = era
+        .checked_mul(146_097)?
+        .checked_add(day_of_era)?
+        .checked_sub(719_468)?;
+    days_since_epoch
+        .checked_mul(86_400_000)?
+        .checked_add(i128::from(at.second_of_day()).checked_mul(1_000)?)
 }
 
 /// Single-subject consuming boundary used with the production p06 resolver input.
