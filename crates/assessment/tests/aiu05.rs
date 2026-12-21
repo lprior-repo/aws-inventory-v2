@@ -557,6 +557,175 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + with_unassigned.total.not_assigned,
         with_unassigned.total.denominator
     );
+
+    let generated_services = [ServiceId::parse("payments")?, ServiceId::parse("search")?];
+    let ownership_states = [
+        Some(&accepted),
+        Some(&conflict),
+        Some(&unknown),
+        Some(unowned),
+        Some(&not_assigned),
+    ];
+    let mut generated_assets = Vec::new();
+    let mut expected_by_service = [[0usize; 7]; 2];
+    let mut expected_by_team = [0usize; 7];
+    for index in 0..48usize {
+        let service_index = (index / 3) % generated_services.len();
+        let state_index = (index * 7 + index / 3) % ownership_states.len();
+        let deployed = index % 5 != 0;
+        let eligible = index % 7 != 0;
+        let ownership = ownership_states
+            .get(state_index)
+            .copied()
+            .ok_or("bounded ownership state missing")?;
+        generated_assets.push(CoverageAsset {
+            service: generated_services.get(service_index).ok_or("bounded service missing")?,
+            deployed,
+            eligible,
+            ownership,
+        });
+        if deployed && eligible {
+            let counts = expected_by_service
+                .get_mut(service_index)
+                .ok_or("bounded service oracle missing")?;
+            counts[0] += 1;
+            let class_index = match state_index {
+                0 => 2,
+                1 => 3,
+                2 => 5,
+                3 => 4,
+                4 => 6,
+                _ => return Err("bounded ownership class missing".into()),
+            };
+            counts[class_index] += 1;
+            if state_index == 0 {
+                expected_by_team[0] += 1;
+                expected_by_team[class_index] += 1;
+            }
+        }
+    }
+    let generated_report = OwnershipReport::from_assets(&generated_assets);
+    let generated = generated_report.coverage();
+    let total = &generated.total;
+    let expected_total = (0..7)
+        .map(|column| {
+            expected_by_service
+                .iter()
+                .map(|row| row[column])
+                .sum::<usize>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(total.denominator, expected_total[0]);
+    assert_eq!(
+        (
+            total.known,
+            total.inferred,
+            total.conflicting,
+            total.unmapped,
+            total.unavailable,
+            total.not_assigned
+        ),
+        (
+            expected_total[1],
+            expected_total[2],
+            expected_total[3],
+            expected_total[4],
+            expected_total[5],
+            expected_total[6]
+        )
+    );
+    assert_eq!(
+        total.known + total.inferred + total.conflicting + total.unmapped + total.unavailable + total.not_assigned,
+        total.denominator
+    );
+    for (class, column) in [
+        (CoverageClass::Known, 1),
+        (CoverageClass::Inferred, 2),
+        (CoverageClass::Conflicting, 3),
+        (CoverageClass::Unmapped, 4),
+        (CoverageClass::Unavailable, 5),
+        (CoverageClass::NotAssigned, 6),
+    ] {
+        let rate = total.rate(class);
+        if total.denominator == 0 {
+            assert_eq!(rate, None);
+        } else {
+            let rate = rate.ok_or("generated total rate missing")?;
+            assert_eq!(
+                (rate.numerator, rate.denominator),
+                (expected_total[column], expected_total[0])
+            );
+        }
+    }
+    assert_eq!(
+        generated.services.len(),
+        expected_by_service.iter().filter(|row| row[0] > 0).count()
+    );
+    assert_eq!(
+        generated.total.unavailable,
+        expected_total[5],
+        "failed tag evidence and absent view stay unavailable"
+    );
+    assert_eq!(generated.teams.len(), if expected_by_team[0] > 0 { 1 } else { 0 });
+    if expected_by_team[0] > 0 {
+        let team = generated.teams.first().ok_or("generated team aggregate missing")?;
+        assert_eq!(team.team.as_str(), "team-blue");
+        assert_eq!(team.counts.denominator, expected_by_team[0]);
+        assert_eq!((team.counts.known, team.counts.inferred, team.counts.conflicting,
+            team.counts.unmapped, team.counts.unavailable, team.counts.not_assigned),
+            (expected_by_team[1], expected_by_team[2], expected_by_team[3],
+                expected_by_team[4], expected_by_team[5], expected_by_team[6]));
+        for (class, column) in [
+            (CoverageClass::Known, 1), (CoverageClass::Inferred, 2),
+            (CoverageClass::Conflicting, 3), (CoverageClass::Unmapped, 4),
+            (CoverageClass::Unavailable, 5), (CoverageClass::NotAssigned, 6),
+        ] {
+            let rate = team.counts.rate(class).ok_or("generated team rate missing")?;
+            assert_eq!((rate.numerator, rate.denominator),
+                (expected_by_team[column], expected_by_team[0]));
+        }
+    }
+    for (index, service) in generated_services.iter().enumerate() {
+        let expected = expected_by_service
+            .get(index)
+            .ok_or("bounded service oracle missing")?;
+        let actual = generated.services.iter().find(|row| &row.service == service);
+        if expected[0] == 0 {
+            assert!(actual.is_none());
+            continue;
+        }
+        let actual = actual.ok_or("generated service aggregate missing")?;
+        assert_eq!(actual.counts.denominator, expected[0]);
+        assert_eq!(
+            (
+                actual.counts.known,
+                actual.counts.inferred,
+                actual.counts.conflicting,
+                actual.counts.unmapped,
+                actual.counts.unavailable,
+                actual.counts.not_assigned
+            ),
+            (
+                expected[1],
+                expected[2],
+                expected[3],
+                expected[4],
+                expected[5],
+                expected[6]
+            )
+        );
+        for (class, column) in [
+            (CoverageClass::Known, 1), (CoverageClass::Inferred, 2),
+            (CoverageClass::Conflicting, 3), (CoverageClass::Unmapped, 4),
+            (CoverageClass::Unavailable, 5), (CoverageClass::NotAssigned, 6),
+        ] {
+            let rate = actual.counts.rate(class).ok_or("generated nonempty rate missing")?;
+            assert_eq!(
+                (rate.numerator, rate.denominator),
+                (expected[column], expected[0])
+            );
+        }
+    }
     let empty_report = OwnershipReport::from_assets(&[]);
     let empty = empty_report.coverage();
     let empty_view = ViewBuilder::new().finish();
@@ -575,7 +744,16 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     assert!(empty_report.render().contains("denominator=0\tknown=N/A"));
     assert_eq!(empty.services.len(), 0);
     assert_eq!(empty.teams.len(), 0);
-    assert_eq!(empty.total.rate(CoverageClass::Known), None);
+    for class in [
+        CoverageClass::Known,
+        CoverageClass::Inferred,
+        CoverageClass::Conflicting,
+        CoverageClass::Unmapped,
+        CoverageClass::Unavailable,
+        CoverageClass::NotAssigned,
+    ] {
+        assert_eq!(empty.total.rate(class), None);
+    }
     let mismatched =
         OwnershipCoverageBinding::from_group(&owner_resource, service_group, true, Some(unowned));
     assert!(matches!(
