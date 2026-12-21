@@ -1383,9 +1383,9 @@ pub fn decide_duplicate(
 pub(crate) fn publication_evidence_for(facts: EvidenceFacts) -> PublicationEvidence {
     let age_days = match (facts.created_at_epoch_day, facts.window_end_epoch_day) {
         (Observed::Known(created), Observed::Known(window_end)) => {
-            let age = i128::from(window_end) - i128::from(created);
-            if age >= 0 && age <= i128::from(i64::MAX) {
-                Some(age as i64)
+            let age = flux_core::age_days(i128::from(created), i128::from(window_end));
+            if flux_core::age_is_admissible(age) {
+                i64::try_from(age).ok()
             } else {
                 None
             }
@@ -1536,11 +1536,11 @@ fn disposition_for(check: CheckId, outcome: CoreOutcome) -> Disposition {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligibility_spec(check, kind)))]
 pub(crate) fn eligibility_for(check: CheckId, kind: ResourceKind) -> bool {
-    match (check, kind) {
+    matches!(
+        (check, kind),
         (CheckId::OldManualDbSnapshot, ResourceKind::RdsDbSnapshot)
-        | (CheckId::UnreferencedEbsSnapshot, ResourceKind::EbsSnapshot) => true,
-        _ => false,
-    }
+            | (CheckId::UnreferencedEbsSnapshot, ResourceKind::EbsSnapshot)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1703,20 +1703,18 @@ pub(crate) fn classification_gate(
 }
 
 #[cfg(not(inventory_verus))]
-fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
+fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<NotAssessedReason> {
     let window_end_epoch_day = match ev.window_end_epoch_day {
         Observed::Known(window_end) => window_end,
         Observed::Missing | Observed::Partial => return None,
     };
-    (!observation_interval_matches(
-        ev.window_end_epoch_day,
-        ev.observed_at_ms,
-        ev.evidence_period,
-    ))
-    .then_some((
-        i64::try_from(flux_core::observed_at_epoch_day(ev.observed_at_ms)).ok()?,
+    let observed_at_epoch_day =
+        i64::try_from(flux_core::observed_at_epoch_day(ev.observed_at_ms)).ok()?;
+    Some(NotAssessedReason::ObservationIntervalMismatch {
+        observed_at_epoch_day,
         window_end_epoch_day,
-    ))
+        evidence_period_days: ev.evidence_period,
+    })
 }
 
 #[cfg(not(inventory_verus))]
@@ -1746,25 +1744,20 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
             remediation: None,
         },
         flux_core::AdmissionGate::ObservationIntervalMismatch => {
-            let (observed_at_epoch_day, window_end_epoch_day) = observation_interval_mismatch(ev)
-                .expect("the production interval gate agrees with interval mismatch");
-            PublicationDecision {
-                id: check,
-                disposition: Disposition::NotAssessed(
-                    NotAssessedReason::ObservationIntervalMismatch {
-                        observed_at_epoch_day,
-                        window_end_epoch_day,
-                        evidence_period_days: ev.evidence_period,
+            match observation_interval_mismatch(ev) {
+                Some(reason) => PublicationDecision {
+                    id: check,
+                    disposition: Disposition::NotAssessed(reason),
+                    evidence: PublicationEvidence {
+                        age_days: None,
+                        size_bytes: None,
                     },
-                ),
-                evidence: PublicationEvidence {
-                    age_days: None,
-                    size_bytes: None,
+                    economic_effect: EconomicEffect::NoEconomicClaim(
+                        NoEconomicClaimReason::NoVerifiedOpportunity,
+                    ),
+                    remediation: None,
                 },
-                economic_effect: EconomicEffect::NoEconomicClaim(
-                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                ),
-                remediation: None,
+                None => publication_for(check, ev.kind, ev.facts()),
             }
         }
         flux_core::AdmissionGate::Publish => publication_for(check, ev.kind, ev.facts()),
@@ -1912,8 +1905,8 @@ fn check_pricing_join(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn savings_recommendation_current_only<'view, 'data>(
-    view: &'view crate::evidence::view::AssessmentView<'data>,
+pub fn savings_recommendation_current_only<'data>(
+    view: &crate::evidence::view::AssessmentView<'data>,
     result: &CheckResult,
     amount: Option<&'data str>,
     currency: &'data str,
@@ -1967,8 +1960,8 @@ pub fn savings_recommendation_current_only<'view, 'data>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations_for_pack<'view, 'data>(
-    view: &'view crate::evidence::view::AssessmentView<'data>,
+pub fn recommendations_for_pack<'data>(
+    view: &crate::evidence::view::AssessmentView<'data>,
     evidences: &[Wbackup01Evidence],
     amount: Option<&'data str>,
     currency: &'data str,

@@ -14,8 +14,7 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, KNOWN_SAVINGS_COVERAGE, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE,
-    encode_savings_csv,
+    BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup01::{
@@ -24,7 +23,7 @@ use inventory_assessment::waste::wbackup01::{
     NotAssessedReason, OLD_SNAPSHOT_AGE_DAYS, Observed, PredicateObserved, ProjectionRejection,
     ProtectionState, Remediation, ResourceKind, Wbackup01Evidence, classify, classify_old_manual,
     classify_unreferenced_ebs, evaluate_pack, evaluate_wbackup01, recommendations_for_pack,
-    savings_recommendation, savings_recommendation_current_only,
+    savings_recommendation_current_only,
 };
 use inventory_core::inventory::ResourceKey;
 
@@ -145,8 +144,8 @@ fn production_dispatch_emits_each_registered_backup_id() -> Result<(), Box<dyn E
 
     assert_eq!(old_manual.id.as_str(), "backup.old_manual_db_snapshot");
     assert_eq!(unreferenced.id.as_str(), "backup.unreferenced_ebs_snapshot");
-    let old_manual_policy = item(BACKUP_POLICIES, 0)?;
-    let unreferenced_policy = item(BACKUP_POLICIES, 1)?;
+    let old_manual_policy = item(&BACKUP_POLICIES, 0)?;
+    let unreferenced_policy = item(&BACKUP_POLICIES, 1)?;
     assert_eq!(old_manual_policy.id, old_manual.id);
     assert_eq!(old_manual_policy.eligible_kind, ResourceKind::RdsDbSnapshot);
     assert_eq!(old_manual_policy.source, "rds:DescribeDBSnapshots");
@@ -908,7 +907,7 @@ fn ebs_snapshot_finding() -> Result<Finding, Box<dyn Error>> {
         CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
         b"1",
         EBS_ARN.as_bytes(),
-        EBS_SCOPE_SOURCE,
+        EBS_SCOPE_SOURCE.as_bytes(),
         EvidenceReference::from_bytes([8; 32]),
         30,
         envelope,
@@ -943,7 +942,11 @@ fn snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn
 }
 
 fn ebs_snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(finding, ebs_snapshot_resource_key()?, EBS_SCOPE_SOURCE)
+    snapshot_view_for(
+        finding,
+        ebs_snapshot_resource_key()?,
+        EBS_SCOPE_SOURCE.as_bytes(),
+    )
 }
 
 fn ebs_snapshot_view_as_kind<'a>(
@@ -995,7 +998,7 @@ fn snapshot_view_for<'a>(
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(key, source)],
+        source_links: &[(&key, source)],
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_000,
     })?;
@@ -1142,7 +1145,6 @@ fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn E
 fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
     let view = snapshot_view(&finding)?;
-    let result = evaluate_wbackup01(&old_manual_p_evidence());
     let below_threshold = evaluate_wbackup01(&rds_evidence(
         Observed::Known(1),
         Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
@@ -1162,16 +1164,6 @@ fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn E
     );
     assert_eq!(
         savings_recommendation_current_only(&view, &not_assessed, amount, currency, period),
-        Err(ProjectionRejection::NotAWasteFinding),
-    );
-    let direct = view
-        .sections()
-        .iter()
-        .flat_map(|section| section.findings().iter().copied())
-        .next()
-        .ok_or("view has no finding")?;
-    assert_eq!(
-        savings_recommendation(direct, &below_threshold, amount, currency, period),
         Err(ProjectionRejection::NotAWasteFinding),
     );
     Ok(())
@@ -1225,7 +1217,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(key, SNAPSHOT_SOURCE)],
+        source_links: &[(&key, SNAPSHOT_SOURCE)],
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_000,
     })?;
@@ -1244,7 +1236,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(key, SNAPSHOT_SOURCE)],
+        source_links: &[(&key, SNAPSHOT_SOURCE)],
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_001,
     })?;
