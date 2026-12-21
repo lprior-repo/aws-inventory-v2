@@ -179,11 +179,64 @@ pub enum UnpricedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
+pub(crate) const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const STOPPED_THRESHOLD_HOURS: i128 = 24;
+pub(crate) const STOPPED_THRESHOLD_HOURS: i128 = 24;
+
+/// Exact nonnegative-value check used before interpreting observed quantities.
+#[cfg_attr(flux, flux::sig(fn(value: i128) -> bool{v: v == (value >= 0)}))]
+pub(crate) fn quantity_is_nonnegative(value: i128) -> bool {
+    value >= 0
+}
+
+/// Exact comparison of hour-valued observations against the caller's threshold.
+#[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool{v: v == (observed >= threshold)}))]
+pub(crate) fn observation_meets_threshold(observed: i128, threshold: i128) -> bool {
+    observed >= threshold
+}
+
+/// Both independent hour observations must meet the policy threshold.
+#[cfg_attr(flux, flux::sig(fn(lookback: i128, observed: i128, threshold: i128) -> bool{v: v == (lookback >= threshold && observed >= threshold)}))]
+pub(crate) fn observation_window_meets_threshold(
+    lookback: i128,
+    observed: i128,
+    threshold: i128,
+) -> bool {
+    observation_meets_threshold(lookback, threshold)
+        && observation_meets_threshold(observed, threshold)
+}
+
+/// Compare every billing-scope dimension used for reserved DB eligibility.
+#[cfg_attr(flux, flux::sig(fn(reservation: ReservationScope, deployed: ReservationScope) -> bool{v: v == (reservation.account == deployed.account && reservation.region == deployed.region && reservation.engine == deployed.engine && reservation.db_class == deployed.db_class && reservation.multi_az == deployed.multi_az)}))]
+pub(crate) fn reservation_scopes_match(
+    reservation: ReservationScope,
+    deployed: ReservationScope,
+) -> bool {
+    reservation.account == deployed.account
+        && reservation.region == deployed.region
+        && reservation.engine == deployed.engine
+        && reservation.db_class == deployed.db_class
+        && reservation.multi_az == deployed.multi_az
+}
+
+/// Reservation excess is admissible only with exact scope and nonnegative counts.
+#[cfg_attr(flux, flux::sig(fn(scope_matches: bool, reserved: i128, active: i128) -> bool{v: v == (scope_matches && reserved >= 0 && active >= 0 && reserved > active)}))]
+pub(crate) fn unmatched_reservation_exceeds(
+    scope_matches: bool,
+    reserved: i128,
+    active: i128,
+) -> bool {
+    scope_matches && reserved >= 0 && active >= 0 && reserved > active
+}
+
+/// Retained-storage eligibility is a strict positive-GiB quantity.
+#[cfg_attr(flux, flux::sig(fn(gib: i128) -> bool{v: v == (gib > 0)}))]
+pub(crate) fn stopped_storage_is_retained(gib: i128) -> bool {
+    gib > 0
+}
 #[cfg(inventory_verus)]
 verus! {
+    // Specification remains a direct, declarative definition independent of the executable helpers.
     pub open spec fn classify_unmatched_spec(e: Evidence, threshold: i128) -> Classification {
         if e.resource_kind != ResourceKind::RdsDbInstance
             || e.lifecycle != Lifecycle::Available
@@ -310,9 +363,9 @@ fn classify_unmatched(e: Evidence, threshold: i128) -> Classification {
     } else {
         match (e.lookback_hours, e.observed_hours, e.continuously_unmatched) {
             (Some(lookback), Some(observed), Some(continuously_unmatched)) => {
-                if lookback < 0 || observed < 0 {
+                if !quantity_is_nonnegative(lookback) || !quantity_is_nonnegative(observed) {
                     Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if lookback < threshold || observed < threshold {
+                } else if !observation_window_meets_threshold(lookback, observed, threshold) {
                     Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
                 } else if !continuously_unmatched {
                     Classification::NotEligible
@@ -324,11 +377,13 @@ fn classify_unmatched(e: Evidence, threshold: i128) -> Classification {
                         e.active_matching_units,
                     ) {
                         (Some(reservation), Some(deployed), Some(reserved), Some(active)) => {
-                            if reservation != deployed {
+                            if !reservation_scopes_match(reservation, deployed) {
                                 Classification::NotEligible
-                            } else if reserved < 0 || active < 0 {
+                            } else if !quantity_is_nonnegative(reserved)
+                                || !quantity_is_nonnegative(active)
+                            {
                                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else if reserved > active {
+                            } else if unmatched_reservation_exceeds(true, reserved, active) {
                                 Classification::Unpriced {
                                     reason: UnpricedReason::ReservationCommitmentNotAvoidable,
                                 }
@@ -375,25 +430,27 @@ fn classify_stopped(e: Evidence, threshold: i128) -> Classification {
                 Some(_),
                 Some(_),
             ) => {
-                if lookback < 0 || observed < 0 || status_age < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if lookback < threshold || observed < threshold {
-                    Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-                } else if status_age < threshold || !continuously_stopped {
-                    Classification::NotEligible
-                } else {
-                    match e.retained_storage_gib {
-                        None => {
-                            Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity)
-                        }
-                        Some(gib) if gib < 0 => {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        }
-                        Some(0) => Classification::NotEligible,
-                        Some(_) => Classification::Unpriced {
-                            reason: UnpricedReason::RetainedStoragePriceUnbound,
-                        },
+                if !quantity_is_nonnegative(lookback)
+                    || !quantity_is_nonnegative(observed)
+                    || !quantity_is_nonnegative(status_age)
+                {
+                    return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+                }
+                if !observation_window_meets_threshold(lookback, observed, threshold) {
+                    return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+                }
+                if !observation_meets_threshold(status_age, threshold) || !continuously_stopped {
+                    return Classification::NotEligible;
+                }
+                match e.retained_storage_gib {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity),
+                    Some(gib) if !quantity_is_nonnegative(gib) => {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     }
+                    Some(gib) if !stopped_storage_is_retained(gib) => Classification::NotEligible,
+                    Some(_) => Classification::Unpriced {
+                        reason: UnpricedReason::RetainedStoragePriceUnbound,
+                    },
                 }
             }
             _ => Classification::NotAssessed(NotAssessedReason::MissingObservation),
