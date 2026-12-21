@@ -460,22 +460,23 @@ proof fn witness_zero_delta_zero_threshold()
     assert(wrds03::either_side_spec(-200, -1_000));
 }
 
-/// Executable witnesses call the production exec functions with concrete
-/// evidence and an unbound cost. Genuine quote binding and CSV projection are
-/// covered by native tests, not this proof.
+/// The pure gate rejects a priced proxy classification when its observation is
+/// not joined to a current finding. The native consumer test separately checks
+/// the deployed `assess_rds` boundary and publication behavior.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (Classification::Priced { monthly_savings: 6_000 }),
+    result == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 ))]
-fn exec_witness_production_classify_proxy() -> (result: Classification)
+fn exec_witness_unmatched_proxy_binding_rejected() -> (result: Classification)
     ensures
-        result == (Classification::Priced { monthly_savings: 6_000 }),
+        result == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 {
-    wrds03::classify(
+    wrds03::classify_bound(
         CheckId::OverprovisionedProxyCapacity,
         witness_proxy_evidence(),
         witness_resolved_cost(1_000),
         100,
+        false,
     )
 }
 

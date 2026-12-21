@@ -606,6 +606,33 @@ fn aurora_single_instance_quote_cannot_price_whole_cluster() {
 }
 
 #[test]
+fn unmatched_exact_proxy_observation_is_rejected_at_public_boundary() {
+    let input = proxy_input("proxy-unmatched-exact", 8, 2, Some(1_000));
+    assert_eq!(
+        super::super::classify(
+            input.check,
+            input.evidence,
+            input.cost,
+            100,
+        ),
+        Classification::Priced {
+            monthly_savings: 6_000,
+        }
+    );
+
+    let assessment = with_view(&[], |empty_view| {
+        super::assess_rds(empty_view, std::slice::from_ref(&input))
+    });
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(
+        assessment.items()[0].unpriced_reason(),
+        Some(NotAssessedReason::InvalidBinding)
+    );
+}
+
+#[test]
 fn caller_measurement_tampering_is_rejected_until_authentic_observation_recovers() {
     let original = proxy_input("proxy-measurement-tamper", 20, 5, Some(18));
     let mut forged = original.clone();

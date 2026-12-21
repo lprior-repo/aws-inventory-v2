@@ -44,9 +44,11 @@ AlternateProxySkuCosts ==
 Input(check, res, costs, priceBound, partition, subject, observation, measurementBound) ==
     [check |-> check, res |-> res, costs |-> costs, priceBound |-> priceBound,
      partition |-> partition, subject |-> subject, observation |-> observation,
-     measurementBound |-> measurementBound, threshold |-> Threshold]
+     measurementBound |-> measurementBound, findingBound |-> TRUE,
+     threshold |-> Threshold]
 
 ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+UnmatchedProxyInput == [ProxyInput EXCEPT !.findingBound = FALSE]
 TamperedProxyInput == Input("proxy-overprovisioned", Proxy(40, 0, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", FALSE)
 ProxyAlternateObservation == Input("proxy-overprovisioned", Proxy(12, 1, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-2", TRUE)
 ProxyAlternateSource == Input("proxy-overprovisioned", Proxy(8, 2, 720), AlternateProxySourceCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
@@ -59,7 +61,7 @@ UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE,
 NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none", "aurora-d", "aurora-d-ref", TRUE)
 AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws", "aurora-e", "aurora-e-ref", TRUE)
 ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws", "cluster-a", "cluster-a-ref", TRUE)
-AllInputs == {ProxyInput, TamperedProxyInput, ProxyAlternateObservation, BoundaryInput,
+AllInputs == {ProxyInput, UnmatchedProxyInput, TamperedProxyInput, ProxyAlternateObservation, BoundaryInput,
               AuroraInput, NoClusterCostInput,
               UnboundProxyCostInput, UnboundAuroraCostInput, NonAwsInput,
               AuroraActiveInput, ProxyOnAuroraInput, ProxyAlternateSource, ProxyAlternateSku}
@@ -129,15 +131,24 @@ PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 ClassifyBound(input) ==
     IF input.measurementBound THEN Classify(input) ELSE "not-assessed"
 
-BoundResult(input) ==
+ConsumerClassify(input) ==
+    IF input.findingBound THEN ClassifyBound(input) ELSE "invalid-binding"
+
+CoreResult(input) ==
     [classification |-> ClassifyBound(input),
      savings |-> IF ClassifyBound(input) = "priced" THEN Delta(input) ELSE 0,
+     reason |-> "none",
      input |-> input]
 
-Result(input) ==
-    [classification |-> ClassifyBound(input),
-     savings |-> IF ClassifyBound(input) = "priced" THEN Delta(input) ELSE 0,
-     input |-> input]
+\* The deployed consumer joins the complete observation to a current finding
+\* before allowing the core classification into public savings output.
+ConsumerResult(input) ==
+    IF input.findingBound
+    THEN CoreResult(input)
+    ELSE [classification |-> "not-assessed", savings |-> 0,
+          reason |-> "invalid-binding", input |-> input]
+
+Result(input) == CoreResult(input)
 
 SubjectCheckKey(input) == <<input.subject, input.check>>
 
@@ -149,10 +160,11 @@ InputConflict(first, later) ==
             \/ CostOf(first) # CostOf(later)
             \/ QuoteSource(first) # QuoteSource(later)
             \/ QuoteSku(first) # QuoteSku(later)
-            \/ first.priceBound # later.priceBound
-            \/ first.partition # later.partition)
+             \/ first.priceBound # later.priceBound
+             \/ first.partition # later.partition
+             \/ first.findingBound # later.findingBound)
 
-ModelAssessment(calls) ==
+ConsumerModelAssessment(calls) ==
     LET latestIndex(key) == CHOOSE index \in 1..Len(calls) :
             SubjectCheckKey(calls[index]) = key
         keys == {SubjectCheckKey(calls[index]) : index \in 1..Len(calls)}
@@ -162,8 +174,22 @@ ModelAssessment(calls) ==
                 /\ InputConflict(calls[earlier], calls[later])
     IN {IF HasConflict(key)
         THEN [classification |-> "not-assessed", savings |-> 0,
-              input |-> calls[latestIndex(key)]]
-        ELSE Result(calls[latestIndex(key)])
+              reason |-> "invalid-binding", input |-> calls[latestIndex(key)]]
+        ELSE ConsumerResult(calls[latestIndex(key)])
+        : key \in keys}
+
+CoreModelAssessment(calls) ==
+    LET latestIndex(key) == CHOOSE index \in 1..Len(calls) :
+            SubjectCheckKey(calls[index]) = key
+        keys == {SubjectCheckKey(calls[index]) : index \in 1..Len(calls)}
+        HasConflict(key) ==
+            \E earlier \in 1..(Len(calls) - 1), later \in (earlier + 1)..Len(calls) :
+                /\ SubjectCheckKey(calls[earlier]) = key
+                /\ InputConflict(calls[earlier], calls[later])
+    IN {IF HasConflict(key)
+        THEN [classification |-> "not-assessed", savings |-> 0,
+              reason |-> "invalid-binding", input |-> calls[latestIndex(key)]]
+        ELSE CoreResult(calls[latestIndex(key)])
         : key \in keys}
 
 
@@ -171,25 +197,31 @@ BoundScenarioInput ==
     [check |-> "proxy-overprovisioned", res |-> Proxy(40, 0, 720),
      costs |-> FullCosts, priceBound |-> TRUE, partition |-> "aws",
      subject |-> "proxy-z", observation |-> "proxy-z-ref", measurementBound |-> FALSE,
-     threshold |-> Threshold]
+     findingBound |-> TRUE, threshold |-> Threshold]
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
+     reason |-> "none",
      input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none", "", "", FALSE)]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProxyInput, AuroraInput, ProxyInput, AuroraInput>>
       [] Scenario = "failure" -> <<ProxyInput, AuroraInput, TamperedProxyInput,
-                                      UnboundProxyCostInput, ProxyInput, AuroraActiveInput>>
+                                      UnboundProxyCostInput, ProxyInput, AuroraActiveInput,
+                                      UnmatchedProxyInput, ProxyInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
       [] Scenario = "conflict" -> <<ProxyInput, ProxyAlternateSource, ProxyAlternateSku>>
 CallLimit == IF Scenario = "conflict" THEN 1 ELSE Len(Calls)
 
 BatchInput == [observations |-> Calls]
 BatchResult ==
-    CHOOSE result \in ModelAssessment(BatchInput.observations) : TRUE
-ResultDomain == {NoResult, BatchResult} \cup {Result(i) : i \in AllInputs}
+    CHOOSE result \in ConsumerModelAssessment(BatchInput.observations) : TRUE
+CoreBatchResult ==
+    CHOOSE result \in CoreModelAssessment(BatchInput.observations) : TRUE
+ResultDomain == {NoResult, BatchResult, CoreBatchResult}
+    \cup {Result(i) : i \in AllInputs}
+    \cup {ConsumerResult(i) : i \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
@@ -207,12 +239,13 @@ Evaluate ==
     /\ Scenario # "conflict"
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
+    /\ LET core == CoreResult(Calls[call])
+           consumed == ConsumerResult(Calls[call])
+       IN /\ public_result' = core
+          /\ consumer_result' = consumed
+          /\ history' = Append(history, consumed)
+          /\ publication' = IF consumed.classification = "priced"
+                            THEN <<consumed.savings>>
                             ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -225,7 +258,8 @@ EvaluateConflictBatch ==
     /\ phase = "ready"
     /\ call = 1
     /\ LET result == BatchResult
-       IN /\ public_result' = result
+           core == CoreBatchResult
+       IN /\ public_result' = core
           /\ consumer_result' = result
           /\ history' = Append(history, result)
           /\ publication' = IF result.classification = "priced"
@@ -244,6 +278,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
+    /\ \A input \in AllInputs : input.findingBound \in BOOLEAN
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = IF Scenario = "conflict" THEN 2 ELSE CallLimit
@@ -345,6 +380,9 @@ NotAssessedHasNoSavings ==
     /\ (UnboundProxyCostInput.priceBound = FALSE)
     /\ (UnboundAuroraCostInput.priceBound = FALSE)
     /\ (ProxyInput.priceBound = TRUE)
+    /\ ConsumerResult(UnmatchedProxyInput).classification = "not-assessed"
+    /\ ConsumerResult(UnmatchedProxyInput).reason = "invalid-binding"
+    /\ ConsumerResult(UnmatchedProxyInput).savings = 0
 
 ActiveCounterexampleNeverPrices ==
     Classify(AuroraActiveInput) = "below-threshold"
@@ -359,32 +397,59 @@ HistoryMatchesCalls ==
     /\ (phase = "done" => Len(history) = IF Scenario = "conflict" THEN 1 ELSE call)
     /\ (Scenario = "conflict" =>
           /\ (phase = "ready" => public_result = NoResult)
-          /\ (phase = "done" => history = <<BatchResult>> /\ public_result = BatchResult))
+          /\ (phase = "done" => history = <<BatchResult>>
+              /\ public_result = CoreBatchResult))
     /\ (Scenario # "conflict" =>
-          \A i \in 1..Len(history) : history[i] = Result(Calls[i]))
+          \A i \in 1..Len(history) : history[i] = ConsumerResult(Calls[i]))
     /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Scenario # "conflict" =>
+          /\ (phase = "ready" /\ call = 1 =>
+                public_result = NoResult /\ consumer_result = NoResult)
+          /\ (Len(history) > 0 =>
+                consumer_result = ConsumerResult(Calls[Len(history)])))
+    /\ (Scenario = "conflict" =>
+          /\ (phase = "ready" => consumer_result = NoResult)
+          /\ (phase = "done" =>
+                consumer_result.classification = "not-assessed"
+                /\ consumer_result.reason = "invalid-binding"
+                /\ public_result.classification = "not-assessed"))
 
 NoUnverifiedPublication ==
     /\ \A input \in AllInputs :
          ((input.priceBound = FALSE \/ input.partition # "aws"
              \/ input.measurementBound = FALSE) =>
              Classify(input) # "priced" /\ PricedSavings(input) = 0)
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ \A input \in AllInputs :
+         ~input.findingBound =>
+             ConsumerResult(input).classification = "not-assessed"
+             /\ ConsumerResult(input).reason = "invalid-binding"
+             /\ ConsumerResult(input).savings = 0
+    /\ (consumer_result.classification = "not-assessed" => publication = <<>>)
+    /\ (consumer_result.classification = "not-eligible" => publication = <<>>)
+    /\ (consumer_result.classification = "priced" => publication = <<consumer_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
-\* The publication always tracks the current public result: a below-threshold
-\* or not-assessed call replaces any priced publication with an empty one, so
-\* a stale amount never survives a failure.
+ExactUnmatchedProxyFailsClosed ==
+    /\ ProxyInput.res.capacity = 8
+    /\ ProxyInput.res.needed = 2
+    /\ ProxyInput.res.lookback = 720
+    /\ CostOf(ProxyInput) = 1000
+    /\ Classify(UnmatchedProxyInput) = "priced"
+    /\ Delta(UnmatchedProxyInput) = 6000
+    /\ ConsumerResult(UnmatchedProxyInput).classification = "not-assessed"
+    /\ ConsumerClassify(UnmatchedProxyInput) = "invalid-binding"
+    /\ ConsumerResult(UnmatchedProxyInput).reason = "invalid-binding"
+    /\ ConsumerResult(UnmatchedProxyInput).savings = 0
+    /\ (consumer_result = ConsumerResult(UnmatchedProxyInput) => publication = <<>>)
+
+\* Publication tracks the consuming-boundary result; a rejected or
+\* below-threshold result clears any previous amount rather than leaving it stale.
 NoStaleResultAfterFailure ==
-    /\ publication = IF public_result.classification = "priced"
-                     THEN <<public_result.savings>>
+    /\ publication = IF consumer_result.classification = "priced"
+                     THEN <<consumer_result.savings>>
                      ELSE <<>>
 
 HappyWitness ==
@@ -408,9 +473,10 @@ HappyWitness ==
 
 FailureWitness ==
     /\ Scenario = "failure"
+    /\ ExactUnmatchedProxyFailsClosed
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 6
+    /\ Len(history) = 8
     /\ history[1] = Result(ProxyInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 6000
@@ -430,9 +496,17 @@ FailureWitness ==
     /\ history[6] = Result(AuroraActiveInput)
     /\ history[6].classification = "below-threshold"
     /\ history[6].savings = 0
-    /\ publication = <<>>
-    /\ public_result = history[6]
-    /\ consumer_result = history[6]
+    /\ history[7] = ConsumerResult(UnmatchedProxyInput)
+    /\ history[7].classification = "not-assessed"
+    /\ ConsumerClassify(UnmatchedProxyInput) = "invalid-binding"
+    /\ history[7].reason = "invalid-binding"
+    /\ history[7].savings = 0
+    /\ history[8] = ConsumerResult(ProxyInput)
+    /\ history[8].classification = "priced"
+    /\ history[8].savings = 6000
+    /\ publication = <<6000>>
+    /\ public_result = Result(ProxyInput)
+    /\ consumer_result = history[8]
 
 EdgeWitness ==
     /\ Scenario = "edge"
