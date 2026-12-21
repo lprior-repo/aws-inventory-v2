@@ -525,6 +525,8 @@ proptest! {
             &policy().map_err(|error| TestCaseError::fail(error.to_string()))?,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let actual = view.repository_ownership_for(&resource, Some("app:tag"), Some("alice"));
+        let expected_mapping_id = format!("mapping:property-{case}");
+        let expected_stack_id = format!("stack:property-{case}");
 
         if mapping_verified {
             prop_assert!(matches!(
@@ -533,8 +535,8 @@ proptest! {
                     application_id: "app:payments",
                     provenance: ApplicationProvenance::ApprovedTagMapping { mapping_id, .. },
                     lower_tag: Some("app:tag"),
-                }) if mapping_id == format!("mapping:property-{case}")
-            ));
+                }) if mapping_id.as_str() == expected_mapping_id.as_str()
+            ), "trusted mapping must be published over lower-priority evidence");
         } else if stack_verified {
             prop_assert!(matches!(
                 actual,
@@ -542,8 +544,8 @@ proptest! {
                     application_id: "app:payments",
                     provenance: ApplicationProvenance::StackRelation { stack_id, .. },
                     lower_tag: Some("app:tag"),
-                }) if stack_id == format!("stack:property-{case}")
-            ));
+                }) if stack_id.as_str() == expected_stack_id.as_str()
+            ), "verified stack must be published when no mapping is trusted");
         } else {
             prop_assert_eq!(
                 actual,

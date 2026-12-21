@@ -142,13 +142,13 @@ fn finalize_groups(
                     .fold(
                         Vec::<(ResourceKey, Vec<ApplicationProvenance>)>::new(),
                         |mut grouped, (resource, provenance)| {
-                            if let Some((last_resource, evidence)) = grouped.last_mut() {
-                                if last_resource == &resource {
-                                    if !evidence.contains(&provenance) {
-                                        evidence.push(provenance);
-                                    }
-                                    return grouped;
+                            if let Some((last_resource, evidence)) = grouped.last_mut()
+                                && last_resource == &resource
+                            {
+                                if !evidence.contains(&provenance) {
+                                    evidence.push(provenance);
                                 }
+                                return grouped;
                             }
                             grouped.push((resource, vec![provenance]));
                             grouped

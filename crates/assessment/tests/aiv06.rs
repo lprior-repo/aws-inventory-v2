@@ -225,9 +225,9 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
     let unresolved = unresolved_edge(endpoint("unknown-c")?, endpoint("payments-a")?)?;
     let unverified = unverified_claim_edge(endpoint("payments-b")?, endpoint("unknown-c")?)?;
     let edges = [forward, unresolved, unverified];
-    let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
+    let canonical_graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
     let view = ApplicationView::from_inputs(
-        &graph,
+        &canonical_graph,
         &inputs,
         SnapshotCoverage::Complete,
         &catalog,

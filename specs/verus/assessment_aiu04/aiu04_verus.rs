@@ -37,16 +37,12 @@ proof fn verified_mapping_precedes_verified_stack()
             ownership::u04::decision::EvidenceClass::VerifiedStack,
         ),
 {
-    assert(
-        ownership::u04::decision::evidence_class_rank_spec(
-            ownership::u04::decision::EvidenceClass::VerifiedMapping,
-        ) == 0,
-    );
-    assert(
-        ownership::u04::decision::evidence_class_rank_spec(
-            ownership::u04::decision::EvidenceClass::VerifiedStack,
-        ) == 1,
-    );
+    assert(ownership::u04::decision::evidence_class_rank_spec(
+        ownership::u04::decision::EvidenceClass::VerifiedMapping,
+    ) == 0);
+    assert(ownership::u04::decision::evidence_class_rank_spec(
+        ownership::u04::decision::EvidenceClass::VerifiedStack,
+    ) == 1);
 }
 
 proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, author: bool)
