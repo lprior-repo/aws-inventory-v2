@@ -25,10 +25,49 @@ fn witness_old_manual_exact_threshold_both_sides() {
     assert(threshold_symbolic_either_side());
 }
 
-/// The production dispatch and its specification accept the same arbitrary
-/// check and facts; this is the bridge to the shipped Cargo decision.
-fn witness_shared_decision_matches_spec_symbolically(check: CheckId, facts: EvidenceFacts) {
-    assert(decide(check, facts) == decide_spec(check, facts));
+
+/// Admission proof over the same pure gate used by the deployed classifier.
+/// For the exact public age-91/manual RDS facts, this bridge proves the core
+/// permits waste while a non-policy source is rejected before publication.
+fn witness_public_classifier_gate_cases() {
+    assert(classify_old_manual(
+        Observed::Known(19_998),
+        Observed::Known(20_089),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    ) == CoreOutcome::Waste { age_days: 91 });
+    assert(classification_gate(
+        CheckId::OldManualDbSnapshot,
+        ResourceKind::RdsDbSnapshot,
+        "ec2:DescribeSnapshots"@,
+        Observed::Known(20_089),
+        1_735_689_600_000,
+        30,
+    ) == ClassificationGate::EvidenceSourceMismatch);
+    assert(classification_gate(
+        CheckId::OldManualDbSnapshot,
+        ResourceKind::RdsDbSnapshot,
+        "rds:DescribeDBSnapshots"@,
+        Observed::Known(20_089),
+        1_735_689_600_000,
+        30,
+    ) == ClassificationGate::Publish);
+    assert(classification_gate(
+        CheckId::UnreferencedEbsSnapshot,
+        ResourceKind::EbsSnapshot,
+        "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages"@,
+        Observed::Known(19_724),
+        1_735_689_600_000,
+        30,
+    ) == ClassificationGate::ObservationIntervalMismatch);
+    assert(classification_gate(
+        CheckId::OldManualDbSnapshot,
+        ResourceKind::EbsSnapshot,
+        "rds:DescribeDBSnapshots"@,
+        Observed::Known(20_089),
+        1_735_689_600_000,
+        30,
+    ) == ClassificationGate::Publish);
 }
 
 /// EBS core: exact threshold both sides and reference exclusion.

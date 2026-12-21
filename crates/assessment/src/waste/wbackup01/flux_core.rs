@@ -6,6 +6,29 @@ use vstd::prelude::*;
 pub const OLD_SNAPSHOT_AGE_DAYS: i64 = 91;
 pub(super) const MILLIS_PER_DAY: u64 = 86_400_000;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AdmissionGate {
+    EvidenceSourceMismatch,
+    ObservationIntervalMismatch,
+    Publish,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if eligible && !source_matches { AdmissionGate::EvidenceSourceMismatch } else if !interval_matches { AdmissionGate::ObservationIntervalMismatch } else { AdmissionGate::Publish }))]
+pub(super) fn admission_gate(
+    eligible: bool,
+    source_matches: bool,
+    interval_matches: bool,
+) -> AdmissionGate {
+    if eligible && !source_matches {
+        AdmissionGate::EvidenceSourceMismatch
+    } else if !interval_matches {
+        AdmissionGate::ObservationIntervalMismatch
+    } else {
+        AdmissionGate::Publish
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == window_end as int - created as int))]
 #[cfg_attr(flux, flux::sig(fn(created: i64, window_end: i64) -> i128[window_end - created]))]

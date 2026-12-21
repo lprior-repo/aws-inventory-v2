@@ -13,6 +13,8 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+pub(super) use flux_core::AdmissionGate as ClassificationGate;
+
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
@@ -28,11 +30,112 @@ mod flux_core;
 #[cfg(inventory_verus)]
 verus! {
 
+/// Resource kinds accepted by the public classifier gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceKind {
+    RdsDbSnapshot,
+    EbsSnapshot,
+}
+
 /// Stable check IDs — one per backup waste check owned by this slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     OldManualDbSnapshot,
     UnreferencedEbsSnapshot,
+}
+
+pub open spec fn policy_source_spec(check: CheckId) -> Seq<u8> {
+    match check {
+        CheckId::OldManualDbSnapshot => "rds:DescribeDBSnapshots"@,
+        CheckId::UnreferencedEbsSnapshot => "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages"@,
+    }
+}
+
+pub open spec fn source_matches_spec(check: CheckId, source: Seq<u8>) -> bool {
+    source == policy_source_spec(check)
+}
+
+pub open spec fn observation_interval_matches_spec(
+    window_end: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> bool {
+    match window_end {
+        Observed::Known(end) => {
+            let observed_day = (observed_at_ms as int / 86400000);
+            observed_day <= i64::MAX as int
+                && observed_day - end as int >= 0
+                && observed_day - end as int <= evidence_period as int
+        },
+        Observed::Missing | Observed::Partial => false,
+    }
+}
+
+pub open spec fn production_gate_spec(
+    check: CheckId,
+    kind: ResourceKind,
+    source: Seq<u8>,
+    window_end: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> ClassificationGate {
+    if eligibility_spec(check, kind) && !source_matches_spec(check, source) {
+        ClassificationGate::EvidenceSourceMismatch
+    } else if !observation_interval_matches_spec(window_end, observed_at_ms, evidence_period) {
+        ClassificationGate::ObservationIntervalMismatch
+    } else {
+        ClassificationGate::Publish
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_source_spec(check)))]
+pub fn verified_policy_source(check: CheckId) -> Seq<u8> {
+    match check {
+        CheckId::OldManualDbSnapshot => "rds:DescribeDBSnapshots"@,
+        CheckId::UnreferencedEbsSnapshot => "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages"@,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == source_matches_spec(check, source)))]
+pub fn verified_source_matches(check: CheckId, source: Seq<u8>) -> bool {
+    source == verified_policy_source(check)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_interval_matches_spec(window_end, observed_at_ms, evidence_period)))]
+pub fn verified_observation_interval_matches(
+    window_end: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> bool {
+    match window_end {
+        Observed::Known(end) => {
+            let observed_day = (observed_at_ms as int / 86400000);
+            observed_day <= i64::MAX as int
+                && observed_day - end as int >= 0
+                && observed_day - end as int <= evidence_period as int
+        },
+        Observed::Missing | Observed::Partial => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == production_gate_spec(check, kind, source, window_end, observed_at_ms, evidence_period)))]
+pub(super) fn classification_gate(
+    check: CheckId,
+    kind: ResourceKind,
+    source: Seq<u8>,
+    window_end: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> ClassificationGate {
+    flux_core::admission_gate(
+        eligibility_for(check, kind),
+        verified_source_matches(check, source),
+        verified_observation_interval_matches(window_end, observed_at_ms, evidence_period),
+    )
 }
 
 pub open spec fn check_id_literal_spec(check: CheckId) -> Seq<u8> {
@@ -375,6 +478,7 @@ pub open spec fn eligibility_spec(check: CheckId, kind: ResourceKind) -> bool {
         _ => false,
     }
 }
+
 
 pub open spec fn check_for_kind_spec(kind: ResourceKind) -> CheckId {
     match kind {
@@ -1560,6 +1664,22 @@ fn policy_source_matches(check: CheckId, source: &str) -> bool {
     source == policy_source(check)
 }
 
+#[cfg(not(inventory_verus))]
+fn production_classification_gate(
+    check: CheckId,
+    kind: ResourceKind,
+    source: &str,
+    window_end_epoch_day: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> ClassificationGate {
+    flux_core::admission_gate(
+        eligibility_for(check, kind),
+        policy_source_matches(check, source),
+        observation_interval_matches(window_end_epoch_day, observed_at_ms, evidence_period),
+    )
+}
+
 fn observation_interval_matches(
     window_end_epoch_day: Observed<i64>,
     observed_at_ms: u64,
@@ -1583,17 +1703,12 @@ fn observation_interval_matches(
 }
 
 #[cfg(not(inventory_verus))]
-fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
+fn observation_interval_details(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
     let window_end_epoch_day = match ev.window_end_epoch_day {
         Observed::Known(window_end) => window_end,
         Observed::Missing | Observed::Partial => return None,
     };
-    (!observation_interval_matches(
-        ev.window_end_epoch_day,
-        ev.observed_at_ms,
-        ev.evidence_period,
-    ))
-    .then_some((
+    Some((
         i64::try_from(flux_core::observed_at_epoch_day(ev.observed_at_ms)).ok()?,
         window_end_epoch_day,
     ))
@@ -1606,8 +1721,16 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
 /// emitted.
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
+    let gate = production_classification_gate(
+        check,
+        ev.kind,
+        ev.evidence_source,
+        ev.window_end_epoch_day,
+        ev.observed_at_ms,
+        ev.evidence_period,
+    );
     let publication =
-        if eligibility_for(check, ev.kind) && !policy_source_matches(check, ev.evidence_source) {
+        if gate == ClassificationGate::EvidenceSourceMismatch {
             PublicationDecision {
                 id: check,
                 disposition: Disposition::NotAssessed(NotAssessedReason::EvidenceSourceMismatch {
@@ -1624,7 +1747,12 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
                 remediation: None,
             }
         } else {
-            match observation_interval_mismatch(ev) {
+            let interval_mismatch = if gate == ClassificationGate::ObservationIntervalMismatch {
+                observation_interval_details(ev)
+            } else {
+                None
+            };
+            match interval_mismatch {
                 Some((observed_at_epoch_day, window_end_epoch_day)) => PublicationDecision {
                     id: check,
                     disposition: Disposition::NotAssessed(
