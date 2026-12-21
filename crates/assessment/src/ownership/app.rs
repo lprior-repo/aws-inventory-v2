@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 
 mod decision;
+pub(super) use decision::{mapping_authorized, mapping_authorized_spec};
 mod grouping;
 mod inventory_binding;
 
@@ -490,6 +491,7 @@ pub struct ApplicationGroup {
     service_id: ServiceId,
     members: Box<[ApplicationMember]>,
     provenance: Box<[ApplicationProvenance]>,
+    member_provenance: Box<[(ResourceKey, Box<[ApplicationProvenance]>)]>,
 }
 
 impl ApplicationGroup {
@@ -511,6 +513,14 @@ impl ApplicationGroup {
 
     pub fn provenance(&self) -> &[ApplicationProvenance] {
         &self.provenance
+    }
+
+    pub fn provenance_for(&self, resource: &ResourceKey) -> &[ApplicationProvenance] {
+        self.member_provenance
+            .binary_search_by(|(member, _)| member.cmp(resource))
+            .ok()
+            .and_then(|index| self.member_provenance.get(index))
+            .map_or(&[], |(_, provenance)| provenance)
     }
 
     pub fn contains_resource(&self, resource: &ResourceKey) -> bool {

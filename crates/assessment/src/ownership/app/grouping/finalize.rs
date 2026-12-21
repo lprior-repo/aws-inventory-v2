@@ -126,17 +126,47 @@ fn finalize_groups(
                     .sort_by(|left, right| left.resource.cmp(&right.resource));
                 let mut provenance = accumulator
                     .provenance
-                    .into_iter()
-                    .map(|(_, provenance)| provenance)
+                    .iter()
+                    .map(|(_, provenance)| provenance.clone())
                     .collect::<Vec<_>>();
                 provenance.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
                 provenance.dedup();
+                let mut member_provenance = accumulator.provenance;
+                member_provenance.sort_by(|left, right| {
+                    left.0
+                        .cmp(&right.0)
+                        .then_with(|| left.1.sort_key().cmp(&right.1.sort_key()))
+                });
+                let member_provenance = member_provenance
+                    .into_iter()
+                    .fold(
+                        Vec::<(ResourceKey, Vec<ApplicationProvenance>)>::new(),
+                        |mut grouped, (resource, provenance)| {
+                            if let Some((last_resource, evidence)) = grouped.last_mut() {
+                                if last_resource == &resource {
+                                    if !evidence.contains(&provenance) {
+                                        evidence.push(provenance);
+                                    }
+                                    return grouped;
+                                }
+                            }
+                            grouped.push((resource, vec![provenance]));
+                            grouped
+                        },
+                    )
+                    .into_iter()
+                    .map(|(resource, mut evidence)| {
+                        evidence.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+                        (resource, evidence.into_boxed_slice())
+                    })
+                    .collect::<Vec<_>>();
                 ApplicationGroup {
                     application_id,
                     environment_id,
                     service_id,
                     members: accumulator.members.into_boxed_slice(),
                     provenance: provenance.into_boxed_slice(),
+                    member_provenance: member_provenance.into_boxed_slice(),
                 }
             },
         )

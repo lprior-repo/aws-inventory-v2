@@ -1,0 +1,336 @@
+use inventory_assessment::ownership::app::{
+    ApplicationId, ApplicationMembershipInput, ApplicationProvenance, ApprovedMapping,
+    CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef,
+    ServiceId, SourceRef, StackRelationEvidence, StackRelationship, group_applications,
+};
+use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
+use inventory_assessment::ownership::u04::{RepositoryOwnership, resolve_repository_ownership};
+use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId, ResourceKey};
+use std::error::Error;
+
+fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("111122223333")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("aws::ecs::service")?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
+    let configured = [
+        ("ExplicitOverride", 0),
+        ("Directory", 1),
+        ("Iac", 2),
+        ("Tags", 3),
+        ("Stack", 4),
+        ("Application", 5),
+        ("DedicatedAccount", 6),
+        ("OptInNaming", 7),
+    ]
+    .into_iter()
+    .map(|(strategy, priority)| ConfiguredStrategy {
+        strategy: strategy.to_owned(),
+        priority,
+    })
+    .collect::<Vec<_>>();
+    Ok(OwnershipPolicy::parse(&configured, "owner")?)
+}
+
+#[test]
+fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box<dyn Error>> {
+    let resource = resource("u04-repository")?;
+    let policy = policy()?;
+    let mapping = ApprovedMapping::new(
+        "mapping:reviewed".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/reviewed")?,
+        true,
+    )?;
+    let input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![],
+        vec![mapping.clone()],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let catalog = ServiceCatalogRef::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        vec![],
+        CatalogCoverage::Complete,
+    )?;
+    let accepted = group_applications(
+        &[input],
+        &catalog,
+        std::slice::from_ref(&mapping),
+        &[],
+        &policy,
+    )?;
+    let result = resolve_repository_ownership(&accepted, &resource, Some("app:tag"), Some("alice"));
+    assert!(matches!(
+        result,
+        RepositoryOwnership::Assigned {
+            application_id: "app:payments",
+            lower_tag: Some("app:tag"),
+            ..
+        }
+    ));
+    assert_eq!(
+        result,
+        resolve_repository_ownership(&accepted, &resource, Some("app:tag"), Some("alice")),
+    );
+
+    let rejected_mapping = ApprovedMapping::new(
+        "mapping:unverified".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/unverified")?,
+        false,
+    )?;
+    let adverse_input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![],
+        vec![rejected_mapping],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let adverse = group_applications(&[adverse_input], &catalog, &[], &[], &policy)?;
+    assert_eq!(
+        resolve_repository_ownership(&adverse, &resource, Some("app:tag"), Some("alice")),
+        RepositoryOwnership::Unknown {
+            tag: Some("app:tag"),
+            author: Some("alice"),
+        },
+    );
+    let missing = group_applications(&[], &catalog, &[], &[], &policy)?;
+    assert_eq!(
+        resolve_repository_ownership(&missing, &resource, None, None),
+        RepositoryOwnership::Unknown {
+            tag: None,
+            author: None,
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn group_member_ownership_uses_member_specific_evidence() -> Result<(), Box<dyn Error>> {
+    let catalog_entry = CatalogEntry::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        ServiceId::parse("payments")?,
+        ApplicationId::parse("app:payments")?,
+        None,
+        SourceRef::parse("doc://catalog/payments")?,
+    );
+    let catalog = ServiceCatalogRef::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        vec![catalog_entry.clone()],
+        CatalogCoverage::Complete,
+    )?;
+    let mapping = ApprovedMapping::new(
+        "mapping:reviewed".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/reviewed")?,
+        true,
+    )?;
+    let stack_member = resource("u04-mapped-member")?;
+    let catalog_member = resource("u04-catalog-member")?;
+    let inputs = [
+        ApplicationMembershipInput::new(
+            stack_member.clone(),
+            "payments-api".to_owned(),
+            vec![],
+            vec![mapping.clone()],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        ApplicationMembershipInput::new(
+            catalog_member.clone(),
+            "payments-api".to_owned(),
+            vec![catalog_entry],
+            vec![],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+    ];
+    let grouped = group_applications(&inputs, &catalog, &[mapping], &[], &policy()?)?;
+    let group = grouped
+        .groups()
+        .first()
+        .ok_or("shared application group was not formed")?;
+    assert_eq!(group.members().len(), 2);
+    assert!(matches!(
+        resolve_repository_ownership(&grouped, &stack_member, None, None),
+        RepositoryOwnership::Assigned {
+            provenance: ApplicationProvenance::ApprovedTagMapping { .. },
+            ..
+        }
+    ));
+    assert!(matches!(
+        resolve_repository_ownership(&grouped, &catalog_member, Some("app:tag"), Some("alice")),
+        RepositoryOwnership::Unknown {
+            tag: Some("app:tag"),
+            author: Some("alice")
+        }
+    ));
+    Ok(())
+}
+
+#[test]
+fn verified_stack_precedes_catalog_in_mixed_group() -> Result<(), Box<dyn Error>> {
+    let resource = resource("u04-mixed-stack-catalog")?;
+    let declaration = CatalogEntry::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        ServiceId::parse("payments")?,
+        ApplicationId::parse("app:payments")?,
+        None,
+        SourceRef::parse("doc://catalog/payments")?,
+    );
+    let catalog = ServiceCatalogRef::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        vec![declaration.clone()],
+        CatalogCoverage::Complete,
+    )?;
+    let stack = StackRelationship::new(
+        "stack:payments".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        vec![resource.clone()],
+        SourceRef::parse("doc://stacks/payments")?,
+    )?;
+    let relation = StackRelationEvidence::new(
+        "stack:payments".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        Relation::parse("ApplicationMember")?,
+        SourceRef::parse("doc://stacks/payments")?,
+    )?;
+    let input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![declaration],
+        vec![],
+        vec![relation],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let accepted = group_applications(&[input], &catalog, &[], &[stack], &policy()?)?;
+    let group = accepted
+        .groups()
+        .first()
+        .ok_or("mixed group was not formed")?;
+    assert!(
+        group
+            .provenance()
+            .iter()
+            .any(|item| matches!(item, ApplicationProvenance::DeclaredServiceCatalog { .. }))
+    );
+    assert!(
+        group
+            .provenance()
+            .iter()
+            .any(|item| matches!(item, ApplicationProvenance::StackRelation { .. }))
+    );
+    assert!(matches!(
+        resolve_repository_ownership(&accepted, &resource, None, None),
+        RepositoryOwnership::Assigned {
+            application_id: "app:payments",
+            provenance: ApplicationProvenance::StackRelation { stack_id, .. },
+            lower_tag: None,
+        } if stack_id == "stack:payments"
+    ));
+    Ok(())
+}
+
+#[test]
+fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Error>> {
+    let resource = resource("u04-mixed-mapping-stack")?;
+    let mapping = ApprovedMapping::new(
+        "mapping:reviewed".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/reviewed")?,
+        true,
+    )?;
+    let stack = StackRelationship::new(
+        "stack:payments".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        vec![resource.clone()],
+        SourceRef::parse("doc://stacks/payments")?,
+    )?;
+    let relation = StackRelationEvidence::new(
+        "stack:payments".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        Relation::parse("ApplicationMember")?,
+        SourceRef::parse("doc://stacks/payments")?,
+    )?;
+    let input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![],
+        vec![mapping.clone()],
+        vec![relation],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let catalog = ServiceCatalogRef::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        vec![],
+        CatalogCoverage::Complete,
+    )?;
+    let accepted = group_applications(&[input], &catalog, &[mapping], &[stack], &policy()?)?;
+    let group = accepted
+        .groups()
+        .first()
+        .ok_or("mixed group was not formed")?;
+    assert!(matches!(
+        group
+            .members()
+            .first()
+            .ok_or("mixed member was not formed")?
+            .provenance(),
+        ApplicationProvenance::ApprovedTagMapping { mapping_id, source_ref }
+            if mapping_id == "mapping:reviewed"
+                && source_ref.as_str() == "doc://mapping/reviewed"
+    ));
+    assert!(
+        group
+            .provenance()
+            .iter()
+            .any(|item| matches!(item, ApplicationProvenance::ApprovedTagMapping { .. }))
+    );
+    assert!(
+        group
+            .provenance()
+            .iter()
+            .any(|item| matches!(item, ApplicationProvenance::StackRelation { .. }))
+    );
+    assert!(matches!(
+        resolve_repository_ownership(&accepted, &resource, None, None),
+        RepositoryOwnership::Assigned {
+            application_id: "app:payments",
+            provenance: ApplicationProvenance::ApprovedTagMapping { mapping_id, source_ref },
+            lower_tag: None,
+        } if mapping_id == "mapping:reviewed"
+            && source_ref.as_str() == "doc://mapping/reviewed"
+    ));
+    Ok(())
+}

@@ -239,6 +239,116 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
     assert_eq!(view.coverage(), ApplicationViewCoverage::Complete);
     let membership = view.membership_edges().collect::<Vec<_>>();
     assert_eq!(membership.len(), 2);
+    let mapping = ApprovedMapping::new(
+        "mapping:appview".to_owned(),
+        ApplicationId::parse("application:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("mapping://payments")?,
+        true,
+    )?;
+    let mixed_nodes = [key("mapping-owner")?, key("catalog-only")?];
+    let mixed_inputs = [
+        ApplicationMembershipInput::new(
+            mixed_nodes[0].clone(),
+            "payments".to_owned(),
+            Vec::new(),
+            vec![mapping.clone()],
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        membership_input(
+            mixed_nodes[1].clone(),
+            vec![app.clone()],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+    ];
+    let mixed_graph = graph(&mixed_nodes, &[], SnapshotCoverage::Complete)?;
+    let mixed_view = ApplicationView::from_inputs(
+        &mixed_graph,
+        &mixed_inputs,
+        SnapshotCoverage::Complete,
+        &catalog,
+        &[mapping],
+        &[],
+        &policy()?,
+    )?;
+    assert!(matches!(
+        mixed_view.repository_ownership_for(&mixed_nodes[0], None, None),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Assigned {
+                provenance: ApplicationProvenance::ApprovedTagMapping { .. },
+                ..
+            }
+        )
+    ));
+    assert_eq!(
+        mixed_view.repository_ownership_for(
+            &mixed_nodes[1],
+            Some("application:forged"),
+            Some("alice"),
+        ),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                tag: Some("application:forged"),
+                author: Some("alice"),
+            }
+        )
+    );
+    assert_eq!(
+        mixed_view.repository_ownership_for(&key("outside-graph")?, None, None),
+        None
+    );
+    let unverified_mapping = ApprovedMapping::new(
+        "mapping:unverified-view".to_owned(),
+        ApplicationId::parse("application:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("mapping://unverified")?,
+        false,
+    )?;
+    let unobserved_catalog_view = ApplicationView::from_inputs(
+        &mixed_graph,
+        &mixed_inputs,
+        SnapshotCoverage::Complete,
+        &catalog,
+        std::slice::from_ref(&unverified_mapping),
+        &[],
+        &policy()?,
+    )?;
+    assert_eq!(
+        unobserved_catalog_view.repository_ownership_for(
+            &mixed_nodes[1],
+            Some("forged"),
+            Some("alice"),
+        ),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                tag: Some("forged"),
+                author: Some("alice"),
+            }
+        )
+    );
+    let catalog_only_mapping_view = ApplicationView::from_inputs(
+        &mixed_graph,
+        &mixed_inputs,
+        SnapshotCoverage::Complete,
+        &catalog,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    assert_eq!(
+        catalog_only_mapping_view.repository_ownership_for(&mixed_nodes[1], Some("forged"), None,),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                tag: Some("forged"),
+                author: None,
+            }
+        )
+    );
     assert!(membership.iter().any(|edge| {
         edge.resource() == &nodes[0]
             && edge.member().resource() == &nodes[0]
