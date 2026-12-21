@@ -39,18 +39,7 @@ pub enum CheckId {
     LegalHoldExcludedCleanup,
 }
 
-#[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const ALL: [CheckId; 2] = [CheckId::UnneededWarmTier, CheckId::LegalHoldExcludedCleanup];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CheckId::UnneededWarmTier => "wbackup04.unneeded_warm_tier",
-            CheckId::LegalHoldExcludedCleanup => "wbackup04.legal_hold_excluded_cleanup",
-        }
-    }
-}
-
+/// The evidence state used to classify one Backup subject's warm tier.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WarmTierEvidence {
@@ -68,6 +57,18 @@ pub enum WarmTierEvidence {
     Missing,
     /// The tier evidence was observed but not fully proven.
     Partial,
+}
+
+#[cfg(not(inventory_verus))]
+impl CheckId {
+    pub const ALL: [CheckId; 2] = [CheckId::UnneededWarmTier, CheckId::LegalHoldExcludedCleanup];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CheckId::UnneededWarmTier => "wbackup04.unneeded_warm_tier",
+            CheckId::LegalHoldExcludedCleanup => "wbackup04.legal_hold_excluded_cleanup",
+        }
+    }
 }
 
 /// The protection state of the subject, including the case where protection
@@ -139,7 +140,9 @@ pub const WARM_TIER_AGE_DAYS: i64 = 90;
 pub const WARM_TIER_MIN_MONTHLY: i128 = 100;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const GIB: i128 = 1_073_741_824;
+pub const GIB: i128 = flux_core::GIB;
+
+mod flux_core;
 
 #[cfg(inventory_verus)]
 verus! {
@@ -297,7 +300,7 @@ verus! {
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub(crate) fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if flux_core::threshold_is_met(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -315,15 +318,14 @@ pub(crate) fn threshold_classification(cost: i128, threshold: i128) -> Classific
     result == warm_tier_applicable_spec(ev, lookback_days),
 ))]
 fn warm_tier_applicable(ev: WarmTierEvidence, lookback_days: i64) -> bool {
-    match ev {
-        WarmTierEvidence::Standard { .. } | WarmTierEvidence::ColdConfigured => {
-            lookback_days >= WARM_TIER_AGE_DAYS
-        }
+    let evidence_candidate = match ev {
+        WarmTierEvidence::Standard { .. } | WarmTierEvidence::ColdConfigured => true,
         WarmTierEvidence::NoColdTransition
         | WarmTierEvidence::MissingTierSubject
         | WarmTierEvidence::Missing
         | WarmTierEvidence::Partial => false,
-    }
+    };
+    flux_core::warm_tier_evidence_is_eligible(evidence_candidate, lookback_days, WARM_TIER_AGE_DAYS)
 }
 
 /// Convert proven bytes to whole GiB-months and multiply by the modeled rate
@@ -335,16 +337,13 @@ fn warm_tier_applicable(ev: WarmTierEvidence, lookback_days: i64) -> bool {
     result == warm_rate_cost_spec(warm_rate, tier_bytes),
 ))]
 fn warm_rate_cost(warm_rate: i128, tier_bytes: i128) -> Result<i128, NotAssessedReason> {
-    if tier_bytes < 0 {
+    if !flux_core::quantity_is_nonnegative(tier_bytes) {
         return Err(NotAssessedReason::InvalidTierBytes);
     }
-    if warm_rate < 0 {
+    if !flux_core::rate_is_nonnegative(warm_rate) {
         return Err(NotAssessedReason::InvalidRate);
     }
-    let gib = match tier_bytes.checked_div(GIB) {
-        Some(gib) => gib,
-        None => return Err(NotAssessedReason::ArithmeticOverflow),
-    };
+    let gib = flux_core::whole_gib_units(tier_bytes);
     match gib.checked_mul(warm_rate) {
         Some(cost) => Ok(cost),
         None => Err(NotAssessedReason::ArithmeticOverflow),
@@ -363,7 +362,7 @@ fn classify_warm_tier(
     lookback_days: i64,
     threshold: i128,
 ) -> Classification {
-    if lookback_days < WARM_TIER_AGE_DAYS {
+    if !flux_core::warm_tier_evidence_is_eligible(true, lookback_days, WARM_TIER_AGE_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationWindow);
     }
     match ev {
@@ -415,6 +414,12 @@ fn classify_warm_tier(
     result == classify_legal_hold_spec(ev, protection),
 ))]
 fn classify_legal_hold(ev: WarmTierEvidence, protection: Protection) -> Classification {
+    if flux_core::legal_hold_cleanup_exclusion_applies(
+        ev == WarmTierEvidence::ColdConfigured,
+        protection == Protection::CleanupEligibleLegalHold,
+    ) {
+        return Classification::Excluded(ExclusionReason::LegalHold);
+    }
     match (ev, protection) {
         (WarmTierEvidence::ColdConfigured, Protection::Unknown) => {
             Classification::NotAssessed(NotAssessedReason::UnknownProtection)
@@ -422,16 +427,11 @@ fn classify_legal_hold(ev: WarmTierEvidence, protection: Protection) -> Classifi
         (WarmTierEvidence::ColdConfigured, Protection::RetentionActive) => {
             Classification::NotEligible
         }
-        (WarmTierEvidence::ColdConfigured, Protection::CleanupEligibleLegalHold) => {
-            Classification::Excluded(ExclusionReason::LegalHold)
-        }
         (WarmTierEvidence::ColdConfigured, Protection::LegalHold) => {
             Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility)
         }
         (WarmTierEvidence::ColdConfigured, Protection::LegalHoldWithActiveRetention)
-        | (WarmTierEvidence::ColdConfigured, Protection::VaultLock) => {
-            Classification::NotEligible
-        }
+        | (WarmTierEvidence::ColdConfigured, Protection::VaultLock) => Classification::NotEligible,
         _ => Classification::NotEligible,
     }
 }
