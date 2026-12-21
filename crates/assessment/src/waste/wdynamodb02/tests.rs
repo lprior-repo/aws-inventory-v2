@@ -25,6 +25,17 @@ fn ddb_finding(
     evidence_byte: u8,
     period: u64,
 ) -> Result<crate::evidence::fact::Finding, crate::evidence::fact::FactError> {
+    ddb_finding_version(rule_id, b"1", subject, source, evidence_byte, period)
+}
+
+fn ddb_finding_version(
+    rule_id: &[u8],
+    version: &[u8],
+    subject: &str,
+    source: &[u8],
+    evidence_byte: u8,
+    period: u64,
+) -> Result<crate::evidence::fact::Finding, crate::evidence::fact::FactError> {
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, ReasonCode,
     };
@@ -38,7 +49,7 @@ fn ddb_finding(
     )?;
     crate::evidence::fact::Finding::new(
         rule_id,
-        b"1",
+        version,
         subject.as_bytes(),
         source,
         EvidenceReference::from_bytes([evidence_byte; 32]),
@@ -935,8 +946,9 @@ fn same_subject_check_conflicts_on_source_or_stable_id_in_both_orders() {
             alternate.binding.source = "cloudwatch://other-source".to_owned();
         } else {
             alternate.binding.evidence_reference = EvidenceReference::from_bytes([0x99; 32]);
-            alternate.binding.stable_id = ddb_finding(
+            alternate.binding.stable_id = ddb_finding_version(
                 canonical.check.finding_rule_id(),
+                b"2",
                 canonical.binding.resource.id.as_str(),
                 SOURCE,
                 0x99,

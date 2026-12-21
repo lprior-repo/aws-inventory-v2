@@ -68,18 +68,13 @@ pub fn rate_is_nonnegative(rate: i128) -> bool {
         == (provisioned as int - consumed as int) * 730 * rate as int,
 ))]
 pub fn checked_monthly_cost(provisioned: i128, consumed: i128, rate: i128) -> Option<i128> {
-    let excess_units = match checked_excess_units(provisioned, consumed) {
-        Some(value) => value,
-        None => return None,
+    let Some(excess_units) = checked_excess_units(provisioned, consumed) else {
+        return None;
     };
-    let unit_hours = match checked_monthly_unit_hours(excess_units) {
-        Some(value) => value,
-        None => return None,
+    let Some(unit_hours) = checked_monthly_unit_hours(excess_units) else {
+        return None;
     };
-    match checked_price(unit_hours, rate) {
-        Some(value) => Some(value),
-        None => None,
-    }
+    checked_price(unit_hours, rate)
 }
 
 #[cfg(inventory_verus)]
