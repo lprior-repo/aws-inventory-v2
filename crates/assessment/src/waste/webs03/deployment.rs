@@ -8,6 +8,7 @@
 use inventory_core::inventory::{Region, ResourceKey, ScopeKey};
 use inventory_fleet_core::Partition;
 
+use super::flux_core::{StoragePriceError, storage_excess_price_from_scaled};
 use super::{
     Assessment, AwsSource, CheckId, DependencyScope, DeploymentEvidence, ExcessPrice,
     NotAssessedReason, VolumeKind, assess, published_micros, rule_for,
@@ -28,10 +29,6 @@ use crate::prices::p05::StoragePrice;
 
 mod bound;
 pub use bound::*;
-
-// DecimalScaled and Money use 10^10 units; report amounts use USD micros.
-const STORAGE_SCALE: i128 = 10_000_000_000;
-const STORAGE_MICROS_SCALE: i128 = 10_000;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DeploymentError {
@@ -321,22 +318,12 @@ fn component_price(
             .ok_or(DeploymentError::PricingQuantityOverflow)?;
     }
     let scaled_amount = component.total().scaled_units();
-    if scaled_quantity < 0 || scaled_amount < 0 {
-        return Err(DeploymentError::InvalidPricingAmount);
-    }
-    if scaled_quantity.checked_rem(STORAGE_SCALE) != Some(0) {
-        return Err(DeploymentError::PricingFractionalQuantity);
-    }
-    if scaled_amount.checked_rem(STORAGE_MICROS_SCALE) != Some(0) {
-        return Err(DeploymentError::PricingFractionalMicros);
-    }
-    Ok(ExcessPrice {
-        priced_quantity: scaled_quantity
-            .checked_div(STORAGE_SCALE)
-            .ok_or(DeploymentError::PricingQuantityOverflow)?,
-        monthly_micros: scaled_amount
-            .checked_div(STORAGE_MICROS_SCALE)
-            .ok_or(DeploymentError::AmountOutOfRange)?,
+    storage_excess_price_from_scaled(scaled_quantity, scaled_amount).map_err(|error| match error {
+        StoragePriceError::Negative => DeploymentError::InvalidPricingAmount,
+        StoragePriceError::FractionalQuantity => DeploymentError::PricingFractionalQuantity,
+        StoragePriceError::FractionalMicros => DeploymentError::PricingFractionalMicros,
+        StoragePriceError::QuantityOverflow => DeploymentError::PricingQuantityOverflow,
+        StoragePriceError::AmountOverflow => DeploymentError::AmountOutOfRange,
     })
 }
 

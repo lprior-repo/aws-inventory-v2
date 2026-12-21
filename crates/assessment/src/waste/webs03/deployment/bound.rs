@@ -8,9 +8,10 @@
 use inventory_core::inventory::{ResourceKey, ScopeKey};
 use inventory_fleet_core::Partition;
 
+use super::super::flux_core::STORAGE_SCALE;
 use super::{
-    DeploymentError, DeploymentInput, DeploymentOutput, STORAGE_SCALE, StoragePriceBinding,
-    StoragePriceEvidence, finding_for, storage_excess_price,
+    DeploymentError, DeploymentInput, DeploymentOutput, StoragePriceBinding, StoragePriceEvidence,
+    finding_for, storage_excess_price,
 };
 use crate::evidence::fact::ResourceScope;
 use crate::prices::p01::{Currency, Unit};

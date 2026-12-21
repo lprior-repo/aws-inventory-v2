@@ -18,295 +18,19 @@ pub use deployment::*;
 #[path = "webs03/verus_proofs.rs"]
 mod verus_proofs;
 
-/// Stable check IDs — one per gp3 performance dimension.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    ExcessThroughput,
-    ExcessIops,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match check {
-        CheckId::ExcessThroughput => "webs03.excess_gp3_throughput",
-        CheckId::ExcessIops => "webs03.excess_gp3_iops",
-    },
-))]
-pub const fn check_id_str(check: CheckId) -> &'static str {
-    match check {
-        CheckId::ExcessThroughput => "webs03.excess_gp3_throughput",
-        CheckId::ExcessIops => "webs03.excess_gp3_iops",
-    }
-}
+pub(crate) mod flux_core;
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        check_id_str(*self)
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VolumeKind {
-    Gp3,
-    Other,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AwsSource {
-    Config,
-    CloudWatch,
-    Other,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EvidenceUnit {
-    ThroughputMibs,
-    Iops,
-    Other,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DependencyScope {
-    Known,
-    Unknown,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProtectionStatus {
-    Unprotected,
-    Protected,
-    Unknown,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RetentionStatus {
-    None,
-    Retained,
-    Unknown,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Remediation {
-    ReduceThroughput,
-    ReduceIops,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gp3Baseline {
-    pub included_throughput_mibs: i128,
-    pub included_iops: i128,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.included_throughput_mibs == 125 && result.included_iops == 3000,
-))]
-pub const fn baseline_default() -> Gp3Baseline {
-    Gp3Baseline {
-        included_throughput_mibs: 125,
-        included_iops: 3000,
-    }
-}
-
+pub(crate) use flux_core::quantities_valid;
+pub use flux_core::{
+    AwsSource, CheckId, DependencyScope, DeploymentEvidence, EvidenceUnit, ExcessPrice, ExcessRate,
+    Exclusion, Gp3Baseline, NotAssessedReason, ProtectionStatus, Remediation, RetentionStatus,
+    Rule, Unpriced, VolumeEvidence, VolumeKind, baseline_default, check_id_str, iops_rule,
+    rule_for, throughput_rule,
+};
 #[cfg(not(inventory_verus))]
-impl Gp3Baseline {
-    pub const fn aws_default() -> Self {
-        baseline_default()
-    }
-}
-
-/// Complete policy metadata for one stable ID. Both exclusion flags are
-/// explicit table entries rather than implicit caller behavior.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule {
-    pub check: CheckId,
-    pub threshold: i128,
-    pub lookback_days: u16,
-    pub eligible_kind: VolumeKind,
-    pub config_source: AwsSource,
-    pub metric_source: AwsSource,
-    pub unit: EvidenceUnit,
-    pub honor_protection: bool,
-    pub honor_retention: bool,
-    pub remediation: Remediation,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.check == CheckId::ExcessThroughput
-        && result.eligible_kind == VolumeKind::Gp3
-        && result.config_source == AwsSource::Config
-        && result.metric_source == AwsSource::CloudWatch
-        && result.unit == EvidenceUnit::ThroughputMibs
-        && result.threshold == 125
-        && result.lookback_days == 30
-        && result.remediation == Remediation::ReduceThroughput
-        && result.honor_protection
-        && result.honor_retention,
-))]
-pub const fn throughput_rule() -> Rule {
-    Rule {
-        check: CheckId::ExcessThroughput,
-        threshold: 125,
-        lookback_days: 30,
-        eligible_kind: VolumeKind::Gp3,
-        config_source: AwsSource::Config,
-        metric_source: AwsSource::CloudWatch,
-        unit: EvidenceUnit::ThroughputMibs,
-        honor_protection: true,
-        honor_retention: true,
-        remediation: Remediation::ReduceThroughput,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.check == CheckId::ExcessIops
-        && result.eligible_kind == VolumeKind::Gp3
-        && result.config_source == AwsSource::Config
-        && result.metric_source == AwsSource::CloudWatch
-        && result.unit == EvidenceUnit::Iops
-        && result.threshold == 3000
-        && result.lookback_days == 30
-        && result.remediation == Remediation::ReduceIops
-        && result.honor_protection
-        && result.honor_retention,
-))]
-pub const fn iops_rule() -> Rule {
-    Rule {
-        check: CheckId::ExcessIops,
-        threshold: 3000,
-        lookback_days: 30,
-        eligible_kind: VolumeKind::Gp3,
-        config_source: AwsSource::Config,
-        metric_source: AwsSource::CloudWatch,
-        unit: EvidenceUnit::Iops,
-        honor_protection: true,
-        honor_retention: true,
-        remediation: Remediation::ReduceIops,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match check {
-        CheckId::ExcessThroughput => throughput_rule(),
-        CheckId::ExcessIops => iops_rule(),
-    },
-))]
-pub const fn rule_for(check: CheckId) -> Rule {
-    match check {
-        CheckId::ExcessThroughput => throughput_rule(),
-        CheckId::ExcessIops => iops_rule(),
-    }
-}
-
-#[cfg(not(inventory_verus))]
-impl Rule {
-    pub const THROUGHPUT: Rule = throughput_rule();
-    pub const IOPS: Rule = iops_rule();
-
-    pub const fn id(&self) -> &'static str {
-        self.check.as_str()
-    }
-
-    pub const fn remediation_guidance(&self) -> &'static str {
-        match self.remediation {
-            Remediation::ReduceThroughput => {
-                "reduce gp3 provisioned throughput toward measured need after protection and retention review"
-            }
-            Remediation::ReduceIops => {
-                "reduce gp3 provisioned IOPS toward measured need after protection and retention review"
-            }
-        }
-    }
-}
-
-#[cfg(not(inventory_verus))]
-pub const RULES: [Rule; 2] = [Rule::THROUGHPUT, Rule::IOPS];
-
-/// Dimension quantities. Absent observations and intervals mean unknown.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VolumeEvidence {
-    pub provisioned: i128,
-    pub max_observed: Option<i128>,
-    pub lookback_days: Option<u16>,
-}
-
-/// Deployment evidence required at the production waste boundary.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeploymentEvidence {
-    pub volume: VolumeEvidence,
-    pub kind: Option<VolumeKind>,
-    pub config_source: Option<AwsSource>,
-    pub metric_source: Option<AwsSource>,
-    pub unit: Option<EvidenceUnit>,
-    pub scope: DependencyScope,
-    pub protection: ProtectionStatus,
-    pub retention: RetentionStatus,
-}
-
-/// Legacy per-unit rate used only by the original dimension-level controls.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExcessRate {
-    pub micros_per_unit_month: i128,
-    pub priced_quantity: i128,
-}
-
-/// A proven total for the exact excess. This is the production pricing join
-/// and supports tiered components without inventing a per-unit rate.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExcessPrice {
-    pub priced_quantity: i128,
-    pub monthly_micros: i128,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    InvalidQuantity,
-    InvalidRate,
-    MissingRequiredField,
-    IneligibleKind,
-    MissingAwsSource,
-    UnitMismatch,
-    UnknownDependencyScope,
-    UnknownProtection,
-    UnknownRetention,
-    MissingObservation,
-    InsufficientLookback,
-    ArithmeticOverflow,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unpriced {
-    NoProvenRate,
-    QuantityMismatch,
-    ArithmeticOverflow,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exclusion {
-    Protection,
-    Retention,
-}
+pub use flux_core::{RULES, excess_of, qualifies};
+pub(crate) use flux_core::{checked_excess, qualifies_values, quantities_valid_values};
 
 /// Original dimension-level outcome, retained for the existing controls.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -327,25 +51,6 @@ pub enum Assessment {
     BelowThreshold,
     Excluded(Exclusion),
     NotAssessed(NotAssessedReason),
-}
-
-#[cfg(not(inventory_verus))]
-fn quantities_valid(vol: VolumeEvidence) -> bool {
-    vol.provisioned >= 0 && vol.max_observed.is_none_or(|observed| observed >= 0)
-}
-
-#[cfg(not(inventory_verus))]
-pub fn qualifies(vol: VolumeEvidence, threshold: i128) -> bool {
-    vol.provisioned > threshold
-        && match vol.max_observed {
-            Some(observed) => observed <= threshold,
-            None => false,
-        }
-}
-
-#[cfg(not(inventory_verus))]
-pub fn excess_of(vol: VolumeEvidence, threshold: i128) -> i128 {
-    vol.provisioned.checked_sub(threshold).unwrap_or(0)
 }
 
 /// Original dimension-only helper. Deployed callers must use [`assess`].
@@ -370,7 +75,7 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rate: Option<ExcessRate>) -
     if !qualifies(vol, rule.threshold) {
         return Classification::BelowThreshold;
     }
-    let excess = match vol.provisioned.checked_sub(rule.threshold) {
+    let excess = match checked_excess(vol.provisioned, rule.threshold) {
         Some(value) => value,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -615,12 +320,7 @@ pub fn assess(
     if evidence.unit != Some(rule.unit) {
         return Assessment::NotAssessed(NotAssessedReason::UnitMismatch);
     }
-    if vol.provisioned < 0
-        || match vol.max_observed {
-            Some(observed) => observed < 0,
-            None => false,
-        }
-    {
+    if !quantities_valid_values(vol.provisioned, vol.max_observed) {
         return Assessment::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if match price {
@@ -657,10 +357,10 @@ pub fn assess(
         Some(observed) => observed,
         None => return Assessment::NotAssessed(NotAssessedReason::MissingObservation),
     };
-    if vol.provisioned <= rule.threshold || observed > rule.threshold {
+    if !qualifies_values(vol.provisioned, Some(observed), rule.threshold) {
         return Assessment::BelowThreshold;
     }
-    let excess = match vol.provisioned.checked_sub(rule.threshold) {
+    let excess = match checked_excess(vol.provisioned, rule.threshold) {
         Some(excess) => excess,
         None => return Assessment::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
