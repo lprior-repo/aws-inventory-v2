@@ -31,8 +31,8 @@ Requests == Input("zero-requests", "application", "requests", 0, <<WindowStart, 
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-a", WindowEnd)
 Connections == Input("zero-connections", "network", "connections", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-b", WindowEnd)
-RequestsAsConnections == Input("zero-connections", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-c", WindowEnd)
+RequestsAsConnections == Input("zero-connections", "application", "requests", 0, <<WindowStart + 11, WindowEnd + 11>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-c", WindowEnd + 11)
 ConnectionsAsRequests == Input("zero-requests", "network", "connections", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-d", WindowEnd)
 MissingValue == Input("zero-requests", "application", "requests", Missing, <<WindowStart + 1, WindowEnd + 1>>,
@@ -47,36 +47,36 @@ MissingConnectionsInterval == Input("zero-connections", "network", "connections"
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-i", WindowEnd)
 MissingConnectionsScope == Input("zero-connections", "network", "connections", 0, <<WindowStart, WindowEnd>>,
     FALSE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-j", WindowEnd)
-ActiveRequests == Input("zero-requests", "application", "requests", 1, <<WindowStart + 2, WindowEnd + 2>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-k", WindowEnd + 2)
+ActiveRequests == Input("zero-requests", "application", "requests", 1, <<WindowStart + 1, WindowEnd + 1>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-k", WindowEnd + 1)
 ActiveConnections == Input("zero-connections", "network", "connections", 1, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-l", WindowEnd)
-Protected == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, TRUE, FALSE, "priced", 4200000, "evidence-m", WindowEnd)
-Retained == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, TRUE, "priced", 4200000, "evidence-n", WindowEnd)
-GenericUnpriced == [Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "unpriced", 0, "evidence-o", WindowEnd)
+Protected == Input("zero-requests", "application", "requests", 0, <<WindowStart + 2, WindowEnd + 2>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, TRUE, FALSE, "priced", 4200000, "evidence-m", WindowEnd + 2)
+Retained == Input("zero-requests", "application", "requests", 0, <<WindowStart + 3, WindowEnd + 3>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, TRUE, "priced", 4200000, "evidence-n", WindowEnd + 3)
+GenericUnpriced == [Input("zero-requests", "application", "requests", 0, <<WindowStart + 4, WindowEnd + 4>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "unpriced", 0, "evidence-o", WindowEnd + 4)
     EXCEPT !.priceReason = "other-unpriced"]
-Unpriced == [Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "unpriced", 0, "evidence-s", WindowEnd)
+Unpriced == [Input("zero-requests", "application", "requests", 0, <<WindowStart + 5, WindowEnd + 5>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "unpriced", 0, "evidence-s", WindowEnd + 5)
     EXCEPT !.priceReason = "sku-absent"]
 CredibleZeroPrice == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 0, "evidence-p", WindowEnd)
 Recovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 3, WindowEnd + 3>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-q", WindowEnd + 3)
-FinalRecovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 5, WindowEnd + 5>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-r", WindowEnd + 5)
+FinalRecovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 10, WindowEnd + 10>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-r", WindowEnd + 10)
 StaleRequests == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "stale-success", WindowEnd)
 StaleActive == Input("zero-requests", "application", "requests", 1, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "stale-active", WindowEnd)
-BadTimestamp == Input("zero-requests", "application", "requests", 0, <<WindowStart + 1, WindowEnd + 1>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "bad-timestamp", WindowEnd)
-ShortInterval == Input("zero-requests", "application", "requests", 0, <<WindowStart + 2, WindowEnd + 1>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "short-interval", WindowEnd + 1)
-MalformedScope == [Input("zero-requests", "application", "requests", 0, <<WindowStart + 3, WindowEnd + 3>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "malformed-scope", WindowEnd + 3)
+BadTimestamp == Input("zero-requests", "application", "requests", 0, <<WindowStart + 6, WindowEnd + 6>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "bad-timestamp", WindowEnd + 7)
+ShortInterval == Input("zero-requests", "application", "requests", 0, <<WindowStart + 7, WindowEnd + 6>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "short-interval", WindowEnd + 8)
+MalformedScope == [Input("zero-requests", "application", "requests", 0, <<WindowStart + 9, WindowEnd + 9>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "malformed-scope", WindowEnd + 9)
     EXCEPT !.scopeID = "aws/123456789012/evil"]
 
 AllInputs == {Requests, Connections, RequestsAsConnections, ConnectionsAsRequests,
@@ -151,7 +151,7 @@ Calls ==
                                    MissingScope, FinalRecovery>>
       [] Scenario = "edge" -> <<Requests, ActiveRequests, Protected, Retained,
                                 GenericUnpriced, Unpriced, BadTimestamp, ShortInterval,
-                                MalformedScope, FinalRecovery, RequestsAsConnections>>
+                                MalformedScope, FinalRecovery, StaleRequests, RequestsAsConnections>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 Publications == {<<>>} \cup {<<result>> : result \in ResultDomain}
@@ -244,7 +244,10 @@ EvidenceTypes ==
         /\ input.interval \in {Missing, <<WindowStart, WindowEnd>>,
             <<WindowStart + 1, WindowEnd + 1>>, <<WindowStart + 2, WindowEnd + 2>>,
             <<WindowStart + 3, WindowEnd + 3>>, <<WindowStart + 4, WindowEnd + 4>>,
-            <<WindowStart + 5, WindowEnd + 5>>, <<WindowStart + 2, WindowEnd + 1>>}
+            <<WindowStart + 5, WindowEnd + 5>>, <<WindowStart + 6, WindowEnd + 6>>,
+            <<WindowStart + 7, WindowEnd + 7>>, <<WindowStart + 8, WindowEnd + 8>>,
+            <<WindowStart + 9, WindowEnd + 9>>, <<WindowStart + 10, WindowEnd + 10>>,
+            <<WindowStart + 11, WindowEnd + 11>>, <<WindowStart + 7, WindowEnd + 6>>}
         /\ input.completeness \in {"complete"}
         /\ input.conflicts = 0
         /\ input.priceStatus \in {"priced", "unpriced"}
@@ -252,7 +255,9 @@ EvidenceTypes ==
         /\ (input.priceStatus = "priced" => input.priceReason = "none")
         /\ (input.priceReason \in {"other-unpriced", "sku-absent"} => input.priceStatus = "unpriced")
         /\ input.amount \in {0, 4200000}
-        /\ input.observedAt \in {WindowEnd - 1, WindowEnd, WindowEnd + 1, WindowEnd + 2, WindowEnd + 3, WindowEnd + 4, WindowEnd + 5}
+        /\ input.observedAt \in {WindowEnd - 1, WindowEnd, WindowEnd + 1, WindowEnd + 2, WindowEnd + 3,
+            WindowEnd + 4, WindowEnd + 5, WindowEnd + 6, WindowEnd + 7, WindowEnd + 8, WindowEnd + 9,
+            WindowEnd + 10, WindowEnd + 11}
 
 ScopeEvidenceSemantics ==
     /\ MalformedScope.scopeKnown
@@ -422,7 +427,7 @@ FailureWitness ==
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
-    /\ Len(history) = 11
+    /\ Len(history) = 12
     /\ history[1].classification = "priced"
     /\ history[2].classification = "not-matched"
     /\ history[3].classification = "excluded"
@@ -446,7 +451,9 @@ EdgeWitness ==
     /\ history[10].unpricedReason = "none"
     /\ history[10].savings = 4200000
     /\ history[10].amountKnown
-    /\ history[11].classification = "not-matched"
+    /\ history[11].classification = "priced"
+    /\ history[11].savings = 4200000
+    /\ history[12].classification = "not-matched"
     /\ consumer_history[2] = NoResult
     /\ consumer_history[3] = NoResult
     /\ consumer_history[4] = NoResult
@@ -458,16 +465,18 @@ EdgeWitness ==
     /\ consumer_history[8].classification = "unknown"
     /\ consumer_history[9].classification = "unknown"
     /\ consumer_history[10] = history[10]
-    /\ consumer_history[11] = NoResult
+    /\ consumer_history[11] = history[10]
+    /\ consumer_history[12] = NoResult
     /\ publication_history[5] = <<>>
     /\ publication_history[6] = <<>>
     /\ publication_history[7] = <<>>
     /\ publication_history[8] = <<>>
     /\ publication_history[9] = <<>>
     /\ publication_history[10] = <<history[10]>>
-    /\ publication_history[11] = <<>>
-    /\ current[<<Subject, "zero-requests">>] = history[10]
-    /\ finding_keys = {<<Subject, "zero-requests">>}
+    /\ publication_history[11] = <<history[10]>>
+    /\ publication_history[12] = <<>>
+    /\ current[<<Subject, "zero-requests">>] = history[12]
+    /\ finding_keys = {}
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ publication = <<>>
