@@ -224,6 +224,9 @@ pub open spec fn classify_spec(
 // Cargo-native definitions (mirror the verus versions above).
 // =====================================================================
 
+#[path = "wlambda02/flux_core.rs"]
+mod flux_core;
+
 /// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,9 +322,9 @@ pub enum Classification {
     result == quantities_valid_spec(e),
 ))]
 fn quantities_valid(e: LambdaEvidence) -> bool {
-    const fn opt_nonneg(value: Option<i128>) -> bool {
+    fn opt_nonneg(value: Option<i128>) -> bool {
         match value {
-            Some(v) => v >= 0,
+            Some(v) => flux_core::quantity_is_nonnegative(v),
             None => true,
         }
     }
@@ -339,6 +342,7 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if delta > 0 && delta >= threshold {
         Classification::Priced {
@@ -386,6 +390,13 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
         // Retention blocks cleanup guidance.
         return Classification::NotEligible;
     }
+    if !flux_core::hygiene_measurements_present(e.invocations_over_lookback, e.lookback_days) {
+        return if e.invocations_over_lookback.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingInvocations)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingLookback)
+        };
+    }
     let invocations = match e.invocations_over_lookback {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingInvocations),
@@ -394,17 +405,15 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingLookback),
     };
-    if invocations < 0 || lookback < 0 {
+    if !flux_core::quantity_is_nonnegative(invocations)
+        || !flux_core::quantity_is_nonnegative(lookback)
+    {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if lookback < min_lookback_days {
-        // Short observation window: no hygiene conclusion either way.
-        return Classification::NotEligible;
-    }
-    if invocations == 0 {
+    if flux_core::unused_function_observation_matches(invocations, lookback, min_lookback_days) {
         Classification::Flagged
     } else {
-        // Active counterexample: the function is invoked, no match.
+        // Short observation or active counterexample: no hygiene match.
         Classification::NotEligible
     }
 }
@@ -428,18 +437,21 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     };
-    if references < 0 {
+    if !flux_core::quantity_is_nonnegative(references) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if references > 0 {
+    if !flux_core::version_has_no_references(references) {
         // Active counterexample: the version is referenced, no match.
         return Classification::NotEligible;
+    }
+    if !flux_core::version_measurements_present(e.alias_references, e.version_size_kib) {
+        return Classification::NotAssessed(NotAssessedReason::MissingVersionSize);
     }
     let size_kib = match e.version_size_kib {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingVersionSize),
     };
-    if size_kib < 0 {
+    if !flux_core::version_size_is_admissible(size_kib) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
