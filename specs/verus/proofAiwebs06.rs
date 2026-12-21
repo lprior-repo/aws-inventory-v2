@@ -65,7 +65,8 @@ fn rates_all() -> (r: EbsRates)
 /// Deployed legacy example: 100 GiB standard @10/GiB-mo, gp3 @8/GiB-mo
 /// => gap 2 × 100 = 200 >= 100 threshold => Priced(200, actionable).
 fn witness_legacy_priced() {
-    let result = classify(CheckId::LegacyMagneticRateGap, standard_vol(100), rates_all(), 100);
+    let vol = VolumeEvidence { volume_id: VolumeId(0x0abc1234), ..standard_vol(100) };
+    let result = classify(CheckId::LegacyMagneticRateGap, vol, rates_all(), 100);
     assert(result == Classification::Priced {
         monthly_savings: 200,
         guidance: Guidance::Actionable,
@@ -85,9 +86,10 @@ fn witness_lookback_above_model_boundary() {
 /// Deployed oversized example: used 100 of 1000 GiB, gp3 @8
 /// => removable 885 GiB × 8 = 7080 >= 100 => Priced(7080, actionable).
 fn witness_oversized_priced() {
+    let vol = VolumeEvidence { volume_id: VolumeId(0x0abc1234), ..gp3_vol(1000, Some(100), Protection::Unprotected) };
     let result = classify(
         CheckId::OversizedFilesystem,
-        gp3_vol(1000, Some(100), Protection::Unprotected),
+        vol,
         rates_all(),
         100,
     );
@@ -135,9 +137,10 @@ fn witness_incomplete_window_not_assessed() {
 /// Missing guest observation is MissingUsageObservation: unknown is never
 /// zero.
 fn witness_missing_usage_not_assessed() {
+    let vol = VolumeEvidence { volume_id: VolumeId(0x0abc1234), ..gp3_vol(1000, None, Protection::Unprotected) };
     let result = classify(
         CheckId::OversizedFilesystem,
-        gp3_vol(1000, None, Protection::Unprotected),
+        vol,
         rates_all(),
         100,
     );

@@ -91,7 +91,10 @@ pub enum IntakeError {
     #[cfg_attr(not(inventory_verus), error("the requested currency is invalid"))]
     InvalidCurrency,
     /// The public claim lacks matching effective AWS price evidence.
-    #[cfg_attr(not(inventory_verus), error("the savings amount is not backed by current AWS prices"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("the savings amount is not backed by current AWS prices")
+    )]
     UnbackedSavings,
 }
 
@@ -178,6 +181,26 @@ fn bound_finding<'view>(
     Ok(*finding)
 }
 
+/// EBS resource IDs carry their numeric identity as hexadecimal text. Keep the
+/// classifier's compact numeric `VolumeId` tied to the report subject rather
+/// than trusting a caller-supplied numeric ID independently of the finding.
+fn volume_id_for_subject(subject_key: &[u8]) -> Option<super::checks::VolumeId> {
+    let suffix = subject_key.strip_prefix(b"vol-")?;
+    if suffix.is_empty() {
+        return None;
+    }
+    let value = suffix.iter().try_fold(0i128, |value, byte| {
+        let digit = match byte {
+            b'0'..=b'9' => i128::from(byte - b'0'),
+            b'a'..=b'f' => i128::from(byte - b'a' + 10),
+            b'A'..=b'F' => i128::from(byte - b'A' + 10),
+            _ => return None,
+        };
+        value.checked_mul(16)?.checked_add(digit)
+    })?;
+    Some(super::checks::VolumeId(value))
+}
+
 fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<'_>) -> bool {
     let provenance = finding.finding().selected_provenance();
     if provenance.evidence_reference().as_bytes() != authority.index.source_sha256() {
@@ -190,7 +213,9 @@ fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<
         && fields.next() == Some(authority.index.source_date().to_string().as_bytes())
         && fields.next() == Some(authority.region.as_str().as_bytes())
         && fields.next() == Some(authority.check.as_str().as_bytes())
-        && fields.next().is_some_and(|source| source.starts_with(b"cur://"))
+        && fields
+            .next()
+            .is_some_and(|source| source.starts_with(b"cur://"))
 }
 
 fn expected_monthly_savings(authority: &PricingAuthority<'_>) -> Option<u64> {
@@ -200,8 +225,15 @@ fn expected_monthly_savings(authority: &PricingAuthority<'_>) -> Option<u64> {
         return None;
     }
     let rates = EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
-    match classify(authority.check, authority.volume, rates, authority.threshold_micros) {
-        Classification::Priced { monthly_savings, .. } => u64::try_from(monthly_savings).ok(),
+    match classify(
+        authority.check,
+        authority.volume,
+        rates,
+        authority.threshold_micros,
+    ) {
+        Classification::Priced {
+            monthly_savings, ..
+        } => u64::try_from(monthly_savings).ok(),
         _ => None,
     }
 }
@@ -229,23 +261,35 @@ pub fn current_savings_recommendation<'view, 'identity>(
     if period != expected_period {
         return Err(IntakeError::UnbackedSavings);
     }
-    let finding_check = CheckId::from_rule_id(finding.finding().rule_id())
-        .ok_or(IntakeError::UnbackedSavings)?;
-    if authority.check != finding_check || authority.subject_key != identity.subject_key {
+    let finding_check =
+        CheckId::from_rule_id(finding.finding().rule_id()).ok_or(IntakeError::UnbackedSavings)?;
+    if authority.check != finding_check
+        || authority.subject_key != identity.subject_key
+        || volume_id_for_subject(identity.subject_key) != Some(authority.volume.volume_id)
+    {
         return Err(IntakeError::UnbackedSavings);
     }
     let amount = match finding.finding().envelope().amount_basis() {
         AmountBasis::Gross { usd_micros: 0 } | AmountBasis::KnownZero => None,
         AmountBasis::Gross { usd_micros } => {
-            if !matches!(finding.finding().selected_provenance().source().split(|byte| *byte == b'/').next(), Some(b"aws-price-index")) {
+            if !matches!(
+                finding
+                    .finding()
+                    .selected_provenance()
+                    .source()
+                    .split(|byte| *byte == b'/')
+                    .next(),
+                Some(b"aws-price-index")
+            ) {
                 return Err(IntakeError::UnbackedSavings);
             }
-            let rates = EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
+            let rates =
+                EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
             if !rates.supports(finding_check) || !price_source_matches(&authority, &finding) {
                 return Err(IntakeError::UnbackedSavings);
             }
-            let expected = expected_monthly_savings(&authority)
-                .ok_or(IntakeError::UnbackedSavings)?;
+            let expected =
+                expected_monthly_savings(&authority).ok_or(IntakeError::UnbackedSavings)?;
             if expected != usd_micros {
                 return Err(IntakeError::UnbackedSavings);
             }
@@ -274,7 +318,26 @@ mod tests {
     const PERIOD: u64 = 17;
 
     fn identity(check: CheckId) -> Webs06Identity<'static> {
-        Webs06Identity::new(check, RULE_VERSION, b"vol-0abc1234", PERIOD)
+        Webs06Identity::new(check, RULE_VERSION, b"vol-00000001", PERIOD)
+    }
+
+    #[test]
+    fn volume_id_is_derived_from_the_exact_hex_resource_key() {
+        assert_eq!(
+            volume_id_for_subject(b"vol-00000001"),
+            Some(super::checks::VolumeId(1))
+        );
+        assert_eq!(
+            volume_id_for_subject(b"vol-0000000A"),
+            Some(super::checks::VolumeId(10))
+        );
+        assert_eq!(volume_id_for_subject(b"vol-"), None);
+        assert_eq!(volume_id_for_subject(b"vol-xyz"), None);
+        assert_eq!(volume_id_for_subject(b"other-0abc1234"), None);
+        assert_eq!(
+            volume_id_for_subject(b"vol-fffffffffffffffffffffffffffffffff"),
+            None
+        );
     }
 
     #[test]

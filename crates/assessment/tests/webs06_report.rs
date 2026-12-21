@@ -16,13 +16,12 @@ use std::error::Error;
 use inventory_assessment::evidence::fact::{
     CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding, ReasonCode,
 };
-use inventory_assessment::prices::p01::PriceDate;
-use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
-use inventory_fleet_core::Partition;
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
+use inventory_assessment::prices::p01::PriceDate;
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SavingsAmount, SavingsProjectionError, UNKNOWN_SAVINGS_COVERAGE,
     encode_savings_csv,
@@ -30,17 +29,23 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs06::NotAssessedReason;
 use inventory_assessment::waste::webs06::{
-    CheckId, Classification, EbsRates, FilesystemObservation, Guidance, IntakeError, Protection,
-    PricingAuthority, VolumeEvidence, VolumeId, VolumeType, Webs06Identity, classify,
+    CheckId, Classification, EbsRates, FilesystemObservation, Guidance, IntakeError,
+    PricingAuthority, Protection, VolumeEvidence, VolumeId, VolumeType, Webs06Identity, classify,
     current_savings_recommendation, finding_for,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 
 const STANDARD_SKU: &str = "STORAGE-CAPACITY-STANDARD";
 const GP3_SKU: &str = "STORAGE-CAPACITY-GP3";
 const AWS_REGION: &str = "us-east-1";
 
-fn offer_product(sku: &str, volume_api_name: &str, usage_type: &str, region: &str) -> serde_json::Value {
+fn offer_product(
+    sku: &str,
+    volume_api_name: &str,
+    usage_type: &str,
+    region: &str,
+) -> serde_json::Value {
     serde_json::json!({
         "sku": sku,
         "attributes": {
@@ -72,7 +77,11 @@ fn offer_term(sku: &str, unit: &str, currency: &str, amount: &str) -> serde_json
     })
 }
 
-fn storage_index(currency: &str, standard_unit: &str, region: &str) -> Result<inventory_assessment::prices::p02::PriceIndex, Box<dyn Error>> {
+fn storage_index(
+    currency: &str,
+    standard_unit: &str,
+    region: &str,
+) -> Result<inventory_assessment::prices::p02::PriceIndex, Box<dyn Error>> {
     let products = serde_json::json!({
         (STANDARD_SKU): offer_product(STANDARD_SKU, "standard", "EBS:VolumeUsage", region),
         (GP3_SKU): offer_product(GP3_SKU, "gp3", "EBS:VolumeUsage.gp3", region)
@@ -89,12 +98,16 @@ fn storage_index(currency: &str, standard_unit: &str, region: &str) -> Result<in
         "products": products,
         "terms": terms
     }))?;
-    Ok(ingest_offer_file(Partition::Aws, Region::parse(region)?, &bytes)?)
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse(region)?,
+        &bytes,
+    )?)
 }
 
 fn standard_volume() -> VolumeEvidence {
     VolumeEvidence {
-        volume_id: VolumeId(1),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -120,7 +133,10 @@ fn price_evidence_source(
     source.extend_from_slice(b"/cur://webs06-evidence");
     source
 }
-fn pricing_authority(check: CheckId, volume: VolumeEvidence) -> Result<PricingAuthority<'static>, Box<dyn Error>> {
+fn pricing_authority(
+    check: CheckId,
+    volume: VolumeEvidence,
+) -> Result<PricingAuthority<'static>, Box<dyn Error>> {
     pricing_authority_with_index(check, volume, storage_index("USD", "GB-Mo", AWS_REGION)?)
 }
 
@@ -158,10 +174,26 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let at = PriceInstant::midnight(PriceDate::new(2026, 1, 15)?);
     let rates = EbsRates::from_price_index(&index, &region, at);
-    let source_offer = index.products().iter().find(|offer| offer.sku() == STANDARD_SKU).ok_or("standard price offer")?;
-    let source_rate = source_offer.rates().iter().find(|rate| rate.term_type() == "OnDemand").ok_or("standard price dimension")?;
-    let target_offer = index.products().iter().find(|offer| offer.sku() == GP3_SKU).ok_or("gp3 price offer")?;
-    let target_rate = target_offer.rates().iter().find(|rate| rate.term_type() == "OnDemand").ok_or("gp3 price dimension")?;
+    let source_offer = index
+        .products()
+        .iter()
+        .find(|offer| offer.sku() == STANDARD_SKU)
+        .ok_or("standard price offer")?;
+    let source_rate = source_offer
+        .rates()
+        .iter()
+        .find(|rate| rate.term_type() == "OnDemand")
+        .ok_or("standard price dimension")?;
+    let target_offer = index
+        .products()
+        .iter()
+        .find(|offer| offer.sku() == GP3_SKU)
+        .ok_or("gp3 price offer")?;
+    let target_rate = target_offer
+        .rates()
+        .iter()
+        .find(|rate| rate.term_type() == "OnDemand")
+        .ok_or("gp3 price dimension")?;
     let mut evidence_source = Vec::new();
     evidence_source.extend_from_slice(b"aws-price-index/");
     evidence_source.extend_from_slice(index.source_sha256());
@@ -182,7 +214,7 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
     let evidence_reference = EvidenceReference::from_bytes(*index.source_sha256());
     let price_source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
     let volume = VolumeEvidence {
-        volume_id: VolumeId(9),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -205,12 +237,13 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
     let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
-        &view, &identity(), SECTION_ID, "USD", BillingPeriod::Monthly,
-        pricing_authority_with_index(
-            CheckId::LegacyMagneticRateGap,
-            volume,
-            index.clone(),
-        )?, &mut amount,
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority_with_index(CheckId::LegacyMagneticRateGap, volume, index.clone())?,
+        &mut amount,
     )?;
     let safe = safe_report(&view, true)?;
     assert_eq!(
@@ -221,7 +254,8 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
 }
 
 #[test]
-fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date() -> Result<(), Box<dyn Error>> {
+fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
+-> Result<(), Box<dyn Error>> {
     let region = Region::parse(AWS_REGION)?;
     let at = PriceInstant::midnight(PriceDate::new(2026, 1, 15)?);
 
@@ -242,6 +276,7 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date() -> 
     Ok(())
 }
 const SUBJECT_KEY: &[u8] = b"vol-0abc1234";
+const SUBJECT_VOLUME_ID: i128 = 0x0abc1234;
 const PERIOD: u64 = 17;
 const SECTION_ID: &str = "savings";
 
@@ -393,7 +428,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
     // webs06: 100 GiB standard, magnetic 10, gp3 8 => delta 200 micro-USD.
     let rates = rates_from_index("USD")?;
     let volume = inventory_assessment::waste::webs06::VolumeEvidence {
-        volume_id: VolumeId(1),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -477,7 +512,7 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
     // gp3 rate 8 micro-USD/GiB => 7080 micro-USD.
     let rates = rates_from_index("USD")?;
     let volume = inventory_assessment::waste::webs06::VolumeEvidence {
-        volume_id: VolumeId(2),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Gp3,
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
@@ -544,11 +579,97 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
 }
 
 #[test]
+fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_then_recovers() -> Result<(), Box<dyn Error>> {
+    let volume = VolumeEvidence {
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
+        volume_type: VolumeType::Gp3,
+        provisioned_gib: 1000,
+        guest_filesystem: Some(FilesystemObservation { used_gib: 100, window_complete: true }),
+        lookback_hours: 24,
+        protection: Protection::Unprotected,
+    };
+    let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
+    let region = Region::parse(AWS_REGION)?;
+    let rates = EbsRates::from_price_index(&index, &region, PriceInstant::midnight(PriceDate::new(2026, 1, 15)?));
+    let finding_data = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
+    assert_eq!(finding_data.priced_monthly, Some(7080));
+    let key = resource_key()?;
+    let source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
+    let finding = evidence_finding_bound(
+        CheckId::OversizedFilesystem,
+        Some(7080),
+        &source,
+        EvidenceReference::from_bytes([23; 32]),
+        Some(EvidenceReference::from_bytes(*index.source_sha256())),
+    )?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let mut amount = String::new();
+
+    let valid = current_savings_recommendation(
+        &view,
+        &identity_for(CheckId::OversizedFilesystem),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index.clone())?,
+        &mut amount,
+    )?;
+    assert_eq!(valid.amount().map(SavingsAmount::as_str), Some("0.007080"));
+
+    for invalid_volume in [
+        VolumeEvidence { guest_filesystem: None, ..volume },
+        VolumeEvidence {
+            guest_filesystem: Some(FilesystemObservation { used_gib: 100, window_complete: false }),
+            ..volume
+        },
+    ] {
+        let invalid_finding = finding_for(CheckId::OversizedFilesystem, invalid_volume, rates, 100);
+        assert_eq!(invalid_finding.priced_monthly, None);
+        assert_eq!(
+            invalid_finding.unpriced_reason,
+            Some(if invalid_volume.guest_filesystem.is_none() {
+                NotAssessedReason::MissingUsageObservation
+            } else {
+                NotAssessedReason::ObservationIncomplete
+            }),
+        );
+        assert_eq!(
+            current_savings_recommendation(
+                &view,
+                &identity_for(CheckId::OversizedFilesystem),
+                SECTION_ID,
+                "USD",
+                BillingPeriod::Monthly,
+                pricing_authority_with_index(
+                    CheckId::OversizedFilesystem,
+                    invalid_volume,
+                    index.clone(),
+                )?,
+                &mut amount,
+            ),
+            Err(IntakeError::UnbackedSavings),
+        );
+    }
+
+    let recovered = current_savings_recommendation(
+        &view,
+        &identity_for(CheckId::OversizedFilesystem),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index)?,
+        &mut amount,
+    )?;
+    assert_eq!(recovered.amount().map(SavingsAmount::as_str), Some("0.007080"));
+    Ok(())
+}
+
+#[test]
 fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn Error>> {
     // EUR offers do not prove a USD unit price; missing source rate yields unknown.
     let rates = rates_from_index("EUR")?;
     let volume = inventory_assessment::waste::webs06::VolumeEvidence {
-        volume_id: VolumeId(3),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -571,7 +692,11 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
     let key = resource_key()?;
     let price_index = storage_index("EUR", "GB-Mo", AWS_REGION)?;
     let price_authority = pricing_authority(CheckId::LegacyMagneticRateGap, volume)?;
-    let mut evidence_source = price_evidence_source(&price_index, CheckId::LegacyMagneticRateGap, &price_authority.region);
+    let mut evidence_source = price_evidence_source(
+        &price_index,
+        CheckId::LegacyMagneticRateGap,
+        &price_authority.region,
+    );
     evidence_source.extend_from_slice(b"/cur://webs06-unresolved");
     let finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
@@ -611,11 +736,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     let key = resource_key()?;
     let price_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let price_region = Region::parse(AWS_REGION)?;
-    let source = price_evidence_source(
-        &price_index,
-        CheckId::LegacyMagneticRateGap,
-        &price_region,
-    );
+    let source = price_evidence_source(&price_index, CheckId::LegacyMagneticRateGap, &price_region);
     let price_reference = EvidenceReference::from_bytes(*price_index.source_sha256());
     let bound_finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
@@ -726,7 +847,9 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
             ReasonCode::None,
             1_735_689_600_000,
             1000,
-            inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 999_999 },
+            inventory_assessment::evidence::fact::AmountBasis::Gross {
+                usd_micros: 999_999,
+            },
         )?,
     )?;
     let sibling_view = view_for(&sibling_finding, &key, source, SectionStatus::Complete)?;
@@ -804,7 +927,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
 fn an_invalid_currency_is_rejected_before_any_projection() -> Result<(), Box<dyn Error>> {
     let rates = rates_from_index("USD")?;
     let volume = VolumeEvidence {
-        volume_id: VolumeId(5),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -853,7 +976,7 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
     // still computed; without cost consent the amount column stays empty.
     let rates = rates_from_index("USD")?;
     let volume = inventory_assessment::waste::webs06::VolumeEvidence {
-        volume_id: VolumeId(4),
+        volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
@@ -892,7 +1015,8 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
 }
 
 #[test]
-fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result<(), Box<dyn Error>> {
+fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result<(), Box<dyn Error>>
+{
     let key = resource_key()?;
     let price_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let region = Region::parse(AWS_REGION)?;
@@ -907,28 +1031,55 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
     let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let wrong_amount = current_savings_recommendation(
-        &view, &identity(), SECTION_ID, "USD", BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, VolumeEvidence {
-            provisioned_gib: 101, ..standard_volume()
-        })?, &mut amount,
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(
+            CheckId::LegacyMagneticRateGap,
+            VolumeEvidence {
+                provisioned_gib: 101,
+                ..standard_volume()
+            },
+        )?,
+        &mut amount,
     );
     assert_eq!(wrong_amount, Err(IntakeError::UnbackedSavings));
     let wrong_scope = current_savings_recommendation(
-        &view, &identity(), SECTION_ID, "USD", BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, VolumeEvidence {
-            volume_id: VolumeId(22), ..standard_volume()
-        })?, &mut amount,
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(
+            CheckId::LegacyMagneticRateGap,
+            VolumeEvidence {
+                volume_id: VolumeId(22),
+                ..standard_volume()
+            },
+        )?,
+        &mut amount,
     );
     assert_eq!(wrong_scope, Err(IntakeError::UnbackedSavings));
     let recovered = current_savings_recommendation(
-        &view, &identity(), SECTION_ID, "USD", BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?, &mut amount,
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut amount,
     )?;
-    assert_eq!(recovered.amount().map(SavingsAmount::as_str), Some("0.000200"));
+    assert_eq!(
+        recovered.amount().map(SavingsAmount::as_str),
+        Some("0.000200")
+    );
     Ok(())
 }
 
-fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<(), Box<dyn Error>> {
+fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<(), Box<dyn Error>>
+{
     // An incremental basis is a partial amount, not a proven total:
     // next_action routes it to CollectMissing, so the public savings
     // projection must never publish it as a claim, even with cost consent.
@@ -960,7 +1111,7 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
         SECTION_ID,
         "USD",
         BillingPeriod::Monthly,
-        pricing_authority()?,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     )?;
     assert!(recommendation.amount().is_none());
