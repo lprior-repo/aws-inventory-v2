@@ -367,10 +367,6 @@ fn publish_prepared<'a>(
     drop(recommendations);
     drop(safe);
     drop(view);
-    drop(source_links);
-    drop(coverage);
-    drop(bindings);
-    drop(findings);
 
     let mut items = bounded_vec(prepared.len())?;
     for item in prepared {
