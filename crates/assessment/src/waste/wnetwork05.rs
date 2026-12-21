@@ -746,8 +746,12 @@ fn native_endpoint_evidence<'a>(
     let root = resource.record.root();
     let endpoint_type = match root.get_field(endpoint_type_field)? {
         None | Some(ValueRef::Null) => None,
-        Some(ValueRef::Text("interface")) => Some(EndpointType::Interface),
-        Some(ValueRef::Text("gateway")) => Some(EndpointType::Gateway),
+        Some(ValueRef::Text(value)) if value.eq_ignore_ascii_case("interface") => {
+            Some(EndpointType::Interface)
+        }
+        Some(ValueRef::Text(value)) if value.eq_ignore_ascii_case("gateway") => {
+            Some(EndpointType::Gateway)
+        }
         Some(ValueRef::Text(_)) => return Err(EvidenceError::UnsupportedEndpointType),
         Some(_) => return Err(EvidenceError::InvalidNativeField("VpcEndpointType")),
     };
@@ -1590,12 +1594,10 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
 
 #[cfg(not(flux))]
 mod consumer;
-#[cfg(not(flux))]
-pub use consumer::{assess_report, consume, NetworkReport, NetworkReportError};
 #[cfg(all(not(flux), not(inventory_verus)))]
-pub use consumer::{
-    assess_inventory_report, NetworkInventoryInput, NetworkInventoryReportError,
-};
+pub use consumer::{NetworkInventoryInput, NetworkInventoryReportError, assess_inventory_report};
+#[cfg(not(flux))]
+pub use consumer::{NetworkReport, NetworkReportError, assess_report, consume};
 #[cfg(all(inventory_verus, not(flux)))]
 pub use consumer::{
     consume_conflict_nonactive_spec, consume_spec, insertion_sort_spec, missing_subject_spec,

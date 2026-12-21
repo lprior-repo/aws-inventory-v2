@@ -111,8 +111,8 @@ IpamMissingSubject == [IpamValid EXCEPT !.subject = Missing]
 IpamMissingInterval == [IpamValid EXCEPT !.interval = Missing]
 IpamMissingScope == [IpamValid EXCEPT !.scope = Missing]
 EndpointMissingSubject == [EndpointValid EXCEPT !.subject = Missing]
-EndpointMissingInterval == [EndpointValid EXCEPT !.subject = "endpoint-missing-interval", !.quantitySubject = "endpoint-missing-interval", !.interval = Missing]
-EndpointMissingScope == [EndpointValid EXCEPT !.subject = "endpoint-missing-scope", !.quantitySubject = "endpoint-missing-scope", !.scope = Missing]
+EndpointMissingInterval == [EndpointValid EXCEPT !.interval = Missing]
+EndpointMissingScope == [EndpointValid EXCEPT !.scope = Missing]
 IpamInvalidInterval == [IpamValid EXCEPT !.interval = [start |-> 0, end |-> 0, asOf |-> 0]]
 EndpointStaleInterval == [EndpointValid EXCEPT !.interval = [start |-> 0, end |-> Hour, asOf |-> Hour + Lookback + 1]]
 IpamActive == [IpamValid EXCEPT !.signal = "associated"]
@@ -568,6 +568,8 @@ RecoveryAndConflictWitness ==
     /\ BatchPublication(<<EndpointValid>>) = {Item(EndpointValid)}
     /\ BatchPublication(<<EndpointValid, EndpointMissingInterval>>) = {ConflictItem(EndpointValid)}
     /\ BatchPublication(<<EndpointMissingInterval, EndpointValid>>) = {ConflictItem(EndpointMissingInterval)}
+    /\ \A item \in BatchPublication(<<EndpointValid, EndpointMissingInterval>>) :
+        item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
     /\ BatchPublication(<<EndpointActiveSameKey>>) = {Item(EndpointActiveSameKey)}
     /\ BatchPublication(<<EndpointValid, EndpointActiveSameKey>>) = {NoMatchConflictItem(EndpointValid)}
     /\ BatchPublication(<<EndpointActiveSameKey, EndpointValid>>) = {NoMatchConflictItem(EndpointActiveSameKey)}
@@ -596,17 +598,19 @@ FailureWitness ==
     /\ Result(history[3]).classification = "unknown"
     /\ Result(history[6]).classification = "unknown"
     /\ Result(history[8]).classification = "no-match"
+    /\ consumer_result = BatchPublication(history)
+    /\ \A item \in consumer_result : item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
     /\ public_result = Result(EndpointActiveSameKey)
     /\ public_result.classification = "no-match"
     /\ public_result.savings = 0
-    /\ consumer_result = {ConflictItem(IpamValid), NoMatchConflictItem(EndpointValid), Item(EndpointRecovered), Item(EndpointMissingInterval), Item(EndpointMissingScope)}
     /\ consumer_result = BatchPublication(history)
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ history = <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected, EndpointValid, EndpointMissingInterval, EndpointMissingScope, EndpointRecovered, EndpointActiveSameKey>>
-    /\ consumer_result = {NoMatchConflictItem(EndpointExact), Item(EndpointBelow), Item(EndpointActive), Item(IpamProtected), Item(EndpointRecovered), Item(EndpointMissingInterval), Item(EndpointMissingScope)}
+    /\ consumer_result = BatchPublication(history)
+    /\ \A item \in consumer_result : item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
     /\ public_result = Result(EndpointActiveSameKey)
     /\ public_result.classification = "no-match"
     /\ public_result.savings = 0

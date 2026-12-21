@@ -660,9 +660,24 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         0,
         TEST_END_MS - 2 * HOUR_MS as i64,
     );
-    let endpoint = endpoint_resource(
-        "available",
-        &[],
+    let endpoint = endpoint_resource("available", &[], TEST_END_MS - 2 * HOUR_MS as i64);
+    let endpoint_type_field = FieldId::new(1).unwrap();
+    let canonical_fields = BTreeMap::from([
+        (
+            Key::Field(endpoint_type_field),
+            Value::Text("Interface".to_owned()),
+        ),
+        (
+            Key::Field(FieldId::new(2).unwrap()),
+            Value::Text("available".to_owned()),
+        ),
+        (Key::Field(FieldId::new(3).unwrap()), Value::List(vec![])),
+    ]);
+    let canonical_endpoint = stored(
+        "AWS::EC2::VPCEndpoint",
+        "vpce-canonical",
+        canonical_fields,
+        0,
         TEST_END_MS - 2 * HOUR_MS as i64,
     );
     let snapshot = manifest(TEST_END_MS);
@@ -702,6 +717,27 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         ))
     ));
 
+    let canonical_input = NetworkInventoryInput {
+        resource: &canonical_endpoint,
+        ..inputs[1]
+    };
+    let canonical_report = assess_inventory_report(&[canonical_input]).unwrap();
+    assert_eq!(canonical_report.items().len(), 1);
+    assert_eq!(canonical_report.priced_total_micro_usd(), 2_000_000);
+    assert!(matches!(
+        canonical_report.items(),
+        [Assessment::Match {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            evidence: Evidence {
+                signal: Signal::InterfaceEndpoint {
+                    endpoint_type: Some(EndpointType::Interface),
+                    ..
+                },
+                ..
+            },
+            ..
+        }]
+    ));
     let report = assess_inventory_report(&inputs).unwrap();
     assert_eq!(assess_inventory_report(&inputs).unwrap(), report);
     assert_eq!(report.items().len(), 2);
@@ -804,7 +840,9 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     ];
     assert!(matches!(
         assess_inventory_report(&incomplete),
-        Err(NetworkInventoryReportError::Evidence(EvidenceError::MissingCidrField))
+        Err(NetworkInventoryReportError::Evidence(
+            EvidenceError::MissingCidrField
+        ))
     ));
     assert_eq!(rejected.priced_total_micro_usd(), 0);
     assert!(matches!(
