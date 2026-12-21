@@ -38,17 +38,8 @@ use crate::report::redaction::ShareSafeReport;
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
 
-/// Stable check IDs — one per Other waste signal; never renumbered.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(inventory_verus), derive(Hash))]
-pub enum CheckId {
-    /// DMS replication instance with no dependent replication tasks and no task
-    /// activity inside the lookback.
-    UnusedDmsInstance,
-    /// CodePipeline pipeline with no execution inside the lookback.
-    StaleCodepipeline,
-}
+pub mod flux_core;
+pub use flux_core::{CheckId, NotAssessedReason, Protection, ResourceKind};
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
@@ -64,14 +55,6 @@ impl CheckId {
     }
 }
 
-/// AWS resource kinds this slice distinguishes.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceKind {
-    DmsReplicationInstance,
-    CodepipelinePipeline,
-}
-
 #[cfg(not(inventory_verus))]
 impl ResourceKind {
     /// AWS CloudFormation-style kind string used as the evidence source.
@@ -80,26 +63,6 @@ impl ResourceKind {
             Self::DmsReplicationInstance => "AWS::DMS::ReplicationInstance",
             Self::CodepipelinePipeline => "AWS::CodePipeline::Pipeline",
         }
-    }
-}
-
-/// Why cleanup guidance is withheld even when the signal matches.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Protection {
-    None,
-    /// Backup retention or a snapshot policy pins the resource.
-    RetentionHold,
-    /// Legal or compliance hold pins the resource.
-    LegalHold,
-    /// Owner-applied do-not-delete tag.
-    TaggedKeep,
-}
-
-impl Protection {
-    /// True when the protection blocks remediation guidance.
-    pub const fn blocks(self) -> bool {
-        !matches!(self, Self::None)
     }
 }
 
@@ -224,10 +187,11 @@ pub fn resolve_unit_rate(
     index: &PriceIndex,
     query: RateQuery<'_>,
 ) -> Result<UnitRate, PriceQuoteError> {
-    let (service, unit) = match check {
-        CheckId::UnusedDmsInstance => ("AWSDatabaseMigrationService", Unit::Hours),
-        CheckId::StaleCodepipeline => return Err(PriceQuoteError::UnsupportedCheck),
-    };
+    if !flux_core::supports_unit_rate(check) {
+        return Err(PriceQuoteError::UnsupportedCheck);
+    }
+    let service = "AWSDatabaseMigrationService";
+    let unit = Unit::Hours;
     let has_once = |key: &str, value: &str| {
         let mut matches = query.dimensions.iter().filter(|(name, _)| *name == key);
         matches.next().is_some_and(|(_, actual)| *actual == value) && matches.next().is_none()
@@ -249,12 +213,10 @@ pub fn resolve_unit_rate(
     if rate.unit() != unit || rate.amount().currency() != Currency::USD {
         return Err(PriceQuoteError::UnitOrCurrencyMismatch);
     }
-    const USD_SCALE_TO_MICROS: i128 = 10_000;
     let scaled_amount = rate.amount().scaled_units();
-    if scaled_amount < 0 || scaled_amount % USD_SCALE_TO_MICROS != 0 {
+    let Some(per_unit) = flux_core::unit_rate_micros(scaled_amount) else {
         return Err(PriceQuoteError::InexactUsdMicros);
-    }
-    let per_unit = scaled_amount / USD_SCALE_TO_MICROS;
+    };
     use sha2::{Digest as _, Sha256};
     let sku_sha256: [u8; 32] = Sha256::digest(resolved.offer().sku().as_bytes()).into();
     let dimension_sha256: [u8; 32] =
@@ -396,27 +358,6 @@ pub const fn definition(check: CheckId) -> &'static CheckDefinition {
         CheckId::UnusedDmsInstance => &DMS_CHECK,
         CheckId::StaleCodepipeline => &PIPELINE_CHECK,
     }
-}
-
-/// Why a check could not be assessed; always maps to "no savings claim".
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    /// A proven count, day interval or billed quantity is negative.
-    InvalidQuantity,
-    /// The resolved per-unit rate is negative.
-    InvalidRate,
-    /// The policy row's threshold or lookback is not positive.
-    InvalidPolicy,
-    /// The activity observation interval, or a required execution history, is
-    /// unavailable.
-    MissingObservation,
-    /// The dependency scope (DMS replication tasks) was not observed.
-    MissingDependencyScope,
-    /// The per-unit rate was not resolved for this check ID.
-    MissingRate,
-    /// A required multiply or total would overflow i128.
-    ArithmeticOverflow,
 }
 
 /// The outcome for one (check, subject) pair.
@@ -563,10 +504,10 @@ macro_rules! classify_core {
         }
         let threshold = threshold_value($check);
         let lookback = lookback_value($check);
-        if threshold <= 0 || lookback <= 0 {
+        if !flux_core::policy_positive(threshold, lookback) {
             return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
         }
-        if $ev.protection.blocks() {
+        if flux_core::protection_blocks($ev.protection) {
             return Classification::Blocked($ev.protection);
         }
         let scope = match scope_value($check, $ev) {
@@ -576,7 +517,7 @@ macro_rules! classify_core {
         if scope < 0 {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
-        if scope != 0 {
+        if flux_core::scope_nonzero(scope) {
             return Classification::NotEligible;
         }
         let days = match $ev.last_activity_days_ago {
@@ -586,13 +527,13 @@ macro_rules! classify_core {
         if days < 0 {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
-        if days <= lookback {
+        if !flux_core::activity_stale(Some(days), lookback) {
             return Classification::NotEligible;
         }
-        if $ev.billed_quantity < 0 {
+        if flux_core::quantity_negative($ev.billed_quantity) {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
-        if $rate.check != $check {
+        if !flux_core::rate_matches($check, $rate.check) {
             return Classification::NotAssessed(NotAssessedReason::MissingRate);
         }
         #[cfg(inventory_verus)]
@@ -607,12 +548,11 @@ macro_rules! classify_core {
             Some(value) => value,
             None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
         };
-        if unit_rate < 0 {
+        if flux_core::rate_negative(unit_rate) {
             return Classification::NotAssessed(NotAssessedReason::InvalidRate);
         }
-        let monthly_cost = match $ev.billed_quantity.checked_mul(unit_rate) {
-            Some(cost) => cost,
-            None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        let Some(monthly_cost) = flux_core::monthly_cost($ev.billed_quantity, unit_rate) else {
+            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
         };
         priced(monthly_cost, threshold)
     }};
@@ -631,31 +571,25 @@ pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classifica
 /// The eligible resource kind for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == resource_kind_of(check),))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> ResourceKind[if kind == 0 { 0 } else { 1 }]))]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
-    match check {
-        CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
-        CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
-    }
+    flux_core::check_kind(check)
 }
 
 /// Monthly savings threshold in USD micros for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_of(check),))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[threshold]))]
 pub const fn threshold_value(check: CheckId) -> i128 {
-    match check {
-        CheckId::UnusedDmsInstance => 100,
-        CheckId::StaleCodepipeline => 100,
-    }
+    flux_core::threshold_value(check)
 }
 
 /// Activity lookback for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == lookback_of(check),))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[lookback]))]
 pub const fn lookback_value(check: CheckId) -> i128 {
-    match check {
-        CheckId::UnusedDmsInstance => 30,
-        CheckId::StaleCodepipeline => 90,
-    }
+    flux_core::lookback_value(check)
 }
 
 /// The dependency-scope field for this check. `None` means the scope was not
@@ -673,10 +607,7 @@ pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_reason_spec(check),))]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
-    match check {
-        CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
-        CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
-    }
+    flux_core::scope_reason(check)
 }
 
 /// The single threshold decision: a strictly positive monthly cost at or above
@@ -685,7 +616,7 @@ pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(monthly_cost, threshold),))]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
-    if monthly_cost > 0 && monthly_cost >= threshold {
+    if flux_core::is_priced(monthly_cost, threshold) {
         Classification::Priced {
             monthly_savings: monthly_cost,
         }
