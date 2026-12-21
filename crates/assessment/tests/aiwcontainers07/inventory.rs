@@ -296,6 +296,37 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
+    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let view = view_for(
+        &finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let finding_view = view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    let (projected, recommendation) = project_inventory_savings(
+        CheckId::UnreferencedEcrLayerBytes,
+        &key,
+        &record,
+        fields()?,
+        rates(),
+        config(),
+        finding_view,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(projected, classification);
+    let safe = safe_report(&view, true)?;
+    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\\r\\n")
+    );
     assert_eq!(
         classify(
             CheckId::EmptyEcsCapacityProvider,
@@ -322,12 +353,24 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let recommendation = recommendation(
-        &view,
+    let finding_view = view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    let (projected, recommendation) = project_inventory_savings(
         CheckId::UnreferencedEcrLayerBytes,
-        &classification,
+        &key,
+        &record,
+        fields()?,
+        rates(),
+        config(),
+        finding_view,
         None,
+        "USD",
+        BillingPeriod::Monthly,
     )?;
+    assert_eq!(projected, classification);
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     assert_eq!(

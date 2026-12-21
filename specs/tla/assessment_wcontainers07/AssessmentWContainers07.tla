@@ -3,7 +3,7 @@ EXTENDS Integers, Sequences, FiniteSets
 SeqToSet(seq) == { seq[i] : i \in 1..Len(seq) }
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "missing-scope"}
+Scenarios == {"happy", "failure", "unpriced-boundary", "missing-scope"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers07"
@@ -50,9 +50,6 @@ ProviderClass(scope, c, t, referenced) ==
 EcrSavings(bytes, r, cls) == 0
 ProviderSavings(cls) == 0
 
-\* Abstract helper-only threshold outcomes; they are not ECR offers or prices.
-ThresholdClass(delta, threshold) ==
-    IF delta > 0 /\ delta >= threshold THEN "priced" ELSE "below-threshold"
 
 Result(check, subject, cls, savings, evidence) ==
     [check |-> check, subject |-> subject, classification |-> cls,
@@ -203,28 +200,24 @@ RecoverScope ==
                    retention_observed, protection_observed, running_tasks,
                    provider_referenced>>
 
-ReachThresholdEdge ==
-    /\ Scenario = "edge"
+ReachUnpricedBoundary ==
+    /\ Scenario = "unpriced-boundary"
     /\ stage = "start"
     /\ LET exactClass == EcrClass(TRUE, 10 * GiB, Missing, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
            belowClass == EcrClass(TRUE, 9 * GiB, Missing, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
-           exactHelperClass == ThresholdClass(Threshold, Threshold)
-           belowHelperClass == ThresholdClass(Threshold - 1, Threshold)
            providerClass == ProviderClass(TRUE, 1, 0, FALSE)
-           exact == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-exact",
+           exact == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-10gib",
                            exactClass, EcrSavings(10 * GiB, Missing, exactClass),
                            <<"scope", TRUE, "bytes", 10 * GiB, "rate", Missing,
                              "lookback", LookbackDays, "retention-observed", TRUE,
                              "protection-observed", TRUE, "retained", FALSE,
-                             "protected", FALSE, "threshold", Threshold,
-                             "threshold-helper", exactHelperClass>>)
-           below == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-below",
+                             "protected", FALSE, "threshold", Threshold>>)
+           below == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-9gib",
                            belowClass, EcrSavings(9 * GiB, Missing, belowClass),
                            <<"scope", TRUE, "bytes", 9 * GiB, "rate", Missing,
                              "lookback", LookbackDays, "retention-observed", TRUE,
                              "protection-observed", TRUE, "retained", FALSE,
-                             "protected", FALSE, "threshold", Threshold,
-                             "threshold-helper", belowHelperClass>>)
+                             "protected", FALSE, "threshold", Threshold>>)
            provider == Result("wcontainers07.empty_ecs_capacity_provider", "ecs-provider",
                               providerClass, ProviderSavings(providerClass),
                               <<"scope", TRUE, "cluster-count", 1, "running-tasks", 0,
@@ -234,7 +227,7 @@ ReachThresholdEdge ==
         IN /\ submitted' = submittedBatch
            /\ current' = consumerBatch
            /\ published' = consumerBatch
-           /\ history' = Append(history, <<"edge", current', submitted'>>)
+           /\ history' = Append(history, <<"unpriced-boundary", current', submitted'>>)
            /\ stage' = "done"
     /\ UNCHANGED <<ecr_scope, provider_scope, ecr_bytes, rate, outside_lookback,
                    retained, protected, retention_observed, protection_observed, clusters,
@@ -300,14 +293,14 @@ RecoverMissingScope ==
                    running_tasks, provider_referenced>>
 
 Next == PublishHappy \/ AcceptBeforeFailure \/ RejectMissingClusters \/ RecoverScope
-       \/ ReachThresholdEdge \/ ReachMissingScope \/ RecoverMissingScope \/ Terminal
+       \/ ReachUnpricedBoundary \/ ReachMissingScope \/ RecoverMissingScope \/ Terminal
 Spec ==
     /\ Init
     /\ [][Next]_vars
     /\ WF_vars(Next)
 
 \* Refinement map: PublishHappy/AcceptBeforeFailure/RejectMissingClusters/
-\* RecoverScope/ReachThresholdEdge model successive calls to the pure Rust
+\* RecoverScope/ReachUnpricedBoundary model successive calls to the pure Rust
 \* classify function and the savings projection; published is the consumer
 \* visible batch, and history records accepted, rejected, and recovered calls.
 
@@ -315,7 +308,7 @@ EvidenceType == Seq(STRING \cup Int \cup BOOLEAN)
 ResultType ==     [check: Checks, subject: STRING, classification: Classifications,
      savings: Int, evidence: EvidenceType]
 BatchType == Seq(ResultType)
-HistoryEntryType == {"valid", "rejected", "recovered", "edge-missing", "edge"}
+HistoryEntryType == {"valid", "rejected", "recovered", "edge-missing", "unpriced-boundary"}
                    \X BatchType \X BatchType
 
 TypeOK ==
@@ -348,14 +341,14 @@ NoUnverifiedPublication ==
 EcrPricingHasEvidence ==
     \A item \in SeqToSet(published) :
         item.check = "wcontainers07.unreferenced_ecr_layer_bytes"
-        => item.subject \in {"ecr-repository", "ecr-repository-exact", "ecr-repository-below"}
+        => item.subject \in {"ecr-repository", "ecr-repository-10gib", "ecr-repository-9gib"}
            /\ item.classification # "priced" /\ item.savings = 0
            /\ item.evidence[1] = "scope"
            /\ item.evidence[2] \in BOOLEAN
            /\ item.evidence[3] = "bytes"
            /\ item.evidence[4] \in Int
            /\ item.evidence[5] = "rate"
-           /\ item.evidence[6] \in Int
+           /\ (item.evidence[6] \in Int \/ item.evidence[6] = Missing)
            /\ item.evidence[7] = "lookback"
            /\ item.evidence[8] = LookbackDays
            /\ item.evidence[9] = "retention-observed"
@@ -452,32 +445,27 @@ RecoveryWitness ==
     /\ history[3][2][2].classification = "unpriced"
     /\ history[3][2][2].evidence[4] = 1
     /\ published = history[3][2]
-EdgeEventually == <>EdgeWitness
+UnpricedEcrDedupEventually == <>UnpricedEcrDedupWitness
 MissingScopeEventually == <>MissingScopeWitness
 ScopeRecoveryEventually == <>ScopeRecoveryWitness
 FailureEventually == <>FailureWitness
 RecoveryEventually == <>RecoveryWitness
 HappyEventually == <>HappyWitness
-EdgeWitness ==
+UnpricedEcrDedupWitness ==
     stage = "done" /\ Len(history) = 1
-    /\ history[1][1] = "edge"
+    /\ history[1][1] = "unpriced-boundary"
     /\ Len(history[1][3]) = 4
-    /\ history[1][3][1].subject = "ecr-repository-exact"
-    /\ history[1][3][2].subject = "ecr-repository-below"
+    /\ history[1][3][1].subject = "ecr-repository-10gib"
+    /\ history[1][3][2].subject = "ecr-repository-9gib"
     /\ history[1][3][1].check = history[1][3][2].check
-    /\ history[1][3][1].evidence[18] = Threshold
     /\ history[1][3][1].evidence[6] = Missing
     /\ history[1][3][2].evidence[6] = Missing
-    /\ history[1][3][1].evidence[20] = "priced"
-    /\ history[1][3][2].evidence[20] = "below-threshold"
-    /\ history[1][3][1].classification = "not-assessed"
+    /\ history[1][3][1].classification = EcrClass(TRUE, 10 * GiB, Missing, TRUE, TRUE,
+                                                   FALSE, FALSE, TRUE, TRUE)
     /\ history[1][3][1].savings = 0
-    /\ history[1][3][2].classification = "not-assessed"
+    /\ history[1][3][2].classification = EcrClass(TRUE, 9 * GiB, Missing, TRUE, TRUE,
+                                                   FALSE, FALSE, TRUE, TRUE)
     /\ history[1][3][2].savings = 0
-    /\ history[1][3][1].evidence[19] = "threshold-helper"
-    /\ history[1][3][1].evidence[20] = "priced"
-    /\ history[1][3][2].evidence[19] = "threshold-helper"
-    /\ history[1][3][2].evidence[20] = "below-threshold"
     /\ history[1][3][3].subject = "ecs-provider"
     /\ history[1][3][3].classification = "unpriced"
     /\ history[1][3][3].savings = 0
