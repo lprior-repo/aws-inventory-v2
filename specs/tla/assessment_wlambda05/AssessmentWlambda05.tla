@@ -13,12 +13,13 @@ Checks == {"arch-price-delta", "expired-test-alias"}
 Architectures == {"x86_64", "arm64"}
 AliasStates == {"active", "expired-test", "unobserved"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
-MissingRate == -1
-RateDomain == {MissingRate, 2, 3}
-
 Threshold == 100
 AliasThreshold == 45
 RetentionDays == 30
+MissingRate == -1
+Rates(x86, arm) == [x86Rate |-> x86, armRate |-> arm]
+FullRates == Rates(3, 2)
+NoArmRates == Rates(3, MissingRate)
 
 X86Fn(duration, requests, share) ==
     [arch |-> "x86_64", duration |-> duration, requests |-> requests,
@@ -30,29 +31,29 @@ AliasFn(state, age) ==
     [arch |-> "arm64", duration |-> -1, requests |-> -1,
      share |-> -1, aliasState |-> state, aliasAge |-> age]
 
-Rates(x86, arm) == [x86Rate |-> x86, armRate |-> arm]
-FullRates == Rates(3, 2)
-NoArmRates == Rates(3, MissingRate)
+\* Public consumer inputs have no rates. Separate helper fixtures below model
+\* only the private classify_with_rates arithmetic.
+RateDomain == {MissingRate, 2, 3}
 
-Input(check, fn, rates, bindingMatches) ==
-    [check |-> check, fn |-> fn, rates |-> rates, bindingMatches |-> bindingMatches,
+Input(check, fn, bindingMatches) ==
+    [check |-> check, fn |-> fn, bindingMatches |-> bindingMatches,
      threshold |-> Threshold, aliasThreshold |-> AliasThreshold,
      retentionDays |-> RetentionDays]
 
-ArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FullRates, TRUE)
-BoundaryInput == Input("arch-price-delta", X86Fn(100, 10000, 10000), FullRates, TRUE)
-BelowInput == Input("arch-price-delta", X86Fn(100, 10000, 5000), FullRates, TRUE)
-NoArmInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), NoArmRates, TRUE)
-StaleBindingInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FullRates, FALSE)
-ArmInput == Input("arch-price-delta", ArmFn(200, 10000, 10000), FullRates, TRUE)
-RecoveredArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FullRates, TRUE)
-AliasInput == Input("expired-test-alias", AliasFn("expired-test", 60), FullRates, TRUE)
+ArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
+BoundaryInput == Input("arch-price-delta", X86Fn(100, 10000, 10000), TRUE)
+BelowInput == Input("arch-price-delta", X86Fn(100, 10000, 5000), TRUE)
+NoArmInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
+StaleBindingInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FALSE)
+ArmInput == Input("arch-price-delta", ArmFn(200, 10000, 10000), TRUE)
+RecoveredArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
+AliasInput == Input("expired-test-alias", AliasFn("expired-test", 60), TRUE)
 ArchDuplicateInput == ArchInput
 AliasDuplicateInput == AliasInput
-YoungAliasInput == Input("expired-test-alias", AliasFn("expired-test", 29), FullRates, TRUE)
-AliasNearThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 44), FullRates, TRUE)
-AliasAtThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 45), FullRates, TRUE)
-ActiveAliasInput == Input("expired-test-alias", AliasFn("active", 44), FullRates, TRUE)
+YoungAliasInput == Input("expired-test-alias", AliasFn("expired-test", 29), TRUE)
+AliasNearThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 44), TRUE)
+AliasAtThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 45), TRUE)
+ActiveAliasInput == Input("expired-test-alias", AliasFn("active", 44), TRUE)
 AllInputs == {ArchInput, ArchDuplicateInput, BoundaryInput, BelowInput, NoArmInput,
               StaleBindingInput, ArmInput, AliasInput, AliasDuplicateInput,
               YoungAliasInput, AliasNearThresholdInput, AliasAtThresholdInput,
@@ -69,43 +70,67 @@ RetentionBlocked(input) ==
     /\ input.fn.aliasAge >= 0
     /\ (input.fn.aliasAge < input.aliasThreshold \/ input.fn.aliasAge < input.retentionDays)
 
-RatesPresent(input) ==
-    /\ input.rates.x86Rate # MissingRate
-    /\ input.rates.armRate # MissingRate
+\* Explicit rates belong only to the private test helper, not consumer inputs.
+HelperDelta(input, rates) ==
+    input.fn.duration * input.fn.share *
+        (rates.x86Rate - rates.armRate) \div 10000
 
-Delta(input) ==
-    LET numerator ==
-        input.fn.duration * input.fn.share * (input.rates.x86Rate - input.rates.armRate)
-    IN numerator \div 10000
+HelperClassify(input, rates) ==
+    IF ~Eligible(input)
+    THEN "not-eligible"
+    ELSE IF input.check = "expired-test-alias"
+    THEN IF input.fn.aliasAge < 0
+         THEN "not-assessed"
+         ELSE IF input.fn.aliasAge < input.aliasThreshold \/ input.fn.aliasAge < input.retentionDays
+              THEN "not-eligible"
+              ELSE "below-threshold"
+    ELSE IF input.fn.duration = -1 \/ input.fn.requests = -1 \/ input.fn.share = -1
+         THEN "not-assessed"
+         ELSE IF input.fn.duration < 0 \/ input.fn.requests < 0 \/
+                 input.fn.share < 0 \/ input.fn.share > 10000
+              THEN "not-assessed"
+              ELSE IF rates.x86Rate = MissingRate \/ rates.armRate = MissingRate
+                   THEN "not-assessed"
+                   ELSE IF HelperDelta(input, rates) > 0 /\
+                           HelperDelta(input, rates) >= input.threshold
+                        THEN "priced"
+                        ELSE "below-threshold"
+
+TestHelperClassify(input, rates) == HelperClassify(input, rates)
+TestHelperSavings(input, rates) ==
+    IF TestHelperClassify(input, rates) = "priced" THEN HelperDelta(input, rates) ELSE 0
+
+TestHelperArithmeticWitness ==
+    /\ TestHelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperDelta(ArchInput, FullRates) = 200
 
 Classify(input) ==
     IF ~Eligible(input)
     THEN "not-eligible"
     ELSE IF input.check = "expired-test-alias"
-    THEN IF input.fn.aliasState # "expired-test"
-         THEN "not-eligible"
-         ELSE IF input.fn.aliasAge = -1
+    THEN IF input.fn.aliasAge = -1
+         THEN "not-assessed"
+         ELSE IF input.fn.aliasAge < 0
               THEN "not-assessed"
               ELSE IF input.fn.aliasAge < input.aliasThreshold \/ input.fn.aliasAge < input.retentionDays
                    THEN "not-eligible"
                    ELSE "below-threshold"
-    ELSE IF input.fn.arch # "x86_64"
-         THEN "not-eligible"
-         ELSE IF input.fn.duration = -1
+    ELSE IF input.fn.duration = -1
+         THEN "not-assessed"
+         ELSE IF input.fn.requests = -1
               THEN "not-assessed"
-              ELSE IF input.fn.requests = -1
+              ELSE IF input.fn.share = -1
                    THEN "not-assessed"
-                   ELSE IF input.fn.share = -1
-                        THEN "not-assessed"
-                        ELSE IF input.fn.duration < 0 \/ input.fn.share < 0 \/ input.fn.share > 10000
-                             THEN "not-assessed"
-                             ELSE IF ~RatesPresent(input)
-                                  THEN "not-assessed"
-                                  ELSE IF Delta(input) > 0 /\ Delta(input) >= input.threshold
-                                       THEN "priced"
-                                       ELSE "below-threshold"
+         ELSE IF input.fn.duration < 0 \/ input.fn.share < 0 \/ input.fn.share > 10000
+              THEN "not-assessed"
+              ELSE "not-assessed"
 
-PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+\* Raw* names identify the private test-only classifier, not public projection.
+RawClassify(input) == TestHelperClassify(input, FullRates)
+RawPricedSavings(input) == TestHelperSavings(input, FullRates)
+Delta(input) == 0
+
+PricedSavings(input) == 0
 
 BoundResult(input) ==
     IF input.bindingMatches THEN Result(input)
@@ -118,7 +143,7 @@ Result(input) ==
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
-     input |-> Input("", AliasFn("unobserved", -1), Rates(MissingRate, MissingRate), FALSE)]
+     input |-> Input("", AliasFn("unobserved", -1), FALSE)]
 
 ConsumerResult(input) ==
     IF input.check = "" THEN NoResult
@@ -203,8 +228,7 @@ EvidenceTypes ==
          /\ input.fn.arch \in Architectures
          /\ input.bindingMatches \in BOOLEAN
          /\ input.fn.aliasState \in AliasStates
-         /\ input.rates.x86Rate \in RateDomain
-         /\ input.rates.armRate \in RateDomain
+         /\ input.fn.aliasAge \in {-1, 29, 44, 45, 60}
          /\ input.threshold = Threshold
          /\ input.aliasThreshold = AliasThreshold
          /\ input.retentionDays = RetentionDays
@@ -214,7 +238,7 @@ EligibilityIsolatesCheck ==
         ((Eligible(input) /\ ~RetentionBlocked(input)) <=> Classify(input) # "not-eligible")
     /\ Classify(ArmInput) = "not-eligible"
     /\ Classify(ActiveAliasInput) = "not-eligible"
-    /\ Classify(ArchInput) = "priced"
+    /\ Classify(ArchInput) = "not-assessed"
     /\ Classify(AliasInput) = "below-threshold"
     /\ Classify(YoungAliasInput) = "not-eligible"
     /\ Classify(AliasNearThresholdInput) = "not-eligible"
@@ -222,20 +246,21 @@ EligibilityIsolatesCheck ==
     /\ Classify(ActiveAliasInput) = "not-eligible"
 
 ThresholdEitherSide ==
-    \A input \in AllInputs :
-        (input.check = "arch-price-delta" /\ Eligible(input) /\ RatesPresent(input) =>
-            (Classify(input) = "priced" <=> Delta(input) > 0 /\ Delta(input) >= input.threshold)
-            /\ (Classify(input) = "below-threshold" <=> ~(Delta(input) > 0 /\ Delta(input) >= input.threshold)))
-    /\ Delta(ArchInput) = 200
-    /\ Delta(BoundaryInput) = 100
-    /\ Delta(BelowInput) = 50
-    /\ Classify(BoundaryInput) = "priced"
-    /\ Classify(BelowInput) = "below-threshold"
+    /\ HelperDelta(ArchInput, FullRates) = 200
+    /\ HelperDelta(BoundaryInput, FullRates) = 100
+    /\ HelperDelta(BelowInput, FullRates) = 50
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperClassify(BoundaryInput, FullRates) = "priced"
+    /\ HelperClassify(BelowInput, FullRates) = "below-threshold"
+    /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
+    /\ Classify(ArchInput) = "not-assessed"
+    /\ Classify(BoundaryInput) = "not-assessed"
+    /\ Classify(BelowInput) = "not-assessed"
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
         Classify(input) = "not-assessed" => PricedSavings(input) = 0
-    /\ Classify(NoArmInput) = "not-assessed"
+    /\ TestHelperClassify(NoArmInput, NoArmRates) = "not-assessed"
     /\ PricedSavings(NoArmInput) = 0
 
 AliasNeverPrices ==
@@ -264,9 +289,15 @@ RetentionGuardsAlias ==
     /\ (AliasAtThresholdInput.fn.aliasAge >= AliasThreshold)
     /\ (AliasAtThresholdInput.fn.aliasAge >= RetentionDays)
 
-PricedSavingsEqualsDelta ==
+PublicArchNeverPrices ==
     \A input \in AllInputs :
-        Classify(input) = "priced" => PricedSavings(input) = Delta(input)
+        input.check = "arch-price-delta" =>
+            Classify(input) = "not-assessed" /\ PricedSavings(input) = 0
+
+HelperSavingsEqualsDelta ==
+    /\ TestHelperSavings(ArchInput, FullRates) = 200
+    /\ TestHelperSavings(BoundaryInput, FullRates) = 100
+    /\ TestHelperSavings(BelowInput, FullRates) = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -306,9 +337,11 @@ HappyWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperDelta(ArchInput, FullRates) = 200
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[2] = Result(AliasInput)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
@@ -321,9 +354,11 @@ FailureWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[2] = Result(NoArmInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -336,6 +371,8 @@ DuplicateWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 4
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperDelta(ArchInput, FullRates) = 200
     /\ ArchDuplicateInput = ArchInput
     /\ AliasDuplicateInput = AliasInput
     /\ history[1] = Result(ArchInput)
@@ -351,12 +388,12 @@ DuplicateWitness ==
     /\ Cardinality(DeduplicatedConsumerResults) = 2
     /\ \A result \in DeduplicatedConsumerResults :
         (result.check = "arch-price-delta" =>
-            result.classification = "priced" /\ result.savings = 200)
+            result.classification = "not-assessed" /\ result.savings = 0)
     /\ \A result \in DeduplicatedConsumerResults :
         (result.check = "expired-test-alias" =>
             result.classification = "below-threshold" /\ result.savings = 0)
-    /\ consumer_history[1].classification = "priced"
-    /\ history[2].classification = "priced"
+    /\ consumer_history[1].classification = "not-assessed"
+    /\ history[2].classification = "not-assessed"
     /\ history[3].classification = "below-threshold"
     /\ history[4].classification = "below-threshold"
     /\ Len(publication) = 0
@@ -382,43 +419,50 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
+    /\ HelperClassify(BoundaryInput, FullRates) = "priced"
+    /\ HelperDelta(BoundaryInput, FullRates) = Threshold
     /\ history[1] = BoundResult(BoundaryInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
-    /\ Delta(BoundaryInput) = Threshold
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ PricedSavings(BoundaryInput) = 0
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<100>>
+    /\ publication = <<>>
 
 BindingWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ history[2] = BoundResult(StaleBindingInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ consumer_history[2].classification = "not-assessed"
     /\ history[3] = BoundResult(RecoveredArchInput)
-    /\ history[3].classification = "priced"
-    /\ publication = <<200>>
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ publication = <<>>
 
 RecoveryWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
+    /\ HelperClassify(ArchInput, FullRates) = "priced"
+    /\ HelperClassify(StaleBindingInput, FullRates) = "priced"
+    /\ HelperClassify(RecoveredArchInput, FullRates) = "priced"
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "priced"
+    /\ history[1].classification = "not-assessed"
     /\ history[2] = BoundResult(StaleBindingInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ consumer_history[2].classification = "not-assessed"
     /\ consumer_history[2].savings = 0
     /\ history[3] = Result(RecoveredArchInput)
-    /\ history[3].classification = "priced"
-    /\ history[3].savings = 200
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
     /\ public_result = history[3]
     /\ consumer_result = history[3]
-    /\ publication = <<200>>
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
