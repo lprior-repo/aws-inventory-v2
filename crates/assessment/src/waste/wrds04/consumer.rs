@@ -1490,7 +1490,6 @@ pub(crate) mod consumer_tests {
             expected: i128,
             actual: i128,
         },
-        UnsupportedPrice,
         UnexpectedRejection,
     }
 
@@ -1526,7 +1525,6 @@ pub(crate) mod consumer_tests {
                     let output = compose_report_with_rds_savings(
                         view, &template, ReportFilter::default(), &[], &policy, index, &[valid],
                     );
-                    let unsupported_price = matches!(&output, Err(SavingsProjectionError::Unpriced));
                     let expected_amount = match check {
                         CheckId::OversizedServerlessMinimum => headroom * 7_440_000,
                         CheckId::ProvisionedIopsHeadroom => headroom * 10_000,
@@ -1580,9 +1578,6 @@ pub(crate) mod consumer_tests {
                             expected: headroom,
                             actual: headroom_units,
                         },
-                        Err(SavingsProjectionError::Unpriced) if unsupported_price => {
-                            GeneratedProjection::UnsupportedPrice
-                        }
                         Err(_) => GeneratedProjection::UnexpectedRejection,
                     };
                     outcome = Some(state);
@@ -1610,7 +1605,6 @@ pub(crate) mod consumer_tests {
                         prop_assert!(expected <= 0);
                         prop_assert_eq!(actual, expected);
                     }
-                    GeneratedProjection::UnsupportedPrice => {},
                     GeneratedProjection::UnexpectedRejection => {
                         prop_assert!(false, "unexpected generated policy rejection")
                     }
