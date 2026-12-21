@@ -8,6 +8,8 @@
 #[path = "owner_allocation/decision.rs"]
 pub mod decision;
 
+use std::collections::{HashMap, HashSet};
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -174,25 +176,26 @@ pub enum AllocationError<'a> {
 /// conflicting evidence never publishes partial totals.
 pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, AllocationError<'a>> {
     let mut totals: Vec<ApplicationTotal<'a>> = Vec::new();
-    let mut seen: Vec<&str> = Vec::new();
+    let mut positions: HashMap<(Option<&'a str>, Option<&'a str>, u8), usize> = HashMap::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for line in lines {
         if line.resource_id.is_empty() {
             return Err(AllocationError::InvalidResource(line.resource_id));
         }
-        if seen.contains(&line.resource_id) {
+        if !seen.insert(line.resource_id) {
             return Err(AllocationError::DuplicateResource(line.resource_id));
         }
-        seen.push(line.resource_id);
         let projected = total_for_line(line);
-        let application = projected.application;
-        let team = projected.team;
-        let disposition = projected.disposition;
+        let group = (
+            projected.application,
+            projected.team,
+            disposition_rank(projected.disposition),
+        );
         let amount_cents = projected.total_cents;
-        match totals.iter_mut().find(|total| {
-            total.application == application
-                && total.team == team
-                && total.disposition == disposition
-        }) {
+        match positions
+            .get(&group)
+            .and_then(|position| totals.get_mut(*position))
+        {
             Some(total) => {
                 total.total_cents = decision::checked_add_cents(total.total_cents, amount_cents)
                     .ok_or(AllocationError::Overflow)?;
@@ -201,7 +204,10 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
                     .checked_add(1)
                     .ok_or(AllocationError::Overflow)?;
             }
-            None => totals.push(projected),
+            None => {
+                positions.insert(group, totals.len());
+                totals.push(projected);
+            }
         }
     }
     totals.sort_by(|left, right| {
@@ -227,6 +233,72 @@ fn disposition_rank(disposition: Disposition) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allocation_scales_to_100k_unique_lines() -> Result<(), String> {
+        const LINES: usize = 100_000;
+        let resources: Vec<String> = (0..LINES).map(|index| format!("r-{index:06}")).collect();
+        let applications: Vec<String> = (0..LINES)
+            .rev()
+            .map(|index| format!("app-{index:06}"))
+            .collect();
+        let mut resolved = false;
+        let lines: Vec<Line<'_>> = resources
+            .iter()
+            .zip(&applications)
+            .map(|(resource, application)| {
+                resolved = !resolved;
+                let ownership = if resolved {
+                    OwnerResolution::Resolved {
+                        owner: "owner-a",
+                        team: "team-a",
+                    }
+                } else {
+                    OwnerResolution::Unowned
+                };
+                Line::new(resource, ownership, Some(application), 1)
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let totals = allocate(&lines).map_err(|error| format!("{error:?}"))?;
+        let elapsed = started.elapsed();
+        eprintln!("allocate over {LINES} lines took {elapsed:?}");
+        let counted = totals
+            .iter()
+            .try_fold(0usize, |sum, total| sum.checked_add(total.line_count));
+        if counted != Some(LINES) || totals.len() != 50_001 {
+            return Err(format!("{counted:?} lines in {} totals", totals.len()));
+        }
+        let Some((unassigned, assigned)) = totals.split_first() else {
+            return Err("no totals".to_owned());
+        };
+        if unassigned.application.is_some() || unassigned.line_count != 50_000 {
+            return Err(format!("unexpected first total {unassigned:?}"));
+        }
+        if !assigned
+            .array_windows::<2>()
+            .all(|[left, right]| left.application < right.application)
+        {
+            return Err("assigned totals are not sorted by application".to_owned());
+        }
+        if elapsed >= std::time::Duration::from_secs(20) {
+            return Err(format!("allocation took {elapsed:?}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_resource_after_many_lines_still_rejects() {
+        let lines = [
+            Line::new("unique", OwnerResolution::Unknown, None, 1),
+            Line::new("other", OwnerResolution::Unknown, None, 1),
+            Line::new("unique", OwnerResolution::Unknown, None, 1),
+        ];
+        assert_eq!(
+            allocate(&lines),
+            Err(AllocationError::DuplicateResource("unique"))
+        );
+    }
 
     #[test]
     fn partial_resolved_owner_is_unassigned() {
