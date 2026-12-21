@@ -13,6 +13,7 @@ use inventory_assessment::waste::ws301::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use std::sync::LazyLock;
 
 /// AWS storage accounting scale: bytes per GiB (2^30).
@@ -208,6 +209,57 @@ fn public_report_publishes_standalone_abandoned_multipart_component() {
             ..
         }
     ));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0301),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_report_policy_gap_matches_rule_observation(
+        has_abort_rule in prop_oneof![Just(None), Just(Some(false)), Just(Some(true))]
+    ) {
+        let mut observation = policy_gap_bucket();
+        observation.has_abort_rule = has_abort_rule;
+        let findings = report_one("evidence-policy-rule-property", observation);
+
+        match has_abort_rule {
+            Some(true) => prop_assert!(findings.is_empty()),
+            Some(false) => {
+                prop_assert_eq!(findings.len(), 1);
+                let finding = &findings[0];
+                prop_assert_eq!(finding.check_id, CheckId::IncompleteMultipartPolicyGap);
+                prop_assert_eq!(finding.check_id.as_str(), "ws301.incomplete_multipart_policy_gap");
+                prop_assert_eq!(finding.resource, bucket());
+                prop_assert_eq!(finding.evidence, "evidence-policy-rule-property");
+                prop_assert_eq!(finding.observation.has_abort_rule, Some(false));
+                prop_assert_eq!(
+                    finding.billing,
+                    BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+                );
+                prop_assert!(finding.price.is_none());
+            }
+            None => {
+                prop_assert_eq!(findings.len(), 1);
+                let finding = &findings[0];
+                prop_assert_eq!(finding.check_id, CheckId::IncompleteMultipartPolicyGap);
+                prop_assert_eq!(finding.check_id.as_str(), "ws301.incomplete_multipart_policy_gap");
+                prop_assert_eq!(finding.resource, bucket());
+                prop_assert_eq!(finding.evidence, "evidence-policy-rule-property");
+                prop_assert_eq!(finding.observation.has_abort_rule, None);
+                prop_assert_eq!(
+                    finding.billing,
+                    BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+                        NotAssessedReason::MissingPolicyEvidence
+                    ))
+                );
+                prop_assert!(finding.price.is_none());
+            }
+        }
+    }
 }
 
 #[test]
