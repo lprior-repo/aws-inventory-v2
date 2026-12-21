@@ -22,20 +22,22 @@ use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
-use crate::report::csv::savings::SavingsRecommendationInput;
 use crate::prices::{
     p01::Currency,
     p02::{PriceIndex, PriceInstant, ingest_offer_file},
 };
+use crate::report::csv::savings::SavingsRecommendationInput;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use std::sync::LazyLock;
 
-fn project_row_public(row: &BoundaryRow<'_>) -> BoundaryOutcome {
+fn project_row_unbound_test(row: &BoundaryRow<'_>) -> BoundaryOutcome {
     project_row_unbound(row)
 }
 
-fn project_batch(rows: &[BoundaryRow<'_>]) -> Result<Vec<BoundaryOutcome>, BatchError> {
+fn project_batch_unbound_test(
+    rows: &[BoundaryRow<'_>],
+) -> Result<Vec<BoundaryOutcome>, BatchError> {
     project_batch_unbound(rows)
 }
 
@@ -170,7 +172,7 @@ fn active_reader_is_a_counterexample_with_no_match() {
     // And it never produces a priced outcome at the boundary either.
     let row = row(CheckId::IdleReader, e, resolved());
     assert_eq!(
-        project_row_public(&row),
+        project_row_unbound_test(&row),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::BelowThreshold,
@@ -199,7 +201,7 @@ fn missing_lookback_interval_is_not_assessed() {
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     assert_eq!(
-        project_row_public(&row(CheckId::IdleReader, e, resolved())),
+        project_row_unbound_test(&row(CheckId::IdleReader, e, resolved())),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
@@ -214,7 +216,7 @@ fn measured_zero_lookback_is_invalid_for_both_ids_through_consumer() {
         (CheckId::UnusedProxy, proxy(Some(0), Some(0))),
     ];
     for (check, evidence) in cases {
-        let outcome = project_row_public(&row(check, evidence, resolved()));
+        let outcome = project_row_unbound_test(&row(check, evidence, resolved()));
         assert_eq!(
             outcome,
             BoundaryOutcome::NotPriced {
@@ -267,7 +269,7 @@ fn a_supplied_scalar_cannot_override_the_catalog_quote() {
     // The production boundary has no scalar-rate input: a catalog quote must
     // resolve for this deployed resource before any savings are published.
     assert_eq!(
-        project_row_public(&row(
+        project_row_unbound_test(&row(
             CheckId::IdleReader,
             e,
             MonthlyRate::unbound(Some(i128::MAX))
@@ -289,7 +291,7 @@ fn negative_rate_is_not_a_resolved_rate() {
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     assert_eq!(
-        project_row_public(&row(CheckId::IdleReader, e, rate)),
+        project_row_unbound_test(&row(CheckId::IdleReader, e, rate)),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
@@ -305,10 +307,10 @@ fn negative_rate_is_not_a_resolved_rate() {
 fn rejected_case_after_valid_case_has_no_stale_result() {
     let good = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
     let bad = row(CheckId::IdleReader, reader(None, Some(744)), resolved());
-    let first = project_row_public(&good);
+    let first = project_row_unbound_test(&good);
     assert!(first.monthly_savings().is_some());
     // The adverse row recomputes from its own evidence only.
-    let second = project_row_public(&bad);
+    let second = project_row_unbound_test(&bad);
     assert_eq!(
         second,
         BoundaryOutcome::NotPriced {
@@ -317,7 +319,7 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
         }
     );
     assert!(second.monthly_savings().is_none());
-    assert_eq!(project_row_public(&good), first);
+    assert_eq!(project_row_unbound_test(&good), first);
 }
 
 #[test]
@@ -349,8 +351,8 @@ fn rejection_then_recovery_recomputes_for_both_ids() {
                 reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
             }
         };
-        assert_eq!(project_row_public(&good), expected);
-        assert_eq!(project_row_public(&bad).monthly_savings(), None);
+        assert_eq!(project_row_unbound_test(&good), expected);
+        assert_eq!(project_row_unbound_test(&bad).monthly_savings(), None);
     }
 }
 
@@ -539,6 +541,175 @@ fn public_projection_binds_each_policy_result_to_current_report_findings() {
 }
 
 #[test]
+fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recovers() {
+    let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+    let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
+    let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
+    let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
+    let findings = [&reader_finding, &proxy_finding];
+    let resources = [reader_resource, proxy_resource];
+    let view = report_view(&findings, &resources);
+    let reader_digest = *reader_resource.digest().as_bytes();
+    let proxy_digest = *proxy_resource.digest().as_bytes();
+    let mut valid_reader = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    valid_reader.evidence.deployed_resource_digest = Some(reader_digest);
+    valid_reader.pricing.resource_digest = reader_digest;
+
+    let accepted = project_row_bound(&view, &valid_reader).expect("current reader binding");
+    assert_eq!(
+        accepted.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: reader_digest,
+            monthly_savings: RATE,
+        }
+    );
+
+    let mut missing_interval = row(
+        CheckId::IdleReader,
+        RdsEvidence {
+            lookback_hours: None,
+            ..reader(Some(2), Some(744))
+        },
+        resolved(),
+    );
+    missing_interval.evidence.deployed_resource_digest = Some(reader_digest);
+    missing_interval.pricing.resource_digest = reader_digest;
+    let rejected = project_row_bound(&view, &missing_interval)
+        .expect("stale observation does not invalidate resource binding");
+    assert_eq!(
+        rejected.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    assert_eq!(rejected.monthly_savings(), None);
+
+    let mut active_reader = row(
+        CheckId::IdleReader,
+        reader(Some(CEILING + 1), Some(744)),
+        resolved(),
+    );
+    active_reader.evidence.deployed_resource_digest = Some(reader_digest);
+    active_reader.pricing.resource_digest = reader_digest;
+    assert_eq!(
+        project_row_bound(&view, &active_reader)
+            .expect("active reader still matches its finding")
+            .outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+
+    assert_eq!(
+        project_row_bound(&view, &valid_reader)
+            .expect("recovery uses the same current finding")
+            .outcome(),
+        accepted.outcome()
+    );
+
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    proxy_row.evidence.deployed_resource_digest = Some(proxy_digest);
+    proxy_row.pricing.resource_digest = proxy_digest;
+    let proxy_accepted = project_row_bound(&view, &proxy_row).expect("current proxy binding");
+    assert_eq!(
+        proxy_accepted.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    let mut missing_proxy_interval = row(
+        CheckId::UnusedProxy,
+        RdsEvidence {
+            lookback_hours: None,
+            ..proxy(Some(0), Some(744))
+        },
+        resolved(),
+    );
+    missing_proxy_interval.evidence.deployed_resource_digest = Some(proxy_digest);
+    missing_proxy_interval.pricing.resource_digest = proxy_digest;
+    let rejected_proxy = project_row_bound(&view, &missing_proxy_interval)
+        .expect("missing proxy observation does not invalidate resource binding");
+    assert_eq!(
+        rejected_proxy.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    assert_eq!(rejected_proxy.monthly_savings(), None);
+    assert_eq!(
+        project_row_bound(&view, &proxy_row)
+            .expect("proxy recovers after missing interval")
+            .outcome(),
+        proxy_accepted.outcome()
+    );
+    assert_eq!(
+        project_batch_bound(&view, &[proxy_row, missing_proxy_interval]),
+        Err(BatchError::DuplicateBinding)
+    );
+    assert_eq!(
+        project_row_bound(&view, &proxy_row)
+            .expect("proxy recovers after duplicate rejection")
+            .outcome(),
+        proxy_accepted.outcome()
+    );
+    let mut active_proxy = row(CheckId::UnusedProxy, proxy(Some(1), Some(744)), resolved());
+    active_proxy.evidence.deployed_resource_digest = Some(proxy_digest);
+    active_proxy.pricing.resource_digest = proxy_digest;
+    assert_eq!(
+        project_row_bound(&view, &active_proxy)
+            .expect("active proxy still binds its current finding")
+            .outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    let mut stale_proxy = row(
+        CheckId::UnusedProxy,
+        RdsEvidence {
+            lookback_hours: None,
+            ..proxy(Some(0), Some(744))
+        },
+        resolved(),
+    );
+    stale_proxy.evidence.deployed_resource_digest = Some(proxy_digest);
+    stale_proxy.pricing.resource_digest = proxy_digest;
+    assert_eq!(
+        project_row_bound(&view, &stale_proxy)
+            .expect("stale proxy still binds its current finding")
+            .outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    assert_eq!(
+        project_row_bound(&view, &proxy_row)
+            .expect("proxy recovers after stale observation")
+            .outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    assert_eq!(
+        project_batch_bound(&view, &[proxy_row, proxy_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    assert_eq!(
+        project_row_bound(&view, &valid_reader)
+            .expect("valid public projection recovers after duplicate rejection")
+            .outcome(),
+        accepted.outcome()
+    );
+}
+
+#[test]
 fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
     let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
     let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
@@ -566,6 +737,20 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
     assert_eq!(
         project_batch_bound(&view, &[reader_row, outside_view_row]),
         Err(BatchError::FindingUnavailable)
+    );
+    let mut missing_lookback = row(
+        CheckId::IdleReader,
+        RdsEvidence {
+            lookback_hours: None,
+            ..reader(Some(2), Some(744))
+        },
+        resolved(),
+    );
+    missing_lookback.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    missing_lookback.pricing.resource_digest = *reader_resource.digest().as_bytes();
+    assert_eq!(
+        project_batch_bound(&view, &[reader_row, missing_lookback]),
+        Err(BatchError::DuplicateBinding)
     );
     let recovered = project_batch_bound(&view, &[reader_row, proxy_row])
         .expect("later batch is independently eligible");
@@ -661,7 +846,7 @@ fn unpriced_price_row(check: CheckId, evidence: RdsEvidence) -> BoundaryRow<'sta
 fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
     let evidence = reader(Some(2), Some(744));
     assert_eq!(
-        project_row_public(&row(
+        project_row_unbound_test(&row(
             CheckId::UnusedProxy,
             proxy(Some(0), Some(744)),
             resolved(),
@@ -701,7 +886,7 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
         unrelated_sku,
     ] {
         assert_eq!(
-            project_row_public(&adverse),
+            project_row_unbound_test(&adverse),
             BoundaryOutcome::NotPriced {
                 check: CheckId::IdleReader,
                 reason: UnpricedReason::NotAssessed(
@@ -713,7 +898,7 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
                 ),
             }
         );
-        assert_eq!(project_row_public(&adverse).monthly_savings(), None);
+        assert_eq!(project_row_unbound_test(&adverse).monthly_savings(), None);
     }
 
     let recovered = row(
@@ -723,14 +908,14 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
     );
     let proxy_no_savings = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
     assert_eq!(
-        project_row_public(&proxy_no_savings),
+        project_row_unbound_test(&proxy_no_savings),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         }
     );
     assert_eq!(
-        project_row_public(&recovered),
+        project_row_unbound_test(&recovered),
         BoundaryOutcome::Priced {
             check: CheckId::IdleReader,
             deployed_resource_digest: [7; 32],
@@ -743,7 +928,7 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
 fn boundary_projects_each_id_with_its_own_evidence() {
     let reader_row = row(CheckId::IdleReader, deployed_reader(), resolved());
     let proxy_row = row(CheckId::UnusedProxy, deployed_proxy(), resolved());
-    let outcomes = project_batch(&[reader_row, proxy_row]).expect("batch projects");
+    let outcomes = project_batch_unbound_test(&[reader_row, proxy_row]).expect("batch projects");
     assert_eq!(
         outcomes,
         vec![
@@ -764,7 +949,7 @@ fn boundary_projects_each_id_with_its_own_evidence() {
 fn boundary_emits_explicit_unpriced_reasons() {
     let unpriced = unpriced_price_row(CheckId::IdleReader, reader(Some(2), Some(744)));
     assert_eq!(
-        project_row_public(&unpriced),
+        project_row_unbound_test(&unpriced),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
@@ -772,7 +957,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
     );
     let foreign = row(CheckId::IdleReader, proxy(Some(0), Some(744)), resolved());
     assert_eq!(
-        project_row_public(&foreign),
+        project_row_unbound_test(&foreign),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotEligible,
@@ -780,7 +965,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
     );
     let inverse_foreign = row(CheckId::UnusedProxy, reader(Some(2), Some(744)), resolved());
     assert_eq!(
-        project_row_public(&inverse_foreign),
+        project_row_unbound_test(&inverse_foreign),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotEligible,
@@ -813,7 +998,7 @@ fn raw_quantities_without_an_authoritative_quote_are_unpriced_for_each_id() {
     ];
     for (check, evidence) in cases {
         let unpriced = unpriced_price_row(check, evidence);
-        let outcome = project_row_public(&unpriced);
+        let outcome = project_row_unbound_test(&unpriced);
         assert_eq!(
             outcome,
             BoundaryOutcome::NotPriced {
@@ -828,11 +1013,12 @@ fn raw_quantities_without_an_authoritative_quote_are_unpriced_for_each_id() {
 fn duplicate_binding_fails_closed_but_distinct_checks_project() {
     let reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
     assert_eq!(
-        project_batch(&[reader_row, reader_row]),
+        project_batch_unbound_test(&[reader_row, reader_row]),
         Err(BatchError::DuplicateBinding)
     );
     let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
-    let outcomes = project_batch(&[reader_row, proxy_row]).expect("distinct checks project");
+    let outcomes =
+        project_batch_unbound_test(&[reader_row, proxy_row]).expect("distinct checks project");
     assert_eq!(
         outcomes,
         vec![
@@ -867,8 +1053,9 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
     for (check, valid_evidence, invalid_evidence) in cases {
         let valid = row(check, valid_evidence, resolved());
         let invalid = row(check, invalid_evidence, resolved());
-        let first = project_batch(&[valid]).expect("first batch call");
-        let unpriced = project_batch(&[invalid]).expect("invalid evidence is unpriced");
+        let first = project_batch_unbound_test(&[valid]).expect("first batch call");
+        let unpriced =
+            project_batch_unbound_test(&[invalid]).expect("invalid evidence is unpriced");
         assert_eq!(
             unpriced,
             vec![BoundaryOutcome::NotPriced {
@@ -876,7 +1063,8 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
                 reason: UnpricedReason::NotAssessed(NotAssessedReason::InvalidQuantity),
             }]
         );
-        let recovered = project_batch(&[valid]).expect("repeated key is allowed across calls");
+        let recovered =
+            project_batch_unbound_test(&[valid]).expect("repeated key is allowed across calls");
         let expected = if check == CheckId::IdleReader {
             vec![BoundaryOutcome::Priced {
                 check,

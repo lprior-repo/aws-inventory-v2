@@ -103,16 +103,23 @@ impl<'a> BoundBoundaryOutcome<'a> {
         self.finding
     }
 
+    pub fn outcome(&self) -> BoundaryOutcome {
+        self.outcome
+    }
+
     pub fn check(&self) -> CheckId {
         match self.outcome {
-            BoundaryOutcome::Priced { check, .. }
-            | BoundaryOutcome::NotPriced { check, .. } => check,
+            BoundaryOutcome::Priced { check, .. } | BoundaryOutcome::NotPriced { check, .. } => {
+                check
+            }
         }
     }
 
     pub fn monthly_savings(&self) -> Option<i128> {
         match self.outcome {
-            BoundaryOutcome::Priced { monthly_savings, .. } => Some(monthly_savings),
+            BoundaryOutcome::Priced {
+                monthly_savings, ..
+            } => Some(monthly_savings),
             BoundaryOutcome::NotPriced { .. } => None,
         }
     }
@@ -540,7 +547,9 @@ fn matching_view_finding<'data>(
             && finding.resource().kind.as_str() == expected_kind
             && finding.resource().digest().as_bytes() == &resource_digest
             && match check {
-                CheckId::IdleReader => evidence.kind == super::decision::ResourceKind::ReaderInstance,
+                CheckId::IdleReader => {
+                    evidence.kind == super::decision::ResourceKind::ReaderInstance
+                }
                 CheckId::UnusedProxy => evidence.kind == super::decision::ResourceKind::Proxy,
             }
         {
