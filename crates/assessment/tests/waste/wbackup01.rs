@@ -1458,6 +1458,8 @@ fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dy
 
 #[test]
 fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(), Box<dyn Error>> {
+    const CONTRACT_THRESHOLD_DAYS: i64 = 91;
+    assert_eq!(OLD_SNAPSHOT_AGE_DAYS, CONTRACT_THRESHOLD_DAYS);
     let finding = snapshot_finding()?;
     let view = snapshot_view(&finding)?;
     let safe = snapshot_safe_report(&view, true)?;
@@ -1491,17 +1493,14 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
 
     let below_threshold = rds_evidence(
         Observed::Known(1),
-        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(90),
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
     );
     let below_result = evaluate_pack(std::slice::from_ref(&below_threshold));
     assert_eq!(below_result.len(), 1);
     assert_eq!(below_result[0].id, CheckId::OldManualDbSnapshot);
-    assert_eq!(
-        below_result[0].evidence.age_days,
-        Some(OLD_SNAPSHOT_AGE_DAYS - 1)
-    );
+    assert_eq!(below_result[0].evidence.age_days, Some(90));
     assert_eq!(below_result[0].economic_effect, no_verified_opportunity());
     let below_recommendation = recommendations_for_pack(
         &view,
@@ -1574,7 +1573,7 @@ proptest! {
             Observed::Known(ProtectionState::Unprotected),
         );
         let rds_pack = evaluate_pack(std::slice::from_ref(&rds));
-        let rds_accepted = age_days >= OLD_SNAPSHOT_AGE_DAYS;
+        let rds_accepted = age_days >= 91;
         prop_assert_eq!(rds_pack.len(), 1);
         prop_assert_eq!(rds_pack[0].id, CheckId::OldManualDbSnapshot);
         prop_assert_eq!(rds_pack[0].evidence.age_days, Some(age_days));
