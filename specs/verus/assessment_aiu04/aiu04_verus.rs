@@ -54,11 +54,11 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
     if !mapping && !stack {
         let class = ownership::u04::decision::evidence_class_spec(mapping, stack, tag, author);
         assert(ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class) == if tag {
-            2
+            2u8
         } else if author {
-            3
+            3u8
         } else {
-            4
+            4u8
         });
         let class_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class);
         let verified_stack_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
