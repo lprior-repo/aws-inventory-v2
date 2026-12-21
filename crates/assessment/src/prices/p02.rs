@@ -217,6 +217,7 @@ impl IndexedRate {
             "Throughput" => Unit::Throughput,
             "MBps-Mo" => Unit::MonthlyThroughput,
             "Bytes" => Unit::Bytes,
+            "vCPU-hour" => Unit::VcpuHours,
             _ => return None,
         };
         Some(Rate::new(self.amount, unit, self.effective.starts_on()))
