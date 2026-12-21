@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "price-failure", "accelerator-price-failure"}
+Scenarios == {"happy", "failure", "edge", "price-failure", "accelerator-price-failure", "accelerator-edge"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwec202"
@@ -44,6 +44,7 @@ MissingTargetPriceInput == MemInst(256, 32, 50000, Missing, "none")
 BoundaryInput == MemInst(50, 12, 11000, 10000, "none")
 ProtectedInput == MemInst(256, 32, 50000, 25000, "protection")
 AccInput == AccInst(4, 5, 60000, 40000, "none")
+AccBoundaryInput == AccInst(4, 5, 41000, 40000, "none")
 FuturePublicationAccInput == [AccInput EXCEPT !.price_date_valid = FALSE]
 BadScopeAccInput == [AccInput EXCEPT !.price_scope_valid = FALSE]
 ComputeInput == Inst("oversized-memory", "compute-optimized", 256, 32, 0,
@@ -52,7 +53,7 @@ FutureDatedPriceInput == [HappyInput EXCEPT !.price_date_valid = FALSE]
 BadScopePriceInput == [HappyInput EXCEPT !.price_scope_valid = FALSE]
 AllInputs == {HappyInput, NoObsInput, MissingSourcePriceInput,
                MissingTargetPriceInput, BoundaryInput, ProtectedInput,
-               AccInput, FuturePublicationAccInput, BadScopeAccInput,
+               AccInput, AccBoundaryInput, FuturePublicationAccInput, BadScopeAccInput,
                ComputeInput, FutureDatedPriceInput, BadScopePriceInput}
 
 EligibleKinds(check) ==
@@ -142,6 +143,7 @@ Calls ==
       [] Scenario = "failure" -> <<HappyInput, MissingSourcePriceInput,
                                      MissingTargetPriceInput, HappyInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
+      [] Scenario = "accelerator-edge" -> <<AccBoundaryInput>>
       [] Scenario = "price-failure" -> <<HappyInput, FutureDatedPriceInput,
                                           BadScopePriceInput, HappyInput>>
       [] Scenario = "accelerator-price-failure" -> <<AccInput,
@@ -215,6 +217,9 @@ EvidenceTypes ==
     /\ AccInput.kind = "accelerated-computing"
     /\ AccInput.count = 4
     /\ AccInput.pct = 5
+    /\ AccBoundaryInput.count = 4
+    /\ AccBoundaryInput.pct = 5
+    /\ AccBoundaryInput.cost - AccBoundaryInput.target = Threshold
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -257,6 +262,8 @@ ThresholdEitherSide ==
     /\ Delta(HappyInput) = 25000
     /\ Delta(BoundaryInput) = Threshold
     /\ Delta(AccInput) = 20000
+    /\ Delta(AccBoundaryInput) = Threshold
+    /\ Classify(AccBoundaryInput) = "priced"
     /\ Classify(HappyInput) = "priced"
     /\ Classify(BoundaryInput) = "priced"
     /\ Classify(AccInput) = "priced"
@@ -334,6 +341,21 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+
+AcceleratorEdgeWitness ==
+    /\ Scenario = "accelerator-edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(AccBoundaryInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = Threshold
+    /\ Delta(AccBoundaryInput) = Threshold
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<Threshold>>
+
+NotReachedAcceleratorEdge == ~AcceleratorEdgeWitness
 
 AcceleratorPriceFailureWitness ==
     /\ Scenario = "accelerator-price-failure"
