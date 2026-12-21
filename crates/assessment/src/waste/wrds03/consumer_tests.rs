@@ -1054,6 +1054,37 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
 }
 
 #[test]
+fn distinct_valid_prices_for_same_observation_are_rejected() {
+    let first = proxy_input("proxy-conflicting-prices", 20, 5, Some(18));
+    let second = proxy_input("proxy-conflicting-prices", 20, 5, Some(20));
+    let finding = rds_finding_for_input(&first).expect("same observation finding");
+    let resource = first.binding.resource.clone();
+    let findings = [&finding];
+    let keys = [resource];
+    let mut builder = ViewBuilder::new();
+    put_section(&mut builder, &findings, &keys).expect("current finding");
+    let view = builder.finish();
+
+    let assessment = assess_rds(&view, &[first.clone(), second.clone()]);
+    assert_eq!(assessment.items().len(), 1);
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+    assert_eq!(
+        assessment.items()[0].unpriced_reason(),
+        Some(NotAssessedReason::InvalidBinding)
+    );
+
+    for ordered in [[first.clone(), second.clone()], [second, first]] {
+        let assessment = assess_rds(&view, &ordered);
+        assert_eq!(assessment.items().len(), 1);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+    }
+}
+
+#[test]
 fn distinct_current_observations_for_one_subject_check_are_rejected() {
     let first = proxy_input("proxy-conflicting-observations", 20, 5, Some(18));
     let second = proxy_input("proxy-conflicting-observations", 12, 1, Some(18));

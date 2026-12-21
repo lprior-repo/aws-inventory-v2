@@ -451,6 +451,7 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
     let mut results: Vec<RdsResult> = Vec::new();
     let mut binding_validity: Vec<bool> = Vec::new();
     let mut conflicting_observations: Vec<bool> = Vec::new();
+    let mut accepted_costs: Vec<ComponentCost> = Vec::new();
     for input in inputs {
         let mut result = RdsResult {
             binding: input.binding.clone(),
@@ -487,14 +488,15 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
             && (input.check != CheckId::OverprovisionedProxyCapacity
                 || input.cost.usd_micros_per_month.is_none()
                 || pricing_binding_matches(input.cost, &result));
-        if let Some((existing, existing_valid, conflicted)) = results
+        if let Some((existing, existing_valid, conflicted, existing_cost)) = results
             .iter_mut()
             .zip(binding_validity.iter_mut())
             .zip(conflicting_observations.iter_mut())
-            .find_map(|((existing, valid), conflicted)| {
+            .zip(accepted_costs.iter_mut())
+            .find_map(|(((existing, valid), conflicted), cost)| {
                 (existing.check == input.check
                     && existing.binding.resource == input.binding.resource)
-                    .then_some((existing, valid, conflicted))
+                    .then_some((existing, valid, conflicted, cost))
             })
         {
             if *conflicted {
@@ -503,11 +505,14 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
             if binding_valid && !*existing_valid {
                 *existing = result;
                 *existing_valid = true;
+                *existing_cost = input.cost;
             } else if binding_valid
                 && *existing_valid
                 && (existing.binding.evidence_reference != result.binding.evidence_reference
                     || existing.binding.period != result.binding.period
-                    || existing.evidence != result.evidence)
+                    || existing.evidence != result.evidence
+                    || existing.classification != result.classification
+                    || *existing_cost != input.cost)
             {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::InvalidBinding);
@@ -519,6 +524,7 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
         results.push(result);
         binding_validity.push(binding_valid);
         conflicting_observations.push(false);
+        accepted_costs.push(input.cost);
     }
     results
 }
