@@ -43,7 +43,7 @@ use inventory_core::inventory::ResourceKey;
 const RDS_ARN: &str = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T1";
 const EBS_ARN: &str = "arn:aws:ec2:us-east-1:111122223333:snapshot/snap-T2";
 const SNAPSHOT_OBSERVED_AT_MS: u64 = 1_735_689_600_000;
-const SNAPSHOT_OBSERVED_AT_EPOCH_DAY: i64 = (SNAPSHOT_OBSERVED_AT_MS / 86_400_000) as i64;
+const SNAPSHOT_OBSERVED_AT_EPOCH_DAY: i64 = 20_089;
 
 fn align_observation_days(
     created: Observed<i64>,
@@ -51,8 +51,8 @@ fn align_observation_days(
 ) -> (Observed<i64>, Observed<i64>) {
     match (created, window_end) {
         (Observed::Known(created), Observed::Known(window_end)) => {
-            let age_days = window_end as i128 - created as i128;
-            let aligned_created = SNAPSHOT_OBSERVED_AT_EPOCH_DAY as i128 - age_days;
+            let age_days = i128::from(window_end) - i128::from(created);
+            let aligned_created = i128::from(SNAPSHOT_OBSERVED_AT_EPOCH_DAY) - age_days;
             if let Ok(aligned_created) = i64::try_from(aligned_created) {
                 (
                     Observed::Known(aligned_created),
@@ -144,15 +144,22 @@ fn no_verified_opportunity() -> EconomicEffect {
     EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
 }
 
+fn item<T>(items: &[T], index: usize) -> Result<&T, std::io::Error> {
+    items
+        .get(index)
+        .ok_or_else(|| std::io::Error::other("missing expected test item"))
+}
+
 #[test]
-fn production_dispatch_emits_each_registered_backup_id() {
+fn production_dispatch_emits_each_registered_backup_id() -> Result<(), Box<dyn Error>> {
     let old_manual = evaluate_wbackup01(&old_manual_p_evidence());
     let unreferenced = evaluate_wbackup01(&ebs_p_evidence());
 
     assert_eq!(old_manual.id.as_str(), "backup.old_manual_db_snapshot");
     assert_eq!(unreferenced.id.as_str(), "backup.unreferenced_ebs_snapshot");
-    assert_eq!(BACKUP_POLICIES[0].id, old_manual.id);
-    assert_eq!(BACKUP_POLICIES[1].id, unreferenced.id);
+    assert_eq!(item(BACKUP_POLICIES, 0)?.id, old_manual.id);
+    assert_eq!(item(BACKUP_POLICIES, 1)?.id, unreferenced.id);
+    Ok(())
 }
 
 #[test]
@@ -585,13 +592,13 @@ fn kind_isolation_one_id_per_subject() {
 }
 
 #[test]
-fn duplicate_evidence_is_one_item_per_subject_and_id() {
+fn duplicate_evidence_is_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>> {
     let p1 = old_manual_p_evidence();
     let p2 = old_manual_p_evidence();
     let pack = evaluate_pack(&[p1, p2]);
     assert_eq!(pack.len(), 1);
-    assert_eq!(pack[0].id, CheckId::OldManualDbSnapshot);
-    assert_eq!(pack[0].evidence.snapshot_id, RDS_ARN);
+    assert_eq!(item(&pack, 0)?.id, CheckId::OldManualDbSnapshot);
+    assert_eq!(item(&pack, 0)?.evidence.snapshot_id, RDS_ARN);
 
     let mut other = old_manual_p_evidence();
     other.snapshot_id = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T9".to_string();
@@ -599,8 +606,9 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
     assert_eq!(pack2.len(), 2);
     let ebs_pack = evaluate_pack(&[ebs_p_evidence(), old_manual_p_evidence()]);
     assert_eq!(ebs_pack.len(), 2);
-    assert_eq!(ebs_pack[0].id, CheckId::UnreferencedEbsSnapshot);
-    assert_eq!(ebs_pack[1].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(item(&ebs_pack, 0)?.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(item(&ebs_pack, 1)?.id, CheckId::OldManualDbSnapshot);
+    Ok(())
 }
 
 #[test]
@@ -614,15 +622,15 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
     for evidence in [[first.clone(), stale.clone()], [stale, first]] {
         let pack = evaluate_pack(&evidence);
         assert_eq!(pack.len(), 1);
-        assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        assert_eq!(item(&pack, 0)?.id, CheckId::UnreferencedEbsSnapshot);
         assert_eq!(
-            pack[0].disposition,
+            item(&pack, 0)?.disposition,
             Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
         );
-        assert_eq!(pack[0].evidence.age_days, None);
-        assert_eq!(pack[0].evidence.size_bytes, None);
-        assert_eq!(pack[0].remediation, None);
-        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+        assert_eq!(item(&pack, 0)?.evidence.age_days, None);
+        assert_eq!(item(&pack, 0)?.evidence.size_bytes, None);
+        assert_eq!(item(&pack, 0)?.remediation, None);
+        assert_eq!(item(&pack, 0)?.economic_effect, no_verified_opportunity());
         assert_eq!(
             recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,),
             Err(ProjectionRejection::NotAWasteFinding),
@@ -717,17 +725,18 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     let pack = evaluate_pack(&[ebs_p_evidence(), ebs]);
     assert_eq!(pack.len(), 1);
     assert_eq!(
-        pack[0].disposition,
+        item(&pack, 0)?.disposition,
         Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
     );
-    assert_eq!(pack[0].evidence.age_days, None);
-    assert_eq!(pack[0].evidence.size_bytes, None);
-    assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+    assert_eq!(item(&pack, 0)?.evidence.age_days, None);
+    assert_eq!(item(&pack, 0)?.evidence.size_bytes, None);
+    assert_eq!(item(&pack, 0)?.economic_effect, no_verified_opportunity());
     Ok(())
 }
 
 #[test]
-fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() {
+fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() -> Result<(), Box<dyn Error>>
+{
     let first = old_manual_p_evidence();
     let mut conflicting = first.clone();
     conflicting.created_at_epoch_day = Observed::Missing;
@@ -735,20 +744,21 @@ fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() {
     for evidence in [[first.clone(), conflicting.clone()], [conflicting, first]] {
         let pack = evaluate_pack(&evidence);
         assert_eq!(pack.len(), 1);
-        assert_eq!(pack[0].id, CheckId::OldManualDbSnapshot);
+        assert_eq!(item(&pack, 0)?.id, CheckId::OldManualDbSnapshot);
         assert_eq!(
-            pack[0].disposition,
+            item(&pack, 0)?.disposition,
             Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
         );
-        assert_eq!(pack[0].evidence.age_days, None);
-        assert_eq!(pack[0].evidence.size_bytes, None);
-        assert_eq!(pack[0].remediation, None);
-        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+        assert_eq!(item(&pack, 0)?.evidence.age_days, None);
+        assert_eq!(item(&pack, 0)?.evidence.size_bytes, None);
+        assert_eq!(item(&pack, 0)?.remediation, None);
+        assert_eq!(item(&pack, 0)?.economic_effect, no_verified_opportunity());
     }
+    Ok(())
 }
 
 #[test]
-fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() {
+fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() -> Result<(), Box<dyn Error>> {
     let first = ebs_p_evidence();
     let mut conflicting = first.clone();
     conflicting.size_bytes = Observed::Missing;
@@ -756,20 +766,21 @@ fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() {
     for evidence in [[first.clone(), conflicting.clone()], [conflicting, first]] {
         let pack = evaluate_pack(&evidence);
         assert_eq!(pack.len(), 1);
-        assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        assert_eq!(item(&pack, 0)?.id, CheckId::UnreferencedEbsSnapshot);
         assert_eq!(
-            pack[0].disposition,
+            item(&pack, 0)?.disposition,
             Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
         );
-        assert_eq!(pack[0].evidence.age_days, None);
-        assert_eq!(pack[0].evidence.size_bytes, None);
-        assert_eq!(pack[0].remediation, None);
-        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+        assert_eq!(item(&pack, 0)?.evidence.age_days, None);
+        assert_eq!(item(&pack, 0)?.evidence.size_bytes, None);
+        assert_eq!(item(&pack, 0)?.remediation, None);
+        assert_eq!(item(&pack, 0)?.economic_effect, no_verified_opportunity());
     }
+    Ok(())
 }
 
 #[test]
-fn valid_case_followed_by_rejected_case_has_no_stale_publication() {
+fn valid_case_followed_by_rejected_case_has_no_stale_publication() -> Result<(), Box<dyn Error>> {
     let valid = old_manual_p_evidence();
     let mut rejected = rds_evidence(
         Observed::Missing,
@@ -781,21 +792,21 @@ fn valid_case_followed_by_rejected_case_has_no_stale_publication() {
     let pack = evaluate_pack(&[valid, rejected]);
     assert_eq!(pack.len(), 2);
     assert_eq!(
-        pack[0].disposition,
+        item(&pack, 0)?.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::OldManualDbSnapshot,
         }
     );
-    assert_eq!(pack[0].economic_effect, hygiene_only());
+    assert_eq!(item(&pack, 0)?.economic_effect, hygiene_only());
     assert_eq!(
-        pack[1].disposition,
+        item(&pack, 1)?.disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
             MissingField::SnapshotCreatedAt
         ))
     );
-    assert_eq!(pack[1].economic_effect, no_verified_opportunity());
-    assert_eq!(pack[1].remediation, None);
+    assert_eq!(item(&pack, 1)?.economic_effect, no_verified_opportunity());
+    assert_eq!(item(&pack, 1)?.remediation, None);
     for result in &pack {
         assert_eq!(
             result.economic_effect,
@@ -808,6 +819,7 @@ fn valid_case_followed_by_rejected_case_has_no_stale_publication() {
             })
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -1212,10 +1224,10 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     })?;
     let historical_view = builder.finish();
     assert_eq!(historical_view.sections().len(), 1);
-    assert!(historical_view.sections()[0].findings().is_empty());
+    assert!(item(historical_view.sections(), 0)?.findings().is_empty());
     let history = historical_view.historical_sections();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0].findings().len(), 1);
+    assert_eq!(item(&history, 0)?.findings().len(), 1);
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     let (amount, currency, period) = priced_terms();
     assert_eq!(
@@ -1388,7 +1400,7 @@ fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error
         BillingPeriod::Monthly,
     )?;
     assert_eq!(recommendations.len(), 1);
-    assert_eq!(recommendations[0].finding_id(), finding.stable_id());
+    assert_eq!(item(&recommendations, 0)?.finding_id(), finding.stable_id());
     assert_eq!(
         encode_savings_csv(&view, &safe, &recommendations)?,
         format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
@@ -1413,23 +1425,26 @@ fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dy
         BillingPeriod::Monthly,
     )?;
     assert_eq!(accepted.len(), 1);
-    assert_eq!(accepted[0].finding_id(), finding.stable_id());
+    assert_eq!(item(&accepted, 0)?.finding_id(), finding.stable_id());
     assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
 
     let mut missing = valid.clone();
     missing.created_at_epoch_day = Observed::Missing;
     let rejected = evaluate_pack(std::slice::from_ref(&missing));
     assert_eq!(rejected.len(), 1);
-    assert_eq!(rejected[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(item(&rejected, 0)?.id, CheckId::OldManualDbSnapshot);
     assert_eq!(
-        rejected[0].disposition,
+        item(&rejected, 0)?.disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
             MissingField::SnapshotCreatedAt
         ))
     );
-    assert_eq!(rejected[0].evidence.age_days, None);
-    assert_eq!(rejected[0].economic_effect, no_verified_opportunity());
-    assert_eq!(rejected[0].remediation, None);
+    assert_eq!(item(&rejected, 0)?.evidence.age_days, None);
+    assert_eq!(
+        item(&rejected, 0)?.economic_effect,
+        no_verified_opportunity()
+    );
+    assert_eq!(item(&rejected, 0)?.remediation, None);
     let no_recommendations = recommendations_for_pack(
         &view,
         std::slice::from_ref(&missing),
@@ -1451,7 +1466,7 @@ fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dy
         BillingPeriod::Monthly,
     )?;
     assert_eq!(recovered.len(), 1);
-    assert_eq!(recovered[0].finding_id(), finding.stable_id());
+    assert_eq!(item(&recovered, 0)?.finding_id(), finding.stable_id());
     assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
     Ok(())
 }
@@ -1469,9 +1484,9 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
     let at_threshold = old_manual_p_evidence();
     let threshold_result = evaluate_pack(std::slice::from_ref(&at_threshold));
     assert_eq!(threshold_result.len(), 1);
-    assert_eq!(threshold_result[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(item(&threshold_result, 0)?.id, CheckId::OldManualDbSnapshot);
     assert_eq!(
-        threshold_result[0].evidence.age_days,
+        item(&threshold_result, 0)?.evidence.age_days,
         Some(OLD_SNAPSHOT_AGE_DAYS)
     );
     let threshold_recommendation = recommendations_for_pack(
@@ -1483,7 +1498,7 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
     )?;
     assert_eq!(threshold_recommendation.len(), 1);
     assert_eq!(
-        threshold_recommendation[0].finding_id(),
+        item(&threshold_recommendation, 0)?.finding_id(),
         finding.stable_id()
     );
     assert_eq!(
@@ -1499,9 +1514,12 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
     );
     let below_result = evaluate_pack(std::slice::from_ref(&below_threshold));
     assert_eq!(below_result.len(), 1);
-    assert_eq!(below_result[0].id, CheckId::OldManualDbSnapshot);
-    assert_eq!(below_result[0].evidence.age_days, Some(90));
-    assert_eq!(below_result[0].economic_effect, no_verified_opportunity());
+    assert_eq!(item(&below_result, 0)?.id, CheckId::OldManualDbSnapshot);
+    assert_eq!(item(&below_result, 0)?.evidence.age_days, Some(90));
+    assert_eq!(
+        item(&below_result, 0)?.economic_effect,
+        no_verified_opportunity()
+    );
     let below_recommendation = recommendations_for_pack(
         &view,
         std::slice::from_ref(&below_threshold),
@@ -1563,9 +1581,12 @@ proptest! {
 
     #[test]
     fn backup_pack_consumer_matches_independent_age_oracle(age_days in 0_i64..=180) {
-        let finding = snapshot_finding().expect("RDS consumer fixture is valid");
-        let view = snapshot_view(&finding).expect("RDS assessment view is valid");
-        let safe = snapshot_safe_report(&view, true).expect("RDS report can be rendered");
+        let finding = snapshot_finding()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let view = snapshot_view(&finding)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let safe = snapshot_safe_report(&view, true)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let rds = rds_evidence(
             Observed::Known(0),
             Observed::Known(age_days),
@@ -1575,10 +1596,12 @@ proptest! {
         let rds_pack = evaluate_pack(std::slice::from_ref(&rds));
         let rds_accepted = age_days >= 91;
         prop_assert_eq!(rds_pack.len(), 1);
-        prop_assert_eq!(rds_pack[0].id, CheckId::OldManualDbSnapshot);
-        prop_assert_eq!(rds_pack[0].evidence.age_days, Some(age_days));
+        let rds_result = rds_pack.first()
+            .ok_or_else(|| TestCaseError::fail("missing RDS pack result"))?;
+        prop_assert_eq!(rds_result.id, CheckId::OldManualDbSnapshot);
+        prop_assert_eq!(rds_result.evidence.age_days, Some(age_days));
         prop_assert_eq!(
-            matches!(rds_pack[0].disposition, Disposition::Finding {
+            matches!(rds_result.disposition, Disposition::Finding {
                 class: FindingClass::Waste,
                 reason: FindingReason::OldManualDbSnapshot,
             }),
@@ -1590,24 +1613,31 @@ proptest! {
             None,
             "USD",
             BillingPeriod::Monthly,
-        ).expect("RDS pack projection succeeds");
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(rds_rows.len(), if rds_accepted { 1 } else { 0 });
         if rds_accepted {
-            prop_assert_eq!(rds_rows[0].finding_id(), finding.stable_id());
+            let rds_row = rds_rows.first()
+                .ok_or_else(|| TestCaseError::fail("missing RDS consumer row"))?;
+            prop_assert_eq!(rds_row.finding_id(), finding.stable_id());
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &rds_rows).expect("RDS CSV encodes"),
+                encode_savings_csv(&view, &safe, &rds_rows)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
             );
         } else {
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &rds_rows).expect("empty RDS CSV encodes"),
+                encode_savings_csv(&view, &safe, &rds_rows)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SAVINGS_CSV_HEADER,
             );
         }
 
-        let finding = ebs_snapshot_finding().expect("EBS consumer fixture is valid");
-        let view = ebs_snapshot_view(&finding).expect("EBS assessment view is valid");
-        let safe = snapshot_safe_report(&view, true).expect("EBS report can be rendered");
+        let finding = ebs_snapshot_finding()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let view = ebs_snapshot_view(&finding)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let safe = snapshot_safe_report(&view, true)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let ebs = ebs_evidence(
             Observed::Known(0),
             Observed::Known(age_days),
@@ -1617,10 +1647,12 @@ proptest! {
         );
         let ebs_pack = evaluate_pack(std::slice::from_ref(&ebs));
         prop_assert_eq!(ebs_pack.len(), 1);
-        prop_assert_eq!(ebs_pack[0].id, CheckId::UnreferencedEbsSnapshot);
-        prop_assert_eq!(ebs_pack[0].evidence.age_days, Some(age_days));
+        let ebs_result = ebs_pack.first()
+            .ok_or_else(|| TestCaseError::fail("missing EBS pack result"))?;
+        prop_assert_eq!(ebs_result.id, CheckId::UnreferencedEbsSnapshot);
+        prop_assert_eq!(ebs_result.evidence.age_days, Some(age_days));
         prop_assert_eq!(
-            matches!(ebs_pack[0].disposition, Disposition::Finding {
+            matches!(ebs_result.disposition, Disposition::Finding {
                 class: FindingClass::Waste,
                 reason: FindingReason::UnreferencedEbsSnapshot,
             }),
@@ -1632,17 +1664,21 @@ proptest! {
             None,
             "USD",
             BillingPeriod::Monthly,
-        ).expect("EBS pack projection succeeds");
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(ebs_rows.len(), if rds_accepted { 1 } else { 0 });
         if rds_accepted {
-            prop_assert_eq!(ebs_rows[0].finding_id(), finding.stable_id());
+            let ebs_row = ebs_rows.first()
+                .ok_or_else(|| TestCaseError::fail("missing EBS consumer row"))?;
+            prop_assert_eq!(ebs_row.finding_id(), finding.stable_id());
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &ebs_rows).expect("EBS CSV encodes"),
+                encode_savings_csv(&view, &safe, &ebs_rows)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
             );
         } else {
             prop_assert_eq!(
-                encode_savings_csv(&view, &safe, &ebs_rows).expect("empty EBS CSV encodes"),
+                encode_savings_csv(&view, &safe, &ebs_rows)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SAVINGS_CSV_HEADER,
             );
         }
@@ -1653,8 +1689,8 @@ proptest! {
 fn exact_duplicate_ebs_pack_projects_one_consumer_row() -> Result<(), Box<dyn Error>> {
     let pack = evaluate_pack(&[ebs_p_evidence(), ebs_p_evidence(), ebs_p_evidence()]);
     assert_eq!(pack.len(), 1);
-    assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
-    assert_eq!(pack[0].evidence.snapshot_id, EBS_ARN);
+    assert_eq!(item(&pack, 0)?.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(item(&pack, 0)?.evidence.snapshot_id, EBS_ARN);
 
     let finding = ebs_snapshot_finding()?;
     let view = ebs_snapshot_view(&finding)?;

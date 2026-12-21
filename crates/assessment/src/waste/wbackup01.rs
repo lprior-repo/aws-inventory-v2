@@ -1132,14 +1132,19 @@ pub fn classify_old_manual(
 ) -> CoreOutcome {
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
-            let age = (w as i128) - (c as i128);
-            if age < 0 || age > i64::MAX as i128 {
+            let age = i128::from(w) - i128::from(c);
+            if age < 0 || age > i128::from(i64::MAX) {
                 CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
                 }
             } else {
-                let age_days = age as i64;
+                let Ok(age_days) = i64::try_from(age) else {
+                    return CoreOutcome::InvalidObservation {
+                        created_at_epoch_day: c,
+                        window_end_epoch_day: w,
+                    };
+                };
                 match manual {
                     Observed::Missing | Observed::Partial => CoreOutcome::MissingManualFlag,
                     Observed::Known(false) => CoreOutcome::NotManual,
@@ -1182,14 +1187,19 @@ pub fn classify_unreferenced_ebs(
 ) -> CoreOutcome {
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
-            let age = (w as i128) - (c as i128);
-            if age < 0 || age > i64::MAX as i128 {
+            let age = i128::from(w) - i128::from(c);
+            if age < 0 || age > i128::from(i64::MAX) {
                 CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
                 }
             } else {
-                let age_days = age as i64;
+                let Ok(age_days) = i64::try_from(age) else {
+                    return CoreOutcome::InvalidObservation {
+                        created_at_epoch_day: c,
+                        window_end_epoch_day: w,
+                    };
+                };
                 if age_days < OLD_SNAPSHOT_AGE_DAYS {
                     CoreOutcome::BelowAgeThreshold {
                         observed_age_days: age_days,
@@ -1268,9 +1278,9 @@ pub fn decide_duplicate(
 pub(crate) fn publication_evidence_for(facts: EvidenceFacts) -> PublicationEvidence {
     let age_days = match (facts.created_at_epoch_day, facts.window_end_epoch_day) {
         (Observed::Known(created), Observed::Known(window_end)) => {
-            let age = (window_end as i128) - (created as i128);
-            if age >= 0 && age <= i64::MAX as i128 {
-                Some(age as i64)
+            let age = i128::from(window_end) - i128::from(created);
+            if age >= 0 && age <= i128::from(i64::MAX) {
+                i64::try_from(age).ok()
             } else {
                 None
             }
@@ -1554,10 +1564,12 @@ fn observation_interval_matches(
 ) -> bool {
     match window_end_epoch_day {
         Observed::Known(window_end_epoch_day) => {
-            let observed_at_epoch_day = (observed_at_ms / 86_400_000) as i64;
+            let Ok(observed_at_epoch_day) = i64::try_from(observed_at_ms / 86_400_000) else {
+                return false;
+            };
             let days_since_window_end =
-                observed_at_epoch_day as i128 - window_end_epoch_day as i128;
-            days_since_window_end >= 0 && days_since_window_end <= evidence_period as i128
+                i128::from(observed_at_epoch_day) - i128::from(window_end_epoch_day);
+            days_since_window_end >= 0 && days_since_window_end <= i128::from(evidence_period)
         }
         Observed::Missing | Observed::Partial => false,
     }
@@ -1575,7 +1587,7 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
         ev.evidence_period,
     ))
     .then_some((
-        (ev.observed_at_ms / 86_400_000) as i64,
+        i64::try_from(ev.observed_at_ms / 86_400_000).ok()?,
         window_end_epoch_day,
     ))
 }
