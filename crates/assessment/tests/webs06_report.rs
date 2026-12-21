@@ -35,6 +35,8 @@ use inventory_assessment::waste::webs06::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 
 const STANDARD_SKU: &str = "STORAGE-CAPACITY-STANDARD";
 const GP3_SKU: &str = "STORAGE-CAPACITY-GP3";
@@ -518,6 +520,68 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
     Ok(())
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(0xA1B0_6001),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_batch_prices_only_the_independently_qualified_policy(
+        standard_gib in 1i128..101,
+        gp3_gib in 1i128..101,
+        used_gib in 0i128..101,
+        threshold in 1i128..1001,
+    ) {
+        prop_assume!(used_gib <= gp3_gib);
+        let rates = EbsRates::fully_proven();
+        let standard = VolumeEvidence {
+            volume_id: VolumeId(101),
+            volume_type: VolumeType::Standard,
+            provisioned_gib: standard_gib,
+            guest_filesystem: None,
+            lookback_hours: 24,
+            protection: Protection::Unprotected,
+        };
+        let gp3 = VolumeEvidence {
+            volume_id: VolumeId(102),
+            volume_type: VolumeType::Gp3,
+            provisioned_gib: gp3_gib,
+            guest_filesystem: Some(FilesystemObservation {
+                used_gib,
+                window_complete: true,
+            }),
+            lookback_hours: 24,
+            protection: Protection::Unprotected,
+        };
+
+        // Independent bounded integer oracle: known rates are 10−8 and 8
+        // micro-USD/GiB-month; these ranges cannot overflow i128.
+        let legacy_delta = standard_gib * 2;
+        let target_gib = (used_gib * 115 + 99) / 100;
+        let removable_gib = (gp3_gib - target_gib).max(0);
+        let oversized_delta = removable_gib * 8;
+        let results = evaluate_webs06(&[standard, gp3], rates, threshold);
+
+        prop_assert_eq!(results.len(), 2);
+        prop_assert_eq!(results[0].check_id, CheckId::LegacyMagneticRateGap);
+        prop_assert_eq!(results[0].volume_id, standard.volume_id);
+        prop_assert_eq!(
+            results[0].priced_monthly,
+            (legacy_delta >= threshold).then_some(legacy_delta),
+        );
+        prop_assert_eq!(results[0].unpriced_reason, None);
+        prop_assert_eq!(results[1].check_id, CheckId::OversizedFilesystem);
+        prop_assert_eq!(results[1].volume_id, gp3.volume_id);
+        prop_assert_eq!(
+            results[1].priced_monthly,
+            (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta),
+        );
+        prop_assert_eq!(results[1].unpriced_reason, None);
+    }
+}
+
 #[test]
 fn public_batch_rejects_conflicting_snapshots_regardless_of_order() -> Result<(), Box<dyn Error>> {
     let rates = rates_from_index("USD")?;
@@ -536,6 +600,7 @@ fn public_batch_rejects_conflicting_snapshots_regardless_of_order() -> Result<()
     assert!(evaluate_webs06(&[gp3, standard], rates, 100).is_empty());
     Ok(())
 }
+
 #[test]
 fn dollar_decimal_scale_is_exact_across_the_micros_boundary() -> Result<(), Box<dyn Error>> {
     // 999999 -> 0.999999; 1000000 -> 1.000000; 1000001 -> 1.000001, each
