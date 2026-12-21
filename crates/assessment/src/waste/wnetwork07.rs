@@ -1,0 +1,838 @@
+//! aiwnetwork07 — evidence-gated Network retained-charge policies.
+//!
+//! The pure core never turns a hygiene flag into a bill. A match requires a
+//! deployed subject, a complete lookback and dependency/region scope, and a
+//! quantity bound to that interval. Only the production pricing adapter may
+//! supply the corresponding charge and its provenance.
+
+#[cfg(inventory_verus)]
+use vstd::arithmetic::div_mod::rust_div;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+pub mod consumer;
+
+pub const HOUR_SCALE: i128 = 10_000_000_000;
+pub const LOOKBACK_HOURS: i64 = 720;
+/// p01 Money stores USD in 1e-10 units; one integer cent is 1e8 units.
+#[cfg(not(flux))]
+pub const SCALED_UNITS_PER_MINOR: i128 = 100_000_000;
+
+/// Convert the production money scale without allowing a negative price to
+/// collapse to zero. The divisor is nonzero and positive, so checked_div is
+/// total for every nonnegative input; None remains an explicit adapter error.
+#[cfg(not(flux))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == scaled_to_minor_spec(scaled),
+))]
+pub fn scaled_to_minor(scaled: i128) -> Option<i128> {
+    if scaled < 0 {
+        Some(scaled)
+    } else {
+        scaled.checked_div(SCALED_UNITS_PER_MINOR)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PolicyId {
+    UnreferencedEndpoint,
+    DisabledRegionRetainedAddress,
+}
+
+impl PolicyId {
+    /// Stable machine-readable identity for findings and report consumers.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnreferencedEndpoint => "wnetwork07.unreferenced_endpoint",
+            Self::DisabledRegionRetainedAddress => "wnetwork07.disabled_region_retained_address",
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkKind {
+    VpcEndpoint,
+    PublicIpv4,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Currency {
+    Usd,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceSource {
+    AwsPriceIndex,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnknownReason {
+    MissingDeployment,
+    MissingObservationInterval,
+    InvalidObservationInterval,
+    MissingDependencyScope,
+    MissingRegionStatus,
+    MissingRetentionEvidence,
+    MissingQuantity,
+    InvalidQuantity,
+    QuantityIntervalMismatch,
+    MissingPrice,
+    MissingPriceProvenance,
+    InvalidPrice,
+    ConflictingEvidence,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnpricedReason {
+    RateUnavailable,
+    AmbiguousRate,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guidance {
+    None,
+    NeedsPricing,
+    ReviewRemediation,
+    BlockedByProtection,
+    BlockedByRetention,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    Priced { amount_minor: i128 },
+    BelowThreshold { amount_minor: i128 },
+    Unpriced(UnpricedReason),
+    NoMatch,
+    Unknown(UnknownReason),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Interval {
+    pub start_hour: i64,
+    pub end_hour: i64,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DependencyScope {
+    Complete { active_references: u64 },
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub deployed: Option<bool>,
+    pub interval: Option<Interval>,
+    pub dependency_scope: Option<DependencyScope>,
+    pub region_enabled: Option<bool>,
+    pub address_retained: Option<bool>,
+    pub protected: bool,
+    pub retention_required: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChargeEvidence {
+    pub quantity_scaled: Option<i128>,
+    pub amount_minor: Option<i128>,
+    pub currency: Option<Currency>,
+    pub source: Option<PriceSource>,
+    pub provenance_present: bool,
+    pub unpriced_reason: Option<UnpricedReason>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assessment {
+    pub id: PolicyId,
+    pub kind: NetworkKind,
+    pub evidence: Evidence,
+    pub charge: ChargeEvidence,
+    pub decision: Decision,
+    pub guidance: Guidance,
+}
+
+impl Assessment {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub const fn savings_minor(&self) -> Option<i128> {
+        match self.decision {
+            Decision::Priced { amount_minor } => Some(amount_minor),
+            _ => None,
+        }
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub const fn observed_charge_minor(&self) -> Option<i128> {
+        match self.decision {
+            Decision::Priced { amount_minor } | Decision::BelowThreshold { amount_minor } => {
+                Some(amount_minor)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub id: PolicyId,
+    pub eligible_kind: NetworkKind,
+    pub aws_source: &'static str,
+    pub units: &'static str,
+    pub evidenced_signal: &'static str,
+    pub threshold_minor: i128,
+    pub lookback_hours: i64,
+    pub exclusions: &'static str,
+    pub remediation: &'static str,
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+pub const POLICIES: [Policy; 2] = [
+    Policy {
+        id: PolicyId::UnreferencedEndpoint,
+        eligible_kind: NetworkKind::VpcEndpoint,
+        aws_source: "AWS::EC2::VPCEndpoint + complete VPC dependency inventory",
+        units: "scaled endpoint-hours and USD minor units",
+        evidenced_signal: "deployed endpoint with zero active references for the full lookback",
+        threshold_minor: 100,
+        lookback_hours: LOOKBACK_HOURS,
+        exclusions: "active references, incomplete dependency scope, protected endpoints",
+        remediation: "review then remove the unreferenced VPC endpoint; protection blocks cleanup",
+    },
+    Policy {
+        id: PolicyId::DisabledRegionRetainedAddress,
+        eligible_kind: NetworkKind::PublicIpv4,
+        aws_source: "AWS::EC2::EIP + regional enablement and address retention inventory",
+        units: "scaled address-hours and USD minor units",
+        evidenced_signal: "retained address in an evidenced disabled region for the full lookback",
+        threshold_minor: 200,
+        lookback_hours: LOOKBACK_HOURS,
+        exclusions: "enabled regions, released addresses, retention locks, protected addresses",
+        remediation: "review region re-enablement then release; retention blocks cleanup",
+    },
+];
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_kind_spec(id)))]
+pub const fn policy_kind(id: PolicyId) -> NetworkKind {
+    match id {
+        PolicyId::UnreferencedEndpoint => NetworkKind::VpcEndpoint,
+        PolicyId::DisabledRegionRetainedAddress => NetworkKind::PublicIpv4,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_spec(id)))]
+pub const fn threshold_for(id: PolicyId) -> i128 {
+    match id {
+        PolicyId::UnreferencedEndpoint => 100,
+        PolicyId::DisabledRegionRetainedAddress => 200,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == priced_spec(amount, threshold),
+))]
+#[cfg_attr(flux, flux::sig(fn(amount: i128[@a], threshold: i128[@t]) -> bool[a > 0 && a >= t]))]
+pub fn priced(amount: i128, threshold: i128) -> bool {
+    amount > 0 && amount >= threshold
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_valid_spec(interval)))]
+pub const fn interval_valid(interval: Interval) -> bool {
+    interval.end_hour as i128 - interval.start_hour as i128 == LOOKBACK_HOURS as i128
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn scaled_to_minor_spec(scaled: i128) -> Option<i128> {
+        if scaled < 0 {
+            Some(scaled)
+        } else {
+            Some(rust_div(scaled as int, SCALED_UNITS_PER_MINOR as int) as i128)
+        }
+    }
+
+    pub open spec fn policy_kind_spec(id: PolicyId) -> NetworkKind {
+        match id {
+            PolicyId::UnreferencedEndpoint => NetworkKind::VpcEndpoint,
+            PolicyId::DisabledRegionRetainedAddress => NetworkKind::PublicIpv4,
+        }
+    }
+
+    pub open spec fn threshold_spec(id: PolicyId) -> i128 {
+        match id {
+            PolicyId::UnreferencedEndpoint => 100,
+            PolicyId::DisabledRegionRetainedAddress => 200,
+        }
+    }
+
+    pub open spec fn priced_spec(amount: i128, threshold: i128) -> bool {
+        amount > 0 && amount >= threshold
+    }
+
+    pub open spec fn interval_valid_spec(interval: Interval) -> bool {
+        interval.end_hour as i128 - interval.start_hour as i128 == LOOKBACK_HOURS as i128
+    }
+
+    pub open spec fn decision_spec(
+        id: PolicyId,
+        kind: NetworkKind,
+        evidence: Evidence,
+        charge: ChargeEvidence,
+    ) -> Decision {
+        if kind != policy_kind_spec(id) {
+            Decision::NoMatch
+        } else {
+            match evidence.deployed {
+                None => Decision::Unknown(UnknownReason::MissingDeployment),
+                Some(false) => Decision::NoMatch,
+                Some(true) => match evidence.interval {
+                    None => Decision::Unknown(UnknownReason::MissingObservationInterval),
+                    Some(interval) if !interval_valid_spec(interval) => {
+                        Decision::Unknown(UnknownReason::InvalidObservationInterval)
+                    }
+                    Some(_) if id == PolicyId::UnreferencedEndpoint => {
+                        endpoint_decision_spec(evidence, charge)
+                    }
+                    Some(_) => address_decision_spec(evidence, charge),
+                },
+            }
+        }
+    }
+
+    pub open spec fn endpoint_decision_spec(evidence: Evidence, charge: ChargeEvidence) -> Decision {
+        match evidence.dependency_scope {
+            None => Decision::Unknown(UnknownReason::MissingDependencyScope),
+            Some(DependencyScope::Complete { active_references }) if active_references > 0 => {
+                Decision::NoMatch
+            }
+            Some(DependencyScope::Complete { .. }) => charge_decision_spec(
+                charge,
+                threshold_spec(PolicyId::UnreferencedEndpoint),
+            ),
+        }
+    }
+
+    pub open spec fn address_decision_spec(evidence: Evidence, charge: ChargeEvidence) -> Decision {
+        match evidence.region_enabled {
+            None => Decision::Unknown(UnknownReason::MissingRegionStatus),
+            Some(true) => Decision::NoMatch,
+            Some(false) => match evidence.address_retained {
+                None => Decision::Unknown(UnknownReason::MissingRetentionEvidence),
+                Some(false) => Decision::NoMatch,
+                Some(true) => charge_decision_spec(
+                    charge,
+                    threshold_spec(PolicyId::DisabledRegionRetainedAddress),
+                ),
+            },
+        }
+    }
+
+    pub open spec fn charge_conflict_spec(charge: ChargeEvidence) -> bool {
+        match charge.amount_minor {
+            Some(_) => match charge.unpriced_reason {
+                Some(_) => true,
+                None => false,
+            },
+            None => match charge.currency {
+                Some(_) => true,
+                None => match charge.source {
+                    Some(_) => true,
+                    None => charge.provenance_present,
+                },
+            },
+        }
+    }
+
+    pub open spec fn charge_decision_spec(charge: ChargeEvidence, threshold: i128) -> Decision {
+        if charge_conflict_spec(charge) {
+            Decision::Unknown(UnknownReason::ConflictingEvidence)
+        } else {
+            match charge.quantity_scaled {
+                None => Decision::Unknown(UnknownReason::MissingQuantity),
+                Some(quantity) if quantity < 0 => Decision::Unknown(UnknownReason::InvalidQuantity),
+                Some(quantity) if quantity != LOOKBACK_HOURS as i128 * HOUR_SCALE => {
+                    Decision::Unknown(UnknownReason::QuantityIntervalMismatch)
+                }
+                Some(_) => match charge.amount_minor {
+                    None => match charge.unpriced_reason {
+                        Some(reason) => Decision::Unpriced(reason),
+                        None => Decision::Unknown(UnknownReason::MissingPrice),
+                    },
+                    Some(amount) if amount < 0 => Decision::Unknown(UnknownReason::InvalidPrice),
+                    Some(amount) => match charge.currency {
+                        None => Decision::Unknown(UnknownReason::MissingPriceProvenance),
+                        Some(_) => match charge.source {
+                            None => Decision::Unknown(UnknownReason::MissingPriceProvenance),
+                            Some(_) if !charge.provenance_present => {
+                                Decision::Unknown(UnknownReason::MissingPriceProvenance)
+                            }
+                            Some(_) if priced_spec(amount, threshold) => {
+                                Decision::Priced { amount_minor: amount }
+                            }
+                            Some(_) => Decision::BelowThreshold { amount_minor: amount },
+                        },
+                    },
+                },
+            }
+        }
+    }
+
+    pub open spec fn guidance_spec(evidence: Evidence, decision: Decision) -> Guidance {
+        match decision {
+            Decision::Priced { .. } if evidence.protected => Guidance::BlockedByProtection,
+            Decision::Priced { .. } if evidence.retention_required => Guidance::BlockedByRetention,
+            Decision::Priced { .. } => Guidance::ReviewRemediation,
+            Decision::Unpriced(_) => Guidance::NeedsPricing,
+            _ => Guidance::None,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == charge_conflict_spec(charge),
+))]
+pub fn charge_conflict(charge: ChargeEvidence) -> bool {
+    match charge.amount_minor {
+        Some(_) => match charge.unpriced_reason {
+            Some(_) => true,
+            None => false,
+        },
+        None => match charge.currency {
+            Some(_) => true,
+            None => match charge.source {
+                Some(_) => true,
+                None => charge.provenance_present,
+            },
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == charge_decision_spec(charge, threshold),
+))]
+pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
+    if charge_conflict(charge) {
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    } else {
+        match charge.quantity_scaled {
+            None => Decision::Unknown(UnknownReason::MissingQuantity),
+            Some(quantity) if quantity < 0 => Decision::Unknown(UnknownReason::InvalidQuantity),
+            Some(quantity) if quantity != LOOKBACK_HOURS as i128 * HOUR_SCALE => {
+                Decision::Unknown(UnknownReason::QuantityIntervalMismatch)
+            }
+            Some(_) => match charge.amount_minor {
+                None => match charge.unpriced_reason {
+                    Some(reason) => Decision::Unpriced(reason),
+                    None => Decision::Unknown(UnknownReason::MissingPrice),
+                },
+                Some(amount) if amount < 0 => Decision::Unknown(UnknownReason::InvalidPrice),
+                Some(amount) => match charge.currency {
+                    None => Decision::Unknown(UnknownReason::MissingPriceProvenance),
+                    Some(_) => match charge.source {
+                        None => Decision::Unknown(UnknownReason::MissingPriceProvenance),
+                        Some(_) if !charge.provenance_present => {
+                            Decision::Unknown(UnknownReason::MissingPriceProvenance)
+                        }
+                        Some(_) if priced(amount, threshold) => Decision::Priced {
+                            amount_minor: amount,
+                        },
+                        Some(_) => Decision::BelowThreshold {
+                            amount_minor: amount,
+                        },
+                    },
+                },
+            },
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == endpoint_decision_spec(evidence, charge),
+))]
+pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
+    match evidence.dependency_scope {
+        None => Decision::Unknown(UnknownReason::MissingDependencyScope),
+        Some(DependencyScope::Complete { active_references }) if active_references > 0 => {
+            Decision::NoMatch
+        }
+        Some(DependencyScope::Complete { .. }) => {
+            charge_decision(charge, threshold_for(PolicyId::UnreferencedEndpoint))
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == address_decision_spec(evidence, charge),
+))]
+pub fn address_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
+    match evidence.region_enabled {
+        None => Decision::Unknown(UnknownReason::MissingRegionStatus),
+        Some(true) => Decision::NoMatch,
+        Some(false) => match evidence.address_retained {
+            None => Decision::Unknown(UnknownReason::MissingRetentionEvidence),
+            Some(false) => Decision::NoMatch,
+            Some(true) => charge_decision(
+                charge,
+                threshold_for(PolicyId::DisabledRegionRetainedAddress),
+            ),
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == decision_spec(id, kind, evidence, charge),
+))]
+pub fn decide(
+    id: PolicyId,
+    kind: NetworkKind,
+    evidence: Evidence,
+    charge: ChargeEvidence,
+) -> Decision {
+    if kind != policy_kind(id) {
+        Decision::NoMatch
+    } else {
+        match evidence.deployed {
+            None => Decision::Unknown(UnknownReason::MissingDeployment),
+            Some(false) => Decision::NoMatch,
+            Some(true) => match evidence.interval {
+                None => Decision::Unknown(UnknownReason::MissingObservationInterval),
+                Some(interval) if !interval_valid(interval) => {
+                    Decision::Unknown(UnknownReason::InvalidObservationInterval)
+                }
+                Some(_) if id == PolicyId::UnreferencedEndpoint => {
+                    endpoint_decision(evidence, charge)
+                }
+                Some(_) => address_decision(evidence, charge),
+            },
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == guidance_spec(evidence, decision),
+))]
+pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
+    match decision {
+        Decision::Priced { .. } if evidence.protected => Guidance::BlockedByProtection,
+        Decision::Priced { .. } if evidence.retention_required => Guidance::BlockedByRetention,
+        Decision::Priced { .. } => Guidance::ReviewRemediation,
+        Decision::Unpriced(_) => Guidance::NeedsPricing,
+        _ => Guidance::None,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.decision == decision_spec(id, kind, evidence, charge)
+    && result.guidance == guidance_spec(evidence, result.decision),
+))]
+pub fn assess(
+    id: PolicyId,
+    kind: NetworkKind,
+    evidence: Evidence,
+    charge: ChargeEvidence,
+) -> Assessment {
+    let decision = decide(id, kind, evidence, charge);
+    Assessment {
+        id,
+        kind,
+        evidence,
+        charge,
+        decision,
+        guidance: guidance(evidence, decision),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn evidence() -> Evidence {
+        Evidence {
+            deployed: Some(true),
+            interval: Some(Interval {
+                start_hour: 100,
+                end_hour: 820,
+            }),
+            dependency_scope: Some(DependencyScope::Complete {
+                active_references: 0,
+            }),
+            region_enabled: Some(false),
+            address_retained: Some(true),
+            protected: false,
+            retention_required: false,
+        }
+    }
+
+    fn charge(amount_minor: Option<i128>) -> ChargeEvidence {
+        ChargeEvidence {
+            quantity_scaled: Some(LOOKBACK_HOURS as i128 * HOUR_SCALE),
+            amount_minor,
+            currency: if amount_minor.is_some() {
+                Some(Currency::Usd)
+            } else {
+                None
+            },
+            source: if amount_minor.is_some() {
+                Some(PriceSource::AwsPriceIndex)
+            } else {
+                None
+            },
+            provenance_present: amount_minor.is_some(),
+            unpriced_reason: None,
+        }
+    }
+
+    fn assess_with(id: PolicyId, evidence: Evidence, charge: ChargeEvidence) -> Assessment {
+        assess(id, policy_kind(id), evidence, charge)
+    }
+
+    #[test]
+    fn policy_ids_are_stable_and_distinct() {
+        assert_eq!(
+            PolicyId::UnreferencedEndpoint.as_str(),
+            "wnetwork07.unreferenced_endpoint"
+        );
+        assert_eq!(
+            PolicyId::DisabledRegionRetainedAddress.as_str(),
+            "wnetwork07.disabled_region_retained_address"
+        );
+        assert_ne!(
+            PolicyId::UnreferencedEndpoint.as_str(),
+            PolicyId::DisabledRegionRetainedAddress.as_str()
+        );
+    }
+
+    #[test]
+    fn table_thresholds_are_exact_at_both_boundaries() {
+        for policy in POLICIES {
+            assert_eq!(policy.eligible_kind, policy_kind(policy.id));
+            assert_eq!(policy.threshold_minor, threshold_for(policy.id));
+            assert_eq!(policy.lookback_hours, LOOKBACK_HOURS);
+            let below = assess_with(
+                policy.id,
+                evidence(),
+                charge(Some(policy.threshold_minor - 1)),
+            );
+            assert_eq!(
+                below.decision,
+                Decision::BelowThreshold {
+                    amount_minor: policy.threshold_minor - 1,
+                }
+            );
+            let exact = assess_with(policy.id, evidence(), charge(Some(policy.threshold_minor)));
+            assert_eq!(
+                exact.decision,
+                Decision::Priced {
+                    amount_minor: policy.threshold_minor,
+                }
+            );
+            assert_eq!(exact.savings_minor(), Some(policy.threshold_minor));
+            let above = assess_with(
+                policy.id,
+                evidence(),
+                charge(Some(policy.threshold_minor + 1)),
+            );
+            assert_eq!(
+                above.decision,
+                Decision::Priced {
+                    amount_minor: policy.threshold_minor + 1,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn missing_and_invalid_evidence_never_becomes_a_price() {
+        let id = PolicyId::UnreferencedEndpoint;
+        let mut missing = evidence();
+        missing.dependency_scope = None;
+        assert_eq!(
+            assess_with(id, missing, charge(Some(100))).decision,
+            Decision::Unknown(UnknownReason::MissingDependencyScope)
+        );
+        let mut interval = evidence();
+        interval.interval = Some(Interval {
+            start_hour: 0,
+            end_hour: 719,
+        });
+        assert_eq!(
+            assess_with(id, interval, charge(Some(100))).decision,
+            Decision::Unknown(UnknownReason::InvalidObservationInterval)
+        );
+        let mut quantity = charge(Some(100));
+        quantity.quantity_scaled = Some(HOUR_SCALE);
+        assert_eq!(
+            assess_with(id, evidence(), quantity).decision,
+            Decision::Unknown(UnknownReason::QuantityIntervalMismatch)
+        );
+        let mut provenance = charge(Some(100));
+        provenance.provenance_present = false;
+        assert_eq!(
+            assess_with(id, evidence(), provenance).decision,
+            Decision::Unknown(UnknownReason::MissingPriceProvenance)
+        );
+        assert_eq!(
+            assess_with(id, evidence(), charge(None)).decision,
+            Decision::Unknown(UnknownReason::MissingPrice)
+        );
+    }
+
+    #[test]
+    fn contradictory_charge_evidence_fails_closed() {
+        let mut conflict = charge(Some(100));
+        conflict.unpriced_reason = Some(UnpricedReason::RateUnavailable);
+        let result = assess_with(PolicyId::UnreferencedEndpoint, evidence(), conflict);
+        assert_eq!(
+            result.decision,
+            Decision::Unknown(UnknownReason::ConflictingEvidence)
+        );
+        assert_eq!(result.savings_minor(), None);
+        assert_eq!(result.observed_charge_minor(), None);
+    }
+
+    #[test]
+    fn matches_are_isolated_and_unpriced_is_explicit() {
+        let endpoint = PolicyId::UnreferencedEndpoint;
+        let mut active = evidence();
+        active.dependency_scope = Some(DependencyScope::Complete {
+            active_references: 1,
+        });
+        assert_eq!(
+            assess_with(endpoint, active, charge(Some(100))).decision,
+            Decision::NoMatch
+        );
+        assert_eq!(
+            assess(
+                endpoint,
+                NetworkKind::PublicIpv4,
+                evidence(),
+                charge(Some(100))
+            )
+            .decision,
+            Decision::NoMatch
+        );
+
+        let address = PolicyId::DisabledRegionRetainedAddress;
+        let mut enabled = evidence();
+        enabled.region_enabled = Some(true);
+        assert_eq!(
+            assess_with(address, enabled, charge(Some(200))).decision,
+            Decision::NoMatch
+        );
+        let mut released = evidence();
+        released.address_retained = Some(false);
+        assert_eq!(
+            assess_with(address, released, charge(Some(200))).decision,
+            Decision::NoMatch
+        );
+
+        let mut unpriced = charge(None);
+        unpriced.unpriced_reason = Some(UnpricedReason::AmbiguousRate);
+        unpriced.provenance_present = false;
+        let result = assess_with(address, evidence(), unpriced);
+        assert_eq!(
+            result.decision,
+            Decision::Unpriced(UnpricedReason::AmbiguousRate)
+        );
+        assert_eq!(result.guidance, Guidance::NeedsPricing);
+        assert_eq!(result.observed_charge_minor(), None);
+        assert_eq!(result.savings_minor(), None);
+    }
+
+    #[test]
+    fn every_required_evidence_field_fails_closed_when_removed() {
+        let endpoint = PolicyId::UnreferencedEndpoint;
+        let address = PolicyId::DisabledRegionRetainedAddress;
+        let mut deployed = evidence();
+        deployed.deployed = None;
+        assert_eq!(
+            assess_with(endpoint, deployed, charge(Some(100))).decision,
+            Decision::Unknown(UnknownReason::MissingDeployment)
+        );
+        let mut interval = evidence();
+        interval.interval = None;
+        assert_eq!(
+            assess_with(endpoint, interval, charge(Some(100))).decision,
+            Decision::Unknown(UnknownReason::MissingObservationInterval)
+        );
+        let mut region = evidence();
+        region.region_enabled = None;
+        assert_eq!(
+            assess_with(address, region, charge(Some(200))).decision,
+            Decision::Unknown(UnknownReason::MissingRegionStatus)
+        );
+        let mut retained = evidence();
+        retained.address_retained = None;
+        assert_eq!(
+            assess_with(address, retained, charge(Some(200))).decision,
+            Decision::Unknown(UnknownReason::MissingRetentionEvidence)
+        );
+        let mut quantity = charge(Some(100));
+        quantity.quantity_scaled = None;
+        assert_eq!(
+            assess_with(endpoint, evidence(), quantity).decision,
+            Decision::Unknown(UnknownReason::MissingQuantity)
+        );
+        let mut currency = charge(Some(100));
+        currency.currency = None;
+        assert_eq!(
+            assess_with(endpoint, evidence(), currency).decision,
+            Decision::Unknown(UnknownReason::MissingPriceProvenance)
+        );
+        let mut source = charge(Some(100));
+        source.source = None;
+        assert_eq!(
+            assess_with(endpoint, evidence(), source).decision,
+            Decision::Unknown(UnknownReason::MissingPriceProvenance)
+        );
+        let mut negative_quantity = charge(Some(100));
+        negative_quantity.quantity_scaled = Some(-1);
+        assert_eq!(
+            assess_with(endpoint, evidence(), negative_quantity).decision,
+            Decision::Unknown(UnknownReason::InvalidQuantity)
+        );
+        assert_eq!(
+            assess_with(endpoint, evidence(), charge(Some(-1))).decision,
+            Decision::Unknown(UnknownReason::InvalidPrice)
+        );
+    }
+
+    #[test]
+    fn protection_and_retention_block_cleanup_not_measurement() {
+        let id = PolicyId::DisabledRegionRetainedAddress;
+        let mut protected = evidence();
+        protected.protected = true;
+        let result = assess_with(id, protected, charge(Some(200)));
+        assert_eq!(result.decision, Decision::Priced { amount_minor: 200 });
+        assert_eq!(result.guidance, Guidance::BlockedByProtection);
+        assert_eq!(result.savings_minor(), Some(200));
+
+        let mut retained = evidence();
+        retained.retention_required = true;
+        let result = assess_with(id, retained, charge(Some(201)));
+        assert_eq!(result.guidance, Guidance::BlockedByRetention);
+        assert_eq!(result.savings_minor(), Some(201));
+    }
+}

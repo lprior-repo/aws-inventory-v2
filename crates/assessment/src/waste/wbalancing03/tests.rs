@@ -1,0 +1,1491 @@
+use super::*;
+use crate::evidence::fact::EvidenceReference;
+use crate::prices::p01::PriceDate as ProductionPriceDate;
+use crate::prices::p02::{PriceIndex, ingest_offer_file};
+
+const ACCOUNT: &str = "123456789012";
+const OTHER_ACCOUNT: &str = "210987654321";
+const REGION: &str = "us-east-1";
+const WEST_REGION: &str = "us-west-2";
+const RESOURCE: &str = "tg-0abc123";
+const OTHER_RESOURCE: &str = "tg-0abc124";
+const ASSESSED_EVIDENCE_REFERENCE: [u8; 32] = [91; 32];
+
+fn evidence_reference() -> EvidenceReference {
+    EvidenceReference::from_bytes(ASSESSED_EVIDENCE_REFERENCE)
+}
+
+fn interval() -> Interval {
+    Interval {
+        start_ms: 1_000_000,
+        end_ms: 1_000_000 + LOOKBACK_MS,
+        complete: true,
+    }
+}
+
+fn subject(kind: ResourceKind, id: u64) -> Subject {
+    Subject {
+        kind,
+        id,
+        scope: 77,
+        account: account_identity(ACCOUNT),
+        resource: resource_identity(RESOURCE),
+        region: region_id(REGION),
+    }
+}
+
+fn target(quantity: i128) -> Request {
+    Request {
+        check: CheckId::UnattachedTargetGroup,
+        evidence: Evidence {
+            subject: Some(subject(ResourceKind::TargetGroup, 11)),
+            interval: Some(interval()),
+            source: Some(AwsSource::Elbv2DescribeTargetGroups),
+            unit: Some(Unit::TargetGroupHours),
+            provenance: Some(Provenance::AwsApi(41)),
+            evidence_reference: ASSESSED_EVIDENCE_REFERENCE,
+            dependency_scope: Some(DependencyScope {
+                scope: 77,
+                complete: true,
+            }),
+            signal: Some(Signal::TargetGroup {
+                max_attachments: Some(0),
+                unattached_hours: Some(quantity),
+            }),
+            protection: Protection::None,
+        },
+    }
+}
+
+fn capacity(quantity: i128) -> Request {
+    Request {
+        check: CheckId::UnusedCapacityReservation,
+        evidence: Evidence {
+            subject: Some(subject(ResourceKind::CapacityReservation, 21)),
+            interval: Some(interval()),
+            source: Some(AwsSource::Ec2DescribeCapacityReservations),
+            unit: Some(Unit::InstanceHours),
+            provenance: Some(Provenance::AwsApi(42)),
+            evidence_reference: ASSESSED_EVIDENCE_REFERENCE,
+            dependency_scope: Some(DependencyScope {
+                scope: 77,
+                complete: true,
+            }),
+            signal: Some(Signal::CapacityReservation {
+                total_instances: Some(4),
+                max_available_instances: Some(1),
+                unused_instance_hours: Some(quantity),
+                instance_type: Some(InstanceType::parse("m5.large").unwrap()),
+                platform: Some(InstancePlatform::Linux),
+                tenancy: Some(InstanceTenancy::Shared),
+            }),
+            protection: Protection::None,
+        },
+    }
+}
+
+fn quote(request: Request, quantity: i128, amount_minor: i128) -> Quote {
+    let evidence = request.evidence;
+    Quote {
+        subject: evidence.subject.unwrap(),
+        interval: evidence.interval.unwrap(),
+        source: evidence.source.unwrap(),
+        unit: evidence.unit.unwrap(),
+        provenance: evidence.provenance.unwrap(),
+        evidence_reference: evidence.evidence_reference,
+        instance_type: match evidence.signal {
+            Some(Signal::CapacityReservation { instance_type, .. }) => instance_type,
+            _ => None,
+        },
+        platform: match evidence.signal {
+            Some(Signal::CapacityReservation { platform, .. }) => platform,
+            _ => None,
+        },
+        tenancy: match evidence.signal {
+            Some(Signal::CapacityReservation { tenancy, .. }) => tenancy,
+            _ => None,
+        },
+        price_provenance: Provenance::AwsPrice(1),
+        quantity,
+        amount_minor,
+        currency: *b"USD",
+        rate_date: PriceDate {
+            year: 2026,
+            month: 12,
+            day: 19,
+        },
+    }
+}
+
+const TARGET_SKU: &str = "TG-HOURLY";
+const CAPACITY_SKU: &str = "CR-HOURLY";
+
+fn offer_index_with_usage(
+    region: &str,
+    sku: &str,
+    usage_type: &str,
+    unit: &str,
+    amount: &str,
+    currency: &str,
+) -> PriceIndex {
+    offer_index_with_term(region, sku, usage_type, "OnDemand", unit, amount, currency)
+}
+
+fn offer_index_with_term(
+    region: &str,
+    sku: &str,
+    usage_type: &str,
+    term_type: &str,
+    unit: &str,
+    amount: &str,
+    currency: &str,
+) -> PriceIndex {
+    offer_index_with_terms(
+        region,
+        sku,
+        usage_type,
+        &[term_type],
+        unit,
+        amount,
+        currency,
+    )
+}
+
+fn offer_index_with_terms(
+    region: &str,
+    sku: &str,
+    usage_type: &str,
+    term_types: &[&str],
+    unit: &str,
+    amount: &str,
+    currency: &str,
+) -> PriceIndex {
+    let terms = term_types
+        .iter()
+        .map(|term_type| {
+            let term_amount = if *term_type == "Reserved" {
+                "99"
+            } else {
+                amount
+            };
+            let term = serde_json::json!({
+                "sku": sku,
+                "offerTermCode": format!("{term_type}-term"),
+                "effectiveDate": "2026-12-01",
+                "termAttributes": {},
+                "priceDimensions": {(format!("{sku}.{term_type}.hourly")): {
+                    "rateCode": format!("{sku}.{term_type}.hourly"),
+                    "description": "hourly",
+                    "unit": unit,
+                    "beginRange": "0",
+                    "endRange": "Inf",
+                    "appliesTo": [],
+                    "pricePerUnit": {(currency): term_amount}
+                }}
+            });
+            (
+                (*term_type).to_string(),
+                serde_json::json!({(sku): {(format!("{sku}.{term_type}")): term}}),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let document = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-12-19T23:59:59Z",
+        "products": {(sku): {"sku": sku, "attributes": {
+            "regionCode": region,
+            "servicecode": if sku == TARGET_SKU { "AWSELB" } else { "AmazonEC2" },
+            "usagetype": usage_type
+        }}},
+        "terms": terms
+    });
+    let bytes = serde_json::to_vec(&document).unwrap();
+    ingest_offer_file(
+        inventory_fleet_core::Partition::Aws,
+        inventory_core::inventory::Region::parse(region).unwrap(),
+        &bytes,
+    )
+    .unwrap()
+}
+
+fn offer_index(region: &str, sku: &str, unit: &str, amount: &str, currency: &str) -> PriceIndex {
+    offer_index_with_terms(
+        region,
+        sku,
+        if sku == TARGET_SKU {
+            "TargetGroup-Hours"
+        } else {
+            "Reservation-Hours"
+        },
+        &["OnDemand", "Reserved"],
+        unit,
+        amount,
+        currency,
+    )
+}
+
+fn capacity_price_index(request: Request, amount: &str) -> PriceIndex {
+    let region = request_region(request);
+    let sku = CAPACITY_SKU;
+    let Signal::CapacityReservation {
+        instance_type: Some(instance_type),
+        platform: Some(platform),
+        tenancy: Some(tenancy),
+        ..
+    } = request.evidence.signal.unwrap()
+    else {
+        panic!("capacity price fixture needs typed instance evidence");
+    };
+    let platform_text = match platform {
+        InstancePlatform::Linux => "NA",
+        InstancePlatform::Windows => "Windows",
+    };
+    let operating_system = match platform {
+        InstancePlatform::Linux => "Linux",
+        InstancePlatform::Windows => "Windows",
+    };
+    let license_model = match platform {
+        InstancePlatform::Linux => "No License required",
+        InstancePlatform::Windows => "License included",
+    };
+    let tenancy = match tenancy {
+        InstanceTenancy::Shared => "Shared",
+        InstanceTenancy::Dedicated => "Dedicated",
+        InstanceTenancy::Host => "Host",
+    };
+    let term = serde_json::json!({
+        "sku": sku,
+        "offerTermCode": "OnDemand-term",
+        "effectiveDate": "2026-12-01",
+        "termAttributes": {},
+        "priceDimensions": {(format!("{sku}.OnDemand.hourly")): {
+            "rateCode": format!("{sku}.OnDemand.hourly"),
+            "description": "hourly",
+            "unit": "Hrs",
+            "beginRange": "0",
+            "endRange": "Inf",
+            "appliesTo": [],
+            "pricePerUnit": {"USD": amount}
+        }}
+    });
+    let document = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-12-19T23:59:59Z",
+        "products": {(sku): {"sku": sku, "productFamily": EC2_FAMILY, "attributes": {
+            "instanceType": instance_type.as_str(),
+            "operatingSystem": operating_system,
+            "platform": platform_text,
+            "regionCode": region,
+            "tenancy": tenancy,
+            "licenseModel": license_model,
+            "servicecode": "AmazonEC2"
+        }}},
+        "terms": {"OnDemand": {(sku): {(format!("{sku}.OnDemand")): term}}}
+    });
+    let bytes = serde_json::to_vec(&document).unwrap();
+    ingest_offer_file(
+        inventory_fleet_core::Partition::Aws,
+        inventory_core::inventory::Region::parse(region).unwrap(),
+        &bytes,
+    )
+    .unwrap()
+}
+
+fn request_region(request: Request) -> &'static str {
+    let region = request.evidence.subject.unwrap().region;
+    if region == region_id(WEST_REGION) {
+        WEST_REGION
+    } else {
+        REGION
+    }
+}
+
+fn price_index(request: Request, amount: &str) -> PriceIndex {
+    if matches!(request.check, CheckId::UnusedCapacityReservation) {
+        return capacity_price_index(request, amount);
+    }
+    let sku = match request.check {
+        CheckId::UnattachedTargetGroup => TARGET_SKU,
+        CheckId::UnusedCapacityReservation => CAPACITY_SKU,
+    };
+    let unit = match request.check {
+        CheckId::UnattachedTargetGroup => "Hrs",
+        CheckId::UnusedCapacityReservation => "Hrs",
+    };
+    offer_index(request_region(request), sku, unit, amount, "USD")
+}
+
+fn price(request: Request, scaled_usd_per_hour: i128) -> ProductionPrice {
+    let whole = scaled_usd_per_hour / SCALE;
+    let fractional = scaled_usd_per_hour % SCALE;
+    let amount = if fractional == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{fractional:010}")
+    };
+    let index = price_index(request, &amount);
+    resolve_price(
+        request,
+        &index,
+        match request.check {
+            CheckId::UnattachedTargetGroup => TARGET_SKU,
+            CheckId::UnusedCapacityReservation => CAPACITY_SKU,
+        },
+        request_region(request),
+        ProductionPriceDate::new(2026, 12, 19).unwrap(),
+    )
+    .unwrap()
+}
+fn parsed_price(request: Request, amount: &str) -> ProductionPrice {
+    let sku = match request.check {
+        CheckId::UnattachedTargetGroup => TARGET_SKU,
+        CheckId::UnusedCapacityReservation => CAPACITY_SKU,
+    };
+    let index = price_index(request, amount);
+    resolve_price(
+        request,
+        &index,
+        sku,
+        request_region(request),
+        ProductionPriceDate::new(2026, 12, 19).unwrap(),
+    )
+    .unwrap()
+}
+
+fn amount(assessment: Assessment) -> Option<i128> {
+    match assessment.decision {
+        Decision::Priced(component) => Some(component.amount_minor),
+        _ => None,
+    }
+}
+
+fn set_quantity(request: &mut Request, quantity: i128) {
+    match request.evidence.signal.as_mut().unwrap() {
+        Signal::TargetGroup {
+            unattached_hours, ..
+        } => *unattached_hours = Some(quantity),
+        Signal::CapacityReservation {
+            unused_instance_hours,
+            ..
+        } => *unused_instance_hours = Some(quantity),
+    }
+}
+
+fn set_peak(request: &mut Request, peak: u16) {
+    match request.evidence.signal.as_mut().unwrap() {
+        Signal::TargetGroup {
+            max_attachments, ..
+        } => *max_attachments = Some(u64::from(peak)),
+        Signal::CapacityReservation {
+            max_available_instances,
+            ..
+        } => *max_available_instances = Some(peak),
+    }
+}
+
+fn assert_bound(assessment: Assessment, request: Request) {
+    assert_eq!(assessment.id, request.check);
+    assert_eq!(assessment.subject, request.evidence.subject);
+    assert_eq!(assessment.interval, request.evidence.interval);
+    assert_eq!(assessment.source, request.evidence.source);
+    assert_eq!(assessment.unit, request.evidence.unit);
+    assert_eq!(assessment.provenance, request.evidence.provenance);
+}
+
+#[test]
+fn policy_table_specifies_stable_isolated_contracts() {
+    assert_eq!(POLICIES.len(), 2);
+    for check in [
+        CheckId::UnattachedTargetGroup,
+        CheckId::UnusedCapacityReservation,
+    ] {
+        let policy = policy(check);
+        assert_eq!(policy.id, check);
+        assert_eq!(policy.lookback_ms, LOOKBACK_MS);
+        assert!(!check.as_str().is_empty());
+        assert!(!check.signal().is_empty());
+        assert!(!check.exclusions().is_empty());
+        assert!(!check.remediation().is_empty());
+        assert!(!policy.source.as_str().is_empty());
+        assert!(!policy.unit.as_str().is_empty());
+    }
+    assert_ne!(
+        CheckId::UnattachedTargetGroup.as_str(),
+        CheckId::UnusedCapacityReservation.as_str()
+    );
+}
+
+#[test]
+fn deployed_examples_price_only_their_own_id_and_evidence() {
+    let target_request = target(LOOKBACK_SCALED_HOURS);
+    let target_result = evaluate(
+        target_request,
+        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)),
+    );
+    assert_bound(target_result, target_request);
+    assert_eq!(amount(target_result), Some(168 * SCALE));
+    assert_eq!(
+        target_result.remediation,
+        Remediation::ReviewDeleteUnattachedTargetGroup
+    );
+    let wrong_target = evaluate(
+        Request {
+            check: CheckId::UnusedCapacityReservation,
+            ..target_request
+        },
+        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)),
+    );
+    assert_eq!(
+        wrong_target.decision,
+        Decision::NoMatch(NoMatchReason::NotEligible)
+    );
+    assert_eq!(amount(wrong_target), None);
+
+    let capacity_request = capacity(24 * SCALE);
+    let capacity_result = evaluate(
+        capacity_request,
+        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)),
+    );
+    assert_bound(capacity_result, capacity_request);
+    assert_eq!(amount(capacity_result), Some(12 * SCALE));
+    assert_eq!(
+        capacity_result.remediation,
+        Remediation::ReviewReleaseUnusedCapacity
+    );
+    let wrong_capacity = evaluate(
+        Request {
+            check: CheckId::UnattachedTargetGroup,
+            ..capacity_request
+        },
+        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)),
+    );
+    assert_eq!(
+        wrong_capacity.decision,
+        Decision::NoMatch(NoMatchReason::NotEligible)
+    );
+    assert_eq!(amount(wrong_capacity), None);
+}
+
+#[test]
+fn real_public_consumer_uses_production_pricing_and_repeats_without_double_counting() {
+    let target_request = target(LOOKBACK_SCALED_HOURS);
+    let target_result = consume(target_request, Some(price(target_request, SCALE)));
+    assert_bound(target_result, target_request);
+    assert_eq!(amount(target_result), Some(LOOKBACK_SCALED_HOURS));
+    let target_rows = consume_batch(
+        &[target_request, target_request],
+        &[
+            Some(price(target_request, SCALE)),
+            Some(price(target_request, SCALE)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(target_rows, vec![target_result]);
+
+    let capacity_request = capacity(24 * SCALE);
+    let capacity_result = consume(capacity_request, Some(price(capacity_request, SCALE / 2)));
+    assert_bound(capacity_result, capacity_request);
+    assert_eq!(amount(capacity_result), Some(12 * SCALE));
+    let capacity_rows = consume_batch(
+        &[capacity_request, capacity_request],
+        &[
+            Some(price(capacity_request, SCALE / 2)),
+            Some(price(capacity_request, SCALE / 2)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(capacity_rows, vec![capacity_result]);
+
+    for request in [target(24 * SCALE), capacity(SCALE)] {
+        let unpriced = consume(request, None);
+        assert_eq!(
+            unpriced.decision,
+            Decision::Unpriced(UnpricedReason::MissingRate)
+        );
+        assert_eq!(amount(unpriced), None);
+    }
+}
+#[test]
+fn capacity_maximum_uses_available_instances_not_total_instances() {
+    let at_maximum = capacity(LOOKBACK_SCALED_HOURS);
+    assert!(matches!(
+        consume(at_maximum, Some(price(at_maximum, 1))).decision,
+        Decision::Priced(_)
+    ));
+
+    // The fixture has total=4 and available=1: 672 scaled hours was formerly accepted.
+    let excessive = capacity(4 * LOOKBACK_SCALED_HOURS);
+    assert_eq!(
+        consume(excessive, Some(price(excessive, 1))).decision,
+        Decision::Unknown(UnknownReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn batch_deduplicates_identical_subjects_across_identity_sort_keys() {
+    let east = target(24 * SCALE);
+    let mut west = east;
+    west.evidence.subject.as_mut().unwrap().region = region_id(WEST_REGION);
+    let mut other_account = east;
+    other_account.evidence.subject.as_mut().unwrap().account = account_identity(OTHER_ACCOUNT);
+    let mut other_resource = east;
+    other_resource.evidence.subject.as_mut().unwrap().resource = resource_identity(OTHER_RESOURCE);
+    let requests = [east, west, other_account, other_resource, east];
+    let prices = requests.map(|request| Some(price(request, 1)));
+    let rows = consume_batch(&requests, &prices).unwrap();
+    assert_eq!(rows.len(), 4);
+    for request in [east, west, other_account, other_resource] {
+        assert!(rows.contains(&consume(request, Some(price(request, 1)))));
+    }
+}
+
+#[test]
+fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
+    let request = target(24 * SCALE);
+    let evidence = evidence_reference();
+    assert_eq!(
+        consume(request, Some(price(request, 3 * SCALE))).evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    let parsed = parsed_price(request, "3");
+    assert_eq!(amount(consume(request, Some(parsed))), Some(72 * SCALE));
+    let published =
+        consume_and_publish(request, Some(parsed), ACCOUNT, REGION, RESOURCE, evidence).unwrap();
+    assert_eq!(published.usd_micros, 72_000_000);
+    assert_eq!(
+        published.csv,
+        concat!(
+            "account,amount,currency,period,coverage\r\n",
+            "123456789012,72.00,USD,weekly,known\r\n"
+        )
+    );
+    let repeated = consume_and_publish(
+        request,
+        Some(price(request, 3 * SCALE)),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence,
+    )
+    .unwrap();
+    assert_eq!(published, repeated);
+    assert!(matches!(
+        consume_and_publish(request, None, ACCOUNT, REGION, RESOURCE, evidence),
+        Err(PublicationError::NotPriced)
+    ));
+    assert!(matches!(
+        consume_and_publish(
+            request,
+            Some(price(request, 1)),
+            OTHER_ACCOUNT,
+            REGION,
+            RESOURCE,
+            evidence,
+        ),
+        Err(PublicationError::AccountMismatch)
+    ));
+    assert!(matches!(
+        consume_and_publish(
+            request,
+            Some(price(request, 1)),
+            ACCOUNT,
+            REGION,
+            OTHER_RESOURCE,
+            evidence,
+        ),
+        Err(PublicationError::ResourceMismatch)
+    ));
+    assert!(matches!(
+        consume_and_publish(
+            request,
+            Some(price(request, 1)),
+            ACCOUNT,
+            WEST_REGION,
+            RESOURCE,
+            evidence,
+        ),
+        Err(PublicationError::RegionMismatch)
+    ));
+    assert!(matches!(
+        consume_and_publish(
+            request,
+            Some(price(request, 3 * SCALE)),
+            ACCOUNT,
+            REGION,
+            RESOURCE,
+            EvidenceReference::from_bytes([92; 32]),
+        ),
+        Err(PublicationError::EvidenceReferenceMismatch)
+    ));
+    assert!(matches!(
+        consume_and_publish(
+            request,
+            Some(price(request, 1)),
+            ACCOUNT,
+            REGION,
+            RESOURCE,
+            evidence,
+        ),
+        Err(PublicationError::AmountPrecision)
+    ));
+}
+
+#[test]
+fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows() {
+    let target_request = target(24 * SCALE);
+    let capacity_request = capacity(24 * SCALE);
+    let requests = [
+        target_request,
+        capacity_request,
+        target_request,
+        capacity_request,
+    ];
+    let target_price = parsed_price(target_request, "3");
+    let capacity_price = parsed_price(capacity_request, "0.5");
+    let prices = [
+        Some(target_price),
+        Some(capacity_price),
+        Some(target_price),
+        Some(capacity_price),
+    ];
+    let contexts = [
+        PublicationContext {
+            account: ACCOUNT,
+            region: REGION,
+            resource_id: RESOURCE,
+            evidence_reference: evidence_reference(),
+        },
+        PublicationContext {
+            account: ACCOUNT,
+            region: REGION,
+            resource_id: RESOURCE,
+            evidence_reference: evidence_reference(),
+        },
+        PublicationContext {
+            account: ACCOUNT,
+            region: REGION,
+            resource_id: RESOURCE,
+            evidence_reference: evidence_reference(),
+        },
+        PublicationContext {
+            account: ACCOUNT,
+            region: REGION,
+            resource_id: RESOURCE,
+            evidence_reference: evidence_reference(),
+        },
+    ];
+    let result = consume_batch_and_publish(&requests, &prices, &contexts).unwrap();
+    let expected_target = consume(target_request, Some(target_price));
+    let expected_capacity = consume(capacity_request, Some(capacity_price));
+    assert_eq!(result.assessments, vec![expected_target, expected_capacity]);
+    assert_eq!(result.assessments[0].id, CheckId::UnattachedTargetGroup);
+    assert_eq!(
+        result.assessments[0].subject,
+        target_request.evidence.subject
+    );
+    assert_eq!(
+        result.assessments[0].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        result.assessments[0].decision,
+        Decision::Priced(PricedComponent {
+            quantity,
+            amount_minor,
+            currency: [85, 83, 68],
+            rate_date: PriceDate { year: 2026, month: 12, day: 19 },
+            price_provenance: Provenance::AwsPrice(id),
+        }) if quantity == 24 * SCALE && amount_minor == 72 * SCALE && id > 0
+    ));
+    assert_eq!(result.assessments[1].id, CheckId::UnusedCapacityReservation);
+    assert_eq!(
+        result.assessments[1].subject,
+        capacity_request.evidence.subject
+    );
+    assert_eq!(
+        result.assessments[1].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        result.assessments[1].decision,
+        Decision::Priced(PricedComponent {
+            quantity,
+            amount_minor,
+            currency: [85, 83, 68],
+            rate_date: PriceDate { year: 2026, month: 12, day: 19 },
+            price_provenance: Provenance::AwsPrice(id),
+        }) if quantity == 24 * SCALE && amount_minor == 12 * SCALE && id > 0
+    ));
+    assert_eq!(result.publications.len(), 2);
+    let expected_target_publication = consume_and_publish(
+        target_request,
+        Some(target_price),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
+    )
+    .unwrap();
+    let expected_capacity_publication = consume_and_publish(
+        capacity_request,
+        Some(capacity_price),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
+    )
+    .unwrap();
+    assert_eq!(
+        result.publications,
+        vec![expected_target_publication, expected_capacity_publication]
+    );
+    assert_eq!(
+        result.publications[0].finding_id,
+        expected_target_publication.finding_id
+    );
+    assert_eq!(
+        result.publications[1].finding_id,
+        expected_capacity_publication.finding_id
+    );
+    assert_ne!(
+        result.publications[0].finding_id,
+        result.publications[1].finding_id
+    );
+    assert_eq!(result.publications[0].usd_micros, 72_000_000);
+    assert_eq!(result.publications[1].usd_micros, 12_000_000);
+    assert_eq!(
+        result.publications[1].csv,
+        concat!(
+            "account,amount,currency,period,coverage\r\n",
+            "123456789012,12.00,USD,weekly,known\r\n"
+        )
+    );
+    assert!(
+        result
+            .publications
+            .iter()
+            .all(|publication| { publication.csv.contains(",USD,weekly,known\r\n") })
+    );
+
+    let missing = Request {
+        evidence: Evidence {
+            interval: None,
+            ..target_request.evidence
+        },
+        ..target_request
+    };
+    let active = Request {
+        evidence: Evidence {
+            signal: Some(Signal::TargetGroup {
+                max_attachments: Some(1),
+                unattached_hours: Some(24 * SCALE),
+            }),
+            ..target_request.evidence
+        },
+        ..target_request
+    };
+    let mut missing = missing;
+    missing.evidence.subject.as_mut().unwrap().id = 12;
+    let mut active = active;
+    active.evidence.subject.as_mut().unwrap().id = 13;
+    let adverse_requests = [target_request, missing, active];
+    let adverse_prices = [Some(target_price), Some(target_price), Some(target_price)];
+    let adverse_contexts = [contexts[0]; 3];
+    let adverse =
+        consume_batch_and_publish(&adverse_requests, &adverse_prices, &adverse_contexts).unwrap();
+    assert_eq!(adverse.assessments.len(), 3);
+    assert_eq!(adverse.publications.len(), 1);
+    assert_eq!(
+        adverse.assessments[1].decision,
+        Decision::Unknown(UnknownReason::MissingInterval)
+    );
+    assert_eq!(
+        adverse.assessments[2].decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+
+    let conflicting_contexts = [
+        contexts[0],
+        PublicationContext {
+            resource_id: OTHER_RESOURCE,
+            ..contexts[0]
+        },
+        contexts[0],
+    ];
+    assert!(matches!(
+        consume_batch_and_publish(&requests, &prices, &conflicting_contexts),
+        Err(BatchPublicationError::ConflictingContext)
+    ));
+    assert!(matches!(
+        consume_batch_and_publish(&requests, &prices, &contexts[..2]),
+        Err(BatchPublicationError::ContextCountMismatch)
+    ));
+}
+
+#[test]
+fn production_consumer_preserves_fractional_p02_prices() {
+    let request = target(24 * SCALE);
+    let parsed = parsed_price(request, "0.096");
+    assert_eq!(amount(consume(request, Some(parsed))), Some(23_040_000_000));
+    let published = consume_and_publish(
+        request,
+        Some(parsed),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
+    )
+    .unwrap();
+    assert_eq!(published.usd_micros, 2_304_000);
+    assert!(
+        published
+            .csv
+            .contains("123456789012,2.304,USD,weekly,known\r\n")
+    );
+}
+
+#[test]
+fn canonical_finding_identity_separates_account_region_and_kind() {
+    let evidence = evidence_reference();
+    let base_request = target(24 * SCALE);
+    let base = consume_and_publish(
+        base_request,
+        Some(price(base_request, 3 * SCALE)),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence,
+    )
+    .unwrap();
+
+    let mut account_request = base_request;
+    account_request.evidence.subject.as_mut().unwrap().account = account_identity(OTHER_ACCOUNT);
+    let other_account = consume_and_publish(
+        account_request,
+        Some(price(account_request, 3 * SCALE)),
+        OTHER_ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence,
+    )
+    .unwrap();
+
+    let mut region_request = base_request;
+    region_request.evidence.subject.as_mut().unwrap().region = region_id(WEST_REGION);
+    let other_region = consume_and_publish(
+        region_request,
+        Some(price(region_request, 3 * SCALE)),
+        ACCOUNT,
+        WEST_REGION,
+        RESOURCE,
+        evidence,
+    )
+    .unwrap();
+
+    let kind_request = capacity(24 * SCALE);
+    let other_kind = consume_and_publish(
+        kind_request,
+        Some(price(kind_request, 3 * SCALE)),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence,
+    )
+    .unwrap();
+
+    assert!(base.csv.contains(ACCOUNT));
+    assert!(other_account.csv.contains(OTHER_ACCOUNT));
+    assert_eq!(
+        [
+            base.usd_micros,
+            other_account.usd_micros,
+            other_region.usd_micros,
+            other_kind.usd_micros
+        ],
+        [72_000_000; 4]
+    );
+    let ids = [
+        base.finding_id,
+        other_account.finding_id,
+        other_region.finding_id,
+        other_kind.finding_id,
+    ];
+    for (index, left) in ids.iter().enumerate() {
+        for right in ids.iter().skip(index + 1) {
+            assert_ne!(left, right);
+        }
+    }
+}
+
+fn assert_insufficient_controls(request: Request) {
+    for case in 0..12 {
+        let mut changed = request;
+        match case {
+            0 => changed.evidence.subject = None,
+            1 => changed.evidence.interval = None,
+            2 => changed.evidence.source = None,
+            3 => changed.evidence.unit = None,
+            4 => changed.evidence.provenance = None,
+            5 => changed.evidence.dependency_scope = None,
+            6 => changed.evidence.signal = None,
+            7 => changed.evidence.interval.as_mut().unwrap().complete = false,
+            8 => changed.evidence.dependency_scope.as_mut().unwrap().complete = false,
+            9 => match changed.evidence.signal.as_mut().unwrap() {
+                Signal::TargetGroup {
+                    unattached_hours, ..
+                } => *unattached_hours = None,
+                Signal::CapacityReservation {
+                    unused_instance_hours,
+                    ..
+                } => *unused_instance_hours = None,
+            },
+            10 => changed.evidence.dependency_scope.as_mut().unwrap().scope = 78,
+            _ => {
+                changed.evidence.interval.as_mut().unwrap().end_ms += 1;
+            }
+        }
+        let result = evaluate(changed, None);
+        assert!(
+            matches!(result.decision, Decision::Unknown(_)),
+            "case {case}"
+        );
+        assert_eq!(amount(result), None, "case {case}");
+        assert_eq!(result.remediation, Remediation::None, "case {case}");
+    }
+}
+
+#[test]
+fn removed_fields_intervals_and_dependency_scopes_are_unknown_for_both_ids() {
+    assert_insufficient_controls(target(LOOKBACK_SCALED_HOURS));
+    assert_insufficient_controls(capacity(24 * SCALE));
+}
+
+#[test]
+fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_exact() {
+    let valid = target(LOOKBACK_SCALED_HOURS);
+    let accepted = consume(valid, Some(price(valid, SCALE)));
+    assert!(amount(accepted).is_some());
+
+    let mut missing = valid;
+    missing.evidence.interval = None;
+    let rejected = consume(missing, Some(price(missing, SCALE)));
+    assert_eq!(
+        rejected.decision,
+        Decision::Unknown(UnknownReason::MissingInterval)
+    );
+    assert_eq!(amount(rejected), None);
+
+    let mut active = target(0);
+    set_peak(&mut active, 1);
+    let counterexample = consume(active, Some(price(active, SCALE)));
+    assert_eq!(
+        counterexample.decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+    assert_eq!(amount(counterexample), None);
+    assert_eq!(consume(valid, Some(price(valid, SCALE))), accepted);
+}
+
+#[test]
+fn exact_threshold_either_side_is_deterministic_for_both_ids() {
+    for request in [target(24 * SCALE), capacity(SCALE)] {
+        let threshold = policy(request.check).threshold;
+        for (quantity, priced) in [
+            (threshold - 1, false),
+            (threshold, true),
+            (threshold + 1, true),
+        ] {
+            let mut changed = request;
+            set_quantity(&mut changed, quantity);
+            let result = evaluate(changed, Some(quote(changed, quantity, 1)));
+            if priced {
+                assert_eq!(amount(result), Some(1));
+            } else {
+                assert_eq!(
+                    result.decision,
+                    Decision::NoMatch(NoMatchReason::BelowThreshold)
+                );
+                assert_eq!(amount(result), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn duplicates_collapse_reordering_is_canonical_and_conflicts_publish_no_prefix() {
+    let mut first = target(24 * SCALE);
+    first.evidence.subject.as_mut().unwrap().id = 1;
+    let mut second = target(48 * SCALE);
+    second.evidence.subject.as_mut().unwrap().id = 2;
+    let forward = consume_batch(
+        &[first, second],
+        &[Some(price(first, SCALE)), Some(price(second, SCALE))],
+    )
+    .unwrap();
+    let reversed = consume_batch(
+        &[second, first],
+        &[Some(price(second, SCALE)), Some(price(first, SCALE))],
+    )
+    .unwrap();
+    assert_eq!(forward, reversed);
+    assert_eq!(forward.len(), 2);
+
+    let mut other_kind = first;
+    other_kind.evidence.subject.as_mut().unwrap().kind = ResourceKind::Other;
+    let distinct_kinds = consume_batch(&[first, other_kind], &[None, None]).unwrap();
+    assert_eq!(distinct_kinds.len(), 2);
+
+    let mut conflicting = first;
+    set_quantity(&mut conflicting, 48 * SCALE);
+    assert!(matches!(
+        consume_batch(
+            &[first, conflicting],
+            &[Some(price(first, SCALE)), Some(price(conflicting, SCALE))],
+        ),
+        Err(BatchError::ConflictingEvidence { .. })
+    ));
+}
+
+#[test]
+fn protection_and_retention_block_guidance_and_amounts() {
+    for request in [target(24 * SCALE), capacity(SCALE)] {
+        for protection in [Protection::DeleteProtection, Protection::RetentionLock] {
+            let mut changed = request;
+            changed.evidence.protection = protection;
+            let result = consume(changed, Some(price(changed, SCALE)));
+            assert_eq!(
+                result.decision,
+                Decision::Unpriced(UnpricedReason::ProtectionActive)
+            );
+            assert_eq!(result.remediation, Remediation::Blocked(protection));
+            assert_eq!(amount(result), None);
+        }
+    }
+}
+
+#[test]
+fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
+    let zero = evaluate(target(0), None);
+    assert_eq!(
+        zero.decision,
+        Decision::NoMatch(NoMatchReason::CredibleZero)
+    );
+    let mut unknown = target(24 * SCALE);
+    unknown.evidence.provenance = Some(Provenance::Estimated(1));
+    assert_eq!(
+        evaluate(unknown, None).decision,
+        Decision::Unknown(UnknownReason::UnverifiedProvenance)
+    );
+
+    let mut conflict = capacity(SCALE);
+    set_peak(&mut conflict, 0);
+    assert_eq!(
+        evaluate(conflict, None).decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    let mut active = capacity(0);
+    set_peak(&mut active, 0);
+    assert_eq!(
+        evaluate(active, None).decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+
+    let request = target(24 * SCALE);
+    let mut mismatched = quote(request, 24 * SCALE, 1);
+    mismatched.quantity += 1;
+    assert_eq!(
+        evaluate(request, Some(mismatched)).decision,
+        Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+    );
+    let capacity_request = capacity(24 * SCALE);
+    for mutate in 0..3 {
+        let mut wrong_dimensions = quote(capacity_request, 24 * SCALE, 12 * SCALE);
+        match mutate {
+            0 => wrong_dimensions.instance_type = Some(InstanceType::parse("m7i.large").unwrap()),
+            1 => wrong_dimensions.platform = Some(InstancePlatform::Windows),
+            _ => wrong_dimensions.tenancy = Some(InstanceTenancy::Dedicated),
+        }
+        assert_eq!(
+            evaluate(capacity_request, Some(wrong_dimensions)).decision,
+            Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+        );
+    }
+    let mut wrong_evidence_reference = quote(request, 24 * SCALE, 1);
+    wrong_evidence_reference.evidence_reference = [92; 32];
+    assert_eq!(
+        evaluate(request, Some(wrong_evidence_reference)).decision,
+        Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+    );
+    assert_eq!(
+        evaluate(request, Some(quote(request, 24 * SCALE, -1))).decision,
+        Decision::Unpriced(UnpricedReason::InvalidAmount)
+    );
+    assert_eq!(
+        evaluate(request, Some(quote(request, 24 * SCALE, 0))).decision,
+        Decision::Unpriced(UnpricedReason::CredibleZeroAmount)
+    );
+}
+
+#[test]
+fn production_price_resolution_rejects_sku_region_currency_and_date_then_recovers() {
+    let request = target(24 * SCALE);
+    let date = ProductionPriceDate::new(2026, 12, 19).unwrap();
+    let index = price_index(request, "3");
+    let wrong_usage =
+        offer_index_with_usage(REGION, TARGET_SKU, "EC2-Instance-Hours", "Hrs", "3", "USD");
+    assert_eq!(
+        resolve_price(request, &wrong_usage, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::WrongSku)
+    );
+    assert_eq!(
+        resolve_price(request, &index, "NOT-THE-SKU", REGION, date),
+        Err(UnpricedReason::WrongSku)
+    );
+
+    let west = offer_index(WEST_REGION, TARGET_SKU, "Hrs", "3", "USD");
+    assert_eq!(
+        resolve_price(request, &west, TARGET_SKU, WEST_REGION, date),
+        Err(UnpricedReason::PriceRegionMismatch)
+    );
+    assert_eq!(
+        resolve_price(request, &west, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceSkuRegionMismatch)
+    );
+
+    let reserved = offer_index_with_term(
+        REGION,
+        TARGET_SKU,
+        "TargetGroup-Hours",
+        "Reserved",
+        "Hrs",
+        "3",
+        "USD",
+    );
+    assert_eq!(
+        resolve_price(request, &reserved, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceRejected)
+    );
+
+    let reserved_only = offer_index_with_term(
+        REGION,
+        TARGET_SKU,
+        "TargetGroup-Hours",
+        "Reserved",
+        "Hrs",
+        "3",
+        "USD",
+    );
+    assert_eq!(
+        resolve_price(request, &reserved_only, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceRejected)
+    );
+
+    let wrong_unit = offer_index(REGION, TARGET_SKU, "Requests", "3", "USD");
+    assert_eq!(
+        resolve_price(request, &wrong_unit, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceUnitMismatch)
+    );
+
+    let euro = offer_index(REGION, TARGET_SKU, "Hrs", "3", "EUR");
+    assert_eq!(
+        resolve_price(request, &euro, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceCurrencyMismatch)
+    );
+
+    let before_effective = offer_index(REGION, TARGET_SKU, "Hrs", "3", "USD");
+    assert_eq!(
+        resolve_price(
+            request,
+            &before_effective,
+            TARGET_SKU,
+            REGION,
+            ProductionPriceDate::new(2026, 11, 30).unwrap(),
+        ),
+        Err(UnpricedReason::PriceDateMismatch)
+    );
+
+    let resolved = resolve_price(request, &index, TARGET_SKU, REGION, date).unwrap();
+    assert_eq!(amount(consume(request, Some(resolved))), Some(72 * SCALE));
+    let reserved_only = offer_index_with_term(
+        REGION,
+        TARGET_SKU,
+        "TargetGroup-Hours",
+        "Reserved",
+        "Hrs",
+        "3",
+        "USD",
+    );
+    assert_eq!(
+        resolve_price(request, &reserved_only, TARGET_SKU, REGION, date),
+        Err(UnpricedReason::PriceRejected)
+    );
+
+    let reservation = capacity(24 * SCALE);
+    let reservation_index = price_index(reservation, "0.5");
+    let reservation_price =
+        resolve_price(reservation, &reservation_index, CAPACITY_SKU, REGION, date).unwrap();
+    assert_eq!(
+        amount(consume(reservation, Some(reservation_price))),
+        Some(12 * SCALE)
+    );
+}
+
+#[test]
+fn capacity_without_any_required_quote_dimension_stays_unknown() {
+    for missing in 0..3 {
+        let mut request = capacity(24 * SCALE);
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = request.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match missing {
+            0 => *instance_type = None,
+            1 => *platform = None,
+            _ => *tenancy = None,
+        }
+        let assessment = consume(request, Some(price(capacity(24 * SCALE), SCALE / 2)));
+        assert_eq!(
+            assessment.decision,
+            Decision::Unknown(UnknownReason::MissingSignal)
+        );
+        assert!(amount(assessment).is_none());
+    }
+}
+
+#[test]
+fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary() {
+    let request = capacity(24 * SCALE);
+    let resolved = price(request, SCALE / 2);
+    let context = PublicationContext {
+        account: ACCOUNT,
+        region: REGION,
+        resource_id: RESOURCE,
+        evidence_reference: evidence_reference(),
+    };
+    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(accepted.assessments.len(), 1);
+    assert!(matches!(
+        accepted.assessments[0].decision,
+        Decision::Priced(PricedComponent { quantity, amount_minor, .. })
+            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+    ));
+    assert_eq!(accepted.publications.len(), 1);
+    let mut changed_requests = [request; 6];
+    changed_requests[0].evidence.interval = Some(Interval {
+        start_ms: interval().start_ms + 1,
+        end_ms: interval().end_ms + 1,
+        complete: true,
+    });
+    changed_requests[1].evidence.evidence_reference = [92; 32];
+    changed_requests[2].evidence.provenance = Some(Provenance::AwsApi(43));
+    for (index, changed) in changed_requests.iter_mut().enumerate().skip(3) {
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = changed.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match index {
+            3 => *instance_type = Some(InstanceType::parse("m7i-flex.large").unwrap()),
+            4 => *platform = Some(InstancePlatform::Windows),
+            _ => *tenancy = Some(InstanceTenancy::Dedicated),
+        }
+    }
+    for changed in changed_requests {
+        let rejected =
+            consume_batch_and_publish(&[changed], &[Some(resolved)], &[context]).unwrap();
+        assert_eq!(rejected.assessments.len(), 1);
+        assert_eq!(
+            rejected.assessments[0].decision,
+            Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+        );
+        assert!(rejected.publications.is_empty());
+    }
+    let index = capacity_price_index(request, "0.5");
+    let date = ProductionPriceDate::new(2026, 12, 19).unwrap();
+    for mutate in 0..3 {
+        let mut changed = request;
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = changed.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match mutate {
+            0 => *instance_type = Some(InstanceType::parse("m7i.large").unwrap()),
+            1 => *platform = Some(InstancePlatform::Windows),
+            _ => *tenancy = Some(InstanceTenancy::Dedicated),
+        }
+        assert!(matches!(
+            resolve_price(changed, &index, CAPACITY_SKU, REGION, date),
+            Err(UnpricedReason::PriceRejected | UnpricedReason::WrongSku)
+        ));
+    }
+    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(recovered.assessments.len(), 1);
+    assert!(matches!(
+        recovered.assessments[0].decision,
+        Decision::Priced(PricedComponent { quantity, amount_minor, .. })
+            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+    ));
+    assert_eq!(recovered.publications.len(), 1);
+}
+
+#[test]
+fn production_price_cannot_be_rebound_to_different_evidence() {
+    let request = target(24 * SCALE);
+    let resolved = price(request, SCALE);
+    let mut changed = request;
+    changed.evidence.subject.as_mut().unwrap().id += 1;
+    let result = consume(changed, Some(resolved));
+    assert_eq!(
+        result.decision,
+        Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+    );
+    assert_eq!(amount(result), None);
+}
+
+#[test]
+fn one_hundred_sixty_independent_public_consumer_controls() {
+    let insufficient_reasons = [
+        UnknownReason::MissingSubject,
+        UnknownReason::MissingInterval,
+        UnknownReason::MissingSource,
+        UnknownReason::MissingUnit,
+        UnknownReason::MissingProvenance,
+        UnknownReason::MissingDependencyScope,
+        UnknownReason::MissingSignal,
+        UnknownReason::IncompleteInterval,
+        UnknownReason::IncompleteDependencyScope,
+        UnknownReason::MissingSignal,
+    ];
+    for id_index in 0..2 {
+        for case in 0..80 {
+            let check = if id_index == 0 {
+                CheckId::UnattachedTargetGroup
+            } else {
+                CheckId::UnusedCapacityReservation
+            };
+            let threshold = policy(check).threshold;
+            let mut request = if id_index == 0 {
+                target(threshold)
+            } else {
+                capacity(threshold)
+            };
+            request.evidence.subject.as_mut().unwrap().id = 10_000 + id_index * 100 + case;
+            let mut expected_amount = None;
+            match case {
+                0..=19 => {
+                    let quantity = threshold + ((case + 1) as i128) * SCALE;
+                    set_quantity(&mut request, quantity);
+                    expected_amount = Some(quantity);
+                }
+                20..=39 => set_quantity(&mut request, threshold - (case - 19) as i128),
+                40..=59 => {
+                    let reason_index = (case - 40) as usize;
+                    match reason_index {
+                        0 => request.evidence.subject = None,
+                        1 => request.evidence.interval = None,
+                        2 => request.evidence.source = None,
+                        3 => request.evidence.unit = None,
+                        4 => request.evidence.provenance = None,
+                        5 => request.evidence.dependency_scope = None,
+                        6 => request.evidence.signal = None,
+                        7 => request.evidence.interval.as_mut().unwrap().complete = false,
+                        8 => request.evidence.dependency_scope.as_mut().unwrap().complete = false,
+                        _ => match request.evidence.signal.as_mut().unwrap() {
+                            Signal::TargetGroup {
+                                unattached_hours, ..
+                            } => *unattached_hours = None,
+                            Signal::CapacityReservation {
+                                unused_instance_hours,
+                                ..
+                            } => *unused_instance_hours = None,
+                        },
+                    }
+                    let result = consume(request, None);
+                    assert_eq!(
+                        result.decision,
+                        Decision::Unknown(insufficient_reasons[reason_index]),
+                        "id {id_index} case {case}"
+                    );
+                    assert_eq!(amount(result), None);
+                    continue;
+                }
+                _ => {
+                    let adverse = case - 60;
+                    match adverse % 10 {
+                        0 => {
+                            set_quantity(&mut request, 0);
+                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 });
+                        }
+                        1 => request.evidence.protection = Protection::DeleteProtection,
+                        2 => request.evidence.protection = Protection::RetentionLock,
+                        3 => set_quantity(
+                            &mut request,
+                            if id_index == 0 {
+                                LOOKBACK_SCALED_HOURS + SCALE
+                            } else {
+                                4 * LOOKBACK_SCALED_HOURS
+                            },
+                        ),
+                        4 => {
+                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 });
+                        }
+                        5 => {
+                            set_quantity(&mut request, 0);
+                            set_peak(&mut request, if id_index == 0 { 0 } else { 1 });
+                        }
+                        6 => request.evidence.subject.as_mut().unwrap().kind = ResourceKind::Other,
+                        7 => request.evidence.source = Some(AwsSource::Other),
+                        8 => request.evidence.unit = Some(Unit::Other),
+                        _ => request.evidence.provenance = Some(Provenance::Estimated(1)),
+                    }
+                    let result = consume(request, None);
+                    let expected = match (id_index, adverse % 10) {
+                        (_, 0) => Decision::NoMatch(NoMatchReason::ActiveCounterexample),
+                        (_, 1 | 2) => Decision::Unpriced(UnpricedReason::ProtectionActive),
+                        (_, 3) => Decision::Unknown(UnknownReason::InvalidQuantity),
+                        (0, 4) => Decision::NoMatch(NoMatchReason::ActiveCounterexample),
+                        (1, 4) => Decision::Unknown(UnknownReason::ConflictingEvidence),
+                        (0, 5) => Decision::NoMatch(NoMatchReason::CredibleZero),
+                        (1, 5) => Decision::Unknown(UnknownReason::ConflictingEvidence),
+                        (_, 6 | 7 | 8) => Decision::NoMatch(NoMatchReason::NotEligible),
+                        _ => Decision::Unknown(UnknownReason::UnverifiedProvenance),
+                    };
+                    assert_eq!(result.decision, expected, "id {id_index} case {case}");
+                    assert_eq!(amount(result), None);
+                    continue;
+                }
+            }
+            let result = consume(request, Some(price(request, SCALE)));
+            if let Some(expected) = expected_amount {
+                match result.decision {
+                    Decision::Priced(component) => {
+                        assert_eq!(component.amount_minor, expected);
+                        assert_eq!(component.quantity, expected);
+                    }
+                    other => panic!("id {id_index} case {case}: {other:?}"),
+                }
+            } else {
+                assert_eq!(
+                    result.decision,
+                    Decision::NoMatch(NoMatchReason::BelowThreshold),
+                    "id {id_index} case {case}"
+                );
+                assert_eq!(amount(result), None);
+            }
+        }
+    }
+}

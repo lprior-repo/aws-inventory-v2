@@ -1,0 +1,4 @@
+AssessmentWcontainers01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcontainers01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated; foreign offer is rejected and valid measurements recover but remain unpriced without a supported offer.
+AssessmentWcontainers01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcontainers01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated; active low-CPU counterexample proves no waste and zero savings.

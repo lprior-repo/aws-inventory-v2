@@ -1,0 +1,7 @@
+wrds05.cfg	12	TypeOK, NoUnknownSavings, PriceAuthorityForSavings, AuthorityIdentityPresent, MissingPriceUnknown, SinglePublicationRow, ResetClearsResult safety invariants; future source/effective/quote dates and mismatched finding region yield unknown without savings
+happy.expect-violation.cfg	12	NotReachedHappy violation witness for throughput-valid
+adverse.expect-violation.cfg	12	NotReachedAdverse violation witnesses only for missing observation/scope/interval, active counterexample, and unresolved price authority; does not claim recovery
+edge.expect-violation.cfg	12	NotReachedEdge violation witness for threshold-equal
+recovery-throughput.expect-violation.cfg	12	NotReachedRecoveryThroughput violation requires an adverse input then Reset then recovery-throughput, proving the excess-throughput ID recovers without stale or partial publication
+recovery-storage.expect-violation.cfg	12	NotReachedRecoveryStorage violation requires an adverse input then Reset then recovery-storage, proving the underused-storage ID recovers without stale or partial publication
+edge-below.expect-violation.cfg	12	NotReachedEdgeBelow violation witness for threshold-below
