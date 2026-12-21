@@ -563,7 +563,7 @@ ConsumerBoundaryMatchesPublic ==
     /\ consumer_result.billing_period = public_result.billing_period
     /\ consumer_result.classification = public_result.classification
     /\ consumer_result.reason = public_result.reason
-    /\ (Len(history) > 0 =>
+    /\ (Len(history) > 0 /\ ConsumerProjection(history[Len(history)].input) # NoConsumerResult =>
         consumer_result.check_id = CheckID(history[Len(history)].input)
             /\ consumer_result.reason = ConsumerReason(
                 history[Len(history)].input,

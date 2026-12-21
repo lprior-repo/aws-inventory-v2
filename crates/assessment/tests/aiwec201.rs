@@ -270,6 +270,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(running_item.priced_component, None);
+    assert_eq!(running_item.savings, None);
     assert_eq!(running_item.guidance, None);
     Ok(())
 }
