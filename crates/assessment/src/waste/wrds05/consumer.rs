@@ -1,7 +1,9 @@
 //! wrds05 — local consuming boundary from deployed resource and current
 //! evidence to the existing recommendations and savings output. Findings,
 //! identities, provenance and periods are supplied by the live report; this
-//! module does not synthesize report or AWS evidence.
+//! module does not synthesize report or AWS evidence. Production pricing remains
+//! unavailable until trusted inventory exposes the deployed RDS SKU; accepting a
+//! caller-selected `RateSpecification.sku` as deployed identity would be unsound.
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::prices::p01::{Currency, PriceDate, Unit};
@@ -25,27 +27,6 @@ mod binding;
 use binding::evidence_binding_matches;
 const RDS_SERVICE_CODE: &str = "AmazonRDS";
 const PRICE_SCALE_TO_MICROS: i128 = 10_000;
-
-/// Compute the stable provenance reference that an RDS finding must carry for
-/// this exact resource, policy check, period, metric observation, and deployed
-/// SKU. Producers must take the SKU from the deployed-resource observation
-/// before recording the finding; projection also requires the price authority
-/// to name that same SKU before classifying or publishing savings.
-pub fn db_observation_reference(
-    resource: &ResourceKey,
-    check: CheckId,
-    period: u64,
-    evidence: DbEvidence,
-    deployed_sku: &str,
-) -> EvidenceReference {
-    observation_reference_with_sku_hash(
-        resource,
-        check,
-        period,
-        evidence,
-        sha256(deployed_sku.as_bytes()),
-    )
-}
 
 fn observation_reference_with_sku_hash(
     resource: &ResourceKey,
@@ -89,9 +70,9 @@ fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
     encoded
 }
 
-/// One producer-read RDS observation committed to the resource, deployed SKU,
-/// check and finding period. The opaque handle is later checked against the
-/// current finding's selected evidence reference before classification.
+/// One RDS observation committed to a resource, deployed SKU, check and
+/// finding period. Production has no constructor until trusted inventory
+/// evidence supplies the deployed SKU.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DbObservation {
     evidence: DbEvidence,
@@ -102,11 +83,12 @@ pub struct DbObservation {
     reference: EvidenceReference,
 }
 
+#[cfg(test)]
 impl DbObservation {
-    /// Bind one producer-read metric set to its exact deployed resource, SKU,
-    /// finding class, and observation period. The deployed SKU must come from
-    /// the same inventory observation used to create the finding.
-    pub fn new(
+    /// Test fixture constructor only. Production cannot construct an RDS
+    /// observation until its deployed SKU is supplied by trusted inventory
+    /// evidence rather than an arbitrary caller assertion.
+    fn new(
         resource: &ResourceKey,
         check: CheckId,
         period: u64,
@@ -133,15 +115,6 @@ impl DbObservation {
     pub const fn evidence_reference(&self) -> EvidenceReference {
         self.reference
     }
-}
-
-fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
-    let mut encoded = [0; 17];
-    if let Some(quantity) = quantity {
-        encoded[0] = 1;
-        encoded[1..].copy_from_slice(&quantity.to_be_bytes());
-    }
-    encoded
 }
 
 /// Exact published-price lineage for one component rate, retaining source,
@@ -450,9 +423,9 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
     u32::try_from(ordinal).ok()
 }
 
-/// Opaque measurements bound by the production observation entry point to the
-/// current finding before they enter classification. Callers cannot supply or
-/// override resource or evidence-reference assertions.
+/// Opaque measurements bound to a finding before they enter classification.
+/// Callers cannot supply or override resource, deployed SKU, or evidence-
+/// reference assertions; production construction requires trusted SKU ingress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundDbEvidence {
     evidence: DbEvidence,
@@ -489,7 +462,10 @@ pub struct SavingsRow<'view> {
     pub cleanup_guards: CleanupGuards,
 }
 
+#[cfg(test)]
 impl<'view> SavingsRow<'view> {
+    /// Test fixture only: production observation construction is unavailable
+    /// until trusted inventory provides the deployed SKU.
     /// Create a row from one current finding and its supplied observation.
     /// The deployed resource digest and source reference cannot be provided by
     /// the caller and are taken from the current finding.
@@ -684,9 +660,8 @@ pub fn project_savings_row(
     project_one(view, safe_report, row)
 }
 
-/// Production observation-to-result entry point: binds the exact current
-/// finding identity internally and immediately projects that observation.
-pub fn project_savings_observation(
+#[cfg(test)]
+fn project_savings_observation(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     finding: FindingView<'_>,
@@ -712,7 +687,7 @@ pub(crate) mod consumer_tests {
     use super::binding::evidence_binding_matches;
     use super::{
         BoundDbEvidence, SavingsProjectionError, SavingsRow, project_savings_batch,
-        project_savings_row,
+        project_savings_observation, project_savings_row,
     };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -1100,7 +1075,7 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
-    fn production_binding_rejects_foreign_resource_and_evidence_reference() {
+    fn fixture_binding_rejects_foreign_resource_and_evidence_reference() {
         let resource = [1; 32];
         let reference = [2; 32];
         assert!(evidence_binding_matches(
@@ -1317,7 +1292,7 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
-    fn production_price_resolution_fails_closed_and_recovers() -> Result<(), Box<dyn Error>> {
+    fn fixture_price_resolution_fails_closed_and_recovers() -> Result<(), Box<dyn Error>> {
         let region = Region::parse("us-east-1")?;
         let index = ingest_offer_file(
             inventory_fleet_core::Partition::Aws,
@@ -1714,7 +1689,7 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
-    fn production_projection_rejects_same_unit_unrelated_sku_then_recovers()
+    fn projection_fixture_rejects_same_unit_unrelated_sku_then_recovers()
     -> Result<(), Box<dyn Error>> {
         let case = CASES[0];
         let region = Region::parse("us-east-1")?;
@@ -1793,7 +1768,7 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
-    fn production_observation_api_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
+    fn observation_fixture_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
         let case = CASES[0];
         let incomplete = Case {
             evidence: DbEvidence {
