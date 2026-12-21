@@ -1,7 +1,9 @@
-Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated; autoscaling minimum premium prices only demand-bounded excess capacity-hours.
-Wdynamodb03.billing.expect-violation.cfg	12	Invariant NotReachedBilling is violated; provisioned-vs-on-demand emits only its comparable monthly delta.
-Wdynamodb03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated; missing demand keeps affected ID unknown with zero savings.
-Wdynamodb03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated; threshold equality prices one ID exactly once.
-Wdynamodb03.negative-quantity.expect-violation.cfg	12	Expected counterexample violates NotReachedNegativeQuantityAdverse at publication; checks TypeOK and semantic safety invariants for negative billing quantity.
-Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Expected counterexample violates NotReachedNegativePremiumProvisionedAdverse at publication; checks TypeOK and semantic safety invariants for negative provisioned requests.
-Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Expected counterexample violates NotReachedNegativePremiumOnDemandAdverse at publication; checks TypeOK and semantic safety invariants for negative on-demand requests.
+Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+Wdynamodb03.billing.expect-violation.cfg	12	Invariant NotReachedBilling is violated.
+Wdynamodb03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+Wdynamodb03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+# TLC finds each expected adverse by violating its reachability-negation invariant at publication.
+Wdynamodb03.mismatched-quantity.expect-violation.cfg	12	Invariant NotReachedQuantityAdverse is violated.
+Wdynamodb03.negative-quantity.expect-violation.cfg	12	Invariant NotReachedNegativeQuantityAdverse is violated.
+Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Invariant NotReachedNegativePremiumProvisionedAdverse is violated.
+Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Invariant NotReachedNegativePremiumOnDemandAdverse is violated.

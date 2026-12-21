@@ -15,13 +15,13 @@ vars == <<phase, checkId, deployed, provisioned, intervalKnown, scopeKnown,
           resultId, savings, evidenceValid, stale, duplicateCount, quantityComparable, rateDelta, billingQuantity, provisionedRequests, onDemandRequests>>
 Init ==
   /\ phase = "ready"
-  /\ checkId = IF Scenario \in {"billing", "negative-quantity"} THEN "provisioned_vs_on_demand" ELSE "autoscaling_minimum_premium"
+  /\ checkId = IF Scenario \in {"billing", "mismatched-quantity", "negative-quantity"} THEN "provisioned_vs_on_demand" ELSE "autoscaling_minimum_premium"
   /\ deployed = TRUE
   /\ provisioned = TRUE
   /\ intervalKnown = Scenario # "missing-interval"
   /\ scopeKnown = Scenario # "missing-scope"
   /\ demandKnown = Scenario # "missing-demand"
-  /\ costsKnown = Scenario \in {"billing", "negative-quantity"}
+  /\ costsKnown = Scenario \in {"billing", "mismatched-quantity", "negative-quantity"}
   /\ readMin = IF Scenario = "threshold" THEN 5 ELSE 3
   /\ writeMin = IF Scenario = "threshold" THEN 5 ELSE 3
   /\ readDemand = IF Scenario = "active-demand" THEN readMin ELSE IF Scenario = "threshold" THEN 0 ELSE 1
@@ -29,10 +29,10 @@ Init ==
   /\ intervalHours = IF Scenario \in {"billing", "negative-quantity"} THEN 720 ELSE 24
   /\ unitRate = 1
   /\ quantityComparable = Scenario # "mismatched-quantity"
-  /\ provisionedCost = IF Scenario \in {"billing", "negative-quantity"} THEN 100 ELSE 0
-  /\ onDemandCost = IF Scenario \in {"billing", "negative-quantity"} THEN 80 ELSE 0
-  /\ rateDelta = IF Scenario \in {"billing", "negative-quantity"} THEN 20 ELSE 0
-  /\ billingQuantity = IF Scenario = "negative-quantity" THEN -1 ELSE IF Scenario = "billing" THEN 1 ELSE 0
+  /\ provisionedCost = IF Scenario \in {"billing", "mismatched-quantity", "negative-quantity"} THEN 100 ELSE 0
+  /\ onDemandCost = IF Scenario \in {"billing", "mismatched-quantity", "negative-quantity"} THEN 80 ELSE 0
+  /\ rateDelta = IF Scenario \in {"billing", "mismatched-quantity", "negative-quantity"} THEN 20 ELSE 0
+  /\ billingQuantity = IF Scenario = "negative-quantity" THEN -1 ELSE IF Scenario \in {"billing", "mismatched-quantity"} THEN 1 ELSE 0
   /\ provisionedRequests = IF Scenario = "negative-premium-provisioned" THEN -1 ELSE 2
   /\ onDemandRequests = IF Scenario = "negative-premium-on-demand" THEN -1 ELSE 2
   /\ candidates = IF Scenario = "duplicate" THEN {"autoscaling_minimum_premium", "provisioned_vs_on_demand"} ELSE {checkId}
@@ -107,6 +107,7 @@ ReachedNegativePremiumProvisionedAdverse == Scenario = "negative-premium-provisi
 ReachedNegativePremiumOnDemandAdverse == Scenario = "negative-premium-on-demand" /\ phase = "published" /\ savings = 0 /\ ~evidenceValid
 NegativeBillingQuantityRejects == Scenario = "negative-quantity" => (phase = "published" => savings = 0 /\ ~evidenceValid)
 NegativePremiumRequestsReject == Scenario \in {"negative-premium-provisioned", "negative-premium-on-demand"} => (phase = "published" => savings = 0 /\ ~evidenceValid)
+NotReachedQuantityAdverse == ~ReachedQuantityAdverse
 NotReachedNegativeQuantityAdverse == ~ReachedNegativeQuantityAdverse
 NotReachedNegativePremiumProvisionedAdverse == ~ReachedNegativePremiumProvisionedAdverse
 NotReachedNegativePremiumOnDemandAdverse == ~ReachedNegativePremiumOnDemandAdverse
