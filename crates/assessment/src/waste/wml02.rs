@@ -802,22 +802,22 @@ mod tests {
         let out = assess_batch(&rows, THRESHOLD);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
-            out.items()[0],
-            (
+            out.items().first().copied(),
+            Some((
                 CheckId::InactiveNotebook,
                 Classification::Priced {
                     monthly_savings: 12_340_000
                 }
-            )
+            ))
         );
         assert_eq!(
-            out.items()[1],
-            (
+            out.items().get(1).copied(),
+            Some((
                 CheckId::UnusedProvisionedBedrockThroughput,
                 Classification::Priced {
                     monthly_savings: 50_000_000
                 }
-            )
+            ))
         );
         assert_eq!(
             out.publication(),
@@ -840,22 +840,22 @@ mod tests {
         let out = assess_batch(&rows, THRESHOLD);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
-            out.items()[0],
-            (
+            out.items().first().copied(),
+            Some((
                 CheckId::UnusedProvisionedBedrockThroughput,
                 Classification::Priced {
                     monthly_savings: 50_000_000
                 }
-            )
+            ))
         );
         assert_eq!(
-            out.items()[1],
-            (
+            out.items().get(1).copied(),
+            Some((
                 CheckId::InactiveNotebook,
                 Classification::Priced {
                     monthly_savings: 12_340_000
                 }
-            )
+            ))
         );
     }
 
@@ -897,8 +897,10 @@ mod tests {
         let out = assess_batch(&rows, THRESHOLD);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
-            out.items()[0].1,
-            Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+            out.items().first().map(|item| item.1),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingDeployedIdentity
+            ))
         );
     }
 
@@ -917,7 +919,7 @@ mod tests {
             (CheckId::InactiveNotebook, incomplete),
             (CheckId::InactiveNotebook, complete),
         ];
-        for rows in [&rows_a[..], &rows_b[..]] {
+        for rows in [&rows_a, &rows_b] {
             let out = assess_batch(rows, THRESHOLD);
             assert_eq!(
                 out.items(),

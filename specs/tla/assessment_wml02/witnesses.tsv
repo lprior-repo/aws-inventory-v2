@@ -1,5 +1,6 @@
+# Each expected violation is a terminal witness for its distinct scenario.
 AssessmentWml02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWml02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWml02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWml02.adverse.expect-violation.cfg	16	Invariant NotReachedAdverse is violated.
+AssessmentWml02.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 AssessmentWml02.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.

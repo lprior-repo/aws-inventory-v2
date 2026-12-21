@@ -173,8 +173,11 @@ impl MonthlyEvidence {
 }
 
 pub open spec fn finding_period_matches_spec(finding_period: u64, year: u16, month: u8) -> bool {
-    year > 0 && year <= 9999 && month > 0 && month <= 12 && finding_period == (year as u64) * 100
-        + (month as u64)
+    year > 0
+        && year <= 9999
+        && month > 0
+        && month <= 12
+        && finding_period == u64::from(year) * 100 + u64::from(month)
 }
 
 pub open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
@@ -230,7 +233,7 @@ pub open spec fn priced_quantity_spec(
 
 } // verus!
 #[cfg(not(inventory_verus))]
-use super::{assess_batch, CheckId, Classification, MlEvidence};
+use super::{CheckId, Classification, MlEvidence, assess_batch};
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
@@ -241,8 +244,8 @@ use crate::finance::bill::BillFile;
 use crate::prices::p01::Currency;
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
-    encode_savings_csv, BillingPeriod, SavingsRecommendationInput,
-    MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
+    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
+    SavingsRecommendationInput, encode_savings_csv,
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
@@ -333,7 +336,11 @@ fn has_usage_region_prefix(prefix: &str, region: &str) -> bool {
 #[cfg(not(inventory_verus))]
 fn is_region_code(prefix: &str) -> bool {
     let bytes = prefix.as_bytes();
-    bytes.len() == 4 && bytes[..3].iter().all(u8::is_ascii_uppercase) && bytes[3].is_ascii_digit()
+    bytes.len() == 4
+        && bytes
+            .get(..3)
+            .is_some_and(|prefix| prefix.iter().all(u8::is_ascii_uppercase))
+        && bytes.get(3).is_some_and(u8::is_ascii_digit)
 }
 
 #[cfg(not(inventory_verus))]
@@ -352,8 +359,10 @@ fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
             let Some((family, size)) = instance.split_once('.') else {
                 return false;
             };
-            !family.is_empty()
-                && family.as_bytes()[0].is_ascii_lowercase()
+            family
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_lowercase)
                 && family.as_bytes().iter().all(u8::is_ascii_lowercase)
                 && !size.is_empty()
                 && size.as_bytes().iter().all(u8::is_ascii_lowercase)
@@ -389,7 +398,7 @@ fn source_row_digest(
     period: &str,
     amount: i128,
     resource_id: Option<&str>,
-) -> [u8; 32] {
+) -> Result<[u8; 32], SavingsProjectionError> {
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-wml02-cur-row-v1");
     hasher.update(checksum);
@@ -410,7 +419,11 @@ fn source_row_digest(
         match field {
             Some(value) => {
                 hasher.update([1]);
-                hasher.update((value.len() as u64).to_le_bytes());
+                hasher.update(
+                    u64::try_from(value.len())
+                        .map_err(|_| SavingsProjectionError::EvidenceBindingMismatch)?
+                        .to_le_bytes(),
+                );
                 hasher.update(value.as_bytes());
             }
             None => hasher.update([0]),
@@ -418,7 +431,7 @@ fn source_row_digest(
     }
     hasher.update(usage_amount.to_le_bytes());
     hasher.update(amount.to_le_bytes());
-    hasher.finalize().into()
+    Ok(hasher.finalize().into())
 }
 
 #[cfg(not(inventory_verus))]
@@ -507,7 +520,7 @@ impl MonthlyEvidence {
             normalized.period(),
             line.amount().scaled_units(),
             line.resource_id(),
-        );
+        )?;
         if finding.finding().subject_key() != subject.as_bytes()
             || line.resource_id() != Some(subject)
             || normalized.region() != finding.resource().region.as_str()
@@ -626,7 +639,6 @@ pub enum SavingsProjectionError {
     #[error(transparent)]
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
-
 
 /// Validate that classifier spend and immutable finding gross quantity match a
 /// source-bound complete-month CUR row. This establishes monthly quantity only;
@@ -798,13 +810,9 @@ fn project_one(
     // Monthly billing is itself an evidence-backed non-savings row. The shared
     // encoder renders it with unknown coverage and no amount until authoritative
     // lookback usage exists; this is not a priced recommendation.
-    let recommendation = SavingsRecommendationInput::new(
-        signal.finding,
-        None,
-        "USD",
-        BillingPeriod::Monthly,
-    )
-    .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+    let recommendation =
+        SavingsRecommendationInput::new(signal.finding, None, "USD", BillingPeriod::Monthly)
+            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
     encode_savings_csv(view, safe_report, &[recommendation])
         .map_err(SavingsProjectionError::Projection)
 }

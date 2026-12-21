@@ -20,6 +20,11 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 
+fn one<T>(values: &[T; 1]) -> &T {
+    let [value] = values;
+    value
+}
+
 fn notebook(usage: Option<i128>) -> MlEvidence {
     MlEvidence {
         kind: MlKind::SageMakerNotebook,
@@ -193,7 +198,7 @@ fn ml_signal<'view>(
     usage: Option<i128>,
     period: u64,
     evidence_byte: u8,
-) -> MlSignal<'view> {
+) -> Result<MlSignal<'view>, Box<dyn std::error::Error>> {
     // Invalid classifier quantities must reach the classifier, not fail while
     // constructing an otherwise unrelated monthly fixture.
     let monthly_spend = if spend > 0 { spend } else { 1_000_000 };
@@ -205,9 +210,8 @@ fn ml_signal<'view>(
         "1",
         "2026-01-01T00:00:00Z",
         "2026-02-01T00:00:00Z",
-    )
-    .expect("valid source-bound monthly fixture");
-    MlSignal {
+    )?;
+    Ok(MlSignal {
         check,
         finding,
         evidence: MlEvidence {
@@ -225,7 +229,7 @@ fn ml_signal<'view>(
         source: SOURCE,
         period: finding.finding().period(),
         evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
-    }
+    })
 }
 
 fn project_observation(
@@ -252,17 +256,19 @@ fn project_observation(
     let signal = ml_signal(
         check,
         finding_view,
-        &keys[0],
+        one(&keys),
         evidence_spend,
         usage,
         period,
         evidence_byte,
-    );
+    )
+    .map_err(|error| error.to_string())?;
     project_savings_row(&view, &safe, signal, 100).map_err(|error| error.to_string())
 }
 
 #[test]
-fn external_consumer_only_receives_successfully_assessed_priced_items() {
+fn external_consumer_only_receives_successfully_assessed_priced_items()
+-> Result<(), Box<dyn std::error::Error>> {
     let first = assess_batch(&[(CheckId::InactiveNotebook, notebook(Some(0)))], 100);
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
     let bedrock_evidence = MlEvidence {
@@ -360,7 +366,7 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202601,
         23,
     )
-    .expect("complete-month billing supports a nonbilling unknown-coverage row");
+    .map_err(std::io::Error::other)?;
     assert!(valid.ends_with(",,USD,monthly,unknown\r\n"), "{valid}");
 
     let adverse = project_observation(
@@ -373,7 +379,8 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202602,
         24,
     )
-    .expect_err("unknown usage must not reuse a prior success");
+    .err()
+    .ok_or_else(|| std::io::Error::other("unknown usage must not reuse a prior success"))?;
     assert!(adverse.contains("MissingUsageObservation"), "{adverse}");
 
     let recovered = project_observation(
@@ -386,7 +393,7 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202601,
         25,
     )
-    .expect("classifier recovery remains visible without claiming savings");
+    .map_err(std::io::Error::other)?;
     assert_eq!(recovered, valid);
 
     for (period, evidence_byte) in [(202602, 26), (202603, 27)] {
@@ -400,7 +407,8 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
             period,
             evidence_byte,
         )
-        .expect_err("adverse evidence after recovery must not reuse publication");
+        .err()
+        .ok_or_else(|| std::io::Error::other("adverse evidence reused publication"))?;
         assert!(
             repeat_adverse.contains("MissingUsageObservation"),
             "{repeat_adverse}"
@@ -417,12 +425,15 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202601,
         28,
     )
-    .expect_err("negative quantity cannot become savings");
+    .err()
+    .ok_or_else(|| std::io::Error::other("negative quantity was accepted"))?;
     assert!(negative.contains("InvalidQuantity"), "{negative}");
+    Ok(())
 }
 
 #[test]
-fn finding_bound_consumer_rejects_active_usage_for_both_checks() {
+fn finding_bound_consumer_rejects_active_usage_for_both_checks()
+-> Result<(), Box<dyn std::error::Error>> {
     for (check, kind, subject, spend, evidence_byte) in [
         (
             CheckId::UnusedProvisionedBedrockThroughput,
@@ -439,22 +450,23 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks() {
             42,
         ),
     ] {
-        let key = resource_key(kind, subject).expect("resource key");
-        let finding = ml_finding(check, subject, spend as u64, evidence_byte, 202601)
-            .expect("active finding");
+        let key = resource_key(kind, subject)?;
+        let finding = ml_finding(check, subject, u64::try_from(spend)?, evidence_byte, 202601)?;
         let findings = [&finding];
         let keys = [key];
-        let view = ml_view(&findings, &keys).expect("active view");
-        let safe = safe_ml_report(&view).expect("safe report");
+        let view = ml_view(&findings, &keys)?;
+        let safe = safe_ml_report(&view)?;
         let signal = ml_signal(
             check,
-            view.findings().next().expect("finding view"),
-            &keys[0],
+            view.findings()
+                .next()
+                .ok_or_else(|| std::io::Error::other("active finding view missing"))?,
+            one(&keys),
             spend,
             Some(1),
             202601,
             evidence_byte,
-        );
+        )?;
         assert_eq!(
             project_savings_row(&view, &safe, signal, 100),
             Err(SavingsProjectionError::NotPriced(
@@ -477,32 +489,34 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks() {
             "a zero-hour window cannot prove inactivity for {check:?}",
         );
     }
+    Ok(())
 }
 
 #[test]
-fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
+fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::UnusedProvisionedBedrockThroughput;
-    let key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")
-        .expect("resource key");
-    let finding =
-        ml_finding(check, "bedrock-0abc1234", 50_000_000, 51, 202601).expect("Bedrock finding");
+    let key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")?;
+    let finding = ml_finding(check, "bedrock-0abc1234", 50_000_000, 51, 202601)?;
     let findings = [&finding];
     let keys = [key];
-    let view = ml_view(&findings, &keys).expect("Bedrock view");
-    let safe = safe_ml_report(&view).expect("safe report");
-    let finding_view = view.findings().next().expect("finding view");
+    let view = ml_view(&findings, &keys)?;
+    let safe = safe_ml_report(&view)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("finding view missing"))?;
     let valid = ml_signal(
         check,
         finding_view,
-        &keys[0],
+        one(&keys),
         50_000_000,
         Some(0),
         202601,
         51,
-    );
+    )?;
 
-    let published = project_savings_row(&view, &safe, valid, 100)
-        .expect("complete-month bill supports an unknown-coverage row");
+    let published = project_savings_row(&view, &safe, valid, 100)?;
     assert!(
         published.ends_with(",,USD,monthly,unknown\r\n"),
         "{published}"
@@ -523,9 +537,9 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
         "missing Bedrock usage must not publish after prior success",
     );
 
-    let recovered = project_savings_row(&view, &safe, valid, 100)
-        .expect("valid lookback classifier result recovers to the same unpriced row");
+    let recovered = project_savings_row(&view, &safe, valid, 100)?;
     assert_eq!(recovered, published);
+    Ok(())
 }
 
 proptest! {
@@ -557,25 +571,34 @@ proptest! {
                 62,
             )
         };
-        let key = resource_key(kind, subject).expect("property resource key");
-        let finding = ml_finding(check, subject, spend as u64, evidence_byte, 202601)
-            .expect("property finding");
+        let key = resource_key(kind, subject)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let finding_quantity = u64::try_from(spend)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let finding = ml_finding(check, subject, finding_quantity, evidence_byte, 202601)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let findings = [&finding];
         let keys = [key];
-        let view = ml_view(&findings, &keys).expect("property view");
-        let safe = safe_ml_report(&view).expect("property safe report");
-        let finding_view = view.findings().next().expect("property finding view");
+        let view = ml_view(&findings, &keys)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let safe = safe_ml_report(&view)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let finding_view = view
+            .findings()
+            .next()
+            .ok_or_else(|| TestCaseError::fail("property finding view is missing"))?;
         prop_assert_eq!(finding_view.finding().rule_id(), check.finding_rule_id());
         prop_assert_eq!(view.findings().count(), 1);
         let signal = ml_signal(
             check,
             finding_view,
-            &keys[0],
+            one(&keys),
             spend,
             Some(usage),
             202601,
             evidence_byte,
-        );
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
 
         let actual = project_savings_row(&view, &safe, signal, THRESHOLD);
         if usage > 0 {
@@ -584,7 +607,8 @@ proptest! {
                 Err(SavingsProjectionError::NotPriced(Classification::NotEligible)),
             );
         } else if spend >= THRESHOLD {
-            let row = actual.expect("inactive above threshold remains explicitly unpriced");
+            let row = actual
+                .map_err(|error| TestCaseError::fail(format!("unexpected projection error: {error:?}")))?;
             prop_assert!(row.ends_with(",,USD,monthly,unknown\r\n"), "{row}");
         } else {
             prop_assert_eq!(
@@ -633,41 +657,43 @@ fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookbac
 }
 
 #[test]
-fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
+fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
+-> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::InactiveNotebook;
-    let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-0abc1234")
-        .expect("resource key");
-    let finding = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202601).expect("finding");
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-0abc1234")?;
+    let finding = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202601)?;
     let findings = [&finding];
     let keys = [key];
-    let view = ml_view(&findings, &keys).expect("view");
-    let safe = safe_ml_report(&view).expect("safe report");
-    let finding_view = view.findings().next().expect("finding view");
+    let view = ml_view(&findings, &keys)?;
+    let safe = safe_ml_report(&view)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("finding view missing"))?;
     let valid = ml_signal(
         check,
         finding_view,
-        &keys[0],
+        one(&keys),
         12_340_000,
         Some(0),
         202601,
         23,
-    );
-    let initial = project_savings_row(&view, &safe, valid, 100)
-        .expect("bound monthly billing is represented without a savings amount");
+    )
+    .map_err(|error| std::io::Error::other(format!("monthly evidence: {error:?}")))?;
+    let initial = project_savings_row(&view, &safe, valid, 100)?;
     assert!(initial.ends_with(",,USD,monthly,unknown\r\n"), "{initial}");
-    let stale_month = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202602)
-        .expect("stale-month finding");
+    let stale_month = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202602)?;
     let stale_findings = [&stale_month];
-    let stale_view = ml_view(&stale_findings, &keys).expect("stale-month view");
+    let stale_view = ml_view(&stale_findings, &keys)?;
     let stale_finding_view = stale_view
         .findings()
         .next()
-        .expect("stale-month finding view");
+        .ok_or_else(|| std::io::Error::other("stale-month finding view missing"))?;
     assert_eq!(
         monthly_evidence(
             check,
             stale_finding_view,
-            &keys[0],
+            one(&keys),
             12_340_000,
             "100",
             "2026-01-01T00:00:00Z",
@@ -695,14 +721,15 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_digest = valid;
-    let mut mismatched_digest = *keys[0].digest().as_bytes();
-    mismatched_digest[0] ^= 1;
+    let mut mismatched_digest = *one(&keys).digest().as_bytes();
+    let [first, ..] = &mut mismatched_digest;
+    *first ^= 1;
     wrong_digest.evidence.deployed_resource_digest = Some(mismatched_digest);
     assert_eq!(
         project_savings_row(&view, &safe, wrong_digest, 100),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
-    let recovered = project_savings_row(&view, &safe, valid, 100);
+    let recovered = project_savings_row(&view, &safe, valid, 100)?;
     assert_eq!(recovered, initial);
 
     let mut wrong_quantity = valid;
@@ -720,52 +747,48 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
     );
     let mut distinct_monthly = valid;
     distinct_monthly.evidence.lookback_hours = Some(1);
-    distinct_monthly.monthly_evidence = Some(
-        monthly_evidence(
-            check,
-            finding_view,
-            &keys[0],
-            12_340_001,
-            "0.5",
-            "2026-01-01T00:00:00Z",
-            "2026-02-01T00:00:00Z",
-        )
-        .expect("distinct full-month evidence"),
-    );
+    distinct_monthly.monthly_evidence = Some(monthly_evidence(
+        check,
+        finding_view,
+        one(&keys),
+        12_340_001,
+        "0.5",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )?);
     assert_eq!(
-        project_savings_row(&view, &safe, distinct_monthly, 100)
-            .expect("monthly evidence is retained as unknown coverage"),
+        project_savings_row(&view, &safe, distinct_monthly, 100)?,
         initial,
         "complete CUR month data does not authenticate caller-supplied lookback usage",
     );
 
-    let bedrock_key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")
-        .expect("Bedrock key");
+    let bedrock_key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")?;
     let bedrock_finding = ml_finding(
         CheckId::UnusedProvisionedBedrockThroughput,
         "bedrock-0abc1234",
         50_000_000,
         31,
         202601,
-    )
-    .expect("Bedrock finding");
+    )?;
     let bedrock_findings = [&bedrock_finding];
     let bedrock_keys = [bedrock_key];
     let wrong_region_key = ResourceKey {
-        account: AccountId::parse("123456789012").expect("account"),
-        region: Region::parse("us-west-2").expect("region"),
-        kind: Kind::parse("AWS::Bedrock::ProvisionedThroughput").expect("kind"),
-        id: ResourceId::parse("bedrock-0abc1234").expect("resource id"),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-west-2")?,
+        kind: Kind::parse("AWS::Bedrock::ProvisionedThroughput")?,
+        id: ResourceId::parse("bedrock-0abc1234")?,
     };
     let wrong_region_keys = [wrong_region_key];
-    let wrong_region_view =
-        ml_view(&bedrock_findings, &wrong_region_keys).expect("Bedrock view for region binding");
-    let wrong_region_finding_view = wrong_region_view.findings().next().expect("finding view");
+    let wrong_region_view = ml_view(&bedrock_findings, &wrong_region_keys)?;
+    let wrong_region_finding_view = wrong_region_view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("Bedrock finding view missing"))?;
     assert_eq!(
         monthly_evidence_with_usage(
             CheckId::UnusedProvisionedBedrockThroughput,
             wrong_region_finding_view,
-            &wrong_region_keys[0],
+            one(&wrong_region_keys),
             50_000_000,
             "100",
             "USE1-ProvisionedModelUnits",
@@ -774,11 +797,11 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         ),
         Err(SavingsProjectionError::EvidenceBindingMismatch),
     );
-    let bedrock_view = ml_view(&bedrock_findings, &bedrock_keys).expect("Bedrock view");
+    let bedrock_view = ml_view(&bedrock_findings, &bedrock_keys)?;
     let bedrock_finding_view = bedrock_view
         .findings()
         .next()
-        .expect("Bedrock finding view");
+        .ok_or_else(|| std::io::Error::other("Bedrock finding view missing"))?;
 
     for wrong_usage in [
         "USE1-Storage",
@@ -792,7 +815,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
             monthly_evidence_with_usage(
                 CheckId::UnusedProvisionedBedrockThroughput,
                 bedrock_finding_view,
-                &bedrock_keys[0],
+                one(&bedrock_keys),
                 50_000_000,
                 "100",
                 wrong_usage,
@@ -811,7 +834,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
             monthly_evidence_with_usage(
                 check,
                 finding_view,
-                &keys[0],
+                one(&keys),
                 12_340_000,
                 "100",
                 wrong_usage,
@@ -821,16 +844,17 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
             Err(SavingsProjectionError::EvidenceBindingMismatch),
         );
     }
-    let stale_checksum = ml_finding(check, "notebook-0abc1234", 12_340_000, 32, 202601)
-        .expect("same-month row with changed provenance finding");
+    let stale_checksum = ml_finding(check, "notebook-0abc1234", 12_340_000, 32, 202601)?;
     let stale_checksum_findings = [&stale_checksum];
-    let stale_checksum_view =
-        ml_view(&stale_checksum_findings, &keys).expect("same-month changed-provenance view");
+    let stale_checksum_view = ml_view(&stale_checksum_findings, &keys)?;
     assert_eq!(
         monthly_evidence(
             check,
-            stale_checksum_view.findings().next().expect("finding view"),
-            &keys[0],
+            stale_checksum_view
+                .findings()
+                .next()
+                .ok_or_else(|| std::io::Error::other("stale-checksum finding view missing"))?,
+            one(&keys),
             12_340_000,
             "100",
             "2026-01-01T00:00:00Z",
@@ -842,12 +866,12 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
     let hourly = monthly_evidence(
         check,
         finding_view,
-        &keys[0],
+        one(&keys),
         12_340_000,
         "1",
         "2026-01-01T00:00:00Z",
         "2026-01-01T01:00:00Z",
-    );
+    )?;
     assert_eq!(
         hourly,
         Err(SavingsProjectionError::MonthlyQuantityNotEstablished)
@@ -872,6 +896,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         project_savings_batch(&view, &safe, &[valid, cross_check], 100),
         Err(SavingsProjectionError::DuplicateBinding)
     );
+    Ok(())
 }
 
 #[test]
