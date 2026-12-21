@@ -235,6 +235,88 @@ fn protection_and_retention_block_consumer_guidance_for_both_ids() {
 }
 
 #[test]
+fn conflicting_duplicate_write_evidence_is_rejected_through_consumer_and_recovers() {
+    let check = CheckId::ExcessWriteUnits;
+    let accepted_input = input(
+        check,
+        "tbl-conflicting-write-consumer",
+        write_ev(10, 0, 1, 1),
+    );
+    let view_inputs = [accepted_input.clone()];
+    let findings = view_findings(&view_inputs);
+    let keys = view_keys(&view_inputs);
+    let refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&refs, &keys).expect("deployed write finding");
+    let rates = DynamoDbRates::resolved(1);
+
+    let accepted = assess_dynamodb(&view, &request(vec![accepted_input.clone()], rates));
+    assert_eq!(accepted.items().len(), 1);
+    assert_eq!(accepted.items()[0].check, CheckId::ExcessWriteUnits);
+    assert_eq!(
+        accepted.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 7_300,
+        }
+    );
+    assert_eq!(accepted.publication().len(), 1);
+    let accepted_recommendations = current_recommendations(&view, &accepted);
+    assert_eq!(accepted_recommendations.len(), 1);
+    assert_eq!(accepted_recommendations[0].check, CheckId::ExcessWriteUnits);
+    assert_eq!(
+        accepted_recommendations[0].outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros: 7_300,
+        }
+    );
+
+    let mut conflicting_input = accepted_input.clone();
+    conflicting_input.evidence.consumed_units = Some(1);
+    let conflicted = assess_dynamodb(
+        &view,
+        &request(vec![accepted_input.clone(), conflicting_input], rates),
+    );
+    assert_eq!(conflicted.items().len(), 1);
+    assert_eq!(conflicted.items()[0].check, CheckId::ExcessWriteUnits);
+    assert_eq!(
+        conflicted.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+    );
+    assert!(conflicted.publication().is_empty());
+    assert_eq!(conflicted.priced_total_monthly_savings(), 0);
+    let conflicted_recommendations = current_recommendations(&view, &conflicted);
+    assert_eq!(conflicted_recommendations.len(), 1);
+    assert_eq!(
+        conflicted_recommendations[0].check,
+        CheckId::ExcessWriteUnits
+    );
+    assert_eq!(
+        conflicted_recommendations[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::ConflictingDuplicate,
+        }
+    );
+    assert!(
+        savings_input(
+            &view,
+            &conflicted,
+            &conflicted_recommendations[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("conflicting evidence cannot reach savings publication")
+        .is_none()
+    );
+
+    let recovered = assess_dynamodb(&view, &request(vec![accepted_input], rates));
+    assert_eq!(recovered, accepted);
+    assert_eq!(
+        current_recommendations(&view, &recovered),
+        accepted_recommendations
+    );
+}
+
+#[test]
 fn consumer_publishes_only_priced_and_reports_explicit_unpriced_reasons() {
     let inputs = vec![
         input(CheckId::ExcessReadUnits, "tbl-1", read_ev(10, 0, 1, 1)),
