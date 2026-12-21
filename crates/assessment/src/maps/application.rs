@@ -194,19 +194,53 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         self.grouping.groups()
     }
 
+    /// Returns `None` outside the graph, for unevaluated resources, or when
+    /// conflicting membership evidence prevents an ownership decision. An
+    /// evaluated resource with ambiguous contextual evidence returns `Some(Unknown)`.
     pub fn repository_ownership_for<'view>(
         &'view self,
         resource: &ResourceKey,
         tag_application: Option<&'view str>,
         author: Option<&'view str>,
     ) -> Option<RepositoryOwnership<'view>> {
-        self.graph
+        if self
+            .graph
             .nodes()
             .binary_search_by(|node| (*node).cmp(resource))
-            .ok()
-            .map(|_| {
-                resolve_repository_ownership(&self.grouping, resource, tag_application, author)
-            })
+            .is_err()
+            || self
+                .grouping
+                .evaluated_resources()
+                .binary_search(resource)
+                .is_err()
+            || (self.grouping.group_for(resource).is_none()
+                && self
+                    .grouping
+                    .rejected()
+                    .iter()
+                    .any(|rejection| match rejection {
+                        ApplicationRejection::ConflictingCatalogDeclaration {
+                            resource: conflicted,
+                            ..
+                        }
+                        | ApplicationRejection::ConflictingMembershipCandidates {
+                            resource: conflicted,
+                            ..
+                        } => conflicted == resource,
+                        ApplicationRejection::ConflictingServiceMembership {
+                            resources, ..
+                        } => resources.iter().any(|conflicted| conflicted == resource),
+                        _ => false,
+                    }))
+        {
+            return None;
+        }
+        Some(resolve_repository_ownership(
+            &self.grouping,
+            resource,
+            tag_application,
+            author,
+        ))
     }
 
     pub fn membership_edges(&self) -> impl Iterator<Item = ApplicationMembershipEdge<'_>> + '_ {
@@ -258,8 +292,8 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         let observed = self
             .grouping
             .evaluated_resources()
-            .iter()
-            .any(|evaluated| evaluated == resource);
+            .binary_search(resource)
+            .is_ok();
         let has_gap = self.has_evidence_gaps_for(resource);
         let has_rejection = self
             .grouping
@@ -383,18 +417,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
     }
 
     fn group_for(&self, resource: &ResourceKey) -> Option<&ApplicationGroup> {
-        self.grouping.groups().iter().find(|group| {
-            group.members().iter().any(|member| {
-                decision::membership_edge_admitted(
-                    matches!(
-                        self.grouping.classify_members(resource, resource),
-                        ApplicationMatch::ProvenanceBackedGroup(found)
-                            if std::ptr::eq(found, *group)
-                    ),
-                    member.resource() == resource,
-                )
-            })
-        })
+        self.grouping.group_for(resource)
     }
 }
 

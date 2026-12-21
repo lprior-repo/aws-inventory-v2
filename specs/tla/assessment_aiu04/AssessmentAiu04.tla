@@ -1,5 +1,5 @@
 ---- MODULE AssessmentAiu04 ----
-EXTENDS Naturals, Sequences
+EXTENDS Naturals
 
 CONSTANT Scenario
 Classes == {"VerifiedMapping", "VerifiedStack", "Tag", "Author", "Missing"}
@@ -21,7 +21,7 @@ VARIABLES class, outcome, source, tag, author, witness, phase
 vars == <<class, outcome, source, tag, author, witness, phase>>
 
 Init ==
-    /\ class = IF Scenario = "success" THEN EvidenceClass(TRUE, FALSE, FALSE, FALSE)
+    /\ class = IF Scenario = "success" THEN EvidenceClass(TRUE, FALSE, TRUE, FALSE)
              ELSE IF Scenario = "stack" THEN EvidenceClass(FALSE, TRUE, FALSE, FALSE)
              ELSE IF Scenario = "tag" THEN EvidenceClass(FALSE, FALSE, TRUE, FALSE)
              ELSE IF Scenario = "adverse" THEN EvidenceClass(FALSE, FALSE, FALSE, TRUE)
@@ -41,7 +41,7 @@ Normalize ==
                    THEN "Assigned" ELSE "Unknown"
     /\ witness' = witness \cup {IF class = "VerifiedMapping" /\ source # "" THEN "mapping"
                                   ELSE IF class = "VerifiedStack" /\ source # "" THEN "stack" ELSE "rejected"}
-    /\ phase' = IF Scenario = "success" /\ phase = 0 THEN 1 ELSE 2
+    /\ phase' = IF Scenario \in {"success", "stack"} /\ phase = 0 THEN 1 ELSE 2
     /\ UNCHANGED <<class, source, tag, author>>
 
 RejectAfterSuccess ==
@@ -49,12 +49,13 @@ RejectAfterSuccess ==
     /\ phase = 1
     /\ outcome = "Assigned"
     /\ AssignmentAdmitted(class)
-    /\ class' = "Author"
+    /\ class' = EvidenceClass(FALSE, FALSE, FALSE, TRUE)
     /\ source' = ""
     /\ outcome' = "Pending"
     /\ phase' = 2
     /\ author' = TRUE
-    /\ UNCHANGED <<tag, witness>>
+    /\ tag' = FALSE
+    /\ UNCHANGED witness
 
 Done == /\ outcome # "Pending" /\ phase = 2 /\ UNCHANGED vars
 Next == Normalize \/ RejectAfterSuccess \/ Done
@@ -69,20 +70,31 @@ PhaseOK == /\ (phase = 0 => outcome = "Pending")
           /\ (Scenario = "stack" /\ outcome = "Assigned" => source # "")
 WitnessStateOK == "mapping" \in witness => phase \in {1, 2}
 MappingRequired == outcome = "Assigned" => AssignmentAdmitted(class)
+ClassMatchesClaims ==
+    /\ class = EvidenceClass(source = "mapping:reviewed", source = "stack:payments", tag, author)
+    /\ (source = "mapping:reviewed" => tag)
 VerifiedMappingHasSource == class = "VerifiedMapping" /\ outcome = "Assigned" => source # ""
 VerifiedStackHasSource == class = "VerifiedStack" /\ outcome = "Assigned" => source # ""
 AuthorNeverSufficient == class = "Author" => outcome # "Assigned"
 TagNeverSufficient == class = "Tag" => outcome # "Assigned"
 EventuallyDecision == <> (outcome # "Pending")
-ReachedSuccess == <> ("mapping" \in witness /\ outcome = "Assigned" /\ tag)
-ReachedStack == <> ("stack" \in witness /\ outcome = "Assigned")
+ReachedSuccess == <> ("mapping" \in witness /\ "rejected" \notin witness /\ outcome = "Assigned" /\ tag)
+ReachedStack == <> ("stack" \in witness /\ "rejected" \notin witness /\ outcome = "Assigned")
 RejectedAfterSuccess == <> ("mapping" \in witness /\ "rejected" \in witness
-                            /\ outcome = "Unknown" /\ tag)
+                            /\ outcome = "Unknown" /\ class = "Author" /\ author)
+RejectedAfterStackSuccess == <> ("stack" \in witness /\ "rejected" \in witness
+                                  /\ outcome = "Unknown" /\ class = "Author" /\ author)
+ReachedTagRejection == <> ("rejected" \in witness /\ outcome = "Unknown" /\ class = "Tag" /\ tag)
 NotReachedSuccess == ~("mapping" \in witness /\ outcome = "Assigned" /\ tag)
 NotReachedStack == ~("stack" \in witness /\ outcome = "Assigned")
+NotReachedTagRejection ==
+    ~("rejected" \in witness /\ outcome = "Unknown" /\ class = "Tag" /\ tag)
 NotRejectedAfterSuccess ==
     ~("mapping" \in witness /\ "rejected" \in witness
-      /\ outcome = "Unknown" /\ tag)
+      /\ outcome = "Unknown" /\ class = "Author" /\ author)
+NotRejectedAfterStackSuccess ==
+    ~("stack" \in witness /\ "rejected" \in witness
+      /\ outcome = "Unknown" /\ class = "Author" /\ author)
 ReachedAdverse == <> ("rejected" \in witness /\ outcome = "Unknown" /\ author)
 NotReachedAdverse == ~("rejected" \in witness /\ outcome = "Unknown" /\ author)
 ReachedBoundary == <> ("rejected" \in witness /\ outcome = "Unknown" /\ class = "Missing")

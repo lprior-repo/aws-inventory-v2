@@ -22,10 +22,10 @@ verus! {
 
 proof fn mapping_authority_is_production_linked(valid: bool, same: bool, verified: bool)
     ensures
-        ownership::u04::decision::trusted_mapping_spec(valid, same, verified)
+        ownership::app::mapping_authorized(valid, same, verified)
             == ownership::app::mapping_authorized_spec(valid, same, verified),
 {
-    assert(ownership::u04::decision::trusted_mapping_spec(valid, same, verified)
+    assert(ownership::app::mapping_authorized(valid, same, verified)
         == ownership::app::mapping_authorized_spec(valid, same, verified));
 }
 
@@ -71,24 +71,24 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
 
 proof fn every_evidence_rank_is_bounded(class: ownership::u04::decision::EvidenceClass)
     ensures
-        ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class) <= 4,
+        ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class) <= 4u8,
 {
     let rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class);
-    assert(rank <= 4);
+    assert(rank <= 4u8);
 }
 
 proof fn missing_class_is_the_typed_missing_rank()
     ensures
         ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
             ownership::u04::decision::evidence_class_spec(false, false, false, false),
-        ) == 4,
+        ) == 4u8,
 {
     let missing_class = ownership::u04::decision::evidence_class_spec(false, false, false, false);
     assert(missing_class == ownership::u04::decision::EvidenceClass::Missing);
     let missing_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
         ownership::u04::decision::EvidenceClass::Missing,
     );
-    assert(missing_rank == 4);
+    assert(missing_rank == 4u8);
 }
 
 fn main() {

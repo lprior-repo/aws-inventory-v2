@@ -142,10 +142,49 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
     );
     let missing = group_applications(&[], &catalog, &[], &[], &policy)?;
     ensure_eq!(
-        resolve_repository_ownership(&missing, &resource, None, None),
+        resolve_repository_ownership(&missing, &resource, Some("app:tag"), Some("alice")),
         RepositoryOwnership::Unknown {
-            tag: None,
-            author: None,
+            tag: Some("app:tag"),
+            author: Some("alice"),
+        }
+    );
+    let catalog_entry = CatalogEntry::new(
+        ServiceCatalogId::parse("catalog:workload")?,
+        ServiceId::parse("payments")?,
+        ApplicationId::parse("app:payments")?,
+        None,
+        SourceRef::parse("doc://catalog/payments")?,
+    );
+    let catalog_only = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![catalog_entry.clone()],
+        vec![],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let catalog_only_group = group_applications(
+        &[catalog_only],
+        &ServiceCatalogRef::new(
+            ServiceCatalogId::parse("catalog:workload")?,
+            vec![catalog_entry],
+            CatalogCoverage::Complete,
+        )?,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    ensure_eq!(
+        resolve_repository_ownership(
+            &catalog_only_group,
+            &resource,
+            Some("app:tag"),
+            Some("alice")
+        ),
+        RepositoryOwnership::Unknown {
+            tag: Some("app:tag"),
+            author: Some("alice"),
         }
     );
     Ok(())

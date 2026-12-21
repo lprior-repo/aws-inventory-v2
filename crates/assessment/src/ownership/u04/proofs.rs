@@ -1,25 +1,45 @@
-use super::decision::{assignment_admitted, evidence_class, EvidenceClass};
+use super::decision::{EvidenceClass, assignment_admitted, evidence_class};
 
 #[cfg(kani)]
 #[kani::proof]
-fn verified_mapping_beats_tag() {
-    let class = evidence_class(true, false, true, false);
-    assert_eq!(class, EvidenceClass::VerifiedMapping);
-    assert!(assignment_admitted(class));
-}
+fn symbolic_evidence_priority_admission_and_all_classes_are_reachable() {
+    let mapping: bool = kani::any();
+    let stack: bool = kani::any();
+    let tag: bool = kani::any();
+    let author: bool = kani::any();
 
-#[cfg(kani)]
-#[kani::proof]
-fn author_alone_is_not_sufficient() {
-    let class = evidence_class(false, false, false, true);
-    assert_eq!(class, EvidenceClass::Author);
-    assert!(!assignment_admitted(class));
-}
+    let class = evidence_class(mapping, stack, tag, author);
+    let expected = if mapping {
+        EvidenceClass::VerifiedMapping
+    } else if stack {
+        EvidenceClass::VerifiedStack
+    } else if tag {
+        EvidenceClass::Tag
+    } else if author {
+        EvidenceClass::Author
+    } else {
+        EvidenceClass::Missing
+    };
+    assert_eq!(class, expected);
+    assert_eq!(assignment_admitted(class), mapping || stack);
 
-#[cfg(kani)]
-#[kani::proof]
-fn missing_repository_is_not_negative_or_assigned() {
-    let class = evidence_class(false, false, false, false);
-    assert_eq!(class, EvidenceClass::Missing);
-    assert!(!assignment_admitted(class));
+    match class {
+        EvidenceClass::VerifiedMapping => assert_eq!(class.rank(), 0),
+        EvidenceClass::VerifiedStack => assert_eq!(class.rank(), 1),
+        EvidenceClass::Tag => assert_eq!(class.rank(), 2),
+        EvidenceClass::Author => assert_eq!(class.rank(), 3),
+        EvidenceClass::Missing => assert_eq!(class.rank(), 4),
+    }
+
+    kani::cover!(
+        class == EvidenceClass::VerifiedMapping,
+        "mapping rank reachable"
+    );
+    kani::cover!(
+        class == EvidenceClass::VerifiedStack,
+        "stack rank reachable"
+    );
+    kani::cover!(class == EvidenceClass::Tag, "tag rank reachable");
+    kani::cover!(class == EvidenceClass::Author, "author rank reachable");
+    kani::cover!(class == EvidenceClass::Missing, "missing rank reachable");
 }

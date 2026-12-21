@@ -279,10 +279,14 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         mixed_view.repository_ownership_for(&mixed_nodes[0], None, None),
         Some(
             inventory_assessment::ownership::u04::RepositoryOwnership::Assigned {
-                provenance: ApplicationProvenance::ApprovedTagMapping { .. },
+                application_id: "application:payments",
+                provenance: ApplicationProvenance::ApprovedTagMapping {
+                    mapping_id,
+                    source_ref,
+                },
                 ..
             }
-        )
+        ) if mapping_id == "mapping:appview" && source_ref.as_str() == "mapping://payments"
     ));
     assert_eq!(
         mixed_view.repository_ownership_for(
@@ -302,35 +306,62 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         None
     );
     let unverified_mapping = ApprovedMapping::new(
-        "mapping:unverified-view".to_owned(),
+        "mapping:appview".to_owned(),
         ApplicationId::parse("application:payments")?,
         ServiceId::parse("payments")?,
         None,
-        SourceRef::parse("mapping://unverified")?,
+        SourceRef::parse("mapping://payments")?,
         false,
     )?;
-    let unobserved_catalog_view = ApplicationView::from_inputs(
+    let unverified_inputs = [
+        ApplicationMembershipInput::new(
+            mixed_nodes[0].clone(),
+            "payments".to_owned(),
+            Vec::new(),
+            vec![unverified_mapping.clone()],
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        mixed_inputs[1].clone(),
+    ];
+    let unverified_mapping_view = ApplicationView::from_inputs(
         &mixed_graph,
-        &mixed_inputs,
+        &unverified_inputs,
         SnapshotCoverage::Complete,
         &catalog,
         std::slice::from_ref(&unverified_mapping),
         &[],
         &policy()?,
     )?;
-    assert_eq!(
-        unobserved_catalog_view.repository_ownership_for(
-            &mixed_nodes[1],
-            Some("forged"),
-            Some("alice"),
-        ),
-        Some(
-            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
-                tag: Some("forged"),
-                author: Some("alice"),
-            }
-        )
+    assert!(
+        unverified_mapping_view
+            .grouping()
+            .rejected()
+            .iter()
+            .any(|rejection| {
+                matches!(
+                    rejection,
+                    ApplicationRejection::UnverifiedMapping { resource, mapping_id }
+                        if resource == &mixed_nodes[0] && mapping_id == "mapping:appview"
+                )
+            })
     );
+    for resource in &mixed_nodes {
+        assert_eq!(
+            unverified_mapping_view.repository_ownership_for(
+                resource,
+                Some("forged"),
+                Some("alice"),
+            ),
+            Some(
+                inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                    tag: Some("forged"),
+                    author: Some("alice"),
+                }
+            )
+        );
+    }
     let catalog_only_mapping_view = ApplicationView::from_inputs(
         &mixed_graph,
         &mixed_inputs,
@@ -346,6 +377,80 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
             inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
                 tag: Some("forged"),
                 author: None,
+            }
+        )
+    );
+    let partially_unobserved_nodes = [key("observed-a")?, key("unobserved-b")?];
+    let partially_unobserved_inputs = [membership_input(
+        partially_unobserved_nodes[0].clone(),
+        Vec::new(),
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?];
+    let partially_unobserved_graph =
+        graph(&partially_unobserved_nodes, &[], SnapshotCoverage::Complete)?;
+    let partially_unobserved_view = ApplicationView::from_inputs(
+        &partially_unobserved_graph,
+        &partially_unobserved_inputs,
+        SnapshotCoverage::Partial,
+        &catalog(Vec::new())?,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    assert_eq!(
+        partially_unobserved_view.repository_ownership_for(
+            &partially_unobserved_nodes[0],
+            None,
+            None,
+        ),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                tag: None,
+                author: None,
+            }
+        )
+    );
+    assert_eq!(
+        partially_unobserved_view.repository_ownership_for(
+            &partially_unobserved_nodes[1],
+            None,
+            None,
+        ),
+        None
+    );
+    assert!(matches!(
+        partially_unobserved_view.status_for(&partially_unobserved_nodes[1]),
+        Some(ApplicationResourceStatus::NotObserved)
+    ));
+    let evaluated_unknown_node = key("evaluated-unknown")?;
+    let evaluated_unknown_nodes = [evaluated_unknown_node.clone()];
+    let evaluated_unknown_graph = graph(&evaluated_unknown_nodes, &[], SnapshotCoverage::Complete)?;
+    let evaluated_unknown_input = [membership_input(
+        evaluated_unknown_node.clone(),
+        Vec::new(),
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?];
+    let evaluated_unknown_view = ApplicationView::from_inputs(
+        &evaluated_unknown_graph,
+        &evaluated_unknown_input,
+        SnapshotCoverage::Complete,
+        &catalog(Vec::new())?,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    assert_eq!(
+        evaluated_unknown_view.repository_ownership_for(
+            &evaluated_unknown_node,
+            Some("application:ambiguous"),
+            Some("alice"),
+        ),
+        Some(
+            inventory_assessment::ownership::u04::RepositoryOwnership::Unknown {
+                tag: Some("application:ambiguous"),
+                author: Some("alice"),
             }
         )
     );
@@ -771,6 +876,8 @@ fn conflicting_service_membership_is_indeterminate_not_nonmembership() -> TestRe
         view.status_for(&nodes[2]),
         Some(ApplicationResourceStatus::OutsideApplicationGroups)
     ));
+    assert_eq!(view.repository_ownership_for(&nodes[0], None, None), None);
+    assert_eq!(view.repository_ownership_for(&nodes[1], None, None), None);
     assert_eq!(view.coverage(), ApplicationViewCoverage::Partial);
     Ok(())
 }

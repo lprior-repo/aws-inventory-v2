@@ -2,5 +2,7 @@
 AssessmentAiu04.happy.expect-violation.cfg	12	Invariant NotReachedSuccess is violated.
 AssessmentAiu04.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 AssessmentAiu04.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
-AssessmentAiu04.success-after-rejection.expect-violation.cfg	12	Invariant NotRejectedAfterSuccess is violated.
+AssessmentAiu04.rejected-after-success.expect-violation.cfg	12	Invariant NotRejectedAfterSuccess is violated.
 AssessmentAiu04.stack.expect-violation.cfg	12	Invariant NotReachedStack is violated.
+AssessmentAiu04.stack-rejected.expect-violation.cfg	12	Invariant NotRejectedAfterStackSuccess is violated.
+AssessmentAiu04.tag.expect-violation.cfg	12	Invariant NotReachedTagRejection is violated.

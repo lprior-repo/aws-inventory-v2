@@ -527,8 +527,8 @@ impl ApplicationGroup {
 
     pub fn contains_resource(&self, resource: &ResourceKey) -> bool {
         self.members
-            .iter()
-            .any(|member| &member.resource == resource)
+            .binary_search_by(|member| member.resource.cmp(resource))
+            .is_ok()
     }
 }
 
@@ -600,12 +600,19 @@ pub struct ApplicationGroupingOutcome {
     rejected: Box<[ApplicationRejection]>,
     unknown: Box<[ResourceKey]>,
     evaluated_resources: Box<[ResourceKey]>,
+    group_indices: Box<[Option<usize>]>,
     conflicting_resources: Box<[ResourceKey]>,
     evidence_gaps: Box<[ApplicationEvidenceGap]>,
     catalog_coverage: CatalogCoverage,
 }
 
 impl ApplicationGroupingOutcome {
+    pub(crate) fn group_for(&self, resource: &ResourceKey) -> Option<&ApplicationGroup> {
+        let resource_index = self.evaluated_resources.binary_search(resource).ok()?;
+        let group_index = self.group_indices.get(resource_index).copied().flatten()?;
+        self.groups.get(group_index)
+    }
+
     pub fn evaluated_resources(&self) -> &[ResourceKey] {
         &self.evaluated_resources
     }

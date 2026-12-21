@@ -93,11 +93,21 @@ pub(super) fn finish_groups(
         .map(|input| input.resource.clone())
         .collect::<Vec<_>>();
     evaluated_resources.sort();
+    let groups = finalize_groups(groups);
+    let mut group_indices = vec![None; evaluated_resources.len()];
+    for (group_index, group) in groups.iter().enumerate() {
+        for member in &group.members {
+            if let Ok(resource_index) = evaluated_resources.binary_search(&member.resource) {
+                group_indices[resource_index] = Some(group_index);
+            }
+        }
+    }
     ApplicationGroupingOutcome {
-        groups: finalize_groups(groups).into_boxed_slice(),
+        groups: groups.into_boxed_slice(),
         rejected: rejected.into_boxed_slice(),
         unknown: unknown.into_boxed_slice(),
         evaluated_resources: evaluated_resources.into_boxed_slice(),
+        group_indices: group_indices.into_boxed_slice(),
         conflicting_resources: conflicting_resources
             .into_iter()
             .collect::<Vec<_>>()
@@ -145,7 +155,7 @@ fn finalize_groups(
                             if let Some((last_resource, evidence)) = grouped.last_mut()
                                 && last_resource == &resource
                             {
-                                if !evidence.contains(&provenance) {
+                                if evidence.last() != Some(&provenance) {
                                     evidence.push(provenance);
                                 }
                                 return grouped;
@@ -155,10 +165,7 @@ fn finalize_groups(
                         },
                     )
                     .into_iter()
-                    .map(|(resource, mut evidence)| {
-                        evidence.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
-                        (resource, evidence.into_boxed_slice())
-                    })
+                    .map(|(resource, evidence)| (resource, evidence.into_boxed_slice()))
                     .collect::<Vec<_>>();
                 ApplicationGroup {
                     application_id,

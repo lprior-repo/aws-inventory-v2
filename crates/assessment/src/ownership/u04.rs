@@ -35,60 +35,49 @@ pub fn resolve_repository_ownership<'a>(
     tag_application: Option<&'a str>,
     author: Option<&'a str>,
 ) -> RepositoryOwnership<'a> {
-    let group = grouping
-        .groups()
-        .iter()
-        .find(|group| group.contains_resource(resource));
-    let Some(group) = group else {
-        return RepositoryOwnership::Unknown {
-            tag: tag_application,
-            author,
-        };
-    };
-    let evidence = group.provenance_for(resource);
+    let group = grouping.group_for(resource);
+    let evidence = group.map_or(&[][..], |group| group.provenance_for(resource));
     let mapping = evidence.iter().find(|item| match item {
         ApplicationProvenance::ApprovedTagMapping {
             mapping_id,
             source_ref,
-        } => decision::trusted_mapping(
-            !mapping_id.as_str().is_empty()
+        } => {
+            !mapping_id.is_empty()
                 && !source_ref.as_str().is_empty()
-                && source_ref.as_str().len() <= super::app::MAX_SOURCE_REF_BYTES,
-            true,
-            true,
-        ),
+                && source_ref.as_str().len() <= super::app::MAX_SOURCE_REF_BYTES
+        }
         _ => false,
     });
     let stack = evidence.iter().find(|item| {
         matches!(
             item,
-            ApplicationProvenance::StackRelation { source_ref, .. }
-                if !source_ref.as_str().is_empty()
-                    && source_ref.as_str().len() <= super::app::MAX_SOURCE_REF_BYTES
+            ApplicationProvenance::StackRelation {
+                stack_id,
+                source_ref,
+                ..
+            } if !stack_id.is_empty()
+                && stack_id.len() <= super::app::MAX_SOURCE_REF_BYTES
+                && !source_ref.as_str().is_empty()
+                && source_ref.as_str().len() <= super::app::MAX_SOURCE_REF_BYTES
         )
     });
-    let provenance = mapping.or(stack);
-    let Some(provenance) = provenance else {
-        return RepositoryOwnership::Unknown {
-            tag: tag_application,
-            author,
-        };
-    };
     let class = decision::evidence_class(
         mapping.is_some(),
-        matches!(provenance, ApplicationProvenance::StackRelation { .. }),
+        stack.is_some(),
         tag_application.is_some(),
         author.is_some(),
     );
-    if !decision::assignment_admitted(class) {
-        return RepositoryOwnership::Unknown {
+    let admitted = decision::assignment_admitted(class);
+    let provenance = if admitted { mapping.or(stack) } else { None };
+    match (group, provenance) {
+        (Some(group), Some(provenance)) => RepositoryOwnership::Assigned {
+            application_id: group.application_id().as_str(),
+            provenance,
+            lower_tag: tag_application,
+        },
+        _ => RepositoryOwnership::Unknown {
             tag: tag_application,
             author,
-        };
-    }
-    RepositoryOwnership::Assigned {
-        application_id: group.application_id().as_str(),
-        provenance,
-        lower_tag: tag_application,
+        },
     }
 }

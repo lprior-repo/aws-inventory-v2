@@ -103,30 +103,6 @@ pub(crate) fn evidence_class(
     }
 }
 
-// Adapt the production mapping-verification predicate without duplicating it.
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn trusted_mapping_spec(
-        valid: bool,
-        same_mapping: bool,
-        verified: bool,
-    ) -> bool {
-        crate::ownership::app::mapping_authorized_spec(valid, same_mapping, verified)
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(trusted_mapping_spec))]
-#[cfg_attr(
-    inventory_verus,
-    verus_spec(result => ensures
-        result == trusted_mapping_spec(valid, same_mapping, verified),
-    )
-)]
-pub(crate) fn trusted_mapping(valid: bool, same_mapping: bool, verified: bool) -> bool {
-    crate::ownership::app::mapping_authorized(valid, same_mapping, verified)
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
