@@ -17,7 +17,7 @@
 use std::error::Error;
 
 use proptest::prelude::*;
-use proptest::test_runner::RngSeed;
+use proptest::test_runner::{RngSeed, TestCaseError};
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
@@ -40,6 +40,30 @@ use inventory_assessment::waste::ws303::{
     SAVINGS_THRESHOLD, VERSION_COUNT_THRESHOLD, Versioning,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {} (left: {left:?}, right: {right:?})",
+                stringify!($left),
+                stringify!($right),
+            )
+            .into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    }};
+}
+
 
 const BUCKET_ACCOUNT: &str = "123456789012";
 
@@ -94,15 +118,18 @@ fn ws303_finding(
 ) -> Result<Finding, Box<dyn Error>> {
     let mut log = FindingLog::new();
     let observation = ws303_observation(check, subject, source, assessment, 1_735_689_600_000)?;
-    assert_eq!(log.record_observation(observation)?, DedupOutcome::Added);
-    assert!(matches!(
+    ensure_eq!(log.record_observation(observation)?, DedupOutcome::Added);
+    ensure!(matches!(
         log.record_observation(observation)?,
         DedupOutcome::Duplicate { .. }
     ));
+    Ok(first_log_finding(&log)?.to_owned())
+}
+
+fn first_log_finding(log: &FindingLog) -> Result<&Finding, Box<dyn Error>> {
     log.entries()
         .first()
-        .copied()
-        .ok_or_else(|| "duplicate WS303 evidence disappeared".into())
+        .ok_or_else(|| "expected WS303 finding in log".into())
 }
 
 fn production_assessment(
@@ -110,7 +137,7 @@ fn production_assessment(
     evidence: BucketEvidence,
     rates: Rates,
     subject: &[u8],
-) -> Assessment {
+) -> Result<Assessment, Box<dyn Error>> {
     assess(
         check,
         evidence,
@@ -121,7 +148,7 @@ fn production_assessment(
         COLD_DAYS_THRESHOLD,
         SAVINGS_THRESHOLD,
     )
-    .expect("WS303 fixture savings fit AmountBasis")
+    .map_err(|error| error.into())
 }
 
 fn versioned_bucket(count: i128, bytes: i128) -> BucketEvidence {
@@ -243,12 +270,12 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         versioned,
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(assessment.amount_basis(), AmountBasis::Absent);
     let rejected = production_assessment(
         CheckId::S3VersionAccumulation,
         BucketEvidence {
@@ -257,8 +284,8 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         },
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         rejected.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
@@ -273,9 +300,9 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
             1_735_689_600_000,
         )?
     };
-    assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
-    assert_eq!(
+    ensure_eq!(valid_observation.coverage_class, CoverageClass::Partial);
+    ensure_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
+    ensure_eq!(
         log.record_observation(valid_observation)?,
         DedupOutcome::Added
     );
@@ -286,27 +313,27 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         rejected,
         1_735_689_601_000,
     )?;
-    assert_eq!(
+    ensure_eq!(
         rejected_observation.coverage_class,
         CoverageClass::NoCoverage
     );
-    assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
-    assert!(matches!(
+    ensure_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
+    ensure!(matches!(
         log.record_observation(rejected_observation)?,
         DedupOutcome::Replaced { .. }
     ));
-    assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
+    ensure_eq!(log.len(), 1);
+    ensure_eq!(first_log_finding(&log)?.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(
-        log.entries()[0].envelope().observed_at_ms(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().observed_at_ms(),
         1_735_689_601_000
     );
     let recovered_observation = ws303_observation(
@@ -316,33 +343,30 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         assessment,
         1_735_689_602_000,
     )?;
-    assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(
+    ensure_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
+    ensure_eq!(
         recovered_observation.reason_code,
         ReasonCode::PartialCoverage
     );
-    assert!(matches!(
+    ensure!(matches!(
         log.record_observation(recovered_observation)?,
         DedupOutcome::Replaced { .. }
     ));
-    assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
+    ensure_eq!(log.len(), 1);
+    ensure_eq!(first_log_finding(&log)?.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(
-        log.entries()[0].envelope().observed_at_ms(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().observed_at_ms(),
         1_735_689_601_000
     );
-    let finding = log
-        .entries()
-        .first()
-        .ok_or("selected version finding missing")?;
+    let finding = first_log_finding(&log)?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -352,15 +376,15 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(row.amount().is_none());
+    ensure!(row.amount().is_none());
     let csv = encode_savings_csv(&view, &safe, &[row])?;
-    assert_eq!(
+    ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     // A rejected period cannot reuse the successful unpriced result.
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             &view,
             assessment,
@@ -377,8 +401,8 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(recovered.amount().is_none());
-    assert_eq!(encode_savings_csv(&view, &safe, &[recovered])?, csv);
+    ensure!(recovered.amount().is_none());
+    ensure_eq!(encode_savings_csv(&view, &safe, &[recovered])?, csv);
     Ok(())
 }
 
@@ -394,16 +418,19 @@ fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result
         versioned_bucket(VERSION_COUNT_THRESHOLD, 100),
         resolved_rates(),
         subject,
-    );
+    )?;
     let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, assessment)?;
     let view = view_for(&finding, &ec2_key, source, SectionStatus::Partial)?;
-    let finding_view = view.findings().next().ok_or("missing WS303 finding")?;
-    assert_eq!(finding_view.resource(), &ec2_key);
-    assert_eq!(
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or("missing WS303 finding")?;
+    ensure_eq!(finding_view.resource(), &ec2_key);
+    ensure_eq!(
         finding_view.resource().id.as_str(),
         "ws303-resource-kind-mismatch"
     );
-    assert_eq!(
+    ensure_eq!(
         project_recommendation(
             finding_view,
             assessment,
@@ -411,7 +438,7 @@ fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::UnsupportedResourceKind)
+        Err(ProjectionError::FindingMismatch)
     );
     Ok(())
 }
@@ -437,7 +464,7 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
         unknown_evidence,
         resolved_rates(),
         subject,
-    );
+    )?;
     let finding = ws303_finding(
         CheckId::S3ColdStandardObjects,
         subject,
@@ -454,11 +481,11 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
     )?;
     let consented = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &consented, &[unknown])?;
-    assert_eq!(
+    ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    assert!(!csv.contains(",0,"));
+    ensure!(!csv.contains(",0,"));
     // Consent cannot turn an unpriced finding into a known-price row.
     let supplied = recommendation(
         &view,
@@ -467,14 +494,14 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(supplied.amount().is_none());
-    assert_eq!(
+    ensure!(supplied.amount().is_none());
+    ensure_eq!(
         encode_savings_csv(&view, &consented, &[supplied])?,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     // Withheld consent hides the supplied amount too.
     let withheld = safe_report(&view, false)?;
-    assert_eq!(
+    ensure_eq!(
         encode_savings_csv(&view, &withheld, &[supplied])?,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -492,12 +519,12 @@ fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Bo
         evidence,
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(assessment.amount_basis(), AmountBasis::Absent);
     let finding = ws303_finding(CheckId::S3ColdStandardObjects, subject, source, assessment)?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
@@ -508,8 +535,8 @@ fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Bo
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(row.amount().is_none());
-    assert_eq!(
+    ensure!(row.amount().is_none());
+    ensure_eq!(
         encode_savings_csv(&view, &safe, &[row])?,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -528,8 +555,8 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         evidence,
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -543,9 +570,9 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(row.amount().is_none());
+    ensure!(row.amount().is_none());
     let valid_csv = encode_savings_csv(&view, &safe, &[row])?;
-    assert!(valid_csv.contains("monthly,unknown"));
+    ensure!(valid_csv.contains("monthly,unknown"));
 
     let incomplete_lookback = BucketEvidence {
         lookback_coverage_days: Some(30),
@@ -556,19 +583,19 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         incomplete_lookback,
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         rejected.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
-    assert_eq!(rejected.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(rejected.amount_basis(), AmountBasis::Absent);
     let recovered = production_assessment(
         CheckId::S3ColdStandardObjects,
         evidence,
         resolved_rates(),
         subject,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         recovered.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -583,18 +610,18 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
             1_735_689_600_000,
         )?
     };
-    assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
-    assert_eq!(
+    ensure_eq!(valid_observation.coverage_class, CoverageClass::Partial);
+    ensure_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
+    ensure_eq!(
         log.record_observation(valid_observation)?,
         DedupOutcome::Added
     );
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().coverage_class(),
         CoverageClass::Partial
     );
-    assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().reason_code(),
         ReasonCode::PartialCoverage
     );
     let rejected_observation = ObservationInput {
@@ -607,27 +634,27 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
             1_735_689_601_000,
         )?
     };
-    assert_eq!(
+    ensure_eq!(
         rejected_observation.coverage_class,
         CoverageClass::NoCoverage
     );
-    assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
-    assert!(matches!(
+    ensure_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
+    ensure!(matches!(
         log.record_observation(rejected_observation)?,
         DedupOutcome::Replaced { .. }
     ));
-    assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
+    ensure_eq!(log.len(), 1);
+    ensure_eq!(first_log_finding(&log)?.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(
-        log.entries()[0].envelope().observed_at_ms(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().observed_at_ms(),
         1_735_689_601_000
     );
     let recovered_observation = ObservationInput {
@@ -640,39 +667,36 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
             1_735_689_602_000,
         )?
     };
-    assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(
+    ensure_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
+    ensure_eq!(
         recovered_observation.reason_code,
         ReasonCode::PartialCoverage
     );
-    assert!(matches!(
+    ensure!(matches!(
         log.record_observation(recovered_observation)?,
         DedupOutcome::Replaced { .. }
     ));
-    assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
+    ensure_eq!(log.len(), 1);
+    ensure_eq!(first_log_finding(&log)?.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(
-        log.entries()[0].envelope().observed_at_ms(),
+    ensure_eq!(
+        first_log_finding(&log)?.envelope().observed_at_ms(),
         1_735_689_601_000
     );
-    let finding = log
-        .entries()
-        .first()
-        .ok_or("selected cold finding missing")?;
-    assert_eq!(
+    let finding = first_log_finding(&log)?;
+    ensure_eq!(
         finding.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
-    assert_eq!(finding.envelope().observed_at_ms(), 1_735_689_601_000);
+    ensure_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
+    ensure_eq!(finding.envelope().observed_at_ms(), 1_735_689_601_000);
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -682,8 +706,8 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(row.amount().is_none());
-    assert_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
+    ensure!(row.amount().is_none());
+    ensure_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
 
     let row = recommendation(
         &view,
@@ -692,8 +716,8 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(row.amount().is_none());
-    assert_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
+    ensure!(row.amount().is_none());
+    ensure_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
     Ok(())
 }
 
@@ -718,12 +742,12 @@ fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<
             evidence,
             resolved_rates(),
             subject,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             assessment.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingSignal)
         );
-        assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+        ensure_eq!(assessment.amount_basis(), AmountBasis::Absent);
         let finding = ws303_finding(CheckId::S3ColdStandardObjects, subject, source, assessment)?;
         let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
         let safe = safe_report(&view, true)?;
@@ -734,8 +758,8 @@ fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<
             "USD",
             BillingPeriod::Monthly,
         )?;
-        assert!(row.amount().is_none());
-        assert_eq!(
+        ensure!(row.amount().is_none());
+        ensure_eq!(
             encode_savings_csv(&view, &safe, &[row])?,
             format!(
                 "{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
@@ -763,14 +787,14 @@ fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
         let key = bucket_key(subject)?;
         let source = format!("cur://{subject}");
         let assessment =
-            production_assessment(check, evidence, resolved_rates(), subject.as_bytes());
-        assert_eq!(
+            production_assessment(check, evidence, resolved_rates(), subject.as_bytes())?;
+        ensure_eq!(
             assessment.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
-        assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+        ensure_eq!(assessment.amount_basis(), AmountBasis::Absent);
         let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)?;
-        assert_eq!(finding.rule_id(), check.as_str().as_bytes());
+        ensure_eq!(finding.rule_id(), check.as_str().as_bytes());
         let view = view_for(&finding, &key, source.as_bytes(), SectionStatus::Partial)?;
         let safe = safe_report(&view, true)?;
         let recommendation = recommendation(
@@ -780,16 +804,16 @@ fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
             "USD",
             BillingPeriod::Monthly,
         )?;
-        assert!(recommendation.amount().is_none());
+        ensure!(recommendation.amount().is_none());
         let mut projected = rows(&view, &safe, &[recommendation])?;
         let row = projected.next().ok_or("missing unpriced WS303 row")?;
-        assert_eq!(row.finding_id(), finding.stable_id());
-        assert_eq!(
+        ensure_eq!(row.finding_id(), finding.stable_id());
+        ensure_eq!(
             row.evidence_reference(),
             finding.selected_provenance().evidence_reference()
         );
-        assert!(projected.next().is_none());
-        assert_eq!(
+        ensure!(projected.next().is_none());
+        ensure_eq!(
             encode_savings_csv(&view, &safe, &[recommendation])?,
             format!(
                 "{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
@@ -813,12 +837,12 @@ fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Er
         no_evidence,
         resolved_rates(),
         subject,
-    );
+    )?;
     let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, absent)?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let recommendation = recommendation(&view, absent, None, "USD", BillingPeriod::Monthly)?;
     let safe = safe_report(&view, true)?;
-    assert_eq!(
+    ensure_eq!(
         encode_savings_csv(&view, &safe, &[recommendation])?,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -842,16 +866,16 @@ fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata()
     ] {
         let source = format!("cur://{subject}");
         let assessment =
-            production_assessment(check, evidence, resolved_rates(), subject.as_bytes());
-        assert_eq!(
+            production_assessment(check, evidence, resolved_rates(), subject.as_bytes())?;
+        ensure_eq!(
             assessment.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
-        assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+        ensure_eq!(assessment.amount_basis(), AmountBasis::Absent);
         let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)?;
-        assert_eq!(finding.rule_id(), check.as_str().as_bytes());
-        assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
-        assert_eq!(
+        ensure_eq!(finding.rule_id(), check.as_str().as_bytes());
+        ensure_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
+        ensure_eq!(
             finding.envelope().reason_code(),
             ReasonCode::PartialCoverage
         );
@@ -873,7 +897,7 @@ proptest! {
         bytes_gib in 0i128..=1_000,
         whole_dollars in 0u32..1_000,
         fraction in 0u16..10_000,
-    ) {
+    ) -> Result<(), TestCaseError> {
         let amount = format!("{whole_dollars}.{fraction:04}");
         let policies = [
             (
@@ -904,7 +928,7 @@ proptest! {
                 VERSION_COUNT_THRESHOLD,
                 COLD_DAYS_THRESHOLD,
                 SAVINGS_THRESHOLD,
-            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            ).map_err(|error| TestCaseError::fail(error.to_string()))?;
             if exactly_at_threshold {
                 prop_assert_eq!(
                     assessment.classification(),
@@ -920,31 +944,34 @@ proptest! {
             }
             prop_assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
             let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             prop_assert_eq!(finding.rule_id(), check.as_str().as_bytes());
             if signal_reached {
                 prop_assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
                 prop_assert_eq!(finding.envelope().reason_code(), ReasonCode::PartialCoverage);
             }
             let key = bucket_key(subject)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let view = view_for(&finding, &key, source.as_bytes(), SectionStatus::Partial)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let safe = safe_report(&view, true)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let row = recommendation(
                 &view,
                 assessment,
                 Some(&amount),
                 "USD",
                 BillingPeriod::Monthly,
-            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            ).map_err(|error| TestCaseError::fail(error.to_string()))?;
             prop_assert!(row.amount().is_none());
             prop_assert_eq!(
                 encode_savings_csv(&view, &safe, &[row])
-                    .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?,
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
             );
         }
+        Ok(())
     }
 }
+
+

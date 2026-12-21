@@ -24,8 +24,6 @@ pub enum ProjectionError {
     UnsupportedBillingPeriod,
     #[error("WS303 assessment does not match the finding's check, identity, or period")]
     FindingMismatch,
-    #[error("WS303 findings must be bound to an AWS::S3::Bucket resource")]
-    UnsupportedResourceKind,
     #[error("WS303 subject identity is invalid for assessment binding")]
     InvalidSubject,
     #[error(transparent)]
@@ -61,7 +59,8 @@ impl Assessment {
     }
 
     pub fn subject_key(&self) -> &[u8] {
-        &self.subject_key[..usize::from(self.subject_key_len)]
+        let (subject, _) = self.subject_key.split_at(usize::from(self.subject_key_len));
+        subject
     }
 
     fn publishes_amount(self) -> bool {
@@ -94,7 +93,9 @@ pub fn assess(
     let subject_key_len =
         u16::try_from(subject_key.len()).map_err(|_| ProjectionError::InvalidSubject)?;
     let mut bound_subject = [0; MAX_SUBJECT_KEY_BYTES];
-    bound_subject[..subject_key.len()].copy_from_slice(subject_key);
+    for (destination, source) in bound_subject.iter_mut().zip(subject_key.iter()) {
+        *destination = *source;
+    }
     let classification = classify(
         check,
         evidence,
@@ -150,7 +151,7 @@ pub fn project_recommendation<'a>(
         return Err(ProjectionError::UnsupportedBillingPeriod);
     }
     if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
-        return Err(ProjectionError::UnsupportedResourceKind);
+        return Err(ProjectionError::FindingMismatch);
     }
     // Validate the original public input even when policy suppresses its amount.
     let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;
@@ -197,26 +198,39 @@ fn decimal_usd_micros(text: &str) -> Result<u64, ProjectionError> {
     let decimal = bytes.iter().position(|byte| *byte == b'.');
     let whole_end = decimal.unwrap_or(bytes.len());
     let mut micros = 0u64;
-    for byte in &bytes[..whole_end] {
+    for byte in bytes.iter().take(whole_end) {
+        let digit = byte
+            .checked_sub(b'0')
+            .ok_or(ProjectionError::AmountMismatch)?;
         micros = micros
             .checked_mul(10)
-            .and_then(|value| value.checked_add(u64::from(byte - b'0')))
+            .and_then(|value| value.checked_add(u64::from(digit)))
             .ok_or(ProjectionError::AmountMismatch)?;
     }
     micros = micros
         .checked_mul(1_000_000)
         .ok_or(ProjectionError::AmountMismatch)?;
     if let Some(decimal) = decimal {
-        let fraction = &bytes[decimal + 1..];
-        let significant = fraction.len().min(6);
+        let fraction_start = decimal
+            .checked_add(1)
+            .ok_or(ProjectionError::AmountMismatch)?;
+        let fraction = bytes
+            .get(fraction_start..)
+            .ok_or(ProjectionError::AmountMismatch)?;
         let mut scale = 100_000u64;
-        for byte in &fraction[..significant] {
-            micros = micros
-                .checked_add(u64::from(byte - b'0') * scale)
+        for byte in fraction.iter().take(6) {
+            let digit = byte
+                .checked_sub(b'0')
                 .ok_or(ProjectionError::AmountMismatch)?;
-            scale /= 10;
+            let contribution = u64::from(digit)
+                .checked_mul(scale)
+                .ok_or(ProjectionError::AmountMismatch)?;
+            micros = micros
+                .checked_add(contribution)
+                .ok_or(ProjectionError::AmountMismatch)?;
+            scale = scale.checked_div(10).ok_or(ProjectionError::AmountMismatch)?;
         }
-        if fraction[significant..].iter().any(|byte| *byte != b'0') {
+        if fraction.iter().skip(6).any(|byte| *byte != b'0') {
             return Err(ProjectionError::AmountMismatch);
         }
     }

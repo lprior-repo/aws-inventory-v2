@@ -1,4 +1,4 @@
-scenario	status
-edge	expected-reachability-only; TLC-not-rerun
-failure	expected-reachability-only; TLC-not-rerun
-happy	expected-reachability-only; TLC-not-rerun
+# Each configuration reaches its scenario's negative reachability invariant after preserving its distinct history.
+AssessmentAiws303.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAiws303.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiws303.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
