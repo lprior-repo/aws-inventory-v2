@@ -92,6 +92,10 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
     assert!(text.contains("/Count 1"));
 
     let empty = graph(&[])?;
+    assert!(matches!(
+        PdfLimits::new(1024, 0),
+        Err(PdfError::InvalidLimits)
+    ));
     let mut publication = PdfPublication::default();
     publication.replace(&canonical, PdfLimits::maximum())?;
     assert!(publication.bytes().is_some());
@@ -108,9 +112,12 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
     publication.replace(&oversized, PdfLimits::maximum())?;
     let required = publication.bytes().ok_or("oversized PDF missing")?.len();
     assert!(required > 1024);
+    let one_byte_short = required.checked_sub(1).ok_or("PDF size underflow")?;
     assert!(matches!(
-        publication.replace(&oversized, PdfLimits::new(1024, 2)?),
-        Err(PdfError::OutputLimitExceeded { limit: 1024 })
+        publication.replace(&oversized, PdfLimits::new(one_byte_short, 2)?),
+        Err(PdfError::OutputLimitExceeded {
+            limit: one_byte_short
+        })
     ));
     assert!(publication.bytes().is_none());
     publication.replace(&oversized, PdfLimits::new(required, 2)?)?;

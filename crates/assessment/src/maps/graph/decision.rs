@@ -47,21 +47,21 @@ verus! {
 
 #[path = "decision/identity_core.rs"]
 pub(crate) mod identity_core;
-pub(crate) use self::identity_core::{
-    compare_identity, compare_node_identity, identity_from_parts, node_identity_comparator,
-    IdentityOrder, ResourceIdentity,
-};
 #[cfg(inventory_verus)]
 use self::identity_core::identity_view;
+pub(crate) use self::identity_core::{
+    IdentityOrder, ResourceIdentity, compare_identity, compare_node_identity, identity_from_parts,
+    node_identity_comparator,
+};
 #[cfg(inventory_verus)]
 use vstd::std_specs::slice::{cmp_fn_total_on, compare_le, sorted_by_le};
 
 #[cfg(inventory_verus)]
-#[path = "decision/identity_proofs.rs"]
-pub(crate) mod identity_proofs;
-#[cfg(inventory_verus)]
 #[path = "decision/graph_identity_proofs.rs"]
 mod graph_identity_proofs;
+#[cfg(inventory_verus)]
+#[path = "decision/identity_proofs.rs"]
+pub(crate) mod identity_proofs;
 #[cfg(inventory_verus)]
 use self::graph_identity_proofs::{
     admitted_keys, admitted_nodes_views, admitted_project, admitted_refs, admitted_source,
