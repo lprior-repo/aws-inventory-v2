@@ -430,7 +430,7 @@ fn build_relationship_group(
     let mut known = [0_usize; 2];
     let mut overflow = [false; 2];
     for row in rows {
-        if provenance.last() != Some(&row.provenance) {
+        if !provenance.contains(&row.provenance) {
             provenance.push(row.provenance);
         }
         if members.last() == Some(&row.resource) {
@@ -581,4 +581,56 @@ pub(super) fn relationship_order(
             &right.related,
             right.direction,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{Kind, ResourceId};
+
+    fn key(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
+        Ok(ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::EC2::Instance")?,
+            id: ResourceId::parse(id)?,
+        })
+    }
+
+    fn membership(
+        resource: &ResourceKey,
+        related: &ResourceKey,
+        provenance: EdgeSource,
+    ) -> Result<Membership, Box<dyn std::error::Error>> {
+        Ok(Membership {
+            resource: resource.clone(),
+            related: related.clone(),
+            unit: CapacityUnit::Instances,
+            relation: Relation::parse("links")?,
+            direction: CapacityDirection::Outgoing,
+            provenance,
+        })
+    }
+
+    #[test]
+    fn group_provenance_is_unique_across_interleaved_members()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let a = key("i-a")?;
+        let b = key("i-b")?;
+        let related = key("i-related")?;
+        let rows = [
+            membership(&a, &related, EdgeSource::Model)?,
+            membership(&a, &related, EdgeSource::ReviewedRule)?,
+            membership(&b, &related, EdgeSource::Model)?,
+        ];
+        let first = rows.first().ok_or("missing first row")?;
+        let total = build_relationship_group(first, &rows, &[], &[], &[])?;
+        if total.provenance() != [EdgeSource::Model, EdgeSource::ReviewedRule] {
+            return Err(format!("provenance was {:?}", total.provenance()).into());
+        }
+        if total.members != [a, b] {
+            return Err(format!("members were {:?}", total.members).into());
+        }
+        Ok(())
+    }
 }
