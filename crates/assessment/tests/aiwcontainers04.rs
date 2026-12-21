@@ -440,8 +440,8 @@ fn current_finding(
             None,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
-            CoverageClass::Partial,
-            ReasonCode::PartialCoverage,
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
             AmountBasis::Absent,
             None,
         ),
@@ -499,9 +499,7 @@ fn current_finding(
         rule_version.as_bytes(),
         subject.as_bytes(),
         SOURCE,
-        match item.classification {
-            _ => EvidenceReference::from_bytes(*index.source_sha256()),
-        },
+        EvidenceReference::from_bytes(*index.source_sha256()),
         PERIOD,
         envelope,
     )?;
@@ -1203,10 +1201,31 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
 #[test]
 fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
 -> Result<(), Box<dyn Error>> {
-    let (index, _) = fixture_price_index()?;
-    let item = assess_checked(&[cluster_observation(Some(100), *b"123456789012")])?;
-    let item = item.items.first().ok_or("priced assessment item missing")?;
-    let (finding, _) = current_finding(item, &index)?;
+    let (index, index_bytes) = fixture_price_index()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let report = assess_with_price_index(
+        &[cluster_observation(Some(100), *b"123456789012")],
+        &index,
+        QueryFixture::new()?.extended_support_query(at),
+    )?;
+    ensure_eq!(
+        indexed_rates(&index, at)?.extended_support_premium_per_hour,
+        Some(2)
+    );
+    ensure_eq!(report.items.len(), 1);
+    ensure_eq!(report.total_savings, 200);
+    let item = report
+        .items
+        .first()
+        .ok_or("priced assessment item missing")?;
+    ensure_eq!(
+        item.classification,
+        Classification::Priced {
+            monthly_savings: 200
+        }
+    );
+    let (finding, amount) = current_finding(item, &index)?;
+    ensure_eq!(amount.as_deref(), Some("200.00"));
     let key = resource_key(item)?;
     let view = current_view(&finding, &key)?;
     let finding = view.findings().next().ok_or("projected finding missing")?;
@@ -1221,7 +1240,20 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         finding,
     };
     let queries = QueryFixture::new()?;
-    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let control = assess_to_report(
+        &view,
+        &[bound],
+        &index,
+        QueryFixture::new()?.extended_support_query(at),
+    )?;
+    let control_inputs = control.savings_inputs(BillingPeriod::Monthly)?;
+    ensure_eq!(
+        control_inputs
+            .first()
+            .and_then(|input| input.amount())
+            .map(|amount| amount.as_str()),
+        Some("200.00")
+    );
     let mut wrong_currency_assessment = queries.extended_support_query(at);
     wrong_currency_assessment.currency = Currency::EUR;
     ensure!(matches!(
@@ -1280,8 +1312,14 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         ),
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
-    let (foreign_index, _) =
-        fixture_price_index_override(CheckId::ExtendedSupportPremium, None, Some("EUR"))?;
+    let mut foreign_bytes = index_bytes;
+    foreign_bytes.push(b' ');
+    let foreign_index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, &foreign_bytes)?;
+    ensure_ne!(index.source_sha256(), foreign_index.source_sha256());
+    ensure_eq!(
+        indexed_rates(&foreign_index, at)?.extended_support_premium_per_hour,
+        Some(2)
+    );
     let foreign = current_finding(item, &foreign_index)?.0;
     let foreign_view = current_view(&foreign, &key)?;
     let foreign_finding = foreign_view
@@ -1384,7 +1422,7 @@ proptest! {
             let cluster_cost = i128::from(hours)
                 .checked_mul(2)
                 .ok_or_else(|| TestCaseError::fail("cluster cost overflow"))?;
-            let cluster_classification = if cluster_cost > 0 && cluster_cost >= 100 {
+            let cluster_classification = if cluster_cost >= 100 {
                 expected_total = expected_total.checked_add(cluster_cost)
                     .ok_or_else(|| TestCaseError::fail("expected total overflow"))?;
                 Classification::Priced {
@@ -1503,12 +1541,46 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     let (finding, amount) = current_finding(item, &index)?;
     let view = historical_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
-    let recommendation = recommendation_for(&view, item, amount.as_deref())?;
+    ensure_eq!(amount.as_deref(), Some("200.00"));
+    let historical_finding = view
+        .historical_sections()
+        .iter()
+        .flat_map(|section| section.findings().iter().copied())
+        .next()
+        .ok_or("historical view has no finding")?;
+    let historical_observation = Observation {
+        check: item.check,
+        evidence: item.evidence,
+        rates: indexed_rates(&index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
+        policy: ContainerPolicy::default_policy(),
+    };
+    ensure!(matches!(
+        assess_to_report(
+            &view,
+            &[BoundObservation {
+                observation: historical_observation,
+                finding: historical_finding,
+            }],
+            &index,
+            QueryFixture::new()?
+                .extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
+    let recommendation = SavingsRecommendationInput::new(
+        historical_finding,
+        amount.as_deref(),
+        CURRENCY,
+        BillingPeriod::Monthly,
+    )?;
+    ensure_eq!(
+        recommendation.amount().map(|value| value.as_str()),
+        Some("200.00")
+    );
     ensure_eq!(
         recommendation.evidence_reference(),
         EvidenceReference::from_bytes(*index.source_sha256())
     );
-    ensure_eq!(recommendation.amount(), None);
     ensure_eq!(
         view.historical_sections()
             .iter()

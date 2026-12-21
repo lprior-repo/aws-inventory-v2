@@ -241,7 +241,7 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
         return None;
     }
     let whole_usd = rate.amount().scaled_units() / 10_000_000_000;
-    i128::try_from(whole_usd).ok()
+    Some(whole_usd)
 }
 impl ContainerRates {
     /// Resolved rate fixture; test and proof builds only.
@@ -304,26 +304,6 @@ pub struct PolicyRow {
     pub lookback: &'static str,
     pub exclusions: &'static str,
     pub remediation: &'static str,
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == (
-    POLICY_TABLE[0].check == CheckId::ExtendedSupportPremium
-        && POLICY_TABLE[0].remediation == "upgrade the EKS cluster to a standard-support version"
-)}))]
-pub(crate) fn extended_support_policy_is_documented() -> bool {
-    let row: &PolicyRow = &POLICY_TABLE[0];
-    row.check == CheckId::ExtendedSupportPremium
-        && row.remediation == "upgrade the EKS cluster to a standard-support version"
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == (
-    POLICY_TABLE[1].check == CheckId::IdleFargateProfile
-        && POLICY_TABLE[1].remediation == "delete the idle Fargate profile after confirming no dependents"
-)}))]
-pub(crate) fn idle_profile_policy_is_documented() -> bool {
-    let row: &PolicyRow = &POLICY_TABLE[1];
-    row.check == CheckId::IdleFargateProfile
-        && row.remediation == "delete the idle Fargate profile after confirming no dependents"
 }
 
 pub const POLICY_TABLE: [PolicyRow; 2] = [
@@ -431,7 +411,7 @@ pub fn classify(
         ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
             None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
             Some(d) if d <= 0 => result == Classification::NotEligible,
-            Some(_) => match protection_gate(ev) {
+            Some(_) => match protection_spec(ev) {
                 Some(reason) => result == Classification::NotAssessed(reason),
                 None => result == priced_gate(
                     ev.extended_support_hours,
@@ -485,7 +465,7 @@ fn classify_extended_support(
                         Some(_) => {
                             if !ev.dependency_scope_complete {
                                 result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-                            } else if let Some(reason) = protection_gate(ev) {
+                            } else if let Some(reason) = protection_spec(ev) {
                                 result == Classification::NotAssessed(reason)
                             } else {
                                 result == Classification::HygieneOnly
@@ -815,7 +795,7 @@ fn finding_matches_classification(
             if finding.amount_basis() != AmountBasis::Absent {
                 return false;
             }
-            (CoverageClass::Partial, ReasonCode::PartialCoverage)
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
         }
         Classification::NotAssessed(
             NotAssessedReason::MissingObservation
@@ -841,7 +821,9 @@ fn finding_matches_classification(
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn price_period(at: crate::prices::p02::PriceInstant) -> u64 {
-    u64::from(at.date().year()) * 100 + u64::from(at.date().month())
+    u64::from(at.date().year())
+        .saturating_mul(100)
+        .saturating_add(u64::from(at.date().month()))
 }
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) -> bool {
@@ -1033,6 +1015,17 @@ mod tests {
             "extended_support_flag_threshold"
         );
         assert_eq!(POLICY_TABLE[1].threshold_field, "none; hygiene only");
+        assert_eq!(
+            remediation(
+                CheckId::ExtendedSupportPremium,
+                cluster(1, Some(45), Some(100)),
+            ),
+            "upgrade the EKS cluster to a standard-support version"
+        );
+        assert_eq!(
+            remediation(CheckId::IdleFargateProfile, profile(2, Some(200), Some(0)),),
+            "delete the idle Fargate profile after confirming no dependents"
+        );
     }
 
     #[test]
