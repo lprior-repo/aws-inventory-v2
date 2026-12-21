@@ -403,10 +403,17 @@ pub fn recommendations<'view>(
                 return None;
             }
             let finding = finding_for_result(view, result)?;
+            let outcome = if finding_scope_is_known(&finding) {
+                outcome_from_classification(result.classification)
+            } else {
+                SavingsOutcome::NotPriced {
+                    reason: NotAssessedReason::InvalidBinding,
+                }
+            };
             Some(SavingsRecommendation {
                 check: result.check,
                 finding,
-                outcome: outcome_from_classification(result.classification),
+                outcome,
             })
         })
         .collect()
@@ -454,6 +461,7 @@ where
         .ok_or(SavingsInputError::InvalidAmount)?;
     let expected = outcome_from_classification(result.classification);
     if expected != recommendation.outcome
+        || !finding_scope_is_known(&recommendation.finding)
         || finding_for_result(view, result) != Some(recommendation.finding)
     {
         return Err(SavingsInputError::InvalidAmount);
@@ -668,8 +676,12 @@ pub fn classify_batch(
         let binding_valid = supported_kind
             && result.evidence.deployed_resource_digest
                 == Some(*result.binding.resource.digest().as_bytes())
+            && view.is_some()
             && view
-                .map(|view| finding_for_result(view, &result).is_some())
+                .map(|view| {
+                    finding_for_result(view, &result)
+                        .is_some_and(|finding| finding_scope_is_known(&finding))
+                })
                 .unwrap_or(true);
         if !binding_valid
             && matches!(
@@ -786,7 +798,15 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-use crate::evidence::fact::{EvidenceReference, StableId};
+fn finding_scope_is_known(finding: &FindingView<'_>) -> bool {
+    matches!(
+        finding.finding().selected_provenance().context().scope(),
+        ResourceScope::Known(_)
+    )
+}
+
+#[cfg(not(inventory_verus))]
+use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 #[cfg(not(inventory_verus))]

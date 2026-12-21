@@ -257,6 +257,110 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
 }
 
 #[test]
+fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_ids() {
+    use crate::evidence::fact::{
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
+    };
+
+    for (check, subject, evidence) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-unknown-scope-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-unknown-scope-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ] {
+        let valid_input = input(check, subject, evidence);
+        let inputs = [valid_input.clone()];
+        let valid_findings = view_findings(&inputs);
+        let keys = view_keys(&inputs);
+        let valid_refs: Vec<_> = valid_findings.iter().collect();
+        let valid_view = view_for(&valid_refs, &keys).expect("known-scope view");
+
+        let envelope = Envelope::new(
+            EvidenceContext::unknown_scope(Eligibility::Eligible),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )
+        .expect("valid unknown-scope evidence envelope");
+        let unknown_finding = Finding::new(
+            check.finding_rule_id(),
+            b"1",
+            subject.as_bytes(),
+            SOURCE,
+            valid_input.binding.evidence_reference,
+            valid_input.binding.period,
+            envelope,
+        )
+        .expect("unknown-scope finding");
+        let unknown_findings = [unknown_finding];
+        let unknown_refs: Vec<_> = unknown_findings.iter().collect();
+        let unknown_view = view_for(&unknown_refs, &keys).expect("unknown-scope view");
+        let rates = DynamoDbRates::resolved(1);
+
+        let accepted = assess_dynamodb(&valid_view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(accepted.publication().len(), 1);
+        assert_eq!(accepted.priced_total_monthly_savings(), 7_300);
+        let accepted_recommendations = current_recommendations(&valid_view, &accepted);
+        assert_eq!(accepted_recommendations.len(), 1);
+        assert_eq!(
+            accepted_recommendations[0].outcome,
+            SavingsOutcome::Priced {
+                monthly_savings_micros: 7_300,
+            }
+        );
+
+        let direct_batch = classify_batch(Some(&unknown_view), &[valid_input.clone()], rates, 10);
+        assert_eq!(direct_batch.len(), 1);
+        assert_eq!(
+            direct_batch[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+
+        let rejected = assess_dynamodb(&unknown_view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(
+            rejected.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+        assert!(rejected.publication().is_empty());
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let rejected_recommendations = current_recommendations(&unknown_view, &rejected);
+        assert_eq!(rejected_recommendations.len(), 1);
+        assert_eq!(
+            rejected_recommendations[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::InvalidBinding,
+            }
+        );
+        assert!(
+            savings_input(
+                &unknown_view,
+                &rejected,
+                &rejected_recommendations[0],
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unknown-scope evidence cannot reach savings publication")
+            .is_none()
+        );
+
+        let recovered = assess_dynamodb(&valid_view, &request(vec![valid_input], rates));
+        assert_eq!(recovered, accepted);
+        assert_eq!(
+            current_recommendations(&valid_view, &recovered),
+            accepted_recommendations
+        );
+    }
+}
+#[test]
 fn protection_and_retention_block_consumer_guidance_for_both_ids() {
     for (check, subject, evidence) in [
         (

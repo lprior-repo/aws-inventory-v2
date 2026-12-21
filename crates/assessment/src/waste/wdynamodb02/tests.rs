@@ -992,10 +992,7 @@ fn same_subject_check_conflicts_on_source_or_stable_id_in_both_orders() {
     );
     assert_eq!(distinct.len(), 2);
     assert!(distinct.iter().all(|item| {
-        item.classification
-            == Classification::Priced {
-                monthly_savings: 7_300,
-            }
+        item.classification == Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     }));
 }
 
