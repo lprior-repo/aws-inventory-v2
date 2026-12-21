@@ -310,12 +310,15 @@ ConsumerBoundaryMatchesPublic ==
     /\ Project(PremiumInput).error = "none"
     /\ Project(PreviousWithoutPremiumInput).error = "none"
 
+\* Independent rows publish immediately. The failure scenario is one atomic
+\* batch, so its projected rows do not publish before the whole batch succeeds.
 NoUnverifiedPublication ==
-    /\ ((public_result.error # "none"
-         \/ public_result.classification # "priced") => publication = <<>>)
-    /\ ((public_result.error = "none"
-         /\ public_result.classification = "priced")
-        => publication = <<public_result.savings>>)
+    /\ (Scenario # "failure" =>
+        ((public_result.error # "none"
+          \/ public_result.classification # "priced") => publication = <<>>)
+        /\ ((public_result.error = "none"
+             /\ public_result.classification = "priced")
+            => publication = <<public_result.savings>>))
     /\ (Scenario = "failure" => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
