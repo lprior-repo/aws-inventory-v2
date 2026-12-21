@@ -103,6 +103,18 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         })
     ));
     assert!(publication.bytes().is_none());
+    let long_nodes = [key("i-12345678")?, key(&"x".repeat(1024))?];
+    let oversized = graph(&long_nodes)?;
+    publication.replace(&oversized, PdfLimits::maximum())?;
+    let required = publication.bytes().ok_or("oversized PDF missing")?.len();
+    assert!(required > 1024);
+    assert!(matches!(
+        publication.replace(&oversized, PdfLimits::new(1024, 2)?),
+        Err(PdfError::OutputLimitExceeded { limit: 1024 })
+    ));
+    assert!(publication.bytes().is_none());
+    publication.replace(&oversized, PdfLimits::new(required, 2)?)?;
+    assert_eq!(publication.bytes().map(<[u8]>::len), Some(required));
     publication.replace(&empty, PdfLimits::maximum())?;
     assert!(
         String::from_utf8_lossy(publication.bytes().ok_or("empty PDF missing")?)

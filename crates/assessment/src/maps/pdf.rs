@@ -252,7 +252,7 @@ mod tests {
                 account: AccountId::parse("123456789012").unwrap(),
                 region: Region::parse("us-east-1").unwrap(),
                 kind: Kind::parse("aws::ec2::Instance").unwrap(),
-                id: ResourceId::parse("i-87654321").unwrap(),
+                id: ResourceId::parse(&"x".repeat(1024)).unwrap(),
             },
         ];
         let oversized = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -264,8 +264,22 @@ mod tests {
         .unwrap();
         assert!(matches!(
             publication.replace(&oversized, PdfLimits::new(1024, 1).unwrap()),
+            Err(PdfError::PageLimitExceeded {
+                actual: 2,
+                limit: 1
+            })
+        ));
+        assert!(publication.bytes().is_none());
+        publication
+            .replace(&oversized, PdfLimits::maximum())
+            .unwrap();
+        assert!(publication.bytes().is_some_and(|bytes| bytes.len() > 1024));
+        assert!(matches!(
+            publication.replace(&oversized, PdfLimits::new(1024, 2).unwrap()),
             Err(PdfError::OutputLimitExceeded { limit: 1024 })
         ));
         assert!(publication.bytes().is_none());
+        publication.replace(&graph, PdfLimits::maximum()).unwrap();
+        assert!(publication.bytes().is_some());
     }
 }
