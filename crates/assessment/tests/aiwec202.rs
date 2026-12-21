@@ -541,6 +541,7 @@ fn price_index_with_zero_delta_memory_target() -> Result<PriceIndex, String> {
         &[
             "terms",
             "OnDemand",
+            "MEM-TARGET",
             "MEM-TARGET.ONDEMAND",
             "priceDimensions",
             "MEM-TARGET.ONDEMAND.hourly",
