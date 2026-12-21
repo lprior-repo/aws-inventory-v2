@@ -20,18 +20,6 @@ verus! {
         records_known && records >= 0
     }
 
-    pub(crate) fn admissible_observation_days(days: i128) -> (result: bool)
-        ensures result == (days >= 0)
-    {
-        days >= 0
-    }
-
-    pub(crate) fn admissible_lookback(lookback: i128) -> (result: bool)
-        ensures result == (lookback > 0)
-    {
-        lookback > 0
-    }
-
     pub(crate) fn policy_threshold_is_admissible(threshold: i128) -> (result: bool)
         ensures result == (threshold > 0)
     {
@@ -65,7 +53,7 @@ verus! {
     pub(crate) fn monthly_record_units(records: i128) -> (result: i128)
         ensures result as int == records as int / 1000 + if records as int % 1000 > 0 { 1int } else { 0int }
     {
-        if records % 1000 > 0 { records / 1000 + 1 } else { records / 1000 }
+        if records % 1000 > 0 { (records / 1000).saturating_add(1) } else { records / 1000 }
     }
 
     pub(crate) fn stream_threshold_met(cost: i128, threshold: i128) -> (result: bool)
@@ -90,19 +78,6 @@ pub(crate) fn record_quantity_is_admissible(records_known: bool, records: i128) 
     records_known && records >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool[days >= 0]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (days >= 0)))]
-pub(crate) fn admissible_observation_days(days: i128) -> bool {
-    days >= 0
-}
-
-#[cfg_attr(flux, flux::sig(fn(lookback: i128) -> bool[lookback > 0]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback > 0)))]
-pub(crate) fn admissible_lookback(lookback: i128) -> bool {
-    lookback > 0
-}
 
 #[cfg_attr(flux, flux::sig(fn(threshold: i128) -> bool[threshold > 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -143,7 +118,7 @@ pub(crate) fn stream_is_dormant(days: i128, lookback: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == records / 1000 + if records % 1000 > 0 { 1 } else { 0 }))]
 pub(crate) fn monthly_record_units(records: i128) -> i128 {
     if records % 1000 > 0 {
-        records / 1000 + 1
+        (records / 1000).saturating_add(1)
     } else {
         records / 1000
     }

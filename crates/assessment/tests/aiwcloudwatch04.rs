@@ -634,7 +634,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     assert_rejected_after_valid(
         future_publication_input,
         Classification::NotAssessed(NotAssessedReason::MissingRate),
-        expected_row(None, UNKNOWN_SAVINGS_COVERAGE),
+        &expected_row(None, UNKNOWN_SAVINGS_COVERAGE),
     )?;
     let mut wrong_currency_input = input(
         CheckId::UnusedMetricStream,
@@ -1125,6 +1125,29 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
     let key = stream_key()?;
     const REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND: i128 = 3_000_000;
     let threshold = 34 * REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND;
+    let equality_offer = STREAM_OFFER.replace("0.003", "0.1");
+    let mut equality_evidence = stream_evidence();
+    equality_evidence.monthly_metric_records = Some(1);
+    let mut equality_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        equality_evidence,
+        b"cw://stream-threshold-equality",
+    );
+    equality_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &equality_offer);
+    let equality_assessment = assess(equality_input)?;
+    assert_eq!(
+        equality_assessment.classification(),
+        Classification::Priced {
+            monthly_savings: 100_000_000,
+        }
+    );
+    assert_eq!(equality_assessment.amount(), Some("100"));
+    assert_eq!(
+        publish(&[&equality_assessment])?,
+        expected_row(Some("100"), "known")
+    );
+
     for (records, expected, expected_basis, amount, csv) in [
         (
             33_000,
@@ -1358,19 +1381,15 @@ fn property_try<T, E: std::fmt::Display>(
     result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
+proptest!(
+    ProptestConfig {
         cases: 32,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10C_0004),
         ..ProptestConfig::default()
-    })]
-
-    #[test]
-    fn public_cloudwatch_ids_match_independent_boundary_oracles(
-        dashboard_days in 0u16..=120,
-        delivery_days in 0u16..=14,
-        monthly_records in 1_000u32..=200_000,
-    ) -> Result<(), proptest::test_runner::TestCaseError> {
+    },
+    |(dashboard_days in 0u16..=120,
+      delivery_days in 0u16..=14,
+      monthly_records in 1_000u32..=200_000)| {
         let dashboard_key = property_try(dashboard_key())?;
         let mut dashboard_observation = dashboard_evidence();
         dashboard_observation.last_update_days_ago = Some(i128::from(dashboard_days));
@@ -1463,47 +1482,41 @@ proptest! {
         }
         Ok(())
     }
-}
+);
 
-proptest! {
-    #[test]
-    fn priced_claims_follow_proven_quantities(
-        records in -10i128..1_000_000i128,
-        days in -10i128..200i128
-    ) -> Result<(), proptest::test_runner::TestCaseError> {
-        let policy = CloudWatchPolicy::default_policy();
-        let key = property_try(stream_key())?;
-        let rates = stream_rates(&key, OBSERVED_AT_MS);
-        let mut evidence = stream_evidence();
-        evidence.last_delivery_days_ago = Some(days);
-        evidence.monthly_metric_records = Some(records);
-        let classification = inventory_assessment::waste::wcloudwatch04::classify(
-            CheckId::UnusedMetricStream,
-            evidence,
-            policy,
-            rates,
-        );
-        match classification {
-            Classification::Priced { monthly_savings } => {
-                prop_assert!(days > policy.stream_lookback_days);
-                prop_assert!(records >= 0);
-                let thousands = records / 1000 + i128::from(records % 1000 > 0);
-                prop_assert_eq!(monthly_savings, thousands * 3_000_000);
-            }
-            Classification::BelowThreshold { monthly_cost } => {
-                prop_assert!(days > policy.stream_lookback_days);
-                prop_assert!(records >= 0);
-                let thousands = records / 1000 + i128::from(records % 1000 > 0);
-                prop_assert_eq!(monthly_cost, thousands * 3_000_000);
-            }
-            Classification::NotAssessed(_) => {
-                prop_assert!(days < 0 || records < 0);
-            }
-            Classification::NotEligible => {
-                prop_assert!(days <= policy.stream_lookback_days && days >= 0);
-            }
-            Classification::UnpricedHygiene => prop_assert!(false),
+proptest!(|(records in -10i128..1_000_000i128, days in -10i128..200i128)| {
+    let policy = CloudWatchPolicy::default_policy();
+    let key = property_try(stream_key())?;
+    let rates = stream_rates(&key, OBSERVED_AT_MS);
+    let mut evidence = stream_evidence();
+    evidence.last_delivery_days_ago = Some(days);
+    evidence.monthly_metric_records = Some(records);
+    let classification = inventory_assessment::waste::wcloudwatch04::classify(
+        CheckId::UnusedMetricStream,
+        evidence,
+        policy,
+        rates,
+    );
+    match classification {
+        Classification::Priced { monthly_savings } => {
+            prop_assert!(days > policy.stream_lookback_days);
+            prop_assert!(records >= 0);
+            let thousands = records / 1000 + i128::from(records % 1000 > 0);
+            prop_assert_eq!(monthly_savings, thousands * 3_000_000);
         }
-        Ok(())
+        Classification::BelowThreshold { monthly_cost } => {
+            prop_assert!(days > policy.stream_lookback_days);
+            prop_assert!(records >= 0);
+            let thousands = records / 1000 + i128::from(records % 1000 > 0);
+            prop_assert_eq!(monthly_cost, thousands * 3_000_000);
+        }
+        Classification::NotAssessed(_) => {
+            prop_assert!(days < 0 || records < 0);
+        }
+        Classification::NotEligible => {
+            prop_assert!(days <= policy.stream_lookback_days && days >= 0);
+        }
+        Classification::UnpricedHygiene => prop_assert!(false),
     }
-}
+    Ok(())
+});

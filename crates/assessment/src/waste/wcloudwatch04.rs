@@ -759,14 +759,28 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     let shifted = days.checked_add(719_468)?;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted.checked_sub(era.checked_mul(146_097)?)?;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_numerator = day_of_era
+        .checked_sub(day_of_era / 1_460)?
+        .checked_add(day_of_era / 36_524)?
+        .checked_sub(day_of_era / 146_096)?;
+    let year_of_era = year_numerator.checked_div(365)?;
     let mut year = year_of_era.checked_add(era.checked_mul(400)?)?;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
-    year += i128::from(month <= 2);
+    let year_days = 365i128
+        .checked_mul(year_of_era)?
+        .checked_add(year_of_era / 4)?
+        .checked_sub(year_of_era / 100)?;
+    let day_of_year = day_of_era.checked_sub(year_days)?;
+    let month_prime = 5i128
+        .checked_mul(day_of_year)?
+        .checked_add(2)?
+        .checked_div(153)?;
+    let month_days = 153i128
+        .checked_mul(month_prime)?
+        .checked_add(2)?
+        .checked_div(5)?;
+    let day = day_of_year.checked_sub(month_days)?.checked_add(1)?;
+    let month = month_prime.checked_add(if month_prime < 10 { 3 } else { -9 })?;
+    year = year.checked_add(i128::from(month <= 2))?;
     let date = PriceDate::new(
         u16::try_from(year).ok()?,
         u8::try_from(month).ok()?,
@@ -1095,7 +1109,7 @@ pub fn classify(
             if ev.cleanup_protected_or_retained == Some(true) {
                 return Classification::NotEligible;
             }
-            if ev.cleanup_protected_or_retained == None {
+            if ev.cleanup_protected_or_retained.is_none() {
                 return Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus);
             }
             classify_dormant_dashboard(ev, policy)
@@ -1104,7 +1118,7 @@ pub fn classify(
             if ev.cleanup_protected_or_retained == Some(true) {
                 return Classification::NotEligible;
             }
-            if ev.cleanup_protected_or_retained == None {
+            if ev.cleanup_protected_or_retained.is_none() {
                 return Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus);
             }
             classify_unused_stream(ev, policy, rates)
@@ -1125,11 +1139,13 @@ fn classify_dormant_dashboard(
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => days,
     };
-    if !flux_core::admissible_observation_days(days) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if !flux_core::admissible_lookback(policy.dashboard_lookback_days) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    if !flux_core::age_input_is_admissible(true, days, policy.dashboard_lookback_days) {
+        let reason = if days < 0 {
+            NotAssessedReason::InvalidQuantity
+        } else {
+            NotAssessedReason::InvalidPolicy
+        };
+        return Classification::NotAssessed(reason);
     }
     if !flux_core::dashboard_is_dormant(days, policy.dashboard_lookback_days) {
         return Classification::NotEligible;
@@ -1153,12 +1169,15 @@ fn classify_unused_stream(
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => days,
     };
-    if !flux_core::admissible_observation_days(days) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    if !flux_core::age_input_is_admissible(true, days, policy.stream_lookback_days) {
+        let reason = if days < 0 {
+            NotAssessedReason::InvalidQuantity
+        } else {
+            NotAssessedReason::InvalidPolicy
+        };
+        return Classification::NotAssessed(reason);
     }
-    if !flux_core::admissible_lookback(policy.stream_lookback_days)
-        || !flux_core::policy_threshold_is_admissible(policy.stream_flag_threshold)
-    {
+    if !flux_core::policy_threshold_is_admissible(policy.stream_flag_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
     if !flux_core::stream_is_dormant(days, policy.stream_lookback_days) {
@@ -1166,7 +1185,7 @@ fn classify_unused_stream(
     }
     let records = match ev.monthly_metric_records {
         None => return Classification::NotAssessed(NotAssessedReason::MissingRecordQuantity),
-        Some(records) if records < 0 => {
+        Some(records) if !flux_core::record_quantity_is_admissible(true, records) => {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
         Some(records) => records,
