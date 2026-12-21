@@ -1180,6 +1180,7 @@ fn missing_price_is_explicitly_unpriced_not_a_billing_claim()
             }))
         ));
     }
+    Ok(())
 }
 
 #[test]
