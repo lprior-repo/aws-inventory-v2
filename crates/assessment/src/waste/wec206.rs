@@ -712,27 +712,56 @@ pub fn recommendation_for_finding<'a>(
     }
 }
 
-/// Batch projection for observations joined against the current assessment
-/// view. Only exact current findings are eligible; repeated check/subject
-/// observations fail closed. Qualifying hygiene flags produce explicit
-/// unknown-coverage rows because neither check proves avoided spend. Evidence
-/// of the wrong kind produces no row. The CSV is returned only after the full
-/// batch has been validated and projected.
+/// One exact current EC2 waste finding and its independently supplied
+/// observation. The classification always carries the explicit unpriced or
+/// not-assessed reason; these hygiene checks never assert billable savings.
 #[cfg(not(inventory_verus))]
-pub fn savings_csv_for_observations<'data>(
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wec206ReportFinding {
+    pub check: Wec206Check,
+    pub rule_id: &'static str,
+    pub resource_type: String,
+    pub resource_id: String,
+    pub evidence: Wec206Evidence,
+    pub classification: Wec206Classification,
+    pub monthly_savings: Option<String>,
+}
+
+/// Policy results joined to a share-safe assessment and its savings projection.
+/// The typed findings retain each stable check ID, the exact input evidence,
+/// and the explicit unpriced result instead of collapsing the checks into
+/// indistinguishable generic unknown-coverage rows.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wec206Report {
+    pub findings: Vec<Wec206ReportFinding>,
+    pub csv: String,
+}
+
+/// Build a report for current WEC206 observations and project its unpriced
+/// rows through the deployed savings CSV encoder. The report is returned only
+/// after the entire batch has validated and projected.
+#[cfg(not(inventory_verus))]
+pub fn build_report<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'_>,
     observations: &[Wec206ScopedEvidence<'data>],
     currency: &'data str,
     period: BillingPeriod,
-) -> Result<String, Wec206BatchError> {
+) -> Result<Wec206Report, Wec206BatchError> {
     const MAX_FINDING_SCAN: usize =
         crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
     if observations.len() > crate::evidence::view::MAX_FINDINGS {
         return Err(Wec206BatchError::TooManyObservations);
     }
-    let mut recommendations = Vec::new();
-    recommendations
+    const MAX_OUTPUT_BYTES: usize = 1_048_576;
+    let mut output = String::new();
+    output
+        .try_reserve_exact(256)
+        .map_err(|_| Wec206BatchError::Allocation)?;
+    output.push_str("rule_id,resource_type,resource_id,evidence_kind,total_versions,version_in_use_age_days,peak_utilization_milli,proven_windows,protected,classification,reason,monthly_savings,currency,period\r\n");
+    let mut report_findings = Vec::new();
+    report_findings
         .try_reserve_exact(observations.len())
         .map_err(|_| Wec206BatchError::Allocation)?;
     let mut seen = Vec::new();
@@ -790,13 +819,183 @@ pub fn savings_csv_for_observations<'data>(
         if projected.is_some() || amount_buffer.is_some() {
             return Err(Wec206BatchError::UnexpectedPrice);
         }
-        recommendations.push(
-            SavingsRecommendationInput::new(finding, None, currency, period)
-                .map_err(|_| Wec206BatchError::InvalidCurrency)?,
-        );
+        let finding_index = view
+            .findings()
+            .take(MAX_FINDING_SCAN)
+            .position(|current| {
+                current.finding() == finding.finding()
+                    && current.resource() == finding.resource()
+                    && current.rank() == finding.rank()
+            })
+            .ok_or(Wec206BatchError::MissingFinding)?;
+        let view_ordinal = u32::try_from(finding_index)
+            .map_err(|_| Wec206BatchError::MissingFinding)?;
+        let safe_finding = safe_report
+            .findings()
+            .take(MAX_FINDING_SCAN)
+            .nth(finding_index)
+            .filter(|safe| {
+                safe.rule_id().and_then(serde_json::Value::as_str)
+                    == Some(observation.check.as_str())
+                    && safe.resource_type().is_some()
+                    && safe.resource_id().is_some()
+                    && (safe.report_local_id().is_none()
+                        || safe.report_local_id() == Some(view_ordinal))
+                    && safe_report.finding_matches(
+                        view_ordinal,
+                        finding.finding(),
+                        finding.resource(),
+                        finding.rank(),
+                    )
+            })
+            .ok_or(Wec206BatchError::ForeignSubject)?;
+        let resource_type = safe_finding
+            .resource_type()
+            .ok_or(Wec206BatchError::ForeignSubject)?
+            .to_owned();
+        let resource_id = safe_finding
+            .resource_id()
+            .ok_or(Wec206BatchError::ForeignSubject)?
+            .to_owned();
+        let evidence = evidence_fields(&observation.evidence);
+        append_wec206_csv_record(
+            &mut output,
+            [
+                observation.check.as_str(),
+                resource_type.as_str(),
+                resource_id.as_str(),
+                evidence.kind,
+                evidence.total_versions,
+                evidence.version_in_use_age_days,
+                evidence.peak_utilization_milli,
+                evidence.proven_windows,
+                evidence.protected,
+                classification_name(classification),
+                classification_reason(classification),
+                "",
+                currency,
+                period.as_str(),
+            ],
+            MAX_OUTPUT_BYTES,
+        )?;
+        report_findings.push(Wec206ReportFinding {
+            check: observation.check,
+            rule_id: rule_id_for(observation.check),
+            resource_type,
+            resource_id,
+            evidence: observation.evidence.clone(),
+            classification,
+            monthly_savings: None,
+        });
     }
 
-    encode_savings_csv(view, safe_report, &recommendations).map_err(Wec206BatchError::Projection)
+    Ok(Wec206Report {
+        findings: report_findings,
+        csv: output,
+    })
+}
+
+#[cfg(not(inventory_verus))]
+struct Wec206EvidenceFields {
+    kind: &'static str,
+    total_versions: String,
+    version_in_use_age_days: String,
+    peak_utilization_milli: String,
+    proven_windows: String,
+    protected: &'static str,
+}
+
+#[cfg(not(inventory_verus))]
+fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
+    match evidence {
+        Wec206Evidence::LaunchTemplate {
+            total_versions,
+            version_in_use_age_days,
+            protected,
+        } => Wec206EvidenceFields {
+            kind: "launch-template",
+            total_versions: total_versions.to_string(),
+            version_in_use_age_days: option_i128(*version_in_use_age_days),
+            peak_utilization_milli: String::new(),
+            proven_windows: String::new(),
+            protected: if *protected { "true" } else { "false" },
+        },
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli,
+            proven_windows,
+            protected,
+        } => Wec206EvidenceFields {
+            kind: "instance-storage",
+            total_versions: String::new(),
+            version_in_use_age_days: String::new(),
+            peak_utilization_milli: peak_utilization_milli.to_string(),
+            proven_windows: option_i128(*proven_windows),
+            protected: if *protected { "true" } else { "false" },
+        },
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn option_i128(value: Option<i128>) -> String {
+    value.map_or_else(|| "missing".to_owned(), |value| value.to_string())
+}
+
+#[cfg(not(inventory_verus))]
+fn classification_name(classification: Wec206Classification) -> &'static str {
+    match classification {
+        Wec206Classification::Priced { .. } => "priced",
+        Wec206Classification::Unpriced { .. } => "unpriced",
+        Wec206Classification::NotAssessed(_) => "not_assessed",
+        Wec206Classification::NotEligible => "not_eligible",
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn classification_reason(classification: Wec206Classification) -> &'static str {
+    let reason = match classification {
+        Wec206Classification::Unpriced { reason }
+        | Wec206Classification::NotAssessed(reason) => Some(reason),
+        Wec206Classification::Priced { .. } | Wec206Classification::NotEligible => None,
+    };
+    match reason {
+        Some(Wec206NotAssessedReason::MissingSignal) => "missing_signal",
+        Some(Wec206NotAssessedReason::InvalidQuantity) => "invalid_quantity",
+        Some(Wec206NotAssessedReason::MissingRate) => "missing_rate",
+        Some(Wec206NotAssessedReason::Protected) => "protected",
+        None if classification == Wec206Classification::NotEligible => "ineligible_evidence",
+        None => "",
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn append_wec206_csv_record(
+    output: &mut String,
+    fields: [&str; 14],
+    max_output_bytes: usize,
+) -> Result<(), Wec206BatchError> {
+    use crate::report::csv::field::{append_field, encoded_field_len};
+
+    let mut required = 2usize;
+    for (index, field) in fields.into_iter().enumerate() {
+        required = required
+            .checked_add(encoded_field_len(field).map_err(|_| Wec206BatchError::OutputTooLarge)?)
+            .and_then(|length| length.checked_add(usize::from(index > 0)))
+            .ok_or(Wec206BatchError::OutputTooLarge)?;
+    }
+    if output.len().checked_add(required).is_none_or(|length| length > max_output_bytes) {
+        return Err(Wec206BatchError::OutputTooLarge);
+    }
+    output
+        .try_reserve(required)
+        .map_err(|_| Wec206BatchError::Allocation)?;
+    for (index, field) in fields.into_iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        append_field(output, field).map_err(|_| Wec206BatchError::OutputTooLarge)?;
+    }
+    output.push_str("\r\n");
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -822,6 +1021,8 @@ pub enum Wec206BatchError {
     InvalidCurrency,
     #[error("savings CSV projection failed: {0}")]
     Projection(#[source] SavingsProjectionError),
+    #[error("WEC206 report CSV exceeded its bounded output limit")]
+    OutputTooLarge,
     #[error("allocation failed")]
     Allocation,
 }

@@ -328,7 +328,7 @@ fn wec206_policy_metadata_names_distinct_aws_resources_and_evidence() {
 fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence()
 -> Result<(), Box<dyn Error>> {
     use inventory_assessment::waste::wec206::{
-        savings_csv_for_observations, Wec206BatchError,
+        build_report, Wec206BatchError,
     };
 
     let key = launch_template_key("lt-0wec206")?;
@@ -384,7 +384,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         ..instance_observation.clone()
     };
     assert_eq!(
-        savings_csv_for_observations(
+        build_report(
             &view,
             &report,
             std::slice::from_ref(&wrong_instance_evidence),
@@ -405,7 +405,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         ..observation.clone()
     };
     assert_eq!(
-        savings_csv_for_observations(
+        build_report(
             &view,
             &report,
             std::slice::from_ref(&wrong_evidence),
@@ -426,7 +426,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         ..instance_observation.clone()
     };
     assert_eq!(
-        savings_csv_for_observations(
+        build_report(
             &view,
             &report,
             std::slice::from_ref(&swapped_instance_observation),
@@ -439,29 +439,53 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         )),
     );
     let observations = [observation.clone(), instance_observation];
-    let csv = savings_csv_for_observations(
+    let outcome = build_report(
         &view,
         &report,
         &observations,
         "USD",
         BillingPeriod::Monthly,
     )?;
+    assert_eq!(outcome.findings.len(), 2);
+    assert_eq!(outcome.findings[0].check, Wec206Check::StaleLaunchTemplate);
+    assert_eq!(outcome.findings[0].rule_id, "wec206.stale_launch_template");
+    assert_eq!(outcome.findings[0].evidence, observations[0].evidence);
     assert_eq!(
-        csv,
+        outcome.findings[0].classification,
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate,
+        },
+    );
+    assert_eq!(outcome.findings[0].monthly_savings, None);
+    assert_eq!(outcome.findings[1].check, Wec206Check::UnderusedInstanceStorage);
+    assert_eq!(outcome.findings[1].rule_id, "wec206.underused_instance_storage");
+    assert_eq!(outcome.findings[1].evidence, observations[1].evidence);
+    assert_eq!(
+        outcome.findings[1].classification,
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate,
+        },
+    );
+    assert_eq!(outcome.findings[1].monthly_savings, None);
+    assert_eq!(
+        outcome.savings_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
 
-    let recovered = savings_csv_for_observations(
+    let recovered = build_report(
         &view,
         &report,
         std::slice::from_ref(&observation),
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(recovered.contains(UNKNOWN_SAVINGS_COVERAGE));
+    assert_eq!(recovered.findings.len(), 1);
+    assert_eq!(recovered.findings[0].rule_id, "wec206.stale_launch_template");
+    assert_eq!(recovered.findings[0].classification,
+        Wec206Classification::Unpriced { reason: Wec206NotAssessedReason::MissingRate });
     let duplicates = [observation.clone(), observation.clone()];
     assert_eq!(
-        savings_csv_for_observations(
+        build_report(
             &view, &report, &duplicates, "USD", BillingPeriod::Monthly,
         )
         .err(),
@@ -472,7 +496,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         ..observation
     };
     assert_eq!(
-        savings_csv_for_observations(
+        build_report(
             &view, &report, std::slice::from_ref(&foreign), "USD", BillingPeriod::Monthly,
         )
         .err(),
