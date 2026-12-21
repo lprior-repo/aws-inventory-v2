@@ -16,10 +16,73 @@ fn evaluate_pack_keeps_ami_and_backup_plan_checks_separate() {
     assert_eq!(results.len(), 3);
     assert_eq!(results[0].id, CheckId::StaleAmiBackingChain);
     assert_eq!(results[0].evidence.subject_id, inputs[0].subject_id);
+    assert_eq!(
+        results[0].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::StaleAmiBackingChain,
+        }
+    );
+    assert_eq!(
+        results[0].evidence.newest_age_days,
+        Some(STALE_AMI_AGE_DAYS)
+    );
+    assert_eq!(
+        results[0].economic_effect,
+        EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
+        )
+    );
+    assert_eq!(
+        results[0].remediation,
+        Some(Remediation::OwnerReviewStaleAmiChain)
+    );
+
     assert_eq!(results[1].id, CheckId::DuplicatePolicySchedules);
     assert_eq!(results[1].evidence.subject_id, inputs[1].subject_id);
+    assert_eq!(
+        results[1].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::DuplicatePolicySchedules,
+        }
+    );
+    assert_eq!(
+        results[1].evidence.occurrence_count,
+        Some(DUPLICATE_SCHEDULE_COUNT)
+    );
+    assert_eq!(
+        results[1].economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
+    );
+    assert_eq!(
+        results[1].remediation,
+        Some(Remediation::OwnerReviewDuplicateSchedules)
+    );
+
     assert_eq!(results[2].id, CheckId::StaleAmiBackingChain);
     assert_eq!(results[2].evidence.subject_id, inputs[2].subject_id);
+    assert_eq!(
+        results[2].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::StaleAmiBackingChain,
+        }
+    );
+    assert_eq!(
+        results[2].evidence.newest_age_days,
+        Some(STALE_AMI_AGE_DAYS)
+    );
+    assert_eq!(
+        results[2].economic_effect,
+        EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
+        )
+    );
+    assert_eq!(
+        results[2].remediation,
+        Some(Remediation::OwnerReviewStaleAmiChain)
+    );
 }
 
 #[test]
