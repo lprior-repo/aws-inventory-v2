@@ -3,7 +3,7 @@
 use super::{
     CheckId, Classification, DependencyScope, LambdaAssessment, LambdaBinding, LambdaEvidence,
     LambdaInput, LambdaKind, LambdaObservation, LambdaRates, LambdaResult, NotAssessedReason,
-    assess_lambda, classify, recommendations, savings_input, select_priced,
+    assess_lambda, classify, recommendations, savings_csv, savings_input, select_priced,
 };
 use crate::prices::{
     p01::Currency,
@@ -1446,6 +1446,12 @@ mod consumer {
             2
         );
         assert!(csv.starts_with(SAVINGS_CSV_HEADER));
+        assert!(matches!(
+            savings_csv(&view, &safe, &assessment, "EUR", BillingPeriod::Monthly),
+            Err(super::LambdaReportError::Input(
+                crate::report::csv::savings::SavingsInputError::InvalidCurrency
+            ))
+        ));
     }
 }
 

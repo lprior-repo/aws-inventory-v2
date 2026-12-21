@@ -1157,6 +1157,14 @@ pub enum LambdaReportError {
 }
 
 #[cfg(not(inventory_verus))]
+fn require_usd_currency(currency: &str) -> Result<(), SavingsInputError> {
+    if currency == "USD" {
+        Ok(())
+    } else {
+        Err(SavingsInputError::InvalidCurrency)
+    }
+}
+
 fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, SavingsInputError> {
     match outcome {
         Classification::Priced { monthly_savings } if monthly_savings <= 0 => {
@@ -1184,6 +1192,7 @@ pub fn savings_input<'view, 'data>(
 where
     'data: 'view,
 {
+    require_usd_currency(currency)?;
     if matches!(recommendation.outcome, Classification::Priced { monthly_savings } if monthly_savings <= 0)
     {
         return Err(SavingsInputError::InvalidAmount);
@@ -1252,6 +1261,7 @@ pub fn savings_csv(
     currency: &str,
     billing_period: BillingPeriod,
 ) -> Result<String, LambdaReportError> {
+    require_usd_currency(currency).map_err(LambdaReportError::Input)?;
     let recommendations = recommendations(view, assessment);
     if recommendations.len() > crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS {
         return Err(LambdaReportError::TooManyRecommendations);
