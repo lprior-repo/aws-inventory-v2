@@ -164,12 +164,12 @@ pub fn missing_hourly_rate_is_inadmissible() -> bool {
     decision::valid_rate_quote(false, 1)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn checked_savings_multiplication_overflow_is_unpriced() -> bool {
     decision::flux_priced_delta(i128::MAX, 2, 1).is_none()
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn checked_rate_multiplication_overflow_is_unpriced() -> bool {
     decision::flux_priced_delta(2, 1, i128::MAX).is_none()
 }

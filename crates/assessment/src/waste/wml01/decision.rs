@@ -244,7 +244,7 @@ pub open spec fn resolved_rate(rate: RateQuote) -> Option<i128> {
 
 pub open spec fn interval_valid(e: EndpointEvidence) -> bool {
     match e.lookback_minutes {
-        Some(minutes) => lookback_sufficient_spec(minutes),
+        Some(minutes) => lookback_sufficient_spec(true, minutes),
         None => false,
     }
 }
@@ -397,7 +397,7 @@ pub open spec fn classify_oversized_spec(e: EndpointEvidence, rate: i128, thresh
                 match e.instance_hours_per_instance {
                     None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
                     Some(hours) =>
-                        match savings_delta(hours, removed_instance_count(count) as i128, rate) {
+                        match savings_delta(hours, removed_instances_spec(count), rate) {
                             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                             Some(delta) => threshold_class(
                                 delta,
@@ -563,7 +563,7 @@ fn quantities_are_invalid(e: &EndpointEvidence) -> bool {
         || matches!(e.instance_hours_per_instance, Some(v) if v < 0)
         || matches!(
             (e.lookback_minutes, e.instance_hours_per_instance),
-            (Some(minutes), Some(hours) if !hours_fit_window(minutes, hours))
+            (Some(minutes), Some(hours)) if !hours_fit_window(minutes, hours)
         )
 }
 
