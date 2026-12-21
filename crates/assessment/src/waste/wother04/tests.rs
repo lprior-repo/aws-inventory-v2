@@ -3,6 +3,7 @@ mod tests {
     use super::*;
     use crate::report::redaction::{RedactionPolicy, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use proptest::prelude::*;
     const IDLE: CheckId = CheckId::IdleWorkspace;
     const DIR: CheckId = CheckId::UnusedDirectory;
     fn stopped_workspace(days: i128) -> SubjectEvidence {
@@ -969,6 +970,51 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
         );
     }
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 24,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x574f_5448_4552_3034),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn public_consumer_deduplicates_each_kind_without_conflating_ids(
+            ws_days in 30i128..=60,
+            dir_days in 0i128..=60,
+            duplicate_count in 2usize..=5,
+        ) {
+            let workspace = stopped_workspace(ws_days);
+            let directory = unused_directory(dir_days);
+            let mut rows = Vec::with_capacity(duplicate_count * 2);
+            for _ in 0..duplicate_count {
+                rows.push(("ws-property", workspace));
+                rows.push(("dir-property", directory));
+            }
+
+            let findings = assess_other(&rows, rates()).expect("bounded generated rows");
+            prop_assert_eq!(findings.len(), 2);
+            prop_assert_eq!(findings[0].subject, "ws-property");
+            prop_assert_eq!(findings[0].check, IDLE);
+            prop_assert_eq!(findings[0].evidence_reference, workspace.evidence_reference);
+            prop_assert_eq!(findings[0].period, workspace.period);
+            prop_assert_eq!(
+                findings[0].classification,
+                priced(1000, Some(Remediation::StopWorkspace)),
+            );
+
+            prop_assert_eq!(findings[1].subject, "dir-property");
+            prop_assert_eq!(findings[1].check, DIR);
+            prop_assert_eq!(findings[1].evidence_reference, directory.evidence_reference);
+            prop_assert_eq!(findings[1].period, directory.period);
+            let directory_expected = if dir_days < IDLE_THRESHOLD_DAYS {
+                Classification::BelowThreshold { unused_days: dir_days }
+            } else {
+                Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            };
+            prop_assert_eq!(findings[1].classification, directory_expected);
+        }
+    }
+
     #[test]
     fn consumer_rejects_conflicting_evidence_without_savings() {
         let rows = [
