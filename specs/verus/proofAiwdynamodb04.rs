@@ -55,7 +55,12 @@ fn stream(consumers: Option<i128>, age: Option<i128>, interval: Option<i128>) ->
 
 fn witness_stale_global_replica() {
     let p = Policy::standard();
-    let e = global(Some(p.stale_latency_ms()), Some(p.lookback_ms()));
+    assert(p == wdynamodb04::flux_core::policy_standard_spec());
+    let stale = p.stale_latency_ms();
+    assert(stale == 900_000);
+    let lookback = p.lookback_ms();
+    assert(lookback == 3_600_000);
+    let e = global(Some(stale), Some(lookback));
     let stale = classify(CheckId::StaleGlobalReplica, e, p);
     assert(stale == Classification::ReviewReplica);
     let stream = classify(CheckId::UnconsumedStreamRetention, e, p);
@@ -64,7 +69,12 @@ fn witness_stale_global_replica() {
 
 fn witness_unconsumed_stream() {
     let p = Policy::standard();
-    let e = stream(Some(0), Some(p.stream_retention_ms()), Some(p.lookback_ms()));
+    assert(p == wdynamodb04::flux_core::policy_standard_spec());
+    let retention = p.stream_retention_ms();
+    assert(retention == 86_400_000);
+    let lookback = p.lookback_ms();
+    assert(lookback == 3_600_000);
+    let e = stream(Some(0), Some(retention), Some(lookback));
     let stream = classify(CheckId::UnconsumedStreamRetention, e, p);
     assert(stream == Classification::ReviewStream);
     let stale = classify(CheckId::StaleGlobalReplica, e, p);

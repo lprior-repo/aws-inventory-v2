@@ -66,7 +66,7 @@ fn stream(age: i128, interval: i128) -> DynamoDbEvidence {
 }
 
 fn cases(policy: Policy) -> [Case; 2] {
-    let replica_valid = replica(policy.stale_latency_ms, policy.lookback_ms);
+    let replica_valid = replica(policy.stale_latency_ms(), policy.lookback_ms());
     let mut replica_missing_signal = replica_valid;
     replica_missing_signal.replication_latency_ms = None;
     let mut replica_missing_interval = replica_valid;
@@ -76,7 +76,7 @@ fn cases(policy: Policy) -> [Case; 2] {
     let mut replica_counterexample = replica_valid;
     replica_counterexample.replica_count = Some(1);
 
-    let stream_valid = stream(policy.stream_retention_ms, policy.lookback_ms);
+    let stream_valid = stream(policy.stream_retention_ms(), policy.lookback_ms());
     let mut stream_missing_signal = stream_valid;
     stream_missing_signal.iterator_age_ms = None;
     let mut stream_missing_interval = stream_valid;
@@ -95,12 +95,12 @@ fn cases(policy: Policy) -> [Case; 2] {
             period: 31,
             valid: replica_valid,
             below: replica(
-                policy.stale_latency_ms.saturating_sub(1),
-                policy.lookback_ms,
+                policy.stale_latency_ms().saturating_sub(1),
+                policy.lookback_ms(),
             ),
             above: replica(
-                policy.stale_latency_ms.saturating_add(1),
-                policy.lookback_ms,
+                policy.stale_latency_ms().saturating_add(1),
+                policy.lookback_ms(),
             ),
             missing_signal: replica_missing_signal,
             missing_interval: replica_missing_interval,
@@ -116,12 +116,12 @@ fn cases(policy: Policy) -> [Case; 2] {
             period: 32,
             valid: stream_valid,
             below: stream(
-                policy.stream_retention_ms.saturating_sub(1),
-                policy.lookback_ms,
+                policy.stream_retention_ms().saturating_sub(1),
+                policy.lookback_ms(),
             ),
             above: stream(
-                policy.stream_retention_ms.saturating_add(1),
-                policy.lookback_ms,
+                policy.stream_retention_ms().saturating_add(1),
+                policy.lookback_ms(),
             ),
             missing_signal: stream_missing_signal,
             missing_interval: stream_missing_interval,

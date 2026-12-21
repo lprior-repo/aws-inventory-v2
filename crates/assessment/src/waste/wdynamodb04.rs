@@ -463,8 +463,7 @@ mod tests {
     #[test]
     fn malformed_policy_and_observations_fail_closed() {
         let p = Policy::standard();
-        let mut invalid_latency = p;
-        invalid_latency.stale_latency_ms = 0;
+        let invalid_latency = Policy::with_values(0, p.lookback_ms(), p.stream_retention_ms());
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
@@ -473,8 +472,8 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
         );
-        let mut invalid_lookback = p;
-        invalid_lookback.lookback_ms = -1;
+        let invalid_lookback =
+            Policy::with_values(p.stale_latency_ms(), -1, p.stream_retention_ms());
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
@@ -567,7 +566,7 @@ mod tests {
 
         fn cases(policy: Policy) -> [DeployedCase; 2] {
             let mut replica_count_protected =
-                global(Some(policy.stale_latency_ms), Some(policy.lookback_ms));
+                global(Some(policy.stale_latency_ms()), Some(policy.lookback_ms()));
             replica_count_protected.replica_count = Some(1);
             [
                 DeployedCase {
@@ -576,16 +575,16 @@ mod tests {
                     subject: "global-table-1",
                     evidence_byte: 41,
                     period: 31,
-                    valid: global(Some(policy.stale_latency_ms), Some(policy.lookback_ms)),
+                    valid: global(Some(policy.stale_latency_ms()), Some(policy.lookback_ms())),
                     below: global(
-                        Some(policy.stale_latency_ms.saturating_sub(1)),
-                        Some(policy.lookback_ms),
+                        Some(policy.stale_latency_ms().saturating_sub(1)),
+                        Some(policy.lookback_ms()),
                     ),
                     above: global(
-                        Some(policy.stale_latency_ms.saturating_add(1)),
-                        Some(policy.lookback_ms),
+                        Some(policy.stale_latency_ms().saturating_add(1)),
+                        Some(policy.lookback_ms()),
                     ),
-                    missing_signal: global(None, Some(policy.lookback_ms)),
+                    missing_signal: global(None, Some(policy.lookback_ms())),
                     counterexample: replica_count_protected,
                     counterexample_decision: Classification::NotAssessed(
                         NotAssessedReason::InvalidObservation,
@@ -599,24 +598,24 @@ mod tests {
                     period: 32,
                     valid: stream(
                         Some(0),
-                        Some(policy.stream_retention_ms),
-                        Some(policy.lookback_ms),
+                        Some(policy.stream_retention_ms()),
+                        Some(policy.lookback_ms()),
                     ),
                     below: stream(
                         Some(0),
-                        Some(policy.stream_retention_ms.saturating_sub(1)),
-                        Some(policy.lookback_ms),
+                        Some(policy.stream_retention_ms().saturating_sub(1)),
+                        Some(policy.lookback_ms()),
                     ),
                     above: stream(
                         Some(0),
-                        Some(policy.stream_retention_ms.saturating_add(1)),
-                        Some(policy.lookback_ms),
+                        Some(policy.stream_retention_ms().saturating_add(1)),
+                        Some(policy.lookback_ms()),
                     ),
-                    missing_signal: stream(Some(0), None, Some(policy.lookback_ms)),
+                    missing_signal: stream(Some(0), None, Some(policy.lookback_ms())),
                     counterexample: stream(
                         Some(1),
-                        Some(policy.stream_retention_ms),
-                        Some(policy.lookback_ms),
+                        Some(policy.stream_retention_ms()),
+                        Some(policy.lookback_ms()),
                     ),
                     counterexample_decision: Classification::NotEligible,
                 },
@@ -863,8 +862,8 @@ mod tests {
 
             for case in &cases {
                 let threshold = match case.check {
-                    CheckId::StaleGlobalReplica => policy.stale_latency_ms,
-                    CheckId::UnconsumedStreamRetention => policy.stream_retention_ms,
+                    CheckId::StaleGlobalReplica => policy.stale_latency_ms(),
+                    CheckId::UnconsumedStreamRetention => policy.stream_retention_ms(),
                 };
                 let max = u64::try_from(threshold.saturating_mul(2).saturating_add(1))
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -877,10 +876,10 @@ mod tests {
                     };
                     let evidence_at = |signal| match case.check {
                         CheckId::StaleGlobalReplica => {
-                            global(Some(signal), Some(policy.lookback_ms))
+                            global(Some(signal), Some(policy.lookback_ms()))
                         }
                         CheckId::UnconsumedStreamRetention => {
-                            stream(Some(0), Some(signal), Some(policy.lookback_ms))
+                            stream(Some(0), Some(signal), Some(policy.lookback_ms()))
                         }
                     };
                     assert_public_threshold(&view, case, evidence_at(value), value >= threshold)?;
@@ -1321,7 +1320,7 @@ mod tests {
                     case,
                 );
                 let mut invalid = case.valid;
-                invalid.observed_interval_ms = Some(policy.lookback_ms.saturating_sub(1));
+                invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
                 let adverse = [deployed_observation(case, invalid)?];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
@@ -1329,7 +1328,7 @@ mod tests {
                         .is_empty()
                 );
                 let mut invalid = case.valid;
-                invalid.observed_interval_ms = Some(policy.lookback_ms.saturating_sub(1));
+                invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
                 let valid_observation = deployed_observation(case, case.valid)?;
                 let mut conflicting_adverse = deployed_observation(case, invalid)?;
                 conflicting_adverse.evidence_reference = valid_observation.evidence_reference;
@@ -1542,7 +1541,7 @@ mod tests {
                 let mut short_interval = case.valid;
                 short_interval.observed_interval_ms = Some(
                     policy
-                        .lookback_ms
+                        .lookback_ms()
                         .checked_sub(1)
                         .must("fixture lookback is positive")?,
                 );
