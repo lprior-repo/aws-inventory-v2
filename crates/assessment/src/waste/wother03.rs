@@ -728,19 +728,18 @@ fn classify_fsx(
     if !dependency_scope_complete {
         return Outcome::Unknown(UnknownReason::IncompleteDependencyScope);
     }
-    let Some(protected) = protected else {
-        return Outcome::Unknown(UnknownReason::MissingRequiredField);
-    };
-    if protected {
+    if !fsx_protection_allows_evaluation(protected) {
         return Outcome::NotMatched;
     }
-    let (Some(capacity_gib), Some(free_bytes)) = (capacity_gib, minimum_free_bytes) else {
+    let Some((capacity_gib, free_bytes)) =
+        fsx_required_fields(capacity_gib, minimum_free_bytes, protected)
+    else {
         return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
-    let Some(capacity_bytes) = capacity_gib.checked_mul(1_073_741_824) else {
+    let Some(capacity_bytes) = fsx_capacity_bytes(capacity_gib) else {
         return Outcome::Unknown(UnknownReason::ArithmeticOverflow);
     };
-    if capacity_bytes == 0 || free_bytes > capacity_bytes {
+    if !fsx_capacity_valid(free_bytes, capacity_bytes) {
         return Outcome::Unknown(UnknownReason::InvalidQuantity);
     }
     if free_capacity_at_least_ninety_percent(free_bytes, capacity_bytes) {
@@ -777,13 +776,14 @@ fn classify_kinesis(
     if source != KINESIS_SOURCE {
         return Outcome::Unknown(UnknownReason::WrongSource);
     }
-    if !interval_complete {
-        return Outcome::Unknown(UnknownReason::IncompleteObservationInterval);
+    if !kinesis_evidence_complete(interval_complete, dependency_scope_complete) {
+        return if !interval_complete {
+            Outcome::Unknown(UnknownReason::IncompleteObservationInterval)
+        } else {
+            Outcome::Unknown(UnknownReason::IncompleteDependencyScope)
+        };
     }
-    if !dependency_scope_complete {
-        return Outcome::Unknown(UnknownReason::IncompleteDependencyScope);
-    }
-    let (Some(bytes), Some(records), Some(mode), Some(consumers), Some(protected), Some(retention)) = (
+    let Some((bytes, records, mode, consumers, protected, retention)) = kinesis_required_fields(
         incoming_bytes,
         incoming_records,
         mode,
@@ -793,12 +793,8 @@ fn classify_kinesis(
     ) else {
         return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
-    let shards = match (mode, shard_count) {
-        (StreamMode::Provisioned, Some(shards)) => shards,
-        (StreamMode::Provisioned, None) => {
-            return Outcome::Unknown(UnknownReason::MissingRequiredField);
-        }
-        (StreamMode::OnDemand, _) => 0,
+    let Some(shards) = kinesis_shard_count(mode, shard_count) else {
+        return Outcome::Unknown(UnknownReason::MissingRequiredField);
     };
     if !kinesis_empty_signal(
         bytes, records, shards, mode, consumers, protected, retention,
