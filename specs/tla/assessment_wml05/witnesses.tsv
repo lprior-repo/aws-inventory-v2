@@ -1,0 +1,7 @@
+# Positive model rows abbreviate a quote bound to the exact catalog identity, scope, unit, currency, date, and term; they are not scalar production pricing.
+AssessmentWml05.component.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWml05.component.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentWml05.component.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentWml05.vector.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWml05.vector.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentWml05.vector.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
