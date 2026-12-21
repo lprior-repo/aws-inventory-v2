@@ -1,5 +1,3 @@
-//! RDS reserved-DB and stopped-retained-capacity policy slice.
-//! Pure evaluation only; reservation hygiene is never reported as billing savings.
 
 pub mod consumer;
 mod decision;
@@ -8,21 +6,18 @@ pub use decision::{
     ReservationScope, ResourceKind, UnpricedReason, classify,
 };
 
-/// A policy request bound to a single deployed RDS observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Input {
     pub check: CheckId,
     pub evidence: Evidence,
 }
 
-/// Proven observation window shared by RDS and reserved-DB source snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObservationWindow {
     pub lookback_hours: i128,
     pub observed_hours: i128,
 }
 
-/// Deployed RDS DB facts from DescribeDBInstances and their status history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeployedDb {
     pub subject: [u8; 32],
@@ -35,8 +30,6 @@ pub struct DeployedDb {
     pub backup_retention_blocks_deletion: Option<bool>,
 }
 
-/// Reservation-side quantities from DescribeReservedDBInstances and a proven
-/// same-scope deployment match. Absence is unknown, not zero capacity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReservedDbScope {
     pub scope: ReservationScope,
@@ -45,8 +38,6 @@ pub struct ReservedDbScope {
     pub continuously_unmatched: Option<bool>,
 }
 
-/// Public consuming boundary binds source records to stable IDs and publishes
-/// a fresh result for every request, preventing stale output after rejection.
 pub fn assess_deployed(
     deployed: &[DeployedDb],
     reservations: &[ReservedDbScope],
@@ -68,8 +59,6 @@ pub fn assess_deployed(
                 } else if exact.is_some() {
                     (exact, false)
                 } else {
-                    // Concrete nonmatching scopes are ineligible, not ambiguous.
-                    // Select by the complete record so input order cannot change the result.
                     let mismatch = reservations
                         .iter()
                         .filter(|r| {
@@ -172,15 +161,12 @@ pub fn assess_deployed(
     assessment
 }
 
-/// One subject/ID result emitted for an eligible or not-assessed observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResultItem {
     pub check: CheckId,
     pub subject: [u8; 32],
     pub evidence: Evidence,
     pub classification: Classification,
-    /// Cleanup is actionable only for classifier-admitted stopped storage;
-    /// ineligible results are not applicable and unknown results are blocked.
     pub cleanup_guidance: CleanupGuidance,
 }
 
@@ -191,8 +177,6 @@ pub enum CleanupGuidance {
     ReviewOnly,
 }
 
-/// Complete immutable assessment result. This policy slice emits no monetary
-/// amounts until a typed retained-storage quote is bound to the observation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment {
     pub items: Vec<ResultItem>,
@@ -223,8 +207,6 @@ fn cleanup_guidance(
     }
 }
 
-/// Evaluate deterministic evidence and omit classifications that are not
-/// eligible for a published assessment. Use [`classify`] to inspect eligibility.
 pub fn assess(inputs: &[Input]) -> Assessment {
     let mut assessment = assess_all(inputs);
     assessment

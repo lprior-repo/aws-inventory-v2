@@ -1,6 +1,3 @@
-//! Binds RDS waste policy results to the current assessment finding that
-//! supplied their deployed observation. No pricing quote or billing period is
-//! synthesized; hygiene and retained-storage results remain explicitly unpriced.
 use crate::evidence::view::{AssessmentView, FindingView};
 
 use super::{
@@ -11,9 +8,6 @@ use super::{
 pub const MAX_RDS_REPORT_ROWS: usize = crate::evidence::view::MAX_FINDINGS;
 pub const MAX_RDS_RESERVATION_SCOPES: usize = 4096;
 
-/// An observation paired by its producer with the exact assessment finding
-/// whose AWS evidence it represents. The consumer verifies that finding is
-/// current, RDS-specific, and belongs to the resource/check before publishing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoundDeployedDb<'view> {
     pub finding: FindingView<'view>,
@@ -32,9 +26,6 @@ pub enum ReportAssessmentError {
     Allocation,
 }
 
-/// One policy result joined to the current report finding and its selected
-/// evidence reference and period. Monetary amounts are intentionally absent:
-/// neither policy currently has a proven price component and period.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RdsReportItem<'view> {
     finding: FindingView<'view>,
@@ -63,8 +54,6 @@ impl<'view> RdsReportItem<'view> {
     }
 }
 
-/// A complete batch-to-report consumer result. Each check/resource pair occurs
-/// once; a rejected call returns no partial or stale successful publication.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RdsReportAssessment<'view> {
     items: Vec<RdsReportItem<'view>>,
@@ -139,10 +128,6 @@ fn deduplicate_rows<'view>(
     Ok(unique)
 }
 
-/// Evaluate deployed RDS observations and bind every emitted check to the
-/// exact current finding supplied with that observation. The view's existing
-/// evidence source/reference/period remain authoritative; no finding or price
-/// is fabricated. An omitted interval or dependency is retained as not-assessed.
 pub fn assess_report<'view>(
     view: &'view AssessmentView<'_>,
     deployed: &[BoundDeployedDb<'view>],

@@ -267,8 +267,6 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
             .all(|item| matches!(item.classification(), Classification::Unpriced { .. }))
     );
 
-    // Equal positive reservation/active counts are fully utilized, not unmatched.
-    // Exercise the same public report boundary with the current finding binding.
     let fully_utilized_reservation = [ReservedDbScope {
         reserved_units: Some(2),
         active_matching_units: Some(2),
@@ -478,8 +476,6 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         Err(ReportAssessmentError::ConflictingDuplicate)
     );
 
-    // An active row bound to the stopped finding is rejected by the same
-    // binding guard before any result is published.
     let mut wrong_lifecycle = rows;
     test_value!(at_mut(&mut wrong_lifecycle, 1))
         .deployed

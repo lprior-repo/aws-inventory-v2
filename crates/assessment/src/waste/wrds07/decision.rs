@@ -1,7 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable independent RDS check identities.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -109,8 +108,6 @@ pub fn report_check_matches(lifecycle: Lifecycle, check: CheckId) -> bool {
     result
 }
 
-/// Reservation matching dimensions. Equality is intentionally exact: no
-/// cross-account, region, engine, class, or deployment-mode inference.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(account: int, region: int, engine: int, db_class: int, multi_az: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,8 +124,6 @@ pub struct ReservationScope {
     pub multi_az: bool,
 }
 
-/// AWS observation facts. `None` is unknown, never zero. The digest binds
-/// repeated rows to the same deployed subject at the consuming boundary.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
@@ -163,8 +158,6 @@ pub struct Policy {
     pub remediation: &'static str,
 }
 
-/// Reviewable policy table. The reserved-DB row is a commitment hygiene
-/// signal; it does not assert that committed RI charges are avoidable savings.
 const UNMATCHED_EXCLUSIONS: &str = "incomplete account/region scope, mismatched engine/class/multi-AZ scope, and unknown quantities";
 const STOPPED_EXCLUSIONS: &str = "incomplete observation/scope, non-RDS or active instances, missing storage, deletion protection, or backup retention blocks cleanup guidance";
 pub const POLICIES: [Policy; 2] = [
@@ -207,7 +200,6 @@ pub enum NotAssessedReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Evidence qualifies but no independently proven price component exists.
     Unpriced {
         reason: UnpricedReason,
     },
@@ -227,7 +219,6 @@ pub const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const STOPPED_THRESHOLD_HOURS: i128 = 24;
 
-/// Exact nonnegative-value check used before interpreting observed quantities.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> bool{v: v == (value >= 0)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value >= 0),))]
@@ -235,7 +226,6 @@ pub(crate) fn quantity_is_nonnegative(value: i128) -> bool {
     value >= 0
 }
 
-/// Exact comparison of hour-valued observations against the caller's threshold.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool{v: v == (observed >= threshold)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed >= threshold),))]
@@ -243,7 +233,6 @@ pub(crate) fn observation_meets_threshold(observed: i128, threshold: i128) -> bo
     observed >= threshold
 }
 
-/// Both independent hour observations must meet the policy threshold.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(lookback: i128, observed: i128, threshold: i128) -> bool{v: v == (lookback >= threshold && observed >= threshold)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback >= threshold && observed >= threshold),))]
@@ -256,7 +245,6 @@ pub(crate) fn observation_window_meets_threshold(
         && observation_meets_threshold(observed, threshold)
 }
 
-/// Compare every billing-scope dimension used for reserved DB eligibility.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(reservation: ReservationScope, deployed: ReservationScope) -> bool{v: v == (reservation.account == deployed.account && reservation.region == deployed.region && reservation.engine == deployed.engine && reservation.db_class == deployed.db_class && reservation.multi_az == deployed.multi_az)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (reservation.account == deployed.account && reservation.region == deployed.region && reservation.engine == deployed.engine && reservation.db_class == deployed.db_class && reservation.multi_az == deployed.multi_az),))]
@@ -271,7 +259,6 @@ pub(crate) fn reservation_scopes_match(
         && reservation.multi_az == deployed.multi_az
 }
 
-/// A reservation is unmatched only when positive unused capacity remains.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(scope_matches: bool, reserved: i128, active: i128) -> bool{v: v == (scope_matches && reserved >= 0 && active >= 0 && reserved > active)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (scope_matches && reserved >= 0 && active >= 0 && reserved > active),))]
@@ -283,7 +270,6 @@ pub(crate) fn unmatched_reservation_exceeds(
     scope_matches && reserved >= 0 && active >= 0 && reserved > active
 }
 
-/// Retained-storage eligibility is a strict positive-GiB quantity.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(gib: i128) -> bool{v: v == (gib > 0)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (gib > 0),))]
@@ -292,7 +278,6 @@ pub(crate) fn stopped_storage_is_retained(gib: i128) -> bool {
 }
 #[cfg(inventory_verus)]
 verus! {
-    // Specification remains a direct, declarative definition independent of the executable helpers.
     pub open spec fn classify_unmatched_spec(e: Evidence, threshold: i128) -> Classification {
         if !match (e.resource_kind, e.lifecycle) {
             (ResourceKind::RdsDbInstance, Lifecycle::Available) => true,
@@ -390,8 +375,6 @@ verus! {
     }
 }
 
-/// Deterministically classify one check against one evidence row. No I/O,
-/// clock access, inferred zeroes, or billing claims from policy hygiene alone.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e),

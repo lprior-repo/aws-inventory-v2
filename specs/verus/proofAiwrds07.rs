@@ -258,5 +258,5 @@ pub fn rds_production_policy_witnesses() {
     exec_witness_missing_evidence_and_active();
 }
 
-} // verus!
+}
 fn main() {}
