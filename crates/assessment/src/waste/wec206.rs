@@ -906,6 +906,8 @@ pub fn build_report<'data>(
     currency: &'data str,
     period: BillingPeriod,
 ) -> Result<Wec206Report, Wec206BatchError> {
+    crate::report::csv::savings::CurrencyCode::new(currency)
+        .map_err(|_| Wec206BatchError::InvalidCurrency)?;
     const MAX_FINDING_SCAN: usize =
         crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
     if observations.len() > crate::evidence::view::MAX_FINDINGS {

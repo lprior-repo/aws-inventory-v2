@@ -603,6 +603,74 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     );
     assert_eq!(csv_rows.next(), None);
 
+    let missing_age = scoped_inputs(
+        &finding,
+        Wec206Check::StaleLaunchTemplate,
+        Wec206Evidence::LaunchTemplate {
+            total_versions: 3,
+            version_in_use_age_days: None,
+            protected: false,
+        },
+    )
+    .0;
+    let missing_age_report = build_report(
+        &view,
+        &report,
+        std::slice::from_ref(&missing_age),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        missing_age_report.findings[0].classification,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
+    );
+    assert_eq!(
+        missing_age_report.csv.lines().nth(1),
+        Some(
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,,not_assessed,missing_signal,,USD,monthly"
+        ),
+    );
+
+    let missing_interval = scoped_inputs(
+        &instance_finding,
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 50,
+            proven_windows: None,
+            protected: false,
+        },
+    )
+    .0;
+    let missing_interval_report = build_report(
+        &view,
+        &report,
+        std::slice::from_ref(&missing_interval),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        missing_interval_report.findings[0].classification,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
+    );
+    assert_eq!(
+        missing_interval_report.csv.lines().nth(1),
+        Some(
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
+        ),
+    );
+
+    assert_eq!(
+        build_report(
+            &view,
+            &report,
+            std::slice::from_ref(&observation),
+            "usd",
+            BillingPeriod::Monthly,
+        )
+        .err(),
+        Some(Wec206BatchError::InvalidCurrency),
+    );
+
     let recovered = build_report(
         &view,
         &report,
