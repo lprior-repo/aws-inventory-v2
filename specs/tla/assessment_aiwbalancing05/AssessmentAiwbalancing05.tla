@@ -70,6 +70,12 @@ InputFor(id, subject) == [observation |-> Obs(id, subject), price |-> PriceFor(i
 WithCount(input, count) == [input EXCEPT !.observation.signal.count = count]
 
 ListenerInput == InputFor(ListenerID, 7)
+ListenerWest == [ListenerInput EXCEPT
+    !.observation.region = "eu-west-1",
+    !.price.rate_provenance.region = "eu-west-1"]
+DuplicateWest == [InputFor(DuplicateID, 8) EXCEPT
+    !.observation.region = "eu-west-1",
+    !.price.rate_provenance.region = "eu-west-1"]
 ListenerNear == WithCount(ListenerInput, 1)
 DuplicateInput == InputFor(DuplicateID, 8)
 DuplicateBelow == WithCount(DuplicateInput, 0)
@@ -201,13 +207,17 @@ Classify(input) ==
                             ELSE "remediation-recommended"
             IN MatchResult(o, input.price, "priced", "none", amount, decision)
 
-InputKey(input) == <<input.observation.id, input.observation.subject>>
-ResultKey(result) == <<result.id, result.subject>>
+InputKey(input) == <<input.observation.id, input.observation.subject,
+                     input.observation.region>>
+ResultKey(result) ==
+    IF result.evidence = "conflicted"
+    THEN <<result.id, result.subject, result.region>>
+    ELSE <<result.id, result.subject, result.evidence.region>>
 Keys(inputs) == {InputKey(input) : input \in inputs}
 
 ConflictResult(key) ==
     [classification |-> "unknown", id |-> key[1], subject |-> key[2],
-     evidence |-> "conflicted", price |-> Conflicted, pricing |-> "unpriced",
+     evidence |-> "conflicted", region |-> key[3], price |-> Conflicted, pricing |-> "unpriced",
      reason |-> "conflicting-evidence", amount |-> NoAmount, decision |-> "not-assessed"]
 
 PriceConflictResult(input) ==
@@ -246,11 +256,12 @@ ScenarioCalls ==
       [] Scenario = "failure" ->
            <<{DuplicateInput}, {DuplicateMissingInterval}, {DuplicateActive}, {DuplicateInput}>>
       [] Scenario = "edge" ->
-           <<{ListenerInput, ListenerInput}, {DuplicateBelow}, {DuplicateExact},
-             {DuplicateAbove}, {ConflictA, ConflictB}>>
+           <<{ListenerInput, ListenerWest}, {ListenerInput, ListenerInput},
+             {DuplicateBelow}, {DuplicateExact}, {DuplicateAbove}, {ConflictA, ConflictB}>>
 CallLimit == Len(ScenarioCalls)
-ExtraInputs == {ListenerNear, DuplicateMissingDependency, DuplicatePartialScope,
-                ListenerActive, DuplicateActive, ListenerMissingPrice, ListenerZero,
+ExtraInputs == {ListenerNear, DuplicateWest, ListenerWest,
+                DuplicateMissingDependency, DuplicatePartialScope, ListenerActive,
+                DuplicateActive, ListenerMissingPrice, ListenerZero,
                 ListenerProtected, ListenerRetained, ListenerWrongPriceId,
                 ListenerForgedRate, ListenerStaleRate, ListenerUnverifiedRate,
                 ListenerMislabeledInterval, DuplicateMislabeledInterval,
@@ -377,9 +388,17 @@ ProtectionBlocksCleanup ==
         /\ input.observation.protection # "none" =>
             Classify(input).decision # "remediation-recommended"
 
-OneItemPerSubjectAndId ==
+OneItemPerRegionScopedIdentity ==
     \A key \in Keys(current_inputs) :
         Cardinality({result \in public_result : ResultKey(result) = key}) <= 1
+
+DistinctRegionsPreserveLocalIds ==
+    /\ Cardinality(Results({ListenerInput, ListenerWest})) = 2
+    /\ {result.evidence.region : result \in Results({ListenerInput, ListenerWest})}
+       = {"us-east-1", "eu-west-1"}
+    /\ Cardinality(Results({DuplicateInput, DuplicateWest})) = 2
+    /\ {result.evidence.region : result \in Results({DuplicateInput, DuplicateWest})}
+       = {"us-east-1", "eu-west-1"}
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)

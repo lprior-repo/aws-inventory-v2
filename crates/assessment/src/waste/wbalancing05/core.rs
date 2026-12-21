@@ -843,6 +843,7 @@ pub enum Item<S> {
     Unknown {
         id: CheckId,
         subject: S,
+        region: RegionBinding,
         reason: NotAssessedReason,
     },
 }
@@ -860,6 +861,13 @@ impl<S> Item<S> {
         match self {
             Self::Assessed(assessment) => &assessment.subject,
             Self::Unknown { subject, .. } => subject,
+        }
+    }
+
+    pub fn region(&self) -> RegionBinding {
+        match self {
+            Self::Assessed(assessment) => assessment.evidence.region,
+            Self::Unknown { region, .. } => *region,
         }
     }
 
@@ -914,12 +922,16 @@ pub enum BatchError {
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn same_key<S: PartialEq>(left: &Observation<S>, right: &Observation<S>) -> bool {
-    left.id == right.id && left.subject == right.subject
+    left.id == right.id && left.subject == right.subject && left.region == right.region
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn price_key<S: PartialEq>(observation: &Observation<S>, price: &Price<S>) -> bool {
-    observation.id == price.id && observation.subject == price.subject
+    observation.id == price.id
+        && observation.subject == price.subject
+        && price
+            .rate_provenance
+            .map_or(true, |provenance| provenance.region == observation.region)
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -931,9 +943,10 @@ fn push<S>(items: &mut Vec<Item<S>>, item: Item<S>) -> Result<(), BatchError> {
     Ok(())
 }
 
-/// Consume evidence as a new bounded batch. Exact duplicates collapse;
-/// conflicting duplicates become unknown/unpriced. Sorting by subject and ID
-/// makes reordering observably irrelevant and prevents double counting.
+/// Consume evidence as a new bounded batch. Exact duplicates within a region
+/// collapse; conflicting duplicates become unknown/unpriced. Sorting by
+/// subject, ID, and region makes reordering irrelevant without merging local
+/// resource IDs from distinct regions.
 #[cfg(not(any(inventory_verus, flux)))]
 pub fn assess_batch<S: Copy + Ord>(
     observations: &[Observation<S>],
@@ -962,15 +975,23 @@ pub fn assess_batch<S: Copy + Ord>(
                 Item::Unknown {
                     id: observation.id,
                     subject: observation.subject,
+                    region: observation.region,
                     reason: NotAssessedReason::ConflictingEvidence,
                 },
             )?;
             continue;
         }
         let mut selected = None;
+        let mut foreign_region = None;
         let mut conflict = false;
         for price in prices {
+            if price.id != observation.id || price.subject != observation.subject {
+                continue;
+            }
             if !price_key(observation, price) {
+                if foreign_region.is_none() {
+                    foreign_region = Some(*price);
+                }
                 continue;
             }
             match selected {
@@ -978,6 +999,9 @@ pub fn assess_batch<S: Copy + Ord>(
                 Some(previous) if previous != *price => conflict = true,
                 Some(_) => {}
             }
+        }
+        if selected.is_none() {
+            selected = foreign_region;
         }
         let selection = if conflict {
             PriceSelection::Conflict
@@ -994,6 +1018,7 @@ pub fn assess_batch<S: Copy + Ord>(
                 Item::Unknown {
                     id: observation.id,
                     subject: observation.subject,
+                    region: observation.region,
                     reason,
                 },
             )?,
@@ -1004,6 +1029,7 @@ pub fn assess_batch<S: Copy + Ord>(
         left.subject()
             .cmp(right.subject())
             .then_with(|| left.id().cmp(&right.id()))
+            .then_with(|| left.region().as_str().cmp(right.region().as_str()))
     });
     Ok(Batch { items })
 }
@@ -1020,12 +1046,13 @@ pub fn assess_report<S: Copy + Ord>(
     let recommended_savings_minor = batch.items.iter().try_fold(0i128, |total, item| {
         let amount = match item {
             Item::Assessed(assessment)
-                if assessment.decision == Decision::RemediationRecommended => {
-                    match assessment.pricing {
-                        Pricing::Priced(price) => price.amount_minor,
-                        Pricing::Unpriced(_) => 0,
-                    }
+                if assessment.decision == Decision::RemediationRecommended =>
+            {
+                match assessment.pricing {
+                    Pricing::Priced(price) => price.amount_minor,
+                    Pricing::Unpriced(_) => 0,
                 }
+            }
             Item::Assessed(_) | Item::Unknown { .. } => 0,
         };
         total.checked_add(amount).ok_or(BatchError::SavingsOverflow)

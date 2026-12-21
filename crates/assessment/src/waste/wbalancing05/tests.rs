@@ -685,6 +685,63 @@ fn unknown_no_match_and_credible_zero_remain_distinct() {
 include!("tests/production.rs");
 
 #[test]
+fn observations_with_reused_local_subject_ids_remain_region_scoped() {
+    let east_region = Region::parse("us-east-1").unwrap();
+    let west_region = Region::parse("eu-west-1").unwrap();
+    let east = observation(Listener, 7);
+    let mut west = observation(Listener, 7);
+    west.region = RegionBinding::from_region(&west_region).unwrap();
+
+    let independent = assess_batch(&[east, west], &[]).unwrap();
+    assert_eq!(independent.items.len(), 2);
+    assert_eq!(independent, assess_batch(&[west, east], &[]).unwrap());
+    assert!(
+        independent
+            .items
+            .iter()
+            .all(|item| matches!(item, Item::Assessed(assessment) if assessment.id == Listener))
+    );
+    let observed_regions: Vec<_> = independent
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::Assessed(assessment) => assessment.evidence.region,
+            Item::Unknown { .. } => panic!("region-scoped evidence must not conflict"),
+        })
+        .collect();
+    assert!(observed_regions.contains(&RegionBinding::from_region(&east_region).unwrap()));
+    assert!(observed_regions.contains(&RegionBinding::from_region(&west_region).unwrap()));
+
+    let report = assess_report(&[east, west], &[]).unwrap();
+    assert_eq!(report.items.len(), 2);
+    assert_eq!(report.recommended_savings_minor, 0);
+    assert_eq!(
+        assess_batch(&[east, east], &[]).unwrap().items.len(),
+        1,
+        "exact duplicates within one region should still collapse"
+    );
+
+    let east_duplicate = observation(Duplicate, 8);
+    let mut west_duplicate = observation(Duplicate, 8);
+    west_duplicate.region = RegionBinding::from_region(&west_region).unwrap();
+    let east_price = price(Duplicate, 8);
+    let mut west_price = price(Duplicate, 8);
+    let mut west_provenance = west_price.rate_provenance.unwrap();
+    west_provenance.region = west_duplicate.region;
+    west_price.rate_provenance = Some(west_provenance);
+    let regional_prices =
+        assess_report(&[east_duplicate, west_duplicate], &[east_price, west_price]).unwrap();
+    assert_eq!(regional_prices.items.len(), 2);
+    assert_eq!(regional_prices.recommended_savings_minor, 50);
+    assert!(
+        regional_prices
+            .items
+            .iter()
+            .all(|item| item.amount_minor() == Some(25))
+    );
+}
+
+#[test]
 fn policy_table_has_stable_ids_sources_units_thresholds_lookback_and_exclusions() {
     assert_eq!(
         Listener.as_str(),
@@ -696,6 +753,31 @@ fn policy_table_has_stable_ids_sources_units_thresholds_lookback_and_exclusions(
     );
     for id in CheckId::ALL {
         let policy = id.policy();
+        match id {
+            Listener => {
+                assert_eq!(
+                    policy.eligible_kind,
+                    "AWS::ElasticLoadBalancingV2::Listener"
+                );
+                assert_eq!(
+                    policy.sources,
+                    [AwsSource::DescribeListeners, AwsSource::DescribeRules]
+                );
+            }
+            Duplicate => {
+                assert_eq!(
+                    policy.eligible_kind,
+                    "AWS::ElasticLoadBalancingV2::LoadBalancer"
+                );
+                assert_eq!(
+                    policy.sources,
+                    [
+                        AwsSource::DescribeLoadBalancers,
+                        AwsSource::DescribeListeners
+                    ]
+                );
+            }
+        }
         assert_eq!(policy.aws_service, "Elastic Load Balancing v2");
         assert_eq!(policy.core.lookback_ms, LOOKBACK_MS);
         assert_eq!(
