@@ -757,7 +757,11 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         )?,
         Some(DedupOutcome::Added),
     );
-    let replica_key = replica_log.entries()[0].observation_key();
+    let replica_key = replica_log
+        .entries()
+        .first()
+        .ok_or("missing finding")?
+        .observation_key();
     assert_eq!(
         record_finding(
             &mut replica_log,
@@ -814,19 +818,41 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         .is_some()
     );
     assert_eq!(
-        replica_log.entries()[0].envelope().coverage_class(),
+        replica_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .coverage_class(),
         CoverageClass::NoCoverage
     );
     assert_eq!(
-        replica_log.entries()[0].envelope().amount_basis(),
+        replica_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(replica_log.len(), 1);
     assert_eq!(
-        replica_log.entries()[0].envelope().next_action(),
+        replica_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .next_action(),
         inventory_assessment::evidence::fact::NextAction::CollectMissing,
     );
-    assert_eq!(replica_log.entries()[0].period(), 17);
+    assert_eq!(
+        replica_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .period(),
+        17
+    );
     let replica_view = view_for(replica_log.entries(), &key, source, SectionStatus::Complete)?;
     let row = project_for_period(
         &replica_view,
@@ -857,15 +883,30 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     assert_eq!(initial.classification, Classification::HygieneFlag);
     assert_eq!(initial.finding, Some(DedupOutcome::Added));
     assert_eq!(
-        export_log.entries()[0].envelope().coverage_class(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .coverage_class(),
         CoverageClass::Fresh
     );
     assert_eq!(
-        export_log.entries()[0].envelope().reason_code(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .reason_code(),
         ReasonCode::None
     );
     assert_eq!(
-        export_log.entries()[0].envelope().amount_basis(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .amount_basis(),
         AmountBasis::KnownZero
     );
     let duplicate = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
@@ -901,11 +942,21 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         Some(inventory_assessment::evidence::fact::NextAction::CollectMissing),
     );
     assert_eq!(
-        export_log.entries()[0].envelope().coverage_class(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .coverage_class(),
         CoverageClass::NoCoverage
     );
     assert_eq!(
-        export_log.entries()[0].envelope().amount_basis(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .amount_basis(),
         AmountBasis::Absent
     );
     let adverse_row = project_for_period(
@@ -925,17 +976,39 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     assert_eq!(third.classification, Classification::HygieneFlag);
     assert!(matches!(third.finding, Some(DedupOutcome::Replaced { .. })));
     assert_eq!(export_log.len(), 1);
-    assert_eq!(export_log.entries()[0].period(), 18);
     assert_eq!(
-        export_log.entries()[0].envelope().coverage_class(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .period(),
+        18
+    );
+    assert_eq!(
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .coverage_class(),
         CoverageClass::Fresh
     );
     assert_eq!(
-        export_log.entries()[0].envelope().reason_code(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .reason_code(),
         ReasonCode::None
     );
     assert_eq!(
-        export_log.entries()[0].envelope().amount_basis(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .amount_basis(),
         AmountBasis::KnownZero
     );
     let export_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
@@ -966,25 +1039,56 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         Some(DedupOutcome::Replaced { .. })
     ));
     assert_eq!(export_log.len(), 1);
-    assert_eq!(export_log.entries()[0].period(), 18);
     assert_eq!(
-        export_log.entries()[0].envelope().coverage_class(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .period(),
+        18
+    );
+    assert_eq!(
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .coverage_class(),
         CoverageClass::Fresh
     );
     assert_eq!(
-        export_log.entries()[0].envelope().amount_basis(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .amount_basis(),
         AmountBasis::KnownZero
     );
     assert_eq!(
-        export_log.entries()[0].envelope().observed_at_ms(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .observed_at_ms(),
         fresh_observation.observed_at_ms
     );
     assert_eq!(
-        export_log.entries()[0].envelope().period(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .envelope()
+            .period(),
         fresh_observation.report_period
     );
     assert_eq!(
-        export_log.entries()[0].period(),
+        export_log
+            .entries()
+            .first()
+            .ok_or("missing finding")?
+            .period(),
         fresh_observation.report_period
     );
     let fresh_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
@@ -1167,7 +1271,8 @@ proptest! {
         ttl_ms in 0u32..=100_000,
         gib in 0u32..=10_000,
     ) {
-        let key = resource_key().expect("fixed test resource is valid");
+        let key = resource_key()
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let source = b"inventory://s3-object";
         let (check, evidence) = if expiry_check {
             (
@@ -1191,7 +1296,7 @@ proptest! {
         };
         let mut log = FindingLog::new();
         let assessed = assess_object(&mut log, &observation, rates(), 100)
-            .expect("mismatched evidence is rejected without recording errors");
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(assessed.classification, Classification::NotEligible);
         prop_assert_eq!(assessed.finding, None);
         prop_assert_eq!(log.len(), 0);
