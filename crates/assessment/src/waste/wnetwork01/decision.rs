@@ -478,36 +478,6 @@ fn unknown(check: CheckId, reason: UnknownReason) -> Decision {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (EvidenceBinding {
-    check, subject, kind, signal, interval, unit, source, provenance, quantity, protection,
-})))]
-fn binding(
-    check: CheckId,
-    subject: u64,
-    kind: NetworkKind,
-    signal: Signal,
-    interval: Interval,
-    unit: Unit,
-    source: Source,
-    provenance: Provenance,
-    quantity: i128,
-    protection: Protection,
-) -> EvidenceBinding {
-    EvidenceBinding {
-        check,
-        subject,
-        kind,
-        signal,
-        interval,
-        unit,
-        source,
-        provenance,
-        quantity,
-        protection,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == provenance_observed_spec(provenance)))]
 fn provenance_observed(provenance: Provenance) -> bool {
     match provenance {
@@ -536,22 +506,22 @@ fn dependency_scope_complete(scope: DependencyScope) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == source_matches_policy_spec(check, source)))]
-fn source_matches_policy(check: CheckId, source: Source) -> bool {
-    match (check, source) {
+fn source_matches_policy(_check: CheckId, source: Source) -> bool {
+    matches!(
+        (_check, source),
         (CheckId::UnassociatedElasticIp, Source::Ec2Addresses)
-        | (CheckId::NatWithoutRouteReferences, Source::Ec2NatGateways) => true,
-        _ => false,
-    }
+            | (CheckId::NatWithoutRouteReferences, Source::Ec2NatGateways)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == kind_matches_policy_spec(check, kind)))]
-fn kind_matches_policy(check: CheckId, kind: NetworkKind) -> bool {
-    match (check, kind) {
+fn kind_matches_policy(_check: CheckId, kind: NetworkKind) -> bool {
+    matches!(
+        (_check, kind),
         (CheckId::UnassociatedElasticIp, NetworkKind::ElasticIp)
-        | (CheckId::NatWithoutRouteReferences, NetworkKind::NatGateway) => true,
-        _ => false,
-    }
+            | (CheckId::NatWithoutRouteReferences, NetworkKind::NatGateway)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -943,9 +913,18 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
         Some(true) => return Decision::NoMatch,
         Some(false) => {}
     }
-    let bound = binding(
-        check, subject, kind, signal, interval, unit, source, provenance, quantity, protection,
-    );
+    let bound = EvidenceBinding {
+        check,
+        subject,
+        kind,
+        signal,
+        interval,
+        unit,
+        source,
+        provenance,
+        quantity,
+        protection,
+    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(classify_spec);

@@ -448,7 +448,7 @@ pub fn assess_batch(
     index: &PriceIndex,
     inputs: &[DeployedNetwork<'_>],
 ) -> Result<Vec<Decision>, NetworkConsumerError> {
-    assess_batch_inner(index, inputs, |input| assess_deployed(index, input))
+    assess_batch_inner(inputs, |input| assess_deployed(index, input))
 }
 
 pub fn assess_batch_with_inventory(
@@ -457,13 +457,12 @@ pub fn assess_batch_with_inventory(
     inventory: &CompleteInventory<'_>,
     inputs: &[DeployedNetwork<'_>],
 ) -> Result<Vec<Decision>, NetworkConsumerError> {
-    assess_batch_inner(index, inputs, |input| {
+    assess_batch_inner(inputs, |input| {
         assess_deployed_with_inventory(index, catalog, inventory, input)
     })
 }
 
 fn assess_batch_inner(
-    index: &PriceIndex,
     inputs: &[DeployedNetwork<'_>],
     mut assess: impl FnMut(DeployedNetwork<'_>) -> Result<Decision, NetworkConsumerError>,
 ) -> Result<Vec<Decision>, NetworkConsumerError> {

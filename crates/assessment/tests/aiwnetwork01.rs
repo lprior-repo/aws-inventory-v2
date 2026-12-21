@@ -597,6 +597,7 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
                 && evidence.signal == Signal::NatWithoutRouteReferences
                 && component.amount == 450_000_000
                 && component.source == Source::Ec2NatGateways),
+        true,
         "valid route-free NAT joins its deployed price evidence",
     )?;
 
@@ -1170,7 +1171,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         50_000_000,
     )?;
     let findings = [&finding];
-    let keys = [&resource];
+    let keys = [resource.to_owned()];
     let view = report_view(&findings, &keys, b"eip-protection-fixture", observed_at)?;
     let safe = share_view(
         &view,
@@ -1293,7 +1294,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         450_000_000,
     )?;
     let findings = [&finding];
-    let keys = [&resource];
+    let keys = [resource.to_owned()];
     let view = report_view(&findings, &keys, b"nat-protection-fixture", observed_at)?;
     let safe = share_view(
         &view,
@@ -1301,7 +1302,6 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     )?;
     let valid_report = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         input,
         false,
@@ -1380,7 +1380,6 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     };
     let rejected = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         active,
         false,
@@ -1414,7 +1413,6 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         };
         let report = with_nat_inventory(
             &fixtures,
-            &index,
             &catalog()?,
             protected,
             false,
@@ -1462,7 +1460,6 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     };
     let rejected = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         active,
         false,
@@ -1490,7 +1487,6 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         matches!(
             with_nat_inventory(
                 &fixtures,
-                &index,
                 &catalog()?,
                 input,
                 false,
@@ -1582,7 +1578,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         450_000_000,
     )?;
     let findings = [&eip_finding, &nat_finding];
-    let keys = [&eip_resource, &nat_resource];
+    let keys = [eip_resource.to_owned(), nat_resource.to_owned()];
     let view = report_view(&findings, &keys, b"network-fixture", observed_at)?;
     let safe = share_view(
         &view,
@@ -1590,7 +1586,6 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     )?;
     let report = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         nat,
         false,
@@ -1632,7 +1627,6 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     )?;
     let referenced_nat_report = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         nat,
         true,
@@ -1655,7 +1649,6 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     )?;
     let incomplete_nat_report = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         nat,
         false,
@@ -1693,7 +1686,6 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     };
     let rejected_report = with_nat_inventory(
         &fixtures,
-        &index,
         &catalog()?,
         adverse_nat,
         false,

@@ -186,7 +186,7 @@ pub open spec fn decision_savings_spec(decision: Decision) -> Option<i128> {
 
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-fn ClassifierHappyWitness() -> (Decision, Decision) {
+fn classifier_happy_witness() -> (Decision, Decision) {
     let eip_input = eip_evidence();
     let eip_price = witness_price(CheckId::UnassociatedElasticIp, 50_000_000);
     let eip_result = classify(CheckId::UnassociatedElasticIp, eip_input, eip_price);
@@ -263,7 +263,7 @@ fn ClassifierHappyWitness() -> (Decision, Decision) {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn ClassifierFailureWitness() {
+fn classifier_failure_witness() {
     let good_eip_evidence = eip_evidence();
     let good_eip_price = witness_price(CheckId::UnassociatedElasticIp, 50_000_000);
     let good_eip = classify(
@@ -422,7 +422,7 @@ fn ClassifierFailureWitness() {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn ClassifierEdgeWitness() {
+fn classifier_edge_witness() {
     let good_case = classify(
         CheckId::UnassociatedElasticIp,
         eip_evidence(),
@@ -483,7 +483,7 @@ fn ClassifierEdgeWitness() {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn ValidThenMissingWitness() {
+fn valid_then_missing_witness() {
     let valid_evidence = eip_evidence();
     let valid_price = witness_price(CheckId::UnassociatedElasticIp, 50_000_000);
     let valid = classify(CheckId::UnassociatedElasticIp, valid_evidence, valid_price);
@@ -510,9 +510,9 @@ fn ValidThenMissingWitness() {
 }
 
 fn main() {
-    let (eip, nat_decision) = ClassifierHappyWitness();
+    let (eip, nat_decision) = classifier_happy_witness();
     assert!(eip.savings() == Some(50_000_000));
     assert!(nat_decision.savings() == Some(450_000_000));
-    ClassifierFailureWitness();
-    ClassifierEdgeWitness();
+    classifier_failure_witness();
+    classifier_edge_witness();
 }
