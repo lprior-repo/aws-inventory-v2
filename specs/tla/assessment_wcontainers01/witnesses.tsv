@@ -1,4 +1,8 @@
+# Happy replay reaches only duplicate idle-node-group evidence; no quote authority exists.
 AssessmentWcontainers01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWcontainers01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated only after the failure trace contains a rejected foreign-offer request followed by a distinct, complete, valid low-CPU recovery request; both stay unpriced because no exact catalog quote exists.
+# Failure/recovery replay rejects a foreign offer and recovers complete low-CPU evidence without pricing it.
+AssessmentWcontainers01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+# Failure replay exercises missing lookback, foreign offer rejection, then valid-but-unpriced recovery.
 AssessmentWcontainers01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-AssessmentWcontainers01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated; active low-CPU counterexample proves no waste and zero savings.
+# Edge replay checks below-threshold evidence then an active no-waste counterexample.
+AssessmentWcontainers01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

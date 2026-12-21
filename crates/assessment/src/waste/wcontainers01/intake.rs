@@ -66,11 +66,16 @@ fn canonical_scope_matches(scope: ResourceScope, resource: &ResourceKey) -> bool
         if !remaining.starts_with(bytes) {
             return false;
         }
-        remaining = &remaining[bytes.len()..];
-        if remaining.first() != Some(&0) {
+        let Some(tail) = remaining.get(bytes.len()..) else {
+            return false;
+        };
+        if tail.first() != Some(&0) {
             return false;
         }
-        remaining = &remaining[1..];
+        let Some(tail) = tail.get(1..) else {
+            return false;
+        };
+        remaining = tail;
     }
     remaining.is_empty()
 }
@@ -156,12 +161,16 @@ pub enum ContainersIntakeError {
     SubjectKindMismatch,
     #[error("observation evidence source does not match the check's AWS provenance")]
     EvidenceSourceMismatch,
-    #[error("the published price catalog has no supported EKS node-group or ECS service offer; savings are not assessed")]
+    #[error(
+        "the published price catalog has no supported EKS node-group or ECS service offer; savings are not assessed"
+    )]
     UnsupportedCatalogPrice,
     #[error("classification cannot be published: {0:?}")]
     Unpublishable(Classification),
     #[error("priced savings does not fit the ledger's u64 amount")]
     SavingsOutOfRange,
+    #[error("container intake encountered an impossible internal state")]
+    InternalState,
     #[error("observation rejected by finding log: {0}")]
     Fact(#[from] FactError),
     #[error("section rejected by view builder: {0}")]
@@ -198,9 +207,7 @@ fn priced_savings_micros(
 /// the classification it supplies.
 fn evidence_source_matches(check: ContainerCheck, source: &[u8]) -> bool {
     match check {
-        ContainerCheck::IdleEksNodeGroup => {
-            source == b"cloudwatch:NodeGroupUtilization"
-        }
+        ContainerCheck::IdleEksNodeGroup => source == b"cloudwatch:NodeGroupUtilization",
         ContainerCheck::LowRequestedCpu => {
             source == b"ecs:TaskDefinitionCpu+cloudwatch:ECSServiceCpuUtilizationAverage"
         }
@@ -268,38 +275,71 @@ impl ContainersIntake {
             if section.current.is_empty() {
                 continue;
             }
-            let findings = section.current.iter().map(|item| &item.finding).collect::<Vec<_>>();
-            let resource_coverage = section.current.iter().map(|item| {
-                ResourceCoverageEvidence::new(
-                    &item.resource,
-                    if item.unknown { Eligibility::Unknown } else { Eligibility::Eligible },
-                    !item.unknown,
-                    item.finding.evidence_source(),
-                )
-            }).collect::<Vec<_>>();
-            let links = section.current.iter().map(|item| {
-                (&item.resource, item.finding.evidence_source())
-            }).collect::<Vec<_>>();
-            let bindings = section.current.iter().map(|item| {
-                FindingResourceBinding::new_scoped(&item.finding, &item.resource)
-            }).collect::<Vec<_>>();
+            let findings = section
+                .current
+                .iter()
+                .map(|item| &item.finding)
+                .collect::<Vec<_>>();
+            let resource_coverage = section
+                .current
+                .iter()
+                .map(|item| {
+                    ResourceCoverageEvidence::new(
+                        &item.resource,
+                        if item.unknown {
+                            Eligibility::Unknown
+                        } else {
+                            Eligibility::Eligible
+                        },
+                        !item.unknown,
+                        item.finding.evidence_source(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let links = section
+                .current
+                .iter()
+                .map(|item| (&item.resource, item.finding.evidence_source()))
+                .collect::<Vec<_>>();
+            let bindings = section
+                .current
+                .iter()
+                .map(|item| FindingResourceBinding::new_scoped(&item.finding, &item.resource))
+                .collect::<Vec<_>>();
             let has_unknown = section.current.iter().any(|item| item.unknown);
-            let observed_at_ms = section.current.iter()
+            let observed_at_ms = section
+                .current
+                .iter()
                 .map(|item| item.finding.envelope().observed_at_ms())
                 .max()
                 .unwrap_or(0);
             let eligible_resources = if has_unknown {
                 ResourceDenominator::Unknown
             } else {
-                let count = u32::try_from(section.current.len()).map_err(|_| ViewError::InvalidDenominator)?;
-                ResourceDenominator::Known { eligible: count, observed: count }
+                let count = u32::try_from(section.current.len())
+                    .map_err(|_| ViewError::InvalidDenominator)?;
+                ResourceDenominator::Known {
+                    eligible: count,
+                    observed: count,
+                }
             };
             let input = SectionInput {
                 id: section.id.as_str(),
-                status: if has_unknown { SectionStatus::Partial } else { SectionStatus::Complete },
+                status: if has_unknown {
+                    SectionStatus::Partial
+                } else {
+                    SectionStatus::Complete
+                },
                 findings: &findings,
                 eligible_resources,
-                default_resources: if has_unknown { ResourceDenominator::Unknown } else { ResourceDenominator::Known { eligible: 0, observed: 0 } },
+                default_resources: if has_unknown {
+                    ResourceDenominator::Unknown
+                } else {
+                    ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0,
+                    }
+                },
                 resource_coverage: &resource_coverage,
                 expected_scopes: ScopeDenominator::Known { expected: 0 },
                 scope_outcomes: &[],
@@ -312,37 +352,45 @@ impl ContainersIntake {
         Ok(builder)
     }
 
-    fn replaces_current(
-        &self,
-        section_id: &str,
-        observation: ContainersObservation<'_>,
-    ) -> bool {
+    fn replaces_current(&self, section_id: &str, observation: ContainersObservation<'_>) -> bool {
         self.sections
             .iter()
             .find(|section| section.id == section_id)
-            .and_then(|section| section.current.iter().find(|current| {
-                current.finding.rule_id() == observation.check.rule_id()
-                    && current.finding.rule_version() == RULE_VERSION
-                    && &current.resource == observation.resource
-            }))
+            .and_then(|section| {
+                section.current.iter().find(|current| {
+                    current.finding.rule_id() == observation.check.rule_id()
+                        && current.finding.rule_version() == RULE_VERSION
+                        && &current.resource == observation.resource
+                })
+            })
             .is_some()
     }
 
-    fn section_mut(&mut self, section_id: &str) -> &mut ContainersSection {
-        if let Some(index) = self
+    fn section_mut(
+        &mut self,
+        section_id: &str,
+    ) -> Result<&mut ContainersSection, ContainersIntakeError> {
+        let existing = self
             .sections
             .iter()
-            .position(|section| section.id == section_id)
-        {
-            return &mut self.sections[index];
+            .position(|section| section.id == section_id);
+        if existing.is_none() {
+            self.sections.push(ContainersSection {
+                id: section_id.to_owned(),
+                current: Vec::new(),
+            });
         }
-        self.sections.push(ContainersSection {
-            id: section_id.to_owned(),
-            current: Vec::new(),
-        });
+        let index = match existing {
+            Some(index) => index,
+            None => self
+                .sections
+                .len()
+                .checked_sub(1)
+                .ok_or(ContainersIntakeError::InternalState)?,
+        };
         self.sections
-            .last_mut()
-            .expect("a section was just appended")
+            .get_mut(index)
+            .ok_or(ContainersIntakeError::InternalState)
     }
 }
 
@@ -415,14 +463,18 @@ pub fn record_containers_observation(
     };
     let replaces_current = intake.replaces_current(section_id, observation);
     let dedup = intake.log.record_observation(input)?;
-    let finding = recorded_finding(&intake.log, observation, false);
-    let section = intake.section_mut(section_id);
+    let finding = recorded_finding(&intake.log, observation, false)?;
+    let section = intake.section_mut(section_id)?;
     let current = section.current.iter_mut().find(|current| {
         current.finding.rule_id() == observation.check.rule_id()
             && current.finding.rule_version() == RULE_VERSION
             && current.resource == *observation.resource
     });
-    let item = CurrentFinding { finding, resource: observation.resource.clone(), unknown: false };
+    let item = CurrentFinding {
+        finding,
+        resource: observation.resource.clone(),
+        unknown: false,
+    };
     if let Some(current) = current {
         *current = item;
     } else {
@@ -457,8 +509,8 @@ fn record_unknown_observation(
         amount_basis: AmountBasis::Absent,
     };
     intake.log.record_observation(input)?;
-    let finding = recorded_finding(&intake.log, observation, true);
-    let section = intake.section_mut(section_id);
+    let finding = recorded_finding(&intake.log, observation, true)?;
+    let section = intake.section_mut(section_id)?;
     let current = section.current.iter_mut().find(|current| {
         current.finding.rule_id() == observation.check.rule_id()
             && current.finding.rule_version() == RULE_VERSION
@@ -467,7 +519,11 @@ fn record_unknown_observation(
     // An unknown observation invalidates only its own check/resource identity.
     // It must not retire an unrelated identity's current section merely because
     // both observations share a section id or a bare resource id.
-    let item = CurrentFinding { finding, resource: observation.resource.clone(), unknown: true };
+    let item = CurrentFinding {
+        finding,
+        resource: observation.resource.clone(),
+        unknown: true,
+    };
     if let Some(current) = current {
         *current = item;
     } else {
@@ -480,19 +536,18 @@ fn recorded_finding(
     log: &FindingLog,
     observation: ContainersObservation<'_>,
     unknown: bool,
-) -> Finding {
+) -> Result<Finding, ContainersIntakeError> {
     let subject_key = containers_subject_key(observation.resource);
-    log.entries()
-        .iter()
-        .find(|finding| {
-            finding.rule_id() == observation.check.rule_id()
-                && finding.rule_version() == RULE_VERSION
-                && finding.subject_key() == subject_key.as_slice()
-                && finding.period() == observation.period
-                && (unknown || finding_scope_matches(finding, observation.resource))
-        })
-        .copied()
-        .expect("the canonical ledger contains the observation just recorded")
+    match log.entries().iter().find(|finding| {
+        finding.rule_id() == observation.check.rule_id()
+            && finding.rule_version() == RULE_VERSION
+            && finding.subject_key() == subject_key.as_slice()
+            && finding.period() == observation.period
+            && (unknown || finding_scope_matches(finding, observation.resource))
+    }) {
+        Some(finding) => Ok(*finding),
+        None => Err(ContainersIntakeError::InternalState),
+    }
 }
 
 /// The cataloged inventory kind each check's subject resource must carry, so
@@ -627,7 +682,8 @@ fn write_usd_decimal(
     let mut divisor = 100_000;
     while divisor > 0 {
         let digit = (micros / divisor) % 10;
-        buffer.push(char::from(b'0' + digit as u8));
+        let digit = u8::try_from(digit).map_err(|_| ContainersProjectionError::Allocation)?;
+        buffer.push(char::from(b'0' + digit));
         divisor /= 10;
     }
     while buffer.ends_with('0') {
@@ -652,11 +708,15 @@ pub(crate) fn write_decimal(
     let mut len = 0usize;
     let mut remaining = value;
     while remaining > 0 {
-        let digit = (remaining % 10) as u8;
+        let digit =
+            u8::try_from(remaining % 10).map_err(|_| ContainersProjectionError::Allocation)?;
         if let Some(slot) = reversed.get_mut(len) {
             *slot = b'0' + digit;
         }
-        len += 1;
+        let Some(next_len) = len.checked_add(1) else {
+            return Err(ContainersProjectionError::Allocation);
+        };
+        len = next_len;
         remaining /= 10;
     }
     for index in (0..len).rev() {
@@ -676,8 +736,7 @@ pub(crate) mod tests_plain {
     pub(crate) use super::{
         ContainerCheck, ContainersFindingIdentity, ContainersIntake, ContainersIntakeError,
         ContainersIntakeOutcome, ContainersObservation, ContainersProjectionError,
-        IDLE_NODE_GROUP_RULE_ID,
-        LOW_REQUESTED_CPU_RULE_ID, RULE_VERSION, containers_subject_key,
+        IDLE_NODE_GROUP_RULE_ID, LOW_REQUESTED_CPU_RULE_ID, RULE_VERSION, containers_subject_key,
         current_savings_recommendation, priced_amount_micros, record_containers_observation,
         resource_key, write_decimal,
     };
@@ -689,9 +748,7 @@ pub(crate) mod tests_plain {
     pub(crate) use crate::waste::wcontainers01::{
         CheckId, Classification, ContainersEvidence, PriceProvenance, SubjectKind,
     };
-    pub(crate) use inventory_core::inventory::{
-        AccountId, Kind, Region, ResourceId, ResourceKey,
-    };
+    pub(crate) use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 }
 
 /// Convenience for constructing a canonical [`ResourceKey`] from string parts.
