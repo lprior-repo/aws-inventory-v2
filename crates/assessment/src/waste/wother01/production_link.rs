@@ -461,39 +461,49 @@ pub fn assess_idle_batch(
         push_resource_key(&classification, CheckId::IdleRedshiftCluster, &mut keys)?;
         redshift_classifications.push(classification);
     }
-    for (classification, evidence) in cache_classifications.iter().zip(cache_evidence) {
-        let period_hint = find_batch_period(
-            classification,
-            CheckId::IdleElastiCacheCluster,
-            &cache_classifications,
-            &redshift_classifications,
-        );
-        record_batch_outcome(
-            classification,
-            evidence,
-            CheckId::IdleElastiCacheCluster,
-            period_hint,
-            &mut log,
-            &mut unpriced_findings,
-            &mut periodless,
-        )?;
-    }
-    for (classification, evidence) in redshift_classifications.iter().zip(redshift_evidence) {
-        let period_hint = find_batch_period(
-            classification,
-            CheckId::IdleRedshiftCluster,
-            &cache_classifications,
-            &redshift_classifications,
-        );
-        record_batch_outcome(
-            classification,
-            evidence,
-            CheckId::IdleRedshiftCluster,
-            period_hint,
-            &mut log,
-            &mut unpriced_findings,
-            &mut periodless,
-        )?;
+    // Record verified successes first so same-batch adverse evidence supersedes
+    // them regardless of caller ordering.
+    for idle_pass in [true, false] {
+        for (classification, evidence) in cache_classifications.iter().zip(cache_evidence) {
+            if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
+                continue;
+            }
+            let period_hint = find_batch_period(
+                classification,
+                CheckId::IdleElastiCacheCluster,
+                &cache_classifications,
+                &redshift_classifications,
+            );
+            record_batch_outcome(
+                classification,
+                evidence,
+                CheckId::IdleElastiCacheCluster,
+                period_hint,
+                &mut log,
+                &mut unpriced_findings,
+                &mut periodless,
+            )?;
+        }
+        for (classification, evidence) in redshift_classifications.iter().zip(redshift_evidence) {
+            if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
+                continue;
+            }
+            let period_hint = find_batch_period(
+                classification,
+                CheckId::IdleRedshiftCluster,
+                &cache_classifications,
+                &redshift_classifications,
+            );
+            record_batch_outcome(
+                classification,
+                evidence,
+                CheckId::IdleRedshiftCluster,
+                period_hint,
+                &mut log,
+                &mut unpriced_findings,
+                &mut periodless,
+            )?;
+        }
     }
     publish_idle_batch(log, subject_count, &keys, unpriced_findings, &periodless)
 }

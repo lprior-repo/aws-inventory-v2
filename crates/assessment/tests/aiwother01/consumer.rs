@@ -1106,6 +1106,7 @@ fn deployed_batch_consumer_replaces_valid_with_missing_window_evidence() -> Cons
     assert!(invalid_only_public["sections"][0]["coverage"]["eligible_resources"].is_null());
     assert_eq!(invalid_only_public["sections"][0]["coverage"]["resources"][0]["eligibility"], "unknown");
     assert_eq!(invalid_only_public["sections"][0]["coverage"]["resources"][0]["observed"], true);
+    assert_eq!(invalid_only_public["sections"][0]["coverage"]["resources"][0]["resource"]["id"], CACHE_ID);
     assert_eq!(invalid_only_public["sections"][0]["source_links"].as_array().map(Vec::len), Some(1));
 
     let recovered_caches = [caches[0].clone(), caches[1].clone(), caches[0].clone()];
