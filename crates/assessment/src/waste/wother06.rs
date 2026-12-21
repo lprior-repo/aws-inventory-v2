@@ -1,4 +1,3 @@
-
 macro_rules! wother_codes {
     ($($item:item)*) => {
         $(
@@ -283,11 +282,11 @@ pub(crate) fn signal_is_idle_for_check(check: CheckId, value: i64) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires rule == rule_for_spec(id), ensures
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == kinds_match(rule, ev),
 ))]
-#[cfg_attr(flux, flux::sig(fn(id: CheckId, rule: Rule, ev: Evidence) -> bool))]
-fn kind_matches_for_check(id: CheckId, rule: Rule, ev: Evidence) -> bool {
+#[cfg_attr(flux, flux::sig(fn(rule: Rule, ev: Evidence) -> bool))]
+fn kind_matches_for_check(rule: Rule, ev: Evidence) -> bool {
     let result = matches!(
         (rule.kind, ev.kind),
         (ResourceKind::AmazonMqBroker, ResourceKind::AmazonMqBroker)
@@ -306,11 +305,11 @@ fn kind_matches_for_check(id: CheckId, rule: Rule, ev: Evidence) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires rule == rule_for_spec(id), ensures
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == interval_complete(rule, ev),
 ))]
-#[cfg_attr(flux, flux::sig(fn(id: CheckId, rule: Rule, ev: Evidence) -> bool))]
-fn interval_complete_for_check(id: CheckId, rule: Rule, ev: Evidence) -> bool {
+#[cfg_attr(flux, flux::sig(fn(rule: Rule, ev: Evidence) -> bool))]
+fn interval_complete_for_check(rule: Rule, ev: Evidence) -> bool {
     let result = ev.window_complete && ev.observed_days == rule.lookback_days;
     #[cfg(all(inventory_verus, not(flux)))]
     proof! {
@@ -321,11 +320,11 @@ fn interval_complete_for_check(id: CheckId, rule: Rule, ev: Evidence) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires rule == rule_for_spec(id), ensures
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == signal_matches(rule, ev),
 ))]
-#[cfg_attr(flux, flux::sig(fn(id: CheckId, rule: Rule, ev: Evidence) -> bool))]
-fn signal_matches_for_check(id: CheckId, rule: Rule, ev: Evidence) -> bool {
+#[cfg_attr(flux, flux::sig(fn(rule: Rule, ev: Evidence) -> bool))]
+fn signal_matches_for_check(rule: Rule, ev: Evidence) -> bool {
     let result = matches!(
         (
             rule.signal,
@@ -369,16 +368,16 @@ pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     proof! {
         assert(rule == rule_for_spec(id));
     }
-    if !kind_matches_for_check(id, rule, ev) {
+    if !kind_matches_for_check(rule, ev) {
         return Classification::NotEligible;
     }
     if !ev.scope_matches {
         return Classification::NotAssessed(NotAssessedReason::MissingScope);
     }
-    if !interval_complete_for_check(id, rule, ev) {
+    if !interval_complete_for_check(rule, ev) {
         return Classification::NotAssessed(NotAssessedReason::MissingInterval);
     }
-    if !signal_matches_for_check(id, rule, ev) {
+    if !signal_matches_for_check(rule, ev) {
         return Classification::NotAssessed(NotAssessedReason::WrongSignal);
     }
     match ev.max_value {

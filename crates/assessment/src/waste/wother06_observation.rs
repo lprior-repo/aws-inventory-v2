@@ -14,6 +14,12 @@ pub struct DailyMetricObservation {
     pub day_start_ms: u64,
     pub value_milli: i64,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObservationWindow {
+    pub period: u64,
+    pub window_start_ms: u64,
+    pub observed_at_ms: u64,
+}
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ObservationError {
@@ -40,7 +46,7 @@ fn evidence_for_daily_series(
     observations: &[DailyMetricObservation],
 ) -> Result<Evidence, ObservationError> {
     let window_ms = source.window_end_ms.checked_sub(source.window_start_ms);
-    if source.window_start_ms % DAY_MS != 0
+    if !source.window_start_ms.is_multiple_of(DAY_MS)
         || !window_ms.is_some_and(|span| span == LOOKBACK_MS)
         || observations.is_empty()
     {
@@ -90,7 +96,7 @@ fn maximum_daily_value(
     for observation in observations {
         if observation.day_start_ms < window_start_ms
             || observation.day_start_ms >= window_end_ms
-            || observation.day_start_ms % DAY_MS != 0
+            || !observation.day_start_ms.is_multiple_of(DAY_MS)
             || prior_day.is_some_and(|prior| observation.day_start_ms <= prior)
         {
             return Err(ObservationError::InvalidDay);
@@ -132,9 +138,7 @@ pub fn evidence_from_daily_series<'a>(
     check: CheckId,
     provenance: &'a SeriesProvenance,
     resource: inventory_core::inventory::ResourceKey,
-    period: u64,
-    window_start_ms: u64,
-    observed_at_ms: u64,
+    window: ObservationWindow,
     confidence_permille: u16,
     cleanup_blocked: bool,
     observations: &[DailyMetricObservation],
@@ -143,9 +147,9 @@ pub fn evidence_from_daily_series<'a>(
     let source = provenance_for_daily_series(
         provenance,
         resource,
-        period,
-        window_start_ms,
-        observed_at_ms,
+        window.period,
+        window.window_start_ms,
+        window.observed_at_ms,
         confidence_permille,
         cleanup_blocked,
     )?;
@@ -288,7 +292,7 @@ fn provenance_for_daily_series<'a>(
         valid_metric_request(provenance, window_start_ms, window_end_ms, observed_at_ms);
     if period == 0
         || window_start_ms == 0
-        || window_start_ms % DAY_MS != 0
+        || !window_start_ms.is_multiple_of(DAY_MS)
         || observed_at_ms < window_end_ms
         || !request_valid
     {

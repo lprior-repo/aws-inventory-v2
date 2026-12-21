@@ -215,9 +215,11 @@ fn assert_rejected_metric_ids(
                 check,
                 provenance,
                 resource.clone(),
-                PERIOD,
-                start,
-                OBSERVED_AT_MS,
+                observation::ObservationWindow {
+                    period: PERIOD,
+                    window_start_ms: start,
+                    observed_at_ms: OBSERVED_AT_MS,
+                },
                 1000,
                 false,
                 observations,
@@ -240,9 +242,11 @@ fn recovered_metric_finding(
         check,
         provenance,
         resource,
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         observations,
@@ -267,9 +271,11 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
             MQ,
             &provenance,
             resource.clone(),
-            PERIOD,
-            start,
-            OBSERVED_AT_MS,
+            observation::ObservationWindow {
+                period: PERIOD,
+                window_start_ms: start,
+                observed_at_ms: OBSERVED_AT_MS,
+            },
             1000,
             false,
             &observations,
@@ -339,9 +345,11 @@ fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold()
         DOCDB,
         &provenance,
         key.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         &observations,
@@ -358,9 +366,11 @@ fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold()
         DOCDB,
         &provenance,
         key,
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         &observations,
@@ -384,9 +394,11 @@ fn missing_day_finding(
         DOCDB,
         provenance,
         resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         missing_day,
@@ -413,9 +425,11 @@ fn rejected_gap_finding(
         DOCDB,
         provenance,
         resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         &skipped,
@@ -443,9 +457,11 @@ fn rejected_partial_series(
         DOCDB,
         &partial,
         resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         false,
         observations,
@@ -475,9 +491,11 @@ fn assert_wrong_metric_unit_rejected(
             check,
             &wrong,
             resource.clone(),
-            PERIOD,
-            start,
-            OBSERVED_AT_MS,
+            observation::ObservationWindow {
+                period: PERIOD,
+                window_start_ms: start,
+                observed_at_ms: OBSERVED_AT_MS,
+            },
             1000,
             false,
             observations,
@@ -500,9 +518,11 @@ fn active_docdb_series(
         DOCDB,
         provenance,
         resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         true,
         &active,
@@ -519,9 +539,11 @@ fn daily_metric_adapter_rejects_gaps_wrong_units_and_active_values() -> Result<(
         DOCDB,
         &provenance,
         resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms: start,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         true,
         &observations,
@@ -545,9 +567,11 @@ fn daily_metric_adapter_rejects_gaps_wrong_units_and_active_values() -> Result<(
             DOCDB,
             &provenance,
             resource,
-            PERIOD,
-            start,
-            OBSERVED_AT_MS,
+            observation::ObservationWindow {
+                period: PERIOD,
+                window_start_ms: start,
+                observed_at_ms: OBSERVED_AT_MS,
+            },
             1000,
             false,
             &out_of_order,
@@ -595,7 +619,6 @@ fn recommendation_for<'a>(
     }
     Ok(recommendations)
 }
-
 
 #[test]
 fn mq_zero_connections_flags_unpriced() {
@@ -653,7 +676,6 @@ fn mq_hygiene_finding_only_matches_its_own_id() {
     assert_eq!(classify(MQ, docdb_on_mq), Classification::NotEligible);
 }
 
-
 #[test]
 fn mq_one_connection_is_not_eligible() {
     let c = ev(
@@ -675,7 +697,6 @@ fn docdb_cpu_above_threshold_is_not_eligible() {
     );
     assert_eq!(classify(DOCDB, c), Classification::NotEligible);
 }
-
 
 #[test]
 fn docdb_threshold_boundary_is_exact() {
@@ -712,7 +733,6 @@ fn mq_threshold_boundary_is_exact() {
     assert_eq!(classify(MQ, at), Classification::FindingUnpriced);
     assert_eq!(classify(MQ, above), Classification::NotEligible);
 }
-
 
 #[test]
 fn missing_scope_is_not_assessed() {
@@ -920,7 +940,6 @@ fn negative_observation_is_invalid_value() {
     );
 }
 
-
 #[test]
 fn wrong_kind_is_not_eligible_for_each_id() {
     let other = ev(
@@ -949,7 +968,6 @@ fn wrong_kind_is_not_eligible_for_each_id() {
     );
 }
 
-
 #[test]
 fn protected_flag_blocks_cleanup_guidance_but_not_classification() {
     let mut retained = mq_idle();
@@ -970,7 +988,6 @@ fn protected_flag_blocks_cleanup_guidance_but_not_classification() {
     );
 }
 
-
 #[test]
 fn check_id_strings_are_stable() {
     assert_eq!(MQ.as_str(), "wother06.unused_mq_broker");
@@ -986,7 +1003,6 @@ fn check_id_strings_are_stable() {
         "AWS/DocDB CPUUtilization Maximum (Percent)"
     );
 }
-
 
 #[test]
 fn finding_exists_exactly_for_flagged_classification() -> Result<(), Box<dyn Error>> {

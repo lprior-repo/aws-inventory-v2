@@ -129,9 +129,11 @@ fn intake<'a>(
         check,
         provenance,
         resource,
-        PERIOD,
-        window_start_ms,
-        OBSERVED_AT_MS,
+        observation::ObservationWindow {
+            period: PERIOD,
+            window_start_ms,
+            observed_at_ms: OBSERVED_AT_MS,
+        },
         1000,
         cleanup_blocked,
         observations,
@@ -218,7 +220,6 @@ fn assert_unpriced_input(input: &SavingsRecommendationInput<'_>, finding: &Findi
     );
     assert_eq!(input.evidence_period(), finding.period());
     assert!(input.amount().is_none());
-    assert_eq!(input.coverage(), "unknown");
     assert_eq!(input.currency().as_str(), "USD");
     assert_eq!(input.billing_period(), BillingPeriod::Monthly);
 }
@@ -242,6 +243,11 @@ fn assert_publication<'a>(
     assert_eq!(inputs.len(), expected_rows);
     for input in &inputs {
         assert_unpriced_input(input, finding);
+    }
+    let projected_rows =
+        inventory_assessment::report::csv::savings::rows(view, safe_report, &inputs)?;
+    for row in projected_rows {
+        assert_eq!(row.coverage(), "unknown");
     }
     assert_eq!(
         projection::encode_current_savings_csv(view, safe_report, candidates)?,
@@ -477,9 +483,11 @@ fn public_intake_rejects_invalid_native_values_and_covers_docdb_below_threshold(
                 MQ,
                 &provenance,
                 mq_key.clone(),
-                PERIOD,
-                start,
-                OBSERVED_AT_MS,
+                observation::ObservationWindow {
+                    period: PERIOD,
+                    window_start_ms: start,
+                    observed_at_ms: OBSERVED_AT_MS,
+                },
                 1000,
                 false,
                 &observations,

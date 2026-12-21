@@ -257,4 +257,4 @@ fn witness_protection_does_not_gate() {
 fn main() {
 }
 
-}
+} // verus!

@@ -20,9 +20,9 @@ LookbackDays == 30
 MqIdleThreshold == 0
 DocDbIdleThresholdMilli == 1000
 
-Broker(id) == [kind |-> "broker", id |-> id]
-Cluster(id) == [kind |-> "cluster", id |-> id]
-Other(id) == [kind |-> "other", id |-> id]
+Broker(id) == [kind |-> "broker", id |-> id, account |-> "123456789012"]
+Cluster(id) == [kind |-> "cluster", id |-> id, account |-> "123456789012"]
+Other(id) == [kind |-> "other", id |-> id, account |-> "123456789012"]
 
 MqResource == Broker("b-wother06")
 DocDbResource == Cluster("docdb-wother06")
@@ -193,7 +193,7 @@ ConsumerFindingMatches(input) ==
 
 CSVDataRow(input) ==
     [account |-> IF input.safe_account_visible /\ ~input.redacted_identity
-                 THEN input.resource.account ELSE "",
+                 THEN "123456789012" ELSE "",
      amount |-> "",
      currency |-> Recommendation(input).currency,
      period |-> Recommendation(input).billing_period,
@@ -384,7 +384,7 @@ ConsumerBoundaryMatchesPublic ==
                 /\ Len(consumer_result.csv_rows) = 1
                 /\ consumer_result.csv_rows[1].account =
                      IF consumer_result.input.safe_account_visible /\ ~consumer_result.input.redacted_identity
-                     THEN consumer_result.input.resource.account ELSE ""
+                     THEN "123456789012" ELSE ""
                 /\ consumer_result.csv_rows[1].amount = ""
                 /\ consumer_result.csv_rows[1].currency = "USD"
                 /\ consumer_result.csv_rows[1].period = "monthly"
@@ -424,8 +424,8 @@ HappyWitness ==
     /\ history[1].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
     /\ consumer_result.status = "published"
-    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
-    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
+    /\ consumer_result.finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
+    /\ consumer_result.evidence_reference = EvidenceIdentity(DocDbPricedInput)
     /\ consumer_result.csv_rows[1].amount = ""
     /\ consumer_result.csv_rows[1].currency = "USD"
     /\ consumer_result.csv_rows[1].period = "monthly"
@@ -444,8 +444,8 @@ FailureWitness ==
     /\ history[2].savings = "none"
     /\ history[2].coverage = "unknown"
     /\ consumer_result.status = "published"
-    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
-    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
+    /\ consumer_result.finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
+    /\ consumer_result.evidence_reference = EvidenceIdentity(DocDbPricedInput)
     /\ history[3].input.post_validation = TRUE
     /\ history[3].classification = "finding-unpriced"
     /\ history[1].amount = "none"
@@ -455,9 +455,6 @@ FailureWitness ==
     /\ history[3].finding_coverage = "no-coverage"
     /\ history[3].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
-    /\ consumer_result.status = "published"
-    /\ consumer_result.csv_rows[1].finding_id = <<"idle-docdb-cluster", "docdb-wother06">>
-    /\ consumer_result.csv_rows[1].evidence_reference = EvidenceIdentity(DocDbPricedInput)
     /\ consumer_result.csv_rows[1].amount = ""
 
 EdgeWitness ==
