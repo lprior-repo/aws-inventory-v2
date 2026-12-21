@@ -22,6 +22,7 @@ fn evidence(kind: BackupKind) -> BackupEvidence<'static> {
         rate: Some(
             ScopedMonthlyRate {
                 minor_units_per_gib_month: 25,
+                unit: PriceUnit::GibibyteMonth,
                 fractional_digits: 2,
                 currency: "USD",
                 dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -72,6 +73,7 @@ fn witness_orphan_priced() {
     assert(priced_classification(other) == None);
     let monthly_cost: i128 = 12_500;
     assert(own == classify_threshold(monthly_cost, 100));
+    assert(rate_matches_evidence(ev.rate.unwrap(), ev));
 }
 
 /// Run a valid case before the rejected cases. Missing required identity,
@@ -282,6 +284,7 @@ fn witness_orphan_below_threshold_routes_through_classifier() {
     ev.rate = Some(
         ScopedMonthlyRate {
             minor_units_per_gib_month: 10,
+            unit: PriceUnit::GibibyteMonth,
             fractional_digits: 2,
             currency: "USD",
             dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -299,7 +302,9 @@ fn witness_orphan_below_threshold_routes_through_classifier() {
 
 fn witness_invalid_currency_precision_is_unassessed() {
     let mut ev = orphan_evidence();
-    ev.rate = Some(ScopedMonthlyRate { fractional_digits: 11, ..ev.rate.unwrap() });
+    assert(rate_matches_evidence(ev.rate.unwrap(), ev));
+    ev.rate = Some(ScopedMonthlyRate { fractional_digits: 0, ..ev.rate.unwrap() });
+    assert(!rate_matches_evidence(ev.rate.unwrap(), ev));
     let result = classify(CheckId::OrphanedClusterSnapshot, ev, 100, 30);
     assert(result == Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence));
     assert(priced_classification(result) == None);

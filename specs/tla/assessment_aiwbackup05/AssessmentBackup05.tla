@@ -38,7 +38,6 @@ StatusDomain == {"complete", "partial", "failed", "missing"}
 GibDomain == {Missing, -10, 0, 9, 10, 500, OverflowBound}
 RateDomain == {Missing, -25, 0, 1, 10, 25}
 RateFractionalDigits == 2
-FractionalDigitDomain == {Missing, 0, 2, 11}
 CurrencyDomain == {NoText, "USD", "EUR"}
 RateScopeDomain == {NoText, "scope-1", "other-scope"}
 RateSourceDomain == {NoText, "price-feed-1"}
@@ -77,7 +76,7 @@ EligibleKind(check, ev) ==
     ELSE ev.kind = "cluster-snapshot"
 
 RateFor(ev, amount) ==
-    [amount |-> amount, digits |-> RateFractionalDigits,
+    [amount |-> amount, unit |-> "GB-Mo", digits |-> RateFractionalDigits,
      currency |-> "USD", scope |-> ev.scope,
      start |-> ev.start, end |-> ev.end, source |-> "price-feed-1"]
 NoRate == [amount |-> Missing, digits |-> Missing,
@@ -86,8 +85,9 @@ NoRate == [amount |-> Missing, digits |-> Missing,
 RateAmount(rate) == rate.amount
 RatePresent(rate) == RateAmount(rate) # Missing
 RateBoundTo(ev, rate) ==
-    /\ rate.currency # NoText
-    /\ rate.digits \in 0..10
+    /\ rate.unit = "GB-Mo"
+    /\ rate.currency = "USD"
+    /\ rate.digits = 2
     /\ rate.scope = ev.scope
     /\ rate.source # NoText
     /\ rate.start # Missing
@@ -149,6 +149,7 @@ Finding(check, ev, rate) ==
      check |-> check,
      outcome |-> Classify(check, ev, rate),
      currency |-> rate.currency,
+     rateDigits |-> rate.digits,
      component |-> IF Classify(check, ev, rate) = "priced"
                    THEN MonthlyCost(ev.gib, rate) ELSE NoSavings]
 
@@ -158,7 +159,8 @@ MinorUnitsToMajor(amount, digits) ==
     [whole |-> amount \div (10 ^ digits), fractional |-> amount % (10 ^ digits)]
 Publication(batch) ==
     IF batch[2].outcome = "priced" /\ batch[2].currency = "USD"
-    THEN <<MinorUnitsToMajor(batch[2].component, RateFractionalDigits)>> ELSE <<>>
+        /\ batch[2].rateDigits = 2
+    THEN <<MinorUnitsToMajor(batch[2].component, batch[2].rateDigits)>> ELSE <<>>
 
 \* Fixtures include positive, near-miss, insufficient-evidence, protection,
 \* invalid-value, interval-boundary and arithmetic-boundary controls.
@@ -297,7 +299,6 @@ EvidenceTypes ==
          /\ e.ownership \in ClusterOwnershipDomain
          /\ e.protection \in ProtectionDomain
          /\ e.retention \in RetentionDomain
-    /\ RateFractionalDigits \in {0, 2, 11}
     /\ LockedVault.kind = "recovery-point"
     /\ OrphanCluster.kind = "cluster-snapshot"
 
@@ -331,11 +332,13 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, OrphanCluster, NoRate) = "not-assessed-price"
     /\ Classify(OrphanID, NegativeQuantity, RateFor(NegativeQuantity, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.amount = -25]) = "not-assessed-invalid-price"
+    /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 0]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 11]) = "not-assessed-invalid-price"
-    /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.currency = "EUR"]) = "priced"
-    /\ Finding(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.currency = "EUR"]).component = 12500
-    /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, RateFor(OrphanCluster, RateOrphan))>>) = <<[whole |-> 125, fractional |-> 0]>>
+    /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.currency = "EUR"]) = "not-assessed-invalid-price"
+    /\ Finding(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.currency = "EUR"]).component = NoSavings
     /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.currency = "EUR"])>>) = <<>>
+    /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 11])>>) = <<>>
+    /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 0])>>) = <<>>
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.amount = Missing]) = "not-assessed-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.scope = "other-scope"]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.end = 30 * Day - 1]) = "not-assessed-invalid-price"

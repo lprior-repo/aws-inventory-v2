@@ -1,10 +1,8 @@
 #![cfg(not(inventory_verus))]
 
 //! wbackup05 production boundary tests: the real savings CSV API
-//! (`report::csv::savings`) projected from the wbackup05 core through the
-//! public `priced_recommendation` entry point, over real findings, views and
-//! share-safe reports. No fabricated pricing; an unknown, excluded or
-//! below-threshold outcome never becomes a zero or a savings row.
+//! (`report::csv::savings`) projected from the wbackup05 core through the public batch consumer.
+//! Missing authoritative prices remain explicit and are never substituted.
 
 use std::error::Error;
 
@@ -21,28 +19,37 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup05::{
-    AbsenceProofStatus, BackupEvidence, BackupKind, CheckId, Classification,
+    AbsenceProofStatus, BackupConsumerError, BackupEvidence, BackupKind, CheckId, Classification,
     ClusterOwnershipStatus, EvidenceUnavailable, ObservationInterval, ObservationStatus,
-    ProtectionStatus, RecommendationError, RetentionStatus, VaultLockStatus, assess,
-    priced_recommendation,
+    ProtectionStatus, RecommendationError, RetentionStatus, ScopedMonthlyRate, VaultLockStatus,
+    assess, assess_current_batch, priced_recommendation,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-
 const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;
-const PERIOD: u64 = 17;
+const PERIOD: u64 = 1;
 
 fn key() -> ResourceKey {
     ResourceKey {
         account: AccountId::parse("123456789012").expect("fixed account id"),
         region: Region::parse("us-east-1").expect("fixed region"),
-        kind: Kind::parse("AWS::EC2::Instance").expect("fixed kind"),
-        id: ResourceId::parse("i-0abc1234").expect("fixed resource id"),
+        kind: Kind::parse("AWS::Backup::RecoveryPoint")
+            .expect("deployed Backup recovery-point kind"),
+        id: ResourceId::parse("22").expect("fixed recovery-point id"),
     }
 }
 
-/// Real report finding carrying the recovery point as subject and a proven
-/// amount basis; the priced quantity itself comes from the wbackup05 core.
+fn backup_recovery_point_key() -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("fixed account id"),
+        region: Region::parse("us-east-1").expect("fixed region"),
+        kind: Kind::parse("AWS::Backup::RecoveryPoint").expect("fixed Backup kind"),
+        id: ResourceId::parse("vault-7").expect("fixed recovery point id"),
+    }
+}
+
+/// Report finding carrying the recovery point as subject; backup pricing is
+/// independent of the report's absent cost basis.
 fn report_finding(subject: &[u8], rule: &[u8]) -> Result<Finding, Box<dyn Error>> {
     report_finding_from(subject, rule, b"backup://recovery-points")
 }
@@ -58,9 +65,7 @@ fn report_finding_from(
         ReasonCode::None,
         1_735_689_600_000,
         1000,
-        AmountBasis::Gross {
-            usd_micros: 12_500_000_000,
-        },
+        AmountBasis::Absent,
     )?;
     Ok(Finding::new(
         rule,
@@ -132,15 +137,19 @@ fn priced_orphan() -> BackupEvidence<'static> {
         }),
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
-        rate: Some(ScopedMonthlyRate::new(
-            25,
-            2,
-            "USD",
-            "backup://recovery-points",
-            0,
-            i64::MAX,
-            "fixture:published-backup-price",
-        )?),
+        rate: Some(
+            ScopedMonthlyRate::new(
+                25,
+                inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
+                2,
+                "USD",
+                "backup://recovery-points",
+                0,
+                i64::MAX,
+                "test-only:synthetic-projection-fixture",
+            )
+            .expect("test-only synthetic rate is valid"),
+        ),
         vault_lock_status: VaultLockStatus::Disabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,
         cluster_ownership_status: ClusterOwnershipStatus::Absent,
@@ -170,6 +179,237 @@ fn monthly_recommendation<'a>(
 }
 
 #[test]
+fn public_batch_preserves_no_price_then_rejects_later_evidence_without_publication()
+-> Result<(), Box<dyn Error>> {
+    let key = key();
+    let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let evidence = BackupEvidence {
+        observation_interval: Some(ObservationInterval {
+            started_at_ms: 1_767_225_600_000,
+            observed_at_ms: 1_772_323_200_000,
+        }),
+        rate: None,
+        ..priced_orphan()
+    };
+    let accepted_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let accepted = assess_current_batch(&view, &safe, &accepted_rows)?;
+    assert_eq!(accepted.assessments.len(), 1);
+    assert_eq!(
+        accepted.assessments[0].findings[1]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert_eq!(
+        accepted.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+    );
+    assert_eq!(
+        accepted.assessments[0].findings[0].outcome,
+        Classification::NotMatched
+    );
+    assert!(
+        accepted.assessments[0].findings[1]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(accepted.savings_csv, SAVINGS_CSV_HEADER);
+
+    let rejected_evidence = BackupEvidence {
+        observation_interval: None,
+        ..evidence
+    };
+    let rejected_after_valid = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        rejected_evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let rejected_after_valid_result = assess_current_batch(&view, &safe, &rejected_after_valid)?;
+    assert_eq!(
+        rejected_after_valid_result.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+    );
+    assert_eq!(
+        rejected_after_valid_result.assessments[0].findings[1].recovery_point_id,
+        None
+    );
+    assert!(
+        rejected_after_valid_result.assessments[0].findings[1]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(rejected_after_valid_result.savings_csv, SAVINGS_CSV_HEADER);
+
+    let missing_scope = BackupEvidence {
+        dependency_scope: None,
+        ..evidence
+    };
+    let missing_scope_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        missing_scope,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let missing_scope_result = assess_current_batch(&view, &safe, &missing_scope_rows)?;
+    assert_eq!(
+        missing_scope_result.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+    );
+    assert_eq!(
+        missing_scope_result.assessments[0].findings[1].recovery_point_id,
+        None
+    );
+    assert!(
+        missing_scope_result.assessments[0].findings[1]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(missing_scope_result.savings_csv, SAVINGS_CSV_HEADER);
+
+    let active = BackupEvidence {
+        cluster_ownership_status: ClusterOwnershipStatus::Active,
+        ..evidence
+    };
+    let active_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        active,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let active_result = assess_current_batch(&view, &safe, &active_rows)?;
+    assert_eq!(
+        active_result.assessments[0].findings[1].outcome,
+        Classification::NotMatched
+    );
+    assert_eq!(active_result.savings_csv, SAVINGS_CSV_HEADER);
+
+    let duplicate_rows = [accepted_rows[0], accepted_rows[0]];
+    assert!(matches!(
+        assess_current_batch(&view, &safe, &duplicate_rows),
+        Err(BackupConsumerError::DuplicateBinding)
+    ));
+    Ok(())
+}
+
+#[test]
+fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<dyn Error>> {
+    let key = backup_recovery_point_key();
+    let finding = report_finding(
+        b"backup://rp/vault-7",
+        b"backup.vault_lock_excluded_cleanup",
+    )?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let evidence = BackupEvidence {
+        recovery_point_id: Some("vault-7"),
+        dependency_scope: Some("backup://recovery-points"),
+        kind: Some(BackupKind::RecoveryPoint),
+        observation_interval: Some(ObservationInterval {
+            started_at_ms: 0,
+            observed_at_ms: 45 * 86_400_000,
+        }),
+        observation_status: ObservationStatus::Complete,
+        stored_gib: Some(500),
+        rate: None,
+        vault_lock_status: VaultLockStatus::Enabled,
+        cluster_absence_proof_status: AbsenceProofStatus::Trusted,
+        cluster_ownership_status: ClusterOwnershipStatus::Absent,
+        protection_status: ProtectionStatus::None,
+        retention_status: RetentionStatus::None,
+    };
+    let rows = [(
+        CheckId::VaultLockExcludedCleanup,
+        finding_view,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+
+    let result = assess_current_batch(&view, &safe, &rows)?;
+    assert_eq!(result.assessments.len(), 1);
+    assert_eq!(
+        result.assessments[0].findings[0].check_id,
+        CheckId::VaultLockExcludedCleanup.as_str()
+    );
+    assert_eq!(
+        result.assessments[0].findings[0]
+            .recovery_point_id
+            .as_deref(),
+        Some("vault-7")
+    );
+    assert_eq!(
+        result.assessments[0].findings[0].outcome,
+        Classification::Excluded
+    );
+    assert!(result.assessments[0].findings[0].unpriced_reason.is_some());
+    assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
+    Ok(())
+}
+
+#[test]
+fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
+    let key = backup_recovery_point_key();
+    let finding = report_finding(
+        b"backup://rp/vault-7",
+        b"backup.vault_lock_excluded_cleanup",
+    )?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let evidence = BackupEvidence {
+        recovery_point_id: Some("vault-7"),
+        dependency_scope: Some("backup://recovery-points"),
+        kind: Some(BackupKind::RecoveryPoint),
+        observation_interval: Some(ObservationInterval {
+            started_at_ms: 0,
+            observed_at_ms: 45 * 86_400_000,
+        }),
+        observation_status: ObservationStatus::Complete,
+        stored_gib: Some(500),
+        rate: None,
+        vault_lock_status: VaultLockStatus::Disabled,
+        cluster_absence_proof_status: AbsenceProofStatus::Trusted,
+        cluster_ownership_status: ClusterOwnershipStatus::Absent,
+        protection_status: ProtectionStatus::None,
+        retention_status: RetentionStatus::None,
+    };
+    let rows = [(
+        CheckId::VaultLockExcludedCleanup,
+        finding_view,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let result = assess_current_batch(&view, &safe, &rows)?;
+    assert_eq!(
+        result.assessments[0].findings[0].outcome,
+        Classification::NotMatched
+    );
+    assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
+    Ok(())
+}
+
+#[test]
 fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
 -> Result<(), Box<dyn Error>> {
     let key = key();
@@ -181,6 +421,10 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
         .ok_or("priced finding must project")?;
     assert_eq!(recommendation.finding_id(), finding_view.stable_id());
     assert_eq!(recommendation.evidence_period(), PERIOD);
+    assert!(matches!(
+        encode_savings_csv(&view, &safe_report(&view, true)?, &[recommendation, recommendation]),
+        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::DuplicateRecommendation)
+    ));
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     assert_eq!(
@@ -193,7 +437,10 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
         .ok_or("duplicate observation must project")?;
     let duplicate_csv = encode_savings_csv(&view, &safe, &[duplicate])?;
     assert_eq!(duplicate_csv, csv);
-    assert_eq!(duplicate_csv.matches("123456789012,125.00").count(), 1);
+    assert!(matches!(
+        encode_savings_csv(&view, &safe, &[recommendation, duplicate]),
+        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::DuplicateRecommendation)
+    ));
     Ok(())
 }
 
@@ -498,12 +745,13 @@ fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Erro
         evidence.stored_gib = Some(stored_gib);
         evidence.rate = Some(ScopedMonthlyRate::new(
             10,
+            inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
             2,
             "USD",
             "backup://recovery-points",
             0,
             i64::MAX,
-            "fixture:published-backup-price",
+            "test-only:synthetic-price",
         )?);
         let mut amount_out = String::from("stale");
         let recommendation = priced_recommendation(
@@ -628,6 +876,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
     for (invalid, requested_currency) in [
         (
             ScopedMonthlyRate {
+                unit: inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
                 dependency_scope: "other-scope",
                 ..priced_orphan().rate.unwrap()
             },
@@ -635,6 +884,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
         ),
         (
             ScopedMonthlyRate {
+                unit: inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
                 currency: "EUR",
                 ..priced_orphan().rate.unwrap()
             },
@@ -642,7 +892,16 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
         ),
         (
             ScopedMonthlyRate {
+                unit: inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
                 fractional_digits: 11,
+                ..priced_orphan().rate.unwrap()
+            },
+            "USD",
+        ),
+        (
+            ScopedMonthlyRate {
+                unit: inventory_assessment::waste::wbackup05::PriceUnit::GibibyteMonth,
+                fractional_digits: 0,
                 ..priced_orphan().rate.unwrap()
             },
             "USD",

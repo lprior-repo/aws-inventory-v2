@@ -86,11 +86,26 @@ pub struct ObservationInterval {
     pub observed_at_ms: i64,
 }
 
+#[cfg(not(inventory_verus))]
+mod consumer;
+#[cfg(not(inventory_verus))]
+pub use consumer::{
+    BackupBatchResult, BackupConsumerError, BackupPriceLookup, assess_current_batch,
+};
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceUnit {
+    GibibyteMonth,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScopedMonthlyRate<'a> {
     /// Currency minor units charged per stored GiB-month.
     pub minor_units_per_gib_month: i128,
+    /// Enforced billing unit, not caller-described metadata.
+    pub unit: PriceUnit,
     /// Decimal digits that convert a currency minor unit into a major unit.
     pub fractional_digits: u8,
     pub currency: &'a str,
@@ -109,7 +124,7 @@ pub enum PricingEvidenceError {
     MissingBinding,
     #[error("monthly Backup price effective interval is invalid")]
     InvalidInterval,
-    #[error("monthly Backup price precision must be at most ten decimal places")]
+    #[error("monthly Backup price currency and precision are unsupported")]
     InvalidPrecision,
 }
 
@@ -117,6 +132,7 @@ pub enum PricingEvidenceError {
 impl<'a> ScopedMonthlyRate<'a> {
     pub fn new(
         minor_units_per_gib_month: i128,
+        unit: PriceUnit,
         fractional_digits: u8,
         currency: &'a str,
         dependency_scope: &'a str,
@@ -130,7 +146,7 @@ impl<'a> ScopedMonthlyRate<'a> {
         if currency.is_empty() || dependency_scope.is_empty() || source.is_empty() {
             return Err(PricingEvidenceError::MissingBinding);
         }
-        if fractional_digits > 10 {
+        if currency != "USD" || fractional_digits != 2 {
             return Err(PricingEvidenceError::InvalidPrecision);
         }
         if effective_from_ms < 0 || effective_through_ms < effective_from_ms {
@@ -138,6 +154,7 @@ impl<'a> ScopedMonthlyRate<'a> {
         }
         Ok(Self {
             minor_units_per_gib_month,
+            unit,
             fractional_digits,
             currency,
             dependency_scope,
@@ -257,7 +274,9 @@ verus! {
             && rate.currency@.len() > 0
             && rate.dependency_scope@.len() > 0
             && rate.minor_units_per_gib_month >= 0
-            && rate.fractional_digits <= 10
+            && rate.unit == PriceUnit::GibibyteMonth
+            && rate.currency@ == "USD"@
+            && rate.fractional_digits == 2
             && rate.effective_from_ms >= 0
             && rate.effective_through_ms >= rate.effective_from_ms
     }
@@ -368,7 +387,9 @@ verus! {
             && rate.currency@.len() > 0
             && rate.dependency_scope@.len() > 0
             && rate.minor_units_per_gib_month >= 0
-            && rate.fractional_digits <= 10
+            && rate.unit == PriceUnit::GibibyteMonth
+            && rate.currency@ == "USD"@
+            && rate.fractional_digits == 2
             && rate.effective_from_ms >= 0
             && rate.effective_through_ms >= rate.effective_from_ms
     }
@@ -436,7 +457,9 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
         && !rate.currency.is_empty()
         && !rate.dependency_scope.is_empty()
         && rate.minor_units_per_gib_month >= 0
-        && rate.fractional_digits <= 10
+        && rate.unit == PriceUnit::GibibyteMonth
+        && rate.currency == "USD"
+        && rate.fractional_digits == 2
         && rate.effective_from_ms >= 0
         && rate.effective_through_ms >= rate.effective_from_ms
         && rate.dependency_scope == scope
@@ -551,7 +574,12 @@ pub fn classify(
             let Some(rate) = evidence.rate else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingPrice);
             };
-            if stored_gib < 0 || rate.minor_units_per_gib_month < 0 || rate.fractional_digits > 10 {
+            if stored_gib < 0
+                || rate.minor_units_per_gib_month < 0
+                || rate.unit != PriceUnit::GibibyteMonth
+                || rate.currency != "USD"
+                || rate.fractional_digits != 2
+            {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
             if !rate_matches_evidence(rate, evidence) {
@@ -705,10 +733,20 @@ fn assess_one(
 ) -> Finding {
     let policy = policy(check);
     let outcome = classify(check, evidence, threshold, lookback_days);
+    let identity_is_unknown = matches!(
+        outcome,
+        Classification::NotAssessed(
+            EvidenceUnavailable::MissingEvidence | EvidenceUnavailable::ObservationUnavailable
+        )
+    );
     Finding {
         check_id: policy.stable_id,
-        recovery_point_id: evidence.recovery_point_id.map(str::to_owned),
-        dependency_scope: evidence.dependency_scope.map(str::to_owned),
+        recovery_point_id: (!identity_is_unknown)
+            .then(|| evidence.recovery_point_id.map(str::to_owned))
+            .flatten(),
+        dependency_scope: (!identity_is_unknown)
+            .then(|| evidence.dependency_scope.map(str::to_owned))
+            .flatten(),
         outcome,
         unpriced_reason: unpriced_reason(check, outcome),
         policy,
@@ -758,23 +796,13 @@ const BACKUP_SUBJECT_PREFIX: &[u8] = b"backup://rp/";
 
 #[cfg(not(inventory_verus))]
 fn minor_units_as_decimal(minor_units: i128, fractional_digits: u8) -> Option<String> {
-    if minor_units < 0 || fractional_digits > 10 {
+    if minor_units < 0 || fractional_digits != 2 {
         return None;
     }
-    if fractional_digits == 0 {
-        return Some(minor_units.to_string());
-    }
-    let divisor = 10i128.checked_pow(u32::from(fractional_digits))?;
+    let divisor = 100i128;
     let whole = minor_units / divisor;
     let fractional = minor_units % divisor;
-    if fractional_digits == 0 {
-        Some(whole.to_string())
-    } else {
-        Some(format!(
-            "{whole}.{fractional:0width$}",
-            width = usize::from(fractional_digits)
-        ))
-    }
+    Some(format!("{whole}.{fractional:02}"))
 }
 
 #[cfg(not(inventory_verus))]
@@ -863,6 +891,7 @@ mod tests {
             stored_gib: Some(10),
             rate: Some(ScopedMonthlyRate {
                 minor_units_per_gib_month: 25,
+                unit: PriceUnit::GibibyteMonth,
                 fractional_digits: 2,
                 currency: "USD",
                 dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -934,6 +963,7 @@ mod tests {
             stored_gib: Some(1_000_000),
             rate: Some(ScopedMonthlyRate {
                 minor_units_per_gib_month: 1_000_000,
+                unit: PriceUnit::GibibyteMonth,
                 fractional_digits: 2,
                 currency: "USD",
                 dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -1379,6 +1409,7 @@ mod tests {
                     stored_gib: Some(stored),
                     rate: Some(ScopedMonthlyRate {
                         minor_units_per_gib_month: rate,
+                        unit: PriceUnit::GibibyteMonth,
                         fractional_digits: 2,
                         currency: "USD",
                         dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -1399,6 +1430,7 @@ mod tests {
                     stored_gib: Some(stored),
                     rate: Some(ScopedMonthlyRate {
                         minor_units_per_gib_month: rate,
+                        unit: PriceUnit::GibibyteMonth,
                         fractional_digits: 2,
                         currency: "USD",
                         dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -1422,18 +1454,27 @@ mod tests {
         let base = orphan_evidence();
         for rate in [
             ScopedMonthlyRate {
+                unit: PriceUnit::GibibyteMonth,
                 fractional_digits: 11,
                 ..base.rate.unwrap()
             },
             ScopedMonthlyRate {
+                unit: PriceUnit::GibibyteMonth,
+                fractional_digits: 0,
+                ..base.rate.unwrap()
+            },
+            ScopedMonthlyRate {
+                unit: PriceUnit::GibibyteMonth,
                 dependency_scope: "another-scope",
                 ..base.rate.unwrap()
             },
             ScopedMonthlyRate {
+                unit: PriceUnit::GibibyteMonth,
                 effective_through_ms: 30 * 86_400_000 - 1,
                 ..base.rate.unwrap()
             },
             ScopedMonthlyRate {
+                unit: PriceUnit::GibibyteMonth,
                 effective_from_ms: 1,
                 ..base.rate.unwrap()
             },
@@ -1458,31 +1499,71 @@ mod tests {
     }
 
     #[test]
-    fn minor_units_convert_to_currency_major_units_at_declared_precision() {
+    fn minor_units_convert_to_usd_major_units_at_currency_precision() {
         assert_eq!(minor_units_as_decimal(12_500, 2).as_deref(), Some("125.00"));
         assert_eq!(minor_units_as_decimal(10, 2).as_deref(), Some("0.10"));
         assert_eq!(minor_units_as_decimal(0, 2).as_deref(), Some("0.00"));
-        assert_eq!(minor_units_as_decimal(12_500, 0).as_deref(), Some("12500"));
-        assert!(minor_units_as_decimal(i128::MAX, 10).is_some());
+        assert_eq!(minor_units_as_decimal(12_500, 0), None);
+        assert!(minor_units_as_decimal(i128::MAX, 2).is_some());
         assert_eq!(minor_units_as_decimal(1, 11), None);
     }
 
     #[test]
     fn checked_price_constructor_rejects_invalid_binding() {
         assert!(matches!(
-            ScopedMonthlyRate::new(1, 2, "", "scope", 0, 1, "source"),
+            ScopedMonthlyRate::new(1, PriceUnit::GibibyteMonth, 2, "", "scope", 0, 1, "source"),
             Err(PricingEvidenceError::MissingBinding)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(1, 2, "USD", "scope", 2, 1, "source"),
+            ScopedMonthlyRate::new(
+                1,
+                PriceUnit::GibibyteMonth,
+                2,
+                "USD",
+                "scope",
+                2,
+                1,
+                "source"
+            ),
             Err(PricingEvidenceError::InvalidInterval)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(-1, 2, "USD", "scope", 0, 1, "source"),
+            ScopedMonthlyRate::new(
+                -1,
+                PriceUnit::GibibyteMonth,
+                2,
+                "USD",
+                "scope",
+                0,
+                1,
+                "source"
+            ),
             Err(PricingEvidenceError::NegativeRate)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(1, 11, "USD", "scope", 0, 1, "source"),
+            ScopedMonthlyRate::new(
+                1,
+                PriceUnit::GibibyteMonth,
+                11,
+                "USD",
+                "scope",
+                0,
+                1,
+                "source"
+            ),
+            Err(PricingEvidenceError::InvalidPrecision)
+        ));
+        assert!(matches!(
+            ScopedMonthlyRate::new(
+                1,
+                PriceUnit::GibibyteMonth,
+                0,
+                "USD",
+                "scope",
+                0,
+                1,
+                "source"
+            ),
             Err(PricingEvidenceError::InvalidPrecision)
         ));
     }
@@ -1495,6 +1576,7 @@ mod tests {
                 stored_gib: Some(i128::MAX),
                 rate: Some(ScopedMonthlyRate {
                     minor_units_per_gib_month: 2,
+                    unit: PriceUnit::GibibyteMonth,
                     fractional_digits: 2,
                     currency: "USD",
                     dependency_scope: "210987654321:us-east-1:AWSBackup",
@@ -1531,6 +1613,7 @@ mod tests {
                 stored_gib: Some(i128::MAX),
                 rate: Some(ScopedMonthlyRate {
                     minor_units_per_gib_month: 2,
+                    unit: PriceUnit::GibibyteMonth,
                     fractional_digits: 2,
                     currency: "USD",
                     dependency_scope: "210987654321:us-east-1:AWSBackup",
