@@ -75,6 +75,41 @@ fn evidence_line(index: usize, finding: &Finding) -> String {
     )
 }
 
+fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
+    let header = b"<< /Length ";
+    let start = pdf
+        .windows(header.len())
+        .position(|window| window == header)
+        .ok_or("page stream length missing")?
+        .checked_add(header.len())
+        .ok_or("page stream offset overflow")?;
+    let marker = b" >>\nstream\n";
+    let marker_offset = pdf
+        .get(start..)
+        .and_then(|tail| tail.windows(marker.len()).position(|window| window == marker))
+        .ok_or("page stream marker missing")?;
+    let length_end = start
+        .checked_add(marker_offset)
+        .ok_or("page stream length range overflow")?;
+    let declared = std::str::from_utf8(
+        pdf.get(start..length_end).ok_or("page stream length missing")?,
+    )?
+    .parse::<usize>()?;
+    let body_start = start
+        .checked_add(marker_offset)
+        .and_then(|offset| offset.checked_add(marker.len()))
+        .ok_or("page stream body offset overflow")?;
+    let body_end = body_start
+        .checked_add(declared)
+        .ok_or("page stream end overflow")?;
+    let body = pdf.get(body_start..body_end).ok_or("page stream truncated")?;
+    ensure(
+        pdf.get(body_end..).is_some_and(|tail| tail.starts_with(b"endstream")),
+        "declared stream length does not end at endstream",
+    )?;
+    Ok(body)
+}
+
 #[test]
 fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_bytes()
 -> Result<(), Box<dyn Error>> {
@@ -102,8 +137,9 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         "second SVG identity missing",
     )?;
     ensure(
-        text.contains("123456789012 / us-east-1 / aws::ec2::Instance / i-12345678"),
-        "resource details missing",
+        text.contains("123456789012 / us-east-1 / aws::ec2::Instance")
+            && text.contains("i-12345678"),
+        "resource details missing after line wrapping",
     )?;
     ensure(text.contains("/Count 1"), "PDF page count missing")?;
     ensure(
@@ -186,6 +222,106 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
     ensure(
         MAX_MAP_PDF_BYTES >= bytes.len(),
         "maximum PDF limit smaller than successful output",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> Result<(), Box<dyn Error>> {
+    let nodes = [key(&"x".repeat(3000))?];
+    let evidence = [finding(b"source-a", 0)?];
+    let canonical = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &[],
+        evidence: &evidence,
+    })?;
+    let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
+    let pdf_text = std::str::from_utf8(&bytes)?;
+    let media = pdf_text
+        .split_once("/MediaBox [0 0 ")
+        .and_then(|(_, tail)| tail.split_once(']'))
+        .ok_or("map PDF MediaBox missing")?;
+    let mut dimensions = media.0.split_whitespace();
+    let width = dimensions.next().ok_or("MediaBox width missing")?.parse::<usize>()?;
+    let height = dimensions.next().ok_or("MediaBox height missing")?.parse::<usize>()?;
+    let stream = std::str::from_utf8(page_stream(&bytes)?)?;
+    ensure(
+        stream.contains("0.322 0.400 0.478 rg\n/F2 9 Tf\n"),
+        "evidence text lost its evidence style",
+    )?;
+    let mut baselines = Vec::new();
+    for line in stream.lines().filter(|line| line.ends_with(" Tm")) {
+        let mut fields = line.split_whitespace();
+        ensure(
+            fields.next() == Some("1")
+                && fields.next() == Some("0")
+                && fields.next() == Some("0")
+                && fields.next() == Some("1"),
+            "text matrix must use the expected positioning transform",
+        )?;
+        let x = fields.next().ok_or("text x-coordinate missing")?.parse::<usize>()?;
+        let y = fields.next().ok_or("text y-coordinate missing")?.parse::<usize>()?;
+        ensure(
+            x < width && y > 0 && y.checked_add(12).is_some_and(|top| top <= height),
+            "text baseline falls outside page MediaBox",
+        )?;
+        baselines.push(y);
+    }
+    ensure(
+        baselines.len() >= 40,
+        "long resource label should occupy the lower page rows",
+    )?;
+    ensure(
+        baselines.len() <= MAX_MAP_PDF_LINES,
+        "wrapped text exceeded vertical row capacity",
+    )?;
+    ensure(
+        baselines.last().is_some_and(|baseline| *baseline >= 16),
+        "last text baseline falls below the bounded page area",
+    )?;
+    let text_rows: Vec<&str> = stream
+        .split(" Tj\n")
+        .filter(|row| row.contains(" Tm"))
+        .collect();
+    ensure(
+        baselines.len() == text_rows.len(),
+        "each visible text row must have an explicit page position",
+    )?;
+    for row in text_rows {
+        let text_start = row.rfind('(').ok_or("PDF text string missing")?;
+        let visible_text = row[text_start + 1..]
+            .split_once(") Tj")
+            .map(|(text, _)| text)
+            .ok_or("PDF text string terminator missing")?;
+        ensure(
+            visible_text.len() <= 72,
+            "wrapped label chunk exceeds landscape text width",
+        )?;
+        let matrix = row[..text_start]
+            .rfind("1 0 0 1 ")
+            .ok_or("text row has no explicit visible baseline")?;
+        let position = row[matrix..].split_whitespace().collect::<Vec<_>>();
+        let x = position.get(4).ok_or("text x-coordinate missing")?.parse::<usize>()?;
+        ensure(
+            x.checked_add(visible_text.chars().count().checked_mul(10).ok_or("text width overflow")?)
+                .is_some_and(|right| right <= width),
+            "text glyph width exceeds landscape MediaBox",
+        )?;
+        ensure(
+            row[..text_start].contains(" Tm"),
+            "text row has no explicit visible baseline",
+        )?;
+    }
+    let required = bytes.len();
+    render_pdf(&canonical, PdfLimits::new(required, MAX_MAP_PDF_LINES)?)?;
+    let one_short = required.checked_sub(1).ok_or("PDF size underflow")?;
+    ensure(
+        matches!(
+            render_pdf(&canonical, PdfLimits::new(one_short, MAX_MAP_PDF_LINES)?),
+            Err(inventory_assessment::maps::pdf::PdfError::OutputLimitExceeded { limit }) if limit == one_short
+        ),
+        "one-byte-short map PDF limit must reject",
     )?;
     Ok(())
 }

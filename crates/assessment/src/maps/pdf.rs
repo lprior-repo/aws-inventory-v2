@@ -12,6 +12,8 @@ use std::fmt::Write as FmtWrite;
 
 pub const MAX_MAP_PDF_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_MAP_PDF_LINES: usize = 48;
+const MAX_MAP_PAGE_LINES: usize = 48;
+const MAX_MAP_TEXT_CHARS: usize = 72;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PdfLimits {
@@ -77,10 +79,10 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         .and_then(|count| count.checked_add(graph.evidence().len()))
         .ok_or(PdfError::SizeOverflow)?
         .max(1);
-    if !decision::page_admitted(line_count, limits.max_lines) {
+    if !decision::page_admitted(line_count, limits.max_lines.min(MAX_MAP_PAGE_LINES)) {
         return Err(PdfError::PageLimitExceeded {
             actual: line_count,
-            limit: limits.max_lines,
+            limit: limits.max_lines.min(MAX_MAP_PAGE_LINES),
         });
     }
     if !decision::scene_counts_admitted(
@@ -140,9 +142,15 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             width: 80,
             height: 16,
         };
-        lines.push(StyledPdfLine::regular(line).with_vector(vector));
+        push_map_line(
+            &mut lines,
+            line,
+            false,
+            Some(vector),
+            limits.max_lines,
+        )?;
     }
-    for (index, edge) in graph.edges().iter().enumerate() {
+    for (edge_index, edge) in graph.edges().iter().enumerate() {
         let status = match edge.resolution() {
             crate::snapshot::s05::ResolutionStatus::VerifiedResolved => "verified-resolved",
             crate::snapshot::s05::ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
@@ -158,9 +166,9 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         let mut line = String::new();
         line.try_reserve_exact(capacity)
             .map_err(|_| PdfError::Allocation)?;
-        write!(&mut line, "EDGE {index} {status} {}", edge.relation())
+        write!(&mut line, "EDGE {edge_index} {status} {}", edge.relation())
             .map_err(|_| PdfError::Allocation)?;
-        let vector = layout.routes().get(index).and_then(|route| {
+        let vector = layout.routes().get(edge_index).and_then(|route| {
             let source = layout.positions().get(route.source_index())?;
             let point = |position: &super::layout::Position<'_>| {
                 let column = position.x().checked_rem(8)?;
@@ -187,9 +195,15 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             }
         });
         let vector = vector.ok_or(PdfError::SceneLimitExceeded)?;
-        lines.push(StyledPdfLine::regular(line).with_vector(vector));
+        push_map_line(
+            &mut lines,
+            line,
+            false,
+            Some(vector),
+            limits.max_lines,
+        )?;
     }
-    for (index, finding) in graph.evidence().iter().enumerate() {
+    for (evidence_index, finding) in graph.evidence().iter().enumerate() {
         let id = finding.stable_id();
         let capacity = id
             .as_bytes()
@@ -202,14 +216,14 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .map_err(|_| PdfError::Allocation)?;
         write!(
             &mut line,
-            "EVIDENCE {index} period={} stable-id=",
+            "EVIDENCE {evidence_index} period={} stable-id=",
             finding.period()
         )
         .map_err(|_| PdfError::Allocation)?;
         for byte in id.as_bytes() {
             write!(&mut line, "{byte:02x}").map_err(|_| PdfError::Allocation)?;
         }
-        lines.push(StyledPdfLine::evidence(line));
+        push_map_line(&mut lines, line, true, None, limits.max_lines)?;
     }
     if lines.is_empty() {
         let mut empty = String::new();
@@ -217,7 +231,9 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .try_reserve_exact("EMPTY INVENTORY MAP".len())
             .map_err(|_| PdfError::Allocation)?;
         empty.push_str("EMPTY INVENTORY MAP");
-        lines.push(StyledPdfLine::regular(empty));
+        lines.push(
+            StyledPdfLine::regular(empty).positioned(map_text_position(0)?),
+        );
     }
     let pages: [&[StyledPdfLine]; 1] = [lines.as_slice()];
     match encode_document_with_page_size(&pages, limits.max_bytes, (842, 595)) {
@@ -228,6 +244,64 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         Err(EncoderError::Allocation) => Err(PdfError::Allocation),
         Err(error) => Err(PdfError::Encoder(error)),
     }
+}
+
+fn push_map_line(
+    lines: &mut Vec<StyledPdfLine>,
+    text: String,
+    evidence: bool,
+    vector: Option<PdfVector>,
+    line_limit: usize,
+) -> Result<(), PdfError> {
+    let mut remaining = text.as_str();
+    let mut first = true;
+    while !remaining.is_empty() {
+        let end = remaining
+            .char_indices()
+            .nth(MAX_MAP_TEXT_CHARS)
+            .map_or(remaining.len(), |(offset, _)| offset);
+        if lines.len() >= line_limit {
+            return Err(PdfError::PageLimitExceeded {
+                actual: lines.len().checked_add(1).ok_or(PdfError::SizeOverflow)?,
+                limit: line_limit,
+            });
+        }
+        let mut part = String::new();
+        part.try_reserve_exact(end)
+            .map_err(|_| PdfError::Allocation)?;
+        part.push_str(&remaining[..end]);
+        let position = map_text_position(lines.len())?;
+        let styled = if evidence {
+            StyledPdfLine::evidence(part)
+        } else {
+            StyledPdfLine::regular(part)
+        }
+        .positioned(position);
+        lines.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+        lines.push(if first {
+            if let Some(vector) = vector {
+                styled.with_vector(vector)
+            } else {
+                styled
+            }
+        } else {
+            styled
+        });
+        remaining = &remaining[end..];
+        first = false;
+    }
+    Ok(())
+}
+
+fn map_text_position(line_index: usize) -> Result<(usize, usize), PdfError> {
+    let y_offset = line_index
+        .checked_mul(12)
+        .ok_or(PdfError::SizeOverflow)?;
+    let y = 580usize
+        .checked_sub(y_offset)
+        .filter(|baseline| *baseline >= 16)
+        .ok_or(PdfError::SceneLimitExceeded)?;
+    Ok((50, y))
 }
 
 #[derive(Debug, Default)]
