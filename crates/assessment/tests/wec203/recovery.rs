@@ -199,12 +199,24 @@ fn assert_conflicting_duplicate_recovers(
     conflicting: &Ec2Evidence<'_>,
     key: &ResourceKey,
     source: &[u8],
-    expected_amount: &str,
+    expected_amount: Option<&str>,
 ) -> Result<(), Box<dyn Error>> {
     let (accepted, accepted_csv) = publish_batch(check, std::slice::from_ref(valid), key, source)?;
-    assert!(matches!(accepted, Classification::Priced { .. }));
-    let accepted_suffix = format!("123456789012,{expected_amount},USD,monthly,known\r\n");
-    assert!(accepted_csv.ends_with(accepted_suffix.as_str()));
+    let expected_suffix = match (check, expected_amount) {
+        (CheckId::LegacyGenerationPriceGap, Some(amount)) => {
+            assert!(matches!(accepted, Classification::Priced { .. }));
+            format!("123456789012,{amount},USD,monthly,known\r\n")
+        }
+        (CheckId::BurstableCreditPremium, None) => {
+            assert_eq!(
+                accepted,
+                Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+            );
+            "123456789012,,USD,monthly,unknown\r\n".to_owned()
+        }
+        _ => return Err("expected amount contract does not match check ID".into()),
+    };
+    assert!(accepted_csv.ends_with(expected_suffix.as_str()));
 
     let error = publish_batch(check, &[*valid, *conflicting], key, source)
         .expect_err("conflicting duplicate evidence was accepted");
