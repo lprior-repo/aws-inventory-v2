@@ -9,7 +9,7 @@ EXTENDS Naturals, Integers, Sequences, FiniteSets
 \* caller consuming BatchItem.result. This model is not Rust implementation proof.
 
 CONSTANT Scenario
-FeeRate == 100000000
+FeeRate == 100
 BinaryUnits == 1073741824
 Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced", "outside-lookback", "stale-rate", "class-mismatch", "recovery"}
 IDs == {"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep"}
@@ -71,7 +71,7 @@ UnpricedNoAssessment == Scenario = "unpriced" =>
 StaleRateIsUnknown == Scenario = "stale-rate" =>
     \A id \in IDs: GoodItems[id].status = "not-assessed"
 HappyCaseIsPriced == Scenario = "happy" => \A id \in IDs: GoodItems[id].status = "cost"
-FeeMathIsExact == Scenario = "happy" => \A id \in IDs: GoodItems[id].amount = 10000000
+FeeMathIsExact == Scenario = "happy" => \A id \in IDs: GoodItems[id].amount = 10
 RecoveryStartsPriced == Scenario = "recovery" /\ phase = "accepted" =>
     Len(consumerResult) = 5 /\ \A i \in 1..Len(consumerResult): consumerResult[i].status = "cost"
 RecoveryUsesSameSubjects == Scenario = "recovery" =>
