@@ -3,6 +3,8 @@ use crate::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, SavingsProjectionError, encode_savings_csv, rows,
 };
 use crate::report::redaction::{RedactionPolicy, share_view};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 fn bound_report<'a>(
     keys: &'a [ResourceKey],
@@ -98,6 +100,82 @@ fn series_finding(
     let finding =
         finding_for(check, subject, &evidence, source)?.ok_or("expected hygiene finding")?;
     Ok((evidence, finding))
+}
+
+fn assert_current_batch_deduplicates_or_rejects_conflict(
+    check: CheckId,
+    duplicate_count: usize,
+) -> Result<(), Box<dyn Error>> {
+    let key = match check {
+        CheckId::UnusedMqBroker => broker_key()?,
+        CheckId::IdleDocumentDbCluster => cluster_key()?,
+    };
+    let value = match check {
+        CheckId::UnusedMqBroker => 0,
+        CheckId::IdleDocumentDbCluster => 1,
+    };
+    let (provenance, observations, start) = proven_daily_series(check, &key, value)?;
+    let (evidence, source) = observation::evidence_from_daily_series(
+        check,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
+    )?;
+    let finding = finding_for(check, key.id.as_str().as_bytes(), &evidence, source)?
+        .ok_or("expected current finding")?;
+    let keys = [key];
+    let findings = [&finding];
+    let resource = keys.first().ok_or("resource key absent")?;
+    let bindings = [FindingResourceBinding::new(&finding, resource)];
+    let (view, safe_report) = bound_report(&keys, &findings, &bindings)?;
+    let candidate = projection::CurrentObservation {
+        check,
+        provenance: &provenance,
+        resource,
+        period: PERIOD,
+        window_start_ms: start,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        cleanup_blocked: false,
+        observations: &observations,
+    };
+    let duplicates = vec![candidate; duplicate_count];
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &duplicates)?,
+        expected_csv(1),
+    );
+    let conflict = projection::CurrentObservation {
+        confidence_permille: 999,
+        ..candidate
+    };
+    assert!(matches!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, conflict]),
+        Err(projection::CurrentProjectionError::ConflictingObservation),
+    ));
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 8,
+        rng_seed: RngSeed::Fixed(0xA1B0_0601),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn current_savings_batch_deduplicates_exact_inputs_and_rejects_conflicts(
+        duplicate_count in 1_usize..=4,
+    ) {
+        for check in [CheckId::UnusedMqBroker, CheckId::IdleDocumentDbCluster] {
+            assert_current_batch_deduplicates_or_rejects_conflict(check, duplicate_count)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        }
+    }
 }
 
 #[test]
