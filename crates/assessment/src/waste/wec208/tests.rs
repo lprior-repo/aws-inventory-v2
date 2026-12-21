@@ -877,6 +877,164 @@ fn public_batch_publishes_each_check_id_through_finding_log_and_csv() {
     assert_ne!(log.entries()[0].rule_id(), log.entries()[1].rule_id());
 }
 
+#[test]
+fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let mut evidence = evidence(&resource, hours, Some(price), plan_kind);
+        let mut log = FindingLog::new();
+        let publish_one = |evidence: &Evidence<'_>, tag, observed_at_ms, log: &mut FindingLog| {
+            publish_batch(
+                &[PublicationRequest {
+                    id,
+                    evidence,
+                    observation: publication(tag, observed_at_ms),
+                }],
+                log,
+            )
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap()
+        };
+
+        let accepted = publish_one(&evidence, 1, 1, &mut log);
+        let accepted_fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(accepted_fields[0], id.as_str());
+        assert_eq!(accepted_fields[2], "i-0abc1234");
+        assert_eq!(accepted_fields[8], "144000000");
+        assert_eq!(accepted_fields[9], "observed_on_demand_cost");
+        assert_eq!(accepted_fields[10], "flagged_priced");
+        assert_eq!(log.len(), 1);
+
+        evidence.lookback_hours = None;
+        let missing_lookback = publish_one(&evidence, 2, 2, &mut log);
+        let fields: Vec<&str> = missing_lookback.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[7], "absent");
+        assert_eq!(fields[10], "not_assessed");
+        assert_eq!(fields[11], "missing_lookback");
+        assert!(!missing_lookback.contains("flagged_priced"));
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            log.entries()[0].envelope().next_action(),
+            NextAction::CollectMissing
+        );
+
+        evidence.lookback_hours = Some(REQUIRED_LOOKBACK_HOURS);
+        evidence.coverage_permille = None;
+        let missing_coverage = publish_one(&evidence, 3, 3, &mut log);
+        let fields: Vec<&str> = missing_coverage.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[5], "no_coverage");
+        assert_eq!(fields[7], "absent");
+        assert_eq!(fields[10], "not_assessed");
+        assert_eq!(fields[11], "missing_coverage_observation");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
+
+        evidence.coverage_permille = Some(900);
+        let recovered = publish_one(&evidence, 4, 4, &mut log);
+        assert!(recovered.contains("flagged_priced"));
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Gross {
+                usd_micros: 144_000_000,
+            }
+        );
+
+        evidence.coverage_scope = CoverageScope::Unknown;
+        let missing_scope = publish_one(&evidence, 5, 5, &mut log);
+        let fields: Vec<&str> = missing_scope.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[5], "no_coverage");
+        assert_eq!(fields[7], "absent");
+        assert_eq!(fields[10], "not_assessed");
+        assert_eq!(fields[11], "missing_coverage_observation");
+        assert_eq!(fields[15], "resolve_scope");
+        assert!(!missing_scope.contains("flagged_priced"));
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            log.entries()[0].envelope().next_action(),
+            NextAction::ResolveScope
+        );
+
+        evidence.coverage_scope = CoverageScope::Unscoped;
+        let recovered = publish_one(&evidence, 6, 6, &mut log);
+        assert!(recovered.contains("flagged_priced"));
+
+        evidence.coverage_scope = CoverageScope::SubjectScoped;
+        assert_eq!(assess(id, &evidence).outcome, Outcome::NotEligible);
+        let scoped = publish_one(&evidence, 7, 7, &mut log);
+        let fields: Vec<&str> = scoped.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[7], "uncertain");
+        assert_eq!(fields[10], "not_eligible");
+        assert_eq!(fields[15], "review_eligibility");
+        assert!(!scoped.contains("flagged_priced"));
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        );
+        assert_eq!(
+            log.entries()[0].envelope().next_action(),
+            NextAction::ReviewEligibility
+        );
+        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 7);
+
+        evidence.coverage_scope = CoverageScope::Unscoped;
+        evidence.coverage_permille = Some(949);
+        let below_threshold = publish_one(&evidence, 8, 8, &mut log);
+        let fields: Vec<&str> = below_threshold.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[10], "flagged_priced");
+        let duplicate = PublicationRequest {
+            id,
+            evidence: &evidence,
+            observation: publication(8, 8),
+        };
+        assert!(matches!(
+            publish_batch(&[duplicate], &mut log),
+            Err(PublicationError::DuplicateObservation(_))
+        ));
+        assert_eq!(log.len(), 1);
+        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 8);
+
+        evidence.coverage_permille = Some(950);
+        let threshold = publish_one(&evidence, 9, 9, &mut log);
+        let fields: Vec<&str> = threshold.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[7], "known_zero");
+        assert_eq!(fields[8], "0");
+        assert_eq!(fields[10], "below_threshold");
+        assert!(!threshold.contains("observed_on_demand_cost"));
+
+        evidence.coverage_permille = Some(951);
+        let above_threshold = publish_one(&evidence, 10, 10, &mut log);
+        let fields: Vec<&str> = above_threshold.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[7], "known_zero");
+        assert_eq!(fields[10], "below_threshold");
+        assert_eq!(log.len(), 1);
+    }
+}
+
 fn publication(tag: u8, observed_at_ms: u64) -> PublicationMetadata {
     PublicationMetadata {
         evidence_reference: EvidenceReference::from_bytes([tag; 32]),
