@@ -104,13 +104,10 @@ verified_core_items! {
         ensures result == if provisioned > target { provisioned - target } else { 0 },
     ))]
     pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> i128 {
-        if provisioned > target {
-            provisioned - target
-        } else {
-            0i128
-        }
+        provisioned.saturating_sub(target)
     }
 
+    #[cfg(any(flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == present))]
@@ -118,6 +115,7 @@ verified_core_items! {
         present
     }
 
+    #[cfg(any(flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == present))]
@@ -139,6 +137,7 @@ verified_core_items! {
         quantity >= 0i128
     }
 
+    #[cfg(any(flux, inventory_verus))]
     #[cfg_attr(
         flux,
         flux::sig(fn(present: bool, complete: bool) -> bool{v: v == (present && complete)})

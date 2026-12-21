@@ -82,7 +82,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
     let mut remaining = whole;
     loop {
         let slot = digits.get_mut(len)?;
-        *slot = b'0' + u8::try_from(remaining % 10).ok()?;
+        *slot = b'0'.checked_add(u8::try_from(remaining % 10).ok()?)?;
         len = len.checked_add(1)?;
         remaining /= 10;
         if remaining == 0 {
@@ -101,7 +101,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
         index = index.checked_sub(1)?;
         let position = fraction_start.checked_add(1)?.checked_add(index)?;
         let slot = digits.get_mut(position)?;
-        *slot = b'0' + u8::try_from(remaining_fraction % 10).ok()?;
+        *slot = b'0'.checked_add(u8::try_from(remaining_fraction % 10).ok()?)?;
         remaining_fraction /= 10;
     }
     let text_end = len.checked_add(1)?.checked_add(MICRO_DIGITS)?;

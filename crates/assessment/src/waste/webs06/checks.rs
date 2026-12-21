@@ -31,6 +31,22 @@ macro_rules! core_types {
 
         #[cfg_attr(inventory_verus, verus_verify)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $vis struct CoreInput {
+            $vis legacy_check: bool,
+            $vis standard_volume: bool,
+            $vis gp3_volume: bool,
+            $vis provisioned: i128,
+            $vis lookback_hours: i128,
+            $vis used: Option<i128>,
+            $vis complete: bool,
+            $vis magnetic: Option<i128>,
+            $vis gp3: Option<i128>,
+            $vis threshold: i128,
+            $vis unprotected: bool,
+        }
+
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         $vis enum CoreClassification {
             Priced(i128, bool),
             BelowThreshold(i128),
@@ -396,6 +412,21 @@ verified_classification_items! {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == spec_classify_core(
+            input.legacy_check,
+            input.standard_volume,
+            input.gp3_volume,
+            input.provisioned,
+            input.lookback_hours,
+            input.used,
+            input.complete,
+            input.magnetic,
+            input.gp3,
+            input.threshold,
+            input.unprotected,
+        ),
+    ))]
+    pub(crate) fn classify_core(input: CoreInput) -> CoreClassification {
+        let CoreInput {
             legacy_check,
             standard_volume,
             gp3_volume,
@@ -407,21 +438,7 @@ verified_classification_items! {
             gp3,
             threshold,
             unprotected,
-        ),
-    ))]
-    pub(crate) fn classify_core(
-        legacy_check: bool,
-        standard_volume: bool,
-        gp3_volume: bool,
-        provisioned: i128,
-        lookback_hours: i128,
-        used: Option<i128>,
-        complete: bool,
-        magnetic: Option<i128>,
-        gp3: Option<i128>,
-        threshold: i128,
-        unprotected: bool,
-    ) -> CoreClassification {
+        } = input;
         #[cfg(inventory_verus)]
         reveal(spec_classify_core);
         let eligible = super::flux_core::check_volume_admissible(
@@ -977,10 +994,7 @@ pub fn classify(
     rates: EbsRates,
     threshold: i128,
 ) -> Classification {
-    let guest = match vol.guest_filesystem {
-        Some(observation) => Some(observation.used_gib),
-        None => None,
-    };
+    let guest = vol.guest_filesystem.map(|observation| observation.used_gib);
     let complete = match vol.guest_filesystem {
         Some(observation) => observation.window_complete,
         None => false,
@@ -989,31 +1003,22 @@ pub fn classify(
         CheckId::LegacyMagneticRateGap => true,
         CheckId::OversizedFilesystem => false,
     };
-    let standard = match vol.volume_type {
-        VolumeType::Standard => true,
-        _ => false,
-    };
-    let gp3_volume = match vol.volume_type {
-        VolumeType::Gp3 => true,
-        _ => false,
-    };
-    let unprotected = match vol.protection {
-        Protection::Unprotected => true,
-        _ => false,
-    };
-    public_classification(classify_core(
-        legacy,
-        standard,
+    let standard = matches!(vol.volume_type, VolumeType::Standard);
+    let gp3_volume = matches!(vol.volume_type, VolumeType::Gp3);
+    let unprotected = matches!(vol.protection, Protection::Unprotected);
+    public_classification(classify_core(CoreInput {
+        legacy_check: legacy,
+        standard_volume: standard,
         gp3_volume,
-        vol.provisioned_gib,
-        vol.lookback_hours,
-        guest,
+        provisioned: vol.provisioned_gib,
+        lookback_hours: vol.lookback_hours,
+        used: guest,
         complete,
-        rates.magnetic_per_gib_month,
-        rates.gp3_per_gib_month,
+        magnetic: rates.magnetic_per_gib_month,
+        gp3: rates.gp3_per_gib_month,
         threshold,
         unprotected,
-    ))
+    }))
 }
 
 #[cfg(not(inventory_verus))]
@@ -1200,19 +1205,19 @@ mod tests {
     #[test]
     fn legacy_missing_target_takes_priority_over_invalid_source_rate() {
         assert_eq!(
-            classify_core(
-                true,
-                true,
-                false,
-                0,
-                24,
-                None,
-                false,
-                Some(-1),
-                None,
-                100,
-                true,
-            ),
+            classify_core(CoreInput {
+                legacy_check: true,
+                standard_volume: true,
+                gp3_volume: false,
+                provisioned: 0,
+                lookback_hours: 24,
+                used: None,
+                complete: false,
+                magnetic: Some(-1),
+                gp3: None,
+                threshold: 100,
+                unprotected: true,
+            }),
             CoreClassification::NotAssessed(CoreReason::MissingTargetRate)
         );
     }

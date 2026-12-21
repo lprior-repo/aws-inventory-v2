@@ -10,8 +10,7 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::prices::p01::PriceDate;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SavingsAmount, SavingsProjectionError, UNKNOWN_SAVINGS_COVERAGE,
-    encode_savings_csv,
+    BillingPeriod, SavingsAmount, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs06::NotAssessedReason;
@@ -210,7 +209,7 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         None,
     )?;
     let key = resource_key()?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -488,7 +487,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -656,81 +655,79 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
     Ok(())
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
+#[test]
+fn public_batch_prices_only_the_independently_qualified_policy() {
+    let config = ProptestConfig {
         cases: 64,
         rng_seed: RngSeed::Fixed(0xA1B0_6001),
         ..ProptestConfig::default()
-    })]
-
-    #[test]
-    fn public_batch_prices_only_the_independently_qualified_policy(
+    };
+    let gp3_usage =
+        (1i128..101).prop_flat_map(|gp3_gib| (proptest::strategy::Just(gp3_gib), 0i128..=gp3_gib));
+    proptest!(config, |(
         standard_gib in 1i128..101,
-        gp3_gib in 1i128..101,
-        used_gib in 0i128..101,
+        gp3_case in gp3_usage,
         threshold in 1i128..1001,
-    ) -> Result<(), proptest::test_runner::TestCaseError> {
-        prop_assume!(used_gib <= gp3_gib);
-        let rates = rates_from_index("USD")
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let standard = VolumeEvidence {
-            volume_id: VolumeId(101),
-            volume_type: VolumeType::Standard,
-            provisioned_gib: standard_gib,
-            guest_filesystem: None,
-            lookback_hours: 24,
-            protection: Protection::Unprotected,
-        };
-        let gp3 = VolumeEvidence {
-            volume_id: VolumeId(102),
-            volume_type: VolumeType::Gp3,
-            provisioned_gib: gp3_gib,
-            guest_filesystem: Some(FilesystemObservation {
-                used_gib,
-                window_complete: true,
-            }),
-            lookback_hours: 24,
-            protection: Protection::Unprotected,
-        };
+    )| {
+        let (gp3_gib, used_gib) = gp3_case;
+        let outcome = (|| -> proptest::test_runner::TestCaseResult {
+            let rates = rates_from_index("USD")
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            let standard = VolumeEvidence {
+                volume_id: VolumeId(101),
+                volume_type: VolumeType::Standard,
+                provisioned_gib: standard_gib,
+                guest_filesystem: None,
+                lookback_hours: 24,
+                protection: Protection::Unprotected,
+            };
+            let gp3 = VolumeEvidence {
+                volume_id: VolumeId(102),
+                volume_type: VolumeType::Gp3,
+                provisioned_gib: gp3_gib,
+                guest_filesystem: Some(FilesystemObservation {
+                    used_gib,
+                    window_complete: true,
+                }),
+                lookback_hours: 24,
+                protection: Protection::Unprotected,
+            };
 
-        let arithmetic_error = || {
-            proptest::test_runner::TestCaseError::fail("bounded oracle arithmetic overflow")
-        };
-        let legacy_delta = standard_gib.checked_mul(20_000).ok_or_else(arithmetic_error)?;
-        let target_gib = used_gib
-            .checked_mul(115)
-            .and_then(|scaled| scaled.checked_add(99))
-            .and_then(|numerator| numerator.checked_div(100))
-            .ok_or_else(arithmetic_error)?;
-        let removable_gib = gp3_gib
-            .checked_sub(target_gib)
-            .ok_or_else(arithmetic_error)?
-            .max(0);
-        let oversized_delta = removable_gib.checked_mul(80_000).ok_or_else(arithmetic_error)?;
-        let results = evaluate_webs06(&[standard, gp3], rates, threshold);
-        if results.len() != 2 {
-            return Err(proptest::test_runner::TestCaseError::fail(
-                format!("expected two batch findings, got {}", results.len()),
-            ));
-        }
-        let legacy = results.first().ok_or_else(arithmetic_error)?;
-        let oversized = results.get(1).ok_or_else(arithmetic_error)?;
-        if legacy.check_id != CheckId::LegacyMagneticRateGap
-            || legacy.volume_id != standard.volume_id
-            || legacy.priced_monthly != (legacy_delta >= threshold).then_some(legacy_delta)
-            || legacy.unpriced_reason.is_some()
-            || oversized.check_id != CheckId::OversizedFilesystem
-            || oversized.volume_id != gp3.volume_id
-            || oversized.priced_monthly
-                != (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta)
-            || oversized.unpriced_reason.is_some()
-        {
-            return Err(proptest::test_runner::TestCaseError::fail(
+            let arithmetic_error = || {
+                proptest::test_runner::TestCaseError::fail("bounded oracle arithmetic overflow")
+            };
+            let legacy_delta = standard_gib.checked_mul(20_000).ok_or_else(arithmetic_error)?;
+            let target_gib = used_gib
+                .checked_mul(115)
+                .and_then(|scaled| scaled.checked_add(99))
+                .and_then(|numerator| numerator.checked_div(100))
+                .ok_or_else(arithmetic_error)?;
+            let removable_gib = gp3_gib.saturating_sub(target_gib);
+            let oversized_delta = removable_gib.checked_mul(80_000).ok_or_else(arithmetic_error)?;
+            let results = evaluate_webs06(&[standard, gp3], rates, threshold);
+            prop_assert!(
+                results.len() == 2,
+                "expected two batch findings, got {}",
+                results.len(),
+            );
+            let legacy = results.first().ok_or_else(arithmetic_error)?;
+            let oversized = results.get(1).ok_or_else(arithmetic_error)?;
+            prop_assert!(
+                legacy.check_id == CheckId::LegacyMagneticRateGap
+                && legacy.volume_id == standard.volume_id
+                && legacy.priced_monthly == (legacy_delta >= threshold).then_some(legacy_delta)
+                && legacy.unpriced_reason.is_none()
+                && oversized.check_id == CheckId::OversizedFilesystem
+                && oversized.volume_id == gp3.volume_id
+                && oversized.priced_monthly
+                    == (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta)
+                && oversized.unpriced_reason.is_none(),
                 "batch findings differ from the independent bounded pricing oracle",
-            ));
-        }
-        Ok(())
-    }
+            );
+            Ok(())
+        })();
+        prop_assert!(outcome.is_ok(), "{outcome:?}");
+    });
 }
 
 #[test]
@@ -1034,7 +1031,6 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*price_index.source_sha256())),
     )?;
-    let source = b"cur://webs06-unresolved";
     let view = view_for(&finding, &key, &evidence_source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
@@ -1071,11 +1067,11 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     let bound_finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
         Some(2_000_000),
-        source,
+        &source,
         EvidenceReference::from_bytes([23; 32]),
         Some(price_reference),
     )?;
-    let bound_view = view_for(&bound_finding, &key, source, SectionStatus::Complete)?;
+    let bound_view = view_for(&bound_finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let mut rejected_amount = String::new();
     let later_period = PERIOD.checked_add(1).ok_or("period boundary overflow")?;
@@ -1143,7 +1139,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         b"webs06.other_rule",
         RULE_VERSION,
         SUBJECT_KEY,
-        source,
+        &source,
         EvidenceReference::from_bytes([23; 32]),
         PERIOD,
         inventory_assessment::evidence::fact::Envelope::new(
@@ -1157,7 +1153,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
             },
         )?,
     )?;
-    let sibling_view = view_for(&sibling_finding, &key, source, SectionStatus::Complete)?;
+    let sibling_view = view_for(&sibling_finding, &key, &source, SectionStatus::Complete)?;
     let sibling_recommendation = current_savings_recommendation(
         &sibling_view,
         &identity(),
@@ -1299,7 +1295,7 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
     let key = resource_key()?;
     let source = b"cur://webs06-blocked";
     let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(2_000_000), source)?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -1455,12 +1451,12 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
         identity().rule_id,
         RULE_VERSION,
         SUBJECT_KEY,
-        source,
+        &source,
         EvidenceReference::from_bytes([23; 32]),
         PERIOD,
         envelope,
     )?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
