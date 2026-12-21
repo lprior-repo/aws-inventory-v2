@@ -594,6 +594,7 @@ fn classify_stopped(ev: &Ec2Evidence, t: &Thresholds) -> Classification {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
         flux_core::VALID_CHARGES => (),
+        flux_core::NOT_ELIGIBLE => return Classification::NotEligible,
         _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     }
     Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
