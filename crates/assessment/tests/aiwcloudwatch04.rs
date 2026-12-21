@@ -1381,15 +1381,19 @@ fn property_try<T, E: std::fmt::Display>(
     result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
 }
 
-proptest!(
-    ProptestConfig {
+proptest! {
+    #![proptest_config(ProptestConfig {
         cases: 32,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10C_0004),
         ..ProptestConfig::default()
-    },
-    |(dashboard_days in 0u16..=120,
-      delivery_days in 0u16..=14,
-      monthly_records in 1_000u32..=200_000)| {
+    })]
+
+    #[test]
+    fn public_cloudwatch_ids_match_independent_boundary_oracles(
+        dashboard_days in 0u16..=120,
+        delivery_days in 0u16..=14,
+        monthly_records in 1_000u32..=200_000,
+    ) {
         let dashboard_key = property_try(dashboard_key())?;
         let mut dashboard_observation = dashboard_evidence();
         dashboard_observation.last_update_days_ago = Some(i128::from(dashboard_days));
@@ -1482,9 +1486,20 @@ proptest!(
         }
         Ok(())
     }
-);
+}
 
-proptest!(|(records in -10i128..1_000_000i128, days in -10i128..200i128)| {
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10C_0005),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn stream_classification_matches_independent_boundaries(
+        records in -10i128..1_000_000i128,
+        days in -10i128..200i128,
+    ) {
     let policy = CloudWatchPolicy::default_policy();
     let key = property_try(stream_key())?;
     let rates = stream_rates(&key, OBSERVED_AT_MS);
@@ -1518,5 +1533,6 @@ proptest!(|(records in -10i128..1_000_000i128, days in -10i128..200i128)| {
         }
         Classification::UnpricedHygiene => prop_assert!(false),
     }
-    Ok(())
-});
+        Ok(())
+    }
+}

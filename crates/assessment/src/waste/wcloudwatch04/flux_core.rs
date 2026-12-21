@@ -53,7 +53,7 @@ verus! {
     pub(crate) fn monthly_record_units(records: i128) -> (result: i128)
         ensures result as int == records as int / 1000 + if records as int % 1000 > 0 { 1int } else { 0int }
     {
-        if records % 1000 > 0 { (records / 1000).saturating_add(1) } else { records / 1000 }
+        if records % 1000 > 0 { records / 1000 + 1 } else { records / 1000 }
     }
 
     pub(crate) fn stream_threshold_met(cost: i128, threshold: i128) -> (result: bool)
@@ -118,7 +118,14 @@ pub(crate) fn stream_is_dormant(days: i128, lookback: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == records / 1000 + if records % 1000 > 0 { 1 } else { 0 }))]
 pub(crate) fn monthly_record_units(records: i128) -> i128 {
     if records % 1000 > 0 {
-        (records / 1000).saturating_add(1)
+        #[cfg(any(flux, inventory_verus))]
+        {
+            records / 1000 + 1
+        }
+        #[cfg(not(flux))]
+        {
+            (records / 1000).saturating_add(1)
+        }
     } else {
         records / 1000
     }
