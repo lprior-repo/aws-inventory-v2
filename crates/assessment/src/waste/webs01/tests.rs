@@ -1,6 +1,29 @@
 use super::*;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
+use std::fmt::Debug;
+
+trait Must<T> {
+    fn must(self, context: &str) -> T;
+}
+
+impl<T, E: Debug> Must<T> for Result<T, E> {
+    fn must(self, context: &str) -> T {
+        match self {
+            Ok(value) => value,
+            Err(error) => panic!("{context}: {error:?}"),
+        }
+    }
+}
+
+impl<T> Must<T> for Option<T> {
+    fn must(self, context: &str) -> T {
+        match self {
+            Some(value) => value,
+            None => panic!("{context}"),
+        }
+    }
+}
 
 const UNATTACHED_THRESHOLD: i128 = 7;
 const STALE_IOPS_THRESHOLD: i128 = 14;
@@ -54,7 +77,7 @@ fn full_rates() -> ResolvedRates {
 fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
     use crate::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
 
-    let date = PriceDate::parse("2026-01-01").expect("valid effective date");
+    let date = PriceDate::parse("2026-01-01").must("valid effective date");
     let storage = Rate::new(
         Money::new(1_000_000_000, Currency::USD),
         Unit::GBMonth,
@@ -66,7 +89,7 @@ fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
         date,
     );
     let resolved = ResolvedRates::from_price_rates(Some(storage), Some(iops))
-        .expect("authoritative USD EBS rates have matching units");
+        .must("authoritative USD EBS rates have matching units");
     assert_eq!(resolved.storage_usd_micros_per_gib_month(), Some(100_000));
     assert_eq!(resolved.iops_usd_micros_per_unit_month(), Some(1_000));
 
@@ -597,30 +620,40 @@ proptest! {
         let result = assess_ebs(
             &[("vol-property", evidence)],
             rates(Some(storage_rate), Some(iops_rate)),
-        ).expect("one bounded evidence row is accepted");
+        ).map_err(|error| TestCaseError::fail(format!("bounded row rejected: {error:?}")))?;
         prop_assert_eq!(result.len(), 2);
-        prop_assert_eq!(result[0].subject, "vol-property");
-        prop_assert_eq!(result[0].check, CheckId::UnattachedVolume);
+        prop_assert_eq!(
+            result.first().map(|item| (item.subject, item.check)),
+            Some(("vol-property", CheckId::UnattachedVolume))
+        );
         let unattached = if days < 7 {
             Classification::BelowThreshold { unattached_days: days }
         } else {
             Classification::Priced {
-                monthly_savings: gib * storage_rate,
+                monthly_savings: match gib.checked_mul(storage_rate) {
+                    Some(amount) => amount,
+                    None => return Err(TestCaseError::fail("bounded storage oracle overflowed")),
+                },
                 remediation: if retention_locked { None } else { Some(Remediation::DeleteVolume) },
             }
         };
-        prop_assert_eq!(result[0].classification, unattached);
-        prop_assert_eq!(result[1].subject, "vol-property");
-        prop_assert_eq!(result[1].check, CheckId::DetachedStaleIops);
+        prop_assert_eq!(result.first().map(|item| item.classification), Some(unattached));
+        prop_assert_eq!(
+            result.get(1).map(|item| (item.subject, item.check)),
+            Some(("vol-property", CheckId::DetachedStaleIops))
+        );
         let stale_iops = if days < 14 {
             Classification::BelowThreshold { unattached_days: days }
         } else {
             Classification::Priced {
-                monthly_savings: iops * iops_rate,
+                monthly_savings: match iops.checked_mul(iops_rate) {
+                    Some(amount) => amount,
+                    None => return Err(TestCaseError::fail("bounded IOPS oracle overflowed")),
+                },
                 remediation: if retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
             }
         };
-        prop_assert_eq!(result[1].classification, stale_iops);
+        prop_assert_eq!(result.get(1).map(|item| item.classification), Some(stale_iops));
     }
 }
 
@@ -663,18 +696,28 @@ fn consumer_observes_unattached_and_stale_iops_thresholds_and_gp3_baseline() {
         ),
     ];
     for (index, (evidence, expected_unattached, expected_iops)) in cases.into_iter().enumerate() {
-        let output = assess_ebs(&[("vol-boundary", evidence)], full_rates())
-            .expect("one bounded evidence row is accepted");
+        let Ok(output) = assess_ebs(&[("vol-boundary", evidence)], full_rates()) else {
+            panic!("one bounded evidence row rejected");
+        };
         assert_eq!(output.len(), 2);
-        assert_eq!(output[0].subject, "vol-boundary");
-        assert_eq!(output[0].check, CheckId::UnattachedVolume);
         assert_eq!(
-            output[0].classification, expected_unattached,
+            output
+                .first()
+                .map(|item| (item.subject, item.check, item.classification)),
+            Some((
+                "vol-boundary",
+                CheckId::UnattachedVolume,
+                expected_unattached
+            )),
             "case {index}"
         );
-        assert_eq!(output[1].subject, "vol-boundary");
-        assert_eq!(output[1].check, CheckId::DetachedStaleIops);
-        assert_eq!(output[1].classification, expected_iops, "case {index}");
+        assert_eq!(
+            output
+                .get(1)
+                .map(|item| (item.subject, item.check, item.classification)),
+            Some(("vol-boundary", CheckId::DetachedStaleIops, expected_iops)),
+            "case {index}"
+        );
     }
 }
 
@@ -684,24 +727,31 @@ fn consumer_emits_one_item_per_subject_and_id() {
         ("vol-1", available(VolumeType::Gp3, 100, Some(4000), 20)),
         ("vol-1", available(VolumeType::Gp3, 100, Some(4000), 20)),
     ];
-    let out = assess_ebs(&rows, full_rates()).expect("bounded rows");
+    let out = assess_ebs(&rows, full_rates()).must("bounded rows");
     assert_eq!(out.len(), 2);
-    assert_eq!(out[0].subject, "vol-1");
-    assert_eq!(out[0].check, CheckId::UnattachedVolume);
     assert_eq!(
-        out[0].classification,
-        Classification::Priced {
-            monthly_savings: 800_000_000,
-            remediation: Some(Remediation::DeleteVolume),
-        }
+        out.first()
+            .map(|item| (item.subject, item.check, item.classification)),
+        Some((
+            "vol-1",
+            CheckId::UnattachedVolume,
+            Classification::Priced {
+                monthly_savings: 800_000_000,
+                remediation: Some(Remediation::DeleteVolume),
+            },
+        ))
     );
-    assert_eq!(out[1].check, CheckId::DetachedStaleIops);
     assert_eq!(
-        out[1].classification,
-        Classification::Priced {
-            monthly_savings: 1_000_000_000,
-            remediation: Some(Remediation::ReduceIopsToBaseline),
-        }
+        out.get(1)
+            .map(|item| (item.subject, item.check, item.classification)),
+        Some((
+            "vol-1",
+            CheckId::DetachedStaleIops,
+            Classification::Priced {
+                monthly_savings: 1_000_000_000,
+                remediation: Some(Remediation::ReduceIopsToBaseline),
+            },
+        ))
     );
 }
 
@@ -711,7 +761,7 @@ fn consumer_rejects_conflicting_evidence_without_savings() {
         ("vol-1", available(VolumeType::Gp3, 100, None, 7)),
         ("vol-1", available(VolumeType::Gp3, 200, None, 7)),
     ];
-    let out = assess_ebs(&rows, full_rates()).expect("bounded rows");
+    let out = assess_ebs(&rows, full_rates()).must("bounded rows");
     assert_eq!(out.len(), 2);
     for item in out {
         assert_eq!(
@@ -730,7 +780,7 @@ fn consumer_unknown_scope_is_not_assessed() {
             ..available(VolumeType::Gp3, 100, None, 7)
         },
     )];
-    let out = assess_ebs(&rows, full_rates()).expect("bounded rows");
+    let out = assess_ebs(&rows, full_rates()).must("bounded rows");
     assert_eq!(out.len(), 2);
     for item in out {
         assert_eq!(

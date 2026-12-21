@@ -605,11 +605,20 @@ fn decimal_string(value: u64) -> Result<String, Webs01ProjectionError> {
     let mut len = 0usize;
     let mut remaining = value;
     while remaining > 0 {
-        let digit = (remaining % 10) as u8;
+        let digit = match u8::try_from(remaining % 10) {
+            Ok(digit) => digit,
+            Err(_) => return Err(Webs01ProjectionError::Allocation),
+        };
         if let Some(slot) = reversed.get_mut(len) {
-            *slot = b'0' + digit;
+            *slot = match b'0'.checked_add(digit) {
+                Some(byte) => byte,
+                None => return Err(Webs01ProjectionError::Allocation),
+            };
         }
-        len += 1;
+        len = match len.checked_add(1) {
+            Some(len) => len,
+            None => return Err(Webs01ProjectionError::Allocation),
+        };
         remaining /= 10;
     }
     for index in (0..len).rev() {

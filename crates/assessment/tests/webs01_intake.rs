@@ -14,6 +14,30 @@ const SOURCE: &[u8] = b"ec2:DescribeVolumes";
 const UNATTACHED_SECTION: &str = "webs01.unattached.current";
 const STALE_IOPS_SECTION: &str = "webs01.detached_stale_iops.current";
 
+use std::fmt::Debug;
+
+trait Must<T> {
+    fn must(self, context: &str) -> T;
+}
+
+impl<T, E: Debug> Must<T> for Result<T, E> {
+    fn must(self, context: &str) -> T {
+        match self {
+            Ok(value) => value,
+            Err(error) => panic!("{context}: {error:?}"),
+        }
+    }
+}
+
+impl<T> Must<T> for Option<T> {
+    fn must(self, context: &str) -> T {
+        match self {
+            Some(value) => value,
+            None => panic!("{context}"),
+        }
+    }
+}
+
 fn section_id(check: CheckId) -> &'static str {
     match check {
         CheckId::UnattachedVolume => UNATTACHED_SECTION,
@@ -26,11 +50,11 @@ fn key() -> ResourceKey {
 }
 
 fn key_for(id: &str) -> ResourceKey {
-    resource_key("123456789012", "us-east-1", "AWS::EC2::Volume", id).expect("valid resource key")
+    resource_key("123456789012", "us-east-1", "AWS::EC2::Volume", id).must("valid resource key")
 }
 
 fn instance_key(id: &str) -> ResourceKey {
-    resource_key("123456789012", "us-east-1", "AWS::EC2::Instance", id).expect("valid resource key")
+    resource_key("123456789012", "us-east-1", "AWS::EC2::Instance", id).must("valid resource key")
 }
 
 fn observation<'a>(
@@ -77,11 +101,10 @@ fn recommendation(
     key: &ResourceKey,
     period: u64,
 ) -> Result<SavingsRecommendationInput<'_>, Webs01ProjectionError> {
-    let rule_id = CHECK_RULES
-        .iter()
-        .find(|rule| rule.check == check)
-        .expect("rule")
-        .rule_id;
+    let rule_id = match check {
+        CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+        CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+    };
     let identity = Webs01FindingIdentity {
         rule_id,
         rule_version: RULE_VERSION,
@@ -112,8 +135,8 @@ fn priced_unattached_observation_publishes_and_projects() {
     assert_eq!(outcome, Ok(Webs01IntakeOutcome::Published));
     let rec = recommendation(&builder, CheckId::UnattachedVolume, &key, 1);
     assert!(rec.is_ok());
-    let rec = rec.expect("priced");
-    assert_eq!(rec.amount().expect("priced").as_str(), "800000000");
+    let rec = rec.must("priced");
+    assert_eq!(rec.amount().must("priced").as_str(), "800000000");
     assert_eq!(rec.currency().as_str(), "USD");
     assert_eq!(rec.billing_period(), BillingPeriod::Monthly);
     assert_eq!(rec.evidence_period(), 1);
@@ -150,9 +173,9 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &volume, 1)
-            .expect("initial volume price")
+            .must("initial volume price")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "800000000"
     );
@@ -171,9 +194,9 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &volume, 1)
-            .expect("rejecting another resource kind preserves this volume")
+            .must("rejecting another resource kind preserves this volume")
             .amount()
-            .expect("existing volume remains priced")
+            .must("existing volume remains priced")
             .as_str(),
         "800000000"
     );
@@ -181,7 +204,7 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
     assert_eq!(
         builder
             .section(UNATTACHED_SECTION)
-            .expect("the unrelated subject keeps the section current")
+            .must("the unrelated subject keeps the section current")
             .status(),
         SectionStatus::Complete
     );
@@ -197,9 +220,9 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &other_volume, 2)
-            .expect("other subject remains current")
+            .must("other subject remains current")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "800000000"
     );
@@ -223,9 +246,9 @@ fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
     );
     assert_eq!(
         recommendation(&builder, check, &volume, 1)
-            .expect("initial stale-IOPS price")
+            .must("initial stale-IOPS price")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "5000000000"
     );
@@ -240,15 +263,15 @@ fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
     assert_eq!(
         builder
             .section(STALE_IOPS_SECTION)
-            .expect("unrelated volume keeps its section current")
+            .must("unrelated volume keeps its section current")
             .status(),
         SectionStatus::Complete
     );
     assert_eq!(
         recommendation(&builder, check, &volume, 1)
-            .expect("unrelated volume remains priced")
+            .must("unrelated volume remains priced")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "5000000000"
     );
@@ -291,18 +314,14 @@ fn unattached_and_stale_iops_observations_are_isolated() {
     let stale = recommendation(&builder, CheckId::DetachedStaleIops, &key, 1);
     assert_eq!(
         unattached
-            .expect("unattached priced")
+            .must("unattached priced")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "800000000"
     );
     assert_eq!(
-        stale
-            .expect("stale priced")
-            .amount()
-            .expect("priced")
-            .as_str(),
+        stale.must("stale priced").amount().must("priced").as_str(),
         "5000000000"
     );
 }
@@ -330,21 +349,21 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
         .is_ok()
     );
 
-    let section = builder.section(UNATTACHED_SECTION).expect("shared section");
+    let section = builder.section(UNATTACHED_SECTION).must("shared section");
     assert_eq!(section.findings().len(), 2);
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &first, 1)
-            .expect("first subject remains current")
+            .must("first subject remains current")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "800000000"
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &second, 2)
-            .expect("second subject is current at its own period")
+            .must("second subject is current at its own period")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "800000000"
     );
@@ -360,7 +379,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
     assert_eq!(
         builder
             .section(UNATTACHED_SECTION)
-            .expect("shared section")
+            .must("shared section")
             .findings()
             .len(),
         2,
@@ -375,7 +394,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
     assert_eq!(
         builder
             .section(UNATTACHED_SECTION)
-            .expect("shared section")
+            .must("shared section")
             .findings()
             .len(),
         1
@@ -409,23 +428,30 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
         .is_ok()
     );
 
-    let section = builder.section(UNATTACHED_SECTION).expect("shared section");
+    let section = builder.section(UNATTACHED_SECTION).must("shared section");
     assert_eq!(section.findings().len(), 1);
-    assert_eq!(section.findings()[0].finding().period(), 2);
+    assert_eq!(
+        section
+            .findings()
+            .first()
+            .map(|finding| finding.finding().period()),
+        Some(2)
+    );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1),
         Err(Webs01ProjectionError::IdentityNotBound)
     );
-    let current = recommendation(&builder, CheckId::UnattachedVolume, &key, 2)
-        .expect("period two is current");
+    let current =
+        recommendation(&builder, CheckId::UnattachedVolume, &key, 2).must("period two is current");
     assert_eq!(current.evidence_period(), 2);
-    assert_eq!(current.amount().expect("priced").as_str(), "800000000");
+    assert_eq!(current.amount().must("priced").as_str(), "800000000");
 
     let current_id = builder
         .section(UNATTACHED_SECTION)
-        .expect("shared section")
-        .findings()[0]
-        .stable_id();
+        .must("shared section")
+        .findings()
+        .first()
+        .map(|finding| finding.stable_id());
     let ledger_before = log.entries().to_vec();
     assert_eq!(ledger_before.len(), 2, "both periods remain in the ledger");
     assert_eq!(
@@ -438,19 +464,31 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
     );
     assert_eq!(log.entries(), ledger_before.as_slice());
 
-    let section = builder.section(UNATTACHED_SECTION).expect("shared section");
+    let section = builder.section(UNATTACHED_SECTION).must("shared section");
     assert_eq!(section.observed_at_ms(), 2_000);
     assert_eq!(section.findings().len(), 1);
-    assert_eq!(section.findings()[0].stable_id(), current_id);
-    assert_eq!(section.findings()[0].finding().period(), 2);
+    assert_eq!(
+        section
+            .findings()
+            .first()
+            .map(|finding| finding.stable_id()),
+        current_id
+    );
+    assert_eq!(
+        section
+            .findings()
+            .first()
+            .map(|finding| finding.finding().period()),
+        Some(2)
+    );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1),
         Err(Webs01ProjectionError::IdentityNotBound)
     );
     let current = recommendation(&builder, CheckId::UnattachedVolume, &key, 2)
-        .expect("period two remains current");
+        .must("period two remains current");
     assert_eq!(current.evidence_period(), 2);
-    assert_eq!(current.amount().expect("priced").as_str(), "800000000");
+    assert_eq!(current.amount().must("priced").as_str(), "800000000");
 }
 
 // ---- missing required evidence ----
@@ -469,7 +507,7 @@ fn missing_iops_observation_records_no_claim() {
     assert_eq!(
         builder
             .section(STALE_IOPS_SECTION)
-            .expect("incomplete assessment is retained")
+            .must("incomplete assessment is retained")
             .status(),
         SectionStatus::Partial
     );
@@ -526,9 +564,9 @@ fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
         );
         assert_eq!(
             recommendation(&builder, check, &key, 1)
-                .expect("the replay preserves the current priced finding")
+                .must("the replay preserves the current priced finding")
                 .amount()
-                .expect("priced")
+                .must("priced")
                 .as_str(),
             expected_amount
         );
@@ -584,9 +622,9 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
         );
         assert_eq!(
             recommendation(&builder, check, &key, 1)
-                .expect("canonical source creates a price")
+                .must("canonical source creates a price")
                 .amount()
-                .expect("priced")
+                .must("priced")
                 .as_str(),
             expected_amount
         );
@@ -606,7 +644,7 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
         assert_eq!(
             builder
                 .section(section_id(check))
-                .expect("rejected source invalidates the prior section")
+                .must("rejected source invalidates the prior section")
                 .status(),
             SectionStatus::Unavailable
         );
@@ -620,9 +658,9 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
         );
         assert_eq!(
             recommendation(&builder, check, &key, 3)
-                .expect("canonical source recovers")
+                .must("canonical source recovers")
                 .amount()
-                .expect("priced")
+                .must("priced")
                 .as_str(),
             expected_amount
         );
@@ -655,7 +693,7 @@ fn missing_interval_after_priced_observation_is_partial_and_unpriced() {
         );
         let current = builder
             .section(section_id(check))
-            .expect("partial assessment remains visible");
+            .must("partial assessment remains visible");
         assert_eq!(current.status(), SectionStatus::Partial);
         assert_eq!(
             recommendation(&builder, check, &key, 1),
@@ -690,15 +728,24 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
         );
         let section = builder
             .section(section_id(check))
-            .expect("partial assessment remains visible");
+            .must("partial assessment remains visible");
         assert_eq!(section.status(), SectionStatus::Partial);
         assert_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
         assert_eq!(section.expected_scopes(), ScopeDenominator::Unknown);
         assert_eq!(
-            section.resource_coverage()[0].eligibility(),
-            Eligibility::Unknown
+            section
+                .resource_coverage()
+                .first()
+                .map(|coverage| coverage.eligibility()),
+            Some(Eligibility::Unknown)
         );
-        assert!(!section.resource_coverage()[0].observed());
+        assert_eq!(
+            section
+                .resource_coverage()
+                .first()
+                .map(|coverage| coverage.observed()),
+            Some(false)
+        );
         assert_eq!(
             recommendation(&builder, check, &key, 1),
             Err(Webs01ProjectionError::SectionNotCurrent)
@@ -726,7 +773,7 @@ fn failed_replacement_leaves_no_stale_current_price_for_each_id() {
         assert!(record_volume_observation(&mut log, &mut builder, stale).is_err());
         let section = builder
             .section(section_id(check))
-            .expect("section remains present");
+            .must("section remains present");
         assert_eq!(section.status(), SectionStatus::Unavailable);
         assert!(
             section.findings().is_empty(),
@@ -765,8 +812,8 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
             record_volume_observation(&mut log, &mut builder, observation(&key, check, 3, 3_000),),
             Ok(Webs01IntakeOutcome::Published)
         );
-        let rec = recommendation(&builder, check, &key, 3).expect("recovered");
-        assert_eq!(rec.amount().expect("priced").as_str(), expected_amount);
+        let rec = recommendation(&builder, check, &key, 3).must("recovered");
+        assert_eq!(rec.amount().must("priced").as_str(), expected_amount);
         assert_eq!(rec.evidence_period(), 3);
         assert_eq!(rec.finding_id(), identity_digest(check, &key, SOURCE));
     }
@@ -787,9 +834,10 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
     );
     let stale_id = builder
         .section(UNATTACHED_SECTION)
-        .expect("initial section")
-        .findings()[0]
-        .stable_id();
+        .must("initial section")
+        .findings()
+        .first()
+        .map(|finding| finding.stable_id());
     let malformed = Webs01Observation {
         evidence_source: b"",
         ..observation(&key, CheckId::UnattachedVolume, 2, 2_000)
@@ -797,7 +845,7 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
     assert!(record_volume_observation(&mut log, &mut builder, malformed).is_err());
     let ledger_before = log.entries().to_vec();
     {
-        let section = builder.section(UNATTACHED_SECTION).expect("denied section");
+        let section = builder.section(UNATTACHED_SECTION).must("denied section");
         assert_eq!(section.status(), SectionStatus::Unavailable);
         assert_eq!(section.observed_at_ms(), 2_000);
         assert!(section.findings().is_empty());
@@ -838,12 +886,24 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
     assert!(log.entries().iter().all(|finding| finding.period() != 2));
     let section = builder
         .section(UNATTACHED_SECTION)
-        .expect("recovered section");
+        .must("recovered section");
     assert_eq!(section.status(), SectionStatus::Complete);
     assert_eq!(section.observed_at_ms(), 3_000);
     assert_eq!(section.findings().len(), 1);
-    assert_eq!(section.findings()[0].finding().period(), 3);
-    assert_ne!(section.findings()[0].stable_id(), stale_id);
+    assert_eq!(
+        section
+            .findings()
+            .first()
+            .map(|finding| finding.finding().period()),
+        Some(3)
+    );
+    assert_ne!(
+        section
+            .findings()
+            .first()
+            .map(|finding| finding.stable_id()),
+        stale_id
+    );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1),
         Err(Webs01ProjectionError::IdentityNotBound)
@@ -852,10 +912,10 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
         recommendation(&builder, CheckId::UnattachedVolume, &key, 2),
         Err(Webs01ProjectionError::IdentityNotBound)
     );
-    let recovered = recommendation(&builder, CheckId::UnattachedVolume, &key, 3)
-        .expect("period three recovers");
+    let recovered =
+        recommendation(&builder, CheckId::UnattachedVolume, &key, 3).must("period three recovers");
     assert_eq!(recovered.evidence_period(), 3);
-    assert_eq!(recovered.amount().expect("priced").as_str(), "800000000");
+    assert_eq!(recovered.amount().must("priced").as_str(), "800000000");
 }
 
 #[test]
@@ -898,7 +958,7 @@ fn duplicate_after_unrelated_success_does_not_resurrect_denied_subject() {
     assert_eq!(log.entries(), ledger_before.as_slice());
     let section = builder
         .section(UNATTACHED_SECTION)
-        .expect("unrelated section");
+        .must("unrelated section");
     assert_eq!(section.observed_at_ms(), 500);
     assert_eq!(section.findings().len(), 1);
     assert_eq!(
@@ -917,14 +977,14 @@ fn duplicate_after_unrelated_success_does_not_resurrect_denied_subject() {
     );
     let section = builder
         .section(UNATTACHED_SECTION)
-        .expect("recovered shared section");
+        .must("recovered shared section");
     assert_eq!(section.findings().len(), 2);
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &first, 1),
         Err(Webs01ProjectionError::IdentityNotBound)
     );
     let recovered = recommendation(&builder, CheckId::UnattachedVolume, &first, 3)
-        .expect("new valid period recovers denied subject");
+        .must("new valid period recovers denied subject");
     assert_eq!(recovered.evidence_period(), 3);
     assert!(recommendation(&builder, CheckId::UnattachedVolume, &second, 1).is_ok());
 }
@@ -997,7 +1057,7 @@ fn missing_rate_after_price_clears_the_current_recommendation() {
         assert_eq!(
             builder
                 .section(section_id(check))
-                .expect("partial assessment")
+                .must("partial assessment")
                 .status(),
             SectionStatus::Partial
         );
@@ -1038,7 +1098,7 @@ fn missing_iops_after_price_clears_the_current_recommendation() {
     assert_eq!(
         builder
             .section(STALE_IOPS_SECTION)
-            .expect("partial assessment is published")
+            .must("partial assessment is published")
             .status(),
         SectionStatus::Partial
     );
@@ -1061,9 +1121,9 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         );
         assert_eq!(
             recommendation(&builder, check, &key, 1)
-                .expect("initial detached finding is priced")
+                .must("initial detached finding is priced")
                 .amount()
-                .expect("priced")
+                .must("priced")
                 .as_str(),
             match check {
                 CheckId::UnattachedVolume => "800000000",
@@ -1085,7 +1145,7 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         assert_eq!(
             builder
                 .section(section_id(check))
-                .expect("complete negative assessment replaces prior section")
+                .must("complete negative assessment replaces prior section")
                 .status(),
             SectionStatus::Complete
         );
@@ -1100,7 +1160,7 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         assert_eq!(
             builder
                 .section(section_id(check))
-                .expect("active section")
+                .must("active section")
                 .findings()
                 .len(),
             2,
@@ -1119,9 +1179,9 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         );
         assert_eq!(
             recommendation(&builder, check, &key, 3)
-                .expect("recovered valid interval is current")
+                .must("recovered valid interval is current")
                 .amount()
-                .expect("recovered valid interval is priced")
+                .must("recovered valid interval is priced")
                 .as_str(),
             match check {
                 CheckId::UnattachedVolume => "800000000",
@@ -1185,8 +1245,8 @@ fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
         "USD",
         BillingPeriod::Monthly,
     )
-    .expect("the valid USD projection remains available after rejected currencies");
-    assert_eq!(recovered.amount().expect("priced").as_str(), "800000000");
+    .must("the valid USD projection remains available after rejected currencies");
+    assert_eq!(recovered.amount().must("priced").as_str(), "800000000");
     assert_eq!(recovered.currency().as_str(), "USD");
     assert_eq!(recovered.evidence_period(), 1);
 }
@@ -1225,7 +1285,7 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
     }
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
-            .expect("monthly projection remains valid")
+            .must("monthly projection remains valid")
             .billing_period(),
         BillingPeriod::Monthly
     );
@@ -1295,10 +1355,7 @@ fn stale_iops_gp2_is_not_eligible_through_intake() {
         Ok(Webs01IntakeOutcome::Published)
     );
     assert_eq!(
-        builder
-            .section(STALE_IOPS_SECTION)
-            .expect("section")
-            .status(),
+        builder.section(STALE_IOPS_SECTION).must("section").status(),
         SectionStatus::Complete
     );
     assert_eq!(
@@ -1312,7 +1369,7 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
     use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
 
     let key = key();
-    let date = PriceDate::parse("2026-01-01").expect("valid date");
+    let date = PriceDate::parse("2026-01-01").must("valid date");
     let rates = ResolvedRates::from_price_rates(
         Some(Rate::new(
             Money::new(1_000_000_000, Currency::USD),
@@ -1321,7 +1378,7 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
         )),
         None,
     )
-    .expect("fractional authoritative USD storage rate");
+    .must("fractional authoritative USD storage rate");
     let observation = Webs01Observation {
         rates,
         ..observation(&key, CheckId::UnattachedVolume, 1, 1_000)
@@ -1334,9 +1391,9 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
-            .expect("current recommendation")
+            .must("current recommendation")
             .amount()
-            .expect("priced")
+            .must("priced")
             .as_str(),
         "10000000"
     );
@@ -1356,31 +1413,47 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
         ("vol-0123456789abcdef1", stale_evidence.volume),
     ];
     let assessments = inventory_assessment::waste::webs01::assess_ebs(&batch, no_price)
-        .expect("bounded deterministic fixture batch");
+        .must("bounded deterministic fixture batch");
     assert_eq!(assessments.len(), 4);
-    assert_eq!(assessments[0].check, CheckId::UnattachedVolume);
-    assert_eq!(assessments[0].subject, "vol-0123456789abcdef0");
     assert_eq!(
-        assessments[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        assessments
+            .first()
+            .map(|item| (item.check, item.subject, item.classification)),
+        Some((
+            CheckId::UnattachedVolume,
+            "vol-0123456789abcdef0",
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+        ))
     );
-    assert_eq!(assessments[1].check, CheckId::DetachedStaleIops);
-    assert_eq!(assessments[1].subject, "vol-0123456789abcdef0");
     assert_eq!(
-        assessments[1].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops)
+        assessments
+            .get(1)
+            .map(|item| (item.check, item.subject, item.classification)),
+        Some((
+            CheckId::DetachedStaleIops,
+            "vol-0123456789abcdef0",
+            Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
+        ))
     );
-    assert_eq!(assessments[2].check, CheckId::UnattachedVolume);
-    assert_eq!(assessments[2].subject, "vol-0123456789abcdef1");
     assert_eq!(
-        assessments[2].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        assessments
+            .get(2)
+            .map(|item| (item.check, item.subject, item.classification)),
+        Some((
+            CheckId::UnattachedVolume,
+            "vol-0123456789abcdef1",
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+        ))
     );
-    assert_eq!(assessments[3].check, CheckId::DetachedStaleIops);
-    assert_eq!(assessments[3].subject, "vol-0123456789abcdef1");
     assert_eq!(
-        assessments[3].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingIopsRate)
+        assessments
+            .get(3)
+            .map(|item| (item.check, item.subject, item.classification)),
+        Some((
+            CheckId::DetachedStaleIops,
+            "vol-0123456789abcdef1",
+            Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
+        ))
     );
 
     let mut log = FindingLog::new();
@@ -1411,7 +1484,7 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
     }
     let view = builder.finish();
     let policy = RedactionPolicy::new(&[], &[], &[]);
-    let safe = share_view(&view, &policy).expect("actual no-price report is share-safe");
+    let safe = share_view(&view, &policy).must("actual no-price report is share-safe");
     let findings: Vec<_> = safe.findings().collect();
     assert_eq!(findings.len(), 4);
     assert!(
@@ -1444,7 +1517,7 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
         inventory_assessment::evidence::fact::AmountBasis::Gross { .. }
     )));
     let report = encode_savings_csv(&view, &safe, &[])
-        .expect("consumer builds a no-savings report, not an invented priced row");
+        .must("consumer builds a no-savings report, not an invented priced row");
     assert!(report.ends_with("\r\n"));
     assert!(!report.contains("vol-0123456789abcdef0"));
     assert!(!report.contains("vol-0123456789abcdef1"));
@@ -1463,17 +1536,16 @@ fn identity_digest(
     key: &ResourceKey,
     source: &[u8],
 ) -> inventory_assessment::evidence::fact::StableId {
-    let rule_id = CHECK_RULES
-        .iter()
-        .find(|rule| rule.check == check)
-        .expect("rule")
-        .rule_id;
+    let rule_id = match check {
+        CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+        CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+    };
     let identity = Webs01FindingIdentity {
         rule_id,
         rule_version: RULE_VERSION,
         resource: key,
         period: 1,
     };
-    let digest = identity.stable_digest_of(source).expect("bounded fields");
+    let digest = identity.stable_digest_of(source).must("bounded fields");
     inventory_assessment::evidence::fact::StableId::from_bytes(digest)
 }
