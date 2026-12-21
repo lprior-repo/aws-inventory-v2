@@ -1,14 +1,8 @@
-scenario	entry	transition	observable_result	Rust refinement
-positive	ready	AssessPositive	Priced abandoned ID with resolved price provenance; gap not eligible	assess -> resolve_s3_price -> classify -> PolicyOutput
-both	ready	AssessBoth	Priced abandoned finding retains quote and policy-gap hygiene finding retains evidence with explicit no-billing reason	assess -> assess_all -> assess_report -> report_finding
-policyGap	ready	AssessPolicyGap	Typed PolicyGap finding preserves resource, evidence reference and observation; explicit PolicyGapHygiene billing; no price or savings amount	assess -> assess_all -> assess_report -> report_finding
-missingPrice	ready	AssessMissingPrice	NotAssessed finding preserves evidence; explicit MissingPriceContext no-billing reason; no zero	assess -> assess_all -> assess_report -> report_finding
-badPrice	ready	AssessBadPrice	NotAssessed; invalidPrice; no publication price; at least one selected-offer fact absent	resolve_s3_price error -> MultipartRates::unpriced -> classify -> PolicyOutput
-stale	ready	RejectStalePeriod	Intake rejection, no partial output	validate_input -> assess_all error
-young	ready	RejectYoungEvidence	No findings; no price	classify_abandoned_multipart_bytes -> NotEligible -> assess_all retain
-recover	ready -> published -> rejected -> ready -> published	AssessPositive, RejectAfterSuccess, RetryAcceptedInput, AssessPositive	Valid finding; stale-period call returns no publication; subsequent valid call is independently priced	three public intake calls through report path; no retained cross-call result
-invariants	all reachable	TLC safety	TypeOK, NoUnprovenSavings, GapNeverBills, ConfirmedGapRetainsEvidenceWithoutBilling, GapNotAssessedRetainsEvidenceWithoutBilling, GapUnassessedNeverBills, UnassessedNeverBills, SavingsRequireBillingFinding, NoNonFindingReport, OnlyFindingsPublished, RejectedHasNoPublication, RecoveryPreservesUnpricedBoundary, RejectedCallClearsPriorOutput, RecoveryCallAcceptsFreshInput, NoFindingHasNoPrice	Finite model only; report projection is explicit Rust mapping, not mechanically refined
-policy-gap-accepted	reachability witness	TLC expected-violation config	NotReachedGapAccepted is violated at the accepted hygiene finding with resource, evidence, interval and source binding; no billable amount	AssessmentWs301.gap-accepted.expect-violation.cfg
-policy-gap-missing	reachability witness	TLC expected-violation config	NotReachedGapMissingEvidence is violated at unknown policy evidence after acceptance; evidence scope retained with no price	AssessmentWs301.gap-missing.expect-violation.cfg
-policy-gap-recovered	reachability witness	TLC expected-violation config	NotReachedGapRecovered is violated after policy evidence returns; explicit hygiene outcome remains unpriced	AssessmentWs301.gap-recovered.expect-violation.cfg
-policyGapRecover	ready → accepted → missing → recovered	AssessGapRecoveryAccepted, AssessGapRecoveryMissingEvidence, AssessGapRecoveryRestored	Exact accepted→missing→recovered policy observation sequence; each state retains bucket, evidence, observation period, and provenance; accepted/recovered hygiene and missing-policy unassessed outcomes have no price	public assess_report -> report_finding; `public_report_policy_gap_missing_evidence_then_recovery_is_isolated`
+# One expected invariant counterexample per adverse observation state; status 12 is TLC's invariant-violation exit code.
+# policy-gap-accepted: AssessGapRecoveryAccepted reaches the accepted hygiene finding with resource, evidence, interval, and source binding; no billable amount.
+AssessmentWs301.gap-accepted.expect-violation.cfg	12	Invariant NotReachedGapAccepted is violated.
+# policy-gap-missing: AssessGapRecoveryMissingEvidence reaches unknown policy evidence after acceptance; scope retained without price.
+AssessmentWs301.gap-missing.expect-violation.cfg	12	Invariant NotReachedGapMissingEvidence is violated.
+# policy-gap-recovered: AssessGapRecoveryRestored reaches the recovered explicit hygiene outcome; remains unpriced.
+AssessmentWs301.gap-recovered.expect-violation.cfg	12	Invariant NotReachedGapRecovered is violated.
+# The main AssessmentWs301.cfg is the positive safety model: its declared TypeOK and billing, provenance, publication, and recovery invariants must all hold.
