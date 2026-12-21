@@ -256,8 +256,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(c) : c \in Cases}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history
+vars == <<phase, call, public_result, consumer_result, history, publication, publication_history>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -267,6 +267,7 @@ Init ==
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
@@ -281,7 +282,7 @@ Evaluate ==
                  existing == SelectSeq(
                    publication,
                    LAMBDA item : item.check = result.check /\ item.subject = result.subject)
-             IN publication' =
+             IN LET publication_next ==
                   IF Scenario \in {"periodless-first", "periodless-last"}
                   THEN IF Scenario = "periodless-first"
                        THEN IF call = CallLimit
@@ -299,6 +300,8 @@ Evaluate ==
                             THEN existing[1]
                             ELSE Published(result))
                        ELSE current
+          IN /\ publication' = publication_next
+             /\ publication_history' = Append(publication_history, publication_next)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -366,6 +369,7 @@ TypeOK ==
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in Seq(PublicationDomain)
+    /\ publication_history \in Seq(Seq(PublicationDomain))
 
 ActiveCounterexampleWitness ==
     Result("cache-active").classification = "no-finding"
@@ -536,6 +540,7 @@ NoUnverifiedPublication ==
     ELSE OrdinaryNoUnverifiedPublication
 
 HistoryMatchesCalls ==
+    /\ Len(publication_history) = Len(history)
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
@@ -654,8 +659,10 @@ FailureWitness ==
     /\ history[1].subject = history[2].subject
     /\ history[2].subject = history[3].subject
     /\ history[1].subject = "cache-1"
-    /\ \A i \in 1..Len(publication) :
-         publication[i].check # CacheCheck \/ publication[i].subject # "cache-1"
+    /\ Len(publication_history) = 3
+    /\ publication_history[1] = <<Published(history[1])>>
+    /\ publication_history[2] = <<>>
+    /\ publication_history[3] = publication
     /\ publication = <<Published(history[3])>>
 
 EdgeWitness ==
