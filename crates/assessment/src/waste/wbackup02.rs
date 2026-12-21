@@ -242,6 +242,10 @@ verus! {
 
     /// The single threshold decision: a strictly positive delta at or above
     /// the threshold flags; everything else stays below threshold.
+    pub open spec fn price_at_or_above_threshold_spec(delta: i128, threshold: i128) -> bool {
+        delta > 0 && delta >= threshold
+    }
+
     pub open spec fn threshold_classification_spec(
         delta: i128,
         threshold: i128,
@@ -726,10 +730,10 @@ fn checked_product(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
-    verifier::when_used_as_spec(threshold_classification_spec)
+    verifier::when_used_as_spec(price_at_or_above_threshold_spec)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == threshold_classification_spec(delta, threshold),
+    result == price_at_or_above_threshold_spec(delta, threshold),
 ))]
 #[cfg_attr(
     flux,
@@ -762,8 +766,5 @@ fn policy_valid(policy: BackupPolicy) -> bool {
 }
 
 /// Shared evidence-to-savings adapter for this slice; see [`intake`] docs.
-#[path = "wbackup02/flux_core.rs"]
-mod flux_core;
-
 #[cfg(not(inventory_verus))]
 pub mod intake;
