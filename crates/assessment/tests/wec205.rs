@@ -97,6 +97,33 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
 }
 
 #[test]
+fn public_consumer_rejects_negative_reservation_and_asg_quantities() {
+    let negative_used = Evidence {
+        reservation: Some(ReservationSignal {
+            reserved_units: Some(1),
+            peak_used_units: Some(-1),
+        }),
+        ..reservation()
+    };
+    assert_eq!(
+        consume(PolicyId::UnusedCapacityReservation, negative_used).outcome,
+        Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+
+    let negative_peak = Evidence {
+        asg: Some(AsgSignal {
+            min_size: Some(1),
+            peak_in_service: Some(-1),
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, negative_peak).outcome,
+        Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+}
+
+#[test]
 fn both_policy_scope_failures_recover_only_to_unpriced_without_quote_authority() {
     for (id, invalid, valid, expected_evidence) in [
         (
@@ -640,14 +667,14 @@ proptest::proptest! {
         ..proptest::test_runner::Config::default()
     })]
 
-    // Small nonnegative domain keeps the independent arithmetic oracle bounded.
+    // Small signed domain keeps the independent arithmetic oracle bounded.
     #[test]
     fn bounded_policy_inputs_match_independent_oracle_and_batch_order(
-        left in 0_i128..=64,
-        right in 0_i128..=64,
+        left in -64_i128..=64,
+        right in -64_i128..=64,
     ) {
         let reservation_outcome = |reserved, used| {
-            if reserved <= 0 || used > reserved {
+            if reserved <= 0 || used < 0 || used > reserved {
                 Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if used != 0 {
                 Outcome::NoMatch
@@ -664,7 +691,9 @@ proptest::proptest! {
             }
         };
         let asg_outcome = |min_size, peak| {
-            if min_size <= peak {
+            if min_size < 0 || peak < 0 {
+                Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if min_size <= peak {
                 Outcome::NoMatch
             } else {
                 Outcome::Unpriced {
