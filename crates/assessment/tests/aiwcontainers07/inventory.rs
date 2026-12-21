@@ -562,7 +562,7 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
     )?;
     assert_eq!(
         recovered_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
 }
