@@ -974,6 +974,11 @@ pub enum MissingField {
 pub enum NotAssessedReason {
     MissingEvidence(MissingField),
     ConflictingEvidence,
+    ObservationIntervalMismatch {
+        observed_at_epoch_day: i64,
+        window_end_epoch_day: i64,
+        evidence_period_days: u64,
+    },
     IncompleteCoverage {
         source: &'static str,
         window_end_epoch_day: i64,
@@ -1068,6 +1073,7 @@ pub struct CheckResult {
     pub id: CheckId,
     pub disposition: Disposition,
     pub evidence: EvidenceSummary,
+    pub window_end_epoch_day: Observed<i64>,
     pub evidence_source: &'static str,
     pub evidence_reference: EvidenceReference,
     pub evidence_period: u64,
@@ -1514,6 +1520,7 @@ fn into_check_result(ev: &Wbackup01Evidence, publication: PublicationDecision) -
             age_days: publication.evidence.age_days,
             size_bytes: publication.evidence.size_bytes,
         },
+        window_end_epoch_day: ev.window_end_epoch_day,
         evidence_source: ev.evidence_source,
         evidence_reference: ev.evidence_reference,
         evidence_period: ev.evidence_period,
@@ -1523,12 +1530,64 @@ fn into_check_result(ev: &Wbackup01Evidence, publication: PublicationDecision) -
     }
 }
 
+#[cfg(not(inventory_verus))]
+fn observation_interval_matches(
+    window_end_epoch_day: Observed<i64>,
+    observed_at_ms: u64,
+    evidence_period: u64,
+) -> bool {
+    match window_end_epoch_day {
+        Observed::Known(window_end_epoch_day) => {
+            let observed_at_epoch_day = (observed_at_ms / 86_400_000) as i64;
+            let days_since_window_end =
+                observed_at_epoch_day as i128 - window_end_epoch_day as i128;
+            days_since_window_end >= 0 && days_since_window_end <= evidence_period as i128
+        }
+        Observed::Missing | Observed::Partial => false,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
+    let window_end_epoch_day = match ev.window_end_epoch_day {
+        Observed::Known(window_end) => window_end,
+        Observed::Missing | Observed::Partial => return None,
+    };
+    (!observation_interval_matches(
+        ev.window_end_epoch_day,
+        ev.observed_at_ms,
+        ev.evidence_period,
+    ))
+    .then_some(((ev.observed_at_ms / 86_400_000) as i64, window_end_epoch_day))
+}
+
 /// Classify one subject against one check. Returns
 /// [`NoFindingReason::NotEligible`] when the subject kind does not match the
 /// check's source, otherwise the shared publication decision is emitted.
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
-    into_check_result(ev, publication_for(check, ev.kind, ev.facts()))
+    let publication = match observation_interval_mismatch(ev) {
+        Some((observed_at_epoch_day, window_end_epoch_day)) => PublicationDecision {
+            id: check,
+            disposition: Disposition::NotAssessed(
+                NotAssessedReason::ObservationIntervalMismatch {
+                    observed_at_epoch_day,
+                    window_end_epoch_day,
+                    evidence_period_days: ev.evidence_period,
+                },
+            ),
+            evidence: PublicationEvidence {
+                age_days: None,
+                size_bytes: None,
+            },
+            economic_effect: EconomicEffect::NoEconomicClaim(
+                NoEconomicClaimReason::NoVerifiedOpportunity,
+            ),
+            remediation: None,
+        },
+        None => publication_for(check, ev.kind, ev.facts()),
+    };
+    into_check_result(ev, publication)
 }
 
 /// The consuming boundary: evaluates one subject and emits exactly the check
@@ -1536,10 +1595,7 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
 /// economic effect.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_wbackup01(ev: &Wbackup01Evidence) -> CheckResult {
-    into_check_result(
-        ev,
-        publication_for(check_for_kind(ev.kind), ev.kind, ev.facts()),
-    )
+    classify(check_for_kind(ev.kind), ev)
 }
 
 /// Why a wbackup01 result cannot be projected into the savings boundary.
@@ -1643,6 +1699,14 @@ fn check_disposition_binding(
     if !is_current_waste {
         return Err(ProjectionRejection::NotAWasteFinding);
     }
+    if !observation_interval_matches(
+        result.window_end_epoch_day,
+        result.observed_at_ms,
+        result.evidence_period,
+    ) {
+        return Err(ProjectionRejection::EvidenceProvenanceMismatch);
+    }
+
     if finding.subject_key() != result.evidence.snapshot_id.as_bytes()
         || finding.rule_id() != result.id.as_str().as_bytes()
     {
@@ -1725,6 +1789,11 @@ pub fn savings_recommendation_current_only<'view, 'data>(
             && provenance.evidence_reference() == result.evidence_reference
             && finding.period() == result.evidence_period
             && provenance.observation().observed_at_ms() == result.observed_at_ms
+            && observation_interval_matches(
+                result.window_end_epoch_day,
+                result.observed_at_ms,
+                result.evidence_period,
+            )
         {
             provenance_matched = Some(finding_view);
             break;
@@ -1790,9 +1859,7 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
             let (_, previous) = seen.get(index)?;
             let already_conflicting = matches!(
                 results.get(index).map(|kept| kept.disposition),
-                Some(Disposition::NotAssessed(
-                    NotAssessedReason::ConflictingEvidence
-                ))
+                Some(Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence))
             );
             Some(PreviousPublication {
                 index,
@@ -1800,7 +1867,22 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
                 already_conflicting,
             })
         });
-        match decide_pack_admission(previous, ev.facts()) {
+        let provenance_conflict = previous.is_some_and(|previous| {
+            !previous.already_conflicting
+                && seen.get(previous.index).is_some_and(|(_, earlier)| {
+                    earlier.evidence_source != ev.evidence_source
+                        || earlier.evidence_reference != ev.evidence_reference
+                        || earlier.evidence_period != ev.evidence_period
+                        || earlier.observed_at_ms != ev.observed_at_ms
+                })
+        });
+        match if provenance_conflict {
+            previous.map_or(PackAdmission::Admit, |previous| {
+                PackAdmission::MarkConflicting(previous.index)
+            })
+        } else {
+            decide_pack_admission(previous, ev.facts())
+        } {
             PackAdmission::Admit => {
                 seen.push((result.id, ev));
                 results.push(result);

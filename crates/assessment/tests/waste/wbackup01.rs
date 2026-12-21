@@ -38,6 +38,28 @@ use inventory_core::inventory::ResourceKey;
 const RDS_ARN: &str = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T1";
 const EBS_ARN: &str = "arn:aws:ec2:us-east-1:111122223333:snapshot/snap-T2";
 const SNAPSHOT_OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const SNAPSHOT_OBSERVED_AT_EPOCH_DAY: i64 = (SNAPSHOT_OBSERVED_AT_MS / 86_400_000) as i64;
+
+fn align_observation_days(
+    created: Observed<i64>,
+    window_end: Observed<i64>,
+) -> (Observed<i64>, Observed<i64>) {
+    match (created, window_end) {
+        (Observed::Known(created), Observed::Known(window_end)) => {
+            let age_days = window_end as i128 - created as i128;
+            let aligned_created = SNAPSHOT_OBSERVED_AT_EPOCH_DAY as i128 - age_days;
+            if let Ok(aligned_created) = i64::try_from(aligned_created) {
+                (
+                    Observed::Known(aligned_created),
+                    Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
+                )
+            } else {
+                (Observed::Known(created), Observed::Known(window_end))
+            }
+        }
+        (created, window_end) => (created, window_end),
+    }
+}
 
 fn rds_evidence(
     created: Observed<i64>,
@@ -45,6 +67,8 @@ fn rds_evidence(
     manual: Observed<bool>,
     protection: Observed<ProtectionState>,
 ) -> Wbackup01Evidence {
+    let (created_at_epoch_day, window_end_epoch_day) =
+        align_observation_days(created, window_end);
     Wbackup01Evidence {
         kind: ResourceKind::RdsDbSnapshot,
         snapshot_id: RDS_ARN.to_string(),
@@ -52,8 +76,8 @@ fn rds_evidence(
         evidence_reference: EvidenceReference::from_bytes([7; 32]),
         evidence_period: 30,
         observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
-        created_at_epoch_day: created,
-        window_end_epoch_day: window_end,
+        created_at_epoch_day,
+        window_end_epoch_day,
         manual,
         protection,
         size_bytes: Observed::Missing,
@@ -70,6 +94,8 @@ fn ebs_evidence(
     ami_referenced: Observed<bool>,
     volume_referenced: Observed<bool>,
 ) -> Wbackup01Evidence {
+    let (created_at_epoch_day, window_end_epoch_day) =
+        align_observation_days(created, window_end);
     Wbackup01Evidence {
         kind: ResourceKind::EbsSnapshot,
         snapshot_id: EBS_ARN.to_string(),
@@ -77,8 +103,8 @@ fn ebs_evidence(
         evidence_reference: EvidenceReference::from_bytes([8; 32]),
         evidence_period: 30,
         observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
-        created_at_epoch_day: created,
-        window_end_epoch_day: window_end,
+        created_at_epoch_day,
+        window_end_epoch_day,
         manual: Observed::Missing,
         protection: Observed::Missing,
         size_bytes: Observed::Known(10_737_418_240),
@@ -572,6 +598,95 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
     assert_eq!(ebs_pack.len(), 2);
     assert_eq!(ebs_pack[0].id, CheckId::UnreferencedEbsSnapshot);
     assert_eq!(ebs_pack[1].id, CheckId::OldManualDbSnapshot);
+}
+
+#[test]
+fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), Box<dyn Error>> {
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let first = ebs_p_evidence();
+    let mut stale = first.clone();
+    stale.evidence_reference = EvidenceReference::from_bytes([9; 32]);
+
+    for evidence in [[first.clone(), stale.clone()], [stale, first]] {
+        let pack = evaluate_pack(&evidence);
+        assert_eq!(pack.len(), 1);
+        assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        assert_eq!(
+            pack[0].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        );
+        assert_eq!(pack[0].evidence.age_days, None);
+        assert_eq!(pack[0].evidence.size_bytes, None);
+        assert_eq!(pack[0].remediation, None);
+        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+        assert_eq!(
+            recommendations_for_pack(
+                &view,
+                &evidence,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(ProjectionRejection::NotAWasteFinding),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn observation_window_must_match_the_provenance_interval() {
+    let mut evidence = old_manual_p_evidence();
+    evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30);
+    evidence.created_at_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 121);
+    let boundary = evaluate_wbackup01(&evidence);
+    assert!(matches!(
+        boundary.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::OldManualDbSnapshot,
+        }
+    ));
+
+    evidence = old_manual_p_evidence();
+    evidence.window_end_epoch_day = Observed::Known(91);
+    let result = evaluate_wbackup01(&evidence);
+    assert_eq!(result.id, CheckId::OldManualDbSnapshot);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+    assert_eq!(result.evidence.age_days, None);
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+
+    evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 31);
+    let result = evaluate_wbackup01(&evidence);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+
+    let mut ebs = ebs_p_evidence();
+    ebs.window_end_epoch_day = Observed::Known(91);
+    let result = evaluate_wbackup01(&ebs);
+    assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+    assert_eq!(result.evidence.age_days, None);
+    assert_eq!(result.evidence.size_bytes, None);
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+
+    let pack = evaluate_pack(&[ebs_p_evidence(), ebs]);
+    assert_eq!(pack.len(), 1);
+    assert_eq!(
+        pack[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+    );
+    assert_eq!(pack[0].evidence.age_days, None);
+    assert_eq!(pack[0].evidence.size_bytes, None);
+    assert_eq!(pack[0].economic_effect, no_verified_opportunity());
 }
 
 #[test]
