@@ -358,11 +358,11 @@ mod consumer {
             stable_id,
             read: read.then(|| DynamoDbCapacityQuoteSelector {
                 sku: "DDBREAD".to_string(),
-                dimension_code: "DDBREADDIM".to_string(),
+                dimension_code: "DDBREAD.TERM.DDBREADDIM".to_string(),
             }),
             write: write.then(|| DynamoDbCapacityQuoteSelector {
                 sku: "DDBWRITE".to_string(),
-                dimension_code: "DDBWRITEDIM".to_string(),
+                dimension_code: "DDBWRITE.TERM.DDBWRITEDIM".to_string(),
             }),
         }
     }
@@ -384,13 +384,13 @@ mod consumer {
                 read: input.evidence.read_capacity_unit_hours.map(|_| {
                     DynamoDbCapacityQuoteSelector {
                         sku: "DDBREAD".to_string(),
-                        dimension_code: "DDBREADDIM".to_string(),
+                        dimension_code: "DDBREAD.TERM.DDBREADDIM".to_string(),
                     }
                 }),
                 write: input.evidence.write_capacity_unit_hours.map(|_| {
                     DynamoDbCapacityQuoteSelector {
                         sku: "DDBWRITE".to_string(),
-                        dimension_code: "DDBWRITEDIM".to_string(),
+                        dimension_code: "DDBWRITE.TERM.DDBWRITEDIM".to_string(),
                     }
                 }),
             },

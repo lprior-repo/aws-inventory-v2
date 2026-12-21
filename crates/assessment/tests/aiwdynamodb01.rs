@@ -367,11 +367,11 @@ fn quote_selector(input: &DynamoDbInput) -> DynamoDbQuoteSelector {
         read: input
             .evidence
             .read_capacity_unit_hours
-            .map(|_| capacity_selector("DDBREAD", "DDBREADDIM")),
+            .map(|_| capacity_selector("DDBREAD", "DDBREAD.TERM.DDBREADDIM")),
         write: input
             .evidence
             .write_capacity_unit_hours
-            .map(|_| capacity_selector("DDBWRITE", "DDBWRITEDIM")),
+            .map(|_| capacity_selector("DDBWRITE", "DDBWRITE.TERM.DDBWRITEDIM")),
     }
 }
 
