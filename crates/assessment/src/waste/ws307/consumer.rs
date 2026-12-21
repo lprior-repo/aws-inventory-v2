@@ -5,11 +5,20 @@
 //! report finding is preserved as an explicit unknown, never converted into a
 //! priced recommendation from caller-supplied values.
 use crate::evidence::view::AssessmentView;
+use inventory_core::inventory::ResourceKey;
 
 use super::{
     AssessmentInput, CheckId, CollectedResult, Consumed, DependencyScope, HygieneEvidence,
     ResourceKind, assess, consume,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportObservation<'a> {
+    pub resource: &'a ResourceKey,
+    pub check: CheckId,
+    pub dependency_scope: Option<DependencyScope>,
+    pub evidence: HygieneEvidence,
+}
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ReportAssessmentError {
@@ -18,11 +27,15 @@ pub enum ReportAssessmentError {
 }
 
 /// Assess matching findings from the live report and consume exactly one
-/// outcome per (deployed resource, check ID). The only accepted IDs are this
-/// policy's stable finding IDs. Missing S3 observations, dependency scope,
-/// lookback, and authoritative S3 pricing remain explicit not-assessed
-/// results; the consumer never infers them from finding presence.
-pub fn assess_report(view: &AssessmentView<'_>) -> Result<Vec<Consumed>, ReportAssessmentError> {
+/// outcome per (deployed resource, check ID). Explicit observations are joined
+/// only by the report resource key and this policy's stable ID. Missing
+/// observations remain explicit unknowns; this boundary never accepts or
+/// infers a storage price. Callers must provide observations from their actual
+/// S3 collectors; no such adapter is registered in this assessment crate.
+pub fn assess_report(
+    view: &AssessmentView<'_>,
+    observations: &[ReportObservation<'_>],
+) -> Result<Vec<Consumed>, ReportAssessmentError> {
     let mut results = Vec::<CollectedResult>::new();
     for finding in view.findings() {
         for check in [CheckId::InventoryDestination, CheckId::AnalyticsExport] {
@@ -36,23 +49,43 @@ pub fn assess_report(view: &AssessmentView<'_>) -> Result<Vec<Consumed>, ReportA
                 continue;
             }
             let kind = ResourceKind::S3Bucket;
-            let evidence = HygieneEvidence {
-                successful_deliveries: None,
-                export_reads: None,
-                retained_gib: 0,
-                lookback_days: 0,
-                retention_lock: false,
-            };
+            let matching = observations.iter().filter(|observation| {
+                observation.resource == finding.resource() && observation.check == check
+            });
+            let mut matching = matching;
+            let observation = matching.next();
+            let evidence = observation.map_or(
+                HygieneEvidence {
+                    successful_deliveries: None,
+                    export_reads: None,
+                    retained_gib: 0,
+                    lookback_days: 0,
+                    retention_lock: false,
+                },
+                |observation| observation.evidence,
+            );
             let input = AssessmentInput {
                 subject_key,
                 kind,
-                dependency_scope: None::<DependencyScope>,
+                dependency_scope: observation.and_then(|observation| observation.dependency_scope),
                 evidence,
             };
             results
                 .try_reserve(1)
                 .map_err(|_| ReportAssessmentError::Allocation)?;
             results.push(assess(check, input));
+            for duplicate in matching {
+                let duplicate_input = AssessmentInput {
+                    subject_key,
+                    kind,
+                    dependency_scope: duplicate.dependency_scope,
+                    evidence: duplicate.evidence,
+                };
+                results
+                    .try_reserve(1)
+                    .map_err(|_| ReportAssessmentError::Allocation)?;
+                results.push(assess(check, duplicate_input));
+            }
         }
     }
 

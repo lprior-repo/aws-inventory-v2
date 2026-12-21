@@ -67,6 +67,62 @@ fn deployed_input(check: CheckId, subject_key: [u8; 16]) -> (result: AssessmentI
     }
 }
 
+fn verify_public_assess_no_rate_consumes_both_ids() -> (result: (Consumed, Consumed))
+    ensures
+        match result.0 {
+            Consumed::Deduplicated { result, duplicates } => {
+                &&& duplicates == 0
+                &&& result.subject_key() == [40u8;16]
+                &&& result.check() == CheckId::InventoryDestination
+                &&& result.evidence() == deployed_input(
+                    CheckId::InventoryDestination,
+                    [40u8;16],
+                ).evidence
+                &&& result.rate_per_gib_month() == None
+                &&& result.classification() == Classification::NotAssessed(
+                    NotAssessedReason::MissingRate,
+                )
+            },
+            _ => false,
+        },
+        match result.1 {
+            Consumed::Deduplicated { result, duplicates } => {
+                &&& duplicates == 0
+                &&& result.subject_key() == [40u8;16]
+                &&& result.check() == CheckId::AnalyticsExport
+                &&& result.evidence() == deployed_input(
+                    CheckId::AnalyticsExport,
+                    [40u8;16],
+                ).evidence
+                &&& result.rate_per_gib_month() == None
+                &&& result.classification() == Classification::NotAssessed(
+                    NotAssessedReason::MissingRate,
+                )
+            },
+            _ => false,
+        },
+{
+    reveal(ws307::assess_classification_spec);
+    reveal(ws307::classify_spec);
+    reveal(ws307::required_scope);
+    reveal(ws307::threshold_spec);
+    reveal(ws307::lookback_spec);
+    reveal(ws307::consume_spec);
+    reveal(ws307::scan_prefix);
+    let inventory = ws307::assess(
+        CheckId::InventoryDestination,
+        deployed_input(CheckId::InventoryDestination, [40u8;16]),
+    );
+    let analytics = ws307::assess(
+        CheckId::AnalyticsExport,
+        deployed_input(CheckId::AnalyticsExport, [40u8;16]),
+    );
+    (
+        consume(&[inventory], [40u8;16], CheckId::InventoryDestination),
+        consume(&[analytics], [40u8;16], CheckId::AnalyticsExport),
+    )
+}
+
 fn verify_inventory_deployed_witness() -> (result: CollectedResult)
     ensures
         result.subject_key() == [21u8;16],
@@ -424,6 +480,7 @@ fn verify_arithmetic_overflow_is_not_assessed() -> (result: Classification)
 }
 
 fn main() {
+    verify_public_assess_no_rate_consumes_both_ids();
     let inventory = verify_inventory_deployed_witness();
     assert(inventory.classification() == (Classification::Priced { monthly_savings: 60 }));
     let analytics = verify_analytics_deployed_witness();

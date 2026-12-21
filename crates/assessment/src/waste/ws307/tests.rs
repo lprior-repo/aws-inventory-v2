@@ -384,6 +384,108 @@ fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
 }
 
 #[test]
+fn no_rate_public_assessment_consumes_each_id_as_unknown() {
+    let subject = [10u8; 16];
+    let batch = CHECKS.map(|check| assess(check, input_for(subject, check, evidence_for(check))));
+    for (index, check) in CHECKS.into_iter().enumerate() {
+        let result = batch[index];
+        let unknown = Classification::NotAssessed(NotAssessedReason::MissingRate);
+        assert_eq!(result.subject_key(), subject);
+        assert_eq!(result.check(), check);
+        assert_eq!(result.id(), check.as_str());
+        assert_eq!(result.evidence(), evidence_for(check));
+        assert_eq!(result.rate_per_gib_month(), None);
+        assert_eq!(result.classification(), unknown);
+        assert_eq!(published(consume(&batch, subject, check)), result);
+        assert_eq!(
+            consume(&[result], subject, other_check(check)),
+            Consumed::Absent
+        );
+    }
+}
+
+#[test]
+fn public_assess_and_consume_reject_then_recover_without_stale_results() {
+    let subject = [14u8; 16];
+    for check in CHECKS {
+        let valid_input = input_for(subject, check, evidence_for(check));
+        let valid = assess(check, valid_input);
+        let active_input = input_for(subject, check, evidence_with_observation(check, Some(1)));
+        let rejected = assess(check, active_input);
+        let active = Classification::NotEligible(NotEligibleReason::Active);
+        assert_eq!(
+            valid.classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(rejected.classification(), active);
+        assert_eq!(
+            consume(&[valid, rejected], subject, check),
+            Consumed::Conflict { count: 2 }
+        );
+        assert_eq!(
+            published(consume(&[rejected], subject, check)).classification(),
+            active
+        );
+
+        let recovered = assess(check, valid_input);
+        assert_eq!(recovered, valid);
+        assert_eq!(published(consume(&[recovered], subject, check)), recovered);
+    }
+}
+
+fn other_check(check: CheckId) -> CheckId {
+    match check {
+        CheckId::InventoryDestination => CheckId::AnalyticsExport,
+        CheckId::AnalyticsExport => CheckId::InventoryDestination,
+    }
+}
+
+#[test]
+fn public_assess_no_rate_keeps_each_check_and_evidence_through_consume() {
+    let subject = [10u8; 16];
+    let results = CHECKS.map(|check| assess(check, input_for(subject, check, evidence_for(check))));
+    for check in CHECKS {
+        let result = published(consume(&results, subject, check));
+        assert_eq!(result.subject_key(), subject);
+        assert_eq!(result.check(), check);
+        assert_eq!(result.id(), check.as_str());
+        assert_eq!(result.evidence(), evidence_for(check));
+        assert_eq!(result.rate_per_gib_month(), None);
+        assert_eq!(
+            result.classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+    }
+}
+
+#[test]
+fn public_assess_adverse_result_after_success_conflicts_and_recovers_by_consuming_alone() {
+    let subject = [11u8; 16];
+    for check in CHECKS {
+        let valid = assess(check, input_for(subject, check, evidence_for(check)));
+        let active = assess(
+            check,
+            input_for(subject, check, evidence_with_observation(check, Some(1))),
+        );
+        assert_eq!(active.check(), check);
+        assert_eq!(active.id(), check.as_str());
+        assert_eq!(active.evidence(), evidence_with_observation(check, Some(1)));
+        assert_eq!(
+            active.classification(),
+            Classification::NotEligible(NotEligibleReason::Active)
+        );
+        assert_eq!(
+            consume(&[valid, active], subject, check),
+            Consumed::Conflict { count: 2 }
+        );
+        assert_eq!(published(consume(&[active], subject, check)), active);
+        let recovered = assess(check, input_for(subject, check, evidence_for(check)));
+        assert_eq!(recovered, valid);
+        assert_eq!(published(consume(&[recovered], subject, check)), recovered);
+    }
+}
+
+#[test]
 fn public_assessment_preserves_each_id_through_the_consumer() {
     let subject = [11u8; 16];
     let batch = CHECKS.map(|check| {
