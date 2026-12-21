@@ -28,6 +28,7 @@ const INTERVAL: Interval = Interval {
 };
 
 const SUBJECT: u64 = 41;
+const HEADER_ONLY_SAVINGS_CSV: &str = "account,amount,currency,period,coverage\r\n";
 
 fn report_view<'a>(
     findings: &'a [&'a Finding],
@@ -820,7 +821,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         "active EIP is omitted rather than retaining a stale decision",
     )?;
     ensure(
-        rejected.savings_csv().is_empty(),
+        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active EIP immediately clears savings",
     )?;
     for protection in [Protection::Protected, Protection::RetentionBlocked] {
@@ -838,7 +839,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             "EIP protection remains the current result",
         )?;
         ensure(
-            report.savings_csv().is_empty(),
+            report.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
             "protected EIP emits no cleanup savings",
         )?;
         let decision = report
@@ -867,7 +868,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         "active EIP after success publishes no stale result",
     )?;
     ensure(
-        rejected.savings_csv().is_empty(),
+        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active EIP after success publishes no savings",
     )?;
     ensure(
@@ -944,7 +945,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         "active NAT is omitted rather than retaining a stale decision",
     )?;
     ensure(
-        rejected.savings_csv().is_empty(),
+        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active NAT immediately clears savings",
     )?;
     for protection in [Protection::Protected, Protection::RetentionBlocked] {
@@ -962,7 +963,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             "NAT protection remains the current result",
         )?;
         ensure(
-            report.savings_csv().is_empty(),
+            report.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
             "protected NAT emits no cleanup savings",
         )?;
         let decision = report
@@ -992,7 +993,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         "active NAT after success publishes no stale result",
     )?;
     ensure(
-        rejected.savings_csv().is_empty(),
+        rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active NAT after success publishes no savings",
     )?;
     ensure(
