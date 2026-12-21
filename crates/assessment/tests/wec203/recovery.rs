@@ -57,32 +57,32 @@ fn assert_valid_adverse_counterexample_and_recovery(
         }
         _ => return Err("expected amount contract does not match check ID".into()),
     };
-    assert_eq!(
+    ensure_eq!(
         matches!(accepted, Classification::Priced { .. }),
         expected_classification
     );
-    assert!(accepted_csv.ends_with(expected_suffix.as_str()));
+    ensure!(accepted_csv.ends_with(expected_suffix.as_str()));
 
     let (rejected, rejected_csv) = publish(check, rejected, key, source)?;
-    assert_eq!(
+    ensure_eq!(
         rejected,
         Classification::NotAssessed(NotAssessedReason::MissingObservation),
     );
-    assert!(
+    ensure!(
         rejected_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
         "rejected input retained a prior amount: {rejected_csv}",
     );
 
     let (counterexample, counterexample_csv) = publish(check, counterexample, key, source)?;
-    assert_eq!(counterexample, Classification::NotEligible);
-    assert!(
+    ensure_eq!(counterexample, Classification::NotEligible);
+    ensure!(
         counterexample_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
         "active counterexample produced a match: {counterexample_csv}",
     );
 
     let (recovered, recovered_csv) = publish(check, valid, key, source)?;
-    assert_eq!(recovered, accepted);
-    assert_eq!(recovered_csv, accepted_csv);
+    ensure_eq!(recovered, accepted);
+    ensure_eq!(recovered_csv, accepted_csv);
     Ok(())
 }
 
@@ -109,13 +109,13 @@ fn duplicate_batch_publication_emits_one_row_per_check() -> Result<(), Box<dyn E
         &key,
         b"aws.ec2.instance-description+aws.pricing.offer-file",
     )?;
-    assert!(matches!(legacy_result, Classification::Priced { .. }));
-    assert_eq!(
+    ensure!(matches!(legacy_result, Classification::Priced { .. }));
+    ensure_eq!(
         legacy_csv.lines().count(),
         2,
         "header plus one legacy row: {legacy_csv}"
     );
-    assert!(legacy_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
+    ensure!(legacy_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
 
     let burstable = full_burstable(&case, &key)?;
     let (burst_result, burst_csv) = publish_batch(
@@ -124,16 +124,16 @@ fn duplicate_batch_publication_emits_one_row_per_check() -> Result<(), Box<dyn E
         &key,
         b"aws.ec2.instance-description+aws.cur.line-item",
     )?;
-    assert_eq!(
+    ensure_eq!(
         burst_result,
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
-    assert_eq!(
+    ensure_eq!(
         burst_csv.lines().count(),
         2,
         "header plus one burstable row: {burst_csv}"
     );
-    assert!(burst_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
+    ensure!(burst_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     Ok(())
 }
 
@@ -232,12 +232,12 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             None,
         )?;
         let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
-        assert_eq!(
+        ensure_eq!(
             outcome.classification,
             Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
         );
-        assert_eq!(outcome.savings_scaled(), None);
-        assert_eq!(
+        ensure_eq!(outcome.savings_scaled(), None);
+        ensure_eq!(
             wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
             None,
         );
@@ -256,11 +256,11 @@ fn assert_conflicting_duplicate_recovers(
     let (accepted, accepted_csv) = publish_batch(check, std::slice::from_ref(valid), key, source)?;
     let expected_suffix = match (check, expected_amount) {
         (CheckId::LegacyGenerationPriceGap, Some(amount)) => {
-            assert!(matches!(accepted, Classification::Priced { .. }));
+            ensure!(matches!(accepted, Classification::Priced { .. }));
             format!("123456789012,{amount},USD,monthly,known\r\n")
         }
         (CheckId::BurstableCreditPremium, None) => {
-            assert_eq!(
+            ensure_eq!(
                 accepted,
                 Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
             );
@@ -268,19 +268,21 @@ fn assert_conflicting_duplicate_recovers(
         }
         _ => return Err("expected amount contract does not match check ID".into()),
     };
-    assert!(accepted_csv.ends_with(expected_suffix.as_str()));
+    ensure!(accepted_csv.ends_with(expected_suffix.as_str()));
 
-    let error = publish_batch(check, &[valid.clone(), conflicting.clone()], key, source)
-        .expect_err("conflicting duplicate evidence was accepted");
-    assert_eq!(
+    let error = match publish_batch(check, &[valid.clone(), conflicting.clone()], key, source) {
+        Ok(_) => return Err("conflicting duplicate evidence was accepted".into()),
+        Err(error) => error,
+    };
+    ensure_eq!(
         error.downcast_ref::<wec203::EvidenceBatchError>(),
         Some(&wec203::EvidenceBatchError::ConflictingDuplicateEvidence),
     );
 
     let (recovered, recovered_csv) =
         publish_batch(check, std::slice::from_ref(valid), key, source)?;
-    assert_eq!(recovered, accepted);
-    assert_eq!(recovered_csv, accepted_csv);
+    ensure_eq!(recovered, accepted);
+    ensure_eq!(recovered_csv, accepted_csv);
     Ok(())
 }
 
@@ -307,7 +309,7 @@ fn deployed_type_and_raw_window_conflicts_reject_then_recover() -> Result<(), Bo
         deployed_instance_type: "t3a.small",
         ..valid.clone()
     };
-    assert_eq!(
+    ensure_eq!(
         wec203::assess_all(&valid),
         wec203::assess_all(&other_deployed)
     );
@@ -327,7 +329,7 @@ fn deployed_type_and_raw_window_conflicts_reject_then_recover() -> Result<(), Bo
         }),
         ..valid.clone()
     };
-    assert_eq!(
+    ensure_eq!(
         wec203::assess_all(&valid),
         wec203::assess_all(&shifted_window)
     );
@@ -355,11 +357,11 @@ fn conflicting_duplicate_evidence_returns_no_partial_results() -> Result<(), Box
         observation: None,
         ..valid.clone()
     };
-    assert!(matches!(
+    ensure!(matches!(
         wec203::assess_many(&[valid.clone(), rejected]),
         Err(wec203::EvidenceBatchError::ConflictingDuplicateEvidence),
     ));
     let recovered = wec203::assess_many(&[valid.clone()])?;
-    assert_eq!(total(&recovered), Some(2 * UNIT_SCALED));
+    ensure_eq!(total(&recovered), Some(2 * UNIT_SCALED));
     Ok(())
 }
