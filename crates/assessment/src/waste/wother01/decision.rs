@@ -2,16 +2,22 @@
 use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MetricUnit {
+    #[cfg_attr(flux, flux::variant(MetricUnit[0]))]
     Count,
+    #[cfg_attr(flux, flux::variant(MetricUnit[1]))]
     Percent,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int, value: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetricReading {
+    #[cfg_attr(flux, flux::variant((u64[@value]) -> MetricReading[0, value]))]
     Count(u64),
+    #[cfg_attr(flux, flux::variant((u32[@value]) -> MetricReading[1, value]))]
     PercentMilli(u32),
 }
 
@@ -23,28 +29,50 @@ pub struct Sample {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[0]))]
     InvalidLookback,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[1]))]
     InvalidWindow,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[2]))]
     InvalidIdentifier,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[3]))]
     EmptySeries,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[4]))]
     TooManySamples,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[5]))]
     DuplicateSample,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[6]))]
     OutOfOrderSample,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[7]))]
     TimestampOutOfRange,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[8]))]
     PartialWindow,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[9]))]
     ValueOutOfRange,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[10]))]
     WrongMetric,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[11]))]
     WrongSource,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[12]))]
     WrongUnit,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[13]))]
     WrongStatistic,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[14]))]
     WrongScope,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[15]))]
     PartialNodeCoverage,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[16]))]
     DuplicateNode,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[17]))]
     NodeOutOfScope,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[18]))]
     ClusterIdentityMismatch,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[19]))]
     RegionIdentityMismatch,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[20]))]
     ScopeIdentityMismatch,
 }
 
@@ -60,6 +88,7 @@ pub const DAY_MS: i64 = 86_400_000;
 /// Compare a validated count observation with its policy threshold.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value == threshold),))]
+#[cfg_attr(flux, flux::sig(fn(value: u64, threshold: u64) -> bool[value == threshold]))]
 pub(crate) fn count_at_threshold(value: u64, threshold: u64) -> bool {
     value == threshold
 }
@@ -67,6 +96,7 @@ pub(crate) fn count_at_threshold(value: u64, threshold: u64) -> bool {
 /// Compare a validated percent-in-milli observation with its policy threshold.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value == threshold),))]
+#[cfg_attr(flux, flux::sig(fn(value: u32, threshold: u32) -> bool[value == threshold]))]
 pub(crate) fn percent_at_threshold(value: u32, threshold: u32) -> bool {
     value == threshold
 }
@@ -149,7 +179,49 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == reading_threshold_spec(reading, unit, threshold),
 ))]
-fn reading_is_at_threshold(
+#[cfg_attr(
+    flux,
+    flux::sig(fn(
+        reading: MetricReading[@reading_kind, @reading_value],
+        unit: MetricUnit[@unit_kind],
+        threshold: MetricReading[@threshold_kind, @threshold_value],
+    ) -> Result<
+        bool[
+            if reading_kind == 0 && threshold_kind == 0 && unit_kind == 0
+                && reading_value <= 1000000000 && threshold_value <= 1000000000
+            {
+                reading_value == threshold_value
+            } else if reading_kind == 1 && threshold_kind == 1 && unit_kind == 1
+                && reading_value <= 100000 && threshold_value <= 100000
+            {
+                reading_value == threshold_value
+            } else {
+                true
+            }
+        ],
+        NotAssessedReason{code:
+            if (reading_kind == 0 && threshold_kind == 0 && unit_kind == 0
+                && reading_value <= 1000000000 && threshold_value <= 1000000000)
+                || (reading_kind == 1 && threshold_kind == 1 && unit_kind == 1
+                && reading_value <= 100000 && threshold_value <= 100000)
+            {
+                code == -1
+            } else if (reading_kind == 0 && threshold_kind == 0 && unit_kind == 0)
+                || (reading_kind == 1 && threshold_kind == 1 && unit_kind == 1)
+            {
+                code == 9
+            } else {
+                code == 12
+            }
+        }
+    >[
+        (reading_kind == 0 && threshold_kind == 0 && unit_kind == 0
+            && reading_value <= 1000000000 && threshold_value <= 1000000000)
+            || (reading_kind == 1 && threshold_kind == 1 && unit_kind == 1
+            && reading_value <= 100000 && threshold_value <= 100000)
+    ]
+))]
+pub(super) fn reading_is_at_threshold(
     reading: MetricReading,
     unit: MetricUnit,
     threshold: MetricReading,

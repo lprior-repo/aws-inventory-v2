@@ -307,7 +307,6 @@ pub struct RedshiftInput {
 
 pub const MAX_NODES: usize = 16;
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
-pub const LOOKBACK_DAYS: u16 = 30;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == spec::policy_spec(check)))]
@@ -368,34 +367,22 @@ pub(crate) fn valid_region_id(region_id: &str) -> bool {
     valid_identifier(region_id)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == spec::window_end_spec(start, days)))]
-fn window_end(start: i64, days: u16) -> Result<i64, NotAssessedReason> {
-    if days != LOOKBACK_DAYS {
-        return Err(NotAssessedReason::InvalidLookback);
-    }
-    if start < 0 || start % DAY_MS != 0 {
-        return Err(NotAssessedReason::InvalidWindow);
-    }
-    let span = (days as i64)
-        .checked_mul(DAY_MS)
-        .ok_or(NotAssessedReason::InvalidWindow)?;
-    start
-        .checked_add(span)
-        .ok_or(NotAssessedReason::InvalidWindow)
-}
-
 #[path = "wother01/decision.rs"]
 mod decision;
+#[path = "wother01/flux_core.rs"]
+mod flux_core;
+
+pub use flux_core::LOOKBACK_DAYS;
+use flux_core::window_end;
 
 #[cfg(inventory_verus)]
 pub(crate) mod spec;
 
-use decision::SeriesDecision;
 pub(crate) use decision::DAY_MS;
+use decision::SeriesDecision;
 pub use decision::{
-    MetricReading, MetricUnit, NotAssessedReason, Sample, MAX_COUNT, MAX_DAILY_POINTS,
-    MAX_PERCENT_MILLI,
+    MAX_COUNT, MAX_DAILY_POINTS, MAX_PERCENT_MILLI, MetricReading, MetricUnit, NotAssessedReason,
+    Sample,
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
