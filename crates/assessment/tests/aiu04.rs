@@ -8,6 +8,8 @@ use inventory_assessment::ownership::app::{
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_assessment::ownership::u04::{RepositoryOwnership, resolve_repository_ownership};
 use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId, ResourceKey};
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 use std::error::Error;
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -435,4 +437,121 @@ fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Er
             && source_ref.as_str() == "doc://mapping/reviewed"
     ));
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        rng_seed: RngSeed::Fixed(0xA1_04_2026),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn application_view_publishes_only_trusted_mapping_or_stack_evidence(
+        mapping_verified in any::<bool>(),
+        stack_verified in any::<bool>(),
+        case in 0_u8..24,
+    ) {
+        let resource = resource(&format!("u04-property-{case}"))
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let nodes = [resource.clone()];
+        let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Complete,
+            nodes: &nodes,
+            edges: &[],
+            evidence: &[],
+        }).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let mapping = ApprovedMapping::new(
+            format!("mapping:property-{case}"),
+            ApplicationId::parse("app:payments")
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            ServiceId::parse("payments")
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            None,
+            SourceRef::parse("doc://mapping/property")
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            mapping_verified,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let mut stack_relationships = Vec::new();
+        let mut stack_evidence = Vec::new();
+        if stack_verified {
+            stack_relationships.push(StackRelationship::new(
+                format!("stack:property-{case}"),
+                ApplicationId::parse("app:payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                ServiceId::parse("payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                None,
+                vec![resource.clone()],
+                SourceRef::parse("doc://stacks/property")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            ).map_err(|error| TestCaseError::fail(error.to_string()))?);
+            stack_evidence.push(StackRelationEvidence::new(
+                format!("stack:property-{case}"),
+                ApplicationId::parse("app:payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                ServiceId::parse("payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                None,
+                Relation::parse("ApplicationMember")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                SourceRef::parse("doc://stacks/property")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            ).map_err(|error| TestCaseError::fail(error.to_string()))?);
+        }
+        let input = ApplicationMembershipInput::new(
+            resource.clone(),
+            "payments-api".to_owned(),
+            vec![],
+            vec![mapping.clone()],
+            stack_evidence,
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let catalog = ServiceCatalogRef::new(
+            ServiceCatalogId::parse("catalog:workload")
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            vec![],
+            CatalogCoverage::Complete,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let approved_mappings = if mapping_verified { vec![mapping] } else { vec![] };
+        let view = ApplicationView::from_inputs(
+            &graph,
+            &[input],
+            SnapshotCoverage::Complete,
+            &catalog,
+            &approved_mappings,
+            &stack_relationships,
+            &policy().map_err(|error| TestCaseError::fail(error.to_string()))?,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let actual = view.repository_ownership_for(&resource, Some("app:tag"), Some("alice"));
+
+        if mapping_verified {
+            prop_assert!(matches!(
+                actual,
+                Some(RepositoryOwnership::Assigned {
+                    application_id: "app:payments",
+                    provenance: ApplicationProvenance::ApprovedTagMapping { mapping_id, .. },
+                    lower_tag: Some("app:tag"),
+                }) if mapping_id == format!("mapping:property-{case}")
+            ));
+        } else if stack_verified {
+            prop_assert!(matches!(
+                actual,
+                Some(RepositoryOwnership::Assigned {
+                    application_id: "app:payments",
+                    provenance: ApplicationProvenance::StackRelation { stack_id, .. },
+                    lower_tag: Some("app:tag"),
+                }) if stack_id == format!("stack:property-{case}")
+            ));
+        } else {
+            prop_assert_eq!(
+                actual,
+                Some(RepositoryOwnership::Unknown {
+                    tag: Some("app:tag"),
+                    author: Some("alice"),
+                })
+            );
+        }
+    }
 }
