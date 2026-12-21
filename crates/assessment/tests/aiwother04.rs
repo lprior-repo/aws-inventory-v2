@@ -1,0 +1,724 @@
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    MAX_CONFIDENCE_PERMILLE, ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
+};
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
+use inventory_assessment::report::csv::savings::BillingPeriod;
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wother04::{
+    BatchReportAmount, CheckId, Classification, DependencyScope, DirectoryEdition, DirectoryRate,
+    DirectoryState, EVIDENCE_SOURCE, NotAssessedReason, PriceDate, PriceQuote, PriceService,
+    PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit, ResolvedRates,
+    SubjectEvidence, SubjectKind, WorkspaceState, assess_other, assess_other_csv,
+    project_assessment_csv,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use serde_json::json;
+
+const SUBJECT: &str = "ws-1";
+const DIRECTORY: &str = "dir-1";
+const PERIOD: u64 = 17;
+const SCOPE: [u8; 32] = [9; 32];
+const REFERENCE: [u8; 32] = [7; 32];
+const ASSESSMENT_DAY: i128 = 739_689; // 2026-03-15
+const OBSERVED_AT_MS: u64 = 1_800_000_000_000;
+const REPORT_ACCOUNT: &str = "aws/123456789012";
+
+fn indexed_offer(family: &str, sku: &str, unit: &str, amount: &str) -> PriceIndex {
+    let rate_code = format!("{sku}-RATE");
+    let term_code = format!("{sku}-TERM");
+    let document = json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-15T00:00:00Z",
+        "products": {
+            (sku): {
+                "sku": sku,
+                "productFamily": family,
+                "attributes": {"regionCode": "us-east-1"}
+            }
+        },
+        "terms": {
+            "OnDemand": {
+                (sku): {
+                    (term_code): {
+                        "sku": sku,
+                        "offerTermCode": term_code,
+                        "effectiveDate": "2026-03-01T00:00:00Z",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            (rate_code.clone()): {
+                                "rateCode": rate_code,
+                                "description": "indexed public regression rate",
+                                "unit": unit,
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": {"USD": amount}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let bytes = serde_json::to_vec(&document).expect("fixture serializes");
+    ingest_offer_file(
+        Partition::Aws,
+        Region::parse("us-east-1").expect("region"),
+        &bytes,
+    )
+    .expect("indexed AWS offer")
+}
+
+fn workspace_index() -> PriceIndex {
+    indexed_offer("Amazon WorkSpaces", "WS-SKU", "Hrs", "0.000025")
+}
+
+fn directory_index() -> PriceIndex {
+    indexed_offer("AWS Directory Service", "DS-SKU", "Month", "0.01")
+}
+
+fn indexed_rate<'a>(index: &'a PriceIndex, sku: &'a str, code: &'a str) -> ResolvedRate<'a> {
+    let region = Region::parse("us-east-1").expect("region");
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z").expect("instant");
+    resolve_rate(
+        index,
+        RateQuery {
+            region: &region,
+            sku,
+            dimensions: &[("regionCode", "us-east-1")],
+            term_type: "OnDemand",
+            dimension_code: code,
+            currency: Currency::USD,
+            at,
+            tier: 0,
+        },
+    )
+    .expect("indexed USD rate resolves")
+}
+
+fn indexed_workspace_quote(index: &PriceIndex) -> PriceQuote {
+    let resolved = indexed_rate(index, "WS-SKU", "WS-SKU-RATE");
+    PriceQuote::from_indexed_rate(
+        index,
+        resolved,
+        PriceUnit::BundleHour,
+        PriceService::WorkSpaces,
+        PriceDate::new(ASSESSMENT_DAY).expect("assessment date"),
+        SCOPE,
+        PERIOD,
+    )
+    .expect("exact indexed hourly quote")
+}
+
+fn workspace_evidence_with_state(days: Option<i128>, state: WorkspaceState) -> SubjectEvidence {
+    SubjectEvidence {
+        kind: SubjectKind::Workspace,
+        evidence_reference: Some(REFERENCE),
+        period: Some(PERIOD),
+        pricing_scope: Some(SCOPE),
+        pricing_as_of: Some(PriceDate::new(ASSESSMENT_DAY).expect("assessment date")),
+        workspace_state: state,
+        directory_state: DirectoryState::Active,
+        edition: None,
+        unused_days: days,
+        active_dependencies: None,
+        retention_locked: false,
+        scope: DependencyScope::Unknown,
+    }
+}
+
+fn workspace_evidence(days: Option<i128>) -> SubjectEvidence {
+    workspace_evidence_with_state(days, WorkspaceState::Stopped)
+}
+
+fn workspace_rates(quote: PriceQuote) -> ResolvedRates {
+    ResolvedRates {
+        unused_bundle_hours: Some(40),
+        rate_per_hour_month: Some(25),
+        directory_fee: None,
+        pricing_evidence: Some(PricingEvidence {
+            unused_hours: Some(ProvenQuantity {
+                amount: 40,
+                unit: ProvenQuantityUnit::BundleHours,
+                evidence_reference: REFERENCE,
+                period: PERIOD,
+                scope: SCOPE,
+            }),
+            workspace_hourly_rate: Some(quote),
+            directory_count: None,
+            directory_monthly_rate: None,
+        }),
+    }
+}
+
+fn directory_evidence(days: Option<i128>) -> SubjectEvidence {
+    SubjectEvidence {
+        kind: SubjectKind::Directory,
+        evidence_reference: Some(REFERENCE),
+        period: Some(PERIOD),
+        pricing_scope: Some(SCOPE),
+        pricing_as_of: Some(PriceDate::new(ASSESSMENT_DAY).expect("assessment date")),
+        workspace_state: WorkspaceState::Unknown,
+        directory_state: DirectoryState::Active,
+        edition: Some(DirectoryEdition::MicrosoftAd),
+        unused_days: days,
+        active_dependencies: Some(0),
+        retention_locked: false,
+        scope: DependencyScope::DirectoryScope,
+    }
+}
+
+fn directory_rates() -> ResolvedRates {
+    ResolvedRates {
+        unused_bundle_hours: None,
+        rate_per_hour_month: None,
+        directory_fee: Some(DirectoryRate {
+            edition: DirectoryEdition::MicrosoftAd,
+            fee_per_month: 10,
+        }),
+        pricing_evidence: Some(PricingEvidence {
+            unused_hours: None,
+            workspace_hourly_rate: None,
+            directory_count: Some(ProvenQuantity {
+                amount: 1,
+                unit: ProvenQuantityUnit::DirectoryCount,
+                evidence_reference: REFERENCE,
+                period: PERIOD,
+                scope: SCOPE,
+            }),
+            directory_monthly_rate: None,
+        }),
+    }
+}
+
+fn resource_key(subject: &str, kind: &str) -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("account"),
+        region: Region::parse("us-east-1").expect("region"),
+        kind: Kind::parse(kind).expect("resource kind"),
+        id: ResourceId::new(subject).expect("resource ID"),
+    }
+}
+
+fn finding(subject: &str, rule: &str, kind: &str, amount: AmountBasis) -> (Finding, ResourceKey) {
+    let context = EvidenceContext::known(Eligibility::Eligible, REPORT_ACCOUNT.as_bytes())
+        .expect("known eligible scope");
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        MAX_CONFIDENCE_PERMILLE,
+        amount,
+    )
+    .expect("consistent finding envelope");
+    let fact = Finding::new(
+        rule.as_bytes(),
+        b"v1",
+        subject.as_bytes(),
+        EVIDENCE_SOURCE,
+        EvidenceReference::from_bytes(REFERENCE),
+        PERIOD,
+        envelope,
+    )
+    .expect("finding");
+    (fact, resource_key(subject, kind))
+}
+
+fn view_for(fact: &Finding, key: &ResourceKey) -> AssessmentView<'_> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        EVIDENCE_SOURCE,
+    )];
+    let mut builder = ViewBuilder::new();
+    builder
+        .add_section(SectionInput {
+            id: "wother04",
+            status: SectionStatus::Complete,
+            findings: std::slice::from_ref(fact),
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, EVIDENCE_SOURCE)],
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        })
+        .expect("complete assessment section");
+    builder.finish()
+}
+
+fn safe_report(view: &AssessmentView<'_>) -> ShareSafeReport<'_> {
+    share_view(
+        view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )
+    .expect("share-safe report with cost consent")
+}
+
+fn view_without_findings(key: &ResourceKey) -> AssessmentView<'_> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        EVIDENCE_SOURCE,
+    )];
+    let mut builder = ViewBuilder::new();
+    builder
+        .add_section(SectionInput {
+            id: "wother04",
+            status: SectionStatus::Complete,
+            findings: &[],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, EVIDENCE_SOURCE)],
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        })
+        .expect("complete section without a fabricated finding");
+    builder.finish()
+}
+
+fn amount(subject: &str, value: &str) -> [BatchReportAmount<'_>; 1] {
+    [BatchReportAmount {
+        subject,
+        amount: value,
+        currency: "USD",
+        period: BillingPeriod::Monthly,
+    }]
+}
+
+#[test]
+fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
+    let index = workspace_index();
+    let quote = indexed_workspace_quote(&index);
+    assert_eq!(quote.amount_micros(), 25);
+    assert_eq!(quote.currency(), *b"USD");
+    assert_eq!(quote.source_document_sha256(), index.source_sha256());
+    assert_eq!(quote.source_date().ordinal(), ASSESSMENT_DAY);
+    assert_ne!(quote.source_document_sha256(), [0; 32]);
+    assert_eq!(quote.unit(), PriceUnit::BundleHour);
+    assert_eq!(quote.service(), PriceService::WorkSpaces);
+    assert_eq!(quote.scope(), SCOPE);
+    assert_eq!(quote.period(), PERIOD);
+    assert_eq!(quote.source_offer_ordinal(), 0);
+    assert_eq!(quote.source_rate_ordinal(), 0);
+    assert_eq!(quote.effective_date().ordinal(), ASSESSMENT_DAY - 14);
+    assert_eq!(quote.assessment_date().ordinal(), ASSESSMENT_DAY);
+
+    let rates = workspace_rates(quote);
+    let valid = workspace_evidence(Some(30));
+    let rows = [(SUBJECT, valid)];
+    let mut assessments = assess_other(&rows, rates).expect("consumer assessment");
+    assert_eq!(assessments.len(), 1);
+    let accepted = assessments.remove(0);
+    assert_eq!(accepted.subject, SUBJECT);
+    assert_eq!(accepted.check, CheckId::IdleWorkspace);
+    assert_eq!(accepted.edition, None);
+    assert_eq!(
+        accepted.classification,
+        Classification::Priced {
+            monthly_savings: 1_000,
+            remediation: Some(inventory_assessment::waste::wother04::Remediation::StopWorkspace),
+        }
+    );
+
+    let (fact, key) = finding(
+        SUBJECT,
+        CheckId::IdleWorkspace.as_str(),
+        "AWS::WorkSpaces::Workspace",
+        AmountBasis::Gross { usd_micros: 1_000 },
+    );
+    let view = view_for(&fact, &key);
+    let safe = safe_report(&view);
+    let amount_rows = amount(SUBJECT, "0.001");
+    let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+        .expect("indexed, assessed workspace projects");
+    assert_eq!(report.assessments, [accepted]);
+    assert_eq!(
+        report.csv,
+        "account,amount,currency,period,coverage\r\n123456789012,0.001,USD,monthly,known\r\n"
+    );
+    assert_eq!(report.assessments[0].evidence_reference, Some(REFERENCE));
+    assert_eq!(report.assessments[0].period, Some(PERIOD));
+    assert_eq!(report.assessments[0].edition, None);
+    assert_eq!(
+        assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+            .expect("repeated accepted case")
+            .csv,
+        report.csv,
+    );
+    assert_eq!(
+        project_assessment_csv(&accepted, &view, &safe, "0.001").expect("individual projection"),
+        report.csv,
+    );
+
+    for (days, expected) in [
+        (Some(29), Classification::BelowThreshold { unused_days: 29 }),
+        (
+            None,
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+        ),
+    ] {
+        let adverse_rows = [(SUBJECT, workspace_evidence(days))];
+        let adverse = assess_other(&adverse_rows, rates).expect("adverse assessment");
+        assert_eq!(adverse.len(), 1);
+        assert_eq!(adverse[0].classification, expected);
+        assert_eq!(
+            project_assessment_csv(&adverse[0], &view, &safe, "0.001"),
+            Err(ProjectionError::NotPriced),
+        );
+        let adverse_report = assess_other_csv(&adverse_rows, rates, &view, &safe, &amount_rows)
+            .expect("adverse evidence remains explicitly unpriced");
+        assert_eq!(adverse_report.assessments[0].classification, expected);
+        assert_eq!(adverse_report.csv.matches("\r\n").count(), 1);
+        assert!(!adverse_report.csv.contains("0.001"));
+    }
+    let missing_identity = SubjectEvidence {
+        evidence_reference: None,
+        ..valid
+    };
+    let missing_identity_rows = [(SUBJECT, missing_identity)];
+    let missing_identity_assessment =
+        assess_other(&missing_identity_rows, rates).expect("missing required identity");
+    assert_eq!(missing_identity_assessment.len(), 1);
+    assert_eq!(
+        missing_identity_assessment[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingEvidenceIdentity),
+    );
+    let missing_identity_report =
+        assess_other_csv(&missing_identity_rows, rates, &view, &safe, &amount_rows)
+            .expect("missing identity produces no savings publication");
+    assert_eq!(
+        missing_identity_report.assessments,
+        missing_identity_assessment,
+    );
+    assert_eq!(missing_identity_report.csv.matches("\r\n").count(), 1);
+    assert!(!missing_identity_report.csv.contains("0.001"));
+    for days in [30, 31] {
+        let threshold_rows = [(SUBJECT, workspace_evidence(Some(days)))];
+        let threshold_assessment = assess_other(&threshold_rows, rates).expect("threshold case");
+        assert_eq!(threshold_assessment, [accepted]);
+        assert_eq!(
+            project_assessment_csv(&threshold_assessment[0], &view, &safe, "0.001")
+                .expect("threshold quote projects"),
+            report.csv,
+        );
+    }
+    let duplicate = [(SUBJECT, valid), (SUBJECT, valid)];
+    let deduplicated = assess_other(&duplicate, rates).expect("duplicate evidence");
+    assert_eq!(deduplicated, [accepted]);
+    let conflict = [(SUBJECT, valid), (SUBJECT, workspace_evidence(Some(31)))];
+    let conflicted = assess_other(&conflict, rates).expect("conflicting duplicate evidence");
+    assert_eq!(conflicted.len(), 1);
+    assert_eq!(
+        conflicted[0].classification,
+        Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+    );
+    let conflict_report = assess_other_csv(&conflict, rates, &view, &safe, &amount_rows)
+        .expect("conflicting workspace input publishes no partial result");
+    assert_eq!(conflict_report.assessments, conflicted);
+    assert_eq!(conflict_report.csv.matches("\r\n").count(), 1);
+    assert!(!conflict_report.csv.contains("0.001"));
+    let rejected_rows = [(
+        SUBJECT,
+        workspace_evidence_with_state(Some(30), WorkspaceState::Running),
+    )];
+    let rejected = assess_other(&rejected_rows, rates).expect("workspace running counterexample");
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].classification, Classification::NotEligible);
+    assert_eq!(
+        assess_other_csv(&rejected_rows, rates, &view, &safe, &amount_rows)
+            .expect("running workspace has no projected savings")
+            .csv
+            .matches("\r\n")
+            .count(),
+        1,
+    );
+    assert_eq!(
+        assess_other_csv(&duplicate, rates, &view, &safe, &amount_rows)
+            .expect("duplicate projects once")
+            .csv,
+        report.csv,
+    );
+    let recovered = assess_other(&rows, rates).expect("valid recovery after rejection");
+    assert_eq!(recovered, [accepted]);
+    assert_eq!(
+        assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+            .expect("valid report recovery")
+            .csv,
+        report.csv,
+    );
+
+    let locked = SubjectEvidence {
+        retention_locked: true,
+        ..valid
+    };
+    let locked_rows = [(SUBJECT, locked)];
+    let locked_assessment = assess_other(&locked_rows, rates).expect("retained workspace");
+    assert_eq!(
+        locked_assessment[0].classification,
+        Classification::Priced {
+            monthly_savings: 1_000,
+            remediation: None,
+        },
+    );
+}
+
+#[test]
+fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
+    let directory_price_index = directory_index();
+    let directory_resolved = indexed_rate(&directory_price_index, "DS-SKU", "DS-SKU-RATE");
+    assert_eq!(
+        directory_resolved.offer().product_family(),
+        Some("AWS Directory Service")
+    );
+    assert_eq!(directory_resolved.rate().unit(), "Month");
+    assert_eq!(directory_resolved.rate().amount().scaled_units(), 100_000);
+    // The public constructor currently rejects DirectoryMonth before inspecting the valid rate.
+    let directory_month = PriceQuote::from_indexed_rate(
+        &directory_price_index,
+        directory_resolved,
+        PriceUnit::DirectoryMonth,
+        PriceService::DirectoryService,
+        PriceDate::new(ASSESSMENT_DAY).expect("assessment date"),
+        SCOPE,
+        PERIOD,
+    );
+    assert_eq!(directory_month, None);
+
+    let rates = directory_rates();
+    let valid = directory_evidence(Some(30));
+    let rows = [(DIRECTORY, valid)];
+    let assessment = assess_other(&rows, rates).expect("directory assessment");
+    assert_eq!(assessment.len(), 1);
+    assert_eq!(assessment[0].check, CheckId::UnusedDirectory);
+    assert_eq!(assessment[0].subject, DIRECTORY);
+    assert_eq!(
+        assessment[0].classification,
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+    );
+    let key = resource_key(DIRECTORY, "AWS::DirectoryService::MicrosoftAD");
+    let view = view_without_findings(&key);
+    let safe = safe_report(&view);
+    let amount_rows = amount(DIRECTORY, "0.000001");
+    let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+        .expect("unpriced directory report");
+    assert_eq!(report.assessments, assessment);
+    assert_eq!(report.csv.matches("\r\n").count(), 1);
+    assert!(!report.csv.contains("0.000001"));
+    assert_eq!(
+        assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+            .expect("repeat explicit unpriced directory report"),
+        report,
+    );
+    assert_eq!(
+        project_assessment_csv(&assessment[0], &view, &safe, "0.000001"),
+        Err(ProjectionError::NotPriced),
+    );
+
+    let below = assess_other(&[(DIRECTORY, directory_evidence(Some(29)))], rates)
+        .expect("below-threshold directory");
+    let at_threshold = assess_other(&[(DIRECTORY, directory_evidence(Some(30)))], rates)
+        .expect("threshold directory");
+    assert_eq!(
+        at_threshold[0].classification,
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+    );
+    let above_threshold = assess_other(&[(DIRECTORY, directory_evidence(Some(31)))], rates)
+        .expect("above-threshold directory");
+    assert_eq!(
+        above_threshold[0].classification,
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+    );
+    assert_eq!(
+        below[0].classification,
+        Classification::BelowThreshold { unused_days: 29 }
+    );
+    let missing_scope = SubjectEvidence {
+        scope: DependencyScope::Unknown,
+        ..valid
+    };
+    let rejected = assess_other(&[(DIRECTORY, missing_scope)], rates).expect("scope rejection");
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+    );
+    let rejected_report = assess_other_csv(
+        &[(DIRECTORY, missing_scope)],
+        rates,
+        &view,
+        &safe,
+        &amount_rows,
+    )
+    .expect("missing directory scope publishes no partial saving");
+    assert_eq!(rejected_report.assessments, rejected);
+    assert_eq!(rejected_report.csv.matches("\r\n").count(), 1);
+    assert!(!rejected_report.csv.contains("0.000001"));
+    let active = SubjectEvidence {
+        active_dependencies: Some(1),
+        ..valid
+    };
+    let active_result = assess_other(&[(DIRECTORY, active)], rates).expect("active dependency");
+    assert_eq!(active_result[0].classification, Classification::NotEligible);
+    let active_report = assess_other_csv(&[(DIRECTORY, active)], rates, &view, &safe, &amount_rows)
+        .expect("active directory publishes no saving");
+    assert_eq!(active_report.assessments, active_result);
+    assert_eq!(active_report.csv.matches("\r\n").count(), 1);
+    assert!(!active_report.csv.contains("0.000001"));
+    let recovered =
+        assess_other(&rows, rates).expect("recovery preserves explicit unpriced reason");
+    assert_eq!(recovered, assessment);
+    let recovered_report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+        .expect("directory report recovers without a stale result");
+    assert_eq!(recovered_report.assessments, assessment);
+    assert_eq!(recovered_report.csv, report.csv);
+
+    for (subject, edition, kind) in [
+        (
+            DIRECTORY,
+            DirectoryEdition::MicrosoftAd,
+            "AWS::DirectoryService::MicrosoftAD",
+        ),
+        (
+            "dir-simple",
+            DirectoryEdition::SimpleAd,
+            "AWS::DirectoryService::SimpleAD",
+        ),
+    ] {
+        let directory = SubjectEvidence {
+            edition: Some(edition),
+            ..valid
+        };
+        let results = assess_other(&[(subject, directory)], rates).expect("deployed directory ID");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].subject, subject);
+        assert_eq!(results[0].check, CheckId::UnusedDirectory);
+        assert_eq!(
+            results[0].classification,
+            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+        );
+        assert_eq!(results[0].evidence_reference, Some(REFERENCE));
+        assert_eq!(results[0].period, Some(PERIOD));
+        let directory_key = resource_key(subject, kind);
+        let directory_view = view_without_findings(&directory_key);
+        let directory_safe = safe_report(&directory_view);
+        let duplicate_rows = [(subject, directory), (subject, directory)];
+        assert_eq!(
+            assess_other(&duplicate_rows, rates)
+                .expect("duplicate directory evidence yields one result"),
+            results,
+        );
+        let directory_report = assess_other_csv(
+            &[(subject, directory)],
+            rates,
+            &directory_view,
+            &directory_safe,
+            &amount(subject, "0.00001"),
+        )
+        .expect("single directory report");
+        assert_eq!(
+            assess_other_csv(
+                &duplicate_rows,
+                rates,
+                &directory_view,
+                &directory_safe,
+                &amount(subject, "0.00001"),
+            )
+            .expect("duplicate directory report"),
+            directory_report,
+        );
+        let unpriced = directory_report;
+        assert_eq!(unpriced.assessments, results);
+        assert_eq!(unpriced.csv.matches("\r\n").count(), 1);
+        assert!(!unpriced.csv.contains("0.00001"));
+        assert_eq!(
+            project_assessment_csv(&results[0], &directory_view, &directory_safe, "0.00001"),
+            Err(ProjectionError::NotPriced),
+        );
+        for (rejected_evidence, expected) in [
+            (
+                SubjectEvidence {
+                    unused_days: None,
+                    ..directory
+                },
+                Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+            ),
+            (
+                SubjectEvidence {
+                    scope: DependencyScope::Unknown,
+                    ..directory
+                },
+                Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+            ),
+            (
+                SubjectEvidence {
+                    active_dependencies: Some(1),
+                    ..directory
+                },
+                Classification::NotEligible,
+            ),
+        ] {
+            let rejected = assess_other(&[(subject, rejected_evidence)], rates)
+                .expect("directory adverse input");
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].subject, subject);
+            assert_eq!(rejected[0].classification, expected);
+            let rejected_report = assess_other_csv(
+                &[(subject, rejected_evidence)],
+                rates,
+                &directory_view,
+                &directory_safe,
+                &amount(subject, "0.00001"),
+            )
+            .expect("directory rejection has no partial publication");
+            assert_eq!(rejected_report.assessments, rejected);
+            assert_eq!(rejected_report.csv.matches("\r\n").count(), 1);
+            assert!(!rejected_report.csv.contains("0.00001"));
+        }
+        assert_eq!(
+            assess_other(&[(subject, directory)], rates).expect("directory recovery"),
+            results,
+        );
+        assert_eq!(unpriced.csv.matches("\r\n").count(), 1);
+        assert!(!unpriced.csv.contains("0.00001"));
+        assert_eq!(
+            assess_other_csv(
+                &[(subject, directory)],
+                rates,
+                &directory_view,
+                &directory_safe,
+                &amount(subject, "0.00001"),
+            )
+            .expect("directory recovery has no stale result"),
+            unpriced,
+        );
+    }
+}
