@@ -5,10 +5,7 @@ use crate::{
         app::{ApplicationGroup, ServiceId},
         report::{CoverageAsset, OwnershipReport},
     },
-    report::{
-        filter::{FilteredReport, ResourceMetadata},
-        sections::ReportSections,
-    },
+    report::{filter::FilteredReport, sections::ReportSections},
 };
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
@@ -56,8 +53,6 @@ pub enum OwnershipCoverageError {
     DuplicateBinding,
     #[error("assessment inventory section repeats a resource")]
     DuplicateInventoryResource,
-    #[error("resource service metadata disagrees with the supplied service group")]
-    MetadataServiceMismatch,
     #[error("resource is not a member of the supplied service group")]
     ResourceOutsideServiceGroup,
     #[error("ownership coverage binding is not in the assessment inventory section")]
@@ -74,7 +69,6 @@ pub(super) fn render_ownership_coverage(
     view: &AssessmentView<'_>,
     selected: &ReportSections<'_, '_>,
     filtered: &FilteredReport<'_, '_>,
-    metadata: &[ResourceMetadata<'_>],
     bindings: &[OwnershipCoverageBinding<'_>],
 ) -> Result<String, OwnershipCoverageError> {
     if bindings.len() > MAX_OWNERSHIP_COVERAGE_BINDINGS {
@@ -169,15 +163,6 @@ pub(super) fn render_ownership_coverage(
             let binding = ordered
                 .get(index)
                 .ok_or(OwnershipCoverageError::MissingBinding)?;
-            let metadata_service = metadata
-                .iter()
-                .find(|item| item.resource() == row.resource())
-                .and_then(ResourceMetadata::service);
-            let inventory_service =
-                inventory_core::inventory::ServiceId::parse(binding.service.as_str()).ok();
-            if inventory_service.as_ref() != metadata_service {
-                return Err(OwnershipCoverageError::MetadataServiceMismatch);
-            }
             if binding.deployed && row.eligibility() == Eligibility::Eligible {
                 assets.push(CoverageAsset {
                     service: binding.service,

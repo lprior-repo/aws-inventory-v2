@@ -240,7 +240,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         observed_at_ms: 1,
     })?;
     let report_view = report_builder.finish();
-    let metadata = [ResourceMetadata::new(&service, Some(&service_id), None)];
+    let aws_service_id = inventory_core::inventory::ServiceId::parse("ecs")?;
+    let metadata = [ResourceMetadata::new(&service, Some(&aws_service_id), None)];
     let report_accounts = [service.account.clone()];
     let report_resources = [service.id.clone()];
     let redaction = RedactionPolicy::new(&report_accounts, &report_resources, &[]);
@@ -290,25 +291,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     );
     let rendered = accepted_report.render();
     assert_eq!(composed_coverage, rendered);
-    let mismatched_service = inventory_core::inventory::ServiceId::parse("other-service")?;
-    let mismatched_metadata = [ResourceMetadata::new(
-        &service,
-        Some(&mismatched_service),
-        None,
-    )];
-    assert!(matches!(
-        compose_report_with_ownership(
-            &report_view,
-            &inventory_template,
-            ReportFilter::default(),
-            &mismatched_metadata,
-            &redaction,
-            &[accepted_binding],
-        ),
-        Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(
-            inventory_assessment::report::ownership_coverage::OwnershipCoverageError::MetadataServiceMismatch
-        ))
-    ));
     assert!(
         rendered.contains(
             "service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"
@@ -600,6 +582,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         mismatched,
         Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ResourceOutsideServiceGroup)
     ));
+    assert_eq!(composed.ownership_coverage(), Some(rendered.as_str()));
     let unrelated_query = InheritedOwnershipQuery {
         resource: &owner_resource,
         account_class: AccountClass::Dedicated,
