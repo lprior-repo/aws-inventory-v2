@@ -355,11 +355,10 @@ impl ResourceTable {
         }
         // A selection the window hides moves to the first shown row, so the
         // inspector never describes a row the table does not show.
-        let hidden = self.data.selected_row().is_some_and(|selected| {
-            !self
-                .display_rows()
-                .any(|row| row.key == selected.key)
-        });
+        let hidden = self
+            .data
+            .selected_row()
+            .is_some_and(|selected| !self.display_rows().any(|row| row.key == selected.key));
         if hidden && let Some(row) = self.display_row(0).cloned() {
             self.data.select_row(row);
         }

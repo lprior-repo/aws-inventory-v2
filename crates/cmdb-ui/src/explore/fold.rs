@@ -939,7 +939,10 @@ mod tests {
             vec![link("root", "a000", "uses")],
         ));
 
-        assert!(!merge.limit_reached, "a load adding no new node was refused");
+        assert!(
+            !merge.limit_reached,
+            "a load adding no new node was refused"
+        );
         assert!(graph.expanded.contains("a000"));
         assert_eq!(graph.held(), MAX_HELD - 1);
     }

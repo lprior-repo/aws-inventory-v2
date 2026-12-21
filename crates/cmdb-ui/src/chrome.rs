@@ -477,8 +477,8 @@ fn tag_observation_summary(row: &Row) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        chip_text, displayed_options, format_utc_millis, last_changed_text, tag_observation_summary,
-        tag_summary,
+        chip_text, displayed_options, format_utc_millis, last_changed_text,
+        tag_observation_summary, tag_summary,
     };
     use crate::data::{Facet, Row};
 
