@@ -146,7 +146,7 @@ pub fn assess_deployed(
             evidence: stopped,
         });
     }
-    let mut assessment = assess(&inputs);
+    let mut assessment = assess_all(&inputs);
     for (index, db) in deployed.iter().enumerate() {
         if deployed.iter().enumerate().any(|(other_index, other)| {
             other_index != index && other.subject == db.subject && other != db
@@ -166,17 +166,13 @@ pub fn assess_deployed(
             }
         }
     }
-    let mut published = Vec::with_capacity(assessment.items.len());
-    for item in assessment.items {
-        if item.classification != Classification::NotEligible {
-            published.push(item);
-        }
-    }
-    assessment.items = published;
+    assessment
+        .items
+        .retain(|item| item.classification != Classification::NotEligible);
     assessment
 }
 
-/// One subject/ID result. Results preserve explicit unknown and ineligible cases.
+/// One subject/ID result emitted for an eligible or not-assessed observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResultItem {
     pub check: CheckId,
@@ -227,11 +223,17 @@ fn cleanup_guidance(
     }
 }
 
-/// Evaluate deterministic fixture/live evidence. Duplicate evidence for the
-/// same subject and ID produces one item; conflicting duplicates fail closed as
-/// unknown. Each call builds fresh outputs, so a rejected call cannot inherit a
-/// prior successful publication.
+/// Evaluate deterministic evidence and omit classifications that are not
+/// eligible for a published assessment. Use [`classify`] to inspect eligibility.
 pub fn assess(inputs: &[Input]) -> Assessment {
+    let mut assessment = assess_all(inputs);
+    assessment
+        .items
+        .retain(|item| item.classification != Classification::NotEligible);
+    assessment
+}
+
+fn assess_all(inputs: &[Input]) -> Assessment {
     let mut items: Vec<ResultItem> = Vec::new();
     let mut conflicts: Vec<bool> = Vec::new();
     for input in inputs {
@@ -363,10 +365,7 @@ mod tests {
             check: CheckId::StoppedRetainedCapacity,
             evidence: before,
         }]);
-        assert_eq!(
-            item_at(&rejected, 0)?.classification,
-            Classification::NotEligible
-        );
+        assert!(rejected.items.is_empty());
         let reserved = evidence(1, Lifecycle::Available);
         let stopped = evidence(2, Lifecycle::Stopped);
         let result = assess(&[
@@ -442,10 +441,7 @@ mod tests {
             check: CheckId::UnmatchedReservedDb,
             evidence: wrong_scope,
         }]);
-        assert_eq!(
-            item_at(&scope_rejected, 0)?.classification,
-            Classification::NotEligible
-        );
+        assert!(scope_rejected.items.is_empty());
         Ok(())
     }
 
@@ -490,14 +486,7 @@ mod tests {
             check: CheckId::StoppedRetainedCapacity,
             evidence: ineligible,
         }]);
-        assert_eq!(
-            item_at(&ineligible_result, 0)?.classification,
-            Classification::NotEligible
-        );
-        assert_eq!(
-            item_at(&ineligible_result, 0)?.cleanup_guidance,
-            CleanupGuidance::NotApplicable
-        );
+        assert!(ineligible_result.items.is_empty());
 
         let mut recovered = ineligible;
         recovered.status_age_hours = Some(STOPPED_THRESHOLD_HOURS);
@@ -931,18 +920,15 @@ mod tests {
 
         let mut active = stopped;
         active.lifecycle = Lifecycle::Available;
+        assert_eq!(
+            classify(CheckId::StoppedRetainedCapacity, active),
+            Classification::NotEligible
+        );
         let rejected = assess(&[Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: active,
         }]);
-        assert_eq!(
-            item_at(&rejected, 0)?.classification,
-            Classification::NotEligible
-        );
-        assert_eq!(
-            item_at(&rejected, 0)?.cleanup_guidance,
-            CleanupGuidance::NotApplicable
-        );
+        assert!(rejected.items.is_empty());
         Ok(())
     }
 }

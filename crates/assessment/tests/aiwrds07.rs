@@ -19,26 +19,36 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 const SOURCE: &[u8] = b"aws/rds/instances";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
-fn threshold(check: CheckId) -> i128 {
+fn threshold(check: CheckId) -> Result<i128, Box<dyn std::error::Error>> {
     POLICIES
         .iter()
         .find(|policy| policy.id == check)
         .map(|policy| policy.threshold_hours)
-        .unwrap_or_else(|| panic!("RDS policy must exist"))
+        .ok_or_else(|| std::io::Error::other("RDS policy missing").into())
+}
+
+fn adjacent_hour(value: i128, delta: i128) -> Result<i128, Box<dyn std::error::Error>> {
+    value
+        .checked_add(delta)
+        .ok_or_else(|| std::io::Error::other("policy threshold overflow").into())
 }
 
 macro_rules! test_value {
     ($result:expr) => {
-        $result.unwrap_or_else(|error| panic!("test setup failed: {error}"))
+        $result?
     };
 }
 
-fn at<T>(items: &[T], index: usize) -> Result<&T, &'static str> {
-    items.get(index).ok_or("test fixture element missing")
+fn at<T>(items: &[T], index: usize) -> Result<&T, Box<dyn std::error::Error>> {
+    items
+        .get(index)
+        .ok_or_else(|| std::io::Error::other("test fixture element missing").into())
 }
 
-fn at_mut<T>(items: &mut [T], index: usize) -> Result<&mut T, &'static str> {
-    items.get_mut(index).ok_or("test fixture element missing")
+fn at_mut<T>(items: &mut [T], index: usize) -> Result<&mut T, Box<dyn std::error::Error>> {
+    items
+        .get_mut(index)
+        .ok_or_else(|| std::io::Error::other("test fixture element missing").into())
 }
 
 fn scope() -> ReservationScope {
@@ -118,17 +128,20 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
-fn deployed(key: &ResourceKey, lifecycle: Lifecycle) -> DeployedDb {
-    DeployedDb {
+fn deployed(
+    key: &ResourceKey,
+    lifecycle: Lifecycle,
+) -> Result<DeployedDb, Box<dyn std::error::Error>> {
+    Ok(DeployedDb {
         subject: *key.digest().as_bytes(),
         scope: Some(scope()),
         lifecycle,
-        status_age_hours: Some(threshold(CheckId::StoppedRetainedCapacity)),
+        status_age_hours: Some(threshold(CheckId::StoppedRetainedCapacity)?),
         continuously_stopped: Some(lifecycle == Lifecycle::Stopped),
         retained_storage_gib: Some(100),
         deletion_protected: Some(false),
         backup_retention_blocks_deletion: Some(false),
-    }
+    })
 }
 
 fn reservation() -> ReservedDbScope {
@@ -148,7 +161,8 @@ fn window(lookback_hours: i128, observed_hours: i128) -> Option<ObservationWindo
 }
 
 #[test]
-fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
+fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
+-> Result<(), Box<dyn std::error::Error>> {
     let unmatched_key = test_value!(resource("db-unmatched"));
     let stopped_key = test_value!(resource("db-stopped"));
     let keys = [unmatched_key.clone(), stopped_key.clone()];
@@ -167,26 +181,26 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
         .find(|finding| {
             finding.finding().rule_id() == CheckId::UnmatchedReservedDb.as_str().as_bytes()
         })
-        .unwrap_or_else(|| panic!("unmatched finding missing"));
+        .ok_or("unmatched finding missing")?;
     let stopped_finding = view
         .findings()
         .find(|finding| {
             finding.finding().rule_id() == CheckId::StoppedRetainedCapacity.as_str().as_bytes()
         })
-        .unwrap_or_else(|| panic!("stopped finding missing"));
+        .ok_or("stopped finding missing")?;
     let rows = [
         BoundDeployedDb {
             finding: unmatched_finding,
-            deployed: deployed(&unmatched_key, Lifecycle::Available),
+            deployed: test_value!(deployed(&unmatched_key, Lifecycle::Available)),
         },
         BoundDeployedDb {
             finding: stopped_finding,
-            deployed: deployed(&stopped_key, Lifecycle::Stopped),
+            deployed: test_value!(deployed(&stopped_key, Lifecycle::Stopped)),
         },
     ];
     let reservations = [reservation()];
-    let unmatched_hours = threshold(CheckId::UnmatchedReservedDb);
-    let stopped_hours = threshold(CheckId::StoppedRetainedCapacity);
+    let unmatched_hours = test_value!(threshold(CheckId::UnmatchedReservedDb));
+    let stopped_hours = test_value!(threshold(CheckId::StoppedRetainedCapacity));
     let accepted = test_value!(assess_report(
         &view,
         &rows,
@@ -198,12 +212,12 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
         .items()
         .iter()
         .find(|item| item.check() == CheckId::UnmatchedReservedDb)
-        .unwrap_or_else(|| panic!("unmatched result missing"));
+        .ok_or("unmatched result missing")?;
     let stopped = accepted
         .items()
         .iter()
         .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
-        .unwrap_or_else(|| panic!("stopped result missing"));
+        .ok_or("stopped result missing")?;
     assert_eq!(
         unmatched.evidence().subject,
         *unmatched_key.digest().as_bytes()
@@ -353,7 +367,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
             .items()
             .iter()
             .find(|item| item.check() == check)
-            .unwrap_or_else(|| panic!("missing-window ID result missing"));
+            .ok_or("missing-window ID result missing")?;
         assert_eq!(
             item.evidence().subject,
             if check == CheckId::UnmatchedReservedDb {
@@ -401,7 +415,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
             .items()
             .iter()
             .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
-            .unwrap_or_else(|| panic!("guarded stopped result missing"));
+            .ok_or("guarded stopped result missing")?;
         assert_eq!(
             guarded_stopped.classification(),
             Classification::Unpriced {
@@ -423,7 +437,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
         .items()
         .iter()
         .find(|item| item.check() == CheckId::UnmatchedReservedDb)
-        .unwrap_or_else(|| panic!("scope-affected result missing"));
+        .ok_or("scope-affected result missing")?;
     assert_eq!(
         affected.evidence().subject,
         *unmatched_key.digest().as_bytes()
@@ -436,7 +450,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
         .items()
         .iter()
         .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
-        .unwrap_or_else(|| panic!("unaffected result missing"));
+        .ok_or("unaffected result missing")?;
     assert_eq!(unaffected.classification(), stopped.classification());
     let recovered_after_scope = test_value!(assess_report(
         &view,
@@ -531,7 +545,10 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
     let historical_view = historical_builder.finish();
     let historical_sections = historical_view.historical_sections();
     assert_eq!(historical_sections.len(), 1);
-    let historical = historical_sections[0].findings()[0];
+    let historical = *historical_sections
+        .first()
+        .and_then(|section| section.findings().first())
+        .ok_or_else(|| std::io::Error::other("historical finding missing"))?;
     let historical_row = BoundDeployedDb {
         finding: historical,
         deployed: test_value!(at(&rows, 0)).deployed,
@@ -552,16 +569,18 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
         window(unmatched_hours, stopped_hours),
     ));
     assert_eq!(recovered_after_rejection.items(), accepted.items());
+    Ok(())
 }
 
 #[test]
-fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
+fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
+-> Result<(), Box<dyn std::error::Error>> {
     let key = test_value!(resource("db-boundary"));
-    let available = deployed(&key, Lifecycle::Available);
-    let stopped = deployed(&key, Lifecycle::Stopped);
+    let available = test_value!(deployed(&key, Lifecycle::Available));
+    let stopped = test_value!(deployed(&key, Lifecycle::Stopped));
     let reservations = [reservation()];
-    let unmatched_hours = threshold(CheckId::UnmatchedReservedDb);
-    let stopped_hours = threshold(CheckId::StoppedRetainedCapacity);
+    let unmatched_hours = test_value!(threshold(CheckId::UnmatchedReservedDb));
+    let stopped_hours = test_value!(threshold(CheckId::StoppedRetainedCapacity));
     let accepted_unmatched = assess_deployed(
         &[available],
         &reservations,
@@ -588,8 +607,12 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
         }
     );
+    let unmatched_below_hour = test_value!(adjacent_hour(unmatched_hours, -1));
+    let unmatched_above_hour = test_value!(adjacent_hour(unmatched_hours, 1));
+    let stopped_below_hour = test_value!(adjacent_hour(stopped_hours, -1));
+    let stopped_above_hour = test_value!(adjacent_hour(stopped_hours, 1));
     let below_unmatched = Evidence {
-        lookback_hours: Some(unmatched_hours - 1),
+        lookback_hours: Some(unmatched_below_hour),
         ..unmatched_evidence
     };
     assert_eq!(
@@ -597,7 +620,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
     );
     let below_observed = Evidence {
-        observed_hours: Some(unmatched_hours - 1),
+        observed_hours: Some(unmatched_below_hour),
         ..unmatched_evidence
     };
     assert_eq!(
@@ -605,7 +628,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
     );
     let above_unmatched = Evidence {
-        lookback_hours: Some(unmatched_hours + 1),
+        lookback_hours: Some(unmatched_above_hour),
         ..unmatched_evidence
     };
     assert_eq!(
@@ -619,14 +642,14 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
         (
             0,
             Evidence {
-                lookback_hours: Some(stopped_hours - 1),
+                lookback_hours: Some(stopped_below_hour),
                 ..stopped_evidence
             },
         ),
         (
             1,
             Evidence {
-                observed_hours: Some(stopped_hours - 1),
+                observed_hours: Some(stopped_below_hour),
                 ..stopped_evidence
             },
         ),
@@ -640,11 +663,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
     }
     for above in [
         Evidence {
-            lookback_hours: Some(stopped_hours + 1),
+            lookback_hours: Some(stopped_above_hour),
             ..stopped_evidence
         },
         Evidence {
-            observed_hours: Some(stopped_hours + 1),
+            observed_hours: Some(stopped_above_hour),
             ..stopped_evidence
         },
     ] {
@@ -668,15 +691,25 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
         }
     );
     let below_stopped = Evidence {
-        status_age_hours: Some(stopped_hours - 1),
+        status_age_hours: Some(stopped_below_hour),
         ..stopped_evidence
     };
     assert_eq!(
         classify(CheckId::StoppedRetainedCapacity, below_stopped),
         Classification::NotEligible
     );
+    let below_stopped_fixture = assess(&[Input {
+        check: CheckId::StoppedRetainedCapacity,
+        evidence: below_stopped,
+    }]);
+    assert!(below_stopped_fixture.items.is_empty());
+    let below_stopped_report = assess(&[Input {
+        check: CheckId::StoppedRetainedCapacity,
+        evidence: below_stopped,
+    }]);
+    assert!(below_stopped_report.items.is_empty());
     let above_stopped = Evidence {
-        status_age_hours: Some(stopped_hours + 1),
+        status_age_hours: Some(stopped_above_hour),
         ..stopped_evidence
     };
     assert_eq!(
@@ -710,6 +743,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges() {
         classify(CheckId::StoppedRetainedCapacity, active_stopped),
         Classification::NotEligible
     );
+    let active_stopped_report = assess(&[Input {
+        check: CheckId::StoppedRetainedCapacity,
+        evidence: active_stopped,
+    }]);
+    assert!(active_stopped_report.items.is_empty());
 
     let both = assess(&[
         Input {
