@@ -104,6 +104,8 @@ fn witness_endpoint_priced() {
     assert(decision == Decision::Priced { amount_minor: 100 });
     assert(result.decision == Decision::Priced { amount_minor: 100 });
     assert(result.decision == decision);
+    assert(result.id == PolicyId::UnreferencedEndpoint);
+    assert(result.evidence == evidence());
     assert(result.guidance == Guidance::ReviewRemediation);
 }
 
@@ -117,6 +119,8 @@ fn witness_missing_scope_unknown() {
         charge_exec(Some(100)),
     );
     assert(result.decision == Decision::Unknown(UnknownReason::MissingDependencyScope));
+    assert(result.id == PolicyId::UnreferencedEndpoint);
+    assert(result.evidence == missing_scope());
     assert(result.guidance == Guidance::None);
     assert(result.savings_minor() == None);
 }
@@ -140,6 +144,8 @@ fn witness_address_boundary() {
         charge_exec(below_minor),
     );
     assert(at.decision == Decision::Priced { amount_minor: 200 });
+    assert(at.id == PolicyId::DisabledRegionRetainedAddress);
+    assert(at.evidence == evidence());
     assert(at.savings_minor() == Some(200));
     assert(below.decision == Decision::BelowThreshold { amount_minor: 199 });
     assert(below.savings_minor() == None);

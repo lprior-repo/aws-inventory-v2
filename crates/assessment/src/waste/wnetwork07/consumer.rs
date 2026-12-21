@@ -6,6 +6,7 @@ use super::{
     HOUR_SCALE, Interval, LOOKBACK_HOURS, NetworkKind, POLICIES, Policy, PolicyId, PriceSource,
     UnknownReason, UnpricedReason, assess, policy_kind, scaled_to_minor,
 };
+use crate::evidence::view::{AssessmentView, FindingView};
 use crate::ops::networking_cost::{
     NetworkingCostError, NetworkingEvidence, resolve_networking_price,
 };
@@ -13,6 +14,10 @@ use crate::prices::p01::{Currency, Money};
 use crate::prices::p02::PriceIndex;
 use crate::prices::p06::{ComponentCharge, NetworkingComponent};
 use crate::prices::quote::UnpricedReason as QuoteUnpricedReason;
+use crate::report::csv::savings::{
+    BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsRecommendationInput, encode_savings_csv,
+};
+use crate::report::redaction::ShareSafeReport;
 use inventory_core::inventory::{Region, ResourceKey};
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -113,10 +118,130 @@ pub struct NetworkReport {
     pub total_savings_minor: i128,
 }
 
-/// Consume and atomically publish a batch of network policy observations.
-/// An error returns no partial report; conflicting observations suppress the
-/// affected subject's price, while identical duplicates and later recovery
-/// follow `Publication` semantics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishedNetworkReport {
+    pub network: NetworkReport,
+    pub savings_csv: String,
+}
+
+#[derive(Debug, Error)]
+pub enum ReportPublicationError {
+    #[error(transparent)]
+    Consumer(#[from] ConsumerError),
+    #[error(transparent)]
+    Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
+    #[error("network observation is not bound to its exact report finding")]
+    FindingBinding,
+    #[error("network observation batch exceeds the report recommendation limit")]
+    TooManyRows,
+    #[error("priced network assessment has no USD amount")]
+    MissingPricedAmount,
+    #[error("network report allocation failed")]
+    Allocation,
+    #[error("network report amount cannot be represented as a USD decimal")]
+    AmountNotRepresentable,
+}
+
+/// Consume a batch through the production pricing adapter, bind every result
+/// to a current finding in the deployed assessment report, then publish the
+/// existing savings CSV projection. Validation or projection failure returns
+/// no report, and non-priced decisions become rows with explicitly unknown
+/// savings coverage.
+pub fn assess_and_publish_batch<'view>(
+    index: &PriceIndex,
+    view: &'view AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    rows: &[(ConsumerInput<'_>, FindingView<'view>)],
+) -> Result<PublishedNetworkReport, ReportPublicationError> {
+    if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(ReportPublicationError::TooManyRows);
+    }
+    for (input, finding) in rows {
+        let Some(period) = u64::try_from(input.observation_scope.interval.end_hour).ok() else {
+            return Err(ReportPublicationError::FindingBinding);
+        };
+        if finding.resource() != input.networking.resource
+            || finding.finding().rule_id() != input.id.as_str().as_bytes()
+            || finding.finding().subject_key() != input.networking.resource.id.as_str().as_bytes()
+            || finding.finding().period() != period
+            || !view.findings().any(|candidate| candidate == *finding)
+        {
+            return Err(ReportPublicationError::FindingBinding);
+        }
+    }
+
+    let mut inputs = Vec::new();
+    inputs
+        .try_reserve_exact(rows.len())
+        .map_err(|_| ReportPublicationError::Allocation)?;
+    inputs.extend(rows.iter().map(|(input, _)| *input));
+    let network = assess_batch(index, &inputs)?;
+    let mut amounts = Vec::new();
+    let mut recommendations = Vec::new();
+    amounts
+        .try_reserve_exact(network.assessments.len())
+        .map_err(|_| ReportPublicationError::Allocation)?;
+    recommendations
+        .try_reserve_exact(network.assessments.len())
+        .map_err(|_| ReportPublicationError::Allocation)?;
+    for result in &network.assessments {
+        let amount = match result.assessment.decision {
+            Decision::Priced { .. } => Some(
+                result
+                    .amount
+                    .ok_or(ReportPublicationError::MissingPricedAmount)
+                    .and_then(usd_amount_text)?,
+            ),
+            _ => None,
+        };
+        amounts.push(amount);
+    }
+    for (result, amount) in network.assessments.iter().zip(&amounts) {
+        let mut finding = None;
+        for (_, candidate) in rows.iter().filter(|(input, _)| {
+            input.id == result.policy.id && input.networking.resource == &result.subject
+        }) {
+            if finding.is_some_and(|existing| existing != *candidate) {
+                return Err(ReportPublicationError::FindingBinding);
+            }
+            finding = Some(*candidate);
+        }
+        let finding = finding.ok_or(ReportPublicationError::FindingBinding)?;
+        recommendations.push(
+            SavingsRecommendationInput::new(
+                finding,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .map_err(|_| ReportPublicationError::AmountNotRepresentable)?,
+        );
+    }
+    let savings_csv = encode_savings_csv(view, safe_report, &recommendations)?;
+    Ok(PublishedNetworkReport {
+        network,
+        savings_csv,
+    })
+}
+
+fn usd_amount_text(amount: Money) -> Result<String, ReportPublicationError> {
+    if amount.currency().code() != *b"USD" || amount.scaled_units() < 0 {
+        return Err(ReportPublicationError::AmountNotRepresentable);
+    }
+    let value = amount.scaled_units();
+    let whole = value / 10_000_000_000;
+    let fraction = u64::try_from(value % 10_000_000_000)
+        .map_err(|_| ReportPublicationError::AmountNotRepresentable)?;
+    let mut text = format!("{whole}.{fraction:010}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    Ok(text)
+}
+
 pub fn assess_batch(
     index: &PriceIndex,
     inputs: &[ConsumerInput<'_>],
