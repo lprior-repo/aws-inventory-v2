@@ -961,12 +961,16 @@ proptest! {
         connections in 0_i128..=3,
         missing_field in 0_u8..=2,
     ) {
-        for (case, (excess, expected_delta)) in [("below", (11_i128, 99_i128)), ("above", (12, 108))] {
+        for (case, (excess, unit_cost, expected_delta)) in [
+            ("below", 11_i128, 9_i128, 99_i128),
+            ("exact", 10_i128, 10_i128, 100_i128),
+            ("above", 12_i128, 9_i128, 108_i128),
+        ] {
             let proxy = proxy_input(
                 &format!("proxy-{case}-{needed}"),
                 excess + needed,
                 needed,
-                Some(9),
+                Some(unit_cost),
             );
             with_view(&[proxy.clone()], |view| {
                 let assessment = assess_rds(view, std::slice::from_ref(&proxy));
@@ -974,6 +978,7 @@ proptest! {
                 let result = &assessment.items()[0];
                 prop_assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
                 prop_assert_eq!(result.evidence().observed_needed_capacity_units, Some(needed));
+                prop_assert_eq!(result.evidence().proxy_capacity_units, Some(excess + needed));
                 if expected_delta >= 100 {
                     prop_assert_eq!(result.priced_monthly_savings_micros(), Some(expected_delta));
                     prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_delta);
