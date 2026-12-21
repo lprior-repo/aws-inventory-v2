@@ -20,7 +20,7 @@ AssessmentWcontainers02.memory-missing-observation-recovery.safety.cfg	12	Priced
 AssessmentWcontainers02.memory-missing-observation-recovery.expect-violation.cfg	12	Invariant NotReachedMemoryMissingObservationRecovery is violated.
 AssessmentWcontainers02.reservation-duplicate.safety.cfg	12	Two reservation submissions are classified priced but rejected as unsupported-price-unit with no publication.
 AssessmentWcontainers02.reservation-duplicate.expect-violation.cfg	12	Invariant NotReachedReservationDuplicate is violated.
-AssessmentWcontainers02.memory-batch-duplicate.safety.cfg	12	Repeated low-memory consumption emits only the current priced amount for the same finding evidence.
+AssessmentWcontainers02.memory-batch-duplicate.safety.cfg	12	Two valid identical low-memory BatchRecommendation values reduce to one matching finding/evidence row before publication; the scalar public call is separate from batch intake.
 AssessmentWcontainers02.memory-batch-duplicate.expect-violation.cfg	12	Invariant NotReachedMemoryBatchDuplicate is violated.
 AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
 AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

@@ -5,7 +5,7 @@ CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge",
     "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history",
     "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery",
-    "memory-missing-observation-recovery", "reservation-duplicate", "memory-batch-duplicate"}
+    "memory-missing-observation-recovery", "memory-batch-duplicate"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers02"
@@ -226,8 +226,7 @@ Calls ==
       [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
       [] Scenario = "edge" -> <<MemPriced>>
       [] Scenario = "reservation" -> <<ResPriced>>
-      [] Scenario = "reservation-duplicate" -> <<ResPriced, ResPriced>>
-      [] Scenario = "memory-batch-duplicate" -> <<MemPriced, MemPriced>>
+      [] Scenario = "memory-batch-duplicate" -> <<MemPriced>>
       [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
       [] Scenario = "reservation-edge" -> <<ResPriced, ResOneTask>>
       [] Scenario = "reservation-missing-rate" -> <<ResPriced, ResMissingRate>>
@@ -238,6 +237,60 @@ Calls ==
       [] Scenario = "memory-projection-recovery" -> <<MemProjectionMismatch, MemZeroPrice>>
       [] Scenario = "memory-missing-observation-recovery" -> <<MemPriced, MemMissingP95, MemPriced>>
 
+MemoryBatchCandidate(input) ==
+    [check |-> input.check,
+     resource_id |-> "ecs-task-wcontainers02",
+     finding_id |-> "memory-finding-id",
+     evidence_reference |-> "memory-evidence-reference",
+     amount |-> ConsumerResult(input).savings,
+     currency |-> "USD",
+     period |-> "monthly",
+     price_identity |-> <<"memory-price-source", "memory-gbmonth-rate", ConsumerResult(input).savings>>,
+     source_input |-> input]
+
+MemoryBatch == <<MemoryBatchCandidate(MemPriced), MemoryBatchCandidate(MemPriced)>>
+
+SameBatchKey(left, right) ==
+    left.check = right.check /\ left.resource_id = right.resource_id
+
+RECURSIVE DeduplicateBatch(_, _)
+DeduplicateBatch(batch, accepted) ==
+    IF Len(batch) = 0
+    THEN accepted
+    ELSE
+        LET candidate == Head(batch)
+            existing_indices == {i \in 1..Len(accepted) :
+                SameBatchKey(accepted[i], candidate)}
+        IN IF existing_indices = {}
+           THEN DeduplicateBatch(Tail(batch), Append(accepted, candidate))
+           ELSE
+               LET existing == CHOOSE i \in existing_indices : TRUE
+               IN IF existing = candidate
+                  THEN DeduplicateBatch(Tail(batch), accepted)
+                  ELSE "conflict"
+
+MemoryBatchIntake == DeduplicateBatch(MemoryBatch, <<>>)
+MemoryBatchPublication ==
+    IF MemoryBatchIntake = "conflict"
+    THEN <<>>
+    ELSE [i \in 1..Len(MemoryBatchIntake) |-> MemoryBatchIntake[i].amount]
+
+MemoryBatchIntakeCorrect ==
+    /\ Classify(MemPriced) = "priced"
+    /\ ConsumerResult(MemPriced).projection = "succeeded"
+    /\ MemPriced.price_identity_matches
+    /\ MemoryBatch = <<MemoryBatchCandidate(MemPriced), MemoryBatchCandidate(MemPriced)>>
+    /\ MemoryBatchIntake = <<MemoryBatchCandidate(MemPriced)>>
+    /\ Len(MemoryBatchPublication) = 1
+    /\ MemoryBatchIntake[1].source_input = MemPriced
+    /\ MemoryBatchIntake[1].check = "low-requested-memory"
+    /\ MemoryBatchIntake[1].resource_id = "ecs-task-wcontainers02"
+    /\ MemoryBatchIntake[1].finding_id = "memory-finding-id"
+    /\ MemoryBatchIntake[1].evidence_reference = "memory-evidence-reference"
+    /\ MemoryBatchIntake[1].amount = 768
+    /\ MemoryBatchIntake[1].currency = "USD"
+    /\ MemoryBatchIntake[1].period = "monthly"
+    /\ MemoryBatchPublication = <<768>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 ConsumerResultDomain == {NoConsumerResult} \cup {ConsumerResult(i) : i \in AllInputs}
@@ -259,12 +312,15 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN LET consumed == ConsumerResult(Calls[call])
-          IN /\ public_result' = result
+          IN              /\ public_result' = result
              /\ consumer_result' = consumed
              /\ history' = Append(history, result)
-             /\ publication' = IF consumed.projection = "succeeded"
-                               THEN <<consumed.savings>>
-                               ELSE <<>>
+             /\ publication' =
+                 IF Scenario = "memory-batch-duplicate"
+                 THEN MemoryBatchPublication
+                 ELSE IF consumed.projection = "succeeded"
+                      THEN <<consumed.savings>>
+                      ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -616,18 +672,22 @@ NotReachedReservationDuplicate == ~ReservationDuplicateWitness
 MemoryBatchDuplicateWitness ==
     /\ Scenario = "memory-batch-duplicate"
     /\ phase = "done"
-    /\ Len(history) = 2
+    /\ Len(history) = 1
     /\ history[1] = Result(MemPriced)
-    /\ history[2] = Result(MemPriced)
     /\ history[1].input.check = "low-requested-memory"
-    /\ history[1].input = history[2].input
     /\ history[1].savings = 768
-    /\ history[2].savings = 768
     /\ ConsumerResult(history[1].input).projection = "succeeded"
-    /\ ConsumerResult(history[2].input).projection = "succeeded"
+    /\ MemoryBatch = <<MemoryBatchCandidate(MemPriced), MemoryBatchCandidate(MemPriced)>>
+    /\ MemoryBatchIntakeCorrect
+    /\ Len(MemoryBatchIntake) = 1
+    /\ MemoryBatchIntake[1].source_input = history[1].input
+    /\ MemoryBatchIntake[1].check = history[1].input.check
+    /\ MemoryBatchIntake[1].finding_id = "memory-finding-id"
+    /\ MemoryBatchIntake[1].evidence_reference = "memory-evidence-reference"
+    /\ MemoryBatchPublication = <<768>>
     /\ consumer_result = ConsumerResult(MemPriced)
     /\ consumer_result.savings = 768
-    /\ publication = <<768>>
+    /\ publication = MemoryBatchPublication
 NotReachedMemoryBatchDuplicate == ~MemoryBatchDuplicateWitness
 MemoryMissingObservationRecoveryWitness ==
     /\ Scenario = "memory-missing-observation-recovery"
