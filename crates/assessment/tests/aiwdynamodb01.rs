@@ -39,6 +39,31 @@ struct PublicRecommendation {
     savings_row: bool,
 }
 
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        if $left != $right {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: {} == {}",
+                stringify!($left),
+                stringify!($right)
+            ))
+            .into());
+        }
+    };
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: {}",
+                stringify!($condition)
+            ))
+            .into());
+        }
+    };
+}
+
 #[derive(Debug, PartialEq)]
 struct PublicOutcome {
     results: Vec<DynamoDbResult>,
@@ -208,12 +233,10 @@ fn view_for<'a>(
         });
     let coverage: Vec<ResourceCoverageEvidence> = unique_keys
         .iter()
-        .map(|key| ResourceCoverageEvidence::new(*key, Eligibility::Eligible, true, SOURCE))
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
         .collect();
-    let source_links: Vec<(&ResourceKey, &[u8])> = unique_keys
-        .iter()
-        .map(|key| (*key, SOURCE as &[u8]))
-        .collect();
+    let source_links: Vec<(&ResourceKey, &[u8])> =
+        unique_keys.iter().map(|key| (key, SOURCE)).collect();
     let finding_resources: Vec<FindingResourceBinding> = findings
         .iter()
         .copied()
@@ -222,10 +245,18 @@ fn view_for<'a>(
         .collect();
     let eligible = u32::try_from(unique_keys.len())?;
     let mut builder = ViewBuilder::new();
+    let status = if findings
+        .iter()
+        .all(|finding| finding.envelope().coverage_class() == CoverageClass::Fresh)
+    {
+        SectionStatus::Complete
+    } else {
+        SectionStatus::Partial
+    };
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "dynamodb-waste",
-            status: SectionStatus::Complete,
+            status,
             findings,
             eligible_resources: ResourceDenominator::Known {
                 eligible,
@@ -274,14 +305,14 @@ fn quote_index() -> Result<PriceIndex, Box<dyn Error>> {
         "terms": {
             "OnDemand": {
                 "DDBREAD": {
-                    "DDBREADTERM": {
+                    "DDBREAD.TERM": {
                         "sku": "DDBREAD",
-                        "offerTermCode": "DDBREADTERM",
+                        "offerTermCode": "TERM",
                         "effectiveDate": "2024-01-01",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "DDBREADDIM": {
-                                "rateCode": "DDBREADDIM",
+                            "DDBREAD.TERM.DDBREADDIM": {
+                                "rateCode": "DDBREAD.TERM.DDBREADDIM",
                                 "description": "DynamoDB read capacity hour",
                                 "unit": "ReadCapacityUnit-Hrs",
                                 "beginRange": "0",
@@ -293,14 +324,14 @@ fn quote_index() -> Result<PriceIndex, Box<dyn Error>> {
                     }
                 },
                 "DDBWRITE": {
-                    "DDBWRITETERM": {
+                    "DDBWRITE.TERM": {
                         "sku": "DDBWRITE",
-                        "offerTermCode": "DDBWRITETERM",
+                        "offerTermCode": "TERM",
                         "effectiveDate": "2024-01-01",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "DDBWRITEDIM": {
-                                "rateCode": "DDBWRITEDIM",
+                            "DDBWRITE.TERM.DDBWRITEDIM": {
+                                "rateCode": "DDBWRITE.TERM.DDBWRITEDIM",
                                 "description": "DynamoDB write capacity hour",
                                 "unit": "WriteCapacityUnit-Hrs",
                                 "beginRange": "0",
@@ -344,8 +375,8 @@ fn quote_selector(input: &DynamoDbInput) -> DynamoDbQuoteSelector {
     }
 }
 
-fn safe_report_with_consent<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report_with_consent<'data>(
+    view: &AssessmentView<'data>,
     cost_consent: bool,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
@@ -443,32 +474,35 @@ fn assess_public(inputs: Vec<DynamoDbInput>) -> Result<PublicOutcome, Box<dyn Er
     })
 }
 
-fn only_result(outcome: &PublicOutcome) -> &DynamoDbResult {
-    assert_eq!(outcome.results.len(), 1, "expected one assessed result");
-    &outcome.results[0]
+fn only_result(outcome: &PublicOutcome) -> Result<&DynamoDbResult, &'static str> {
+    outcome
+        .results
+        .first()
+        .ok_or("expected one assessed result")
 }
 
 fn recommendation_for<'a>(
     outcome: &'a PublicOutcome,
     check: CheckId,
     subject: &str,
-) -> &'a PublicRecommendation {
+) -> Result<&'a PublicRecommendation, &'static str> {
     outcome
         .recommendations
         .iter()
         .find(|recommendation| recommendation.check == check && recommendation.subject == subject)
-        .unwrap_or_else(|| panic!("missing recommendation for {check:?} {subject}"))
+        .ok_or("missing recommendation for check and subject")
 }
 
-fn assert_no_savings(outcome: &PublicOutcome) {
-    assert_eq!(outcome.publication_len, 0);
-    assert_eq!(outcome.total, 0);
-    assert!(outcome.recommendations.iter().all(|recommendation| {
+fn assert_no_savings(outcome: &PublicOutcome) -> Result<(), Box<dyn Error>> {
+    ensure_eq!(outcome.publication_len, 0);
+    ensure_eq!(outcome.total, 0);
+    ensure!(outcome.recommendations.iter().all(|recommendation| {
         recommendation.savings_micros.is_none()
             && recommendation.amount.is_none()
             && !recommendation.savings_row
     }));
-    assert_eq!(outcome.csv, SAVINGS_CSV_HEADER);
+    ensure_eq!(outcome.csv, SAVINGS_CSV_HEADER);
+    Ok(())
 }
 
 #[test]
@@ -476,50 +510,50 @@ fn quoted_table_and_index_reach_the_real_savings_report() -> Result<(), Box<dyn 
     let table = make_input(CheckId::IdleProvisionedTable, "tb-0abc1234", 100)?;
     let index = make_input(CheckId::UnusedSecondaryIndex, "ix-0abc1234", 200)?;
     let outcome = assess_public(vec![table.clone(), index.clone()])?;
-    assert_eq!(outcome.results.len(), 2);
-    assert_eq!(outcome.publication_len, 2);
-    assert_eq!(outcome.total, 300);
+    ensure_eq(outcome.results.len(), 2);
+    ensure_eq(outcome.publication_len, 2);
+    ensure_eq(outcome.total, 300);
     for (input, expected) in [(&table, 100), (&index, 200)] {
         let result = outcome
             .results
             .iter()
             .find(|result| result.check == input.check)
-            .unwrap_or_else(|| panic!("missing result for {:?}", input.check));
-        assert_eq!(
+            .ok_or("missing result for DynamoDB check")?;
+        ensure_eq(
             result.classification,
             Classification::Priced {
-                monthly_savings: expected
-            }
+                monthly_savings: expected,
+            },
         );
-        assert_eq!(
+        ensure_eq(
             result.binding.resource.id.as_str(),
-            input.binding.resource.id.as_str()
+            input.binding.resource.id.as_str(),
         );
         let recommendation =
-            recommendation_for(&outcome, input.check, input.binding.resource.id.as_str());
-        assert_eq!(
+            recommendation_for(&outcome, input.check, input.binding.resource.id.as_str())?;
+        ensure_eq(
             recommendation.outcome,
             SavingsOutcome::Priced {
-                monthly_savings_micros: expected
-            }
+                monthly_savings_micros: expected,
+            },
         );
-        assert_eq!(
+        ensure_eq(
             recommendation.evidence_reference,
-            input.binding.evidence_reference
+            input.binding.evidence_reference,
         );
-        assert_eq!(recommendation.period, input.binding.period);
-        assert_eq!(recommendation.savings_micros, Some(expected));
-        assert!(recommendation.savings_row);
+        ensure_eq(recommendation.period, input.binding.period);
+        ensure_eq(recommendation.savings_micros, Some(expected));
+        ensure!(recommendation.savings_row);
     }
     let table_row = "123456789012,0.000100,USD,monthly,known\r\n";
     let index_row = "123456789012,0.000200,USD,monthly,known\r\n";
-    assert!(outcome.csv.starts_with(SAVINGS_CSV_HEADER));
-    assert!(outcome.csv.contains(table_row));
-    assert!(outcome.csv.contains(index_row));
-    assert_eq!(outcome.csv.matches("123456789012").count(), 2);
-    assert_eq!(
+    ensure!(outcome.csv.starts_with(SAVINGS_CSV_HEADER));
+    ensure!(outcome.csv.contains(table_row));
+    ensure!(outcome.csv.contains(index_row));
+    ensure_eq(outcome.csv.matches("123456789012").count(), 2);
+    ensure_eq(
         outcome.csv.len(),
-        SAVINGS_CSV_HEADER.len() + table_row.len() + index_row.len()
+        SAVINGS_CSV_HEADER.len() + table_row.len() + index_row.len(),
     );
     Ok(())
 }
@@ -553,7 +587,7 @@ fn cross_service_resource_kind_is_rejected_before_pricing_and_publication()
         .findings()
         .next()
         .ok_or("cross-service finding missing")?;
-    assert!(DynamoDbInput::from_finding(input.check, input.evidence, current).is_none());
+    ensure!(DynamoDbInput::from_finding(input.check, input.evidence, current).is_none());
     let selector = quote_selector(&input);
     let assessment = assess_dynamodb_with_quotes(
         &view,
@@ -565,9 +599,9 @@ fn cross_service_resource_kind_is_rejected_before_pricing_and_publication()
         &quote_index()?,
         &[selector],
     );
-    assert!(assessment.publication().is_empty());
-    assert_eq!(assessment.priced_total_monthly_savings(), 0);
-    assert!(recommendations(&view, &assessment).is_empty());
+    ensure!(assessment.publication().is_empty());
+    ensure_eq(assessment.priced_total_monthly_savings(), 0);
+    ensure!(recommendations(&view, &assessment).is_empty());
     Ok(())
 }
 
@@ -609,17 +643,21 @@ fn stale_current_evidence_is_unknown_at_public_assessment_and_projection()
             &quote_index()?,
             &[quote_selector(&input)],
         );
-        assert_eq!(result.items().len(), 1);
-        assert_eq!(
-            result.items()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        ensure_eq(result.items().len(), 1);
+        ensure_eq(
+            result
+                .items()
+                .first()
+                .ok_or("missing DynamoDB result")?
+                .classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding),
         );
-        assert!(result.publication().is_empty());
-        assert_eq!(result.priced_total_monthly_savings(), 0);
+        ensure!(result.publication().is_empty());
+        ensure_eq(result.priced_total_monthly_savings(), 0);
         let recommendations = current_recommendations(&view, &result);
-        assert!(recommendations.is_empty());
+        ensure!(recommendations.is_empty());
         let stale_view = view.findings().next().ok_or("missing stale finding")?;
-        assert!(DynamoDbInput::from_finding(check, input.evidence, stale_view).is_none());
+        ensure!(DynamoDbInput::from_finding(check, input.evidence, stale_view).is_none());
     }
     Ok(())
 }
@@ -633,27 +671,31 @@ fn negative_quantities_are_adverse_and_valid_recovery_is_repeatable() -> Result<
     ] {
         let valid = make_input(check, subject, 100)?;
         let first = assess_public(vec![valid.clone()])?;
-        assert_eq!(first.total, 100);
+        ensure_eq(first.total, 100);
         let missing_required = make_missing_required(check, subject)?;
         let rejected_after_valid = assess_public(vec![missing_required.clone()])?;
         let expected_missing_reason = match check {
             CheckId::IdleProvisionedTable => NotAssessedReason::MissingLookback,
             CheckId::UnusedSecondaryIndex => NotAssessedReason::MissingTableObservation,
         };
-        assert_eq!(
-            only_result(&rejected_after_valid).classification,
-            Classification::NotAssessed(expected_missing_reason)
+        ensure_eq(
+            only_result(&rejected_after_valid)?.classification,
+            Classification::NotAssessed(expected_missing_reason),
         );
-        assert_no_savings(&rejected_after_valid);
-        assert_eq!(rejected_after_valid.recommendations.len(), 1);
-        assert_eq!(
-            rejected_after_valid.recommendations[0].outcome,
+        assert_no_savings(&rejected_after_valid)?;
+        ensure_eq(rejected_after_valid.recommendations.len(), 1);
+        ensure_eq(
+            rejected_after_valid
+                .recommendations
+                .first()
+                .ok_or("missing rejection recommendation")?
+                .outcome,
             SavingsOutcome::NotPriced {
-                reason: expected_missing_reason
-            }
+                reason: expected_missing_reason,
+            },
         );
         let repeated = assess_public(vec![valid.clone()])?;
-        assert_eq!(first, repeated);
+        ensure_eq(first, repeated);
         let mut adverse = valid.clone();
         match check {
             CheckId::IdleProvisionedTable => adverse.evidence.observed_read_units = Some(-1),
@@ -661,20 +703,24 @@ fn negative_quantities_are_adverse_and_valid_recovery_is_repeatable() -> Result<
         }
         rebind(&mut adverse)?;
         let rejected = assess_public(vec![adverse])?;
-        assert_eq!(
-            only_result(&rejected).classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        ensure_eq(
+            only_result(&rejected)?.classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
-        assert_no_savings(&rejected);
-        assert_eq!(rejected.recommendations.len(), 1);
-        assert_eq!(
-            rejected.recommendations[0].outcome,
+        assert_no_savings(&rejected)?;
+        ensure_eq(rejected.recommendations.len(), 1);
+        ensure_eq(
+            rejected
+                .recommendations
+                .first()
+                .ok_or("missing rejection recommendation")?
+                .outcome,
             SavingsOutcome::NotPriced {
-                reason: NotAssessedReason::InvalidQuantity
-            }
+                reason: NotAssessedReason::InvalidQuantity,
+            },
         );
         let recovered = assess_public(vec![valid])?;
-        assert_eq!(recovered, first);
+        ensure_eq(recovered, first);
     }
     Ok(())
 }
@@ -684,126 +730,130 @@ fn public_boundaries_duplicates_and_counterexamples_do_not_publish_savings()
 -> Result<(), Box<dyn Error>> {
     let exact = make_input(CheckId::IdleProvisionedTable, "tb-threshold", 100)?;
     let exact_outcome = assess_public(vec![exact])?;
-    assert_eq!(
-        only_result(&exact_outcome).classification,
+    ensure_eq(
+        only_result(&exact_outcome)?.classification,
         Classification::Priced {
-            monthly_savings: 100
-        }
+            monthly_savings: 100,
+        },
     );
 
     let below = make_input(CheckId::IdleProvisionedTable, "tb-below", 99)?;
     let below_outcome = assess_public(vec![below])?;
-    assert_eq!(
-        only_result(&below_outcome).classification,
-        Classification::BelowThreshold { monthly_cost: 99 }
+    ensure_eq(
+        only_result(&below_outcome)?.classification,
+        Classification::BelowThreshold { monthly_cost: 99 },
     );
-    assert_no_savings(&below_outcome);
+    assert_no_savings(&below_outcome)?;
 
     let mut retained = make_input(CheckId::IdleProvisionedTable, "tb-retained", 100)?;
     retained.evidence.age_days = 30;
     rebind(&mut retained)?;
     let retained_outcome = assess_public(vec![retained])?;
-    assert_eq!(
-        only_result(&retained_outcome).classification,
+    ensure_eq(
+        only_result(&retained_outcome)?.classification,
         Classification::Priced {
-            monthly_savings: 100
-        }
+            monthly_savings: 100,
+        },
     );
 
     let mut too_young = make_input(CheckId::IdleProvisionedTable, "tb-young", 100)?;
     too_young.evidence.age_days = 29;
     rebind(&mut too_young)?;
     let young_outcome = assess_public(vec![too_young])?;
-    assert_eq!(
-        only_result(&young_outcome).classification,
-        Classification::NotEligible
+    ensure_eq(
+        only_result(&young_outcome)?.classification,
+        Classification::NotEligible,
     );
-    assert_no_savings(&young_outcome);
-    assert!(young_outcome.recommendations.is_empty());
+    assert_no_savings(&young_outcome)?;
+    ensure!(young_outcome.recommendations.is_empty());
 
     let mut short_lookback = make_input(CheckId::IdleProvisionedTable, "tb-lookback", 100)?;
     short_lookback.evidence.lookback_hours = Some(335);
     rebind(&mut short_lookback)?;
     let lookback_outcome = assess_public(vec![short_lookback])?;
-    assert_eq!(
-        only_result(&lookback_outcome).classification,
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    ensure_eq(
+        only_result(&lookback_outcome)?.classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation),
     );
-    assert_no_savings(&lookback_outcome);
+    assert_no_savings(&lookback_outcome)?;
 
     let mut short_index_lookback = make_input(CheckId::UnusedSecondaryIndex, "ix-lookback", 100)?;
     short_index_lookback.evidence.lookback_hours = Some(335);
     rebind(&mut short_index_lookback)?;
     let short_index_outcome = assess_public(vec![short_index_lookback])?;
-    assert_eq!(
-        only_result(&short_index_outcome).classification,
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    ensure_eq(
+        only_result(&short_index_outcome)?.classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation),
     );
-    assert_no_savings(&short_index_outcome);
+    assert_no_savings(&short_index_outcome)?;
 
     let mut active = make_input(CheckId::IdleProvisionedTable, "tb-active", 100)?;
     active.evidence.observed_read_units = Some(1);
     rebind(&mut active)?;
     let active_outcome = assess_public(vec![active])?;
-    assert_eq!(
-        only_result(&active_outcome).classification,
-        Classification::NotEligible
+    ensure_eq(
+        only_result(&active_outcome)?.classification,
+        Classification::NotEligible,
     );
-    assert_no_savings(&active_outcome);
-    assert!(active_outcome.recommendations.is_empty());
+    assert_no_savings(&active_outcome)?;
+    ensure!(active_outcome.recommendations.is_empty());
 
     let valid_in_scope = make_input(CheckId::IdleProvisionedTable, "tb-scope", 100)?;
     let valid_scope_outcome = assess_public(vec![valid_in_scope.clone()])?;
-    assert_eq!(
-        only_result(&valid_scope_outcome).classification,
+    ensure_eq(
+        only_result(&valid_scope_outcome)?.classification,
         Classification::Priced {
-            monthly_savings: 100
-        }
+            monthly_savings: 100,
+        },
     );
     let mut foreign_scope = valid_in_scope;
     foreign_scope.binding.scope = b"aws/999999999999".to_vec();
     let foreign_scope_outcome = assess_public(vec![foreign_scope])?;
-    assert_eq!(
-        only_result(&foreign_scope_outcome).classification,
-        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    ensure_eq(
+        only_result(&foreign_scope_outcome)?.classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding),
     );
-    assert_no_savings(&foreign_scope_outcome);
-    assert_eq!(foreign_scope_outcome.recommendations.len(), 1);
-    assert_eq!(
-        foreign_scope_outcome.recommendations[0].outcome,
+    assert_no_savings(&foreign_scope_outcome)?;
+    ensure_eq(foreign_scope_outcome.recommendations.len(), 1);
+    ensure_eq(
+        foreign_scope_outcome
+            .recommendations
+            .first()
+            .ok_or("missing foreign-scope recommendation")?
+            .outcome,
         SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::InvalidBinding
-        }
+            reason: NotAssessedReason::InvalidBinding,
+        },
     );
 
     let mut missing = make_input(CheckId::IdleProvisionedTable, "tb-missing", 100)?;
     missing.evidence.observations_available = false;
     rebind(&mut missing)?;
     let missing_outcome = assess_public(vec![missing])?;
-    assert_eq!(
-        only_result(&missing_outcome).classification,
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    ensure_eq(
+        only_result(&missing_outcome)?.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation),
     );
-    assert_no_savings(&missing_outcome);
+    assert_no_savings(&missing_outcome)?;
 
     let duplicate = make_input(CheckId::IdleProvisionedTable, "tb-duplicate", 100)?;
     let duplicate_outcome = assess_public(vec![duplicate.clone(), duplicate])?;
-    assert_eq!(duplicate_outcome.results.len(), 1);
-    assert_eq!(duplicate_outcome.publication_len, 1);
-    assert_eq!(duplicate_outcome.total, 100);
-    assert_eq!(duplicate_outcome.recommendations.len(), 1);
-    assert_eq!(duplicate_outcome.csv.matches("123456789012").count(), 1);
+    ensure_eq(duplicate_outcome.results.len(), 1);
+    ensure_eq(duplicate_outcome.publication_len, 1);
+    ensure_eq(duplicate_outcome.total, 100);
+    ensure_eq(duplicate_outcome.recommendations.len(), 1);
+    ensure_eq(duplicate_outcome.csv.matches("123456789012").count(), 1);
 
     let mut index_active = make_input(CheckId::UnusedSecondaryIndex, "ix-active", 100)?;
     index_active.evidence.table_read_units = Some(0);
     rebind(&mut index_active)?;
     let index_outcome = assess_public(vec![index_active])?;
-    assert_eq!(
-        only_result(&index_outcome).classification,
-        Classification::NotEligible
+    ensure_eq(
+        only_result(&index_outcome)?.classification,
+        Classification::NotEligible,
     );
-    assert_no_savings(&index_outcome);
-    assert!(index_outcome.recommendations.is_empty());
+    assert_no_savings(&index_outcome)?;
+    ensure!(index_outcome.recommendations.is_empty());
     Ok(())
 }
 
@@ -812,22 +862,22 @@ fn public_index_retention_protection_suppresses_cleanup_and_recovers() -> Result
 {
     let eligible = make_input(CheckId::UnusedSecondaryIndex, "ix-retention", 100)?;
     let eligible_outcome = assess_public(vec![eligible.clone()])?;
-    assert_eq!(
-        only_result(&eligible_outcome).classification,
+    ensure_eq(
+        only_result(&eligible_outcome)?.classification,
         Classification::Priced {
-            monthly_savings: 100
-        }
+            monthly_savings: 100,
+        },
     );
-    assert_eq!(eligible_outcome.publication_len, 1);
-    assert_eq!(eligible_outcome.total, 100);
+    ensure_eq(eligible_outcome.publication_len, 1);
+    ensure_eq(eligible_outcome.total, 100);
     let recommendation = recommendation_for(
         &eligible_outcome,
         CheckId::UnusedSecondaryIndex,
         "ix-retention",
-    );
-    assert_eq!(recommendation.savings_micros, Some(100));
-    assert!(recommendation.savings_row);
-    assert!(
+    )?;
+    ensure_eq(recommendation.savings_micros, Some(100));
+    ensure!(recommendation.savings_row);
+    ensure!(
         eligible_outcome
             .csv
             .contains("123456789012,0.000100,USD,monthly,known\r\n")
@@ -837,14 +887,14 @@ fn public_index_retention_protection_suppresses_cleanup_and_recovers() -> Result
     protected.evidence.age_days = 29;
     rebind(&mut protected)?;
     let protected_outcome = assess_public(vec![protected])?;
-    assert_eq!(
-        only_result(&protected_outcome).classification,
-        Classification::NotEligible
+    ensure_eq(
+        only_result(&protected_outcome)?.classification,
+        Classification::NotEligible,
     );
-    assert_no_savings(&protected_outcome);
-    assert!(protected_outcome.recommendations.is_empty());
+    assert_no_savings(&protected_outcome)?;
+    ensure!(protected_outcome.recommendations.is_empty());
 
     let recovered = assess_public(vec![eligible])?;
-    assert_eq!(recovered, eligible_outcome);
+    ensure_eq(recovered, eligible_outcome);
     Ok(())
 }

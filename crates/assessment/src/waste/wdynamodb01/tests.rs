@@ -8,8 +8,7 @@ use crate::evidence::view::{
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use crate::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
-    encode_savings_csv,
+    BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -348,7 +347,7 @@ mod consumer {
         Ok(share_view(view, &policy)?)
     }
 
-    fn capacity_selector(
+    pub(super) fn capacity_selector(
         check: CheckId,
         stable_id: StableId,
         read: bool,
@@ -400,7 +399,7 @@ mod consumer {
         )?)
     }
 
-    fn quoted_test_index(
+    pub(super) fn quoted_test_index(
         finding: crate::evidence::view::FindingView<'_>,
         read_price: &str,
         write_price: &str,
@@ -411,7 +410,7 @@ mod consumer {
         use inventory_fleet_core::Partition;
 
         let offer = format!(
-            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBREAD":{{"sku":"DDBREAD","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}},"DDBWRITE":{{"sku":"DDBWRITE","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned write capacity"}}}}}},"terms":{{"OnDemand":{{"DDBREAD":{{"DDBREADTERM":{{"sku":"DDBREAD","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBREADDIM":{{"rateCode":"DDBREADDIM","description":"DynamoDB read capacity hour","unit":"ReadCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{read_price}"}}}}}}}},"DDBWRITE":{{"DDBWRITETERM":{{"sku":"DDBWRITE","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBWRITEDIM":{{"rateCode":"DDBWRITEDIM","description":"DynamoDB write capacity hour","unit":"WriteCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{write_price}"}}}}}}}}}}}}}}}}}}"#
+            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBREAD":{{"sku":"DDBREAD","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}},"DDBWRITE":{{"sku":"DDBWRITE","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned write capacity"}}}}}},"terms":{{"OnDemand":{{"DDBREAD":{{"DDBREAD.TERM":{{"sku":"DDBREAD","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBREAD.TERM.DDBREADDIM":{{"rateCode":"DDBREAD.TERM.DDBREADDIM","description":"DynamoDB read capacity hour","unit":"ReadCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{read_price}"}}}}}}}},"DDBWRITE":{{"DDBWRITE.TERM":{{"sku":"DDBWRITE","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBWRITE.TERM.DDBWRITEDIM":{{"rateCode":"DDBWRITE.TERM.DDBWRITEDIM","description":"DynamoDB write capacity hour","unit":"WriteCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{write_price}"}}}}}}}}}}}}}}}}}}"#
         );
         let index = ingest_offer_file(
             Partition::Aws,
@@ -1016,7 +1015,7 @@ mod consumer {
                 CheckId::IdleProvisionedTable,
                 DynamoDbEvidence {
                     observed_read_units: Some(1),
-                    ..table_input.evidence
+                    ..table_case.evidence
                 },
                 table_view
                     .findings()
@@ -1038,7 +1037,7 @@ mod consumer {
         assert_eq!(table.check, CheckId::IdleProvisionedTable);
         assert_eq!(
             table.evidence_reference(),
-            table_input.binding.evidence_reference
+            table_case.binding.evidence_reference
         );
         assert_eq!(table.evidence_period(), 19);
         assert_eq!(
@@ -1219,7 +1218,7 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     let finding_refs = findings.iter().collect::<Vec<_>>();
     let view = consumer::view_for(&finding_refs, &keys)
         .unwrap_or_else(|_| panic!("two GSI findings on parent table"));
-    let index = quoted_test_index(
+    let index = consumer::quoted_test_index(
         view.findings()
             .next()
             .unwrap_or_else(|| panic!("current GSI finding")),
@@ -1230,8 +1229,8 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     )
     .unwrap_or_else(|_| panic!("DynamoDB price fixture"));
     let selectors = [
-        capacity_selector(first.check, first.binding.stable_id, true, false),
-        capacity_selector(second.check, second.binding.stable_id, true, false),
+        consumer::capacity_selector(first.check, first.binding.stable_id, true, false),
+        consumer::capacity_selector(second.check, second.binding.stable_id, true, false),
     ];
     let assessment_request = request(
         vec![first.clone(), second.clone()],
