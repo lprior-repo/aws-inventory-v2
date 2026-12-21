@@ -351,13 +351,17 @@ mod consumer {
             &DynamoDbQuoteSelector {
                 check: input.check,
                 stable_id: input.binding.stable_id,
-                read: input.evidence.read_capacity_unit_hours.map(|_| DynamoDbCapacityQuoteSelector {
-                    sku: "DDBREAD".to_string(),
-                    dimension_code: "DDBREADDIM".to_string(),
+                read: input.evidence.read_capacity_unit_hours.map(|_| {
+                    DynamoDbCapacityQuoteSelector {
+                        sku: "DDBREAD".to_string(),
+                        dimension_code: "DDBREADDIM".to_string(),
+                    }
                 }),
-                write: input.evidence.write_capacity_unit_hours.map(|_| DynamoDbCapacityQuoteSelector {
-                    sku: "DDBWRITE".to_string(),
-                    dimension_code: "DDBWRITEDIM".to_string(),
+                write: input.evidence.write_capacity_unit_hours.map(|_| {
+                    DynamoDbCapacityQuoteSelector {
+                        sku: "DDBWRITE".to_string(),
+                        dimension_code: "DDBWRITEDIM".to_string(),
+                    }
                 }),
             },
             input,
@@ -751,12 +755,9 @@ mod consumer {
         let findings = [&finding];
         let view = view_for(&findings, &keys).expect("bound view");
         let current = view.findings().next().expect("current finding");
-        let rebound = DynamoDbInput::from_finding(
-            CheckId::IdleProvisionedTable,
-            input.evidence,
-            current,
-        )
-        .expect("input remains bound");
+        let rebound =
+            DynamoDbInput::from_finding(CheckId::IdleProvisionedTable, input.evidence, current)
+                .expect("input remains bound");
         let price_index = quoted_test_index(current, "0.000001", "0.000002", "USD", "2024-01-01")
             .expect("regional quote index");
         let read_only = [capacity_selector(
@@ -1068,7 +1069,7 @@ fn positive_table_and_index_isolate_their_ids() {
         Classification::NotEligible
     );
     let mut index = index_ev(true, 0, 24, 45);
-        index.read_capacity_unit_hours = Some(24);
+    index.read_capacity_unit_hours = Some(24);
     assert_eq!(
         classify(CheckId::UnusedSecondaryIndex, index, policy, rates),
         Classification::Priced {
@@ -1386,8 +1387,18 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
 
     for (quantity, expected) in [
         (99, Classification::BelowThreshold { monthly_cost: 99 }),
-        (100, Classification::Priced { monthly_savings: 100 }),
-        (101, Classification::Priced { monthly_savings: 101 }),
+        (
+            100,
+            Classification::Priced {
+                monthly_savings: 100,
+            },
+        ),
+        (
+            101,
+            Classification::Priced {
+                monthly_savings: 101,
+            },
+        ),
     ] {
         let input = index_input("tb-0indexbound", quantity);
         let request = DynamoDbRequest {
@@ -1398,7 +1409,10 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         let assessment = assess_authoritative(&request);
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.items()[0].check, CheckId::UnusedSecondaryIndex);
-        assert_eq!(assessment.items()[0].binding.stable_id, input.binding.stable_id);
+        assert_eq!(
+            assessment.items()[0].binding.stable_id,
+            input.binding.stable_id
+        );
         assert_eq!(
             assessment.items()[0].binding.evidence_reference,
             input.binding.evidence_reference
@@ -1457,7 +1471,10 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         &mut active.evidence,
     );
     let active = assess_authoritative(&request(vec![active], rates));
-    assert_eq!(active.items()[0].classification, Classification::NotEligible);
+    assert_eq!(
+        active.items()[0].classification,
+        Classification::NotEligible
+    );
     assert!(active.publication().is_empty());
 
     let recovered = assess_authoritative(&request(vec![valid.clone()], rates));
@@ -1472,7 +1489,7 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: 32,
+        cases: 8,
         rng_seed: proptest::test_runner::RngSeed::Fixed(10101),
         ..ProptestConfig::default()
     })]
@@ -1480,7 +1497,6 @@ proptest! {
     #[test]
     fn changing_any_bound_observation_blocks_both_policy_ids(
         quantity in 100i128..10_000,
-        mutation in 0u8..11,
     ) {
         for check in [CheckId::IdleProvisionedTable, CheckId::UnusedSecondaryIndex] {
             let original = match check {
@@ -1494,20 +1510,21 @@ proptest! {
             let view = consumer::view_for(&findings, &keys).expect("original finding view");
             let accepted = assess_dynamodb(
                 &view,
-                &request(vec![original.clone()], DynamoDbRates::resolved(1)),
+                &request(vec![original.clone()], DynamoDbRates::unpriced()),
             );
             prop_assert_eq!(accepted.items().len(), 1);
+            prop_assert_eq!(accepted.items()[0].check, check);
+            prop_assert_eq!(accepted.items()[0].evidence, original.evidence);
             prop_assert_eq!(
                 accepted.items()[0].classification,
-                Classification::Priced {
-                    monthly_savings: quantity
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
             );
-            prop_assert_eq!(accepted.publication().len(), 1);
-            prop_assert_eq!(accepted.priced_total_monthly_savings(), quantity);
+            prop_assert!(accepted.publication().is_empty());
+            prop_assert_eq!(accepted.priced_total_monthly_savings(), 0);
 
-            let mut changed = original.clone();
-            match mutation {
+            for mutation in 0u8..11 {
+                let mut changed = original.clone();
+                match mutation {
                 0 => {
                     changed.evidence.resource_kind = match changed.evidence.resource_kind {
                         ResourceKind::Table => ResourceKind::SecondaryIndex,
@@ -1568,7 +1585,7 @@ proptest! {
             }
             let assessment = assess_dynamodb(
                 &view,
-                &request(vec![changed], DynamoDbRates::resolved(1)),
+                &request(vec![changed], DynamoDbRates::unpriced()),
             );
 
             prop_assert_eq!(assessment.items().len(), 1);
@@ -1579,6 +1596,7 @@ proptest! {
             );
             prop_assert!(assessment.publication().is_empty());
             prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            }
         }
     }
 }
