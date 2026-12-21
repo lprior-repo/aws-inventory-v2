@@ -14,3 +14,5 @@ AssessmentAiv18.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is
 AssessmentAiv18.target-absent.expect-violation.cfg	12	Invariant NotReachedTargetAbsent is violated.
 AssessmentAiv18.target-foreign.expect-violation.cfg	12	Invariant NotReachedTargetForeign is violated.
 AssessmentAiv18.visits.expect-violation.cfg	12	Invariant NotReachedVisits is violated.
+AssessmentAiv18.mismatch.expect-violation.cfg	12	Invariant NotReachedRouteMismatch is violated.
+AssessmentAiv18.unverified.expect-violation.cfg	12	Invariant NotReachedUnverified is violated.
