@@ -3,6 +3,8 @@ use vstd::prelude::*;
 
 #[cfg(flux)]
 extern crate flux_core;
+#[cfg(flux)]
+use flux_rs::assert;
 
 #[cfg(not(flux))]
 #[path = "crates/assessment/src/ops/o24/decision.rs"]
@@ -21,6 +23,14 @@ fn interval_contract(start: i64, end: i64, outer_start: i64, outer_end: i64) -> 
 #[flux_rs::sig(fn(state: flux_production_decision::EnrollmentState[@s]) -> flux_production_decision::EnrollmentGate[s])]
 fn enrollment_gate_contract(state: flux_production_decision::EnrollmentState) -> flux_production_decision::EnrollmentGate {
     flux_production_decision::enrollment_gate(state)
+}
+
+#[cfg(flux)]
+#[flux_rs::sig(fn(state: flux_production_decision::EnrollmentState[@s]) -> flux_production_decision::EnrollmentDisposition[s])]
+fn enrollment_disposition_contract(
+    state: flux_production_decision::EnrollmentState,
+) -> flux_production_decision::EnrollmentDisposition {
+    flux_production_decision::enrollment_disposition(state)
 }
 
 #[cfg(flux)]
@@ -44,6 +54,12 @@ fn main() {
     let unknown = enrollment_gate_contract(flux_production_decision::EnrollmentState::Unknown);
     assert(unknown == flux_production_decision::EnrollmentGate::ConditionalOnly);
     assert(unknown != flux_production_decision::EnrollmentGate::Eligible);
+    assert(enrollment_disposition_contract(flux_production_decision::EnrollmentState::Enrolled)
+        == flux_production_decision::EnrollmentDisposition::Eligible);
+    assert(enrollment_disposition_contract(flux_production_decision::EnrollmentState::NotEnrolled)
+        == flux_production_decision::EnrollmentDisposition::NotEligible);
+    assert(enrollment_disposition_contract(flux_production_decision::EnrollmentState::Unknown)
+        == flux_production_decision::EnrollmentDisposition::ConditionalOnly);
 
     let evidence_dates = rate_evidence_dates_contract(20261217_i64, 20260301_i64);
     assert(evidence_dates.0 == 20261217_i64);
@@ -88,6 +104,17 @@ fn rate_evidence_dates_contract(source_date: i64, rate_effective_start: i64)
     production_decision::rate_evidence_dates(source_date, rate_effective_start)
 }
 
+fn enrollment_disposition_contract(state: production_decision::EnrollmentState)
+    -> (disposition: production_decision::EnrollmentDisposition)
+    ensures disposition == match state {
+        production_decision::EnrollmentState::Enrolled => production_decision::EnrollmentDisposition::Eligible,
+        production_decision::EnrollmentState::NotEnrolled => production_decision::EnrollmentDisposition::NotEligible,
+        production_decision::EnrollmentState::Unknown => production_decision::EnrollmentDisposition::ConditionalOnly,
+    },
+{
+    production_decision::enrollment_disposition(state)
+}
+
 fn enrollment_gate_contract(state: production_decision::EnrollmentState)
     -> (gate: production_decision::EnrollmentGate)
     ensures gate == match state {
@@ -100,12 +127,12 @@ fn enrollment_gate_contract(state: production_decision::EnrollmentState)
 }
 
 fn main() {
-    assert(super::enrollment_disposition(super::EnrollmentState::Enrolled)
-        == super::EnrollmentDisposition::Eligible);
-    assert(super::enrollment_disposition(super::EnrollmentState::NotEnrolled)
-        == super::EnrollmentDisposition::NotEligible);
-    assert(super::enrollment_disposition(super::EnrollmentState::Unknown)
-        == super::EnrollmentDisposition::ConditionalOnly);
+    assert(enrollment_disposition_contract(production_decision::EnrollmentState::Enrolled)
+        == production_decision::EnrollmentDisposition::Eligible);
+    assert(enrollment_disposition_contract(production_decision::EnrollmentState::NotEnrolled)
+        == production_decision::EnrollmentDisposition::NotEligible);
+    assert(enrollment_disposition_contract(production_decision::EnrollmentState::Unknown)
+        == production_decision::EnrollmentDisposition::ConditionalOnly);
     assert(enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
         == production_decision::EnrollmentGate::Eligible);
     assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)

@@ -1,4 +1,4 @@
-use super::calendar::{CalendarDate, MilestoneKind, MAX_SOURCE_ID_BYTES};
+use super::calendar::{CalendarDate, MAX_SOURCE_ID_BYTES, MilestoneKind};
 use super::rds_exposure::RdsDeployment;
 use super::rds_lifecycle::RdsMilestone;
 use crate::prices::p01::{Currency, Money, PriceDate, Unit, UsageQuantity};
@@ -41,11 +41,19 @@ impl<'a> SupportEnrollment<'a> {
         source_id: &'a str,
     ) -> Result<Self, AssessmentInputError> {
         validate_provenance(source_id)?;
-        Ok(Self { deployment, state, source_id })
+        Ok(Self {
+            deployment,
+            state,
+            source_id,
+        })
     }
 
-    pub const fn state(self) -> EnrollmentState { self.state }
-    pub const fn source_id(self) -> &'a str { self.source_id }
+    pub const fn state(self) -> EnrollmentState {
+        self.state
+    }
+    pub const fn source_id(self) -> &'a str {
+        self.source_id
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,12 +73,24 @@ pub struct SupportTierWindow<'a> {
 }
 
 impl SupportTierWindow<'_> {
-    pub const fn item(&self) -> SupportRateItem<'_> { self.item }
-    pub const fn tier(&self) -> ExtendedSupportTier { self.tier }
-    pub const fn start(&self) -> PriceInstant { self.start }
-    pub const fn end(&self) -> PriceInstant { self.end }
-    pub const fn usage_type(&self) -> &str { self.usage_type }
-    pub const fn source_id(&self) -> &str { self.source_id }
+    pub const fn item(&self) -> SupportRateItem<'_> {
+        self.item
+    }
+    pub const fn tier(&self) -> ExtendedSupportTier {
+        self.tier
+    }
+    pub const fn start(&self) -> PriceInstant {
+        self.start
+    }
+    pub const fn end(&self) -> PriceInstant {
+        self.end
+    }
+    pub const fn usage_type(&self) -> &str {
+        self.usage_type
+    }
+    pub const fn source_id(&self) -> &str {
+        self.source_id
+    }
 }
 
 impl<'a> SupportTierWindow<'a> {
@@ -82,14 +102,25 @@ impl<'a> SupportTierWindow<'a> {
         source_id: &'a str,
         item: SupportRateItem<'a>,
     ) -> Result<Self, AssessmentInputError> {
-        if start >= end { return Err(AssessmentInputError::InvalidInterval); }
+        if start >= end {
+            return Err(AssessmentInputError::InvalidInterval);
+        }
         validate_provenance(source_id)?;
         if item.dimensions.len() != 8 {
             return Err(AssessmentInputError::ItemMismatch);
         }
         let parsed = UsageType::parse(usage_type)?;
-        if parsed.tier != tier { return Err(AssessmentInputError::UsageTierMismatch); }
-        Ok(Self { tier, start, end, usage_type, source_id, item })
+        if parsed.tier != tier {
+            return Err(AssessmentInputError::UsageTierMismatch);
+        }
+        Ok(Self {
+            tier,
+            start,
+            end,
+            usage_type,
+            source_id,
+            item,
+        })
     }
 }
 
@@ -100,11 +131,17 @@ pub struct SupportUsageWindow {
 }
 
 impl SupportUsageWindow {
-    pub const fn start(self) -> PriceInstant { self.start }
-    pub const fn end(self) -> PriceInstant { self.end }
+    pub const fn start(self) -> PriceInstant {
+        self.start
+    }
+    pub const fn end(self) -> PriceInstant {
+        self.end
+    }
 
     pub fn new(start: PriceInstant, end: PriceInstant) -> Result<Self, AssessmentInputError> {
-        if start >= end { return Err(AssessmentInputError::InvalidInterval); }
+        if start >= end {
+            return Err(AssessmentInputError::InvalidInterval);
+        }
         Ok(Self { start, end })
     }
 }
@@ -128,10 +165,21 @@ impl<'a> SupportUsageSegment<'a> {
         tier_window: &'a SupportTierWindow<'a>,
         source_id: &'a str,
     ) -> Result<Self, AssessmentInputError> {
-        if start >= end { return Err(AssessmentInputError::InvalidInterval); }
-        if vcpu_hours.unit() != Unit::VcpuHours { return Err(AssessmentInputError::UnitMismatch); }
+        if start >= end {
+            return Err(AssessmentInputError::InvalidInterval);
+        }
+        if vcpu_hours.unit() != Unit::VcpuHours {
+            return Err(AssessmentInputError::UnitMismatch);
+        }
         validate_provenance(source_id)?;
-        Ok(Self { deployment, start, end, vcpu_hours, tier_window, source_id })
+        Ok(Self {
+            deployment,
+            start,
+            end,
+            vcpu_hours,
+            tier_window,
+            source_id,
+        })
     }
 }
 
@@ -144,13 +192,21 @@ pub struct SupportRateItem<'a> {
 }
 
 impl<'a> SupportRateItem<'a> {
-    fn matches_supported_offer(self, deployment: &RdsDeployment<'_>, year: ExtendedSupportTier) -> bool {
-        let is_mysql57 = deployment.engine().as_str() == "mysql"
-            && deployment.version().as_str().split_once('.').is_some_and(|(major, remainder)| {
-                major == "5" && remainder.split_once('.').is_some_and(|(minor, suffix)| {
-                    minor == "7" && !suffix.is_empty()
-                })
-            });
+    fn matches_supported_offer(
+        self,
+        deployment: &RdsDeployment<'_>,
+        year: ExtendedSupportTier,
+    ) -> bool {
+        let is_mysql57 =
+            deployment.engine().as_str() == "mysql"
+                && deployment.version().as_str().split_once('.').is_some_and(
+                    |(major, remainder)| {
+                        major == "5"
+                            && remainder
+                                .split_once('.')
+                                .is_some_and(|(minor, suffix)| minor == "7" && !suffix.is_empty())
+                    },
+                );
         let expected = [
             ("regionCode", self.region.as_str()),
             ("servicecode", "AmazonRDS"),
@@ -166,9 +222,11 @@ impl<'a> SupportRateItem<'a> {
             && self.region == &deployment.resource().region
             && self.dimensions.len() == expected.len()
             && expected.iter().all(|(key, value)| {
-                self.dimensions.iter().filter(|(actual_key, actual_value)| {
-                    actual_key == key && actual_value == value
-                }).count() == 1
+                self.dimensions
+                    .iter()
+                    .filter(|(actual_key, actual_value)| actual_key == key && actual_value == value)
+                    .count()
+                    == 1
             })
     }
 }
@@ -299,43 +357,26 @@ pub struct ExtendedSupportCost<'a> {
 }
 
 impl ExtendedSupportCost<'_> {
-    pub const fn total(&self) -> Money { self.total }
-    pub fn charges(&self) -> &[SupportCharge<'_>] { &self.charges }
+    pub const fn total(&self) -> Money {
+        self.total
+    }
+    pub fn charges(&self) -> &[SupportCharge<'_>] {
+        &self.charges
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtendedSupportAssessment<'a> {
     Charged(ExtendedSupportCost<'a>),
-    NotEligible { source_id: &'a str },
-    Conditional { reason: ConditionalReason, source_id: &'a str },
+    NotEligible {
+        source_id: &'a str,
+    },
+    Conditional {
+        reason: ConditionalReason,
+        source_id: &'a str,
+    },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(state: int))]
- enum EnrollmentDisposition {
-    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[0]))]
-    Eligible,
-    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[1]))]
-    NotEligible,
-    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[2]))]
-    ConditionalOnly,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentDisposition[s]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
-    EnrollmentState::Enrolled => EnrollmentDisposition::Eligible,
-    EnrollmentState::NotEnrolled => EnrollmentDisposition::NotEligible,
-    EnrollmentState::Unknown => EnrollmentDisposition::ConditionalOnly,
-},))]
-fn enrollment_disposition(state: EnrollmentState) -> EnrollmentDisposition {
-    match decision::enrollment_gate(state) {
-        decision::EnrollmentGate::Eligible => EnrollmentDisposition::Eligible,
-        decision::EnrollmentGate::NotEligible => EnrollmentDisposition::NotEligible,
-        decision::EnrollmentGate::ConditionalOnly => EnrollmentDisposition::ConditionalOnly,
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct UsageType<'a> {
     tier: ExtendedSupportTier,
@@ -348,16 +389,28 @@ impl<'a> UsageType<'a> {
         if value.is_empty() || value.len() > MAX_SOURCE_ID_BYTES {
             return Err(AssessmentInputError::UnsupportedUsageType);
         }
-        let prefix = fields.next().ok_or(AssessmentInputError::UnsupportedUsageType)?;
-        let tier_name = fields.next().ok_or(AssessmentInputError::UnsupportedUsageType)?;
-        let engine_version = fields.next().ok_or(AssessmentInputError::UnsupportedUsageType)?;
+        let prefix = fields
+            .next()
+            .ok_or(AssessmentInputError::UnsupportedUsageType)?;
+        let tier_name = fields
+            .next()
+            .ok_or(AssessmentInputError::UnsupportedUsageType)?;
+        let engine_version = fields
+            .next()
+            .ok_or(AssessmentInputError::UnsupportedUsageType)?;
         if prefix != "ExtendedSupport"
-            && !prefix.strip_suffix("-ExtendedSupport").is_some_and(|region_prefix| {
-                !region_prefix.is_empty()
-                    && region_prefix.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'-')
-            })
+            && !prefix
+                .strip_suffix("-ExtendedSupport")
+                .is_some_and(|region_prefix| {
+                    !region_prefix.is_empty()
+                        && region_prefix.bytes().all(|byte| {
+                            byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'-'
+                        })
+                })
             || engine_version.is_empty()
-            || !engine_version.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+            || !engine_version
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
             || fields.next().is_some()
         {
             return Err(AssessmentInputError::UnsupportedUsageType);
@@ -367,12 +420,17 @@ impl<'a> UsageType<'a> {
             "Yr3" => ExtendedSupportTier::YearThree,
             _ => return Err(AssessmentInputError::UnsupportedUsageType),
         };
-        Ok(Self { tier, engine_version })
+        Ok(Self {
+            tier,
+            engine_version,
+        })
     }
 }
 
 fn validate_provenance(source_id: &str) -> Result<(), AssessmentInputError> {
-    if source_id.is_empty() { return Err(AssessmentInputError::MissingProvenance); }
+    if source_id.is_empty() {
+        return Err(AssessmentInputError::MissingProvenance);
+    }
     if source_id.len() > MAX_SUPPORT_EVIDENCE_ID_BYTES {
         return Err(AssessmentInputError::ProvenanceTooLong);
     }
@@ -424,25 +482,32 @@ pub fn assess_extended_support<'a>(
     {
         return Err(AssessmentInputError::TooManyItems);
     }
-    match enrollment_disposition(request.enrollment.state) {
-        EnrollmentDisposition::Eligible => {}
-        EnrollmentDisposition::NotEligible => return Ok(ExtendedSupportAssessment::NotEligible {
-            source_id: request.enrollment.source_id,
-        }),
-        EnrollmentDisposition::ConditionalOnly => return Ok(ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::EnrollmentUnknown,
-            source_id: request.enrollment.source_id,
-        }),
+    match decision::enrollment_disposition(request.enrollment.state) {
+        decision::EnrollmentDisposition::Eligible => {}
+        decision::EnrollmentDisposition::NotEligible => {
+            return Ok(ExtendedSupportAssessment::NotEligible {
+                source_id: request.enrollment.source_id,
+            });
+        }
+        decision::EnrollmentDisposition::ConditionalOnly => {
+            return Ok(ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::EnrollmentUnknown,
+                source_id: request.enrollment.source_id,
+            });
+        }
     }
     let lifecycle_ids = match validate_support_coverage(request)? {
         Ok(ids) => ids,
-        Err(reason) => return Ok(ExtendedSupportAssessment::Conditional {
-            reason,
-            source_id: request.enrollment.source_id,
-        }),
+        Err(reason) => {
+            return Ok(ExtendedSupportAssessment::Conditional {
+                reason,
+                source_id: request.enrollment.source_id,
+            });
+        }
     };
     let mut charges = Vec::new();
-    charges.try_reserve_exact(request.segments.len())
+    charges
+        .try_reserve_exact(request.segments.len())
         .map_err(|_| AssessmentInputError::AllocationOrOverflow)?;
     let mut total: Option<Money> = None;
     for segment in request.segments {
@@ -453,21 +518,24 @@ pub fn assess_extended_support<'a>(
             });
         };
         total = Some(match total {
-            Some(amount) => amount.checked_add(charge.total)
+            Some(amount) => amount
+                .checked_add(charge.total)
                 .map_err(|_| AssessmentInputError::AllocationOrOverflow)?,
             None => charge.total,
         });
         charges.push(charge);
     }
     let total = total.ok_or(AssessmentInputError::IncompleteCoverage)?;
-    Ok(ExtendedSupportAssessment::Charged(ExtendedSupportCost { total, charges }))
+    Ok(ExtendedSupportAssessment::Charged(ExtendedSupportCost {
+        total,
+        charges,
+    }))
 }
 
 fn validate_support_coverage<'a>(
     request: ExtendedSupportRequest<'a>,
 ) -> Result<Result<[&'a str; 2], ConditionalReason>, AssessmentInputError> {
-    let Some((start, end, lifecycle_ids)) =
-        lifecycle_window(request.deployment, request.lifecycle)
+    let Some((start, end, lifecycle_ids)) = lifecycle_window(request.deployment, request.lifecycle)
     else {
         return Ok(Err(ConditionalReason::LifecycleUnavailable));
     };
@@ -518,14 +586,19 @@ fn lifecycle_window<'a>(
     for row in rows.iter().filter(|row| {
         row.engine().as_str() == deployment.engine().as_str()
             && row.version().as_str() == major_version
-            && matches!(row.kind(), MilestoneKind::StandardSupportEnd | MilestoneKind::ExtendedSupportEnd)
+            && matches!(
+                row.kind(),
+                MilestoneKind::StandardSupportEnd | MilestoneKind::ExtendedSupportEnd
+            )
     }) {
         let target = match row.kind() {
             MilestoneKind::StandardSupportEnd => &mut standard,
             MilestoneKind::ExtendedSupportEnd => &mut extended,
             MilestoneKind::Deprecation | MilestoneKind::Block => continue,
         };
-        if target.replace(row).is_some() { return None; }
+        if target.replace(row).is_some() {
+            return None;
+        }
     }
     let (standard, extended) = (standard?, extended?);
     if extended.date() <= standard.date() {
@@ -533,7 +606,9 @@ fn lifecycle_window<'a>(
     }
     let start_date = extended_start(Some(standard.date()))?;
     let end_date = extended_exclusive_end(Some(extended.date()))?;
-    if start_date > extended.date() || end_date <= start_date { return None; }
+    if start_date > extended.date() || end_date <= start_date {
+        return None;
+    }
     let start = midnight(start_date)?;
     let end = midnight(end_date)?;
     Some((start, end, [standard.source_id(), extended.source_id()]))
@@ -543,11 +618,8 @@ fn interval_keys(start: PriceInstant, end: PriceInstant) -> Option<(i64, i64)> {
     let key = |instant: PriceInstant| {
         let price_date = instant.date();
         let month = Month::try_from(price_date.month()).ok()?;
-        let date = Date::from_calendar_date(
-            i32::from(price_date.year()),
-            month,
-            price_date.day(),
-        ).ok()?;
+        let date =
+            Date::from_calendar_date(i32::from(price_date.year()), month, price_date.day()).ok()?;
         let julian_day = date.to_julian_day();
         let second_of_day = instant.second_of_day();
         if !(1_721_426..=5_373_484).contains(&julian_day) || second_of_day > 86_399 {
@@ -573,19 +645,33 @@ fn tier_windows_cover(
     deployment: &RdsDeployment<'_>,
 ) -> Result<bool, AssessmentInputError> {
     if windows.is_empty() || windows.len() > MAX_SUPPORT_TIERS {
-        return if windows.is_empty() { Ok(false) } else { Err(AssessmentInputError::TooManyItems) };
+        return if windows.is_empty() {
+            Ok(false)
+        } else {
+            Err(AssessmentInputError::TooManyItems)
+        };
     }
     if windows.first().is_none_or(|window| window.start != start)
         || windows.last().is_none_or(|window| window.end != end)
-    { return Ok(false); }
-    let Some((outer_start, outer_end)) = interval_keys(start, end) else { return Ok(false); };
-    let currency = windows.first().ok_or(AssessmentInputError::IncompleteCoverage)?.item.currency;
+    {
+        return Ok(false);
+    }
+    let Some((outer_start, outer_end)) = interval_keys(start, end) else {
+        return Ok(false);
+    };
+    let currency = windows
+        .first()
+        .ok_or(AssessmentInputError::IncompleteCoverage)?
+        .item
+        .currency;
     let mut prior_end = outer_start;
     for (position, window) in windows.iter().enumerate() {
         if position == 0 && window.tier != ExtendedSupportTier::YearsOneAndTwo {
             return Ok(false);
         }
-        if window.item.currency != currency { return Err(AssessmentInputError::CurrencyMismatch); }
+        if window.item.currency != currency {
+            return Err(AssessmentInputError::CurrencyMismatch);
+        }
         let year = window.tier;
         if !window.item.matches_supported_offer(deployment, year) {
             return Ok(false);
@@ -595,10 +681,16 @@ fn tier_windows_cover(
         };
         if !interval_covers(window_start, window_end, outer_start, outer_end)
             || window_start != prior_end
-        { return Ok(false); }
-        if position.checked_sub(1).and_then(|index| windows.get(index))
+        {
+            return Ok(false);
+        }
+        if position
+            .checked_sub(1)
+            .and_then(|index| windows.get(index))
             .is_some_and(|previous| window.tier <= previous.tier)
-        { return Ok(false); }
+        {
+            return Ok(false);
+        }
         let parsed = UsageType::parse(window.usage_type)?;
         if parsed.tier != window.tier || !usage_type_matches(parsed, deployment) {
             return Ok(false);
@@ -672,7 +764,9 @@ fn tiers_cover_usage(
     usage_start: PriceInstant,
     usage_end: PriceInstant,
 ) -> bool {
-    let Some((start, end)) = interval_keys(usage_start, usage_end) else { return false; };
+    let Some((start, end)) = interval_keys(usage_start, usage_end) else {
+        return false;
+    };
     let mut next = start;
     for window in windows {
         let Some((window_start, window_end)) = interval_keys(window.start, window.end) else {
@@ -701,18 +795,24 @@ fn usage_type_matches(value: UsageType<'_>, deployment: &RdsDeployment<'_>) -> b
     let version = deployment.version().as_str();
     match (engine_name, version.split_once('.')) {
         ("MySQL" | "AuroraMySQL" | "MariaDB", Some((major, tail))) => {
-            let Some((minor, _)) = tail.split_once('.') else { return false; };
+            let Some((minor, _)) = tail.split_once('.') else {
+                return false;
+            };
             let Some((usage_major, usage_minor)) = usage_version.split_once('.') else {
                 return false;
             };
             let minor_matches = usage_minor == minor
-                || minor.strip_suffix('-').is_some_and(|release| release == usage_minor);
+                || minor
+                    .strip_suffix('-')
+                    .is_some_and(|release| release == usage_minor);
             major == usage_major
                 && minor_matches
                 && usage_minor.bytes().all(|byte| byte.is_ascii_digit())
         }
         (_, version_parts) => {
-            let Some((major, _)) = version_parts else { return false; };
+            let Some((major, _)) = version_parts else {
+                return false;
+            };
             major.bytes().all(|byte| byte.is_ascii_digit()) && usage_version == major
         }
     }
@@ -724,8 +824,12 @@ fn coverage_is_complete(
     end: PriceInstant,
     windows: &[SupportTierWindow<'_>],
 ) -> bool {
-    if segments.is_empty() { return false; }
-    let Some((outer_start, outer_end)) = interval_keys(start, end) else { return false; };
+    if segments.is_empty() {
+        return false;
+    }
+    let Some((outer_start, outer_end)) = interval_keys(start, end) else {
+        return false;
+    };
     let mut next = outer_start;
     for segment in segments {
         let Some((segment_start, segment_end)) = interval_keys(segment.start, segment.end) else {
@@ -734,10 +838,13 @@ fn coverage_is_complete(
         if segment_start != next
             || !interval_covers(segment_start, segment_end, outer_start, outer_end)
             || !windows.iter().any(|window| {
-                window.start <= segment.start && segment.end <= window.end
+                window.start <= segment.start
+                    && segment.end <= window.end
                     && std::ptr::eq(segment.tier_window, window)
             })
-        { return false; }
+        {
+            return false;
+        }
         next = segment_end;
     }
     next == outer_end
@@ -759,12 +866,15 @@ fn price_segment_offer<'a>(
     };
     let interval = price.selected().rate().effective_interval();
     if interval.starts_at() > segment.start
-        || interval.ends_at().is_some_and(|rate_end| rate_end <= segment.start || rate_end < segment.end)
+        || interval
+            .ends_at()
+            .is_some_and(|rate_end| rate_end <= segment.start || rate_end < segment.end)
     {
         return Ok(None);
     }
     Ok(Some(price))
 }
+
 fn price_segment<'a>(
     request: ExtendedSupportRequest<'a>,
     segment: SupportUsageSegment<'a>,
@@ -777,7 +887,9 @@ fn price_segment<'a>(
         return Err(AssessmentInputError::ItemMismatch);
     }
     let usage_type = UsageType::parse(segment.tier_window.usage_type)?;
-    if !usage_type_matches(usage_type, request.deployment) { return Err(AssessmentInputError::ItemMismatch); }
+    if !usage_type_matches(usage_type, request.deployment) {
+        return Err(AssessmentInputError::ItemMismatch);
+    }
     let item_spec = segment.tier_window.item;
     if item_spec.region != request.index.region()
         || item_spec.region != &request.deployment.resource().region
@@ -788,7 +900,9 @@ fn price_segment<'a>(
         return Ok(None);
     };
     let total = price.priced().amount();
-    if total.currency() != item_spec.currency { return Err(AssessmentInputError::ItemMismatch); }
+    if total.currency() != item_spec.currency {
+        return Err(AssessmentInputError::ItemMismatch);
+    }
     let rate_dates = decision::rate_evidence_dates(
         price.source().source_date(),
         price.selected().rate().effective_interval().starts_at(),
@@ -811,4 +925,3 @@ fn price_segment<'a>(
         tier_source_id: segment.tier_window.source_id,
     }))
 }
-

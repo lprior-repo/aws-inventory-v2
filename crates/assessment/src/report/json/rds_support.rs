@@ -6,12 +6,18 @@ use crate::prices::p02::PriceInstant;
 
 pub(super) fn cost_json(report: &RdsCostReport<'_>) -> Result<Value, super::JsonError> {
     let mut item = Map::new();
-    item.insert("lifecycle_status".to_owned(), json!(match report.lifecycle().status {
-        RdsExposureStatus::Complete => "complete",
-        RdsExposureStatus::Incomplete => "incomplete",
-        RdsExposureStatus::Unknown => "unknown",
-    }));
-    item.insert("coverage".to_owned(), json!(report.lifecycle().coverage.as_str()));
+    item.insert(
+        "lifecycle_status".to_owned(),
+        json!(match report.lifecycle().status {
+            RdsExposureStatus::Complete => "complete",
+            RdsExposureStatus::Incomplete => "incomplete",
+            RdsExposureStatus::Unknown => "unknown",
+        }),
+    );
+    item.insert(
+        "coverage".to_owned(),
+        json!(report.lifecycle().coverage.as_str()),
+    );
     item.insert(
         "exposures".to_owned(),
         json_array(report.lifecycle().exposures.iter(), lifecycle_exposure_json)?,
@@ -24,10 +30,17 @@ pub(super) fn cost_json(report: &RdsCostReport<'_>) -> Result<Value, super::Json
         "unknown_lifecycles".to_owned(),
         json_array(report.lifecycle().unknowns.iter(), unknown_lifecycle_json)?,
     );
-    item.insert("issue".to_owned(), report.lifecycle().issue.map_or(Value::Null, |issue| json!(match issue {
-        crate::ops::rds_exposure::RdsExposureReportIssue::InputLimitExceeded => "input_limit_exceeded",
-        crate::ops::rds_exposure::RdsExposureReportIssue::Allocation => "allocation",
-    })));
+    item.insert(
+        "issue".to_owned(),
+        report.lifecycle().issue.map_or(Value::Null, |issue| {
+            json!(match issue {
+                crate::ops::rds_exposure::RdsExposureReportIssue::InputLimitExceeded => {
+                    "input_limit_exceeded"
+                }
+                crate::ops::rds_exposure::RdsExposureReportIssue::Allocation => "allocation",
+            })
+        }),
+    );
     match report.extended_support() {
         ExtendedSupportAssessment::Charged(cost) => {
             item.insert("status".to_owned(), json!("charged"));
@@ -110,20 +123,43 @@ fn support_charge_json(charge: &SupportCharge<'_>) -> Value {
     item.insert("start".to_owned(), json!(instant_text(charge.start)));
     item.insert("end".to_owned(), json!(instant_text(charge.end)));
     item.insert("amount".to_owned(), money_json(charge.total));
-    item.insert("usage".to_owned(), json!({
-        "unit": "vCPU-hour",
-        "quantity": decimal_json(charge.vcpu_hours.amount().scaled_units()),
-        "type": charge.usage_type,
-        "source": charge.usage_source_id,
-    }));
+    item.insert(
+        "usage".to_owned(),
+        json!({
+            "unit": "vCPU-hour",
+            "quantity": decimal_json(charge.vcpu_hours.amount().scaled_units()),
+            "type": charge.usage_type,
+            "source": charge.usage_source_id,
+        }),
+    );
     item.insert("sku".to_owned(), json!(charge.sku));
     item.insert("rate_code".to_owned(), json!(charge.rate_code));
-    item.insert("rate_source_date".to_owned(), json!(date_text(charge.rate_source_date)));
-    item.insert("rate_source_sha256".to_owned(), json!(hex_digest(charge.rate_source_sha256)));
-    item.insert("rate_effective_start".to_owned(), json!(instant_text(charge.rate_effective_start)));
-    item.insert("rate_effective_end".to_owned(), charge.rate_effective_end.map_or(Value::Null, |end| json!(instant_text(end))));
-    item.insert("enrollment_source".to_owned(), json!(charge.enrollment_source_id));
-    item.insert("lifecycle_sources".to_owned(), json!(charge.lifecycle_source_ids));
+    item.insert(
+        "rate_source_date".to_owned(),
+        json!(date_text(charge.rate_source_date)),
+    );
+    item.insert(
+        "rate_source_sha256".to_owned(),
+        json!(hex_digest(charge.rate_source_sha256)),
+    );
+    item.insert(
+        "rate_effective_start".to_owned(),
+        json!(instant_text(charge.rate_effective_start)),
+    );
+    item.insert(
+        "rate_effective_end".to_owned(),
+        charge
+            .rate_effective_end
+            .map_or(Value::Null, |end| json!(instant_text(end))),
+    );
+    item.insert(
+        "enrollment_source".to_owned(),
+        json!(charge.enrollment_source_id),
+    );
+    item.insert(
+        "lifecycle_sources".to_owned(),
+        json!(charge.lifecycle_source_ids),
+    );
     item.insert("tier_source".to_owned(), json!(charge.tier_source_id));
     Value::Object(item)
 }
@@ -157,7 +193,13 @@ fn date_text(date: PriceDate) -> String {
 
 fn instant_text(instant: PriceInstant) -> String {
     let second = instant.second_of_day();
-    format!("{}T{:02}:{:02}:{:02}Z", date_text(instant.date()), second / 3600, second % 3600 / 60, second % 60)
+    format!(
+        "{}T{:02}:{:02}:{:02}Z",
+        date_text(instant.date()),
+        second / 3600,
+        second % 3600 / 60,
+        second % 60
+    )
 }
 
 fn hex_digest(digest: [u8; 32]) -> String {

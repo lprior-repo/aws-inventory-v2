@@ -136,8 +136,12 @@ pub struct RdsCostReport<'a> {
 }
 
 impl<'a> RdsCostReport<'a> {
-    pub const fn lifecycle(&self) -> &RdsExposureReport<'a, 'a> { &self.lifecycle }
-    pub const fn extended_support(&self) -> &ExtendedSupportAssessment<'a> { &self.extended_support }
+    pub const fn lifecycle(&self) -> &RdsExposureReport<'a, 'a> {
+        &self.lifecycle
+    }
+    pub const fn extended_support(&self) -> &ExtendedSupportAssessment<'a> {
+        &self.extended_support
+    }
     pub fn lifecycle_milestones(&self) -> impl ExactSizeIterator<Item = &'a RdsMilestone> + '_ {
         self.calendar.iter().copied()
     }
@@ -541,39 +545,62 @@ pub fn assess_rds_cost_report<'a>(
     if !same_deployment(deployment, request.deployment) {
         return Err(RdsCostReportError::DeploymentMismatch);
     }
-    let lifecycle = assess_rds_exposure(std::slice::from_ref(deployment), request.lifecycle,
-        as_of, horizon_days, coverage);
+    let lifecycle = assess_rds_exposure(
+        std::slice::from_ref(deployment),
+        request.lifecycle,
+        as_of,
+        horizon_days,
+        coverage,
+    );
     let report_horizon = horizon_end(as_of, horizon_days);
-    let mut milestones = Vec::new();
+    let mut milestones: Vec<&'a RdsMilestone> = Vec::new();
     if lifecycle.issue.is_none() {
-        let count = request.lifecycle.iter().filter(|milestone| {
-            same_engine_version(deployment.engine().as_str(), deployment.version().as_str(),
-                milestone.engine().as_str(), milestone.version().as_str())
-                && milestone_in_horizon(as_of, report_horizon, milestone.date())
-        }).count();
-        milestones.try_reserve_exact(count).map_err(|_| RdsCostReportError::Allocation)?;
+        let count = request
+            .lifecycle
+            .iter()
+            .filter(|milestone| {
+                same_engine_version(
+                    deployment.engine().as_str(),
+                    deployment.version().as_str(),
+                    milestone.engine().as_str(),
+                    milestone.version().as_str(),
+                ) && milestone_in_horizon(as_of, report_horizon, milestone.date())
+            })
+            .count();
+        milestones
+            .try_reserve_exact(count)
+            .map_err(|_| RdsCostReportError::Allocation)?;
         milestones.extend(request.lifecycle.iter().filter(|milestone| {
-            same_engine_version(deployment.engine().as_str(), deployment.version().as_str(),
-                milestone.engine().as_str(), milestone.version().as_str())
-                && milestone_in_horizon(as_of, report_horizon, milestone.date())
+            same_engine_version(
+                deployment.engine().as_str(),
+                deployment.version().as_str(),
+                milestone.engine().as_str(),
+                milestone.version().as_str(),
+            ) && milestone_in_horizon(as_of, report_horizon, milestone.date())
         }));
     }
     milestones.sort_unstable_by(|left, right| compare_milestones(left, right));
     let enrollment_source_id = request.enrollment.source_id();
     let extended_support = assess_extended_support(request)?;
     let extended_support = match (lifecycle.status, extended_support) {
-        (RdsExposureStatus::Unknown, ExtendedSupportAssessment::Charged(_)) =>
+        (RdsExposureStatus::Unknown, ExtendedSupportAssessment::Charged(_)) => {
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::LifecycleUnavailable,
                 source_id: enrollment_source_id,
-            },
+            }
+        }
         (_, assessment) => assessment,
     };
-    Ok(RdsCostReport { lifecycle, extended_support, calendar: milestones })
+    Ok(RdsCostReport {
+        lifecycle,
+        extended_support,
+        calendar: milestones,
+    })
 }
 
 fn compare_milestones(left: &RdsMilestone, right: &RdsMilestone) -> std::cmp::Ordering {
-    left.date().cmp(&right.date())
+    left.date()
+        .cmp(&right.date())
         .then_with(|| milestone_kind_order(left.kind()).cmp(&milestone_kind_order(right.kind())))
         .then_with(|| left.source_id().cmp(right.source_id()))
 }

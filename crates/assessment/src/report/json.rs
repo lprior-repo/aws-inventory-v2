@@ -23,13 +23,13 @@ use crate::evidence::view::{
     ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionStatus, SectionView,
     SourceLink, finding_context_matches_resource_account,
 };
-use crate::report::finance::FinanceAttributionReport;
 use crate::ops::rds_exposure::RdsCostReport;
+use crate::report::finance::FinanceAttributionReport;
 
 mod decision;
-mod rds_support;
 #[cfg(any(test, inventory_verus))]
 mod proofs;
+mod rds_support;
 
 pub const SUPPORTED_SCHEMA_VERSION: u64 = decision::SUPPORTED_VERSION;
 pub const MAX_ASSESSMENT_JSON_BYTES: usize = inventory_core::record::MAX_RECORD_BYTES;
@@ -301,7 +301,10 @@ pub fn encode_with_rds_support(
     view: &AssessmentView<'_>,
     report: &RdsCostReport<'_>,
 ) -> Result<String, JsonError> {
-    encode_with_extension(view, Some(("rds_extended_support", rds_support::cost_json(report)?)))
+    encode_with_extension(
+        view,
+        Some(("rds_extended_support", rds_support::cost_json(report)?)),
+    )
 }
 
 fn encode_with_extension(

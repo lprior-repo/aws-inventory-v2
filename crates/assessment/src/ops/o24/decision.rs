@@ -26,6 +26,18 @@ pub(super) enum EnrollmentGate {
     ConditionalOnly,
 }
 
+#[cfg_attr(flux, flux::refined_by(state: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) enum EnrollmentDisposition {
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[0]))]
+    Eligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[1]))]
+    NotEligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentDisposition[2]))]
+    ConditionalOnly,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn<SourceDate, EffectiveStart>(
     source_date: SourceDate[@source], rate_effective_start: EffectiveStart[@effective]
@@ -41,10 +53,10 @@ pub(super) fn rate_evidence_dates<SourceDate, EffectiveStart>(
 }
 
 #[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentGate[s]))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result == EnrollmentGate::Eligible) == (state == EnrollmentState::Enrolled),
 ))]
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
     EnrollmentState::Enrolled => EnrollmentGate::Eligible,
     EnrollmentState::NotEnrolled => EnrollmentGate::NotEligible,
@@ -55,6 +67,21 @@ pub(super) fn enrollment_gate(state: EnrollmentState) -> EnrollmentGate {
         EnrollmentState::Enrolled => EnrollmentGate::Eligible,
         EnrollmentState::NotEnrolled => EnrollmentGate::NotEligible,
         EnrollmentState::Unknown => EnrollmentGate::ConditionalOnly,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentDisposition[s]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
+    EnrollmentState::Enrolled => EnrollmentDisposition::Eligible,
+    EnrollmentState::NotEnrolled => EnrollmentDisposition::NotEligible,
+    EnrollmentState::Unknown => EnrollmentDisposition::ConditionalOnly,
+},))]
+pub(super) fn enrollment_disposition(state: EnrollmentState) -> EnrollmentDisposition {
+    match enrollment_gate(state) {
+        EnrollmentGate::Eligible => EnrollmentDisposition::Eligible,
+        EnrollmentGate::NotEligible => EnrollmentDisposition::NotEligible,
+        EnrollmentGate::ConditionalOnly => EnrollmentDisposition::ConditionalOnly,
     }
 }
 
@@ -102,18 +129,29 @@ mod tests {
         assert_eq!(instant_key(5_373_484, 86_399), Some(464_269_103_999));
         assert_eq!(instant_key(0, i64::MIN), Some(i64::MIN));
         assert_eq!(instant_key(0, i64::MAX), Some(i64::MAX));
-        assert_eq!(instant_key(106_751_991_167_300, 0), Some(9_223_372_036_854_720_000));
-        assert_eq!(instant_key(-106_751_991_167_300, 0), Some(-9_223_372_036_854_720_000));
+        assert_eq!(
+            instant_key(106_751_991_167_300, 0),
+            Some(9_223_372_036_854_720_000)
+        );
+        assert_eq!(
+            instant_key(-106_751_991_167_300, 0),
+            Some(-9_223_372_036_854_720_000)
+        );
         assert_eq!(instant_key(1, 9_223_372_036_854_689_407), Some(i64::MAX));
         assert_eq!(instant_key(-106_751_991_167_300, -55_808), Some(i64::MIN));
     }
 
     #[test]
     fn timestamp_key_rejects_intermediate_and_final_overflow_boundaries() {
-        assert_eq!(instant_key(106_751_991_167_301, -9_223_372_036_854_775_808), None);
-        assert_eq!(instant_key(-106_751_991_167_301, 9_223_372_036_854_775_807), None);
+        assert_eq!(
+            instant_key(106_751_991_167_301, -9_223_372_036_854_775_808),
+            None
+        );
+        assert_eq!(
+            instant_key(-106_751_991_167_301, 9_223_372_036_854_775_807),
+            None
+        );
         assert_eq!(instant_key(1, 9_223_372_036_854_689_408), None);
         assert_eq!(instant_key(-106_751_991_167_300, -55_809), None);
     }
 }
-
