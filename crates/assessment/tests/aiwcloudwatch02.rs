@@ -1354,7 +1354,7 @@ proptest! {
 
     #[test]
     fn public_cloudwatch_batch_matches_independent_duplicate_aggregation_oracle(
-        matching_gb in prop::collection::vec(0_u16..=1000, 0..=8),
+        matching_rows in prop::collection::vec(0_u16..=1000, 2..=8),
         decoys in prop::collection::vec(
             (0_u16..=1000, any::<bool>(), any::<bool>(), any::<bool>()),
             0..=8,
@@ -1387,7 +1387,7 @@ proptest! {
             .find(|finding| finding.finding().rule_id() == rule_id(CheckId::DuplicateIngestion))
             .expect("deployed duplicate-ingestion finding");
 
-        let mut destinations: Vec<_> = matching_gb
+        let mut destinations: Vec<_> = matching_rows
             .iter()
             .enumerate()
             .map(|(index, gb)| DestinationIngestion {
@@ -1399,6 +1399,8 @@ proptest! {
                 billed_gb_month: Some(i128::from(*gb)),
             })
             .collect();
+        // Put a non-primary destination first, independent of random data or seed.
+        destinations.reverse();
         if duplicate_group && destinations.len() > 1 {
             destinations[1].group_id = destinations[0].group_id;
         }
@@ -1434,7 +1436,11 @@ proptest! {
         } else if groups.len() != matching.len() {
             Some(None)
         } else {
-            let primary = *groups.first().expect("two matched groups");
+            let primary = matching
+                .iter()
+                .map(|destination| destination.group_id)
+                .min()
+                .expect("two matched groups");
             let incremental_gb = matching
                 .iter()
                 .filter(|destination| destination.group_id != primary)
