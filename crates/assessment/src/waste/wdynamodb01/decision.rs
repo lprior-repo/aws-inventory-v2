@@ -116,6 +116,7 @@ pub(super) struct RateAuthority {
     pub(super) currency: QuoteCurrency,
     pub(super) effective_date: (u16, u8, u8),
     pub(super) source_date: (u16, u8, u8),
+    #[cfg(not(any(inventory_verus, flux)))]
     pub(super) source_partition: inventory_fleet_core::Partition,
     pub(super) source_sha256: [u8; 32],
     pub(super) resource_digest: [u8; 32],
@@ -134,7 +135,7 @@ pub(super) struct RateComponentAuthority {
     pub(super) effective_date: (u16, u8, u8),
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 impl RateAuthority {
     pub(super) fn matches(
         &self,
