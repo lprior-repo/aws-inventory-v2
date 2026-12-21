@@ -25,6 +25,7 @@ Rates(base, premium, previous, current) ==
 FullRates == Rates(240, 60, 300, 120)
 NoPremiumRates == Rates(240, MissingRate, 300, 120)
 NoCurrentRates == Rates(240, 60, 300, MissingRate)
+PreviousOnlyRates == Rates(MissingRate, MissingRate, 300, 120)
 RatesInvalid == Rates(-240, 60, 300, 120)
 
 Input(check, db, rates, source, reference, measured_for) ==
@@ -53,6 +54,7 @@ PremiumInput == BoundInput("extended-support-premium", PremiumDb, FullRates)
 NoPremiumInput == BoundInput("extended-support-premium", PremiumDb, NoPremiumRates)
 ShrunkIntervalInput == BoundInput("extended-support-premium", ShrunkIntervalDb, FullRates)
 PreviousInput == BoundInput("previous-generation-delta", PreviousDb, FullRates)
+PreviousWithoutPremiumInput == BoundInput("previous-generation-delta", PreviousDb, PreviousOnlyRates)
 NoCurrentInput == BoundInput("previous-generation-delta", PreviousDb, NoCurrentRates)
 MissingLookbackInput == BoundInput("previous-generation-delta", MissingLookbackDb, FullRates)
 ZeroLookbackInput == BoundInput("previous-generation-delta", ZeroLookbackDb, NoCurrentRates)
@@ -71,15 +73,17 @@ BoundInput(check, db, rates) ==
 NoWindowInput == BoundInput("extended-support-premium", NoWindowDb, FullRates)
 
 AllInputs == {PremiumInput, NoPremiumInput, ShrunkIntervalInput,
-              PreviousInput, NoCurrentInput, CurrentInput, UnobservedInput,
+              PreviousInput, PreviousWithoutPremiumInput, NoCurrentInput,
+              CurrentInput, UnobservedInput,
               NoWindowInput, MissingLookbackInput, ZeroLookbackInput,
                UnrelatedReferenceInput, WrongSubjectInput, UnsupportedSourceInput}
 
 RatesPresent(input) ==
-    /\ input.rates.base # MissingRate
-    /\ input.rates.premium # MissingRate
-    /\ input.rates.previous # MissingRate
-    /\ input.rates.current # MissingRate
+    IF input.check = "extended-support-premium"
+    THEN input.rates.base # MissingRate
+         /\ input.rates.premium # MissingRate
+    ELSE input.rates.previous # MissingRate
+         /\ input.rates.current # MissingRate
 
 RatesNonNegative(input) ==
     (input.rates.base = MissingRate \/ input.rates.base >= 0)
@@ -217,6 +221,7 @@ EligibilityIsolatesCheck ==
         (Eligible(input) <=> Classify(input) # "not-eligible" \/ Classify(input) = "not-assessed")
     /\ Classify(PremiumInput) = "priced"
     /\ Classify(PreviousInput) = "priced"
+    /\ Classify(PreviousWithoutPremiumInput) = "priced"
     /\ Classify(CurrentInput) = "not-eligible"
     /\ Classify(UnobservedInput) = "not-eligible"
     /\ Classify(NoWindowInput) = "not-eligible"
@@ -231,6 +236,7 @@ ThresholdEitherSide ==
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(PremiumInput) = Hours * 60
     /\ Delta(PreviousInput) = Hours * (300 - 120)
+    /\ Delta(PreviousWithoutPremiumInput) = Hours * (300 - 120)
     /\ Classify(PremiumInput) = "priced"
     /\ Classify(PreviousInput) = "priced"
 
