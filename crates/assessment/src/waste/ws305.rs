@@ -639,21 +639,22 @@ pub fn classify_with_policy(
                     }
                     return Classification::NotAssessed(NotAssessedReason::MissingReplicationScope);
                 }
-                Some(scope)
+                Some(scope) => {
                     if !flux_core::replication_cleanup_eligible(
                         ev.replication == ReplicationConfig::Configured,
                         scope == ReplicationScope::ReplicationOnly,
                         ev.cleanup_protected,
                         ev.retention_active,
-                    ) =>
-                {
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible);
+                    ) {
+                        #[cfg(inventory_verus)]
+                        proof! {
+                            assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible) by {
+                                reveal(classify_spec);
+                            }
+                        }
+                        return Classification::NotEligible;
                     }
-                    return Classification::NotEligible;
                 }
-                Some(ReplicationScope::ReplicationOnly) => {}
             }
             let days = match ev.days_unused {
                 Some(days) => days,
