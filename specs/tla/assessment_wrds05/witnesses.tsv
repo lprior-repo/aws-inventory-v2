@@ -1,14 +1,16 @@
-# Valid throughput reaches the no-publication predicate without deployed-SKU authority.
+# Valid throughput with resolved scoped authority reaches one priced finding with positive savings.
 happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-# Valid storage reaches the no-publication predicate without deployed-SKU authority.
+# Valid storage with resolved scoped authority reaches one priced finding with positive savings.
 storage.expect-violation.cfg	12	Invariant NotReachedStorage is violated.
-# Missing evidence and unresolved or mismatched price authority remain unknown.
+# Missing evidence, intervals, scope, duplicates, and unresolved or mismatched price authority remain unknown without savings.
 adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
-# Active use is excluded and emits no savings result.
+# A priced result is cleared by Reset before adverse evidence becomes unknown without savings.
+adverse-after-priced.expect-violation.cfg	12	Invariant NotReachedAdverseAfterPriced is violated.
+# Active use is excluded and emits no finding or savings result.
 active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
-# Exact and below-threshold evidence remain unknown without trusted price authority.
+# Exact-threshold evidence is priced; below-threshold evidence publishes no finding or savings.
 edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 edge-below.expect-violation.cfg	12	Invariant NotReachedEdgeBelow is violated.
-# Adverse input is reset before valid throughput/storage evidence recovers.
+# Adverse input is reset before valid throughput/storage evidence recovers to a priced result.
 recovery-throughput.expect-violation.cfg	12	Invariant NotReachedRecoveryThroughput is violated.
 recovery-storage.expect-violation.cfg	12	Invariant NotReachedRecoveryStorage is violated.

@@ -50,8 +50,12 @@ fn observation_reference_with_sku_hash(
         super::DbKind::GeneralPurpose => 2,
     }]);
     hash.update(evidence.allocated_gib.to_be_bytes());
-    hash.update(encode_optional_quantity(evidence.provisioned_throughput_mbps));
-    hash.update(encode_optional_quantity(evidence.observed_peak_throughput_mbps));
+    hash.update(encode_optional_quantity(
+        evidence.provisioned_throughput_mbps,
+    ));
+    hash.update(encode_optional_quantity(
+        evidence.observed_peak_throughput_mbps,
+    ));
     hash.update(encode_optional_quantity(
         evidence.observed_peak_utilization_percent,
     ));
@@ -575,7 +579,7 @@ fn project_one(
         savings_threshold: row.savings_threshold,
         cleanup_guards: row.cleanup_guards,
     }];
-        let rows = assess_batch(&findings);
+    let rows = assess_batch(&findings);
     let classification = rows
         .first()
         .map(|r| r.classification())
@@ -765,11 +769,7 @@ pub(crate) mod consumer_tests {
         })
     }
 
-    fn finding(
-        case: Case,
-        resource: &ResourceKey,
-        period: u64,
-    ) -> Result<Finding, Box<dyn Error>> {
+    fn finding(case: Case, resource: &ResourceKey, period: u64) -> Result<Finding, Box<dyn Error>> {
         let observation = DbObservation::new(
             resource,
             case.check,
@@ -869,8 +869,12 @@ pub(crate) mod consumer_tests {
             .position(|window| window == b"AmazonRDS")
             .map(|offset| {
                 let mut document = RDS_PRICE_DOCUMENT.to_vec();
-                let end = offset.checked_add(b"AmazonRDS".len()).ok_or("servicecode fixture offset overflow")?;
-                document.get_mut(offset..end).ok_or("servicecode fixture range absent")?
+                let end = offset
+                    .checked_add(b"AmazonRDS".len())
+                    .ok_or("servicecode fixture offset overflow")?;
+                document
+                    .get_mut(offset..end)
+                    .ok_or("servicecode fixture range absent")?
                     .copy_from_slice(b"AmazonEC2");
                 Ok::<_, Box<dyn Error>>(document)
             })
@@ -918,8 +922,12 @@ pub(crate) mod consumer_tests {
             .position(|window| window == b"MBps-Mo")
             .map(|offset| {
                 let mut document = RDS_PRICE_DOCUMENT.to_vec();
-                let end = offset.checked_add(b"MBps-Mo".len()).ok_or("unit fixture offset overflow")?;
-                document.get_mut(offset..end).ok_or("unit fixture range absent")?
+                let end = offset
+                    .checked_add(b"MBps-Mo".len())
+                    .ok_or("unit fixture offset overflow")?;
+                document
+                    .get_mut(offset..end)
+                    .ok_or("unit fixture range absent")?
                     .copy_from_slice(b"GB-Mo  ");
                 Ok::<_, Box<dyn Error>>(document)
             })
@@ -938,8 +946,12 @@ pub(crate) mod consumer_tests {
             .map(|offset| {
                 let mut document = RDS_PRICE_DOCUMENT.to_vec();
                 let marker = b"\"USD\":\"2.0000000000\"";
-                let end = offset.checked_add(marker.len()).ok_or("currency fixture offset overflow")?;
-                document.get_mut(offset..end).ok_or("currency fixture range absent")?
+                let end = offset
+                    .checked_add(marker.len())
+                    .ok_or("currency fixture offset overflow")?;
+                document
+                    .get_mut(offset..end)
+                    .ok_or("currency fixture range absent")?
                     .copy_from_slice(b"\"EUR\":\"2.0000000000\"");
                 Ok::<_, Box<dyn Error>>(document)
             })
@@ -979,8 +991,10 @@ pub(crate) mod consumer_tests {
         }
     }
 
-    fn row<'view>(finding: FindingView<'view>, case: Case) -> Result<SavingsRow<'view>, Box<dyn Error>> {
-
+    fn row<'view>(
+        finding: FindingView<'view>,
+        case: Case,
+    ) -> Result<SavingsRow<'view>, Box<dyn Error>> {
         Ok(SavingsRow::from_observation(
             finding,
             DbObservation::new(
@@ -1134,7 +1148,10 @@ pub(crate) mod consumer_tests {
                 };
                 assert_eq!(project_savings_row(view, safe, &exact)?, priced);
                 let above = SavingsRow {
-                    savings_threshold: case.monthly_micros.checked_add(1).ok_or("test threshold overflow")?,
+                    savings_threshold: case
+                        .monthly_micros
+                        .checked_add(1)
+                        .ok_or("test threshold overflow")?,
                     ..valid
                 };
                 assert!(matches!(
@@ -1337,7 +1354,9 @@ pub(crate) mod consumer_tests {
                 CheckId::ExcessThroughput => Rates::from_price_index(&index, Some(spec), None),
                 CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(spec)),
             };
-            let authority = valid.authority(case.check).ok_or("missing valid test price authority")?;
+            let authority = valid
+                .authority(case.check)
+                .ok_or("missing valid test price authority")?;
             assert_eq!(
                 authority.unit(),
                 match case.check {
@@ -1468,18 +1487,25 @@ pub(crate) mod consumer_tests {
             assert!(future_rates.rate(case.check).is_some());
             assert!(future_rates.authority(case.check).is_some());
             assert_eq!(
-                future_rates.authority(case.check).ok_or("missing future test price authority")?.source_date(),
+                future_rates
+                    .authority(case.check)
+                    .ok_or("missing future test price authority")?
+                    .source_date(),
                 PriceDate::parse("2026-03-01")?
             );
             with_live_report(true, &[*case], |view, safe, findings| {
                 let future = SavingsRow {
-                    rates:                     future_rates,
+                    rates: future_rates,
                     ..row(finding_for(findings, case.check)?, *case)?
                 };
                 assert!(future.rates.rate(case.check).is_some());
                 assert!(future.rates.authority(case.check).is_some());
                 assert_eq!(
-                    future.rates.authority(case.check).ok_or("missing future row price authority")?.source_date(),
+                    future
+                        .rates
+                        .authority(case.check)
+                        .ok_or("missing future row price authority")?
+                        .source_date(),
                     PriceDate::parse("2026-03-01")?
                 );
                 let reason = match case.check {
@@ -1541,7 +1567,10 @@ pub(crate) mod consumer_tests {
         with_live_report(true, &[case_at(0)], |view, safe, findings| {
             let missing = SavingsRow {
                 rates: Rates::from_price_index(&index, None, None),
-                ..row(finding_for(findings, CheckId::ExcessThroughput)?, case_at(0))?
+                ..row(
+                    finding_for(findings, CheckId::ExcessThroughput)?,
+                    case_at(0),
+                )?
             };
             assert!(matches!(
                 project_savings_row(view, safe, &missing),
@@ -1567,7 +1596,10 @@ pub(crate) mod consumer_tests {
         with_live_report(true, &[case_at(1)], |view, safe, findings| {
             let missing = SavingsRow {
                 rates: Rates::from_price_index(&index, None, None),
-                ..row(finding_for(findings, CheckId::UnderusedStorage)?, case_at(1))?
+                ..row(
+                    finding_for(findings, CheckId::UnderusedStorage)?,
+                    case_at(1),
+                )?
             };
             assert!(matches!(
                 project_savings_row(view, safe, &missing),
@@ -1720,7 +1752,10 @@ pub(crate) mod consumer_tests {
         );
         assert_eq!(unrelated.rate(case.check), Some(case.unit_rate_micros));
         assert_eq!(
-            unrelated.authority(case.check).ok_or("missing unrelated test authority")?.unit(),
+            unrelated
+                .authority(case.check)
+                .ok_or("missing unrelated test authority")?
+                .unit(),
             crate::prices::p01::Unit::MonthlyThroughput
         );
         with_live_report(true, &[case], |view, safe, findings| {
@@ -1761,9 +1796,9 @@ pub(crate) mod consumer_tests {
                     100,
                     CleanupGuards::default(),
                 ),
-                Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(
-                    NotAssessedReason::MissingThroughputRate
-                )))
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::MissingThroughputRate)
+                ))
             ));
             let recovered = project_savings_observation(
                 view,
@@ -1804,15 +1839,56 @@ pub(crate) mod consumer_tests {
             };
             assert!(matches!(
                 project_savings_observation(
-                    view, safe, finding, stale_commitment, rates()?, 100,
+                    view,
+                    safe,
+                    finding,
+                    stale_commitment,
+                    rates()?,
+                    100,
                     CleanupGuards::default(),
                 ),
                 Err(SavingsProjectionError::ObservationReferenceMismatch)
             ));
             let recovered = project_savings_observation(
-                view, safe, finding, valid, rates()?, 100, CleanupGuards::default(),
+                view,
+                safe,
+                finding,
+                valid,
+                rates()?,
+                100,
+                CleanupGuards::default(),
             )?;
             assert!(recovered.contains(case.amount));
+
+            let recovery_case = Case {
+                evidence: recovery,
+                ..case
+            };
+            with_live_report(true, &[recovery_case], |view, safe, findings| {
+                let finding = finding_for(findings, recovery_case.check)?;
+                let observation = DbObservation::new(
+                    finding.resource(),
+                    recovery_case.check,
+                    finding.finding().period(),
+                    recovery,
+                    recovery_case.deployed_sku,
+                );
+                assert!(matches!(
+                    project_savings_observation(
+                        view,
+                        safe,
+                        finding,
+                        observation,
+                        rates()?,
+                        100,
+                        CleanupGuards::default(),
+                    ),
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::NotAssessed(NotAssessedReason::MissingLookback)
+                    ))
+                ));
+                Ok(())
+            })?;
             Ok(())
         })
     }
@@ -1820,7 +1896,6 @@ pub(crate) mod consumer_tests {
     pub fn duplicate_binding_fails_but_batch_projects_distinct() -> Result<(), Box<dyn Error>> {
         with_live_report(true, &CASES, |view, safe, findings| {
             let rows = CASES
-@@
                 .iter()
                 .map(|case| row(finding_for(findings, case.check)?, *case))
                 .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
