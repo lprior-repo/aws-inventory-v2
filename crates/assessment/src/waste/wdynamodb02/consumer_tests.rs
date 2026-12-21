@@ -316,6 +316,17 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
                 monthly_savings_micros: 7_300,
             }
         );
+        assert_eq!(
+            savings_input(
+                &unknown_view,
+                &accepted,
+                &accepted_recommendations[0],
+                Some("0.007300"),
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
 
         let direct_batch = classify_batch(Some(&unknown_view), &[valid_input.clone()], rates, 10);
         assert_eq!(direct_batch.len(), 1);
@@ -339,7 +350,7 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
                 reason: NotAssessedReason::InvalidBinding,
             }
         );
-        assert!(
+        assert_eq!(
             savings_input(
                 &unknown_view,
                 &rejected,
@@ -347,9 +358,8 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
                 None,
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .expect("unknown-scope evidence cannot reach savings publication")
-            .is_none()
+            ),
+            Err(SavingsInputError::InvalidAmount)
         );
 
         let recovered = assess_dynamodb(&valid_view, &request(vec![valid_input], rates));
