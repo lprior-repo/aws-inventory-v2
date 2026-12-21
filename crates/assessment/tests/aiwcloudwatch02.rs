@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
@@ -21,6 +22,7 @@ use inventory_assessment::waste::wcloudwatch02::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use serde_json::json;
 
 fn key() -> Result<ResourceKey, Box<dyn Error>> {
@@ -1341,6 +1343,163 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         Err(CloudWatchSavingsError::CurrencyMismatch),
     ));
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10D_0202),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_cloudwatch_batch_matches_independent_duplicate_aggregation_oracle(
+        matching_gb in prop::collection::vec(0_u16..=1000, 0..=8),
+        decoys in prop::collection::vec(
+            (0_u16..=1000, any::<bool>(), any::<bool>(), any::<bool>()),
+            0..=8,
+        ),
+        duplicate_group in any::<bool>(),
+    ) {
+        let resource = key().map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let source = b"logs://generated-duplicate";
+        let debug_finding = finding_for(
+            CheckId::OldDebugRetention,
+            source,
+            b"generated-log-group",
+            72,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let duplicate_finding = finding_for(
+            CheckId::DuplicateIngestion,
+            source,
+            b"generated-log-group",
+            72,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let findings = [&debug_finding, &duplicate_finding];
+        let view = view_for(&findings, &resource, source);
+        let safe = safe_report(&view).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let bound_debug = view
+            .findings()
+            .find(|finding| finding.finding().rule_id() == rule_id(CheckId::OldDebugRetention))
+            .expect("deployed debug-retention finding");
+        let bound_duplicate = view
+            .findings()
+            .find(|finding| finding.finding().rule_id() == rule_id(CheckId::DuplicateIngestion))
+            .expect("deployed duplicate-ingestion finding");
+
+        let mut destinations: Vec<_> = matching_gb
+            .iter()
+            .enumerate()
+            .map(|(index, gb)| DestinationIngestion {
+                group_id: index as i128 + 1,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 1000,
+                billed_gb_month: Some(i128::from(*gb)),
+            })
+            .collect();
+        if duplicate_group && destinations.len() > 1 {
+            destinations[1].group_id = destinations[0].group_id;
+        }
+        let next_group = destinations.len() as i128 + 1;
+        destinations.extend(decoys.iter().enumerate().map(
+            |(index, (gb, billed, matching_fingerprint, matching_period))| {
+                DestinationIngestion {
+                    group_id: next_group + index as i128,
+                    source_fingerprint: if *matching_fingerprint { 7 } else { 99 },
+                    billed: *billed,
+                    period_day: if *matching_period { 100 } else { 99 },
+                    ingested_bytes: 1000,
+                    billed_gb_month: Some(i128::from(*gb)),
+                }
+            },
+        ));
+
+        // Independent reference model filters matching observations and deduplicates group IDs.
+        let matching: Vec<_> = destinations
+            .iter()
+            .filter(|destination| {
+                destination.billed
+                    && destination.source_fingerprint == 7
+                    && destination.period_day == 100
+            })
+            .collect();
+        let groups: BTreeSet<_> = matching
+            .iter()
+            .map(|destination| destination.group_id)
+            .collect();
+        let expected_duplicate_savings = if matching.len() < 2 {
+            None
+        } else if groups.len() != matching.len() {
+            Some(None)
+        } else {
+            let primary = *groups.first().expect("two matched groups");
+            let incremental_gb = matching
+                .iter()
+                .filter(|destination| destination.group_id != primary)
+                .try_fold(0_i128, |total, destination| {
+                    total.checked_add(destination.billed_gb_month.expect("generated quantity"))
+                })
+                .expect("bounded generated quantities cannot overflow");
+            (incremental_gb > 0).then_some(Some(incremental_gb * 30))
+        };
+
+        let index = price_index(30_000_000_000, "USD", "GB-Mo")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let region = Region::parse(CW_REGION)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let rate_candidates = [RateCandidate {
+            sku: CW_SKU,
+            dimension_code: CW_DIMENSION,
+        }];
+        let query = quote_query(&region, &rate_candidates, Currency::USD);
+        let duplicate_evidence = CloudWatchEvidence::Ingestion(DuplicateIngestionEvidence {
+            primary_fingerprint: 7,
+            link_coverage: LinkCoverage::Complete,
+            replication_status: ReplicationStatus::ConfirmedNotReplicated,
+            observation_period_day: Some(100),
+            destinations,
+        });
+        let inputs = [
+            CloudWatchSavingsInput {
+                check: CheckId::OldDebugRetention,
+                evidence: debug_evidence(),
+                finding_stable_id: bound_debug.stable_id(),
+                subject_key: bound_debug.finding().subject_key(),
+                evidence_source: bound_debug.finding().evidence_source(),
+                query,
+                cleanup_safety: CleanupSafety::Clear,
+            },
+            CloudWatchSavingsInput {
+                check: CheckId::DuplicateIngestion,
+                evidence: duplicate_evidence,
+                finding_stable_id: bound_duplicate.stable_id(),
+                subject_key: bound_duplicate.finding().subject_key(),
+                evidence_source: bound_duplicate.finding().evidence_source(),
+                query,
+                cleanup_safety: CleanupSafety::Clear,
+            },
+        ];
+
+        let expected_duplicate_row = match expected_duplicate_savings {
+            None => String::new(),
+            Some(None) => "123456789012,,USD,monthly,unknown\r\n".to_owned(),
+            Some(Some(amount)) => format!("123456789012,{amount},USD,monthly,known\r\n"),
+        };
+        let expected_csv = format!(
+            "{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n{expected_duplicate_row}"
+        );
+        let csv = publish_savings_batch(
+            &view,
+            &safe,
+            &inputs,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(csv, expected_csv);
+    }
 }
 
 #[test]
