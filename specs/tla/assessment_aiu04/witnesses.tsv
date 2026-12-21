@@ -1,0 +1,5 @@
+AssessmentAiu04.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAiu04.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiu04.success-after-rejection.expect-violation.cfg	12	Invariant NotRejectedAfterSuccess is violated after mapping is witnessed.
+AssessmentAiu04.stack.cfg	positive	VerifiedStack outcome and stack witness are reached under weak fairness.
+AssessmentAiu04.cfg	positive	Mapping assignment, mapping witness, and eventual decision are reached under weak fairness.

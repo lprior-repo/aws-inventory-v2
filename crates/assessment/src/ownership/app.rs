@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 
 mod decision;
+pub(super) use decision::mapping_authorized;
 mod grouping;
 mod inventory_binding;
 
