@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-const LOOKBACK_DAYS: i64 = 30;
+const LOOKBACK_DAYS: u32 = 30;
 const LOOKBACK_MS: i64 = 2_592_000_000;
 
 #[path = "wcontainers08/flux_core.rs"]
@@ -198,7 +198,7 @@ impl PolicyDefinition {
         units: "timestamps in epoch milliseconds, monthly cost in USD cents",
         signal: "proven preview namespace expiry timestamp and observed Expired state; absent or unscoped state remains unknown",
         threshold_ms: flux_core::days_to_milliseconds(7),
-        lookback_days: LOOKBACK_DAYS as u32,
+        lookback_days: LOOKBACK_DAYS,
         exclusions: "protection or retention flag blocks cleanup guidance",
         remediation: "delete the expired preview namespace and its workload",
     };
@@ -335,7 +335,7 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
             if flux_core::price_timestamp_invalid(ev.evaluated_ms, observed_at) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidPriceDate);
             }
-            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, 2_592_000_000i64) {
+            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, 2_592_000_000) {
                 return Classification::NotAssessed(NotAssessedReason::StalePriceDate);
             }
             Classification::Priced {

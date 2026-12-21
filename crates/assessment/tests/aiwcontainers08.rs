@@ -17,7 +17,7 @@ const CHECK_KEY: &str = "wcontainers08.expired_preview_environment";
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 64,
-        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_08_2026),
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA108_2026),
         ..ProptestConfig::default()
     })]
 
@@ -122,9 +122,9 @@ fn published_batch(
         .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
 }
 
-fn only_item(
-    publication: &Publication<'static>,
-) -> Result<&Item<'static>, proptest::test_runner::TestCaseError> {
+fn only_item<'a>(
+    publication: &'a Publication<'static>,
+) -> Result<&'a Item<'static>, proptest::test_runner::TestCaseError> {
     if publication.items().len() != 1 {
         return Err(proptest::test_runner::TestCaseError::fail(
             "expected exactly one published item",
@@ -236,7 +236,10 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
         let item = only_item(&publication)?;
         prop_assert_eq!(item.outcome, Outcome::NotAssessed(reason));
         prop_assert_eq!(item.remediation, None);
-        prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+        prop_assert!(
+            !matches!(item.outcome, Outcome::Priced { .. }),
+            "priced outcome must remain absent"
+        );
     }
 
     let recovered = published(Observation {
@@ -335,7 +338,10 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
             Outcome::NotAssessed(UnknownReason::Evidence(expected))
         );
         prop_assert_eq!(item.remediation, None);
-        prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+        prop_assert!(
+            !matches!(item.outcome, Outcome::Priced { .. }),
+            "priced outcome must remain absent"
+        );
     }
 
     let stale_evidence = PreviewEvidence {
@@ -422,7 +428,10 @@ fn public_consumer_marks_missing_cost_explicitly_unpriced() -> TestResult {
         Outcome::Unpriced(UnpricedReason::MissingProvenMonthlyCost)
     );
     prop_assert_eq!(item.remediation, None);
-    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert!(
+        !matches!(item.outcome, Outcome::Priced { .. }),
+        "priced outcome must remain absent"
+    );
     Ok(())
 }
 
@@ -507,7 +516,10 @@ fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
         Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
     );
     prop_assert_eq!(item.remediation, None);
-    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert!(
+        !matches!(item.outcome, Outcome::Priced { .. }),
+        "priced outcome must remain absent"
+    );
 
     let empty_scope = Observation {
         dependency_scope: Some(""),
@@ -521,7 +533,10 @@ fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
         Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
     );
     prop_assert_eq!(empty_scope_item.remediation, None);
-    prop_assert!(!matches!(empty_scope_item.outcome, Outcome::Priced { .. }));
+    prop_assert!(
+        !matches!(empty_scope_item.outcome, Outcome::Priced { .. }),
+        "priced outcome must remain absent"
+    );
 
     let active_missing_scope = Observation {
         dependency_scope: None,
@@ -559,7 +574,10 @@ fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> T
         rejected_item.outcome,
         Outcome::NotAssessed(UnknownReason::Evidence(NotAssessedReason::MissingExpiry,))
     );
-    prop_assert!(!matches!(rejected_item.outcome, Outcome::Priced { .. }));
+    prop_assert!(
+        !matches!(rejected_item.outcome, Outcome::Priced { .. }),
+        "priced outcome must remain absent"
+    );
 
     let active = Observation {
         evidence: PreviewEvidence {
@@ -729,6 +747,9 @@ fn public_consumer_protection_blocks_cleanup_guidance_even_with_cost() -> TestRe
     let item = only_item(&publication)?;
     prop_assert_eq!(item.outcome, Outcome::Excluded);
     prop_assert_eq!(item.remediation, None);
-    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert!(
+        !matches!(item.outcome, Outcome::Priced { .. }),
+        "priced outcome must remain absent"
+    );
     Ok(())
 }

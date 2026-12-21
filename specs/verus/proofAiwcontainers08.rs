@@ -66,7 +66,7 @@ fn witness_consumer_missing_scope_overrides_classification() -> (out: Option<Out
 
 fn witness_consumer_active_missing_scope_has_no_match() -> (out: Option<Outcome>)
     ensures
-        out == None,
+        out == None::<Outcome>,
 {
     let classification = wcontainers08::classify(
         PreviewEvidence {
@@ -82,7 +82,7 @@ fn witness_consumer_active_missing_scope_has_no_match() -> (out: Option<Outcome>
     );
     assert(classification == Classification::NotEligible);
     let result = wcontainers08::project_consumer(classification, true, None);
-    assert(result == None);
+    assert(result == None::<Outcome>);
     result
 }
 
@@ -516,4 +516,4 @@ fn witness_negative_threshold_expired_not_assessed() -> (out: Classification)
 fn main() {
 }
 
-}
+} // verus!

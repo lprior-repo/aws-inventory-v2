@@ -8,7 +8,11 @@ use vstd::prelude::*;
 ))]
 #[cfg_attr(flux, flux::sig(fn(days: i64{0 <= days && days <= 30}) -> i64[days * 86400000]))]
 pub(super) const fn days_to_milliseconds(days: i64) -> i64 {
-    days * 86_400_000
+    if days < 0 || days > 30 {
+        i64::MAX
+    } else {
+        days * 86_400_000
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -19,7 +23,15 @@ pub(super) const fn days_to_milliseconds(days: i64) -> i64 {
 ))]
 #[cfg_attr(flux, flux::sig(fn(evaluated_ms: i128{-9223372036854775808 <= evaluated_ms && evaluated_ms <= 9223372036854775807}, expired_at_ms: i128{-9223372036854775808 <= expired_at_ms && expired_at_ms <= 9223372036854775807}) -> i128[evaluated_ms - expired_at_ms]))]
 pub(super) fn elapsed_difference_ms(evaluated_ms: i128, expired_at_ms: i128) -> i128 {
-    evaluated_ms - expired_at_ms
+    if evaluated_ms < i64::MIN as i128
+        || evaluated_ms > i64::MAX as i128
+        || expired_at_ms < i64::MIN as i128
+        || expired_at_ms > i64::MAX as i128
+    {
+        i128::MIN
+    } else {
+        evaluated_ms - expired_at_ms
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

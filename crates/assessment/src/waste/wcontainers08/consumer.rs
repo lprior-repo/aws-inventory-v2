@@ -153,9 +153,7 @@ fn project_observation<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
             None
         }
     });
-    let Some(outcome) = super::project_consumer(classification, scope_missing, quote_error) else {
-        return None;
-    };
+    let outcome = super::project_consumer(classification, scope_missing, quote_error)?;
     let remediation = None;
     Some(Item {
         check_id: observation.check_id,
