@@ -130,28 +130,16 @@ shared_decisions! {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verifier::when_used_as_spec(kind_of))]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == kind_of(check),))]
-    fn check_kind(check: CheckId) -> ResourceKind {
-        #[cfg(inventory_verus)]
-        proof! { reveal(kind_of); }
-        match check {
-            CheckId::IdleMemoryDbCluster => ResourceKind::MemoryDbCluster,
-            CheckId::UnusedRoute53HealthCheck => ResourceKind::Route53HealthCheck,
-        }
-    }
-
-    #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy),))]
     pub fn classify(check: CheckId, ev: OtherEvidence, policy: ResourcePolicy) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_spec); reveal(kind_of); reveal(policy_for); }
-        let accepted_kind = match (check, ev.kind) {
-            (CheckId::IdleMemoryDbCluster, ResourceKind::MemoryDbCluster) => true,
-            (CheckId::UnusedRoute53HealthCheck, ResourceKind::Route53HealthCheck) => true,
-            _ => false,
-        };
+        let accepted_kind = matches!(
+            (check, ev.kind),
+            (CheckId::IdleMemoryDbCluster, ResourceKind::MemoryDbCluster)
+                | (CheckId::UnusedRoute53HealthCheck, ResourceKind::Route53HealthCheck)
+        );
         #[cfg(inventory_verus)]
         proof! {
             assert(accepted_kind == check_matches_kind(check, ev.kind)) by {
