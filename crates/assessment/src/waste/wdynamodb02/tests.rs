@@ -942,6 +942,63 @@ fn duplicate_conflicts_rejected_in_both_orders_and_exact_duplicates_are_idempote
 }
 
 #[test]
+fn same_subject_check_conflicts_on_source_or_stable_id_in_both_orders() {
+    let canonical = input(
+        CheckId::ExcessReadUnits,
+        "tbl-source-stable-conflict",
+        read_ev(10, 0, 1, 1),
+    );
+    for vary_source in [true, false] {
+        let mut alternate = canonical.clone();
+        if vary_source {
+            alternate.binding.source = "cloudwatch://other-source".to_owned();
+        } else {
+            alternate.binding.stable_id = ddb_finding(
+                canonical.check.finding_rule_id(),
+                canonical.binding.resource.id.as_str(),
+                SOURCE,
+                0x99,
+                canonical.binding.period,
+            )
+            .expect("valid alternate finding identity")
+            .stable_id();
+        }
+        for inputs in [
+            vec![canonical.clone(), alternate.clone()],
+            vec![alternate.clone(), canonical.clone()],
+        ] {
+            let assessment = assess_authoritative(&request(inputs, DynamoDbRates::resolved(1)));
+            assert_eq!(assessment.items().len(), 1);
+            assert_eq!(
+                assessment.items()[0].classification,
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+            );
+            assert!(assessment.publication().is_empty());
+            assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
+    }
+
+    let mut other_account = canonical.clone();
+    other_account.binding.resource.account =
+        AccountId::parse("210987654321").expect("valid distinct account");
+    other_account.evidence.deployed_resource_digest =
+        Some(*other_account.binding.resource.digest().as_bytes());
+    let distinct = classify_batch(
+        None,
+        &[canonical, other_account],
+        DynamoDbRates::resolved(1),
+        10,
+    );
+    assert_eq!(distinct.len(), 2);
+    assert!(distinct.iter().all(|item| {
+        item.classification
+            == Classification::Priced {
+                monthly_savings: 7_300,
+            }
+    }));
+}
+
+#[test]
 fn invalid_duplicate_conflicts_with_valid_in_both_orders() {
     let valid = input(
         CheckId::ExcessReadUnits,

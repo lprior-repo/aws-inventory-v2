@@ -491,16 +491,36 @@ fn replacement_keeps_same_current_finding_assessable() -> Result<(), Box<dyn Err
         assert_priced(&fixture, &assessment, 730);
         let recommendations = current_recommendations(&view, &assessment);
         assert_eq!(recommendations.len(), 1);
+        let amount = priced_amount_text(&recommendations[0]);
         let projected = savings_input(
             &view,
             &assessment,
             &recommendations[0],
-            None,
+            amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("replacement must preserve savings projection");
-        assert_eq!(projected, Some(730));
+        .expect("replacement must preserve savings projection")
+        .expect("priced recommendation must project");
+        assert_eq!(
+            projected.amount().map(|amount| amount.as_str()),
+            Some("0.000730")
+        );
+        assert_eq!(projected.currency().as_str(), "USD");
+        assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+        let accounts: [AccountId; 0] = [];
+        let resources: [ResourceId; 0] = [];
+        let contacts: [&str; 0] = [];
+        let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+        let safe_report = share_view(&view, &policy)?;
+        let csv = encode_savings_csv(&view, &safe_report, std::slice::from_ref(&projected))?;
+        assert_eq!(
+            csv,
+            format!(
+                "{}123456789012,0.000730,USD,monthly,known\\r\\n",
+                SAVINGS_CSV_HEADER
+            )
+        );
     }
     Ok(())
 }

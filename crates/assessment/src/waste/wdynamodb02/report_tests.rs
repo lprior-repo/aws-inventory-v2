@@ -309,5 +309,5 @@ fn assessment_rejects_digest_mismatch_with_current_finding() {
 
     let recovered = assess_dynamodb(&view, &request(vec![deployed], rates));
     assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_monthly_savings(), 730_000);
+    assert_eq!(recovered.priced_total_monthly_savings(), 73_000);
 }

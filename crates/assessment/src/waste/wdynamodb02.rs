@@ -621,17 +621,6 @@ pub fn classify(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == dimension_for_check_spec(check),
-))]
-const fn dimension_for_check(check: CheckId) -> CapacityDimension {
-    match check {
-        CheckId::ExcessReadUnits => CapacityDimension::Read,
-        CheckId::ExcessWriteUnits => CapacityDimension::Write,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == !quantities_valid_spec(e),
 ))]
 fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
@@ -782,10 +771,7 @@ pub fn classify_batch(
         // idempotent; any differing evidence or binding invalidates the group,
         // regardless of which version appeared first.
         if let Some(existing) = results.iter_mut().find(|existing| {
-            existing.check == input.check
-                && existing.binding.resource == input.binding.resource
-                && existing.binding.source == input.binding.source
-                && existing.binding.stable_id == input.binding.stable_id
+            existing.check == input.check && existing.binding.resource == input.binding.resource
         }) {
             if existing.binding != input.binding
                 || existing.evidence != input.evidence
