@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(not(inventory_verus))]
+use proptest::prelude::*;
+#[cfg(not(inventory_verus))]
 use sha2::{Digest, Sha256};
 
 const SUBJECT: [u8; 32] = [7; 32];
@@ -993,6 +995,62 @@ fn unavailable_price_and_mismatched_price_binding_are_not_assessed() {
         mismatch.items()[0].classification,
         Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
     );
+}
+
+#[cfg(not(inventory_verus))]
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(8_208),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn bounded_cost_and_conflicting_duplicate_order_are_stable(
+        quantity in 1i128..=20,
+        delta in 1i64..=1_000,
+    ) {
+        let mut accepted = priced_valid();
+        accepted.evidence.allocated_storage_gib = Some(quantity);
+        accepted.price.as_mut().unwrap().usd_micros_per_unit = Some(1_000_000);
+        let single = project_consumer(&[accepted]);
+        prop_assert_eq!(single.items().len(), 1);
+        prop_assert_eq!(single.items()[0].check, CheckId::ExpiredTemporaryClone);
+        prop_assert_eq!(single.items()[0].subject_digest, Some(SUBJECT));
+        prop_assert_eq!(single.items()[0].evidence, Some(accepted.evidence));
+        if quantity >= 10 {
+            prop_assert_eq!(single.publication().len(), 1);
+            prop_assert_eq!(single.publication()[0].classification, Classification::Priced {
+                monthly_savings_micros: quantity * 1_000_000,
+                guidance: Guidance::ReviewAndCleanupEligible,
+            });
+        } else {
+            prop_assert!(single.publication().is_empty());
+            prop_assert_eq!(single.items()[0].classification, Classification::BelowThreshold {
+                monthly_cost_micros: quantity * 1_000_000,
+            });
+        }
+
+        let mut conflicting = accepted;
+        conflicting.evidence.expiry.as_mut().unwrap().expires_at += delta;
+
+        let forward = project_consumer(&[accepted, conflicting]);
+        let reverse = project_consumer(&[conflicting, accepted]);
+        for result in [&forward, &reverse] {
+            prop_assert_eq!(result.items().len(), 1);
+            prop_assert_eq!(result.publication().len(), 0);
+            let item = &result.items()[0];
+            prop_assert_eq!(item.check, CheckId::ExpiredTemporaryClone);
+            prop_assert_eq!(item.subject_digest, Some(SUBJECT));
+            prop_assert_eq!(item.evidence, None);
+            prop_assert_eq!(item.price, None);
+            prop_assert_eq!(
+                item.classification,
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
+            );
+        }
+        prop_assert_eq!(&forward, &reverse);
+    }
 }
 
 #[test]
