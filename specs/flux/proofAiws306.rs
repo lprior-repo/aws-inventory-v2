@@ -3,9 +3,9 @@
 #[path = "../../crates/assessment/src/waste/ws306/flux_core.rs"]
 mod flux_core;
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn export_at_ttl_is_retained() -> bool {
-    flux_core::expiry_decision(5_000, Some(5_000)) == Some(true)
+    flux_core::expiry_decision(5_000, Some(5_000)) == Some(false)
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -118,7 +118,11 @@ fn i128_minimum_premium_does_not_pass_minimum_threshold() -> bool {
     flux_core::premium_meets_threshold(i128::MIN, i128::MIN)
 }
 
-#[flux::sig(fn(dollars: u64) -> Option<u64>)]
+#[flux::sig(
+    fn(dollars: u64) -> Option<u64[dollars * flux_core::USD_MICROS_PER_DOLLAR]>[
+        dollars <= u64::MAX / flux_core::USD_MICROS_PER_DOLLAR
+    ]
+)]
 fn production_usd_conversion_is_checked(dollars: u64) -> Option<u64> {
     flux_core::whole_usd_to_micros(dollars)
 }

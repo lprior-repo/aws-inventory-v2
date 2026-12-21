@@ -5,7 +5,12 @@ pub(super) fn expiry_exceeds_retention(age_ms: i128, ttl_ms: i128) -> bool {
     age_ms > ttl_ms
 }
 
-#[cfg_attr(flux, flux::sig(fn(age_ms: i128, ttl_ms: Option<i128>[@has_ttl]) -> Option<bool>[@has_ttl]))]
+#[cfg_attr(flux, flux::sig(
+    fn(
+        age_ms: i128,
+        ttl_ms: Option<i128[@ttl]>[@has_ttl]
+    ) -> Option<bool[age_ms > ttl]>[has_ttl]
+))]
 pub(super) fn expiry_decision(age_ms: i128, ttl_ms: Option<i128>) -> Option<bool> {
     match ttl_ms {
         Some(ttl) => Some(expiry_exceeds_retention(age_ms, ttl)),
@@ -88,7 +93,11 @@ pub(super) const USD_MICROS_PER_DOLLAR: u64 = 1_000_000;
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(dollars: u64) -> Option<u64[dollars * USD_MICROS_PER_DOLLAR]>)
+    flux::sig(
+        fn(dollars: u64) -> Option<u64[dollars * USD_MICROS_PER_DOLLAR]>[
+            dollars <= u64::MAX / USD_MICROS_PER_DOLLAR
+        ]
+    )
 )]
 pub(super) fn whole_usd_to_micros(dollars: u64) -> Option<u64> {
     if dollars <= u64::MAX / USD_MICROS_PER_DOLLAR {
