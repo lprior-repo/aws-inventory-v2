@@ -414,8 +414,12 @@ pub(super) mod tests {
         let safe = share_view(&view, &no_cost_consent)?;
         assert!(!safe.cost_consent());
         assert_eq!(safe.findings().count(), 2);
+        let first_accepted = accepted
+            .items()
+            .first()
+            .ok_or("accepted report item missing")?;
         let no_amount = SavingsRecommendationInput::new(
-            accepted.items()[0].finding(),
+            first_accepted.finding(),
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -474,12 +478,18 @@ pub(super) mod tests {
             }),
         )?;
         assert_eq!(exact_duplicate.items().len(), 1);
-        assert_eq!(
-            exact_duplicate.items()[0].check(),
-            CheckId::UnmatchedReservedDb
-        );
-        assert_eq!(exact_duplicate.items()[0].finding(), finding_view);
-        let excessive_reservations = vec![reservations[0]; MAX_RDS_RESERVATION_SCOPES + 1];
+        let only_duplicate = exact_duplicate
+            .items()
+            .first()
+            .ok_or("deduplicated result missing")?;
+        assert_eq!(only_duplicate.check(), CheckId::UnmatchedReservedDb);
+        assert_eq!(only_duplicate.finding(), finding_view);
+        let reservation = match reservations.first() {
+            Some(reservation) => *reservation,
+            None => return Err("reservation fixture missing".into()),
+        };
+        let excessive_reservations =
+            vec![reservation; MAX_RDS_RESERVATION_SCOPES.saturating_add(1)];
         assert_eq!(
             assess_report(
                 &view,
@@ -589,10 +599,11 @@ pub(super) mod tests {
                 [Ok(live_a), Ok(live_b), Ok(stopped)] => [live_a, live_b, stopped],
                 _ => return Err(TestCaseError::fail("fixed RDS fixture keys are invalid")),
             };
+            let [live_a_key, live_b_key, stopped_key] = &keys;
             let findings = match [
-                make_finding(&keys[0], CheckId::UnmatchedReservedDb, 71, 11),
-                make_finding(&keys[1], CheckId::UnmatchedReservedDb, 73, 13),
-                make_finding(&keys[2], CheckId::StoppedRetainedCapacity, 72, 12),
+                make_finding(live_a_key, CheckId::UnmatchedReservedDb, 71, 11),
+                make_finding(live_b_key, CheckId::UnmatchedReservedDb, 73, 13),
+                make_finding(stopped_key, CheckId::StoppedRetainedCapacity, 72, 12),
             ] {
                 [Ok(live_a), Ok(live_b), Ok(stopped)] => [live_a, live_b, stopped],
                 _ => return Err(TestCaseError::fail("fixed RDS fixture findings are invalid")),
@@ -629,7 +640,7 @@ pub(super) mod tests {
             }
             let reservations = [ReservedDbScope {
                 scope,
-                reserved_units: Some(active + 1),
+                reserved_units: active.checked_add(1),
                 active_matching_units: Some(active),
                 continuously_unmatched: Some(true),
             }];
@@ -655,18 +666,18 @@ pub(super) mod tests {
 
             prop_assert_eq!(unmatched.finding().finding().period(), 11);
             prop_assert_eq!(unmatched.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([71; 32]));
-            prop_assert_eq!(unmatched.evidence().subject, *keys[0].digest().as_bytes());
-            prop_assert_eq!(unmatched.finding().resource(), &keys[0]);
+            prop_assert_eq!(unmatched.evidence().subject, *live_a_key.digest().as_bytes());
+            prop_assert_eq!(unmatched.finding().resource(), live_a_key);
             let unmatched_second = actual.items().iter()
                 .find(|item| item.check() == CheckId::UnmatchedReservedDb && item.finding().finding().period() == 13);
             prop_assert!(unmatched_second.is_some());
             let unmatched_second = unmatched_second.ok_or_else(|| TestCaseError::fail("second unmatched RDS result missing"))?;
             prop_assert_eq!(unmatched_second.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([73; 32]));
-            prop_assert_eq!(unmatched_second.evidence().subject, *keys[1].digest().as_bytes());
-            prop_assert_eq!(unmatched_second.finding().resource(), &keys[1]);
+            prop_assert_eq!(unmatched_second.evidence().subject, *live_b_key.digest().as_bytes());
+            prop_assert_eq!(unmatched_second.finding().resource(), live_b_key);
             prop_assert_eq!(unmatched_second.evidence().reservation_scope, Some(scope));
             prop_assert_eq!(unmatched.evidence().deployed_scope, Some(scope));
-            prop_assert_eq!(unmatched.evidence().reserved_units, Some(active + 1));
+            prop_assert_eq!(unmatched.evidence().reserved_units, active.checked_add(1));
             prop_assert_eq!(unmatched.evidence().active_matching_units, Some(active));
             prop_assert_eq!(unmatched.classification(), Classification::Unpriced {
                 reason: super::super::UnpricedReason::ReservationCommitmentNotAvoidable,
@@ -684,11 +695,11 @@ pub(super) mod tests {
 
         #[test]
         fn report_row_limit_deduplicates_at_bound_and_rejects_above(
-            row_count in prop_oneof![
+            row_count in             prop_oneof![
                 Just(1_usize),
                 Just(MAX_RDS_REPORT_ROWS),
-                Just(MAX_RDS_REPORT_ROWS + 1),
-                1_usize..=MAX_RDS_REPORT_ROWS + 1,
+                Just(MAX_RDS_REPORT_ROWS.saturating_add(1)),
+                1_usize..=MAX_RDS_REPORT_ROWS.saturating_add(1),
             ],
         ) {
             let resource = match key("db-prop-bound") {

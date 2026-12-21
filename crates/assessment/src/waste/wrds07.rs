@@ -148,11 +148,9 @@ pub fn assess_deployed(
     }
     let mut assessment = assess(&inputs);
     for (index, db) in deployed.iter().enumerate() {
-        if deployed
-            .iter()
-            .skip(index + 1)
-            .any(|other| other.subject == db.subject && other != db)
-        {
+        if deployed.iter().enumerate().any(|(other_index, other)| {
+            other_index != index && other.subject == db.subject && other != db
+        }) {
             for item in assessment
                 .items
                 .iter_mut()
@@ -344,12 +342,22 @@ mod tests {
         }
     }
 
+    fn item_at(assessment: &Assessment, index: usize) -> &ResultItem {
+        match assessment.items.get(index) {
+            Some(item) => item,
+            None => panic!("expected result item at index {index}"),
+        }
+    }
+
     fn stopped_item(assessment: &Assessment) -> &ResultItem {
-        assessment
+        match assessment
             .items
             .iter()
             .find(|item| item.check == CheckId::StoppedRetainedCapacity)
-            .unwrap()
+        {
+            Some(item) => item,
+            None => panic!("stopped result item missing"),
+        }
     }
 
     #[test]
@@ -361,7 +369,7 @@ mod tests {
             evidence: before,
         }]);
         assert_eq!(
-            rejected.items[0].classification,
+            item_at(&rejected, 0).classification,
             Classification::NotEligible
         );
         let reserved = evidence(1, Lifecycle::Available);
@@ -382,27 +390,27 @@ mod tests {
         ]);
         assert_eq!(result.items.len(), 2);
         assert_eq!(
-            result.items[0].check.as_str(),
+            item_at(&result, 0).check.as_str(),
             "wrds07.unmatched_reserved_db"
         );
         assert_eq!(
-            result.items[0].classification,
+            item_at(&result, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
         );
         assert_eq!(
-            result.items[1].classification,
+            item_at(&result, 1).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
         );
         assert_eq!(
-            result.items[1].cleanup_guidance,
+            item_at(&result, 1).cleanup_guidance,
             CleanupGuidance::ReviewOnly
         );
         assert_eq!(
-            result.items[0].cleanup_guidance,
+            item_at(&result, 0).cleanup_guidance,
             CleanupGuidance::NotApplicable
         );
 
@@ -414,7 +422,7 @@ mod tests {
             evidence: near,
         }]);
         assert_eq!(
-            denied.items[0].classification,
+            item_at(&denied, 0).classification,
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut exact = reserved;
@@ -425,7 +433,7 @@ mod tests {
             evidence: exact,
         }]);
         assert_eq!(
-            accepted.items[0].classification,
+            item_at(&accepted, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
@@ -440,7 +448,7 @@ mod tests {
             evidence: wrong_scope,
         }]);
         assert_eq!(
-            scope_rejected.items[0].classification,
+            item_at(&scope_rejected, 0).classification,
             Classification::NotEligible
         );
     }
@@ -456,11 +464,11 @@ mod tests {
             evidence: absent,
         }]);
         assert_eq!(
-            absent_result.items[0].classification,
+            item_at(&absent_result, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         assert_eq!(
-            absent_result.items[0].cleanup_guidance,
+            item_at(&absent_result, 0).cleanup_guidance,
             CleanupGuidance::Blocked
         );
 
@@ -471,11 +479,11 @@ mod tests {
             evidence: invalid,
         }]);
         assert_eq!(
-            invalid_result.items[0].classification,
+            item_at(&invalid_result, 0).classification,
             Classification::NotAssessed(NotAssessedReason::InvalidObservation)
         );
         assert_eq!(
-            invalid_result.items[0].cleanup_guidance,
+            item_at(&invalid_result, 0).cleanup_guidance,
             CleanupGuidance::Blocked
         );
 
@@ -486,11 +494,11 @@ mod tests {
             evidence: ineligible,
         }]);
         assert_eq!(
-            ineligible_result.items[0].classification,
+            item_at(&ineligible_result, 0).classification,
             Classification::NotEligible
         );
         assert_eq!(
-            ineligible_result.items[0].cleanup_guidance,
+            item_at(&ineligible_result, 0).cleanup_guidance,
             CleanupGuidance::NotApplicable
         );
 
@@ -501,13 +509,13 @@ mod tests {
             evidence: recovered,
         }]);
         assert_eq!(
-            recovered_result.items[0].classification,
+            item_at(&recovered_result, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
         );
         assert_eq!(
-            recovered_result.items[0].cleanup_guidance,
+            item_at(&recovered_result, 0).cleanup_guidance,
             CleanupGuidance::ReviewOnly
         );
     }
@@ -537,7 +545,7 @@ mod tests {
         let unknown_scope = DeployedDb { scope: None, ..db };
         let unknown_scope_result = assess_deployed(&[unknown_scope], &[reservation], window);
         assert_eq!(
-            unknown_scope_result.items[0].classification,
+            item_at(&unknown_scope_result, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingScope)
         );
         let wrong_account = ReservedDbScope {
@@ -549,7 +557,7 @@ mod tests {
         };
         let missing_reservation = assess_deployed(&[db], &[wrong_account], window);
         assert_eq!(
-            missing_reservation.items[0].classification,
+            item_at(&missing_reservation, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let accepted = assess_deployed(&[db], &[reservation], window);
@@ -562,13 +570,13 @@ mod tests {
         let without_cleanup = assess_deployed(&[no_cleanup_dependencies], &[reservation], window);
         assert_eq!(without_cleanup.items.len(), 1);
         assert_eq!(
-            without_cleanup.items[0].classification,
+            item_at(&without_cleanup, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
         );
         assert_eq!(
-            without_cleanup.items[0].cleanup_guidance,
+            item_at(&without_cleanup, 0).cleanup_guidance,
             CleanupGuidance::NotApplicable
         );
         let stopped_without_dependencies = DeployedDb {
@@ -586,10 +594,10 @@ mod tests {
             stopped_item(&stopped_unknown).cleanup_guidance,
             CleanupGuidance::Blocked
         );
-        assert_eq!(accepted.items[0].check, CheckId::UnmatchedReservedDb);
-        assert_eq!(accepted.items[0].subject, db.subject);
+        assert_eq!(item_at(&accepted, 0).check, CheckId::UnmatchedReservedDb);
+        assert_eq!(item_at(&accepted, 0).subject, db.subject);
         assert_eq!(
-            accepted.items[0].classification,
+            item_at(&accepted, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
@@ -602,17 +610,17 @@ mod tests {
         let stopped_result = assess_deployed(&[accepted_stopped], &[reservation], window);
         assert_eq!(stopped_result.items.len(), 1);
         assert_eq!(
-            stopped_result.items[0].check,
+            item_at(&stopped_result, 0).check,
             CheckId::StoppedRetainedCapacity
         );
         assert_eq!(
-            stopped_result.items[0].classification,
+            item_at(&stopped_result, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
         );
         assert_eq!(
-            stopped_result.items[0].cleanup_guidance,
+            item_at(&stopped_result, 0).cleanup_guidance,
             CleanupGuidance::ReviewOnly
         );
         let stopped_missing_status = DeployedDb {
@@ -717,13 +725,13 @@ mod tests {
         };
         let protected_result = assess_deployed(&[protected_stopped], &[reservation], window);
         assert_eq!(
-            protected_result.items[0].classification,
+            item_at(&protected_result, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
         );
         assert_eq!(
-            protected_result.items[0].cleanup_guidance,
+            item_at(&protected_result, 0).cleanup_guidance,
             CleanupGuidance::Blocked
         );
         let retained_stopped = DeployedDb {
@@ -732,7 +740,7 @@ mod tests {
         };
         let retained_result = assess_deployed(&[retained_stopped], &[reservation], window);
         assert_eq!(
-            retained_result.items[0].cleanup_guidance,
+            item_at(&retained_result, 0).cleanup_guidance,
             CleanupGuidance::Blocked
         );
 
@@ -766,7 +774,7 @@ mod tests {
         assert_eq!(recovered.items, accepted.items);
         let ambiguous = assess_deployed(&[db], &[reservation, reservation], window);
         assert_eq!(
-            ambiguous.items[0].classification,
+            item_at(&ambiguous, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let recovered_after_ambiguity = assess_deployed(&[db], &[reservation], window);
@@ -774,7 +782,7 @@ mod tests {
         let duplicates = assess_deployed(&[db, db], &[reservation], window);
         assert_eq!(duplicates.items.len(), 1);
         assert_eq!(
-            duplicates.items[0].classification,
+            item_at(&duplicates, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
@@ -798,12 +806,12 @@ mod tests {
         });
         let invalid_interval = assess_deployed(&[db], &[reservation], invalid_window);
         assert_eq!(
-            invalid_interval.items[0].classification,
+            item_at(&invalid_interval, 0).classification,
             Classification::NotAssessed(NotAssessedReason::InvalidObservation)
         );
         let rejected = assess_deployed(&[db], &[reservation], None);
         assert_eq!(
-            rejected.items[0].classification,
+            item_at(&rejected, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let accepted_again = assess_deployed(&[db], &[reservation], window);
@@ -814,9 +822,9 @@ mod tests {
         };
         let matched = assess_deployed(&[db], &[matched_reservation], window);
         assert!(matched.items.is_empty());
-        assert_eq!(rejected.items[0].subject, db.subject);
+        assert_eq!(item_at(&rejected, 0).subject, db.subject);
         assert_eq!(
-            accepted.items[0].classification,
+            item_at(&accepted, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::ReservationCommitmentNotAvoidable
             }
@@ -834,11 +842,11 @@ mod tests {
             evidence: exact,
         }]);
         assert_eq!(
-            accepted.items[0].check.as_str(),
+            item_at(&accepted, 0).check.as_str(),
             "wrds07.stopped_retained_capacity"
         );
         assert_eq!(
-            accepted.items[0].classification,
+            item_at(&accepted, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
@@ -850,7 +858,7 @@ mod tests {
             evidence: missing,
         }]);
         assert_eq!(
-            rejected.items[0].classification,
+            item_at(&rejected, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity)
         );
     }
@@ -862,7 +870,7 @@ mod tests {
             evidence: evidence(1, Lifecycle::Stopped),
         }]);
         assert_eq!(
-            accepted.items[0].classification,
+            item_at(&accepted, 0).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound
             }
@@ -874,7 +882,7 @@ mod tests {
             evidence: missing,
         }]);
         assert_eq!(
-            rejected.items[0].classification,
+            item_at(&rejected, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
     }
@@ -908,10 +916,13 @@ mod tests {
         ]);
         assert_eq!(conflict.items.len(), 1);
         assert_eq!(
-            conflict.items[0].classification,
+            item_at(&conflict, 0).classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        assert_eq!(conflict.items[0].cleanup_guidance, CleanupGuidance::Blocked);
+        assert_eq!(
+            item_at(&conflict, 0).cleanup_guidance,
+            CleanupGuidance::Blocked
+        );
 
         let mut active = stopped;
         active.lifecycle = Lifecycle::Available;
@@ -920,11 +931,11 @@ mod tests {
             evidence: active,
         }]);
         assert_eq!(
-            rejected.items[0].classification,
+            item_at(&rejected, 0).classification,
             Classification::NotEligible
         );
         assert_eq!(
-            rejected.items[0].cleanup_guidance,
+            item_at(&rejected, 0).cleanup_guidance,
             CleanupGuidance::NotApplicable
         );
     }
