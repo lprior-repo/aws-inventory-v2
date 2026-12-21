@@ -323,11 +323,110 @@ pub struct MoneyThreshold {
 /// Minimum observation interval that can prove sustained idleness (days).
 pub const MIN_LOOKBACK_DAYS: i128 = 30;
 
+/// Threshold semantics shared by these service checks: the caller supplies an
+/// exact-micros USD threshold; it must be nonnegative and is inclusive for
+/// positive measured savings. The policy does not invent a fixed dollar floor.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThresholdRule {
+    CallerSuppliedNonnegativeUsdMicrosInclusive,
+}
+
+/// Whether an observation with any excluded measurement window may be priced.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExclusionRule {
+    RejectAnyExcludedWindow,
+}
+
+/// Remediation permitted after evidence and pricing pass all gates.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemediationRule {
+    CleanupOnlyWhenUnprotected,
+}
+
+/// Auditable, table-driven contract for one Other service policy.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceService {
+    AmazonEs,
+    AmazonEfs,
+}
+
+impl PriceService {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::AmazonEs => "AmazonES",
+            Self::AmazonEfs => "AmazonEFS",
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicySpecification {
+    pub check: CheckId,
+    pub eligible_kind: ResourceKind,
+    pub deployment_source: AwsSource,
+    pub signal_source: AwsSource,
+    pub signal: SignalKind,
+    pub rate_unit: RateUnit,
+    pub price_service: PriceService,
+    pub quote_usage_unit: QuoteUsageUnit,
+    pub quote_quantity_units: i128,
+    pub minimum_lookback_days: i128,
+    pub threshold_rule: ThresholdRule,
+    pub exclusions: ExclusionRule,
+    pub remediation: RemediationRule,
+}
+
+const IDLE_OPENSEARCH_SPEC: PolicySpecification = PolicySpecification {
+    check: CheckId::IdleOpenSearchDomain,
+    eligible_kind: ResourceKind::OpenSearchDomain,
+    deployment_source: AwsSource::OpenSearchDescribeDomains,
+    signal_source: AwsSource::CloudWatchGetMetricData,
+    signal: SignalKind::OpenSearchSearchTraffic,
+    rate_unit: RateUnit::NodeMonth,
+    price_service: PriceService::AmazonEs,
+    quote_usage_unit: QuoteUsageUnit::Hours,
+    quote_quantity_units: 730,
+    minimum_lookback_days: MIN_LOOKBACK_DAYS,
+    threshold_rule: ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive,
+    exclusions: ExclusionRule::RejectAnyExcludedWindow,
+    remediation: RemediationRule::CleanupOnlyWhenUnprotected,
+};
+
+const UNUSED_EFS_SPEC: PolicySpecification = PolicySpecification {
+    check: CheckId::UnusedEfsThroughput,
+    eligible_kind: ResourceKind::EfsFileSystem,
+    deployment_source: AwsSource::EfsDescribeFileSystems,
+    signal_source: AwsSource::CloudWatchGetMetricData,
+    signal: SignalKind::EfsThroughputUtilization,
+    rate_unit: RateUnit::MbpsMonth,
+    price_service: PriceService::AmazonEfs,
+    quote_usage_unit: QuoteUsageUnit::MonthlyThroughput,
+    quote_quantity_units: 1,
+    minimum_lookback_days: MIN_LOOKBACK_DAYS,
+    threshold_rule: ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive,
+    exclusions: ExclusionRule::RejectAnyExcludedWindow,
+    remediation: RemediationRule::CleanupOnlyWhenUnprotected,
+};
+
+/// Return the complete immutable policy contract for a stable check ID.
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const fn policy_specification(check: CheckId) -> PolicySpecification {
+    match check {
+        CheckId::IdleOpenSearchDomain => IDLE_OPENSEARCH_SPEC,
+        CheckId::UnusedEfsThroughput => UNUSED_EFS_SPEC,
+    }
+}
+
 /// Specification views used only in contracts. The executable functions below
 /// are verified against these views and are the functions called by consumers.
 #[cfg(inventory_verus)]
 verus! {
-pub open spec fn kind_matches(check: CheckId, ev: ResourceEvidence) -> bool {
+    pub open spec fn kind_matches(check: CheckId, ev: ResourceEvidence) -> bool {
     match check {
         CheckId::IdleOpenSearchDomain => ev.kind == ResourceKind::OpenSearchDomain,
         CheckId::UnusedEfsThroughput => ev.kind == ResourceKind::EfsFileSystem,
@@ -407,7 +506,7 @@ pub open spec fn scope_failure_view(check: CheckId, scope: EvidenceScope) -> Opt
     } else if scope.signal_source == AwsSource::Unspecified || scope.signal == SignalKind::Unspecified {
         Some(NotAssessedReason::MissingSignalSource)
     } else if scope.deployment_source != expected_source(check)
-        || scope.signal_source != AwsSource::CloudWatchGetMetricData
+        || scope.signal_source != specification.signal_source
         || scope.signal != expected_signal(check) {
         Some(NotAssessedReason::SourceMismatch)
     } else {
@@ -557,14 +656,16 @@ pub(crate) fn measurement_proven(
     check: CheckId,
     ev: ResourceEvidence,
 ) -> Result<(), NotAssessedReason> {
-    if ev.measurement.exclusions_applied {
+    if match policy_specification(check).exclusions {
+        ExclusionRule::RejectAnyExcludedWindow => ev.measurement.exclusions_applied,
+    } {
         return Err(NotAssessedReason::ExcludedInterval);
     }
     let lookback = ev
         .measurement
         .lookback_days
         .ok_or(NotAssessedReason::MissingLookback)?;
-    if lookback < MIN_LOOKBACK_DAYS {
+    if lookback < policy_specification(check).minimum_lookback_days {
         return Err(NotAssessedReason::LookbackTooShort);
     }
     let unused = ev
@@ -606,10 +707,7 @@ fn unused_cost(quantity: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_failure_view(check, ev)))]
 fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classification> {
-    let kind_ok = match check {
-        CheckId::IdleOpenSearchDomain => ev.kind == ResourceKind::OpenSearchDomain,
-        CheckId::UnusedEfsThroughput => ev.kind == ResourceKind::EfsFileSystem,
-    };
+    let kind_ok = ev.kind == policy_specification(check).eligible_kind;
     if !kind_ok {
         return Some(Classification::NotEligible);
     }
@@ -641,16 +739,11 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
     if scope.signal_source == AwsSource::Unspecified || scope.signal == SignalKind::Unspecified {
         return Some(NotAssessedReason::MissingSignalSource);
     }
-    let expected_deployment = match check {
-        CheckId::IdleOpenSearchDomain => AwsSource::OpenSearchDescribeDomains,
-        CheckId::UnusedEfsThroughput => AwsSource::EfsDescribeFileSystems,
-    };
-    let expected_signal = match check {
-        CheckId::IdleOpenSearchDomain => SignalKind::OpenSearchSearchTraffic,
-        CheckId::UnusedEfsThroughput => SignalKind::EfsThroughputUtilization,
-    };
+    let specification = policy_specification(check);
+    let expected_deployment = specification.deployment_source;
+    let expected_signal = specification.signal;
     if scope.deployment_source != expected_deployment
-        || scope.signal_source != AwsSource::CloudWatchGetMetricData
+        || scope.signal_source != specification.signal_source
         || scope.signal != expected_signal
     {
         return Some(NotAssessedReason::SourceMismatch);
@@ -678,13 +771,15 @@ pub fn rate_failure(
     if rate.dependency != scope.dependency || rate.subject != scope.subject {
         return Some(NotAssessedReason::DependencyScopeMismatch);
     }
-    if rate.currency != threshold.currency || rate.currency != Currency::Usd {
+    let threshold_currency_valid = match policy_specification(check).threshold_rule {
+        ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive => {
+            threshold.currency == Currency::Usd
+        }
+    };
+    if rate.currency != threshold.currency || !threshold_currency_valid {
         return Some(NotAssessedReason::CurrencyMismatch);
     }
-    let expected_unit = match check {
-        CheckId::IdleOpenSearchDomain => RateUnit::NodeMonth,
-        CheckId::UnusedEfsThroughput => RateUnit::MbpsMonth,
-    };
+    let expected_unit = policy_specification(check).rate_unit;
     if rate.unit != expected_unit {
         return Some(NotAssessedReason::UnitMismatch);
     }
@@ -718,7 +813,10 @@ pub fn classify_scoped_optional(
     if let Some(reason) = rate_failure(check, scope, rate, threshold) {
         return Classification::NotAssessed(reason);
     }
-    if threshold.amount_micros < 0 {
+    let threshold_is_valid = match policy_specification(check).threshold_rule {
+        ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive => threshold.amount_micros >= 0,
+    };
+    if !threshold_is_valid {
         return Classification::NotAssessed(NotAssessedReason::InvalidThreshold);
     }
     let unused = match ev.measurement.unused_quantity {
@@ -758,7 +856,7 @@ pub fn assess_scoped_optional(
     let classification = classify_scoped_optional(check, ev, scope, rate, threshold);
     Assessment {
         classification,
-        guidance: guidance_for(ev.control, classification),
+        guidance: policy_guidance_for(check, ev.control, classification),
     }
 }
 
@@ -786,6 +884,20 @@ pub fn guidance_for(control: ControlScope, classification: Classification) -> Gu
         (ControlScope::Retention, Classification::Priced { .. }) => Guidance::BlockedByProtection,
         (ControlScope::None, Classification::Priced { .. }) => Guidance::Cleanup,
         _ => Guidance::NotRecommended,
+    }
+}
+
+/// Policy-aware remediation decision; the selected table rule controls whether
+/// a priced result can recommend cleanup.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
+pub fn policy_guidance_for(
+    check: CheckId,
+    control: ControlScope,
+    classification: Classification,
+) -> Guidance {
+    match policy_specification(check).remediation {
+        RemediationRule::CleanupOnlyWhenUnprotected => guidance_for(control, classification),
     }
 }
 
@@ -910,6 +1022,50 @@ mod tests {
     use super::*;
 
     const THRESHOLD: i128 = 100_000_000;
+
+    #[test]
+    fn policy_table_defines_distinct_service_evidence_and_shared_gates() {
+        let opensearch = policy_specification(CheckId::IdleOpenSearchDomain);
+        assert_eq!(opensearch.check, CheckId::IdleOpenSearchDomain);
+        assert_eq!(opensearch.eligible_kind, ResourceKind::OpenSearchDomain);
+        assert_eq!(
+            opensearch.deployment_source,
+            AwsSource::OpenSearchDescribeDomains
+        );
+        assert_eq!(opensearch.signal_source, AwsSource::CloudWatchGetMetricData);
+        assert_eq!(opensearch.signal, SignalKind::OpenSearchSearchTraffic);
+        assert_eq!(opensearch.rate_unit, RateUnit::NodeMonth);
+        assert_eq!(opensearch.price_service, PriceService::AmazonEs);
+        assert_eq!(opensearch.quote_usage_unit, QuoteUsageUnit::Hours);
+        assert_eq!(opensearch.quote_quantity_units, 730);
+
+        let efs = policy_specification(CheckId::UnusedEfsThroughput);
+        assert_eq!(efs.check, CheckId::UnusedEfsThroughput);
+        assert_eq!(efs.eligible_kind, ResourceKind::EfsFileSystem);
+        assert_eq!(efs.deployment_source, AwsSource::EfsDescribeFileSystems);
+        assert_eq!(efs.signal_source, AwsSource::CloudWatchGetMetricData);
+        assert_eq!(efs.signal, SignalKind::EfsThroughputUtilization);
+        assert_eq!(efs.rate_unit, RateUnit::MbpsMonth);
+        assert_eq!(efs.price_service, PriceService::AmazonEfs);
+        assert_eq!(efs.quote_usage_unit, QuoteUsageUnit::MonthlyThroughput);
+        assert_eq!(efs.quote_quantity_units, 1);
+
+        for specification in [opensearch, efs] {
+            assert_eq!(specification.minimum_lookback_days, MIN_LOOKBACK_DAYS);
+            assert_eq!(
+                specification.threshold_rule,
+                ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive
+            );
+            assert_eq!(
+                specification.exclusions,
+                ExclusionRule::RejectAnyExcludedWindow
+            );
+            assert_eq!(
+                specification.remediation,
+                RemediationRule::CleanupOnlyWhenUnprotected
+            );
+        }
+    }
 
     fn measurement(unused: Option<i128>) -> Measurement {
         Measurement {

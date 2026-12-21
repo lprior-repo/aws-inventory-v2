@@ -456,6 +456,38 @@ fn witness_wrong_or_missing_signal_not_assessed() {
     ) == Classification::NotAssessed(NotAssessedReason::MissingSignalSource));
 }
 
+fn witness_policy_table_matches_production_policy_contracts() {
+    let opensearch = policy_specification(CheckId::IdleOpenSearchDomain);
+    assert(opensearch.check == CheckId::IdleOpenSearchDomain);
+    assert(opensearch.eligible_kind == ResourceKind::OpenSearchDomain);
+    assert(opensearch.deployment_source == AwsSource::OpenSearchDescribeDomains);
+    assert(opensearch.signal_source == AwsSource::CloudWatchGetMetricData);
+    assert(opensearch.signal == SignalKind::OpenSearchSearchTraffic);
+    assert(opensearch.rate_unit == RateUnit::NodeMonth);
+    assert(opensearch.price_service == PriceService::AmazonEs);
+    assert(opensearch.quote_usage_unit == QuoteUsageUnit::Hours);
+    assert(opensearch.quote_quantity_units == 730);
+    assert(opensearch.minimum_lookback_days == 30);
+    assert(opensearch.threshold_rule == ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive);
+    assert(opensearch.exclusions == ExclusionRule::RejectAnyExcludedWindow);
+    assert(opensearch.remediation == RemediationRule::CleanupOnlyWhenUnprotected);
+
+    let efs = policy_specification(CheckId::UnusedEfsThroughput);
+    assert(efs.check == CheckId::UnusedEfsThroughput);
+    assert(efs.eligible_kind == ResourceKind::EfsFileSystem);
+    assert(efs.deployment_source == AwsSource::EfsDescribeFileSystems);
+    assert(efs.signal_source == AwsSource::CloudWatchGetMetricData);
+    assert(efs.signal == SignalKind::EfsThroughputUtilization);
+    assert(efs.rate_unit == RateUnit::MbpsMonth);
+    assert(efs.price_service == PriceService::AmazonEfs);
+    assert(efs.quote_usage_unit == QuoteUsageUnit::MonthlyThroughput);
+    assert(efs.quote_quantity_units == 1);
+    assert(efs.minimum_lookback_days == 30);
+    assert(efs.threshold_rule == ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive);
+    assert(efs.exclusions == ExclusionRule::RejectAnyExcludedWindow);
+    assert(efs.remediation == RemediationRule::CleanupOnlyWhenUnprotected);
+}
+
 fn witness_negative_price_and_overflow_not_assessed() {
     let negative = ScopedRate { amount_micros: -60, ..node_rate() };
     assert(classify_scoped(

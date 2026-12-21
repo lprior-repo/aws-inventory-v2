@@ -7,8 +7,8 @@
 
 use super::{
     AwsSource, CheckId, Classification, ControlScope, Currency, DependencyScope, EvidenceScope,
-    Guidance, MoneyThreshold, NotAssessedReason, QuoteUsageUnit, RateUnit, Region,
-    ResourceEvidence, ScopedRate, SignalKind, assess_scoped_optional, guidance_for,
+    Guidance, MoneyThreshold, NotAssessedReason, PriceService, QuoteUsageUnit, RateUnit, Region,
+    ResourceEvidence, ScopedRate, SignalKind, assess_scoped_optional, policy_guidance_for,
     scoped_rate_from_quote_amount,
 };
 use crate::prices::{
@@ -31,6 +31,10 @@ impl PolicyId {
             Self::IdleOpenSearchDomain => CheckId::IdleOpenSearchDomain,
             Self::UnusedEfsThroughput => CheckId::UnusedEfsThroughput,
         }
+    }
+
+    pub const fn specification(self) -> super::PolicySpecification {
+        super::policy_specification(self.check())
     }
 
     pub const fn as_str(self) -> &'static str {
@@ -175,22 +179,15 @@ pub fn resolve_policy_quote(
     index: &PriceIndex,
     query: ItemRateQuery<'_>,
 ) -> Result<PolicyQuote, QuoteFailure> {
-    let (unit, quantity_units, quote_usage_unit, rate_unit, service_code) = match policy {
-        PolicyId::IdleOpenSearchDomain => (
-            Unit::Hours,
-            730i128,
-            QuoteUsageUnit::Hours,
-            RateUnit::NodeMonth,
-            "AmazonES",
-        ),
-        PolicyId::UnusedEfsThroughput => (
-            Unit::MonthlyThroughput,
-            1i128,
-            QuoteUsageUnit::MonthlyThroughput,
-            RateUnit::MbpsMonth,
-            "AmazonEFS",
-        ),
+    let specification = policy.specification();
+    let unit = match specification.quote_usage_unit {
+        QuoteUsageUnit::Hours => Unit::Hours,
+        QuoteUsageUnit::MonthlyThroughput => Unit::MonthlyThroughput,
     };
+    let quantity_units = specification.quote_quantity_units;
+    let quote_usage_unit = specification.quote_usage_unit;
+    let rate_unit = specification.rate_unit;
+    let service_code = specification.price_service.code();
     let Some(dependency) = dependency.filter(|scope| {
         scope.account_id > 0
             && subject.is_some_and(|subject| subject > 0)
@@ -292,7 +289,7 @@ pub fn evaluate(
         region: observation.dependency.map(|scope| scope.region),
         subject: observation.subject,
         classification,
-        guidance: guidance_for(observation.evidence.control, classification),
+        guidance: policy_guidance_for(policy.check(), observation.evidence.control, classification),
     }
 }
 
@@ -337,10 +334,7 @@ pub fn evaluate_observations(
 ) -> PolicyReport {
     let mut entries = Vec::new();
     let mut seen = Vec::new();
-    let service_code = match policy {
-        PolicyId::IdleOpenSearchDomain => "AmazonES",
-        PolicyId::UnusedEfsThroughput => "AmazonEFS",
-    };
+    let service_code = policy.specification().price_service.code();
     let dimensions = [
         ("regionCode", index.region().as_str()),
         ("servicecode", service_code),
@@ -467,7 +461,7 @@ mod tests {
     use super::*;
     use crate::prices::{
         p02::{PriceInstant, ingest_offer_file},
-        quote::RateCandidate,
+        quote::{ItemRateError, RateCandidate, UnpricedReason},
     };
     use crate::waste::wother02::{DeployedQuantity, Measurement, ResourceKind};
     use inventory_core::inventory::Region as PriceRegion;
@@ -949,10 +943,18 @@ mod tests {
             assert_eq!(valid.entries[0].quote_failure, None);
 
             let region = PriceRegion::parse("us-east-1").expect("region");
-            let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
+            let specification = policy.specification();
+            let dimensions = [
+                ("regionCode", region.as_str()),
+                ("servicecode", specification.price_service.code()),
+            ];
+            let dimension_code = match policy {
+                PolicyId::IdleOpenSearchDomain => "OS-hourly",
+                PolicyId::UnusedEfsThroughput => "EFS-throughput",
+            };
             let candidates = [RateCandidate {
                 sku: "missing-sku",
-                dimension_code: "OS-hourly",
+                dimension_code,
             }];
             let term_attributes = [("operation", "")];
             let failed_request = QuoteRequest {
@@ -960,7 +962,7 @@ mod tests {
                 query: ItemRateQuery {
                     partition: Partition::Aws,
                     region: &region,
-                    service_code: "AmazonES",
+                    service_code: specification.price_service.code(),
                     dimensions: &dimensions,
                     candidates: &candidates,
                     term_attributes: &term_attributes,
@@ -976,10 +978,43 @@ mod tests {
             assert_eq!(failed.entries[0].quote, None);
             assert!(failed.entries[0].quote_failure.is_some());
             assert_eq!(
+                failed.entries[0].quote_failure,
+                Some(QuoteFailure::Pricing(ItemPricingError::Selection(
+                    ItemRateError::Unpriced(UnpricedReason::SkuAbsent)
+                ))),
+                "the policy-specific missing SKU must reach price selection"
+            );
+            assert_eq!(
                 failed.entries[0].result.classification,
                 Classification::NotAssessed(NotAssessedReason::MissingRate),
             );
             assert_eq!(failed.entries[0].result.guidance, Guidance::NotRecommended);
+
+            let recovered_candidates = [RateCandidate {
+                sku: match policy {
+                    PolicyId::IdleOpenSearchDomain => "OS-SKU",
+                    PolicyId::UnusedEfsThroughput => "EFS-SKU",
+                },
+                dimension_code,
+            }];
+            let recovered_request = QuoteRequest {
+                query: ItemRateQuery {
+                    candidates: &recovered_candidates,
+                    ..failed_request.query
+                },
+                ..failed_request
+            };
+            let recovered = evaluate_report(policy, &[recovered_request], threshold, &index);
+            assert_eq!(recovered.entries.len(), 1);
+            assert_eq!(
+                recovered.entries[0].result.classification,
+                Classification::Priced {
+                    monthly_savings: cost
+                }
+            );
+            assert!(recovered.entries[0].quote.is_some());
+            assert_eq!(recovered.entries[0].quote_failure, None);
+
             assert_eq!(
                 valid.entries[0].result.classification,
                 Classification::Priced {
