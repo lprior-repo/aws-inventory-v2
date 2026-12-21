@@ -21,7 +21,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 
 const SOURCE: &str = "cur://rds";
-const OBSERVED_AT_MS: i64 = 1_735_689_600_000;
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn envelope() -> Envelope {
     Envelope::new(
@@ -241,6 +241,10 @@ fn public_rds_kernels_cover_threshold_and_idle_scope_edges() {
     );
     assert_eq!(
         classify_proxy(proxy_evidence(0, 0, 0), 0, 100),
+        Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours)
+    );
+    assert_eq!(
+        classify_proxy(proxy_evidence(0, 0, 720), 0, 100),
         Classification::BelowThreshold { delta: 0 }
     );
     assert_eq!(
@@ -329,6 +333,47 @@ fn public_proxy_consumer_recovers_after_adverse_observation() {
         assert_eq!(
             recovered.items()[0].priced_monthly_savings_micros(),
             Some(270)
+        );
+    });
+}
+
+#[test]
+fn public_proxy_insufficient_lookback_is_not_priced() {
+    let input = input(
+        CheckId::OverprovisionedProxyCapacity,
+        "proxy-public",
+        proxy_evidence(20, 5, 0),
+    );
+    with_view(std::slice::from_ref(&input), |view| {
+        let priced = bind_proxy_price(&input, view);
+        let assessment = assess_rds(view, std::slice::from_ref(&priced));
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(
+            assessment.items()[0].unpriced_reason(),
+            Some(NotAssessedReason::InsufficientLookbackHours)
+        );
+        let recommendations = current_recommendations(view, &assessment);
+        assert_eq!(recommendations.len(), 1);
+        let recommendation = &recommendations[0];
+        assert_eq!(
+            recommendation.outcome(),
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::InsufficientLookbackHours
+            }
+        );
+        assert_eq!(priced_amount_text(recommendation), None);
+        assert!(
+            savings_input(
+                view,
+                &assessment,
+                recommendation,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("insufficient-lookback projection remains explicit")
+            .is_none()
         );
     });
 }
