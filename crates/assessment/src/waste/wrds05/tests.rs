@@ -1,6 +1,124 @@
 //! Unit tests for wrds05 classification, batch deduplication and policy metadata.
 use super::*;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(0x5752_4453_3035),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn bounded_policy_property_matches_independent_oracle_and_fails_closed(
+        storage in any::<bool>(),
+        quantity_seed in 0u16..=1000,
+        unit_rate in 0u16..=100,
+        threshold_edge in 0u8..=2,
+        adverse_case in 0u8..=4,
+    ) {
+        let quantity_seed = i128::from(quantity_seed);
+        let unit_rate = i128::from(unit_rate);
+        let check = if storage {
+            CheckId::UnderusedStorage
+        } else {
+            CheckId::ExcessThroughput
+        };
+        let (evidence, unthresholded_savings, public_id) = if storage {
+            let allocated = 121 + quantity_seed;
+            let peak_percent = quantity_seed % UNDERUSED_STORAGE_PERCENT;
+            let target_gib = ((peak_percent * allocated) / 100 + DOWNSIZE_HEADROOM_GIB)
+                .max(MINIMUM_DOWNSIZE_GIB);
+            (
+                general_db(allocated, Some(peak_percent)),
+                (allocated - target_gib) * unit_rate,
+                "wrds05.underused_storage",
+            )
+        } else {
+            let provisioned = 9 + quantity_seed;
+            let observed = quantity_seed % (EXCESS_THROUGHPUT_CEILING_MBPS + 1);
+            (
+                DbEvidence {
+                    observed_peak_throughput_mbps: Some(observed),
+                    ..throughput_db(1000, Some(provisioned))
+                },
+                (provisioned - EXCESS_THROUGHPUT_CEILING_MBPS) * unit_rate,
+                "wrds05.excess_throughput",
+            )
+        };
+        let threshold = match threshold_edge {
+            0 => unthresholded_savings - 1,
+            1 => unthresholded_savings,
+            _ => unthresholded_savings + 1,
+        };
+        let evidence = match (check, adverse_case) {
+            (CheckId::ExcessThroughput, 1) => DbEvidence {
+                observed_peak_throughput_mbps: None,
+                ..evidence
+            },
+            (CheckId::UnderusedStorage, 1) => DbEvidence {
+                observed_peak_utilization_percent: None,
+                ..evidence
+            },
+            (_, 2) => DbEvidence {
+                lookback_hours: Some(REQUIRED_LOOKBACK_HOURS - 1),
+                ..evidence
+            },
+            (_, 3) => DbEvidence {
+                dependency_scope_proven: false,
+                ..evidence
+            },
+            (CheckId::ExcessThroughput, 4) => DbEvidence {
+                observed_peak_throughput_mbps: Some(EXCESS_THROUGHPUT_CEILING_MBPS + 1),
+                ..evidence
+            },
+            (CheckId::UnderusedStorage, 4) => DbEvidence {
+                observed_peak_utilization_percent: Some(UNDERUSED_STORAGE_PERCENT),
+                ..evidence
+            },
+            _ => evidence,
+        };
+        let input = AssessmentInput {
+            rates: Rates {
+                storage_per_gib_month: Some(unit_rate),
+                throughput_per_mbps_month: Some(unit_rate),
+                ..rates()
+            },
+            savings_threshold: threshold,
+            ..input(23, check, evidence)
+        };
+        let expected = match adverse_case {
+            1 if check == CheckId::ExcessThroughput => Classification::NotAssessed(
+                NotAssessedReason::MissingThroughputObservation,
+            ),
+            1 => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+            2 => Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
+            3 => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+            4 => Classification::NotEligible,
+            _ if unthresholded_savings > 0 && unthresholded_savings >= threshold => {
+                Classification::Priced { monthly_savings: unthresholded_savings }
+            }
+            _ => Classification::BelowThreshold { delta: unthresholded_savings },
+        };
+        let rows = assess_batch(&[input]);
+        prop_assert_eq!(rows.len(), 1);
+        prop_assert_eq!(rows[0].check().as_str(), public_id);
+        prop_assert_eq!(rows[0].classification(), expected);
+
+        let contradictory = AssessmentInput {
+            savings_threshold: threshold + 1,
+            ..input
+        };
+        let duplicate_rows = assess_batch(&[input, contradictory, input]);
+        prop_assert_eq!(duplicate_rows.len(), 1);
+        prop_assert_eq!(duplicate_rows[0].check().as_str(), public_id);
+        prop_assert_eq!(
+            duplicate_rows[0].classification(),
+            Classification::NotAssessed(NotAssessedReason::DuplicateEvidence),
+        );
+    }
+}
 const THRESHOLD: i128 = 100;
 
 fn throughput_db(allocated: i128, mbps: Option<i128>) -> DbEvidence {
