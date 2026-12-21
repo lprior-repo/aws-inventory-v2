@@ -8,6 +8,15 @@ outcome to `history`, mirrors it into `public_result`/`consumer_result`, and
 publishes savings only for a priced match whose amount exactly matches the
 current finding's recorded positive gross USD-micros basis.
 
+The production batch boundary groups observations by the complete
+`ResourceKey` plus check ID. `ScopedIdentityBatch` models the same local EBS
+volume ID in two regions: identical replay collapses, while identical and
+different evidence for the other region remain distinct. It verifies both
+scoped-key collision orders, separate policy IDs on one resource in both
+orders, and conflicting evidence for one scoped key in both arrival orders.
+This identity batch check is intentionally orthogonal to the single-observation
+classifier transition below.
+
 The spec mirrors the Rust gate order exactly: protection, retention, kind,
 per-check signal, observation interval, dependency scope, threshold, then the
 pricing join. `PriceOutcome` follows the cargo `price` fn: zero or negative

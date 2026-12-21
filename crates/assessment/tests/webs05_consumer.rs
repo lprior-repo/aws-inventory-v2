@@ -14,8 +14,8 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
@@ -59,10 +59,11 @@ macro_rules! try_evidence {
     };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Case {
     check: CheckId,
     subject: &'static [u8],
+    resource: ResourceKey,
     threshold: i128,
     window: i128,
     valid: Evidence,
@@ -159,6 +160,7 @@ fn cases() -> Result<[Case; 2], Box<dyn Error>> {
         Case {
             check: STOPPED,
             subject: b"vol-0web05stopped",
+            resource: volume_key(b"vol-0web05stopped")?,
             threshold: 30,
             window: 90,
             valid: stopped,
@@ -167,6 +169,7 @@ fn cases() -> Result<[Case; 2], Box<dyn Error>> {
         Case {
             check: UNCLAIMED,
             subject: b"vol-0web05unclaimed",
+            resource: volume_key(b"vol-0web05unclaimed")?,
             threshold: 14,
             window: 30,
             valid: unclaimed,
@@ -182,16 +185,21 @@ fn sibling(check: CheckId) -> CheckId {
     }
 }
 
-fn observation(case: &Case, check: CheckId, evidence: Evidence) -> Observation<'static> {
-    Observation {
+fn observation(
+    case: &Case,
+    check: CheckId,
+    evidence: Evidence,
+) -> Result<Observation<'static>, Box<dyn Error>> {
+    Ok(Observation {
         subject_key: case.subject,
+        resource: case.resource.clone(),
         check,
         evidence,
-    }
+    })
 }
 
 fn one(case: &Case, evidence: Evidence) -> Result<Assessment<'static>, Box<dyn Error>> {
-    let assessments = assess_observations(&[observation(case, case.check, evidence)])?;
+    let assessments = assess_observations(&[observation(case, case.check, evidence)?])?;
     assessments
         .into_iter()
         .next()
@@ -199,16 +207,27 @@ fn one(case: &Case, evidence: Evidence) -> Result<Assessment<'static>, Box<dyn E
 }
 
 fn volume_key(subject: &[u8]) -> Result<ResourceKey, Box<dyn Error>> {
+    volume_key_in_region(subject, "us-east-1")
+}
+
+fn volume_key_in_region(subject: &[u8], region: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
+        region: Region::parse(region)?,
         kind: Kind::parse("AWS::EC2::Volume")?,
         id: ResourceId::parse(std::str::from_utf8(subject)?)?,
     })
 }
 
+fn finding_for_resource(
+    assessment: &Assessment<'_>,
+    usd_micros: u64,
+    source: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
+    finding_with_reference_and_source(assessment, usd_micros, [5; 32], source)
+}
 fn finding_for(assessment: &Assessment<'_>, usd_micros: u64) -> Result<Finding, Box<dyn Error>> {
-    finding_with_reference(assessment, usd_micros, [5; 32])
+    finding_with_reference_and_source(assessment, usd_micros, [5; 32], SOURCE)
 }
 
 fn finding_with_reference(
@@ -216,9 +235,19 @@ fn finding_with_reference(
     usd_micros: u64,
     reference: [u8; 32],
 ) -> Result<Finding, Box<dyn Error>> {
+    finding_with_reference_and_source(assessment, usd_micros, reference, SOURCE)
+}
+
+fn finding_with_reference_and_source(
+    assessment: &Assessment<'_>,
+    usd_micros: u64,
+    reference: [u8; 32],
+    source: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
-    scope.try_reserve_exact(16)?;
-    scope.extend_from_slice(b"aws/123456789012");
+    scope.try_reserve_exact(4 + assessment.resource.account.as_str().len())?;
+    scope.extend_from_slice(b"aws/");
+    scope.extend_from_slice(assessment.resource.account.as_str().as_bytes());
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
         CoverageClass::Fresh,
@@ -231,7 +260,7 @@ fn finding_with_reference(
         assessment.rule_id().as_bytes(),
         RULE_VERSION,
         assessment.subject_key,
-        SOURCE,
+        source,
         EvidenceReference::from_bytes(reference),
         PERIOD,
         envelope,
@@ -298,31 +327,50 @@ fn view_for_batch<'a>(
     findings: &[&'a Finding],
     keys: &[ResourceKey],
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let sources: Vec<_> = findings
+        .iter()
+        .map(|finding| finding.evidence_source())
+        .collect();
     let coverage: Vec<_> = keys
         .iter()
-        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
+        .zip(&sources)
+        .map(|(key, source)| {
+            ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source)
+        })
         .collect();
-    let source_links: Vec<_> = keys.iter().map(|key| (key, SOURCE)).collect();
+    let source_links: Vec<_> = keys
+        .iter()
+        .zip(&sources)
+        .map(|(key, source)| (key, *source))
+        .collect();
+    let finding_resources: Vec<_> = findings
+        .iter()
+        .zip(keys)
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect();
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "webs05-consumer",
-        status: SectionStatus::Complete,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(keys.len())?,
-            observed: u32::try_from(keys.len())?,
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "webs05-consumer",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(keys.len())?,
+                observed: u32::try_from(keys.len())?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: OBSERVED_AT_MS,
-    })?;
+        &finding_resources,
+    )?;
     Ok(builder.finish())
 }
 
@@ -361,12 +409,12 @@ fn project_with_terms(
 }
 
 fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
-    let key = volume_key(assessment.subject_key)?;
     let finding = finding_for(assessment, EXPECTED_MICROS_U64)?;
-    let view = view_for(assessment, &finding, &key)?;
+    let view = view_for(assessment, &finding, &assessment.resource)?;
     let safe = safe_report(&view)?;
     let observation = Observation {
         subject_key: assessment.subject_key,
+        resource: assessment.resource.clone(),
         check: assessment.check,
         evidence: assessment.evidence,
     };
@@ -442,21 +490,24 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
         30,
         90,
     ));
+    let resource = volume_key(subject)?;
     let observations = [
         Observation {
             subject_key: subject,
+            resource: resource.clone(),
             check: STOPPED,
             evidence: shared_evidence,
         },
         Observation {
             subject_key: subject,
+            resource,
             check: UNCLAIMED,
             evidence: shared_evidence,
         },
     ];
     let [first_observation, second_observation] = observations;
     for ordered in [
-        [first_observation, second_observation],
+        [first_observation.clone(), second_observation.clone()],
         [second_observation, first_observation],
     ] {
         let assessments = assess_observations(&ordered)?;
@@ -468,11 +519,13 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
         let first = assessments.first().ok_or("first assessment missing")?;
         let second = assessments.get(1).ok_or("second assessment missing")?;
         let micros = EXPECTED_MICROS_U64;
-        let findings = [finding_for(first, micros)?, finding_for(second, micros)?];
+        let findings = [
+            finding_for_resource(first, micros, b"inventory://shared")?,
+            finding_for_resource(second, micros, b"inventory://shared")?,
+        ];
         let [first_finding, second_finding] = findings;
         let references = [first_finding, second_finding];
-        let key = volume_key(subject)?;
-        let keys = [key];
+        let keys = [first.resource.clone(), second.resource.clone()];
         let view = view_for_batch(&references, &keys)?;
         let safe = safe_report(&view)?;
         let csv = savings::project_observations_csv(
@@ -491,6 +544,195 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
 }
 
 #[test]
+fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Result<(), Box<dyn Error>>
+{
+    let subject = b"vol-0web05regional";
+    let first_resource = volume_key_in_region(subject, "us-east-1")?;
+    let second_resource = volume_key_in_region(subject, "us-west-2")?;
+    let mut first_evidence = try_case!(evidence(Some(InstanceState::Stopped), None, 30, 90,));
+    first_evidence.provisioned_gib = Some(40);
+    first_evidence.priced_gib = Some(40);
+    let first = Observation {
+        subject_key: subject,
+        resource: first_resource.clone(),
+        check: STOPPED,
+        evidence: first_evidence,
+    };
+    let same_evidence_in_other_scope = Observation {
+        subject_key: subject,
+        resource: second_resource.clone(),
+        check: STOPPED,
+        evidence: first_evidence,
+    };
+    let same_evidence_scopes = [first.clone(), same_evidence_in_other_scope];
+    let same_evidence_assessments = assess_observations(&same_evidence_scopes)?;
+    assert_eq!(same_evidence_assessments.len(), 2);
+    assert_eq!(
+        same_evidence_assessments[0].evidence,
+        same_evidence_assessments[1].evidence
+    );
+    assert_eq!(
+        same_evidence_assessments[0].check,
+        same_evidence_assessments[1].check
+    );
+    assert_ne!(
+        same_evidence_assessments[0].resource,
+        same_evidence_assessments[1].resource
+    );
+    let same_evidence_findings = [
+        finding_for_resource(
+            &same_evidence_assessments[0],
+            320_000,
+            b"inventory://east-same",
+        )?,
+        finding_for_resource(
+            &same_evidence_assessments[1],
+            320_000,
+            b"inventory://west-same",
+        )?,
+    ];
+    let same_evidence_refs = [&same_evidence_findings[0], &same_evidence_findings[1]];
+    let same_evidence_keys = [first_resource.clone(), second_resource.clone()];
+    let same_evidence_view = view_for_batch(&same_evidence_refs, &same_evidence_keys)?;
+    let same_evidence_safe = safe_report(&same_evidence_view)?;
+    let same_evidence_csv = savings::project_observations_csv(
+        &same_evidence_scopes,
+        &same_evidence_view,
+        &same_evidence_safe,
+        "webs05-consumer",
+        RULE_VERSION,
+        PERIOD,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(same_evidence_csv.matches(SAVINGS_CSV_HEADER).count(), 1);
+    assert_eq!(same_evidence_csv.matches(EXPECTED_ROW).count(), 2);
+    let mut second_evidence = first_evidence;
+    second_evidence.provisioned_gib = Some(80);
+    second_evidence.priced_gib = Some(80);
+    let second = Observation {
+        subject_key: subject,
+        resource: second_resource.clone(),
+        check: STOPPED,
+        evidence: second_evidence,
+    };
+    let replay = [first.clone(), second.clone(), first.clone()];
+    let assessments = assess_observations(&replay)?;
+    assert_eq!(assessments.len(), 2);
+    assert_eq!(assessments[0].resource, first_resource);
+    assert_eq!(assessments[1].resource, second_resource);
+    assert_eq!(assessments[0].evidence, first.evidence);
+    assert_eq!(assessments[1].evidence, second.evidence);
+    let first_finding = finding_for_resource(&assessments[0], 320_000, b"inventory://east")?;
+    let second_finding = finding_for_resource(&assessments[1], 640_000, b"inventory://west")?;
+    let second_policy_same_evidence = Observation {
+        subject_key: subject,
+        resource: first_resource.clone(),
+        check: UNCLAIMED,
+        evidence: first_evidence,
+    };
+    let alternate_policy = [first.clone(), second_policy_same_evidence];
+    let alternate_policy_order = [alternate_policy[1].clone(), alternate_policy[0].clone()];
+    let alternate_policy_reverse_assessments = assess_observations(&alternate_policy_order)?;
+    assert_eq!(alternate_policy_reverse_assessments.len(), 2);
+    assert_eq!(
+        alternate_policy_reverse_assessments[0].resource,
+        alternate_policy_reverse_assessments[1].resource
+    );
+    assert_ne!(
+        alternate_policy_reverse_assessments[0].check,
+        alternate_policy_reverse_assessments[1].check
+    );
+    let alternate_policy_assessments = assess_observations(&alternate_policy)?;
+    assert_eq!(alternate_policy_assessments.len(), 2);
+    assert_eq!(
+        alternate_policy_assessments[0].evidence,
+        alternate_policy_assessments[1].evidence
+    );
+    assert_eq!(
+        alternate_policy_assessments[0].resource,
+        alternate_policy_assessments[1].resource
+    );
+    assert_ne!(
+        alternate_policy_assessments[0].check,
+        alternate_policy_assessments[1].check
+    );
+    let findings = [&first_finding, &second_finding];
+    let keys = [first_resource.clone(), second_resource.clone()];
+    let view = view_for_batch(&findings, &keys)?;
+    let safe = safe_report(&view)?;
+    let project_batch = |observations: &[Observation<'_>]| {
+        savings::project_observations_csv(
+            observations,
+            &view,
+            &safe,
+            "webs05-consumer",
+            RULE_VERSION,
+            PERIOD,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+    };
+    let csv = project_batch(&replay)?;
+    assert_eq!(
+        csv.matches("123456789012,0.320000,USD,monthly,known\r\n")
+            .count(),
+        1
+    );
+    assert_eq!(
+        csv.matches("123456789012,0.640000,USD,monthly,known\r\n")
+            .count(),
+        1
+    );
+
+    let mut changed = first_evidence;
+    changed.provisioned_gib = Some(41);
+    changed.priced_gib = Some(41);
+    let conflict = Observation {
+        evidence: changed,
+        ..first.clone()
+    };
+    for ordered in [
+        [first.clone(), conflict.clone()],
+        [conflict.clone(), first.clone()],
+    ] {
+        assert_eq!(
+            assess_observations(&ordered),
+            Err(AssessmentError::ConflictingEvidence)
+        );
+    }
+
+    let mut adverse = first_evidence;
+    adverse.instance_state = Some(InstanceState::Running);
+    let adverse_observation = Observation {
+        evidence: adverse,
+        ..first.clone()
+    };
+    let adverse_batch = [adverse_observation, second.clone()];
+    assert_eq!(
+        project_batch(&adverse_batch)?
+            .matches("123456789012,")
+            .count(),
+        1
+    );
+    let mut changed_repriced = changed;
+    changed_repriced.provisioned_gib = Some(40);
+    changed_repriced.priced_gib = Some(40);
+    let recovery = Observation {
+        evidence: changed_repriced,
+        ..first.clone()
+    };
+    assert_eq!(
+        project_batch(&[recovery, second.clone()])?
+            .matches("123456789012,")
+            .count(),
+        2
+    );
+    assert_eq!(project_batch(&replay)?.matches("123456789012,").count(), 2);
+    Ok(())
+}
+
+#[test]
 fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dyn Error>> {
     let first_subject = b"vol-0web05first";
     let second_subject = b"vol-0web05second";
@@ -504,16 +746,19 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     let observations = [
         Observation {
             subject_key: first_subject,
+            resource: volume_key(first_subject)?,
             check: STOPPED,
             evidence: first_evidence,
         },
         Observation {
             subject_key: first_subject,
+            resource: volume_key(first_subject)?,
             check: UNCLAIMED,
             evidence: first_evidence,
         },
         Observation {
             subject_key: second_subject,
+            resource: volume_key(second_subject)?,
             check: STOPPED,
             evidence: second_evidence,
         },
@@ -534,7 +779,11 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     ];
     let [first_finding, second_finding, third_finding] = findings;
     let finding_refs = [first_finding, second_finding, third_finding];
-    let keys = [volume_key(first_subject)?, volume_key(second_subject)?];
+    let keys = [
+        first.resource.clone(),
+        second.resource.clone(),
+        third.resource.clone(),
+    ];
     let view = view_for_batch(&finding_refs, &keys)?;
     let safe = safe_report(&view)?;
     let csv = savings::project_observations_csv(
@@ -570,11 +819,13 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
     let observations = [
         Observation {
             subject_key: subject,
+            resource: volume_key(subject)?,
             check: STOPPED,
             evidence: stopped,
         },
         Observation {
             subject_key: subject,
+            resource: volume_key(subject)?,
             check: UNCLAIMED,
             evidence: unclaimed,
         },
@@ -644,11 +895,13 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
     let observations = [
         Observation {
             subject_key: subject,
+            resource: volume_key(subject)?,
             check: STOPPED,
             evidence: stopped_evidence,
         },
         Observation {
             subject_key: subject,
+            resource: volume_key(subject)?,
             check: UNCLAIMED,
             evidence: unclaimed_evidence,
         },
@@ -658,7 +911,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
 
     let [first_observation, second_observation] = observations;
     for ordered in [
-        [first_observation, second_observation],
+        [first_observation.clone(), second_observation.clone()],
         [second_observation, first_observation],
     ] {
         let assessments = assess_observations(&ordered)?;
@@ -666,19 +919,20 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         let first = assessments.first().ok_or("first assessment missing")?;
         let second = assessments.get(1).ok_or("second assessment missing")?;
         let findings = [
-            finding_for(
+            finding_for_resource(
                 first,
                 u64::from(if first.check == STOPPED { 320 } else { 640 }) * 1_000,
+                b"inventory://mismatch",
             )?,
-            finding_for(
+            finding_for_resource(
                 second,
                 u64::from(if second.check == STOPPED { 320 } else { 640 }) * 1_000,
+                b"inventory://mismatch",
             )?,
         ];
         let [first_finding, second_finding] = findings;
         let finding_refs = [first_finding, second_finding];
-        let key = volume_key(subject)?;
-        let keys = [key];
+        let keys = [first.resource.clone(), second.resource.clone()];
         let view = view_for_batch(&finding_refs, &keys)?;
         let safe = safe_report(&view)?;
 
@@ -729,7 +983,7 @@ proptest! {
     })]
 
     #[test]
-    fn same_subject_monthly_capacity_is_credited_once_for_bounded_valid_evidence(
+    fn same_resource_monthly_capacity_is_credited_once_for_bounded_valid_evidence(
         observed_days in 0_i128..=90,
         provisioned_gib in 1_i128..=128,
         reverse_order in any::<bool>(),
@@ -745,11 +999,13 @@ proptest! {
         shared_evidence.priced_gib = Some(provisioned_gib);
         let stopped = Observation {
             subject_key: subject,
+            resource: try_case!(volume_key(subject)),
             check: STOPPED,
             evidence: shared_evidence,
         };
         let unclaimed = Observation {
             subject_key: subject,
+            resource: try_case!(volume_key(subject)),
             check: UNCLAIMED,
             evidence: shared_evidence,
         };
@@ -811,8 +1067,7 @@ proptest! {
         let first_finding = try_case!(finding_for(first, expected_micros_u64));
         let second_finding = try_case!(finding_for(second, expected_micros_u64));
         let finding_refs = [&first_finding, &second_finding];
-        let key = try_case!(volume_key(subject));
-        let keys = [key];
+        let keys = [first.resource.clone(), second.resource.clone()];
         let view = try_case!(view_for_batch(&finding_refs, &keys));
         let safe = try_case!(safe_report(&view));
         let csv = try_case!(savings::project_observations_csv(
@@ -837,7 +1092,7 @@ proptest! {
         prop_assert_eq!(csv, expected_csv);
 
         // Standalone calls project each assessment independently. Only the
-        // paired batch applies the same-subject canonical credit.
+        // paired batch applies the same-resource canonical credit.
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
             standalone_outputs.push(try_case!(savings::project_assessment_csv(
@@ -879,7 +1134,7 @@ proptest! {
                 .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
             let unclaimed_finding =
                 try_case!(finding_for(unclaimed, expected_micros_u64));
-            let unclaimed_key = try_case!(volume_key(subject));
+            let unclaimed_key = unclaimed.resource.clone();
             let unclaimed_view =
                 try_case!(view_for(unclaimed, &unclaimed_finding, &unclaimed_key));
             let unclaimed_safe = try_case!(safe_report(&unclaimed_view));
@@ -906,11 +1161,11 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
     for case in try_case!(cases()) {
         let other = sibling(case.check);
         let assessments = assess_observations(&[
-            observation(&case, case.check, case.valid),
-            observation(&case, case.check, case.valid),
-            observation(&case, other, case.valid),
+            observation(&case, case.check, case.valid)?,
+            observation(&case, case.check, case.valid)?,
+            observation(&case, other, case.valid)?,
         ])?;
-        assert_eq!(assessments.len(), 2, "one item per subject and ID");
+        assert_eq!(assessments.len(), 2, "one item per scoped resource and ID");
         let own = assessments.first().ok_or("own assessment missing")?;
         let other = assessments.get(1).ok_or("other assessment missing")?;
         assert_eq!(own.rule_id(), case.check.as_str());
@@ -935,8 +1190,8 @@ fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn
             let mut evidence = case.valid;
             evidence.observed_days = Some(days);
             let assessments = assess_observations(&[
-                observation(&case, case.check, evidence),
-                observation(&case, case.check, evidence),
+                observation(&case, case.check, evidence)?,
+                observation(&case, case.check, evidence)?,
             ])?;
             assert_eq!(assessments.len(), 1);
             let assessment = assessments.first().ok_or("assessment missing")?;
@@ -1105,7 +1360,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
 -> Result<(), Box<dyn Error>> {
     for case in try_case!(cases()) {
         let assessment = one(&case, case.valid)?;
-        let key = volume_key(assessment.subject_key)?;
+        let key = assessment.resource.clone();
         let first = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [5; 32])?;
         let second = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [6; 32])?;
         for findings in [[&first, &second], [&second, &first]] {
@@ -1116,6 +1371,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
                     "webs05-consumer",
                     RULE_VERSION,
                     assessment.subject_key,
+                    &assessment.resource,
                     PERIOD,
                     assessment.check,
                 ),
@@ -1154,8 +1410,8 @@ fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>>
         conflicting.provisioned_gib = Some(PROVISIONED_GIB + 1);
         assert_eq!(
             assess_observations(&[
-                observation(&case, case.check, case.valid),
-                observation(&case, case.check, conflicting),
+                observation(&case, case.check, case.valid)?,
+                observation(&case, case.check, conflicting)?,
             ]),
             Err(AssessmentError::ConflictingEvidence)
         );
@@ -1174,9 +1430,9 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
     let stopped = cases.next().ok_or("stopped case missing")?;
     let unclaimed = cases.next().ok_or("unclaimed case missing")?;
     let observations = [
-        observation(&stopped, stopped.check, stopped.valid),
-        observation(&stopped, stopped.check, stopped.valid),
-        observation(&unclaimed, unclaimed.check, unclaimed.valid),
+        observation(&stopped, stopped.check, stopped.valid)?,
+        observation(&stopped, stopped.check, stopped.valid)?,
+        observation(&unclaimed, unclaimed.check, unclaimed.valid)?,
     ];
     let assessments = assess_observations(&observations)?;
     let first = assessments.first().ok_or("first assessment missing")?;
@@ -1184,10 +1440,7 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
     let micros = EXPECTED_MICROS_U64;
     let first_finding = finding_for(first, micros)?;
     let second_finding = finding_for(second, micros)?;
-    let keys = [
-        volume_key(first.subject_key)?,
-        volume_key(second.subject_key)?,
-    ];
+    let keys = [first.resource.clone(), second.resource.clone()];
     let findings = [&first_finding, &second_finding];
     let view = view_for_batch(&findings, &keys)?;
     let safe = safe_report(&view)?;
@@ -1214,7 +1467,7 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
     let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
     let view = view_for(&assessment, &finding, &key)?;
     let safe = safe_report(&view)?;
-    let observations = [observation(&case, case.check, case.valid)];
+    let observations = [observation(&case, case.check, case.valid)?];
     assert!(matches!(
         savings::project_observations_csv(
             &observations,
@@ -1254,10 +1507,10 @@ fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<()
     let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
     let view = view_for(&assessment, &finding, &key)?;
     let safe = safe_report(&view)?;
-    let valid = [observation(&case, case.check, case.valid)];
+    let valid = [observation(&case, case.check, case.valid)?];
     let mut adverse_evidence = case.valid;
     adverse_evidence.observation_window_days = None;
-    let adverse = [observation(&case, case.check, adverse_evidence)];
+    let adverse = [observation(&case, case.check, adverse_evidence)?];
     let project_batch = |observations: &[Observation<'_>]| {
         savings::project_observations_csv(
             observations,

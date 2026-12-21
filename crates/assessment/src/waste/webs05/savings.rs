@@ -20,6 +20,7 @@ use crate::report::csv::savings::{
 };
 use crate::report::redaction::ShareSafeReport;
 use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, classify, rule};
+use inventory_core::inventory::ResourceKey;
 
 /// Why a classifier outcome could not be projected into the savings boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -54,17 +55,19 @@ pub enum ProjectionError {
 }
 
 /// One deployed EBS observation submitted to the pure consumer boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation<'a> {
     pub subject_key: &'a [u8],
+    pub resource: ResourceKey,
     pub check: CheckId,
     pub evidence: Evidence,
 }
 
-/// The stable identity, source evidence and decision for one subject and ID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The stable identity, source evidence and decision for one scoped resource and check.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
     pub subject_key: &'a [u8],
+    pub resource: ResourceKey,
     pub check: CheckId,
     pub evidence: Evidence,
     pub outcome: Outcome,
@@ -88,17 +91,19 @@ impl Assessment<'_> {
 /// Why a batch of observations could not be assessed without ambiguity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AssessmentError {
-    #[error("conflicting evidence for the same subject and check")]
+    #[error("conflicting evidence for the same scoped resource and check")]
     ConflictingEvidence,
+    #[error("resource identity does not match the subject key")]
+    ResourceIdentityMismatch,
     #[error("assessment observation count exceeds the supported row limit")]
     TooManyObservations,
     #[error("assessment output allocation failed")]
     CapacityOverflow,
 }
 
-/// Assesses each distinct `(subject, check)` once, preserving first-seen order.
-/// Exact duplicate evidence is idempotent. Conflicting duplicates reject the
-/// whole batch, so a caller cannot publish a prefix or choose a stale winner.
+/// Assesses each distinct `(ResourceKey, check)` once, preserving first-seen
+/// order. Exact duplicate evidence is idempotent. Conflicting duplicates reject
+/// the whole batch, so a caller cannot publish a prefix or choose a stale winner.
 pub fn assess_observations<'a>(
     observations: &[Observation<'a>],
 ) -> Result<Vec<Assessment<'a>>, AssessmentError> {
@@ -110,8 +115,11 @@ pub fn assess_observations<'a>(
         .try_reserve_exact(observations.len())
         .map_err(|_| AssessmentError::CapacityOverflow)?;
     for observation in observations {
+        if observation.resource.id.as_str().as_bytes() != observation.subject_key {
+            return Err(AssessmentError::ResourceIdentityMismatch);
+        }
         if let Some(existing) = assessments.iter().find(|existing| {
-            existing.subject_key == observation.subject_key && existing.check == observation.check
+            existing.resource == observation.resource && existing.check == observation.check
         }) {
             if existing.evidence != observation.evidence {
                 return Err(AssessmentError::ConflictingEvidence);
@@ -120,6 +128,7 @@ pub fn assess_observations<'a>(
         }
         assessments.push(Assessment {
             subject_key: observation.subject_key,
+            resource: observation.resource.clone(),
             check: observation.check,
             evidence: observation.evidence,
             outcome: classify(observation.check, observation.evidence),
@@ -253,6 +262,7 @@ pub fn current_finding<'a>(
     section_id: &str,
     rule_version: &[u8],
     subject_key: &[u8],
+    resource: &ResourceKey,
     period: u64,
     check: CheckId,
 ) -> Result<FindingView<'a>, ProjectionError> {
@@ -273,6 +283,7 @@ pub fn current_finding<'a>(
         if finding.rule_id() == registered.as_bytes()
             && finding.rule_version() == rule_version
             && finding.subject_key() == subject_key
+            && view.resource() == resource
             && finding.period() == period
         {
             if matched.is_some() {
@@ -321,6 +332,7 @@ pub fn project_assessment_csv<'data>(
         section_id,
         rule_version,
         assessment.subject_key,
+        &assessment.resource,
         period,
         assessment.check,
     )?;
@@ -344,8 +356,8 @@ pub fn project_assessment_csv<'data>(
 /// must bind its own unique current finding, whose recorded USD micros match
 /// the calculated monthly rate product. Multiple priced checks on one subject
 /// are assessed independently, but a priced stopped-instance check is the
-/// canonical charge credit for that subject even if observations disagree on
-/// capacity. No historical finding can supply it.
+/// canonical charge credit for that scoped resource even if observations
+/// disagree on capacity. No historical finding can supply it.
 pub fn project_observations_csv<'data>(
     observations: &[Observation<'_>],
     view: &AssessmentView<'data>,
@@ -383,7 +395,7 @@ pub fn project_observations_csv<'data>(
         };
         let has_canonical_priced_sibling = assessment.check == CheckId::UnclaimedKubernetesDisk
             && assessments.iter().any(|candidate| {
-                candidate.subject_key == assessment.subject_key
+                candidate.resource == assessment.resource
                     && candidate.check == CheckId::StoppedInstanceRetention
                     && priced_monthly_micros(candidate.outcome).is_some_and(|micros| {
                         current_finding(
@@ -391,6 +403,7 @@ pub fn project_observations_csv<'data>(
                             section_id,
                             rule_version,
                             candidate.subject_key,
+                            &candidate.resource,
                             period,
                             candidate.check,
                         )
@@ -409,6 +422,7 @@ pub fn project_observations_csv<'data>(
             section_id,
             rule_version,
             assessment.subject_key,
+            &assessment.resource,
             period,
             assessment.check,
         )?;
@@ -436,6 +450,7 @@ pub fn current_recommendation<'a>(
     amount: &'a str,
     rule_version: &'a [u8],
     subject_key: &'a [u8],
+    resource: &ResourceKey,
     period: u64,
     check: CheckId,
     currency: &'a str,
@@ -446,6 +461,7 @@ pub fn current_recommendation<'a>(
         section_id,
         rule_version,
         subject_key,
+        resource,
         period,
         check,
     )?;

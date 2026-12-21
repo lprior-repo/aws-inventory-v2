@@ -689,6 +689,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
             EXPECTED_AMOUNT_TEXT,
             RULE_VERSION,
             SUBJECT_KEY,
+            &key,
             PERIOD,
             STOPPED,
             "USD",
@@ -704,6 +705,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
         EXPECTED_AMOUNT_TEXT,
         RULE_VERSION,
         SUBJECT_KEY,
+        &key,
         PERIOD,
         STOPPED,
         "USD",
@@ -732,7 +734,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
     // The finding records 320,000 micros; the classifier outcome claims a
-    // different (inflated) amount for the same subject and period.
+    // different (inflated) amount for the same scoped resource and period.
     let inflated = Outcome::Match {
         check: STOPPED,
         observed_days: 30,
@@ -834,12 +836,13 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             "webs05-savings",
             RULE_VERSION,
             SUBJECT_KEY,
+            &key,
             PERIOD,
             UNCLAIMED,
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    // A wrong period, subject or rule version equally fails to bind; the
+    // A wrong period, subject, or rule version equally fails to bind; the
     // generic matcher's history search is never consulted here.
     assert_eq!(
         savings::current_finding(
@@ -847,7 +850,38 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             "webs05-savings",
             RULE_VERSION,
             SUBJECT_KEY,
+            &key,
             PERIOD + 1,
+            STOPPED,
+        ),
+        Err(ProjectionError::IdentityNotBound)
+    );
+    let other_region = ResourceKey {
+        account: key.account.clone(),
+        region: Region::parse("us-west-2")?,
+        kind: key.kind,
+        id: key.id.clone(),
+    };
+    assert_eq!(
+        savings::current_finding(
+            sections,
+            "webs05-savings",
+            RULE_VERSION,
+            SUBJECT_KEY,
+            &other_region,
+            PERIOD,
+            STOPPED,
+        ),
+        Err(ProjectionError::IdentityNotBound)
+    );
+    assert_eq!(
+        savings::current_finding(
+            sections,
+            "webs05-savings",
+            RULE_VERSION,
+            SUBJECT_KEY,
+            &key,
+            PERIOD,
             STOPPED,
         ),
         Err(ProjectionError::IdentityNotBound)
@@ -858,6 +892,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             "webs05-savings",
             b"2",
             SUBJECT_KEY,
+            &key,
             PERIOD,
             STOPPED,
         ),
@@ -869,6 +904,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             "webs05-savings",
             RULE_VERSION,
             b"vol-other",
+            &key,
             PERIOD,
             STOPPED,
         ),
@@ -880,6 +916,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             "webs05-absent-section",
             RULE_VERSION,
             SUBJECT_KEY,
+            &key,
             PERIOD,
             STOPPED,
         ),
@@ -906,6 +943,7 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
         EXPECTED_AMOUNT_TEXT,
         RULE_VERSION,
         SUBJECT_KEY,
+        &key,
         PERIOD,
         STOPPED,
         "USD",
@@ -925,6 +963,7 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
             EXPECTED_AMOUNT_TEXT,
             RULE_VERSION,
             SUBJECT_KEY,
+            &key,
             PERIOD,
             STOPPED,
             "USD",

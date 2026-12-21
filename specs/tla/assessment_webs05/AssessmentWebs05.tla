@@ -133,6 +133,44 @@ NonUsdInput ==
     [check |-> "stopped-instance-retention",
      ev |-> [StoppedEv(40) EXCEPT !.currency = "EUR"]]
 StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
+ScopedResource(region) ==
+    [account |-> "123456789012", region |-> region,
+     kind |-> "AWS::EC2::Volume", id |-> "vol-0web05regional"]
+ScopedObservation(resource, ev) ==
+    [resource |-> resource, check |-> "stopped-instance-retention", ev |-> ev]
+ScopedBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+      ScopedObservation(ScopedResource("us-west-2"),
+          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+ScopedSameEvidenceBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+      ScopedObservation(ScopedResource("us-west-2"), StoppedEv(30))>>
+ScopedConflictBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+      ScopedObservation(ScopedResource("us-east-1"),
+          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
+ScopedConflictReverseBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"),
+          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+ScopedLocalIdCollisionBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+      ScopedObservation(ScopedResource("us-west-2"),
+          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
+ScopedLocalIdCollisionReverseBatch ==
+    <<ScopedObservation(ScopedResource("us-west-2"),
+          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+ScopedPolicyBatch ==
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+      [resource |-> ScopedResource("us-east-1"),
+       check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]>>
+ScopedBatchKey(input) == <<input.resource, input.check>>
+ScopedBatchKeys(batch) == {ScopedBatchKey(batch[i]) : i \in 1..Len(batch)}
+ScopedBatchEvidence(batch, key) ==
+    {batch[i].ev : i \in 1..Len(batch) /\ ScopedBatchKey(batch[i]) = key}
+
 AnnualInput ==
     [check |-> "stopped-instance-retention",
      ev |-> [StoppedEv(30) EXCEPT !.billingPeriod = "annual"]]
@@ -188,6 +226,33 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain ==
     {NoResult} \cup {Result(c, i.ev) : c \in Checks, i \in AllInputs}
+
+ScopedIdentityBatch ==
+    LET east == ScopedBatchKey(ScopedBatch[1])
+        west == ScopedBatchKey(ScopedBatch[2])
+    IN /\ Len(ScopedBatch) = 3
+       /\ ScopedBatch[1].resource.id = ScopedBatch[2].resource.id
+       /\ ScopedBatch[1].resource.region /= ScopedBatch[2].resource.region
+       /\ Cardinality(ScopedBatchKeys(ScopedBatch)) = 2
+       /\ Cardinality(ScopedBatchEvidence(ScopedBatch, east)) = 1
+       /\ Cardinality(ScopedBatchEvidence(ScopedBatch, west)) = 1
+       /\ Cardinality(ScopedBatchKeys(ScopedSameEvidenceBatch)) = 2
+       /\ Cardinality(ScopedBatchEvidence(ScopedSameEvidenceBatch,
+            ScopedBatchKey(ScopedSameEvidenceBatch[1]))) = 1
+       /\ Cardinality(ScopedBatchEvidence(ScopedSameEvidenceBatch,
+            ScopedBatchKey(ScopedSameEvidenceBatch[2]))) = 1
+       /\ Cardinality(ScopedBatchKeys(<<ScopedBatch[1], ScopedBatch[2]>>)) = 2
+       /\ Cardinality(ScopedBatchKeys(<<ScopedBatch[2], ScopedBatch[1]>>)) = 2
+       /\ Cardinality(ScopedBatchKeys(ScopedConflictBatch)) = 1
+       /\ Cardinality(ScopedBatchEvidence(ScopedConflictBatch, east)) = 2
+       /\ Cardinality(ScopedBatchEvidence(ScopedConflictReverseBatch, east)) = 2
+       /\ Cardinality(ScopedBatchKeys(ScopedLocalIdCollisionBatch)) = 2
+       /\ Cardinality(ScopedBatchKeys(ScopedLocalIdCollisionReverseBatch)) = 2
+       /\ ScopedPolicyBatch[1].resource = ScopedPolicyBatch[2].resource
+       /\ ScopedPolicyBatch[1].check /= ScopedPolicyBatch[2].check
+       /\ Cardinality(ScopedBatchKeys(ScopedPolicyBatch)) = 2
+       /\ Cardinality(ScopedBatchKeys(<<ScopedPolicyBatch[1], ScopedPolicyBatch[2]>>)) = 2
+       /\ Cardinality(ScopedBatchKeys(<<ScopedPolicyBatch[2], ScopedPolicyBatch[1]>>)) = 2
 
 VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history, current_input
 vars == <<phase, call, public_result, consumer_result, history, publication, publication_history, current_input>>
