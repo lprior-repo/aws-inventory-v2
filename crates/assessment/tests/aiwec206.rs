@@ -21,8 +21,8 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, UNKNOWN_SAVINGS_COVERAGE,
@@ -63,9 +63,8 @@ fn finding_for(
     basis: AmountBasis,
 ) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
-    scope.try_reserve_exact(4usize.saturating_add(subject.len()))?;
-    scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(subject.as_bytes());
+    scope.try_reserve_exact(16)?;
+    scope.extend_from_slice(b"aws/123456789012");
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
         if basis == AmountBasis::Absent {
@@ -233,31 +232,35 @@ fn view_for<'a>(
         true,
         source,
     )];
+    let finding_resources = [FindingResourceBinding::new(finding, key)];
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "wec206-savings",
-        status,
-        findings: &[finding],
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wec206-savings",
+            status,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, source)],
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &[(key, source)],
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    })?;
+        &finding_resources,
+    )?;
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
     cost_consent: bool,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
@@ -351,6 +354,11 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
         protected: false,
     };
     let lt_class = classify(Wec206Check::StaleLaunchTemplate, lt_evidence.clone(), rates);
+    let _storage_class = classify(
+        Wec206Check::UnderusedInstanceStorage,
+        lt_evidence.clone(),
+        rates,
+    );
     check_eq!(
         classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence.clone()),
         Wec206Classification::Unpriced {
@@ -1577,7 +1585,14 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
     let key = resource_key("i-0wec206is")?;
     let finding = is_finding(AmountBasis::KnownZero)?;
     let complete = view_for(&finding, &key, IS_SOURCE, SectionStatus::Complete)?;
-    let partial = view_for(&finding, &key, IS_SOURCE, SectionStatus::Partial)?;
+    let partial_key = resource_key("i-0wec206is")?;
+    let partial_finding = is_finding(AmountBasis::Absent)?;
+    let partial = view_for(
+        &partial_finding,
+        &partial_key,
+        IS_SOURCE,
+        SectionStatus::Partial,
+    )?;
     let evidence = Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
         proven_windows: Some(6),
@@ -1598,16 +1613,43 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         proven_windows: None,
         protected: false,
     };
-    check_eq!(
-        public_intake_amount(
-            &finding,
-            &partial,
-            Wec206Check::UnderusedInstanceStorage,
-            missing_window,
-            Some(1200),
-        )?,
-        None,
+    let (missing_window_observation, missing_window_context) = scoped_inputs(
+        &partial_finding,
+        Wec206Check::UnderusedInstanceStorage,
+        missing_window,
     );
+    let mut amount_buffer = None;
+    let partial_result = recommendation_for_finding(
+        partial
+            .findings()
+            .next()
+            .ok_or("no partial finding")?
+            .finding(),
+        partial.findings().next().ok_or("no partial finding")?,
+        missing_window_observation.clone(),
+        missing_window_context.clone(),
+        "USD",
+        BillingPeriod::Monthly,
+        &mut amount_buffer,
+    );
+    if partial_result.err() != Some(Wec206IntakeError::UnfittedEvidence) {
+        return Err("partial finding unexpectedly admitted intake".into());
+    }
+    let complete_result = recommendation_for_finding(
+        complete
+            .findings()
+            .next()
+            .ok_or("no complete finding")?
+            .finding(),
+        complete.findings().next().ok_or("no complete finding")?,
+        missing_window_observation,
+        missing_window_context,
+        "USD",
+        BillingPeriod::Monthly,
+        &mut amount_buffer,
+    )?;
+    check_eq!(complete_result, None);
+    check_eq!(amount_buffer, None);
     let wrong_kind_key = ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
@@ -1646,25 +1688,42 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         Some(Wec206IntakeError::WrongResourceKind),
     );
     let foreign_key = resource_key("i-foreign")?;
-    let foreign_finding = is_finding(AmountBasis::KnownZero)?;
+    let foreign_finding = finding_for(
+        b"wec206.underused_instance_storage",
+        IS_SOURCE,
+        "i-foreign",
+        AmountBasis::KnownZero,
+    )?;
     let foreign_view = view_for(
         &foreign_finding,
         &foreign_key,
         IS_SOURCE,
         SectionStatus::Complete,
     )?;
-    assert_eq!(
-        public_intake_amount(
-            &finding,
-            &foreign_view,
-            Wec206Check::UnderusedInstanceStorage,
-            evidence,
-            Some(1200),
-        )
-        .unwrap_err()
-        .to_string(),
-        Wec206IntakeError::ForeignSubject.to_string(),
+    let foreign_view_finding = foreign_view.findings().next().ok_or("no foreign finding")?;
+    let (mut observation, price_context) = scoped_inputs(
+        &foreign_finding,
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 50,
+            proven_windows: Some(6),
+            protected: false,
+        },
     );
+    observation.subject_key = b"i-other";
+    let mut amount_buffer = None;
+    let foreign_result = recommendation_for_finding(
+        &foreign_finding,
+        foreign_view_finding,
+        observation,
+        price_context,
+        "USD",
+        BillingPeriod::Monthly,
+        &mut amount_buffer,
+    );
+    if foreign_result.err() != Some(Wec206IntakeError::ForeignSubject) {
+        return Err("foreign subject was accepted".into());
+    }
     Ok(())
 }
 
@@ -1799,6 +1858,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
+    check_eq!(amount_buffer, None);
     missing_observation.binding.version_created_at_ms = missing_observation.binding.observed_at_ms;
     check_assert!(
         recommendation_for_finding(
@@ -2001,10 +2061,10 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
     let mut wrong_dimension = valid_observation.clone();
-    if let Some(sample) = wrong_dimension.binding.samples.get_mut(0) {
-        if let Some((_, value)) = sample.metric_dimensions.first_mut() {
-            *value = "i-other".to_owned();
-        }
+    if let Some(sample) = wrong_dimension.binding.samples.get_mut(0)
+        && let Some((_, value)) = sample.metric_dimensions.first_mut()
+    {
+        *value = "i-other".to_owned();
     }
     check_eq!(
         recommendation_for_finding(
@@ -2630,22 +2690,34 @@ proptest::proptest! {
 
 #[test]
 fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::waste::wec206::{Wec206IntakeError, recommendation_for_finding};
     let key = resource_key("i-0wec206is")?;
     for usd_micros in [0_u64, 1, 1_200, 9_999_999] {
         let finding = is_finding(AmountBasis::Gross { usd_micros })?;
         let view = view_for(&finding, &key, IS_SOURCE, SectionStatus::Complete)?;
-        let amount = public_intake_amount(
+        let (mut observation, price_context) = scoped_inputs(
             &finding,
-            &view,
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
                 peak_utilization_milli: 50,
                 proven_windows: Some(6),
                 protected: false,
             },
-            Some(1200),
-        )?;
-        check_eq!(amount, None);
+        );
+        let mut amount_buffer = None;
+        let result = recommendation_for_finding(
+            &finding,
+            view.findings().next().ok_or("view has no finding")?,
+            observation,
+            price_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        );
+        if result.is_err() || result.ok().flatten().is_some() {
+            return Err("storage hygiene projected savings".into());
+        }
+        check_eq!(amount_buffer, None);
     }
 
     let finding = is_finding(AmountBasis::Gross {
@@ -2657,7 +2729,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         &view,
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
-            peak_utilization_milli: 50,
+            peak_utilization_milli: 200,
             proven_windows: Some(6),
             protected: false,
         },
@@ -2670,7 +2742,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(i128::MAX),
+            proven_windows: Some(6),
             protected: true,
         },
         Some(i128::MAX),

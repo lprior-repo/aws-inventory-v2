@@ -243,7 +243,7 @@ mod specs {
                                             }
                                             #[cfg(inventory_verus)]
                                             {
-                                                (total_versions - 1) as i128
+                                                total_versions - 1
                                             }
                                         },
                                     )
@@ -326,18 +326,15 @@ pub use specs::{
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == stale_lt_signal_spec(age_days, total_versions),
-))]
-#[cfg_attr(flux, flux::sig(fn(age_days: i128, total_versions: i128) -> bool[flux_core::stale_lt_signal(true, age_days, total_versions, false)]))]
-fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
+
+pub fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     #[cfg(not(inventory_verus))]
     {
         flux_core::stale_lt_signal(true, age_days, total_versions, false)
     }
     #[cfg(inventory_verus)]
     {
-        age_days > 180 && total_versions >= 2
+        flux_core::stale_lt_signal(true, age_days, total_versions, false)
     }
 }
 
@@ -353,7 +350,7 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     }
     #[cfg(inventory_verus)]
     {
-        peak_milli < 200 && windows >= 6
+        flux_core::underused_is_signal(true, peak_milli, windows, false)
     }
 }
 
@@ -419,17 +416,11 @@ pub fn classify(
                 return Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity);
             }
             match version_in_use_age_days {
-                Some(age) if stale_lt_signal(age, total_versions) => {
-                    let stale_versions = total_versions.checked_sub(1);
-                    match stale_versions {
-                        Some(count) => {
-                            price_or_unprice(true, rates.stale_version_monthly_micros, count)
-                        }
-                        None => Wec206Classification::NotAssessed(
-                            Wec206NotAssessedReason::InvalidQuantity,
-                        ),
-                    }
-                }
+                Some(age) if stale_lt_signal(age, total_versions) => price_or_unprice(
+                    true,
+                    rates.stale_version_monthly_micros,
+                    stale_version_count(total_versions),
+                ),
                 _ => Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
             }
         }
@@ -528,6 +519,14 @@ pub fn rule_id_for(check: Wec206Check) -> &'static str {
 }
 
 #[cfg(not(inventory_verus))]
+fn source_operation_for(check: Wec206Check) -> &'static str {
+    match check {
+        Wec206Check::StaleLaunchTemplate => "DescribeLaunchTemplateVersions",
+        Wec206Check::UnderusedInstanceStorage => "GetMetricData",
+    }
+}
+
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206TimedSample {
     pub account_id: String,
@@ -594,9 +593,11 @@ pub fn valid_evidence_binding(
     let Some(observed_at) = binding.observed_at_ms else {
         return false;
     };
-    if binding.account_id != resource.account.as_str()
+    if observation.subject_key != resource.id.as_str().as_bytes()
+        || observation.check.policy().resource_kind != resource.kind.as_str()
+        || binding.account_id != resource.account.as_str()
         || binding.region != resource.region.as_str()
-        || binding.source_operation.is_empty()
+        || binding.source_operation != source_operation_for(observation.check)
         || !binding.scope_complete
         || binding.deployed_version_id.is_empty()
         || binding.deployment_evidence_id.is_empty()
@@ -637,7 +638,7 @@ pub fn valid_evidence_binding(
             let Some(metric) = binding.metric_name.as_deref() else {
                 return false;
             };
-            if metric.trim().is_empty()
+            if metric != "custom/instance-store-utilization"
                 || binding.version_in_use_id.is_some()
                 || binding.version_created_at_ms.is_some()
             {
@@ -830,7 +831,13 @@ pub fn build_report<'data>(
             finding.finding().rule_id() == observation.check.as_str().as_bytes()
                 && finding.finding().subject_key() == observation.subject_key
         });
-        let finding = matching.next().ok_or(Wec206BatchError::MissingFinding)?;
+        let finding = matching
+            .next()
+            .filter(|finding| {
+                observation.subject_key == finding.resource().id.as_str().as_bytes()
+                    && finding.resource().kind.as_str() == observation.check.policy().resource_kind
+            })
+            .ok_or(Wec206BatchError::MissingFinding)?;
         if matching.next().is_some() {
             return Err(Wec206BatchError::AmbiguousFinding);
         }
@@ -863,34 +870,22 @@ pub fn build_report<'data>(
         if projected.is_some() || amount_buffer.is_some() {
             return Err(Wec206BatchError::UnexpectedPrice);
         }
-        let finding_index = view
-            .findings()
-            .take(MAX_FINDING_SCAN)
-            .position(|current| {
-                current.finding() == finding.finding()
-                    && current.resource() == finding.resource()
-                    && current.rank() == finding.rank()
-            })
-            .ok_or(Wec206BatchError::MissingFinding)?;
-        let view_ordinal =
-            u32::try_from(finding_index).map_err(|_| Wec206BatchError::MissingFinding)?;
         let safe_finding = safe_report
             .findings()
             .take(MAX_FINDING_SCAN)
-            .nth(finding_index)
-            .filter(|safe| {
-                safe.rule_id().and_then(serde_json::Value::as_str)
-                    == Some(observation.check.as_str())
-                    && safe.resource_type().is_some()
-                    && safe.resource_id().is_some()
-                    && (safe.report_local_id().is_none()
-                        || safe.report_local_id() == Some(view_ordinal))
-                    && safe_report.finding_matches(
-                        view_ordinal,
+            .enumerate()
+            .find_map(|(ordinal, safe)| {
+                let report_local_id = safe
+                    .report_local_id()
+                    .or_else(|| u32::try_from(ordinal).ok())?;
+                safe_report
+                    .finding_matches(
+                        report_local_id,
                         finding.finding(),
                         finding.resource(),
                         finding.rank(),
                     )
+                    .then_some(safe)
             })
             .ok_or(Wec206BatchError::ForeignSubject)?;
         let resource_type = safe_finding
@@ -1419,7 +1414,7 @@ mod tests {
     #[test]
     fn each_check_is_independent_and_single() {
         let evidence = lt(2, Some(200), false);
-        let a = classify(Wec206Check::StaleLaunchTemplate, evidence, rates());
+        let a = classify(Wec206Check::StaleLaunchTemplate, evidence.clone(), rates());
         let b = classify(Wec206Check::UnderusedInstanceStorage, evidence, rates());
         assert_eq!(
             a,

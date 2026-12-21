@@ -149,7 +149,8 @@ LtInput == Input("wec206.stale_launch_template", LtGood, FullRates)
 LtBoundaryInput == Input("wec206.stale_launch_template", LtWithAge(180), FullRates)
 LtPastInput == Input("wec206.stale_launch_template", LtWithAge(181), FullRates)
 LtNoRateInput == Input("wec206.stale_launch_template", LtGood, NoLtRate)
-LtMissingAgeInput == Input("wec206.stale_launch_template", LtWithAge(-1), FullRates)
+LtMissingAgeInput == Input("wec206.stale_launch_template",
+    [LtWithAge(-1) EXCEPT !.created = LtObservedAt], FullRates)
 IsInput == Input("wec206.underused_instance_storage", IsGood, FullRates)
 IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6, "i-0wec206is", StorageObservedAt, IsBoundarySamples, "custom/instance-store-utilization"), FullRates)
 IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6, "i-0wec206is", StorageObservedAt, IsPastSamples, "custom/instance-store-utilization"), FullRates)
@@ -231,6 +232,8 @@ Classify(input) ==
                         ELSE "priced"
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+ResultHasNoSavings(result) ==
+    result.savings = 0
 
 ProductionClassify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -275,7 +278,7 @@ AdapterOutcome(input) ==
                recommendation |-> "none"]
 
 NoResult ==
-    [classification |-> "not-eligible",
+    [classification |-> "not-assessed",
      savings |-> 0,
      input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1, "17", <<0, 0>>, <<0, 0>>), Rates(MissingRate, MissingRate))]
 
@@ -446,8 +449,18 @@ TimeUnitMismatchRejected ==
              /\ adapter_history[i].status = "error"
              /\ adapter_history[i].error = "InvalidEvidenceBinding"
 
+MissingAgeBoundIsAdmissible ==
+    /\ EvidenceBound(LtMissingAgeInput)
+    /\ LtMissingAgeInput.evidence.observed = LtMissingAgeInput.evidence.created
+    /\ Classify(LtMissingAgeInput) = "not-assessed"
+    /\ PricedSavings(LtMissingAgeInput) = 0
+
 NotAssessedHasNoSavings ==
-    \A input \in AllInputs :
+    /\ NoResult.savings = 0
+    /\ \A result \in ResultDomain : ResultHasNoSavings(result)
+    /\ ResultHasNoSavings(public_result)
+    /\ ResultHasNoSavings(consumer_result)
+    /\ \A input \in AllInputs :
         Classify(input) \in {"not-assessed", "not-eligible", "unpriced"} =>
             PricedSavings(input) = 0
     /\ Classify(LtMissingAgeInput) = "not-assessed"

@@ -1,7 +1,7 @@
 #[path = "../../crates/assessment/src/waste/wec206/flux_core.rs"]
 pub mod flux_core;
 
-use flux_core::{elapsed_days_match, stale_lt_signal, stale_version_count, underused_is_signal};
+use flux_core::{elapsed_days_match, stale_lt_signal, underused_is_signal};
 
 #[cfg_attr(flux, flux::sig(fn(has_age: bool, age_days: i128, total_versions: i128, protected: bool) -> bool{result: result == (!protected && has_age && age_days >= 0 && age_days > 180 && total_versions >= 2)}))]
 pub fn stale_launch_template_obligation(
@@ -30,9 +30,8 @@ pub fn launch_template_elapsed_day_obligation(elapsed_ms: i128, age_days: i128) 
 
 #[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> i128{count: count >= 1 && count + 1 == total_versions}))]
 pub fn stale_version_quantity_obligation(total_versions: i128) -> i128 {
-    stale_version_count(total_versions)
+    flux_core::stale_version_count(total_versions)
 }
-
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn stale_template_threshold_admitted() -> bool {
     stale_launch_template_obligation(true, 181, 2, false)
