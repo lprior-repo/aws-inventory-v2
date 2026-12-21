@@ -1,12 +1,18 @@
 //! Behavior tests for the webs01 shared intake adapter.
 
-use inventory_assessment::evidence::fact::{Eligibility, EvidenceReference, FactError};
-use inventory_assessment::evidence::view::{ResourceDenominator, ScopeDenominator, SectionStatus};
-use inventory_assessment::report::csv::savings::{BillingPeriod, encode_savings_csv};
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, EvidenceReference, FactError, FindingLog,
+};
+use inventory_assessment::evidence::view::{
+    ResourceDenominator, ScopeDenominator, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, SavingsRecommendationInput, encode_savings_csv,
+};
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs01::intake::*;
 use inventory_assessment::waste::webs01::{
-    DependencyScope, ResolvedRates, VolumeEvidence, VolumeState, VolumeType,
+    CheckId, DependencyScope, ResolvedRates, VolumeEvidence, VolumeState, VolumeType,
 };
 use inventory_core::inventory::ResourceKey;
 
@@ -140,6 +146,19 @@ fn priced_unattached_observation_publishes_and_projects() {
     assert_eq!(rec.currency().as_str(), "USD");
     assert_eq!(rec.billing_period(), BillingPeriod::Monthly);
     assert_eq!(rec.evidence_period(), 1);
+    let section = builder.section(UNATTACHED_SECTION).must("current section");
+    assert_eq!(section.findings().len(), 1);
+    let finding = section.findings().first().must("one unattached finding");
+    assert_eq!(finding.finding().rule_id(), UNATTACHED_RULE_ID);
+    assert_eq!(finding.finding().evidence_source(), SOURCE);
+    assert_eq!(finding.finding().period(), 1);
+    assert_eq!(
+        finding.amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 800_000_000
+        }
+    );
+    assert_eq!(finding.coverage_class(), CoverageClass::Fresh);
     // Provenance is the finding's own: the adapter never invents one.
     assert_eq!(
         rec.finding_id(),
@@ -252,6 +271,19 @@ fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
             .as_str(),
         "5000000000"
     );
+    let section = builder.section(STALE_IOPS_SECTION).must("current section");
+    assert_eq!(section.findings().len(), 1);
+    let finding = section.findings().first().must("one stale-IOPS finding");
+    assert_eq!(finding.finding().rule_id(), STALE_IOPS_RULE_ID);
+    assert_eq!(finding.finding().evidence_source(), SOURCE);
+    assert_eq!(finding.finding().period(), 1);
+    assert_eq!(
+        finding.amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 5_000_000_000
+        }
+    );
+    assert_eq!(finding.coverage_class(), CoverageClass::Fresh);
     assert_eq!(
         record_volume_observation(
             &mut log,
@@ -521,6 +553,37 @@ fn missing_iops_observation_records_no_claim() {
 // ---- invalid classification fails closed ----
 
 #[test]
+fn gp3_free_iops_baseline_is_known_zero_through_intake() {
+    let key = key();
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    let mut baseline = observation(&key, CheckId::DetachedStaleIops, 1, 1_000);
+    baseline.volume.volume_type = VolumeType::Gp3;
+    baseline.volume.provisioned_gib = 0;
+    baseline.volume.provisioned_iops = Some(3_000);
+    baseline.volume.unattached_days = Some(0);
+
+    assert_eq!(
+        record_volume_observation(&mut log, &mut builder, baseline),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    let section = builder
+        .section(STALE_IOPS_SECTION)
+        .must("known-zero section");
+    assert_eq!(section.status(), SectionStatus::Complete);
+    assert_eq!(section.findings().len(), 1);
+    let finding = section.findings().first().must("one stale-IOPS finding");
+    assert_eq!(finding.finding().rule_id(), STALE_IOPS_RULE_ID);
+    assert_eq!(finding.finding().evidence_source(), SOURCE);
+    assert_eq!(finding.amount_basis(), AmountBasis::KnownZero);
+    assert_eq!(finding.coverage_class(), CoverageClass::Fresh);
+    assert_eq!(
+        recommendation(&builder, CheckId::DetachedStaleIops, &key, 1),
+        Err(Webs01ProjectionError::NoPricedAmount)
+    );
+}
+
+#[test]
 fn zero_savings_is_recorded_without_a_savings_claim() {
     let key = key();
     let mut log = FindingLog::new();
@@ -542,9 +605,9 @@ fn zero_savings_is_recorded_without_a_savings_claim() {
 
 #[test]
 fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
-    for (check, expected_amount) in [
-        (CheckId::UnattachedVolume, "800000000"),
-        (CheckId::DetachedStaleIops, "5000000000"),
+    for (check, expected_amount, expected_micros) in [
+        (CheckId::UnattachedVolume, "800000000", 800_000_000),
+        (CheckId::DetachedStaleIops, "5000000000", 5_000_000_000),
     ] {
         let key = key();
         let mut log = FindingLog::new();
@@ -561,6 +624,21 @@ fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
             log.len(),
             entry_count,
             "identical evidence adds no ledger entry"
+        );
+        let section = builder.section(section_id(check)).must("current section");
+        assert_eq!(section.findings().len(), 1);
+        let finding = section.findings().first().must("one current finding");
+        let expected_rule_id = match check {
+            CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+            CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+        };
+        assert_eq!(finding.finding().rule_id(), expected_rule_id);
+        assert_eq!(finding.finding().evidence_source(), SOURCE);
+        assert_eq!(
+            finding.amount_basis(),
+            AmountBasis::Gross {
+                usd_micros: expected_micros
+            }
         );
         assert_eq!(
             recommendation(&builder, check, &key, 1)
@@ -695,6 +773,16 @@ fn missing_interval_after_priced_observation_is_partial_and_unpriced() {
             .section(section_id(check))
             .must("partial assessment remains visible");
         assert_eq!(current.status(), SectionStatus::Partial);
+        assert_eq!(current.findings().len(), 1);
+        let finding = current.findings().first().must("missing-interval finding");
+        let expected_rule_id = match check {
+            CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+            CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+        };
+        assert_eq!(finding.finding().rule_id(), expected_rule_id);
+        assert_eq!(finding.finding().period(), 2);
+        assert_eq!(finding.amount_basis(), AmountBasis::Absent);
+        assert_eq!(finding.coverage_class(), CoverageClass::NoCoverage);
         assert_eq!(
             recommendation(&builder, check, &key, 1),
             Err(Webs01ProjectionError::SectionNotCurrent)
@@ -746,6 +834,16 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
                 .map(|coverage| coverage.observed()),
             Some(false)
         );
+        assert_eq!(section.findings().len(), 1);
+        let finding = section.findings().first().must("missing-scope finding");
+        let expected_rule_id = match check {
+            CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+            CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+        };
+        assert_eq!(finding.finding().rule_id(), expected_rule_id);
+        assert_eq!(finding.finding().period(), 2);
+        assert_eq!(finding.amount_basis(), AmountBasis::Absent);
+        assert_eq!(finding.coverage_class(), CoverageClass::Partial);
         assert_eq!(
             recommendation(&builder, check, &key, 1),
             Err(Webs01ProjectionError::SectionNotCurrent)
@@ -897,12 +995,13 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
             .map(|finding| finding.finding().period()),
         Some(3)
     );
-    assert_ne!(
+    assert_eq!(
         section
             .findings()
             .first()
             .map(|finding| finding.stable_id()),
-        stale_id
+        stale_id,
+        "the stable subject/source identity survives a newer period"
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1),
@@ -1095,13 +1194,16 @@ fn missing_iops_after_price_clears_the_current_recommendation() {
         record_volume_observation(&mut log, &mut builder, missing_iops),
         Ok(Webs01IntakeOutcome::Published)
     );
-    assert_eq!(
-        builder
-            .section(STALE_IOPS_SECTION)
-            .must("partial assessment is published")
-            .status(),
-        SectionStatus::Partial
-    );
+    let section = builder
+        .section(STALE_IOPS_SECTION)
+        .must("partial assessment is published");
+    assert_eq!(section.status(), SectionStatus::Partial);
+    assert_eq!(section.findings().len(), 1);
+    let finding = section.findings().first().must("missing-IOPS finding");
+    assert_eq!(finding.finding().rule_id(), STALE_IOPS_RULE_ID);
+    assert_eq!(finding.finding().period(), 2);
+    assert_eq!(finding.amount_basis(), AmountBasis::Absent);
+    assert_eq!(finding.coverage_class(), CoverageClass::NoCoverage);
     assert_eq!(
         recommendation(&builder, CheckId::DetachedStaleIops, &key, 1),
         Err(Webs01ProjectionError::SectionNotCurrent)
@@ -1157,15 +1259,20 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
             recommendation(&builder, check, &key, 2),
             Err(Webs01ProjectionError::NoPricedAmount)
         );
+        let active_section = builder.section(section_id(check)).must("active section");
         assert_eq!(
-            builder
-                .section(section_id(check))
-                .must("active section")
-                .findings()
-                .len(),
-            2,
-            "the replaced section carries one active result per ID, not the old priced result"
+            active_section.findings().len(),
+            1,
+            "the replaced section carries one active result, not the old priced result"
         );
+        let active_finding = active_section.findings().first().must("active finding");
+        let expected_rule_id = match check {
+            CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
+            CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
+        };
+        assert_eq!(active_finding.finding().rule_id(), expected_rule_id);
+        assert_eq!(active_finding.amount_basis(), AmountBasis::KnownZero);
+        assert_eq!(active_finding.coverage_class(), CoverageClass::Fresh);
         assert_eq!(
             log.len(),
             2,
