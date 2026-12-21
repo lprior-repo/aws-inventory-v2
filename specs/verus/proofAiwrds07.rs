@@ -248,5 +248,19 @@ fn exec_witness_missing_evidence_and_active() -> (result: Classification)
     result
 }
 
+pub fn rds_production_policy_witnesses() {
+    exec_witness_unmatched_rds_scope();
+    exec_witness_unmatched_interval_boundaries();
+    exec_witness_stopped_rds_retention();
+    exec_witness_available_report_check();
+    exec_witness_stopped_report_check();
+    exec_witness_available_check_match();
+    exec_witness_available_wrong_check_rejected();
+    exec_witness_stopped_check_match();
+    exec_witness_stopped_wrong_check_rejected();
+    exec_witness_other_report_check();
+    exec_witness_missing_evidence_and_active();
+}
+
 } // verus!
 fn main() {}

@@ -345,44 +345,43 @@ pub(super) mod tests {
             }),
         )?;
         assert_eq!(accepted.items().len(), 2);
-        assert_eq!(accepted.items()[0].check(), CheckId::UnmatchedReservedDb);
+        let unmatched = accepted
+            .items()
+            .iter()
+            .find(|item| item.check() == CheckId::UnmatchedReservedDb)
+            .ok_or("unmatched finding result missing")?;
+        let stopped = accepted
+            .items()
+            .iter()
+            .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
+            .ok_or("stopped finding result missing")?;
         assert_eq!(
-            accepted.items()[1].check(),
-            CheckId::StoppedRetainedCapacity
-        );
-        assert_eq!(
-            accepted.items()[0]
+            unmatched
                 .finding()
                 .finding()
                 .selected_provenance()
                 .evidence_reference(),
             EvidenceReference::from_bytes([31; 32])
         );
-        assert_eq!(accepted.items()[1].finding().finding().period(), 8);
+        assert_eq!(stopped.finding().finding().period(), 8);
         assert_eq!(
-            accepted.items()[0].classification(),
+            unmatched.classification(),
             Classification::Unpriced {
                 reason: super::super::UnpricedReason::ReservationCommitmentNotAvoidable,
             }
         );
         assert_eq!(
-            accepted.items()[1].classification(),
+            stopped.classification(),
             Classification::Unpriced {
                 reason: super::super::UnpricedReason::RetainedStoragePriceUnbound,
             }
         );
+        assert_eq!(stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
         assert_eq!(
-            accepted.items()[1].cleanup_guidance(),
-            CleanupGuidance::ReviewOnly
-        );
-        assert_eq!(
-            accepted.items()[0].evidence().subject,
+            unmatched.evidence().subject,
             *available_key.digest().as_bytes()
         );
-        assert_eq!(
-            accepted.items()[1].evidence().retained_storage_gib,
-            Some(100)
-        );
+        assert_eq!(stopped.evidence().retained_storage_gib, Some(100));
         assert!(
             accepted
                 .items()
@@ -474,7 +473,10 @@ pub(super) mod tests {
             }),
         )?;
         assert_eq!(exact_duplicate.items().len(), 1);
-        assert_eq!(exact_duplicate.items()[0].check(), CheckId::UnmatchedReservedDb);
+        assert_eq!(
+            exact_duplicate.items()[0].check(),
+            CheckId::UnmatchedReservedDb
+        );
         assert_eq!(exact_duplicate.items()[0].finding(), finding_view);
         let excessive_reservations = vec![reservations[0]; MAX_RDS_RESERVATION_SCOPES + 1];
         assert_eq!(
