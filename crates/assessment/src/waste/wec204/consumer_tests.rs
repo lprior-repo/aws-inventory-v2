@@ -290,6 +290,7 @@ proptest! {
     }
 }
 
+#[test]
 fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
 -> Result<(), Box<dyn Error>> {
     let cases = [
