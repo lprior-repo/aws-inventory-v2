@@ -162,6 +162,12 @@ mod consumer_tests {
     }
 
     #[test]
+    fn composed_report_boundary_is_atomic_and_selection_bound()
+    -> Result<(), Box<dyn std::error::Error>> {
+        consumer_tests::composed_report_boundary_is_atomic_and_selection_bound()
+    }
+
+    #[test]
     fn exact_thresholds_and_duplicate_evidence_are_bounded()
     -> Result<(), Box<dyn std::error::Error>> {
         consumer_tests::threshold_and_duplicate_evidence_are_bounded()

@@ -617,7 +617,8 @@ fn exec_witness_zero_lookback_invalid_quantity() -> (result: Classification)
 }
 
 fn exec_witness_policy_table_and_rule_ids() -> (result: bool)
-    ensures result,
+    ensures
+        result,
 {
     let serverless = POLICY_RULES[0];
     let iops = POLICY_RULES[1];
@@ -644,14 +645,11 @@ fn exec_witness_policy_table_and_rule_ids() -> (result: bool)
     assert(iops.lookback_hours == 744);
     assert(iops.exclusion == "protection or retention duty observed for the instance");
     assert(iops.remediation == "reduce provisioned IOPS toward twice observed peak utilization");
-    assert(PolicySlot::ServerlessMinimum.as_str()
-        == "wrds04.oversized_serverless_minimum");
+    assert(PolicySlot::ServerlessMinimum.as_str() == "wrds04.oversized_serverless_minimum");
     assert(PolicySlot::ServerlessMinimum.finding_rule_id()
         == b"wrds04.oversized_serverless_minimum");
-    assert(PolicySlot::ProvisionedIops.as_str()
-        == "wrds04.provisioned_iops_headroom");
-    assert(PolicySlot::ProvisionedIops.finding_rule_id()
-        == b"wrds04.provisioned_iops_headroom");
+    assert(PolicySlot::ProvisionedIops.as_str() == "wrds04.provisioned_iops_headroom");
+    assert(PolicySlot::ProvisionedIops.finding_rule_id() == b"wrds04.provisioned_iops_headroom");
     true
 }
 

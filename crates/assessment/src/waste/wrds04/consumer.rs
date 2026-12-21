@@ -7,11 +7,15 @@ use crate::evidence::view::{AssessmentView, FindingView};
 use crate::prices::p01::{Currency, PriceDate};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::rate::{RateQuery, resolve_rate};
+use crate::report::compose::{ComposeError, ReportPresentation, compose_report};
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_AMOUNT_BYTES, MAX_SAVINGS_CSV_OUTPUT_BYTES,
-    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput, encode_savings_csv,
+    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput,
+    encode_savings_csv,
 };
-use crate::report::redaction::ShareSafeReport;
+use crate::report::filter::{ReportFilter, ResourceMetadata};
+use crate::report::redaction::{RedactionError, RedactionPolicy, ShareSafeReport, share_view};
+use crate::report::template::Template;
 
 use super::{
     CheckId, Classification, NotAssessedReason, RateBinding, SavingsRate, WorkloadEvidence,
@@ -38,8 +42,30 @@ pub enum SavingsProjectionError {
     TooManyRows,
     #[error("batch exceeds the savings CSV output limit")]
     OutputTooLarge,
+    #[error("batch allocation failed")]
+    Allocation,
     #[error(transparent)]
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
+    #[error("report composition failed: {0}")]
+    ReportComposition(#[from] ComposeError),
+    #[error("share-safe report projection failed: {0}")]
+    ShareSafe(#[from] RedactionError),
+}
+
+/// A composed, share-safe assessment report and its atomically projected RDS savings.
+pub struct RdsReportOutput {
+    presentation: ReportPresentation,
+    savings_csv: String,
+}
+
+impl RdsReportOutput {
+    pub fn presentation(&self) -> &ReportPresentation {
+        &self.presentation
+    }
+
+    pub fn savings_csv(&self) -> &str {
+        &self.savings_csv
+    }
 }
 
 /// Exact indexed product identity used to resolve a rate; required dimensions
@@ -68,6 +94,15 @@ pub struct DeployedSavingsRow<'a> {
     pub finding: FindingView<'a>,
     pub evidence: DeployedRdsEvidence<'a>,
     pub index: &'a PriceIndex,
+    pub query: RdsRateQuery<'a>,
+}
+
+/// One deployed finding and its observed pricing dimensions for the report boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct RdsSavingsCandidate<'a> {
+    pub check: CheckId,
+    pub finding: FindingView<'a>,
+    pub evidence: DeployedRdsEvidence<'a>,
     pub query: RdsRateQuery<'a>,
 }
 
@@ -122,7 +157,9 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
     u32::try_from(ordinal).ok()
 }
 
-fn observed_price_instant(finding: FindingView<'_>) -> Result<PriceInstant, SavingsProjectionError> {
+fn observed_price_instant(
+    finding: FindingView<'_>,
+) -> Result<PriceInstant, SavingsProjectionError> {
     let seconds = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
         .map_err(|_| SavingsProjectionError::Unpriced)?;
     let observed = time::OffsetDateTime::from_unix_timestamp(seconds)
@@ -154,19 +191,25 @@ fn check_kind(check: CheckId) -> (&'static str, WorkloadKind, &'static str) {
     (rule.eligible_kind, workload, rule.units)
 }
 
-fn dimensions_match_deployed(
-    query: RdsRateQuery<'_>,
-    deployed: &[(&str, &str)],
-) -> bool {
+fn dimensions_match_deployed(query: RdsRateQuery<'_>, deployed: &[(&str, &str)]) -> bool {
     query.dimensions.len() == deployed.len()
         && query.dimensions.iter().all(|(name, value)| {
-            deployed.iter().filter(|(candidate, _)| candidate == name).count() == 1
-                && deployed.iter().any(|(candidate, actual)| {
-                    candidate == name && actual == value
-                })
+            deployed
+                .iter()
+                .filter(|(candidate, _)| candidate == name)
+                .count()
+                == 1
+                && deployed
+                    .iter()
+                    .any(|(candidate, actual)| candidate == name && actual == value)
         })
         && deployed.iter().all(|(name, _)| {
-            query.dimensions.iter().filter(|(candidate, _)| candidate == name).count() == 1
+            query
+                .dimensions
+                .iter()
+                .filter(|(candidate, _)| candidate == name)
+                .count()
+                == 1
         })
 }
 
@@ -199,7 +242,9 @@ fn resolve_unit_price(
     let (_, _, expected_unit) = check_kind(check);
     if !query_is_bound_to_resource(query, finding.resource())
         || index.region() != &finding.resource().region
-        || !index.partition().accepts_region(finding.resource().region.as_str())
+        || !index
+            .partition()
+            .accepts_region(finding.resource().region.as_str())
     {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
@@ -270,9 +315,7 @@ fn resolve_unit_price(
     Ok((unit_price, binding))
 }
 
-fn classification_rate(
-    quote: &Result<(i128, RateBinding), SavingsProjectionError>,
-) -> SavingsRate {
+fn classification_rate(quote: &Result<(i128, RateBinding), SavingsProjectionError>) -> SavingsRate {
     match quote {
         Ok((unit_price, _)) => SavingsRate::unbound(Some(*unit_price)),
         Err(_) => SavingsRate::unbound(None),
@@ -324,9 +367,9 @@ fn project_savings_row(
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
     if let Some(reason) = observation_binding_error(finding, &evidence) {
-        return Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(
-            reason,
-        )));
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
     }
     if !dimensions_match_deployed(query, deployed_dimensions) {
         return Err(SavingsProjectionError::InvalidPriceQuery);
@@ -337,7 +380,10 @@ fn project_savings_row(
             Classification::NotAssessed(NotAssessedReason::MissingAwsSource),
         ));
     }
-    if !matches!(finding.finding().selected_context().scope(), ResourceScope::Known(_)) {
+    if !matches!(
+        finding.finding().selected_context().scope(),
+        ResourceScope::Known(_)
+    ) {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
         ));
@@ -348,9 +394,9 @@ fn project_savings_row(
         } else {
             NotAssessedReason::InvalidQuantity
         };
-        return Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(
-            reason,
-        )));
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
     }
     let quote = resolve_unit_price(index, finding, check, query);
     let classification = super::classify(
@@ -359,7 +405,11 @@ fn project_savings_row(
         classification_rate(&quote),
         policy.threshold,
     );
-    let Classification::Priced { excess_units, monthly_savings } = classification else {
+    let Classification::Priced {
+        excess_units,
+        monthly_savings,
+    } = classification
+    else {
         return Err(SavingsProjectionError::NotPriced(classification));
     };
     let rate = match quote {
@@ -377,19 +427,20 @@ fn project_savings_row(
         Some(excess_units),
         Some(*blake3::hash(query.sku.as_bytes()).as_bytes()),
         Some(*blake3::hash(query.dimension_code.as_bytes()).as_bytes()),
-    ) || rate.binding.is_some_and(|binding| binding.exact_amount_scaled != monthly_savings)
+    ) || rate
+        .binding
+        .is_some_and(|binding| binding.exact_amount_scaled != monthly_savings)
     {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingRateBinding),
         ));
     }
     if !safe_report.finding_matches(
-            report_local_id,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
-        )
-    {
+        report_local_id,
+        finding.finding(),
+        finding.resource(),
+        finding.rank(),
+    ) {
         return Err(SavingsProjectionError::NotCurrentFinding);
     }
     let text = amount_text(monthly_savings)?;
@@ -458,6 +509,90 @@ fn same_row(left: &DeployedSavingsRow<'_>, right: &DeployedSavingsRow<'_>) -> bo
 
 /// Atomically project deployed rows. Exact duplicate evidence is emitted once;
 /// conflicting duplicates or any adverse row reject the whole batch.
+/// Compose an actual report and atomically project its RDS savings from deployed
+/// findings and the validated regional price index. Any rejected candidate
+/// aborts the combined output, so callers cannot publish a partial report.
+fn presentation_contains_finding(
+    presentation: &ReportPresentation,
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'_>,
+    report_local_id: u32,
+) -> bool {
+    presentation.sections().iter().any(|section| {
+        section.findings().iter().any(|row| {
+            section
+                .safe_finding(row)
+                .and_then(|safe| safe.get("report_local_id"))
+                .and_then(serde_json::Value::as_u64)
+                == Some(u64::from(report_local_id))
+                && safe_report.finding_matches(
+                    report_local_id,
+                    finding.finding(),
+                    finding.resource(),
+                    finding.rank(),
+                )
+        })
+    })
+}
+
+pub fn compose_report_with_rds_savings<'data>(
+    view: &AssessmentView<'data>,
+    template: &Template,
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    index: &PriceIndex,
+    candidates: &[RdsSavingsCandidate<'_>],
+) -> Result<RdsReportOutput, SavingsProjectionError> {
+    let presentation = compose_report(view, template, filter, metadata, policy)?;
+    if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(SavingsProjectionError::TooManyRows);
+    }
+    let safe_report = share_view(view, policy)?;
+    for candidate in candidates {
+        let Some(report_local_id) = current_finding_ordinal(view, candidate.finding) else {
+            return Err(SavingsProjectionError::NotCurrentFinding);
+        };
+        if !presentation_contains_finding(
+            &presentation,
+            &safe_report,
+            candidate.finding,
+            report_local_id,
+        ) {
+            return Err(SavingsProjectionError::NotCurrentFinding);
+        }
+    }
+    let savings_csv = project_report_savings(view, &safe_report, index, candidates)?;
+    Ok(RdsReportOutput {
+        presentation,
+        savings_csv,
+    })
+}
+
+/// Build the RDS savings portion of a report from deployed findings and the
+/// validated regional price index. Any rejected candidate aborts publication.
+pub fn project_report_savings(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    index: &PriceIndex,
+    candidates: &[RdsSavingsCandidate<'_>],
+) -> Result<String, SavingsProjectionError> {
+    if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(SavingsProjectionError::TooManyRows);
+    }
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(candidates.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    rows.extend(candidates.iter().map(|candidate| DeployedSavingsRow {
+        check: candidate.check,
+        finding: candidate.finding,
+        evidence: candidate.evidence,
+        index,
+        query: candidate.query,
+    }));
+    project_deployed_savings_batch(view, safe_report, &rows)
+}
+
 pub fn project_deployed_savings_batch(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
@@ -517,8 +652,9 @@ pub(crate) mod consumer_tests {
     use std::error::Error;
 
     use super::{
-        DeployedRdsEvidence, DeployedSavingsRow, RdsRateQuery, SavingsProjectionError,
-        project_deployed_savings_batch, project_deployed_savings_row, project_savings_row,
+        DeployedRdsEvidence, DeployedSavingsRow, RdsRateQuery, RdsSavingsCandidate,
+        SavingsProjectionError, compose_report_with_rds_savings, project_deployed_savings_batch,
+        project_deployed_savings_row, project_savings_row,
     };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -529,7 +665,9 @@ pub(crate) mod consumer_tests {
         ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
     };
     use crate::prices::p02::ingest_offer_file;
+    use crate::report::filter::ReportFilter;
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+    use crate::report::template::Template;
     use crate::waste::wrds04::{
         CheckId, Classification, NotAssessedReason, WorkloadEvidence, WorkloadKind, policy_rule_for,
     };
@@ -542,10 +680,16 @@ pub(crate) mod consumer_tests {
     fn check_kind(check: CheckId) -> (&'static str, WorkloadKind, &'static str, &'static str) {
         match check {
             CheckId::OversizedServerlessMinimum => (
-                "AWS::RDS::DBCluster", WorkloadKind::ServerlessCluster, "ACU-Hr", "Aurora PostgreSQL",
+                "AWS::RDS::DBCluster",
+                WorkloadKind::ServerlessCluster,
+                "ACU-Hr",
+                "Aurora PostgreSQL",
             ),
             CheckId::ProvisionedIopsHeadroom => (
-                "AWS::RDS::DBInstance", WorkloadKind::ProvisionedInstance, "IOPS-Mo", "MySQL",
+                "AWS::RDS::DBInstance",
+                WorkloadKind::ProvisionedInstance,
+                "IOPS-Mo",
+                "MySQL",
             ),
         }
     }
@@ -557,8 +701,13 @@ pub(crate) mod consumer_tests {
         dimensions_override: Option<(&'a str, &'a str)>,
     ) -> (String, Vec<(&'a str, &'a str)>) {
         let (kind, _, unit, actual_engine) = check_kind(check);
-        let actual_deployment = if kind == "AWS::RDS::DBCluster" { "Aurora" } else { "Single-AZ" };
-        let (engine, deployment) = dimensions_override.unwrap_or((actual_engine, actual_deployment));
+        let actual_deployment = if kind == "AWS::RDS::DBCluster" {
+            "Aurora"
+        } else {
+            "Single-AZ"
+        };
+        let (engine, deployment) =
+            dimensions_override.unwrap_or((actual_engine, actual_deployment));
         let dimensions = vec![
             ("databaseEngine", engine),
             ("deploymentOption", deployment),
@@ -593,7 +742,13 @@ pub(crate) mod consumer_tests {
     fn fixture(
         check: CheckId,
         evidence_id: u8,
-        run: impl FnOnce(&AssessmentView<'_>, &ShareSafeReport<'_>, FindingView<'_>, &crate::prices::p02::PriceIndex, &[(&str, &str)]) -> Result<(), Box<dyn Error>>,
+        run: impl FnOnce(
+            &AssessmentView<'_>,
+            &ShareSafeReport<'_>,
+            FindingView<'_>,
+            &crate::prices::p02::PriceIndex,
+            &[(&str, &str)],
+        ) -> Result<(), Box<dyn Error>>,
     ) -> Result<(), Box<dyn Error>> {
         fixture_at(check, evidence_id, OBSERVED_MS, "2024-01-01", run)
     }
@@ -603,7 +758,13 @@ pub(crate) mod consumer_tests {
         evidence_id: u8,
         observed_ms: u64,
         effective_at: &str,
-        run: impl FnOnce(&AssessmentView<'_>, &ShareSafeReport<'_>, FindingView<'_>, &crate::prices::p02::PriceIndex, &[(&str, &str)]) -> Result<(), Box<dyn Error>>,
+        run: impl FnOnce(
+            &AssessmentView<'_>,
+            &ShareSafeReport<'_>,
+            FindingView<'_>,
+            &crate::prices::p02::PriceIndex,
+            &[(&str, &str)],
+        ) -> Result<(), Box<dyn Error>>,
     ) -> Result<(), Box<dyn Error>> {
         fixture_with_product(check, evidence_id, observed_ms, effective_at, None, run)
     }
@@ -614,7 +775,13 @@ pub(crate) mod consumer_tests {
         observed_ms: u64,
         effective_at: &str,
         dimensions_override: Option<(&str, &str)>,
-        run: impl FnOnce(&AssessmentView<'_>, &ShareSafeReport<'_>, FindingView<'_>, &crate::prices::p02::PriceIndex, &[(&str, &str)]) -> Result<(), Box<dyn Error>>,
+        run: impl FnOnce(
+            &AssessmentView<'_>,
+            &ShareSafeReport<'_>,
+            FindingView<'_>,
+            &crate::prices::p02::PriceIndex,
+            &[(&str, &str)],
+        ) -> Result<(), Box<dyn Error>>,
     ) -> Result<(), Box<dyn Error>> {
         let (kind, _, _, _) = check_kind(check);
         let account = AccountId::parse("123456789012")?;
@@ -622,7 +789,11 @@ pub(crate) mod consumer_tests {
             account,
             region: Region::parse("us-east-1")?,
             kind: Kind::parse(kind)?,
-            id: ResourceId::parse(if kind == "AWS::RDS::DBCluster" { "cluster-test" } else { "db-test" })?,
+            id: ResourceId::parse(if kind == "AWS::RDS::DBCluster" {
+                "cluster-test"
+            } else {
+                "db-test"
+            })?,
         };
         let envelope = Envelope::new(
             EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
@@ -642,15 +813,26 @@ pub(crate) mod consumer_tests {
             envelope,
         )?;
         let findings = [&finding];
-        let coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, b"rds")];
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            b"rds",
+        )];
         let source_links = [(&key, b"rds".as_slice())];
         let mut builder = ViewBuilder::new();
         builder.add_section(SectionInput {
-            id: "rds-waste",
+            id: "findings",
             status: SectionStatus::Partial,
             findings: &findings,
-            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
             resource_coverage: &coverage,
             expected_scopes: ScopeDenominator::Known { expected: 0 },
             scope_outcomes: &[],
@@ -663,7 +845,8 @@ pub(crate) mod consumer_tests {
         let safe = share_view(&view, &policy)?;
         let current = view.findings().next().ok_or("fixture finding missing")?;
         let (json, dimensions) = offer(check, "0.0100000000", effective_at, dimensions_override);
-        let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, json.as_bytes())?;
+        let index =
+            ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, json.as_bytes())?;
         run(&view, &safe, current, &index, &dimensions)
     }
 
@@ -712,10 +895,28 @@ pub(crate) mod consumer_tests {
         }
     }
 
+    fn report_projection(
+        view: &AssessmentView<'_>,
+        index: &crate::prices::p02::PriceIndex,
+        candidates: &[RdsSavingsCandidate<'_>],
+    ) -> Result<super::RdsReportOutput, SavingsProjectionError> {
+        let template = Template::parse(&["findings"]).expect("static findings template");
+        let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        compose_report_with_rds_savings(
+            view,
+            &template,
+            ReportFilter::default(),
+            &[],
+            &policy,
+            index,
+            candidates,
+        )
+    }
+
     fn projection(
         check: CheckId,
         view: &AssessmentView<'_>,
-        safe: &ShareSafeReport<'_>,
+        _safe: &ShareSafeReport<'_>,
         finding: FindingView<'_>,
         index: &crate::prices::p02::PriceIndex,
         dimensions: &[(&str, &str)],
@@ -723,23 +924,36 @@ pub(crate) mod consumer_tests {
         observed: i128,
         configured: i128,
     ) -> Result<String, SavingsProjectionError> {
-        project_deployed_savings_row(
-            check,
+        let output = report_projection(
             view,
-            safe,
-            finding,
-            deployed(
+            index,
+            &[RdsSavingsCandidate {
                 check,
                 finding,
-                evidence(check, finding, protected, observed, configured),
-            ),
-            index,
-            RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions },
-        )
+                evidence: deployed(
+                    check,
+                    finding,
+                    evidence(check, finding, protected, observed, configured),
+                ),
+                query: RdsRateQuery {
+                    sku: "SKU",
+                    dimension_code: "SKU.TERM.RATE",
+                    dimensions,
+                },
+            }],
+        )?;
+        assert_eq!(output.presentation().sections().len(), 1);
+        assert_eq!(output.presentation().sections()[0].findings().len(), 1);
+        assert!(output.presentation().safe_json().get("sections").is_some());
+        let _ = safe;
+        Ok(output.savings_csv().to_owned())
     }
 
     pub fn live_pricing_and_recovery() -> Result<(), Box<dyn Error>> {
-        for check in [CheckId::OversizedServerlessMinimum, CheckId::ProvisionedIopsHeadroom] {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
             fixture(check, 17, |view, safe, finding, index, dimensions| {
                 let (priced, protected, observed, configured) = match check {
                     CheckId::OversizedServerlessMinimum => ("416.640000", true, 4, 64),
@@ -751,13 +965,20 @@ pub(crate) mod consumer_tests {
                 ));
                 assert!(matches!(
                     projection(check, view, safe, finding, index, dimensions, false, 4, 2),
-                    Err(SavingsProjectionError::NotPriced(Classification::BelowThreshold { headroom_units: -6 }))
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::BelowThreshold { headroom_units: -6 }
+                    ))
                 ));
                 assert!(matches!(
-                    projection(check, view, safe, finding, index, dimensions, protected, observed, configured),
+                    projection(
+                        check, view, safe, finding, index, dimensions, protected, observed,
+                        configured
+                    ),
                     Err(SavingsProjectionError::NotPriced(Classification::Protected))
                 ));
-                let recovered = projection(check, view, safe, finding, index, dimensions, false, observed, configured)?;
+                let recovered = projection(
+                    check, view, safe, finding, index, dimensions, false, observed, configured,
+                )?;
                 assert!(recovered.contains(priced));
                 Ok(())
             })?;
@@ -796,150 +1017,228 @@ pub(crate) mod consumer_tests {
             observed,
             "2024-12-31T11:00:00Z",
             |view, safe, finding, index, dimensions| {
-                assert!(projection(
-                    CheckId::OversizedServerlessMinimum,
-                    view,
-                    safe,
-                    finding,
-                    index,
-                    dimensions,
-                    false,
-                    4,
-                    64,
-                )?.contains("416.640000"));
-                Ok(())
-            },
-        )?;
-        Ok(())
-    }
-
-    pub fn mismatched_product_dimensions_cannot_price_deployed_resource() -> Result<(), Box<dyn Error>> {
-        for (evidence_id, offer_dimensions) in [
-            (33, ("MySQL", "Aurora")),
-            (35, ("Aurora PostgreSQL", "Single-AZ")),
-        ] {
-            let deployed_dimensions = expected_product_dimensions(CheckId::OversizedServerlessMinimum);
-            fixture_with_product(
-                CheckId::OversizedServerlessMinimum,
-                evidence_id,
-                OBSERVED_MS,
-                "2024-01-01",
-                Some(offer_dimensions),
-                |view, safe, finding, index, offer_dimensions| {
-                    let query = RdsRateQuery {
-                        sku: "SKU",
-                        dimension_code: "SKU.TERM.RATE",
-                        dimensions: offer_dimensions,
-                    };
-                    let mut wrong_deployed = deployed(
-                        CheckId::OversizedServerlessMinimum,
-                        finding,
-                        evidence(CheckId::OversizedServerlessMinimum, finding, false, 4, 64),
-                    );
-                    wrong_deployed.product_dimensions = Some(deployed_dimensions);
-                    assert!(matches!(
-                        project_deployed_savings_row(
-                            CheckId::OversizedServerlessMinimum,
-                            view,
-                            safe,
-                            finding,
-                            wrong_deployed,
-                            index,
-                            query,
-                        ),
-                        Err(SavingsProjectionError::InvalidPriceQuery)
-                    ));
-                    let (valid_json, valid_dimensions) =
-                        offer(CheckId::OversizedServerlessMinimum, "0.0100000000", "2024-01-01", None);
-                    let valid_index = ingest_offer_file(
-                        Partition::Aws,
-                        Region::parse("us-east-1")?,
-                        valid_json.as_bytes(),
-                    )?;
-                    assert!(projection(
+                assert!(
+                    projection(
                         CheckId::OversizedServerlessMinimum,
                         view,
                         safe,
                         finding,
-                        &valid_index,
-                        &valid_dimensions,
+                        index,
+                        dimensions,
                         false,
                         4,
                         64,
-                    )?.contains("416.640000"));
-                    Ok(())
-                },
-            )?;
-        }
-        fixture(
-            CheckId::OversizedServerlessMinimum,
-            36,
-            |view, safe, finding, index, dimensions| {
-                assert!(projection(
-                    CheckId::OversizedServerlessMinimum,
-                    view,
-                    safe,
-                    finding,
-                    index,
-                    dimensions,
-                    false,
-                    4,
-                    64,
-                )?.contains("416.640000"));
+                    )?
+                    .contains("416.640000")
+                );
                 Ok(())
             },
         )?;
         Ok(())
     }
 
+    pub fn mismatched_product_dimensions_cannot_price_deployed_resource()
+    -> Result<(), Box<dyn Error>> {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
+            let mismatches = match check {
+                CheckId::OversizedServerlessMinimum => {
+                    [("MySQL", "Aurora"), ("Aurora PostgreSQL", "Single-AZ")]
+                }
+                CheckId::ProvisionedIopsHeadroom => {
+                    [("Aurora PostgreSQL", "Single-AZ"), ("MySQL", "Multi-AZ")]
+                }
+            };
+            for (offset, (wrong_engine, wrong_deployment)) in mismatches.into_iter().enumerate() {
+                fixture_with_product(
+                    check,
+                    40 + u8::try_from(offset).map_err(|_| "fixture index overflow")?
+                        + match check {
+                            CheckId::OversizedServerlessMinimum => 0,
+                            CheckId::ProvisionedIopsHeadroom => 2,
+                        },
+                    OBSERVED_MS,
+                    "2024-01-01",
+                    Some((wrong_engine, wrong_deployment)),
+                    |view, safe, finding, index, offer_dimensions| {
+                        let wrong_query = RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions: offer_dimensions,
+                        };
+                        let mut wrong_deployed =
+                            deployed(check, finding, evidence(check, finding, false, 4, 64));
+                        wrong_deployed.product_dimensions =
+                            Some(expected_product_dimensions(check));
+                        assert!(matches!(
+                            project_deployed_savings_row(
+                                check,
+                                view,
+                                safe,
+                                finding,
+                                wrong_deployed,
+                                index,
+                                wrong_query,
+                            ),
+                            Err(SavingsProjectionError::InvalidPriceQuery)
+                        ));
+                        assert!(matches!(
+                            report_projection(
+                                view,
+                                index,
+                                &[RdsSavingsCandidate {
+                                    check,
+                                    finding,
+                                    evidence: wrong_deployed,
+                                    query: wrong_query,
+                                }],
+                            ),
+                            Err(SavingsProjectionError::InvalidPriceQuery)
+                        ));
+                        assert!(matches!(
+                            report_projection(
+                                view,
+                                index,
+                                &[RdsSavingsCandidate {
+                                    check,
+                                    finding,
+                                    evidence: wrong_deployed,
+                                    query: wrong_query,
+                                }],
+                            ),
+                            Err(SavingsProjectionError::InvalidPriceQuery)
+                        ));
+                        let (valid_json, valid_dimensions) =
+                            offer(check, "0.0100000000", "2024-01-01", None);
+                        let valid_index = ingest_offer_file(
+                            Partition::Aws,
+                            Region::parse("us-east-1")?,
+                            valid_json.as_bytes(),
+                        )?;
+                        let expected = match check {
+                            CheckId::OversizedServerlessMinimum => "416.640000",
+                            CheckId::ProvisionedIopsHeadroom => "0.560000",
+                        };
+                        assert!(
+                            projection(
+                                check,
+                                view,
+                                safe,
+                                finding,
+                                &valid_index,
+                                &valid_dimensions,
+                                false,
+                                4,
+                                64,
+                            )?
+                            .contains(expected)
+                        );
+                        assert!(
+                            report_projection(
+                                view,
+                                &valid_index,
+                                &[RdsSavingsCandidate {
+                                    check,
+                                    finding,
+                                    evidence: deployed(
+                                        check,
+                                        finding,
+                                        evidence(check, finding, false, 4, 64),
+                                    ),
+                                    query: RdsRateQuery {
+                                        sku: "SKU",
+                                        dimension_code: "SKU.TERM.RATE",
+                                        dimensions: &valid_dimensions,
+                                    },
+                                }],
+                            )?
+                            .savings_csv()
+                            .contains(expected)
+                        );
+                        Ok(())
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn stale_observation_cannot_price_current_counterexample() -> Result<(), Box<dyn Error>> {
-        for check in [CheckId::OversizedServerlessMinimum, CheckId::ProvisionedIopsHeadroom] {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
             fixture(check, 22, |view, safe, finding, index, dimensions| {
                 let (priced, observed, configured) = match check {
                     CheckId::OversizedServerlessMinimum => ("416.640000", 4, 64),
                     CheckId::ProvisionedIopsHeadroom => ("0.560000", 4, 64),
                 };
                 let stale_success = evidence(check, finding, false, observed, configured);
-                assert!(projection(
-                    check, view, safe, finding, index, dimensions, false, observed, configured,
-                )?.contains(priced));
+                assert!(
+                    projection(
+                        check, view, safe, finding, index, dimensions, false, observed, configured,
+                    )?
+                    .contains(priced)
+                );
 
-                fixture(check, 23, |current_view, current_safe, current, current_index, current_dimensions| {
-                    let query = RdsRateQuery {
-                        sku: "SKU",
-                        dimension_code: "SKU.TERM.RATE",
-                        dimensions: current_dimensions,
-                    };
-                    assert!(matches!(
-                        project_deployed_savings_row(
+                fixture(
+                    check,
+                    23,
+                    |current_view, current_safe, current, current_index, current_dimensions| {
+                        let query = RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions: current_dimensions,
+                        };
+                        assert!(matches!(
+                            project_deployed_savings_row(
+                                check,
+                                current_view,
+                                current_safe,
+                                current,
+                                deployed(check, current, stale_success),
+                                current_index,
+                                query,
+                            ),
+                            Err(SavingsProjectionError::NotPriced(
+                                Classification::NotAssessed(
+                                    NotAssessedReason::StaleObservationBinding
+                                )
+                            ))
+                        ));
+                        assert!(matches!(
+                            projection(
+                                check,
+                                current_view,
+                                current_safe,
+                                current,
+                                current_index,
+                                current_dimensions,
+                                false,
+                                4,
+                                2,
+                            ),
+                            Err(SavingsProjectionError::NotPriced(
+                                Classification::BelowThreshold { headroom_units: -6 }
+                            ))
+                        ));
+                        let recovered = projection(
                             check,
                             current_view,
                             current_safe,
                             current,
-                            deployed(check, current, stale_success),
                             current_index,
-                            query,
-                        ),
-                        Err(SavingsProjectionError::NotPriced(
-                            Classification::NotAssessed(NotAssessedReason::StaleObservationBinding)
-                        ))
-                    ));
-                    assert!(matches!(
-                        projection(
-                            check, current_view, current_safe, current, current_index,
-                            current_dimensions, false, 4, 2,
-                        ),
-                        Err(SavingsProjectionError::NotPriced(
-                            Classification::BelowThreshold { headroom_units: -6 }
-                        ))
-                    ));
-                    let recovered = projection(
-                        check, current_view, current_safe, current, current_index,
-                        current_dimensions, false, observed, configured,
-                    )?;
-                    assert!(recovered.contains(priced));
-                    Ok(())
-                })?;
+                            current_dimensions,
+                            false,
+                            observed,
+                            configured,
+                        )?;
+                        assert!(recovered.contains(priced));
+                        Ok(())
+                    },
+                )?;
                 Ok(())
             })?;
         }
@@ -947,23 +1246,54 @@ pub(crate) mod consumer_tests {
     }
 
     pub fn unavailable_and_protected_are_rejected() -> Result<(), Box<dyn Error>> {
-        for check in [CheckId::OversizedServerlessMinimum, CheckId::ProvisionedIopsHeadroom] {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
             fixture(check, 18, |view, safe, finding, index, dimensions| {
-                let query = RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions };
+                let query = RdsRateQuery {
+                    sku: "SKU",
+                    dimension_code: "SKU.TERM.RATE",
+                    dimensions,
+                };
                 let expected = match check {
                     CheckId::OversizedServerlessMinimum => "416.640000",
                     CheckId::ProvisionedIopsHeadroom => "0.560000",
                 };
-                let valid = projection(check, view, safe, finding, index, dimensions, false, 4, 64)?;
+                let valid =
+                    projection(check, view, safe, finding, index, dimensions, false, 4, 64)?;
                 assert!(valid.contains(expected));
 
                 let mut missing_observation = evidence(check, finding, false, 4, 64);
                 missing_observation.observation_evidence_reference = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding,
-                        deployed(check, finding, missing_observation), index,
-                        RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions },
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, missing_observation),
+                        index,
+                        RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions
+                        },
+                    ),
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::NotAssessed(NotAssessedReason::MissingObservationBinding)
+                    ))
+                ));
+                assert!(matches!(
+                    report_projection(
+                        view,
+                        index,
+                        &[RdsSavingsCandidate {
+                            check,
+                            finding,
+                            evidence: deployed(check, finding, missing_observation),
+                            query,
+                        }],
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingObservationBinding)
@@ -973,7 +1303,13 @@ pub(crate) mod consumer_tests {
                 missing_time.observed_at_ms = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, deployed(check, finding, missing_time), index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, missing_time),
+                        index,
+                        query,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingObservationBinding)
@@ -983,19 +1319,33 @@ pub(crate) mod consumer_tests {
                 stale_time.observed_at_ms = Some(OBSERVED_MS + 1);
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, deployed(check, finding, stale_time), index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, stale_time),
+                        index,
+                        query,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::StaleObservationBinding)
                     ))
                 ));
 
-                let absent_rate = RdsRateQuery { sku: "ABSENT", dimension_code: "absent", dimensions };
+                let absent_rate = RdsRateQuery {
+                    sku: "ABSENT",
+                    dimension_code: "absent",
+                    dimensions,
+                };
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding,
+                        check,
+                        view,
+                        safe,
+                        finding,
                         deployed(check, finding, evidence(check, finding, false, 4, 64)),
-                        index, absent_rate,
+                        index,
+                        absent_rate,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingSavingsRate)
@@ -1006,7 +1356,13 @@ pub(crate) mod consumer_tests {
                 missing_field.configured_capacity = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, deployed(check, finding, missing_field), index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, missing_field),
+                        index,
+                        query,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingConfiguredCapacity)
@@ -1017,7 +1373,28 @@ pub(crate) mod consumer_tests {
                 missing_lookback.lookback_hours = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, deployed(check, finding, missing_lookback), index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, missing_lookback),
+                        index,
+                        query,
+                    ),
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+                    ))
+                ));
+                assert!(matches!(
+                    report_projection(
+                        view,
+                        index,
+                        &[RdsSavingsCandidate {
+                            check,
+                            finding,
+                            evidence: deployed(check, finding, missing_lookback),
+                            query,
+                        }],
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
@@ -1027,43 +1404,71 @@ pub(crate) mod consumer_tests {
                 wrong_lookback.lookback_hours = Some(743);
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, deployed(check, finding, wrong_lookback), index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        deployed(check, finding, wrong_lookback),
+                        index,
+                        query,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     ))
                 ));
 
-                let mut missing_source = deployed(
-                    check,
-                    finding,
-                    evidence(check, finding, false, 4, 64),
-                );
+                let mut missing_source =
+                    deployed(check, finding, evidence(check, finding, false, 4, 64));
                 missing_source.aws_source = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, missing_source, index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        missing_source,
+                        index,
+                        query,
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingAwsSource)
                     ))
                 ));
-                let mut missing_scope = deployed(
-                    check,
-                    finding,
-                    evidence(check, finding, false, 4, 64),
-                );
+                let mut missing_scope =
+                    deployed(check, finding, evidence(check, finding, false, 4, 64));
                 missing_scope.dependency_scope = None;
                 assert!(matches!(
                     project_deployed_savings_row(
-                        check, view, safe, finding, missing_scope, index, query,
+                        check,
+                        view,
+                        safe,
+                        finding,
+                        missing_scope,
+                        index,
+                        query,
+                    ),
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+                    ))
+                ));
+                assert!(matches!(
+                    report_projection(
+                        view,
+                        index,
+                        &[RdsSavingsCandidate {
+                            check,
+                            finding,
+                            evidence: missing_scope,
+                            query,
+                        }],
                     ),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
                     ))
                 ));
 
-                let recovered = projection(check, view, safe, finding, index, dimensions, false, 4, 64)?;
+                let recovered =
+                    projection(check, view, safe, finding, index, dimensions, false, 4, 64)?;
                 assert!(recovered.contains(expected) && recovered.contains("USD,monthly"));
                 Ok(())
             })?;
@@ -1071,8 +1476,169 @@ pub(crate) mod consumer_tests {
         Ok(())
     }
 
+    pub fn composed_report_boundary_is_atomic_and_selection_bound() -> Result<(), Box<dyn Error>> {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
+            fixture(
+                check,
+                55 + check.slot().index() as u8,
+                |view, _safe, finding, index, dimensions| {
+                    let (observed, configured, expected) = match check {
+                        CheckId::OversizedServerlessMinimum => (4, 64, "416.640000"),
+                        CheckId::ProvisionedIopsHeadroom => (4, 64, "0.560000"),
+                    };
+                    let candidate = RdsSavingsCandidate {
+                        check,
+                        finding,
+                        evidence: deployed(
+                            check,
+                            finding,
+                            evidence(check, finding, false, observed, configured),
+                        ),
+                        query: RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions,
+                        },
+                    };
+                    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+                    let excluded_template =
+                        Template::parse(&["inventory"]).expect("static template");
+                    assert!(matches!(
+                        compose_report_with_rds_savings(
+                            view,
+                            &excluded_template,
+                            ReportFilter::default(),
+                            &[],
+                            &policy,
+                            index,
+                            &[candidate],
+                        ),
+                        Err(SavingsProjectionError::NotCurrentFinding)
+                    ));
+
+                    let template = Template::parse(&["findings"]).expect("static template");
+                    let mut adverse = candidate;
+                    adverse.evidence =
+                        deployed(check, finding, evidence(check, finding, false, 4, 8));
+                    assert!(matches!(
+                        compose_report_with_rds_savings(
+                            view,
+                            &template,
+                            ReportFilter::default(),
+                            &[],
+                            &policy,
+                            index,
+                            &[candidate, adverse],
+                        ),
+                        Err(SavingsProjectionError::NotPriced(_))
+                    ));
+                    for (reason, mut rejected) in [
+                        (NotAssessedReason::MissingAwsSource, candidate),
+                        (NotAssessedReason::MissingDependencyScope, candidate),
+                        (NotAssessedReason::MissingLookbackHours, candidate),
+                        (NotAssessedReason::MissingObservationBinding, candidate),
+                    ] {
+                        match reason {
+                            NotAssessedReason::MissingAwsSource => {
+                                rejected.evidence.aws_source = None
+                            }
+                            NotAssessedReason::MissingDependencyScope => {
+                                rejected.evidence.dependency_scope = None
+                            }
+                            NotAssessedReason::MissingLookbackHours => {
+                                rejected.evidence.evidence.lookback_hours = None
+                            }
+                            NotAssessedReason::MissingObservationBinding => {
+                                rejected.evidence.evidence.observed_at_ms = None
+                            }
+                            _ => unreachable!("only missing-binding failures are enumerated"),
+                        }
+                        assert!(matches!(
+                            compose_report_with_rds_savings(
+                                view,
+                                &template,
+                                ReportFilter::default(),
+                                &[],
+                                &policy,
+                                index,
+                                &[candidate, rejected],
+                            ),
+                            Err(SavingsProjectionError::NotPriced(_))
+                        ));
+                    }
+                    let mut at_threshold = candidate;
+                    at_threshold.evidence =
+                        deployed(check, finding, evidence(check, finding, false, 4, 8));
+                    assert!(matches!(
+                        compose_report_with_rds_savings(
+                            view,
+                            &template,
+                            ReportFilter::default(),
+                            &[],
+                            &policy,
+                            index,
+                            &[at_threshold],
+                        ),
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::BelowThreshold { headroom_units: 0 }
+                        ))
+                    ));
+                    let protected = RdsSavingsCandidate {
+                        evidence: deployed(
+                            check,
+                            finding,
+                            evidence(check, finding, true, observed, configured),
+                        ),
+                        ..candidate
+                    };
+                    assert!(matches!(
+                        compose_report_with_rds_savings(
+                            view,
+                            &template,
+                            ReportFilter::default(),
+                            &[],
+                            &policy,
+                            index,
+                            &[protected],
+                        ),
+                        Err(SavingsProjectionError::NotPriced(Classification::Protected))
+                    ));
+                    let duplicated = compose_report_with_rds_savings(
+                        view,
+                        &template,
+                        ReportFilter::default(),
+                        &[],
+                        &policy,
+                        index,
+                        &[candidate, candidate],
+                    )?;
+                    assert_eq!(duplicated.savings_csv().lines().count(), 2);
+                    let recovered = compose_report_with_rds_savings(
+                        view,
+                        &template,
+                        ReportFilter::default(),
+                        &[],
+                        &policy,
+                        index,
+                        &[candidate],
+                    )?;
+                    assert_eq!(recovered.presentation().sections().len(), 1);
+                    assert!(recovered.savings_csv().contains(expected));
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn threshold_and_duplicate_evidence_are_bounded() -> Result<(), Box<dyn Error>> {
-        for check in [CheckId::OversizedServerlessMinimum, CheckId::ProvisionedIopsHeadroom] {
+        for check in [
+            CheckId::OversizedServerlessMinimum,
+            CheckId::ProvisionedIopsHeadroom,
+        ] {
             fixture(check, 21, |view, safe, finding, index, dimensions| {
                 assert!(matches!(
                     projection(check, view, safe, finding, index, dimensions, false, 4, 8),
@@ -1086,7 +1652,8 @@ pub(crate) mod consumer_tests {
                         Classification::BelowThreshold { headroom_units: -1 }
                     ))
                 ));
-                let one_unit = projection(check, view, safe, finding, index, dimensions, false, 4, 9)?;
+                let one_unit =
+                    projection(check, view, safe, finding, index, dimensions, false, 4, 9)?;
                 let expected = match check {
                     CheckId::OversizedServerlessMinimum => "7.440000",
                     CheckId::ProvisionedIopsHeadroom => "0.010000",
@@ -1104,31 +1671,38 @@ pub(crate) mod consumer_tests {
                         dimensions,
                     },
                 };
-                let batch = project_deployed_savings_batch(view, safe, &[row, row])?;
-                assert_eq!(batch.matches("\r\n").count(), 2);
-                assert_eq!(batch.matches(",USD,monthly,").count(), 1);
-                assert!(batch.contains(expected));
+                let candidate = RdsSavingsCandidate {
+                    check,
+                    finding,
+                    evidence: row.evidence,
+                    query: row.query,
+                };
+                let batch = report_projection(view, index, &[candidate, candidate])?;
+                assert_eq!(batch.presentation().sections().len(), 1);
+                assert_eq!(batch.savings_csv().matches("\r\n").count(), 2);
+                assert_eq!(batch.savings_csv().matches(",USD,monthly,").count(), 1);
+                assert!(batch.savings_csv().contains(expected));
 
-                let conflicting = DeployedSavingsRow {
+                let conflicting = RdsSavingsCandidate {
                     evidence: deployed(check, finding, evidence(check, finding, false, 4, 10)),
-                    ..row
+                    ..candidate
                 };
                 assert!(matches!(
-                    project_deployed_savings_batch(view, safe, &[row, conflicting]),
+                    report_projection(view, index, &[candidate, conflicting]),
                     Err(SavingsProjectionError::DuplicateBinding)
                 ));
-                let adverse = DeployedSavingsRow {
+                let adverse = RdsSavingsCandidate {
                     evidence: deployed(check, finding, evidence(check, finding, false, 4, 8)),
-                    ..row
+                    ..candidate
                 };
                 assert!(matches!(
-                    project_deployed_savings_batch(view, safe, &[adverse]),
+                    report_projection(view, index, &[adverse]),
                     Err(SavingsProjectionError::NotPriced(
                         Classification::BelowThreshold { headroom_units: 0 }
                     ))
                 ));
-                let recovered = project_deployed_savings_batch(view, safe, &[row, row])?;
-                assert_eq!(recovered, batch);
+                let recovered = report_projection(view, index, &[candidate, candidate])?;
+                assert_eq!(recovered.savings_csv(), batch.savings_csv());
                 Ok(())
             })?;
         }
@@ -1136,37 +1710,57 @@ pub(crate) mod consumer_tests {
     }
 
     pub fn foreign_findings_are_rejected() -> Result<(), Box<dyn Error>> {
-        fixture(CheckId::OversizedServerlessMinimum, 19, |view, safe, finding, index, dimensions| {
-            let mut wrong_kind = evidence(
-                CheckId::OversizedServerlessMinimum,
-                finding,
-                false,
-                2,
-                4,
-            );
-            wrong_kind.workload_kind = WorkloadKind::ProvisionedInstance;
-            assert!(matches!(
-                project_savings_row(CheckId::OversizedServerlessMinimum, view, safe, finding, wrong_kind, expected_product_dimensions(CheckId::OversizedServerlessMinimum), index, RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions }),
-                Err(SavingsProjectionError::FindingRuleMismatch)
-            ));
-            fixture(CheckId::OversizedServerlessMinimum, 20, |_, _, stale, stale_index, stale_dimensions| {
+        fixture(
+            CheckId::OversizedServerlessMinimum,
+            19,
+            |view, safe, finding, index, dimensions| {
+                let mut wrong_kind =
+                    evidence(CheckId::OversizedServerlessMinimum, finding, false, 2, 4);
+                wrong_kind.workload_kind = WorkloadKind::ProvisionedInstance;
                 assert!(matches!(
                     project_savings_row(
                         CheckId::OversizedServerlessMinimum,
                         view,
                         safe,
-                        stale,
-                        evidence(CheckId::OversizedServerlessMinimum, stale, false, 2, 8),
+                        finding,
+                        wrong_kind,
                         expected_product_dimensions(CheckId::OversizedServerlessMinimum),
-                        stale_index,
-                        RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions: stale_dimensions },
+                        index,
+                        RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions
+                        }
                     ),
-                    Err(SavingsProjectionError::NotCurrentFinding)
+                    Err(SavingsProjectionError::FindingRuleMismatch)
                 ));
+                fixture(
+                    CheckId::OversizedServerlessMinimum,
+                    20,
+                    |_, _, stale, stale_index, stale_dimensions| {
+                        assert!(matches!(
+                            project_savings_row(
+                                CheckId::OversizedServerlessMinimum,
+                                view,
+                                safe,
+                                stale,
+                                evidence(CheckId::OversizedServerlessMinimum, stale, false, 2, 8),
+                                expected_product_dimensions(CheckId::OversizedServerlessMinimum),
+                                stale_index,
+                                RdsRateQuery {
+                                    sku: "SKU",
+                                    dimension_code: "SKU.TERM.RATE",
+                                    dimensions: stale_dimensions
+                                },
+                            ),
+                            Err(SavingsProjectionError::NotCurrentFinding)
+                        ));
+                        Ok(())
+                    },
+                )?;
                 Ok(())
-            })?;
-            Ok(())
-        })?;
+            },
+        )?;
         Ok(())
     }
 }

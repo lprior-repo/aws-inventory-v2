@@ -24,7 +24,9 @@ Base(check, kind, observed, lookback, configured, protected, rate, threshold) ==
      protected |-> protected, rate |-> rate, threshold |-> threshold,
      deployed_resource_digest |-> 7,
      subject |-> "db-0abc1234", evidence |-> check, period |-> 7,
-     product_dimensions_match |-> TRUE, observed_day |-> 31, observed_hour |-> 12,
+     product_dimensions_match |-> TRUE, aws_source_bound |-> TRUE,
+     dependency_scope_bound |-> TRUE, observation_bound |-> TRUE,
+     observed_day |-> 31, observed_hour |-> 12,
      source_day |-> 31, effective_day |-> 1, effective_hour |-> 0]
 
 Serverless == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
@@ -56,16 +58,22 @@ BigObserved == [Iops EXCEPT !.observed = 1000000000]
 WrongProductDimensions == [Serverless EXCEPT !.product_dimensions_match = FALSE]
 LateSameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 18]
 EarlySameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 11]
+NoAwsSource == [Serverless EXCEPT !.aws_source_bound = FALSE]
+NoDependencyScope == [Serverless EXCEPT !.dependency_scope_bound = FALSE]
+NoObservation == [Serverless EXCEPT !.observation_bound = FALSE]
 
 AllInputs == {Serverless, AtThreshold, NoLookback, NoConfigured, Iops,
               IopsAtThreshold, NoRate, Protected, NoDeployed, WrongKind,
               OtherKind, ZeroLookback, ZeroConfigured, OverInterval,
               NegativeObserved, BigObserved, WrongProductDimensions,
-              LateSameDayOffer, EarlySameDayOffer}
+              LateSameDayOffer, EarlySameDayOffer, NoAwsSource,
+              NoDependencyScope, NoObservation}
 Calls == CASE Scenario = "happy" -> <<Serverless, Iops>>
           [] Scenario = "failure" ->
-              <<Serverless, NoLookback, Serverless, NoConfigured, Protected,
-                NoDeployed, Iops>>
+              <<Serverless, NoLookback, Serverless, NoConfigured, Serverless,
+                Protected, Serverless, NoDeployed, Serverless, NoAwsSource,
+                Serverless, NoDependencyScope, Serverless, NoObservation,
+                Serverless, Iops>>
           [] Scenario = "edge" -> <<AtThreshold, IopsAtThreshold>>
           [] Scenario = "binding" -> <<WrongProductDimensions, Serverless,
                                          LateSameDayOffer, EarlySameDayOffer>>
@@ -102,15 +110,27 @@ ProjectionClass(input) ==
          THEN "unpriced"
     ELSE Classify(input)
 
+BoundaryClass(input) ==
+    IF ~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound
+       THEN "not-assessed"
+    ELSE ProjectionClass(input)
+
+BoundarySavings(input) ==
+    IF BoundaryClass(input) = "priced" THEN Excess(input) * input.rate ELSE 0
+
+BoundaryResult(input) ==
+    [classification |-> BoundaryClass(input), savings |-> BoundarySavings(input), input |-> input]
+
 Savings(input) ==
     IF ProjectionClass(input) = "priced" THEN Excess(input) * input.rate ELSE 0
 Result(input) == [classification |-> ProjectionClass(input), savings |-> Savings(input), input |-> input]
 NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> OtherKind]
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
-PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs}
+ConsumerResultDomain == {NoResult} \cup {BoundaryResult(i) : i \in AllInputs}
+PublicationDomain == {<<>>} \cup {<<BoundarySavings(i)>> : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -119,6 +139,7 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
+    /\ consumer_history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
@@ -126,15 +147,18 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = BoundaryResult(Calls[call])
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>> ELSE <<>>
+          /\ consumer_history' = Append(consumer_history, consumer_result')
+          /\ publication' = IF consumer_result'.classification = "priced"
+                            THEN <<consumer_result'.savings>> ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
 
-Terminal == /\ phase = "done" /\ UNCHANGED vars
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
@@ -144,8 +168,11 @@ TypeOK ==
     /\ Calls \in Seq(AllInputs)
     /\ Len(history) <= CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
     /\ history \in Seq(ResultDomain)
+    /\ consumer_history \in Seq(ConsumerResultDomain)
+    /\ Len(consumer_history) = Len(history)
+    /\ Len(history) <= CallLimit
     /\ publication \in PublicationDomain
     /\ \A input \in AllInputs:
         /\ input.check \in Checks
@@ -158,6 +185,9 @@ TypeOK ==
         /\ input.protected \in BOOLEAN
         /\ input.deployed_resource_digest \in {Missing, 7}
         /\ input.product_dimensions_match \in BOOLEAN
+        /\ input.aws_source_bound \in BOOLEAN
+        /\ input.dependency_scope_bound \in BOOLEAN
+        /\ input.observation_bound \in BOOLEAN
         /\ input.observed_day \in {31}
         /\ input.observed_hour \in {11, 12}
         /\ input.source_day \in {31}
@@ -189,6 +219,9 @@ EvidenceTypes ==
     /\ NoRate.rate = Missing
     /\ Protected.protected
     /\ NoDeployed.deployed_resource_digest = Missing
+    /\ NoAwsSource.aws_source_bound = FALSE
+    /\ NoDependencyScope.dependency_scope_bound = FALSE
+    /\ NoObservation.observation_bound = FALSE
     /\ WrongKind.kind = "AWS::RDS::DBInstance"
     /\ OtherKind.kind = "other"
     /\ ZeroLookback.lookback = 0
@@ -247,14 +280,41 @@ HistoryMatchesCalls ==
     /\ \A i \in 1..Len(history): history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ \A i \in 1..Len(consumer_history):
+        consumer_history[i] = BoundaryResult(Calls[i])
+    /\ (Len(consumer_history) = 0 => consumer_result = NoResult)
+    /\ (Len(consumer_history) > 0 =>
+        consumer_result = consumer_history[Len(consumer_history)])
+
+BoundaryRequiredEvidenceHasNoSavings ==
+    /\ \A input \in AllInputs:
+        /\ (~input.protected /\ ~RequiredPresent(input))
+           => /\ BoundaryClass(input) = "not-assessed"
+              /\ BoundarySavings(input) = 0
+        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound)
+           => /\ BoundaryClass(input) = "not-assessed"
+              /\ BoundarySavings(input) = 0
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (call = 1 => consumer_result = NoResult)
+    /\ (Len(history) > 0 => consumer_result = BoundaryResult(Calls[Len(history)]))
+    /\ Len(consumer_history) = Len(history)
+    /\ \A i \in 1..Len(consumer_history):
+        consumer_history[i] = BoundaryResult(Calls[i])
+    /\ (Len(consumer_history) > 0 =>
+        publication = IF consumer_history[Len(consumer_history)].classification = "priced"
+                      THEN <<consumer_history[Len(consumer_history)].savings>> ELSE <<>>)
+    /\ \A input \in AllInputs:
+        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound)
+           => /\ BoundaryClass(input) = "not-assessed"
+              /\ BoundarySavings(input) = 0
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification # "priced" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (consumer_result.classification # "priced" => publication = <<>>)
+    /\ (consumer_result.classification = "priced" => publication = <<consumer_result.savings>>)
+    /\ \A i \in 1..Len(consumer_history):
+        (consumer_history[i].classification # "priced" =>
+            i = Len(consumer_history) => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 NoInvalidQueryOrFutureOfferSavings ==
@@ -267,23 +327,54 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(Serverless) /\ history[1].savings = 56000
     /\ history[2] = Result(Iops) /\ history[2].savings = 56000
-    /\ public_result = history[2] /\ consumer_result = history[2]
+    /\ public_result = history[2]
+    /\ consumer_result = BoundaryResult(Iops)
+    /\ consumer_history = <<BoundaryResult(Serverless), BoundaryResult(Iops)>>
     /\ publication = <<56000>>
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 7
+    /\ Len(history) = 16
     /\ history[1] = Result(Serverless) /\ history[1].classification = "priced"
     /\ history[2] = Result(NoLookback) /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ history[3] = Result(Serverless) /\ history[3].classification = "priced"
     /\ history[4] = Result(NoConfigured) /\ history[4].classification = "not-assessed"
-    /\ history[5] = Result(Protected) /\ history[5].classification = "protected"
-    /\ history[5].savings = 0
-    /\ history[6] = Result(NoDeployed) /\ history[6].classification = "not-assessed"
-    /\ history[7] = Result(Iops) /\ history[7].classification = "priced"
-    /\ history[7].savings = 56000
-    /\ public_result = history[7] /\ consumer_result = history[7]
+    /\ history[5] = Result(Serverless) /\ history[5].classification = "priced"
+    /\ history[6] = Result(Protected) /\ history[6].classification = "protected"
+    /\ history[6].savings = 0
+    /\ history[7] = Result(Serverless) /\ history[7].classification = "priced"
+    /\ history[8] = Result(NoDeployed) /\ history[8].classification = "not-assessed"
+    /\ history[9] = Result(Serverless) /\ history[9].classification = "priced"
+    /\ history[10] = Result(NoAwsSource) /\ history[10].classification = "priced"
+    /\ consumer_history[10] = BoundaryResult(NoAwsSource)
+    /\ consumer_history[10].classification = "not-assessed"
+    /\ consumer_history[10].savings = 0
+    /\ history[11] = Result(Serverless) /\ history[11].classification = "priced"
+    /\ history[12] = Result(NoDependencyScope) /\ history[12].classification = "priced"
+    /\ consumer_history[12] = BoundaryResult(NoDependencyScope)
+    /\ consumer_history[12].classification = "not-assessed"
+    /\ consumer_history[12].savings = 0
+    /\ history[13] = Result(Serverless) /\ history[13].classification = "priced"
+    /\ history[14] = Result(NoObservation) /\ history[14].classification = "priced"
+    /\ consumer_history[14] = BoundaryResult(NoObservation)
+    /\ consumer_history[14].classification = "not-assessed"
+    /\ consumer_history[14].savings = 0
+    /\ history[15] = Result(Serverless) /\ history[15].classification = "priced"
+    /\ history[16] = Result(Iops) /\ history[16].classification = "priced"
+    /\ history[16].savings = 56000
+    /\ public_result = history[16]
+    /\ consumer_result = BoundaryResult(Iops)
+    /\ consumer_history[16] = BoundaryResult(Iops)
+    /\ consumer_history[11] = BoundaryResult(Serverless)
+    /\ consumer_history[13] = BoundaryResult(Serverless)
+    /\ consumer_history[15] = BoundaryResult(Serverless)
+    /\ consumer_history[10].classification = "not-assessed"
+    /\ consumer_history[10].savings = 0
+    /\ consumer_history[12].classification = "not-assessed"
+    /\ consumer_history[12].savings = 0
+    /\ consumer_history[14].classification = "not-assessed"
+    /\ consumer_history[14].savings = 0
     /\ publication = <<56000>>
 
 BindingWitness ==
@@ -297,7 +388,8 @@ BindingWitness ==
     /\ history[3].classification = "unpriced" /\ history[3].savings = 0
     /\ history[4] = Result(EarlySameDayOffer)
     /\ history[4].classification = "priced" /\ history[4].savings = 56000
-    /\ public_result = history[4] /\ consumer_result = history[4]
+    /\ public_result = history[4]
+    /\ consumer_result = BoundaryResult(EarlySameDayOffer)
     /\ publication = <<56000>>
 
 NotReachedBinding == ~BindingWitness
@@ -309,7 +401,8 @@ EdgeWitness ==
     /\ history[1].classification = "below-threshold" /\ history[1].savings = 0
     /\ history[2] = Result(IopsAtThreshold)
     /\ history[2].classification = "below-threshold" /\ history[2].savings = 0
-    /\ public_result = history[2] /\ consumer_result = history[2]
+    /\ public_result = history[2]
+    /\ consumer_result = BoundaryResult(IopsAtThreshold)
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
