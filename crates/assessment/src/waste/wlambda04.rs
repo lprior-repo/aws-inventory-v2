@@ -218,7 +218,7 @@ pub fn assess_lambda_bound(
     rates: LambdaRates,
 ) -> LambdaAssessment {
     let mut accepted: Vec<LambdaInput> = Vec::new();
-    let mut validity = Vec::new();
+    let mut validity: Vec<bool> = Vec::new();
     let mut validity_reasons = Vec::new();
     for input in inputs {
         let provisional = LambdaResult {
