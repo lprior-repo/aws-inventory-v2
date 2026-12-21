@@ -260,7 +260,12 @@ fn threshold_exact_and_either_side() {
         }
     );
     assert_eq!(
-        classify(CheckId::ExcessWriteUnits, write_ev(10, 0, 1, 1), rates, 7300),
+        classify(
+            CheckId::ExcessWriteUnits,
+            write_ev(10, 0, 1, 1),
+            rates,
+            7300
+        ),
         Classification::Priced {
             monthly_savings: 7300
         }
@@ -344,11 +349,15 @@ fn dimension_specific_hourly_rates_price_each_id_independently() {
     assert_eq!(assessment.publication().len(), 2);
     assert_eq!(
         assessment.items()[0].classification,
-        Classification::Priced { monthly_savings: 14_600 }
+        Classification::Priced {
+            monthly_savings: 14_600
+        }
     );
     assert_eq!(
         assessment.items()[1].classification,
-        Classification::Priced { monthly_savings: 21_900 }
+        Classification::Priced {
+            monthly_savings: 21_900
+        }
     );
     assert_eq!(assessment.priced_total_monthly_savings(), 36_500);
 

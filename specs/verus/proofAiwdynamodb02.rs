@@ -15,13 +15,11 @@ use wdynamodb02::*;
 /// both dimensions, matching the equal-rate native consumer fixtures.
 exec fn rates_resolved() -> (result: DynamoDbRates)
     ensures
-        result.usd_micros_per_rcu_hour == Some(1i128)
-            && result.usd_micros_per_wcu_hour == Some(1i128),
+        result.usd_micros_per_rcu_hour == Some(1i128) && result.usd_micros_per_wcu_hour == Some(
+            1i128,
+        ),
 {
-    DynamoDbRates {
-        usd_micros_per_rcu_hour: Some(1i128),
-        usd_micros_per_wcu_hour: Some(1i128),
-    }
+    DynamoDbRates { usd_micros_per_rcu_hour: Some(1i128), usd_micros_per_wcu_hour: Some(1i128) }
 }
 
 /// Concrete threshold fixture shared by the witnesses and the tests.
@@ -158,10 +156,7 @@ fn witness_missing_rate_not_assessed() {
         reveal(minimum_lookback_valid_spec);
         reveal(resolved_rate_spec);
     }
-    let rates = DynamoDbRates {
-        usd_micros_per_rcu_hour: None,
-        usd_micros_per_wcu_hour: None,
-    };
+    let rates = DynamoDbRates { usd_micros_per_rcu_hour: None, usd_micros_per_wcu_hour: None };
     let t = threshold();
     let result = classify(CheckId::ExcessReadUnits, read_ev(100, 10, 744, 744), rates, t);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
@@ -227,6 +222,24 @@ fn witness_missing_deployed_identity_not_assessed() {
         ..read_ev(100, 10, 744, 744)
     };
     let result = classify(CheckId::ExcessReadUnits, evidence, rates, t);
+    assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
+}
+
+/// Missing identity never prices either dimension.
+fn witness_missing_deployed_identity_write_not_assessed() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_dimension_spec);
+        reveal(dimension_for_check_spec);
+        reveal(threshold_classification_spec);
+        reveal(quantities_valid_spec);
+        reveal(minimum_lookback_valid_spec);
+        reveal(resolved_rate_spec);
+    }
+    let rates = rates_resolved();
+    let t = threshold();
+    let evidence = DynamoDbEvidence { deployed_resource_digest: None, ..write_ev(50, 5, 744, 744) };
+    let result = classify(CheckId::ExcessWriteUnits, evidence, rates, t);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
 }
 

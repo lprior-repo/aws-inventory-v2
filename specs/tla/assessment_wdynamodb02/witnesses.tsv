@@ -3,4 +3,5 @@ AssessmentWdynamodb02.failure.expect-violation.cfg	12	Invariant NotReachedFailur
 AssessmentWdynamodb02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWdynamodb02.zero.expect-violation.cfg	12	Invariant NotReachedZero is violated.
 AssessmentWdynamodb02.negative-lookback.expect-violation.cfg	12	Invariant NotReachedNegativeLookback is violated.
+AssessmentWdynamodb02.missing-digest.expect-violation.cfg	12	Invariant NotReachedMissingDigest is violated.
 AssessmentWdynamodb02.aggregate-overflow.expect-violation.cfg	12	Invariant NotReachedAggregateOverflow is violated.

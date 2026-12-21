@@ -22,7 +22,10 @@ fn batch_report_prices_distinct_dimension_rates_and_retention_blocks_only_affect
     let report = assess_dynamodb(&view, &request(adverse, rates));
     assert_eq!(report.items().len(), 2);
     assert_eq!(report.publication().len(), 1);
-    assert_eq!(report.items()[0].classification, Classification::NotEligible);
+    assert_eq!(
+        report.items()[0].classification,
+        Classification::NotEligible
+    );
     assert_eq!(
         report.items()[1].classification,
         Classification::Priced {
@@ -129,10 +132,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         let keys = view_keys(&inputs);
         let finding_refs: Vec<_> = findings.iter().collect();
         let view = view_for(&finding_refs, &keys).expect("valid current view");
-        let assessment = assess_dynamodb(
-            &view,
-            &request(vec![deployed.clone()], rates),
-        );
+        let assessment = assess_dynamodb(&view, &request(vec![deployed.clone()], rates));
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(assessment.items()[0].check, check);
@@ -214,10 +214,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
 
         let mut stale_input = deployed.clone();
         stale_input.binding.period += 1;
-        let stale = assess_dynamodb(
-            &view,
-            &request(vec![stale_input], rates),
-        );
+        let stale = assess_dynamodb(&view, &request(vec![stale_input], rates));
         assert_eq!(
             stale.items()[0].classification,
             Classification::NotAssessed(NotAssessedReason::InvalidBinding)

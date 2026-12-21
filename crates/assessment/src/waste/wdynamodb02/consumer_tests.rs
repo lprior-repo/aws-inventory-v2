@@ -1,4 +1,73 @@
 #[test]
+fn missing_deployed_digest_blocks_pricing_then_same_subject_recovers_through_consumer() {
+    for (check, subject, valid_evidence) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-digest-recovery-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-digest-recovery-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ] {
+        let valid_input = input(check, subject, valid_evidence);
+        let view_inputs = [valid_input.clone()];
+        let findings = view_findings(&view_inputs);
+        let keys = view_keys(&view_inputs);
+        let refs: Vec<_> = findings.iter().collect();
+        let view = view_for(&refs, &keys).expect("deployed fixture");
+        let rates = DynamoDbRates::resolved(1);
+        let valid = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(valid.publication().len(), 1);
+        assert_eq!(valid.priced_total_monthly_savings(), 7_300);
+        let valid_recs = current_recommendations(&view, &valid);
+        assert_eq!(valid_recs.len(), 1);
+
+        let missing_digest = input(
+            check,
+            subject,
+            DynamoDbEvidence {
+                deployed_resource_digest: None,
+                ..valid_evidence
+            },
+        );
+        let rejected = assess_dynamodb(&view, &request(vec![missing_digest], rates));
+        assert_eq!(
+            rejected.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+        );
+        assert!(rejected.publication().is_empty());
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let rejected_recs = current_recommendations(&view, &rejected);
+        assert_eq!(rejected_recs.len(), 1);
+        assert_eq!(
+            rejected_recs[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingDeployedIdentity
+            }
+        );
+        assert!(
+            savings_input(
+                &view,
+                &rejected,
+                &rejected_recs[0],
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("missing identity cannot create savings input")
+            .is_none()
+        );
+
+        let recovered = assess_dynamodb(&view, &request(vec![valid_input], rates));
+        assert_eq!(recovered, valid);
+        assert_eq!(current_recommendations(&view, &recovered), valid_recs);
+    }
+}
+
+#[test]
 fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
     let rates = DynamoDbRates::resolved(1);
     let missing_rates = DynamoDbRates {

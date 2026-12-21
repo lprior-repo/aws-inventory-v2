@@ -14,9 +14,9 @@ Checks == {"excess-read-units", "excess-write-units"}
 Dimensions == {"read", "write"}
 Classifications == {"priced", "below-threshold", "not-assessed", "invalid-quantity",
                     "missing-observation-hours", "missing-lookback-hours",
-                    "not-eligible", "conflicting-duplicate"}
+                    "missing-deployed-identity", "not-eligible", "conflicting-duplicate"}
 NotAssessedClasses == {"not-assessed", "invalid-quantity", "missing-observation-hours",
-                       "missing-lookback-hours"}
+                       "missing-lookback-hours", "missing-deployed-identity"}
 Missing == -1
 Negative == -2
 \* 744 hours is a full month lookback; 743 is one hour short of it.
@@ -72,11 +72,11 @@ BindingShapeValid(binding) ==
 ReadEv(dimension, provisioned, consumed, hours, lookback, on_demand) ==
     [dimension |-> dimension, provisioned |-> provisioned,
      consumed |-> consumed, hours |-> hours, lookback |-> lookback,
-     on_demand |-> on_demand]
+     on_demand |-> on_demand, digest_present |-> TRUE]
 WriteEv(dimension, provisioned, consumed, hours, lookback, on_demand) ==
     [dimension |-> dimension, provisioned |-> provisioned,
      consumed |-> consumed, hours |-> hours, lookback |-> lookback,
-     on_demand |-> on_demand]
+     on_demand |-> on_demand, digest_present |-> TRUE]
 
 FullRates == [readKnown |-> TRUE, readRate |-> 2,
               writeKnown |-> TRUE, writeRate |-> 3]
@@ -110,6 +110,14 @@ ReadConflictInvalidFirst == BoundInput(
     "excess-read-units", [ReadBinding EXCEPT !.period = 19])
 WritePriced == Input(WriteEv("write", 50, 5, 744, 744, FALSE), FullRates,
                      "excess-write-units")
+ReadMissingDigest == BoundInput(
+    [ReadEv("read", 100, 10, 745, 744, FALSE) EXCEPT !.digest_present = FALSE],
+    FullRates, "excess-read-units", ReadBinding)
+WriteMissingDigest == BoundInput(
+    [WriteEv("write", 50, 5, 744, 744, FALSE) EXCEPT !.digest_present = FALSE],
+    FullRates, "excess-write-units", WriteBinding)
+ReadMissingDigestRecovery == ReadPriced
+MissingDigestCalls == <<ReadPriced, ReadMissingDigest, ReadMissingDigestRecovery>>
 ReadOverflowPriced == Input(ReadEv("read", OverflowExcess, 0, 1, 1, FALSE), UnitRates,
                             "excess-read-units")
 WriteOverflowPriced == Input(WriteEv("write", OverflowExcess, 0, 1, 1, FALSE), UnitRates,
@@ -219,6 +227,7 @@ BindingCalls ==
       WriteOtherSource, WriteOtherPeriod, WriteOtherRef, WriteOtherStable>>
 
 AllInputs == {ReadPriced, ReadPricedAt2, ReadLongSample, WritePriced,
+              ReadMissingDigest, WriteMissingDigest,
               WritePricedDistinct, ReadBoundary, WriteBoundary,
               ReadAbove, ReadBelow, WriteBelow, ReadOverflowPriced, WriteOverflowPriced,
               ReadNoRate, WriteNoRate, ReadNegativeRate, ReadShortLookback,
@@ -246,8 +255,9 @@ QuantitiesValid(input) ==
 \* strictly positive cost at or above the threshold prices; anything else,
 \* including cost 0 at threshold 0, does not.
 Classify(input) ==
-    IF input.ev.dimension # (IF input.check = "excess-read-units"
-                             THEN "read" ELSE "write")
+    IF ~input.ev.digest_present THEN "missing-deployed-identity"
+    ELSE IF input.ev.dimension # (IF input.check = "excess-read-units"
+                                  THEN "read" ELSE "write")
     THEN "not-eligible"
     ELSE IF input.ev.on_demand THEN "not-eligible"
     ELSE IF ~RequiredPresent(input) THEN "not-assessed"
@@ -343,6 +353,7 @@ Calls ==
       [] Scenario = "zero" -> ZeroCalls
       [] Scenario = "negative-lookback" ->
            <<ReadNegativeLookback, ReadPriced, WriteNegativeLookback, WritePriced>>
+      [] Scenario = "missing-digest" -> MissingDigestCalls
       [] OTHER -> <<ReadBoundary, ReadAbove, ReadBelow>>
 
 CallLimit == Len(Calls)
@@ -411,6 +422,26 @@ TypeOK ==
        \cup {ReportBatchPublication(<<Result(ReadPriced),
                                      Result(WritePriced)>>)})
 
+MissingDigestRejected ==
+    /\ Classify(ReadMissingDigest) = "missing-deployed-identity"
+    /\ PricedSavings(ReadMissingDigest) = 0
+    /\ Classify(WriteMissingDigest) = "missing-deployed-identity"
+    /\ PricedSavings(WriteMissingDigest) = 0
+    /\ Result(ReadMissingDigest).classification = "missing-deployed-identity"
+    /\ Result(WriteMissingDigest).classification = "missing-deployed-identity"
+    /\ (Scenario = "missing-digest" /\ phase = "done" =>
+        /\ history[1] = Result(ReadPriced)
+        /\ history[1].classification = "priced"
+        /\ history[2] = Result(ReadMissingDigest)
+        /\ history[2].classification = "missing-deployed-identity"
+        /\ history[2].savings = 0
+        /\ history[3] = Result(ReadPriced)
+        /\ history[3].classification = "priced"
+        /\ history[3].savings = 131400
+        /\ public_result = history[3]
+        /\ consumer_result = ConsumeResult(history[3])
+        /\ publication = <<ReportPublication(ReadPriced)>>)
+
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
         (Classify(input) # "not-eligible" =>
@@ -433,6 +464,10 @@ EligibilityIsolatesCheck ==
 
 ThresholdEitherSide ==
     /\ MonthlyCost(ReadBoundary) = 7300
+    /\ Classify(ReadMissingDigest) = "missing-deployed-identity"
+    /\ Classify(WriteMissingDigest) = "missing-deployed-identity"
+    /\ PricedSavings(ReadMissingDigest) = 0
+    /\ PricedSavings(WriteMissingDigest) = 0
     /\ Classify(ReadBoundary) = "priced"
     /\ MonthlyCost(WriteBoundary) = 7300
     /\ Classify(WriteBoundary) = "priced"
@@ -445,6 +480,7 @@ ThresholdEitherSide ==
         (Classify(input) = "priced" <=>
             (input.ev.dimension = (IF input.check = "excess-read-units"
                                    THEN "read" ELSE "write")
+             /\ input.ev.digest_present
              /\ ~input.ev.on_demand
              /\ RequiredPresent(input)
              /\ input.ev.hours > 0
@@ -482,6 +518,10 @@ ZeroHoursRejected ==
     /\ PricedSavings(WriteZeroHoursAndLookback) = 0
 
 NotAssessedHasNoSavings ==
+    /\ Classify(ReadMissingDigest) = "missing-deployed-identity"
+    /\ PricedSavings(ReadMissingDigest) = 0
+    /\ Classify(WriteMissingDigest) = "missing-deployed-identity"
+    /\ PricedSavings(WriteMissingDigest) = 0
     /\ Classify(ReadNoRate) = "not-assessed" /\ PricedSavings(ReadNoRate) = 0
     /\ Classify(WriteNoRate) = "not-assessed" /\ PricedSavings(WriteNoRate) = 0
     /\ Classify(ReadNegativeRate) = "not-assessed"
@@ -522,6 +562,8 @@ HistoryMatchesCalls ==
     /\ (Scenario \notin ConflictScenarios =>
         \A i \in 1..Len(history) : history[i] = Result(Calls[i]))
     /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Scenario = "missing-digest" /\ phase = "done" =>
+        history = <<Result(ReadPriced), Result(ReadMissingDigest), Result(ReadPriced)>>)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
     /\ (Scenario = "rate-revision" /\ phase = "done" =>
         /\ public_result.classification = "priced"
@@ -606,6 +648,18 @@ AggregateOverflowWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ AggregateOverflowEvidence
+
+MissingDigestWitness ==
+    /\ Scenario = "missing-digest"
+    /\ phase = "done"
+    /\ history = <<Result(ReadPriced), Result(ReadMissingDigest), Result(ReadPriced)>>
+    /\ history[2].classification = "missing-deployed-identity"
+    /\ history[2].savings = 0
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 131400
+    /\ public_result = history[3]
+    /\ consumer_result = ConsumeResult(history[3])
+    /\ publication = <<ReportPublication(ReadPriced)>>
 
 NegativeLookbackWitness ==
     /\ Scenario = "negative-lookback"
@@ -735,6 +789,7 @@ NotReachedRateRevision == ~RateRevisionWitness
 NotReachedRateInvalidation == ~RateInvalidationWitness
 NotReachedZero == ~ZeroWitness
 NotReachedNegativeLookback == ~NegativeLookbackWitness
+NotReachedMissingDigest == ~MissingDigestWitness
 NotReachedAggregateOverflow == ~AggregateOverflowWitness
 
 =============================================================================
