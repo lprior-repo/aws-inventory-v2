@@ -12,6 +12,8 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use crate::evidence::fact::EvidenceReference;
+
 /// Stable check IDs — one per Containers waste signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +108,8 @@ pub struct ContainersEvidence {
     pub observed_peak_tasks: i128,
     /// Period of the underlying ECS and CloudWatch observations.
     pub period: u64,
+    /// Exact evidence reference for the ECS and CloudWatch observation set.
+    pub evidence_reference: EvidenceReference,
     /// Proven age in days of the underutilized/excess state.
     pub age_days: i128,
     /// Service deletion protection or retention tag; blocks cleanup guidance.
@@ -224,12 +228,17 @@ pub struct ContainersRequest {
     pub policy: ContainersPolicy,
 }
 
-/// Published assessment boundary output. The total is produced only when the
-/// sum of priced savings fits `i128`; any overflow fails closed and is
-/// reported, never silently capped.
+/// Published assessment boundary output. Its private state can only be created
+/// by `assess_containers`; consumers receive read-only views of the result.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ContainersAssessment {
+pub struct ContainersAssessment {
+    state: ContainersAssessmentState,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ContainersAssessmentState {
     Total {
         items: Vec<ContainersResult>,
         priced_total_monthly_savings: i128,
@@ -238,6 +247,49 @@ pub enum ContainersAssessment {
     Overflow {
         items: Vec<ContainersResult>,
     },
+}
+
+impl ContainersAssessment {
+    pub(super) fn total_state(&self) -> Option<(&[ContainersResult], &[ContainersResult])> {
+        match &self.state {
+            ContainersAssessmentState::Total { items, publication, .. } => {
+                Some((items, publication))
+            }
+            ContainersAssessmentState::Overflow { .. } => None,
+        }
+    }
+
+    /// Every deduplicated input result, including unpublished classifications.
+    pub fn items(&self) -> &[ContainersResult] {
+        match &self.state {
+            ContainersAssessmentState::Total { items, .. }
+            | ContainersAssessmentState::Overflow { items } => items,
+        }
+    }
+
+    /// Priced results authorized for publication, empty if aggregate overflowed.
+    pub fn publication(&self) -> &[ContainersResult] {
+        match &self.state {
+            ContainersAssessmentState::Total { publication, .. } => publication,
+            ContainersAssessmentState::Overflow { .. } => &[],
+        }
+    }
+
+    /// Total priced savings, or `None` when aggregate overflow prevented publication.
+    pub fn priced_total_monthly_savings(&self) -> Option<i128> {
+        match &self.state {
+            ContainersAssessmentState::Total {
+                priced_total_monthly_savings,
+                ..
+            } => Some(*priced_total_monthly_savings),
+            ContainersAssessmentState::Overflow { .. } => None,
+        }
+    }
+
+    /// Whether the aggregate could not be represented and publication was withheld.
+    pub const fn overflowed(&self) -> bool {
+        matches!(&self.state, ContainersAssessmentState::Overflow { .. })
+    }
 }
 
 #[cfg(inventory_verus)]
@@ -624,13 +676,13 @@ pub fn classify_batch(
 /// capped.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match result {
-        ContainersAssessment::Total { priced_total_monthly_savings, publication, .. } => {
+    match result.state {
+        ContainersAssessmentState::Total { priced_total_monthly_savings, publication, .. } => {
             &&& priced_total_monthly_savings >= 0
             &&& forall|index: int| 0 <= index < publication@.len() ==>
                 publication@[index].classification is Priced
         },
-        ContainersAssessment::Overflow { items } =>
+        ContainersAssessmentState::Overflow { items } =>
             forall|index: int| 0 <= index < items@.len() ==>
                 classify_model(
                     items@[index].check,
@@ -653,16 +705,22 @@ pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
         if let Classification::Priced { monthly_savings } = item.classification {
             let total = match priced_total_monthly_savings.checked_add(monthly_savings) {
                 Some(total) => total,
-                None => return ContainersAssessment::Overflow { items },
+                None => {
+                    return ContainersAssessment {
+                        state: ContainersAssessmentState::Overflow { items },
+                    };
+                }
             };
             priced_total_monthly_savings = total;
             publication.push(item.clone());
         }
     }
-    ContainersAssessment::Total {
-        items,
-        priced_total_monthly_savings,
-        publication,
+    ContainersAssessment {
+        state: ContainersAssessmentState::Total {
+            items,
+            priced_total_monthly_savings,
+            publication,
+        },
     }
 }
 

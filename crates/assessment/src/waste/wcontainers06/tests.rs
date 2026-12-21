@@ -1,5 +1,9 @@
 use super::*;
 
+fn fixture_evidence_reference() -> EvidenceReference {
+    EvidenceReference::from_bytes([29; 32])
+}
+
 fn service_ev(
     memory_observed: bool,
     provisioned_mib: i128,
@@ -18,6 +22,7 @@ fn service_ev(
         desired_count: desired,
         observed_peak_tasks: peak,
         period: 17,
+        evidence_reference: fixture_evidence_reference(),
         age_days,
         protected: false,
     }
@@ -32,6 +37,7 @@ fn cluster_ev() -> ContainersEvidence {
         tasks_observed: true,
         desired_count: 10,
         observed_peak_tasks: 0,
+        evidence_reference: fixture_evidence_reference(),
         age_days: 45,
         period: 17,
         protected: false,
@@ -201,14 +207,12 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
             vec![first, conflicting],
             ContainersRates::resolved(1, 10),
         ));
-        let ContainersAssessment::Total {
-            items,
-            priced_total_monthly_savings,
-            publication,
-        } = outcome
-        else {
-            panic!("conflicting duplicates must not overflow");
-        };
+        assert!(!outcome.overflowed());
+        let items = outcome.items();
+        let publication = outcome.publication();
+        let priced_total_monthly_savings = outcome
+            .priced_total_monthly_savings()
+            .expect("non-overflowed assessment has a total");
         assert_eq!(items.len(), 1);
         assert!(items.first().is_some_and(|item| {
             item.check == check
@@ -440,14 +444,9 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         vec![memory_input("svc-1", 10), desired_input("svc-2", 2)],
         ContainersRates::resolved(1, 10),
     ));
-    let (items, publication, total) = match valid {
-        ContainersAssessment::Total {
-            items,
-            publication,
-            priced_total_monthly_savings,
-        } => (items, publication, priced_total_monthly_savings),
-        ContainersAssessment::Overflow { .. } => return,
-    };
+    let items = valid.items();
+    let publication = valid.publication();
+    let total = valid.priced_total_monthly_savings().expect("valid total");
     assert_eq!(items.len(), 2);
     assert_eq!(publication.len(), 2);
     assert_eq!(total, 30);
@@ -464,15 +463,10 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
             task_per_task_month: None,
         },
     ));
-    assert!(matches!(&rejected, ContainersAssessment::Total { .. }));
-    let (items, publication, total) = match rejected {
-        ContainersAssessment::Total {
-            items,
-            publication,
-            priced_total_monthly_savings,
-        } => (items, publication, priced_total_monthly_savings),
-        ContainersAssessment::Overflow { .. } => return,
-    };
+    assert!(!rejected.overflowed());
+    let items = rejected.items();
+    let publication = rejected.publication();
+    let total = rejected.priced_total_monthly_savings().expect("valid total");
     assert_eq!(total, 0);
     assert!(publication.is_empty());
     assert!(
@@ -495,15 +489,8 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         ],
         ContainersRates::resolved(1, 10),
     ));
-    assert!(matches!(&mixed, ContainersAssessment::Total { .. }));
-    let (publication, total) = match mixed {
-        ContainersAssessment::Total {
-            publication,
-            priced_total_monthly_savings,
-            ..
-        } => (publication, priced_total_monthly_savings),
-        ContainersAssessment::Overflow { .. } => return,
-    };
+    let publication = mixed.publication();
+    let total = mixed.priced_total_monthly_savings().expect("valid total");
     assert!(
         publication
             .first()
@@ -531,7 +518,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));
     overflow_request.policy.memory_threshold = 1;
     let overflow = assess_containers(&overflow_request);
-    assert!(matches!(overflow, ContainersAssessment::Overflow { .. }));
+    assert!(overflow.overflowed());
 }
 
 // =====================================================================
@@ -577,6 +564,39 @@ mod bridge_tests {
 
     fn container_finding(rule: &[u8], period: u64) -> Finding {
         container_finding_for(rule, period, SUBJECT)
+    }
+
+    fn container_finding_with_reference(
+        rule: &[u8],
+        period: u64,
+        reference: [u8; 32],
+    ) -> Finding {
+        let context = EvidenceContext::known(Eligibility::Eligible, SUBJECT_SCOPE)
+            .expect("valid scope");
+        let envelope = Envelope::new(
+            context,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 4_000_000 },
+        )
+        .expect("valid envelope");
+        let evidence_source = if rule == RULE_DESIRED {
+            CheckId::ExcessDesiredMinimum.finding_source()
+        } else {
+            CheckId::UnderutilizedEcsMemory.finding_source()
+        };
+        Finding::new(
+            rule,
+            b"1",
+            SUBJECT,
+            evidence_source,
+            EvidenceReference::from_bytes(reference),
+            period,
+            envelope,
+        )
+        .expect("valid finding")
     }
 
     fn container_finding_for(rule: &[u8], period: u64, subject: &[u8]) -> Finding {
@@ -631,7 +651,7 @@ mod bridge_tests {
             b"1",
             subject,
             evidence_source,
-            EvidenceReference::from_bytes([29; 32]),
+            fixture_evidence_reference(),
             period,
             envelope,
         )
@@ -757,13 +777,9 @@ mod bridge_tests {
     }
 
     fn only_item(assessment: &ContainersAssessment) -> &ContainersResult {
-        match assessment {
-            ContainersAssessment::Total { items, .. } => {
-                assert_eq!(items.len(), 1);
-                items.first().expect("one assessed item")
-            }
-            ContainersAssessment::Overflow { .. } => panic!("unexpected assessment overflow"),
-        }
+        assert!(!assessment.overflowed(), "unexpected assessment overflow");
+        assert_eq!(assessment.items().len(), 1);
+        assessment.items().first().expect("one assessed item")
     }
 
     fn project(assessment: &ContainersAssessment, check: CheckId, amount: Option<&str>) -> String {
@@ -825,11 +841,8 @@ mod bridge_tests {
                 vec![input.clone()],
                 ContainersRates::resolved(1, 10),
             ));
-            let ContainersAssessment::Total { publication, .. } = &valid else {
-                panic!("valid assessment must not overflow");
-            };
-            assert_eq!(publication.len(), 1);
-            let published = publication.first().expect("one published item");
+            assert_eq!(valid.publication().len(), 1);
+            let published = valid.publication().first().expect("one published item");
             assert_eq!(published.check, check);
             assert_eq!(published.evidence, evidence);
             assert_eq!(
@@ -855,16 +868,9 @@ mod bridge_tests {
                 vec![rejected_input],
                 ContainersRates::resolved(1, 10),
             ));
-            let ContainersAssessment::Total {
-                priced_total_monthly_savings,
-                publication,
-                ..
-            } = &rejected
-            else {
-                panic!("missing observation must not overflow");
-            };
-            assert_eq!(*priced_total_monthly_savings, 0);
-            assert!(publication.is_empty());
+            assert!(!rejected.overflowed());
+            assert_eq!(rejected.priced_total_monthly_savings(), Some(0));
+            assert!(rejected.publication().is_empty());
             let unknown = only_item(&rejected);
             assert_eq!(unknown.check, check);
             assert_eq!(
@@ -959,13 +965,10 @@ mod bridge_tests {
             assert_eq!(recovered.csv(), expected);
             assert!(recovered.unknown_scope().is_empty());
             assert!(recovered.unpriced().is_empty());
-            let ContainersAssessment::Total { publication, .. } = &assessment else {
-                panic!("valid assessment must not overflow");
-            };
-            assert_eq!(publication.len(), 1);
-            assert_eq!(publication[0].check, check);
+            assert_eq!(assessment.publication().len(), 1);
+            assert_eq!(assessment.publication()[0].check, check);
             assert_eq!(
-                publication[0].classification,
+                assessment.publication()[0].classification,
                 Classification::Priced {
                     monthly_savings: savings
                 }
@@ -1021,13 +1024,10 @@ mod bridge_tests {
             let recovered = public_batch_report(&accepted_assessment, &valid_view);
             assert_eq!(recovered, accepted);
             assert_eq!(recovered.csv(), expected);
-            let ContainersAssessment::Total { publication, .. } = &accepted_assessment else {
-                panic!("valid assessment must not overflow");
-            };
-            assert_eq!(publication.len(), 1);
-            assert_eq!(publication[0].check, check);
+            assert_eq!(accepted_assessment.publication().len(), 1);
+            assert_eq!(accepted_assessment.publication()[0].check, check);
             assert_eq!(
-                publication[0].classification,
+                accepted_assessment.publication()[0].classification,
                 Classification::Priced {
                     monthly_savings: savings
                 }
@@ -1045,19 +1045,12 @@ mod bridge_tests {
             vec![earlier, later],
             ContainersRates::resolved(1, 10),
         ));
-        let ContainersAssessment::Total {
-            items,
-            publication,
-            priced_total_monthly_savings,
-        } = assessment
-        else {
-            panic!("conflicting observation periods do not overflow");
-        };
-        assert_eq!(items.len(), 1);
-        assert_eq!(publication.len(), 0);
-        assert_eq!(priced_total_monthly_savings, 0);
+        assert!(!assessment.overflowed());
+        assert_eq!(assessment.items().len(), 1);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), Some(0));
         assert_eq!(
-            items[0].classification,
+            assessment.items()[0].classification,
             Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
         );
     }
@@ -1071,14 +1064,9 @@ mod bridge_tests {
             vec![first, second],
             ContainersRates::resolved(1, 10),
         ));
-        let ContainersAssessment::Total {
-            items, publication, ..
-        } = &assessment
-        else {
-            panic!("conflicting periods do not overflow");
-        };
-        assert_eq!(items.len(), 1);
-        assert!(publication.is_empty());
+        assert!(!assessment.overflowed());
+        assert_eq!(assessment.items().len(), 1);
+        assert!(assessment.publication().is_empty());
         assert_eq!(
             only_item(&assessment).classification,
             Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
@@ -1170,6 +1158,80 @@ mod bridge_tests {
         );
         assert!(recovered.unpriced().is_empty());
         assert!(recovered.unknown_scope().is_empty());
+    }
+
+    #[test]
+    fn assessment_publication_is_read_only_and_rejects_foreign_evidence() {
+        let assessment = memory_assessment();
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(assessment.priced_total_monthly_savings(), Some(10));
+        assert!(!assessment.overflowed());
+
+        let key = resource_key();
+        let forged_reference = container_finding_with_reference(RULE_MEMORY, 17, [30; 32]);
+        let view = view_for(
+            &forged_reference,
+            &key,
+            forged_reference.evidence_source(),
+            SectionStatus::Complete,
+        );
+        assert_eq!(public_batch_report(&assessment, &view).csv(), SAVINGS_CSV_HEADER);
+    }
+
+    #[test]
+    fn public_bridge_rejects_a_different_evidence_reference_for_the_same_period() {
+        let assessment = assess_containers(&request(
+            vec![memory_input("svc-1", 10)],
+            ContainersRates::resolved(1, 10),
+        ));
+        let key = resource_key();
+        let mismatched = container_finding_with_reference(RULE_MEMORY, 17, [30; 32]);
+        let mismatched_view = view_for(
+            &mismatched,
+            &key,
+            mismatched.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let binding = mismatched_view.findings().next().expect("finding is in view");
+        assert!(ClassifiedSubject::from_publication(&assessment, binding).is_none());
+        assert_eq!(
+            public_batch_report(&assessment, &mismatched_view).csv(),
+            SAVINGS_CSV_HEADER
+        );
+
+        let matching = container_finding(RULE_MEMORY, 17);
+        let matching_view = view_for(
+            &matching,
+            &key,
+            matching.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let matching_binding = matching_view
+            .findings()
+            .next()
+            .expect("matching finding in view");
+        let subject = ClassifiedSubject::from_publication(&assessment, matching_binding)
+            .expect("exact assessment evidence reference is published");
+        let mismatched_binding = mismatched_view
+            .findings()
+            .next()
+            .expect("finding is in view");
+        assert!(matches!(
+            recommendation_input(
+                mismatched_binding,
+                &subject,
+                Some("0.10"),
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(ProjectionError::SubjectMismatch)
+        ));
+        let recovered = public_batch_report(&assessment, &matching_view);
+        assert_eq!(
+            recovered.csv(),
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
+        );
     }
 
     #[test]
@@ -1282,16 +1344,9 @@ mod bridge_tests {
             input.evidence.protected = true;
             let rejected =
                 assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
-            let ContainersAssessment::Total {
-                priced_total_monthly_savings,
-                publication,
-                ..
-            } = &rejected
-            else {
-                panic!("protected service must not overflow");
-            };
-            assert_eq!(*priced_total_monthly_savings, 0);
-            assert!(publication.is_empty());
+            assert!(!rejected.overflowed());
+            assert_eq!(rejected.priced_total_monthly_savings(), Some(0));
+            assert!(rejected.publication().is_empty());
             let item = only_item(&rejected);
             assert_eq!(item.check, check);
             assert_eq!(item.classification, Classification::NotEligible);
@@ -1321,9 +1376,8 @@ mod bridge_tests {
         let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));
         overflow_request.policy.memory_threshold = 1;
         let overflow = assess_containers(&overflow_request);
-        let ContainersAssessment::Overflow { items } = &overflow else {
-            panic!("two priced inputs must overflow their aggregate");
-        };
+        assert!(overflow.overflowed(), "two priced inputs must overflow their aggregate");
+        let items = overflow.items();
         assert_eq!(items.len(), 2);
         assert!(
             items

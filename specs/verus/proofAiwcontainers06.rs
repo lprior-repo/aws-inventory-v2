@@ -1,4 +1,18 @@
 #![feature(proc_macro_hygiene)]
+mod evidence {
+    pub mod fact {
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct EvidenceReference([u8; 32]);
+
+        #[cfg_attr(inventory_verus, verus_verify)]
+        impl EvidenceReference {
+            pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+                Self(bytes)
+            }
+        }
+    }
+}
 #[path = "../../crates/assessment/src/waste/wcontainers06.rs"]
 mod wcontainers06;
 
@@ -29,6 +43,7 @@ pub open spec fn svc_ev(
         desired_count: desired,
         observed_peak_tasks: peak_tasks,
         period: 17,
+        evidence_reference: crate::evidence::fact::EvidenceReference::from_bytes([29; 32]),
         age_days: age,
         protected: false,
     }
@@ -44,6 +59,7 @@ pub open spec fn cluster_ev() -> ContainersEvidence {
         desired_count: 10,
         observed_peak_tasks: 0,
         period: 17,
+        evidence_reference: crate::evidence::fact::EvidenceReference::from_bytes([29; 32]),
         age_days: 45,
         protected: false,
     }

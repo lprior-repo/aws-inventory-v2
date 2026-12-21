@@ -2,7 +2,7 @@
 //! (underutilized ECS memory, excess desired minimum) into the existing
 //! savings CSV path.
 //!
-//! Bridge only: an item in the actual `Total.publication` plus the caller's
+//! Bridge only: an item in the assessment's private publication plus the caller's
 //! resolved price text become one [`SavingsRecommendationInput`] bound to the
 //! matching view finding via the check's stable rule ID, the inventory subject
 //! key, the finding's own evidence reference and its exact period. Overflow
@@ -16,7 +16,7 @@
 //! limit), and the provenance chain is exactly the finding's evidence
 //! reference and period. Nothing is invented here.
 
-use crate::evidence::fact::ResourceScope;
+use crate::evidence::fact::{EvidenceReference, ResourceScope};
 use crate::evidence::view::{AssessmentView, FindingView, MAX_FINDINGS, MAX_SECTIONS};
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -35,6 +35,7 @@ const MAX_CONTAINERS_FINDINGS: usize = MAX_FINDINGS * MAX_SECTIONS;
 pub struct ClassifiedSubject<'a> {
     check: crate::waste::wcontainers06::CheckId,
     monthly_savings: i128,
+    evidence_reference: EvidenceReference,
     subject_key: &'a [u8],
     account_id: &'a str,
     region: &'a str,
@@ -111,8 +112,8 @@ pub fn containers_savings_report<'a>(
     view: &'a AssessmentView<'a>,
     safe_report: &ShareSafeReport<'_>,
 ) -> Result<ContainersSavingsReport, BatchProjectionError> {
-    use crate::waste::wcontainers06::{Classification, ContainersAssessment, NotAssessedReason};
-    let ContainersAssessment::Total { items, .. } = assessment else {
+    use crate::waste::wcontainers06::{Classification, NotAssessedReason};
+    let Some((items, _)) = assessment.total_state() else {
         return Ok(ContainersSavingsReport {
             csv: encode_savings_csv(view, safe_report, &[]).map_err(BatchProjectionError::Csv)?,
             unpriced: Vec::new(),
@@ -207,6 +208,7 @@ fn unique_finding_for_item<'a>(
                 && resource.account.as_str() == item.account_id
                 && resource.region.as_str() == item.region
                 && fact.period() == item.period
+                && fact.selected_provenance().evidence_reference() == item.evidence.evidence_reference
         });
     let finding = matches.next()?;
     matches.next().is_none().then_some(finding)
@@ -220,7 +222,7 @@ impl<'a> ClassifiedSubject<'a> {
         assessment: &'a crate::waste::wcontainers06::ContainersAssessment,
         finding: FindingView<'a>,
     ) -> Option<Self> {
-        use crate::waste::wcontainers06::{CheckId, Classification, ContainersAssessment};
+        use crate::waste::wcontainers06::{CheckId, Classification};
         let fact = finding.finding();
         let resource = finding.resource();
         let check = [
@@ -238,7 +240,7 @@ impl<'a> ClassifiedSubject<'a> {
         {
             return None;
         }
-        let ContainersAssessment::Total { publication, .. } = assessment else {
+        let Some((_, publication)) = assessment.total_state() else {
             return None;
         };
         let mut selected = publication.iter().filter(|item| {
@@ -247,6 +249,7 @@ impl<'a> ClassifiedSubject<'a> {
                 && item.account_id == resource.account.as_str()
                 && item.region == resource.region.as_str()
                 && item.period == fact.period()
+                && item.evidence.evidence_reference == fact.selected_provenance().evidence_reference()
         });
         let result = selected.next()?;
         if selected.next().is_some() {
@@ -258,6 +261,7 @@ impl<'a> ClassifiedSubject<'a> {
         Some(Self {
             check: result.check,
             monthly_savings,
+            evidence_reference: fact.selected_provenance().evidence_reference(),
             subject_key: fact.subject_key(),
             account_id: resource.account.as_str(),
             region: resource.region.as_str(),
@@ -381,6 +385,9 @@ pub fn recommendation_input<'a>(
     }
     if finding_ref.period() != subject.period {
         return Err(ProjectionError::PeriodMismatch);
+    }
+    if finding_ref.selected_provenance().evidence_reference() != subject.evidence_reference {
+        return Err(ProjectionError::SubjectMismatch);
     }
     let resource = finding.resource();
     if resource.kind.as_str() != "AWS::ECS::Service"
