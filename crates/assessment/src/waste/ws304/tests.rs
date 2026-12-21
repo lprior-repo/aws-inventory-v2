@@ -931,6 +931,67 @@ fn conflicting_batch_after_valid_batch_publishes_no_partial_result() -> Result<(
 }
 
 #[test]
+fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), Box<dyn Error>> {
+    let policy = Ws304Policy::default_policy();
+    let rates = Ws304Rates::resolved(1, 1);
+    let accepted = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
+    assert_eq!(accepted[1].check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(
+        accepted[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(publish_ws304_savings(&accepted), Default::default());
+
+    let mut log = FindingLog::new();
+    record_ws304_findings(&mut log, &accepted, 7, b"123456789012")?;
+    let ia_key = resource_key()?;
+    let archive_key = archive_resource_key()?;
+    let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    let accepted_report = project_ws304_report(&view, &safe, &accepted, 7)?;
+    assert_eq!(accepted_report.savings_csv, SAVINGS_CSV_HEADER);
+    assert_eq!(
+        accepted_report.items[1].check,
+        CheckId::ArchiveRetrievalBreakeven
+    );
+    assert_eq!(
+        accepted_report.items[1].pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+
+    let conflicting = ObjectEvidence {
+        storage_class: StorageClass::Standard,
+        ..archive_object(500, 120)
+    };
+    assert_eq!(
+        evaluate_ws304(&[archive_object(500, 120), conflicting], &policy, &rates),
+        Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 7 })
+    );
+    assert_eq!(publish_ws304_savings(&accepted), Default::default());
+    assert_eq!(log.entries().len(), 2);
+    assert!(project_ws304_report(&view, &safe, &accepted, 8).is_err());
+    drop((view, safe));
+
+    let recovered = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
+    assert_eq!(recovered[1].check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(
+        recovered[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    record_ws304_findings(&mut log, &recovered, 8, b"123456789012")?;
+    assert_eq!(log.entries().len(), 4);
+    assert_eq!(publish_ws304_savings(&recovered), Default::default());
+    let (recovered_view, recovered_safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    let recovered_report = project_ws304_report(&recovered_view, &recovered_safe, &recovered, 8)?;
+    assert_eq!(recovered_report.savings_csv, SAVINGS_CSV_HEADER);
+    assert_eq!(recovered_report.items.len(), 2);
+    assert_eq!(
+        recovered_report.items[1].pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+    Ok(())
+}
+
+#[test]
 fn rejected_current_observation_cannot_reuse_prior_savings() -> Result<(), Box<dyn Error>> {
     let policy = Ws304Policy::default_policy();
     let rates = Ws304Rates::resolved(1, 1);
