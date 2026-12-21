@@ -215,7 +215,7 @@ fn public_evaluation_isolates_both_deployed_ids_and_unpriced_evidence() -> Resul
         item_classification(&ia_items, 42, CheckId::ArchiveRetrievalBreakeven)?,
         Classification::NotEligible
     );
-    ensure(
+    ensure!(
         inventory_assessment::waste::ws304::publish_ws304_savings(&ia_items)
             .lines
             .is_empty(),
@@ -228,7 +228,7 @@ fn public_evaluation_isolates_both_deployed_ids_and_unpriced_evidence() -> Resul
         item_classification(&archive_items, 7, CheckId::ColdIaObjects)?,
         Classification::NotEligible
     );
-    ensure(
+    ensure!(
         inventory_assessment::waste::ws304::publish_ws304_savings(&archive_items)
             .lines
             .is_empty(),
@@ -278,7 +278,7 @@ fn exercise_valid_repeat_adverse_recovery(
         item_classification(&adverse_items, subject_id, check)?,
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    ensure(
+    ensure!(
         inventory_assessment::waste::ws304::publish_ws304_savings(&adverse_items)
             .lines
             .is_empty(),
@@ -305,7 +305,7 @@ fn exercise_valid_repeat_adverse_recovery(
         )
     );
     ensure_eq!(log.entries().len(), 4);
-    ensure(
+    ensure!(
         inventory_assessment::waste::ws304::publish_ws304_savings(&accepted)
             .lines
             .is_empty(),
@@ -313,7 +313,7 @@ fn exercise_valid_repeat_adverse_recovery(
 
     {
         let (view, safe) = report_view(&log, &ia_key, &archive_key)?;
-        ensure(
+        ensure!(
             project_ws304_report(&view, &safe, &accepted, 8).is_err(),
             "accepted items must not be projected for the adverse period",
         );
@@ -338,13 +338,13 @@ fn exercise_valid_repeat_adverse_recovery(
         let projection = project_ws304_report(&view, &safe, &recovered, 9)?;
         ensure_eq!(projection.savings_csv, SAVINGS_CSV_HEADER);
         ensure_unpriced(projection.items, subject_id, check)?;
-        ensure(
+        ensure!(
             project_ws304_report(&view, &safe, &adverse_items, 9).is_err(),
             "adverse items must not be projected for the recovery period",
         );
     }
     let publication = inventory_assessment::waste::ws304::publish_ws304_savings(&recovered);
-    ensure(publication.lines.is_empty());
+    ensure!(publication.lines.is_empty());
     ensure_eq!(publication.total_monthly_savings, 0);
     Ok(())
 }
@@ -408,7 +408,7 @@ fn public_negative_access_age_is_invalid_without_stale_publication() -> Result<(
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         let publication = inventory_assessment::waste::ws304::publish_ws304_savings(&rejected);
-        ensure(publication.lines.is_empty());
+        ensure!(publication.lines.is_empty());
         ensure_eq!(publication.total_monthly_savings, 0);
     }
     Ok(())
@@ -476,7 +476,7 @@ fn public_boundaries_duplicates_and_retention_fail_closed() -> Result<(), Box<dy
             Classification::NotAssessed(NotAssessedReason::MissingQuantity)
         );
         let publication = inventory_assessment::waste::ws304::publish_ws304_savings(&items);
-        ensure(publication.lines.is_empty());
+        ensure!(publication.lines.is_empty());
         ensure_eq!(publication.total_monthly_savings, 0);
     }
     for (check, evidence) in [
@@ -501,7 +501,7 @@ fn public_boundaries_duplicates_and_retention_fail_closed() -> Result<(), Box<dy
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         let publication = inventory_assessment::waste::ws304::publish_ws304_savings(&items);
-        ensure(publication.lines.is_empty());
+        ensure!(publication.lines.is_empty());
         ensure_eq!(publication.total_monthly_savings, 0);
     }
 
@@ -545,7 +545,7 @@ fn public_boundaries_duplicates_and_retention_fail_closed() -> Result<(), Box<dy
             Classification::NotAssessed(reason)
         );
         let publication = inventory_assessment::waste::ws304::publish_ws304_savings(&items);
-        ensure(publication.lines.is_empty());
+        ensure!(publication.lines.is_empty());
         ensure_eq!(publication.total_monthly_savings, 0);
     }
 
@@ -622,7 +622,7 @@ fn public_boundaries_duplicates_and_retention_fail_closed() -> Result<(), Box<dy
     }
     let protected_publication =
         inventory_assessment::waste::ws304::publish_ws304_savings(&protected);
-    ensure(protected_publication.lines.is_empty());
+    ensure!(protected_publication.lines.is_empty());
     ensure_eq!(protected_publication.total_monthly_savings, 0);
 
     let mut log = FindingLog::new();
@@ -655,11 +655,11 @@ fn public_boundaries_duplicates_and_retention_fail_closed() -> Result<(), Box<dy
             project_ws304_savings(&view, &safe, &recovered, 13)?,
             SAVINGS_CSV_HEADER
         );
-        ensure(project_ws304_report(&view, &safe, &protected, 13).is_err());
+        ensure!(project_ws304_report(&view, &safe, &protected, 13).is_err());
     }
     let recovered_publication =
         inventory_assessment::waste::ws304::publish_ws304_savings(&recovered);
-    ensure(recovered_publication.lines.is_empty());
+    ensure!(recovered_publication.lines.is_empty());
     ensure_eq!(recovered_publication.total_monthly_savings, 0);
     Ok(())
 }
