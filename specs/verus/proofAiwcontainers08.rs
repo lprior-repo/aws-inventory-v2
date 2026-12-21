@@ -235,10 +235,10 @@ fn witness_missing_price_date_not_assessed() -> (out: Classification)
     )
 }
 
-/// A dated price older than the policy lookback is unknown, not billable.
-fn witness_stale_price_date_not_assessed() -> (out: Classification)
+/// A dated price observed eight days ago is fresh within the 30-day window.
+fn witness_fresh_price_date_is_priced() -> (out: Classification)
     ensures
-        out == Classification::NotAssessed(NotAssessedReason::StalePriceDate),
+        out == (Classification::Priced { monthly_savings: 4_500 }),
 {
     classify(
         PreviewEvidence {
@@ -254,7 +254,7 @@ fn witness_stale_price_date_not_assessed() -> (out: Classification)
     )
 }
 
-/// A price outside the policy lookback is unknown, never a savings claim.
+/// A stale price is distinguished when expiry itself remains within lookback.
 fn witness_stale_price_interval_not_assessed() -> (out: Classification)
     ensures
         out == Classification::NotAssessed(NotAssessedReason::StalePriceDate),
@@ -263,7 +263,7 @@ fn witness_stale_price_interval_not_assessed() -> (out: Classification)
         PreviewEvidence {
             kind: PreviewKind::PreviewNamespace,
             state: Some(PreviewState::Expired),
-            expired_at_ms: Some(32i64 * 86_400_000i64 + 1_000i64),
+            expired_at_ms: Some(20i64 * 86_400_000i64 + 1_000i64),
             evaluated_ms: 40i64 * 86_400_000i64 + 1_000i64,
             monthly_cost: Some(4_500),
             price_observed_at_ms: Some(1_000),

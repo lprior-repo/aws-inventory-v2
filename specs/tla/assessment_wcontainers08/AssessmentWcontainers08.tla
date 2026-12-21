@@ -16,7 +16,8 @@ States == {"active", "expired", "terminated", "unobserved"}
 DAYMS == 86400000
 ThresholdMs == 7 * DAYMS
 LookbackMs == 30 * DAYMS
-\* Proven monthly cost of the deployed example, USD cents.
+\* Classifier input is a caller-asserted 4,500 USD cents amount; without an
+\* AWS-resolved resource quote, the public consumer must keep it unpriced.
 ProvenCost == 4500
 MissingRate == -1
 
@@ -49,6 +50,10 @@ NoStateEnv == Env("unobserved", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear
 InvalidEnv == Env("expired", -1, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
 UndatedPriceEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, MissingRate, "clear")
 InvalidPriceDateEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000 + 8 * DAYMS + 1, "clear")
+\* A price is fresh when observed within the same supported lookback window.
+FreshPriceEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+\* Price is stale while the expiry observation remains inside its lookback.
+StalePriceEnv == Env("expired", 1000 + 20 * DAYMS, 1000 + 40 * DAYMS, ProvenCost, 1000, "clear")
 \* The inclusive observation window boundary is still eligible.
 LookbackBoundaryEnv == Env("expired", 1000, 1000 + LookbackMs, ProvenCost, 1000, "clear")
 \* One millisecond beyond the supported observation window is unknown.
@@ -57,7 +62,7 @@ OutsideLookbackEnv == Env("expired", 1000, 1000 + LookbackMs + 1, ProvenCost, 10
 AllInputs == {ExpiredEnv, ExpiredUnpricedEnv, ProtectedEnv, UnknownProtectionEnv,
               UnknownProtectionInsideEnv, BoundaryEnv, InsideEnv, ActiveEnv,
               NoExpiryEnv, NoStateEnv, InvalidEnv, UndatedPriceEnv, InvalidPriceDateEnv,
-              LookbackBoundaryEnv, OutsideLookbackEnv}
+              LookbackBoundaryEnv, OutsideLookbackEnv, StalePriceEnv, FreshPriceEnv}
 
 StateObserved(input) == input.state \in {"active", "expired", "terminated"}
 ExpiryProven(input) == input.expiredAt # MissingRate
@@ -70,6 +75,9 @@ WithinLookback(input) == Elapsed(input) >= 0 /\ Elapsed(input) <= LookbackMs
 PriceDateValid(input) == input.priceAt # MissingRate
     /\ input.priceAt >= 0
     /\ input.priceAt <= input.evaluatedMs
+PriceFresh(input) == PriceDateValid(input)
+    /\ input.evaluatedMs - input.priceAt <= LookbackMs
+ExpiryFresh(input) == WithinLookback(input)
 
 \* The single classification path, mirroring cargo `classify` ordering:
 \* observed state, expiry evidence, timestamp validity, missing protection
@@ -95,9 +103,9 @@ Classify(input) ==
                                        THEN "expired-unpriced"
                                        ELSE IF ~CostValid(input)
                                             THEN "not-assessed"
-                                            ELSE IF ~PriceDateValid(input)
-                                                 THEN "not-assessed"
-                                                 ELSE "priced"
+                                                 ELSE IF ~PriceFresh(input)
+                                                      THEN "not-assessed"
+                                                      ELSE "priced"
 
 SavingsOf(input) == IF Classify(input) = "priced" THEN input.cost ELSE 0
 
@@ -105,6 +113,12 @@ Result(input) ==
     [classification |-> Classify(input),
      savings |-> SavingsOf(input),
      input |-> input]
+\* The public consumer has no AWS-resolved, resource-bound quote in these
+\* inputs. Caller-supplied monthly cost therefore remains unpriced publicly.
+PublicResult(input) ==
+    IF Classify(input) = "priced"
+    THEN [classification |-> "expired-unpriced", savings |-> 0, input |-> input]
+    ELSE Result(input)
 
 NoResult ==
     [classification |-> "not-eligible",
@@ -116,7 +130,7 @@ Calls ==
       [] Scenario = "failure" -> <<ExpiredEnv, NoExpiryEnv>>
       [] Scenario = "edge" -> <<BoundaryEnv>>
 CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ResultDomain == {NoResult} \cup {PublicResult(i) : i \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
@@ -133,7 +147,7 @@ Init ==
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET result == PublicResult(Calls[call])
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
@@ -182,6 +196,8 @@ ClassificationIsolation ==
     /\ Classify(NoStateEnv) = "not-assessed"
     /\ Classify(ActiveEnv) = "not-eligible"
     /\ Classify(ExpiredEnv) = "priced"
+    /\ PublicResult(ExpiredEnv).classification = "expired-unpriced"
+    /\ PublicResult(ExpiredEnv).savings = 0
     /\ Classify(BoundaryEnv) = "priced"
 
 ThresholdEitherSide ==
@@ -238,11 +254,21 @@ InvalidValueIsNotPriced ==
     \A input \in AllInputs :
         (~TimestampsValid(input) \/ ~WithinLookback(input)
             \/ (~CostValid(input) /\ input.cost # MissingRate)
-            \/ (input.cost # MissingRate /\ ~PriceDateValid(input)))
+            \/ (input.cost # MissingRate /\ ~PriceDateValid(input))
+            \/ (input.cost # MissingRate /\ PriceDateValid(input) /\ ~PriceFresh(input)))
         => Classify(input) = "not-assessed"
     /\ Classify(InvalidEnv) = "not-assessed"
     /\ Classify(UndatedPriceEnv) = "not-assessed"
     /\ Classify(InvalidPriceDateEnv) = "not-assessed"
+    /\ Classify(FreshPriceEnv) = "priced"
+    /\ PriceFresh(FreshPriceEnv)
+    /\ Elapsed(FreshPriceEnv) = 8 * DAYMS
+    /\ ExpiryFresh(StalePriceEnv)
+    /\ ~PriceFresh(StalePriceEnv)
+    /\ Classify(StalePriceEnv) = "not-assessed"
+    /\ Elapsed(StalePriceEnv) = 20 * DAYMS
+    /\ Classify(OutsideLookbackEnv) = "not-assessed"
+    /\ ~ExpiryFresh(OutsideLookbackEnv)
     /\ Elapsed(LookbackBoundaryEnv) = LookbackMs
     /\ Classify(LookbackBoundaryEnv) = "priced"
     /\ Elapsed(OutsideLookbackEnv) = LookbackMs + 1
@@ -251,7 +277,7 @@ InvalidValueIsNotPriced ==
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = PublicResult(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
@@ -262,9 +288,14 @@ ConsumerBoundaryMatchesPublic ==
 NoUnverifiedPublication ==
     /\ \A input \in AllInputs :
          (Classify(input) # "priced" => SavingsOf(input) = 0)
+    /\ \A input \in AllInputs :
+         (PublicResult(input).classification = "expired-unpriced"
+             => PublicResult(input).savings = 0)
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "expired-unpriced" => publication = <<>>)
+    /\ (public_result.classification = "expired-unpriced"
+        /\ public_result.input.cost # MissingRate => public_result.savings = 0)
     /\ (public_result.classification = "excluded" => publication = <<>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
@@ -281,24 +312,24 @@ HappyWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(ExpiredEnv)
-    /\ history[2] = Result(ExpiredEnv)
+    /\ history[1] = PublicResult(ExpiredEnv)
+    /\ history[2] = PublicResult(ExpiredEnv)
     /\ history[1] = history[2]
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = ProvenCost
+    /\ history[1].classification = "expired-unpriced"
+    /\ history[1].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<ProvenCost>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(ExpiredEnv)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = ProvenCost
-    /\ history[2] = Result(NoExpiryEnv)
+    /\ history[1] = PublicResult(ExpiredEnv)
+    /\ history[1].classification = "expired-unpriced"
+    /\ history[1].savings = 0
+    /\ history[2] = PublicResult(NoExpiryEnv)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ public_result = history[2]
@@ -310,13 +341,13 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
-    /\ history[1] = Result(BoundaryEnv)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = ProvenCost
+    /\ history[1] = PublicResult(BoundaryEnv)
+    /\ history[1].classification = "expired-unpriced"
+    /\ history[1].savings = 0
     /\ Elapsed(BoundaryEnv) = ThresholdMs
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<ProvenCost>>
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

@@ -1,8 +1,8 @@
 use inventory_assessment::waste::wcontainers08::{
     CheckId, NotAssessedReason, PolicyDefinition, PreviewEvidence, PreviewKind, PreviewState,
     consumer::{
-        Item, Observation, Outcome, Publication, PublishError, UnknownReason, UnpricedReason,
-        publish,
+        Item, MonthlyQuoteClaim, Observation, Outcome, Publication, PublishError, UnknownReason,
+        UnpricedReason, publish,
     },
 };
 use std::error::Error;
@@ -32,6 +32,7 @@ fn observation(subject: &'static str, evidence: PreviewEvidence) -> Observation<
         subject,
         dependency_scope: Some("team-a/cluster-a"),
         evidence,
+        monthly_quote: None,
     }
 }
 
@@ -48,7 +49,7 @@ fn only_item(publication: &Publication<'static>) -> Result<&Item<'static>, Box<d
 }
 
 #[test]
-fn public_consumer_prices_only_its_id_evidence_and_proven_cost() -> TestResult {
+fn public_consumer_projects_unpriced_caller_cost_evidence() -> TestResult {
     let evidence = expired(8 * DAY_MS, Some(4_500));
     let publication = published(observation("preview-a", evidence))?;
     let item = only_item(&publication)?;
@@ -58,13 +59,116 @@ fn public_consumer_prices_only_its_id_evidence_and_proven_cost() -> TestResult {
     assert_eq!(item.evidence, evidence);
     assert_eq!(
         item.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     assert_eq!(
         item.remediation,
         Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation)
+    );
+    Ok(())
+}
+
+#[test]
+fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
+    let evidence = expired(8 * DAY_MS, Some(4_500));
+    let plain = published(observation("preview-a", evidence))?;
+    assert_eq!(
+        only_item(&plain)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+
+    let base = observation("preview-a", evidence);
+    let quote = MonthlyQuoteClaim {
+        amount: i128::MAX,
+        currency: "USD",
+        unit: "USD/month",
+        subject: "preview-a",
+        scope: "team-a/cluster-a",
+    };
+    let accepted_metadata = published(Observation {
+        monthly_quote: Some(quote),
+        ..base
+    })?;
+    assert_eq!(
+        only_item(&accepted_metadata)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+    let accepted_metadata = published(Observation {
+        monthly_quote: Some(quote),
+        ..base
+    })?;
+    assert_eq!(
+        only_item(&accepted_metadata)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+    let mismatched_scope = published(Observation {
+        dependency_scope: Some("team-a/cluster-b"),
+        monthly_quote: Some(quote),
+        ..base
+    })?;
+    assert_eq!(
+        only_item(&mismatched_scope)?.outcome,
+        Outcome::NotAssessed(UnknownReason::WrongQuoteScope)
+    );
+
+    for (quote, reason) in [
+        (
+            MonthlyQuoteClaim {
+                amount: -1,
+                ..quote
+            },
+            UnknownReason::InvalidQuoteAmount,
+        ),
+        (
+            MonthlyQuoteClaim {
+                currency: "EUR",
+                ..quote
+            },
+            UnknownReason::WrongQuoteCurrency,
+        ),
+        (
+            MonthlyQuoteClaim {
+                unit: "USD/hour",
+                ..quote
+            },
+            UnknownReason::WrongQuoteUnit,
+        ),
+        (
+            MonthlyQuoteClaim {
+                subject: "preview-b",
+                ..quote
+            },
+            UnknownReason::WrongQuoteSubject,
+        ),
+        (
+            MonthlyQuoteClaim {
+                scope: "team-b/cluster-b",
+                ..quote
+            },
+            UnknownReason::WrongQuoteScope,
+        ),
+        (
+            MonthlyQuoteClaim { scope: "", ..quote },
+            UnknownReason::WrongQuoteScope,
+        ),
+    ] {
+        let publication = published(Observation {
+            monthly_quote: Some(quote),
+            ..base
+        })?;
+        let item = only_item(&publication)?;
+        assert_eq!(item.outcome, Outcome::NotAssessed(reason));
+        assert_eq!(item.remediation, None);
+        assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    }
+
+    let recovered = published(Observation {
+        monthly_quote: None,
+        ..base
+    })?;
+    assert_eq!(
+        only_item(&recovered)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     Ok(())
 }
@@ -75,9 +179,7 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
     let accepted = published(valid)?;
     assert_eq!(
         only_item(&accepted)?.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
 
     for invalid_price_date in [None, Some(-1), Some(valid.evidence.evaluated_ms + 1)] {
@@ -104,7 +206,7 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
     }
 
     let stale_evidence = PreviewEvidence {
-        expired_at_ms: Some(32 * DAY_MS + 1_000),
+        expired_at_ms: Some(20 * DAY_MS + 1_000),
         evaluated_ms: 40 * DAY_MS + 1_000,
         price_observed_at_ms: Some(1_000),
         ..valid.evidence
@@ -123,9 +225,7 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
     let recovered = published(valid)?;
     assert_eq!(
         only_item(&recovered)?.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     Ok(())
 }
@@ -137,9 +237,7 @@ fn public_consumer_rejects_outside_lookback_and_accepts_boundary() -> TestResult
     let item = only_item(&publication)?;
     assert_eq!(
         item.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
 
     let short_lookback = Observation {
@@ -215,9 +313,7 @@ fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
     let accepted = published(valid)?;
     assert_eq!(
         only_item(&accepted)?.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     let rejected = Observation {
         dependency_scope: None,
@@ -240,9 +336,7 @@ fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> T
     let accepted = published(valid)?;
     assert_eq!(
         only_item(&accepted)?.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
 
     let rejected = Observation {
@@ -274,9 +368,7 @@ fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> T
     assert_eq!(recovered_item.evidence, valid.evidence);
     assert_eq!(
         recovered_item.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     Ok(())
 }
@@ -308,9 +400,7 @@ fn public_consumer_rejects_conflicting_duplicates_without_partial_publication() 
     let recovered = published(valid)?;
     assert_eq!(
         only_item(&recovered)?.outcome,
-        Outcome::Priced {
-            monthly_savings_usd_cents: 4_500,
-        }
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
     Ok(())
 }
@@ -343,9 +433,7 @@ fn public_consumer_deduplicates_identical_evidence_per_subject_and_id() -> TestR
         assert_eq!(item.evidence, evidence);
         assert_eq!(
             item.outcome,
-            Outcome::Priced {
-                monthly_savings_usd_cents: 4_500,
-            }
+            Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
         );
     }
     Ok(())
@@ -363,16 +451,12 @@ fn public_consumer_threshold_table_is_exact_on_either_side() -> TestResult {
         ),
         (
             THRESHOLD_MS,
-            Outcome::Priced {
-                monthly_savings_usd_cents: 4_500,
-            },
+            Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote),
             Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation),
         ),
         (
             THRESHOLD_MS + 1,
-            Outcome::Priced {
-                monthly_savings_usd_cents: 4_500,
-            },
+            Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote),
             Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation),
         ),
     ];

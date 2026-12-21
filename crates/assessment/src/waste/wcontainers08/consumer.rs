@@ -14,6 +14,23 @@ use std::fmt;
 /// Maximum number of observations accepted by one atomic publication.
 pub const MAX_OBSERVATIONS: usize = 256;
 
+/// Untrusted pricing metadata supplied by a caller. These claims are checked
+/// for currency, units, and resource/scope consistency, but are not a resolved
+/// AWS quote and therefore can never authorize a savings amount.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonthlyQuoteClaim<'a> {
+    /// Caller-reported monthly amount; never published as savings.
+    pub amount: i128,
+    /// Claimed ISO currency code.
+    pub currency: &'a str,
+    /// Claimed quote unit.
+    pub unit: &'a str,
+    /// Resource identity the caller associates with the claim.
+    pub subject: &'a str,
+    /// Dependency scope the caller associates with the claim.
+    pub scope: &'a str,
+}
+
 /// One deployed Containers observation at the public waste boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation<'a> {
@@ -23,8 +40,10 @@ pub struct Observation<'a> {
     pub subject: &'a str,
     /// Proven dependency scope; absent or empty scope makes the result unknown.
     pub dependency_scope: Option<&'a str>,
-    /// Observed lifecycle, interval, protection, and pricing evidence.
+    /// Observed lifecycle, interval, and cost evidence.
     pub evidence: PreviewEvidence,
+    /// Optional untrusted quote metadata, never an authority to price.
+    pub monthly_quote: Option<MonthlyQuoteClaim<'a>>,
 }
 
 /// Why an expired environment has no joined price.
@@ -32,6 +51,8 @@ pub struct Observation<'a> {
 pub enum UnpricedReason {
     /// No proven monthly cost was supplied by the pricing evidence.
     MissingProvenMonthlyCost,
+    /// No AWS quote is bound to this exact resource and dependency scope.
+    NoResourceBoundMonthlyQuote,
 }
 
 /// Why the affected subject and ID could not be assessed.
@@ -39,6 +60,16 @@ pub enum UnpricedReason {
 pub enum UnknownReason {
     /// The required dependency scope was not observed.
     MissingDependencyScope,
+    /// Caller quote metadata contains a negative amount.
+    InvalidQuoteAmount,
+    /// Caller quote metadata does not use USD.
+    WrongQuoteCurrency,
+    /// Caller quote metadata is not expressed per month.
+    WrongQuoteUnit,
+    /// Caller quote metadata names another resource.
+    WrongQuoteSubject,
+    /// Caller quote metadata names another dependency scope.
+    WrongQuoteScope,
     /// The policy evidence was absent or invalid.
     Evidence(NotAssessedReason),
 }
@@ -205,13 +236,30 @@ fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
     let scope_missing = observation
         .dependency_scope
         .is_none_or(|scope| scope.is_empty());
+    let quote_error = observation.monthly_quote.and_then(|claim| {
+        if claim.amount < 0 {
+            Some(UnknownReason::InvalidQuoteAmount)
+        } else if claim.currency != "USD" {
+            Some(UnknownReason::WrongQuoteCurrency)
+        } else if claim.unit != "USD/month" {
+            Some(UnknownReason::WrongQuoteUnit)
+        } else if claim.subject != observation.subject {
+            Some(UnknownReason::WrongQuoteSubject)
+        } else if Some(claim.scope) != observation.dependency_scope {
+            Some(UnknownReason::WrongQuoteScope)
+        } else {
+            None
+        }
+    });
     let outcome = if scope_missing {
         Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
+    } else if let Some(reason) = quote_error {
+        Outcome::NotAssessed(reason)
     } else {
         match classification {
-            Classification::Priced { monthly_savings } => Outcome::Priced {
-                monthly_savings_usd_cents: monthly_savings,
-            },
+            Classification::Priced { .. } => {
+                Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+            }
             Classification::ExpiredUnpriced => {
                 Outcome::Unpriced(UnpricedReason::MissingProvenMonthlyCost)
             }
@@ -224,7 +272,7 @@ fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
         }
     };
     let remediation = match outcome {
-        Outcome::Priced { .. } | Outcome::Unpriced(_) => Some(policy.remediation),
+        Outcome::Unpriced(_) => Some(policy.remediation),
         _ => None,
     };
     Some(Item {
