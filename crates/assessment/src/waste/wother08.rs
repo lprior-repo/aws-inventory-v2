@@ -379,8 +379,12 @@ pub struct Record<'a> {
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Assessment {
+pub struct Assessment<'a> {
     pub subject: i128,
+    /// Exact inventory identity assessed by this policy result.
+    pub stack_id: &'a str,
+    /// Exact inventory resource identity assessed by this policy result.
+    pub resource_id: &'a str,
     pub check: CheckId,
     pub classification: Classification,
 }
@@ -630,12 +634,12 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess(records: &[Record<'_>]) -> Vec<Assessment> {
+pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
     assess_table(records, &PolicyRow::TABLE)
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess_table(records: &[Record<'_>], policy: &[PolicyRow]) -> Vec<Assessment> {
+pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Assessment<'a>> {
     let mut out = Vec::new();
     for row in policy {
         for (index, first) in records.iter().enumerate() {
@@ -692,6 +696,8 @@ pub fn assess_table(records: &[Record<'_>], policy: &[PolicyRow]) -> Vec<Assessm
             if classification != Classification::NotEligible {
                 out.push(Assessment {
                     subject: first.subject,
+                    stack_id: first.stack_id,
+                    resource_id: first.resource_id,
                     check: row.check,
                     classification,
                 });
@@ -1009,6 +1015,8 @@ mod tests {
             items,
             vec![Assessment {
                 subject: 7,
+                stack_id: good.stack_id,
+                resource_id: good.resource_id,
                 check: CheckId::SandboxStackExpiredCleanup,
                 classification: Classification::Priced {
                     monthly_savings: COST
@@ -1029,11 +1037,15 @@ mod tests {
             vec![
                 Assessment {
                     subject: 7,
+                    stack_id: good.stack_id,
+                    resource_id: None,
                     check: CheckId::SandboxStackExpiredCleanup,
                     classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
                 },
                 Assessment {
                     subject: 7,
+                    stack_id: good.stack_id,
+                    resource_id: None,
                     check: CheckId::SandboxStackExpiredRetained,
                     classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
                 },
@@ -1045,6 +1057,8 @@ mod tests {
             items,
             vec![Assessment {
                 subject: 7,
+                stack_id: good.stack_id,
+                resource_id: good.resource_id,
                 check: CheckId::SandboxStackExpiredCleanup,
                 classification: Classification::Priced {
                     monthly_savings: COST

@@ -39,6 +39,7 @@ Costs == {-9999, -500, 0, 999, 1000, 2500}
 Currencies == {"USD", "EUR", "unobserved"}
 PriceDates == {-1, 0, 1, 31, 32, 60}
 UsageIntervals == {"full_month", "partial", "missing"}
+UsageEndTiming == {"past_or_assessment", "future"}
 PriceUnits == {"Requests", "Hours", "FixedFee", "unobserved"}
 UsageUnits == {"Requests", "Hours", "FixedFee", "unobserved"}
 PriceRates == {1, 100, "unobserved"}  \* millionths of USD per unit
@@ -80,6 +81,7 @@ QuoteValid(ev) ==
       /\ ev.priceUnit = ev.usageUnit
       /\ ev.usagePeriod = "Monthly"
       /\ ev.usageInterval = "full_month"
+      /\ ev.usageEndTiming = "past_or_assessment"
       /\ ev.priceRate \in {1, 100} /\ ev.monthlyQuantity \in {25_000_000}
   THEN CurrentQuoteDateValid(ev)
        /\ (ev.priceRate * ev.monthlyQuantity) % 10000 = 0
@@ -110,6 +112,7 @@ Classify(ev, id) ==
   ELSE IF ev.usagePeriod # "Monthly" THEN "not_assessed_invalid_quote"
   ELSE IF ev.usageInterval = "missing" THEN "not_assessed_missing_usage_interval"
   ELSE IF ev.usageInterval # "full_month" THEN "not_assessed_invalid_usage_period"
+  ELSE IF ev.usageEndTiming = "future" THEN "not_assessed_invalid_usage_period"
   ELSE IF ev.priceUnit # ev.usageUnit THEN "not_assessed_invalid_unit"
   ELSE IF ev.monthlyQuantity = Unobserved THEN "unpriced_missing_cost"
   ELSE IF ev.cost = CostMissing THEN "unpriced_missing_cost"
@@ -134,7 +137,7 @@ vars == <<evidence, assessed, published, phase, adverseSeen, recovered,
 
 Init ==
   /\ phase = "assess"
-  /\ evidence' = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
+  /\ evidence = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
                                       age |-> 120, protected |-> "unprotected", cost |-> 2500,
                                       quoteCurrency |-> "USD", sourceAge |-> 0, quoteAge |-> 1, effectiveAge |-> 1,
                                       awsScopeMatches |-> TRUE,
@@ -143,6 +146,7 @@ Init ==
                                       termMatches |-> TRUE,
                                       dimensionMatches |-> TRUE, usagePeriod |-> "Monthly",
                                       usageInterval |-> "full_month",
+                                      usageEndTiming |-> "past_or_assessment",
                                       priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
                                       monthlyQuantity |-> 25_000_000]]
   /\ assessed = [s \in Subjects |-> {}]
@@ -199,7 +203,20 @@ SetPartialUsageInterval(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].usageInterval = "partial"]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
+SetFutureMonthlyUsage(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].usageInterval = "full_month",
+                                      ![s].usageEndTiming = "future"]
+  /\ phase' = "dirty"
+  /\ adverseSeen' = TRUE
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
+SetFutureMonthlyUsage(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].usageInterval = "full_month",
+                                      ![s].usageEndTiming = "future"]
+  /\ phase' = "dirty"
+  /\ adverseSeen' = TRUE
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Adverse: the proven cost is not resolved for one subject.
 LoseCost(s) ==
@@ -365,8 +382,9 @@ Recover(s) ==
       !.quoteAge = 1, !.effectiveAge = 1, !.awsScopeMatches = TRUE,
       !.stackIdentityMatches = TRUE, !.resourceIdentityMatches = TRUE,
       !.termMatches = TRUE, !.dimensionMatches = TRUE, !.usagePeriod = "Monthly",
-      !.usageInterval = "full_month", !.priceUnit = "Requests",
-      !.usageUnit = "Requests", !.priceRate = 1, !.monthlyQuantity = 25_000_000]]
+      !.usageInterval = "full_month", !.usageEndTiming = "past_or_assessment",
+      !.priceUnit = "Requests", !.usageUnit = "Requests", !.priceRate = 1,
+      !.monthlyQuantity = 25_000_000]]
   /\ phase' = "assess"
   /\ recovered' = TRUE
   /\ UNCHANGED <<assessed, published, adverseSeen, periodRejected, periodRecovered, periodSubject>>
@@ -378,7 +396,7 @@ Next ==
         \/ SetWrongCurrency(s) \/ SetStaleQuote(s) \/ SetFutureEffectiveDate(s)
         \/ SetWrongScope(s) \/ SetWrongStackIdentity(s) \/ SetWrongResourceIdentity(s)
         \/ SetWrongTerm(s) \/ SetWrongDimension(s) \/ SetWrongUsagePeriod(s)
-        \/ SetWrongUsageUnit(s) \/ LoseQuote(s)
+        \/ SetWrongUsageUnit(s) \/ SetFutureMonthlyUsage(s) \/ LoseQuote(s)
         \/ SetNegativeAge(s) \/ SetNegativeCost(s)
         \/ SetProduction(s) \/ SetActive(s) \/ LoseEnvironment(s) \/ LoseProtection(s))
   \/ (\E s \in Subjects : Recover(s))
@@ -437,7 +455,8 @@ TypeOK ==
        /\ evidence[s].termMatches \in BOOLEAN
        /\ evidence[s].dimensionMatches \in BOOLEAN
        /\ evidence[s].usagePeriod \in {"Monthly", "Annual"}
-      /\ evidence[s].usageInterval \in UsageIntervals
+       /\ evidence[s].usageInterval \in UsageIntervals
+       /\ evidence[s].usageEndTiming \in UsageEndTiming
        /\ evidence[s].sourceAge \in PriceDates
        /\ evidence[s].quoteAge \in PriceDates
        /\ evidence[s].effectiveAge \in PriceDates
@@ -745,12 +764,22 @@ NotReachedUsagePeriodMissing == ~ReachedUsagePeriodMissing
 
 UsagePeriodInvalid(s) ==
   /\ phase = "done"
-  /\ evidence[s].usageInterval = "partial"
+  /\ (evidence[s].usageInterval = "partial"
+      \/ (evidence[s].usageInterval = "full_month" /\ evidence[s].usageEndTiming = "future"))
   /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
                      outcome |-> "not_assessed_invalid_usage_period"]}
   /\ published[s] = {}
 ReachedUsagePeriodInvalid == \E s \in Subjects : UsagePeriodInvalid(s)
 NotReachedUsagePeriodInvalid == ~ReachedUsagePeriodInvalid
+FutureUsageMonth(s) ==
+  /\ phase = "done"
+  /\ evidence[s].usageInterval = "full_month"
+  /\ evidence[s].usageEndTiming = "future"
+  /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
+                     outcome |-> "not_assessed_invalid_usage_period"]}
+  /\ published[s] = {}
+ReachedFutureUsageMonth == \E s \in Subjects : FutureUsageMonth(s)
+NotReachedFutureUsageMonth == ~ReachedFutureUsageMonth
 
 UsagePeriodRecovery ==
   /\ periodRejected /\ periodRecovered

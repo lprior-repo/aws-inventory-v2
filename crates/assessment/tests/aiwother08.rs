@@ -218,6 +218,18 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
         consume(&[record(92, stack_evidence(Some(false)), Some(future))])[0].classification,
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
     );
+    let mut assessment_boundary = quote(&index, &region, Currency::USD);
+    assessment_boundary.monthly_usage = Some(MonthlyUsage::new(
+        valid.quantity(),
+        PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
+        PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
+    ).expect("calendar month is complete"));
+    assessment_boundary.assessment_at = PriceInstant::parse("2026-12-31T23:59:59Z")
+        .expect("assessment instant precedes full month's end");
+    assert_eq!(
+        consume(&[record(93, stack_evidence(Some(false)), Some(assessment_boundary))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
+    );
 }
 
 #[test]
@@ -237,15 +249,18 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
         consume(&[record(35, stack_evidence(Some(false)), Some(wrong_resource_service_quote))])[0].classification,
         Classification::NotAssessed(NotAssessedReason::WrongService)
     );
-    let priced = consume(&[record(
+    let priced_record = record(
         11,
         stack_evidence(Some(false)),
         Some(quote(&index, &region, Currency::USD)),
-    )]);
+    );
+    let priced = consume(&[priced_record, priced_record]);
     assert_eq!(
         priced,
         vec![Assessment {
-            subject: 11,
+            subject: priced_record.subject,
+            stack_id: priced_record.stack_id,
+            resource_id: priced_record.resource_id,
             check: CheckId::SandboxStackExpiredCleanup,
             classification: Classification::Priced {
                 monthly_savings: 2500
@@ -429,11 +444,15 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         vec![
             Assessment {
                 subject: 23,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
                 check: CheckId::SandboxStackExpiredCleanup,
                 classification: Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
             },
             Assessment {
                 subject: 23,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
                 check: CheckId::SandboxStackExpiredRetained,
                 classification: Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
             },
@@ -445,11 +464,15 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         vec![
             Assessment {
                 subject: 24,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
                 check: CheckId::SandboxStackExpiredCleanup,
                 classification: Classification::NotAssessed(NotAssessedReason::MissingProtection),
             },
             Assessment {
                 subject: 24,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
                 check: CheckId::SandboxStackExpiredRetained,
                 classification: Classification::NotAssessed(NotAssessedReason::MissingProtection),
             },
@@ -499,10 +522,14 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         consume(&[good, conflicting_resource]),
         vec![Assessment {
             subject: 21,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
             check: CheckId::SandboxStackExpiredCleanup,
             classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
         }, Assessment {
             subject: 21,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
             check: CheckId::SandboxStackExpiredRetained,
             classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
         }]
@@ -522,6 +549,8 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         protected,
         vec![Assessment {
             subject: 22,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
             check: CheckId::SandboxStackExpiredRetained,
             classification: Classification::Retained,
         }]
@@ -542,10 +571,10 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         == Classification::NotAssessed(NotAssessedReason::MissingLastUpdate)));
     let recovered = consume(&[good]);
     assert_eq!(recovered.len(), 1);
-    assert_eq!(
-        recovered[0].classification,
-        Classification::Priced {
-            monthly_savings: 2500
-        }
-    );
+    assert_eq!(recovered[0].check, CheckId::SandboxStackExpiredCleanup);
+    assert_eq!(recovered[0].stack_id, STACK_ID);
+    assert_eq!(recovered[0].resource_id, RESOURCE_ID);
+    assert_eq!(recovered[0].classification, Classification::Priced {
+        monthly_savings: 2500
+    });
 }
