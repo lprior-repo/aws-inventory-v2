@@ -472,7 +472,7 @@ mod tests {
             Ok(reverse_expected.to_owned())
         );
         assert_eq!(
-            encode_savings_csv_for_findings(&[first.clone(), first]),
+            encode_savings_csv_for_findings(&[first.clone(), first.clone()]),
             Ok(concat!(
                 "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
                 "101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n"

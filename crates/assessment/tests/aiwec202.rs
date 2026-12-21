@@ -515,22 +515,22 @@ fn price_index_with_mismatched_vcpu() -> Result<PriceIndex, String> {
     let mut document = offer_document(true, "0.1000000000");
     set_json_value(
         &mut document,
-        &["products", "MEM-SOURCE", "attributes", "vCPU"],
+        &["products", "MEM-SOURCE", "attributes", "vcpu"],
         json!(16),
     )?;
     set_json_value(
         &mut document,
-        &["products", "MEM-TARGET", "attributes", "vCPU"],
+        &["products", "MEM-TARGET", "attributes", "vcpu"],
         json!(8),
     )?;
     set_json_value(
         &mut document,
-        &["products", "ACC-SOURCE", "attributes", "vCPU"],
+        &["products", "ACC-SOURCE", "attributes", "vcpu"],
         json!(32),
     )?;
     set_json_value(
         &mut document,
-        &["products", "ACC-TARGET", "attributes", "vCPU"],
+        &["products", "ACC-TARGET", "attributes", "vcpu"],
         json!(16),
     )?;
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
