@@ -104,7 +104,19 @@ verified_core_items! {
         ensures result == if provisioned > target { provisioned - target } else { 0 },
     ))]
     pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> i128 {
-        provisioned.saturating_sub(target)
+        if provisioned >= 0 && target >= 0 {
+            if provisioned > target {
+                provisioned - target
+            } else {
+                0
+            }
+        } else if target < 0 && provisioned > i128::MAX + target {
+            i128::MAX
+        } else if target > 0 && provisioned < i128::MIN + target {
+            i128::MIN
+        } else {
+            provisioned - target
+        }
     }
 
     #[cfg(any(flux, inventory_verus))]

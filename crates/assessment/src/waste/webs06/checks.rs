@@ -954,41 +954,42 @@ pub fn threshold_classification(
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == spec_public_classification(spec_classify_core(
-        match check {
-            CheckId::LegacyMagneticRateGap => true,
-            CheckId::OversizedFilesystem => false,
-        },
-        match vol.volume_type {
-            VolumeType::Standard => true,
-            _ => false,
-        },
-        match vol.volume_type {
-            VolumeType::Gp3 => true,
-            _ => false,
-        },
-        vol.provisioned_gib,
-        vol.lookback_hours,
-        match vol.guest_filesystem {
-            Some(observation) => Some(observation.used_gib),
-            None => None,
-        },
-        match vol.guest_filesystem {
-            Some(observation) => observation.window_complete,
-            None => false,
-        },
-        spec_ebs_magnetic_rate(rates),
-        spec_ebs_gp3_rate(rates),
-        threshold,
-        match vol.protection {
-            Protection::Unprotected => true,
-            _ => false,
-        },
-    )),
-))]
-pub fn classify(
+verified_classification_items! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == spec_public_classification(spec_classify_core(
+            match check {
+                CheckId::LegacyMagneticRateGap => true,
+                CheckId::OversizedFilesystem => false,
+            },
+            match vol.volume_type {
+                VolumeType::Standard => true,
+                _ => false,
+            },
+            match vol.volume_type {
+                VolumeType::Gp3 => true,
+                _ => false,
+            },
+            vol.provisioned_gib,
+            vol.lookback_hours,
+            match vol.guest_filesystem {
+                Some(observation) => Some(observation.used_gib),
+                None => None,
+            },
+            match vol.guest_filesystem {
+                Some(observation) => observation.window_complete,
+                None => false,
+            },
+            spec_ebs_magnetic_rate(rates),
+            spec_ebs_gp3_rate(rates),
+            threshold,
+            match vol.protection {
+                Protection::Unprotected => true,
+                _ => false,
+            },
+        )),
+    ))]
+    pub fn classify(
     check: CheckId,
     vol: VolumeEvidence,
     rates: EbsRates,
@@ -1006,7 +1007,7 @@ pub fn classify(
     let standard = matches!(vol.volume_type, VolumeType::Standard);
     let gp3_volume = matches!(vol.volume_type, VolumeType::Gp3);
     let unprotected = matches!(vol.protection, Protection::Unprotected);
-    public_classification(classify_core(CoreInput {
+    let input = CoreInput {
         legacy_check: legacy,
         standard_volume: standard,
         gp3_volume,
@@ -1018,7 +1019,52 @@ pub fn classify(
         gp3: rates.gp3_per_gib_month,
         threshold,
         unprotected,
-    }))
+    };
+    let core = classify_core(input);
+    let result = public_classification(core);
+    #[cfg(inventory_verus)]
+    {
+        reveal(spec_public_classification);
+        assert(input.legacy_check == (match check {
+            CheckId::LegacyMagneticRateGap => true,
+            CheckId::OversizedFilesystem => false,
+        }));
+        assert(input.standard_volume == matches!(vol.volume_type, VolumeType::Standard));
+        assert(input.gp3_volume == matches!(vol.volume_type, VolumeType::Gp3));
+        assert(input.provisioned == vol.provisioned_gib);
+        assert(input.lookback_hours == vol.lookback_hours);
+        assert(input.used == match vol.guest_filesystem {
+            Some(observation) => Some(observation.used_gib),
+            None => None,
+        });
+        assert(input.complete == match vol.guest_filesystem {
+            Some(observation) => observation.window_complete,
+            None => false,
+        });
+        assert(input.magnetic == rates.magnetic_per_gib_month);
+        assert(input.gp3 == rates.gp3_per_gib_month);
+        assert(input.threshold == threshold);
+        assert(input.unprotected == match vol.protection {
+            Protection::Unprotected => true,
+            _ => false,
+        });
+        assert(core == spec_classify_core(
+            input.legacy_check,
+            input.standard_volume,
+            input.gp3_volume,
+            input.provisioned,
+            input.lookback_hours,
+            input.used,
+            input.complete,
+            input.magnetic,
+            input.gp3,
+            input.threshold,
+            input.unprotected,
+        ));
+        assert(result == spec_public_classification(core));
+    }
+    result
+    }
 }
 
 #[cfg(not(inventory_verus))]

@@ -209,7 +209,7 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         None,
     )?;
     let key = resource_key()?;
-    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -487,7 +487,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -812,7 +812,7 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -1073,7 +1073,6 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     )?;
     let bound_view = view_for(&bound_finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
-    let mut rejected_amount = String::new();
     let later_period = PERIOD.checked_add(1).ok_or("period boundary overflow")?;
     let valid = current_savings_recommendation(
         &bound_view,
@@ -1295,7 +1294,7 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
     let key = resource_key()?;
     let source = b"cur://webs06-blocked";
     let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(2_000_000), source)?;
-    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -1451,12 +1450,12 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
         identity().rule_id,
         RULE_VERSION,
         SUBJECT_KEY,
-        &source,
+        source,
         EvidenceReference::from_bytes([23; 32]),
         PERIOD,
         envelope,
     )?;
-    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
