@@ -21,6 +21,7 @@ pub struct ReportAssessment {
     pub outcome: Consumed,
 }
 
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ReportAssessmentError {
     #[error("report assessment allocation failed")]
