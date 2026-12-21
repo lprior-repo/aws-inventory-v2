@@ -4,6 +4,7 @@ use crate::prices::p01::PriceDate as ProductionPriceDate;
 use crate::prices::p02::{PriceIndex, ingest_offer_file};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
+use std::error::Error;
 
 const ACCOUNT: &str = "123456789012";
 const OTHER_ACCOUNT: &str = "210987654321";
@@ -86,14 +87,24 @@ fn capacity(quantity: i128) -> Request {
     }
 }
 
-fn quote(request: Request, quantity: i128, amount_minor: i128) -> Quote {
+fn quote(request: Request, quantity: i128, amount_minor: i128) -> Result<Quote, Box<dyn Error>> {
     let evidence = request.evidence;
-    Quote {
-        subject: evidence.subject.unwrap(),
-        interval: evidence.interval.unwrap(),
-        source: evidence.source.unwrap(),
-        unit: evidence.unit.unwrap(),
-        provenance: evidence.provenance.unwrap(),
+    Ok(Quote {
+        subject: evidence
+            .subject
+            .ok_or_else(|| std::io::Error::other("quote fixture lacks subject"))?,
+        interval: evidence
+            .interval
+            .ok_or_else(|| std::io::Error::other("quote fixture lacks interval"))?,
+        source: evidence
+            .source
+            .ok_or_else(|| std::io::Error::other("quote fixture lacks source"))?,
+        unit: evidence
+            .unit
+            .ok_or_else(|| std::io::Error::other("quote fixture lacks unit"))?,
+        provenance: evidence
+            .provenance
+            .ok_or_else(|| std::io::Error::other("quote fixture lacks provenance"))?,
         evidence_reference: evidence.evidence_reference,
         instance_type: match evidence.signal {
             Some(Signal::CapacityReservation { instance_type, .. }) => instance_type,
@@ -116,7 +127,7 @@ fn quote(request: Request, quantity: i128, amount_minor: i128) -> Quote {
             month: 12,
             day: 19,
         },
-    }
+    })
 }
 
 const TARGET_SKU: &str = "TG-HOURLY";
@@ -129,7 +140,7 @@ fn offer_index_with_usage(
     unit: &str,
     amount: &str,
     currency: &str,
-) -> PriceIndex {
+) -> Result<PriceIndex, Box<dyn Error>> {
     offer_index_with_term(region, sku, usage_type, "OnDemand", unit, amount, currency)
 }
 
@@ -141,7 +152,7 @@ fn offer_index_with_term(
     unit: &str,
     amount: &str,
     currency: &str,
-) -> PriceIndex {
+) -> Result<PriceIndex, Box<dyn Error>> {
     offer_index_with_terms(
         region,
         sku,
@@ -161,7 +172,7 @@ fn offer_index_with_terms(
     unit: &str,
     amount: &str,
     currency: &str,
-) -> PriceIndex {
+) -> Result<PriceIndex, Box<dyn Error>> {
     let terms = term_types
         .iter()
         .map(|term_type| {
@@ -201,16 +212,23 @@ fn offer_index_with_terms(
         }}},
         "terms": terms
     });
-    let bytes = serde_json::to_vec(&document).unwrap();
-    ingest_offer_file(
+    let bytes = serde_json::to_vec(&document)?;
+    let region = inventory_core::inventory::Region::parse(region)
+        .ok_or_else(|| std::io::Error::other("price fixture region is invalid"))?;
+    Ok(ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
-        inventory_core::inventory::Region::parse(region).unwrap(),
+        region,
         &bytes,
-    )
-    .unwrap()
+    )?)
 }
 
-fn offer_index(region: &str, sku: &str, unit: &str, amount: &str, currency: &str) -> PriceIndex {
+fn offer_index(
+    region: &str,
+    sku: &str,
+    unit: &str,
+    amount: &str,
+    currency: &str,
+) -> Result<PriceIndex, Box<dyn Error>> {
     offer_index_with_terms(
         region,
         sku,
@@ -226,8 +244,8 @@ fn offer_index(region: &str, sku: &str, unit: &str, amount: &str, currency: &str
     )
 }
 
-fn capacity_price_index(request: Request, amount: &str) -> PriceIndex {
-    let region = request_region(request);
+fn capacity_price_index(request: Request, amount: &str) -> Result<PriceIndex, Box<dyn Error>> {
+    let region = request_region(request)?;
     let sku = CAPACITY_SKU;
     let Some(Signal::CapacityReservation {
         instance_type: Some(instance_type),
@@ -236,11 +254,9 @@ fn capacity_price_index(request: Request, amount: &str) -> PriceIndex {
         ..
     }) = request.evidence.signal
     else {
-        assert!(
-            false,
-            "capacity price fixture needs typed instance evidence"
+        return Err(
+            std::io::Error::other("capacity price fixture needs typed instance evidence").into(),
         );
-        return offer_index(region, sku, "Hrs", amount, "USD");
     };
     let platform_text = match platform {
         InstancePlatform::Linux => "NA",
@@ -288,25 +304,29 @@ fn capacity_price_index(request: Request, amount: &str) -> PriceIndex {
         }}},
         "terms": {"OnDemand": {(sku): {(format!("{sku}.OnDemand")): term}}}
     });
-    let bytes = serde_json::to_vec(&document).unwrap();
-    ingest_offer_file(
+    let bytes = serde_json::to_vec(&document)?;
+    let region = inventory_core::inventory::Region::parse(region)
+        .ok_or_else(|| std::io::Error::other("price fixture region is invalid"))?;
+    Ok(ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
-        inventory_core::inventory::Region::parse(region).unwrap(),
+        region,
         &bytes,
-    )
-    .unwrap()
+    )?)
 }
 
-fn request_region(request: Request) -> &'static str {
-    let region = request.evidence.subject.unwrap().region;
-    if region == region_id(WEST_REGION) {
+fn request_region(request: Request) -> Result<&'static str, Box<dyn Error>> {
+    let subject = request
+        .evidence
+        .subject
+        .ok_or_else(|| std::io::Error::other("price fixture lacks subject"))?;
+    Ok(if subject.region == region_id(WEST_REGION) {
         WEST_REGION
     } else {
         REGION
-    }
+    })
 }
 
-fn price_index(request: Request, amount: &str) -> PriceIndex {
+fn price_index(request: Request, amount: &str) -> Result<PriceIndex, Box<dyn Error>> {
     if matches!(request.check, CheckId::UnusedCapacityReservation) {
         return capacity_price_index(request, amount);
     }
@@ -318,10 +338,16 @@ fn price_index(request: Request, amount: &str) -> PriceIndex {
         CheckId::UnattachedTargetGroup => "Hrs",
         CheckId::UnusedCapacityReservation => "Hrs",
     };
-    offer_index(request_region(request), sku, unit, amount, "USD")
+    Ok(offer_index(
+        &request_region(request)?,
+        sku,
+        unit,
+        amount,
+        "USD",
+    )?)
 }
 
-fn price(request: Request, scaled_usd_per_hour: i128) -> ProductionPrice {
+fn price(request: Request, scaled_usd_per_hour: i128) -> Result<ProductionPrice, Box<dyn Error>> {
     let whole = scaled_usd_per_hour / SCALE;
     let fractional = scaled_usd_per_hour % SCALE;
     let amount = if fractional == 0 {
@@ -329,33 +355,35 @@ fn price(request: Request, scaled_usd_per_hour: i128) -> ProductionPrice {
     } else {
         format!("{whole}.{fractional:010}")
     };
-    let index = price_index(request, &amount);
-    resolve_price(
+    let index = price_index(request, &amount)?;
+    let date = ProductionPriceDate::new(2026, 12, 19)
+        .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
+    Ok(resolve_price(
         request,
         &index,
         match request.check {
             CheckId::UnattachedTargetGroup => TARGET_SKU,
             CheckId::UnusedCapacityReservation => CAPACITY_SKU,
         },
-        request_region(request),
-        ProductionPriceDate::new(2026, 12, 19).unwrap(),
-    )
-    .unwrap()
+        request_region(request)?,
+        date,
+    )?)
 }
-fn parsed_price(request: Request, amount: &str) -> ProductionPrice {
+fn parsed_price(request: Request, amount: &str) -> Result<ProductionPrice, Box<dyn Error>> {
     let sku = match request.check {
         CheckId::UnattachedTargetGroup => TARGET_SKU,
         CheckId::UnusedCapacityReservation => CAPACITY_SKU,
     };
-    let index = price_index(request, amount);
-    resolve_price(
+    let index = price_index(request, amount)?;
+    let date = ProductionPriceDate::new(2026, 12, 19)
+        .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
+    Ok(resolve_price(
         request,
         &index,
         sku,
-        request_region(request),
-        ProductionPriceDate::new(2026, 12, 19).unwrap(),
-    )
-    .unwrap()
+        request_region(request)?,
+        date,
+    )?)
 }
 
 fn amount(assessment: Assessment) -> Option<i128> {
@@ -365,11 +393,12 @@ fn amount(assessment: Assessment) -> Option<i128> {
     }
 }
 
-fn set_quantity(request: &mut Request, quantity: i128) {
-    let Some(signal) = request.evidence.signal.as_mut() else {
-        assert!(false, "quantity fixture must include signal evidence");
-        return;
-    };
+fn set_quantity(request: &mut Request, quantity: i128) -> Result<(), Box<dyn Error>> {
+    let signal = request
+        .evidence
+        .signal
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("quantity fixture lacks signal evidence"))?;
     match signal {
         Signal::TargetGroup {
             unattached_hours, ..
@@ -379,13 +408,15 @@ fn set_quantity(request: &mut Request, quantity: i128) {
             ..
         } => *unused_instance_hours = Some(quantity),
     }
+    Ok(())
 }
 
-fn set_peak(request: &mut Request, peak: u16) {
-    let Some(signal) = request.evidence.signal.as_mut() else {
-        assert!(false, "peak fixture must include signal evidence");
-        return;
-    };
+fn set_peak(request: &mut Request, peak: u16) -> Result<(), Box<dyn Error>> {
+    let signal = request
+        .evidence
+        .signal
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("peak fixture lacks signal evidence"))?;
     match signal {
         Signal::TargetGroup {
             max_attachments, ..
@@ -395,6 +426,7 @@ fn set_peak(request: &mut Request, peak: u16) {
             ..
         } => *max_available_instances = Some(peak),
     }
+    Ok(())
 }
 
 fn assert_bound(assessment: Assessment, request: Request) {
@@ -430,11 +462,11 @@ fn policy_table_specifies_stable_isolated_contracts() {
 }
 
 #[test]
-fn deployed_examples_price_only_their_own_id_and_evidence() {
+fn deployed_examples_price_only_their_own_id_and_evidence() -> Result<(), Box<dyn Error>> {
     let target_request = target(LOOKBACK_SCALED_HOURS);
     let target_result = evaluate(
         target_request,
-        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)),
+        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)?),
     );
     assert_bound(target_result, target_request);
     assert_eq!(amount(target_result), Some(168 * SCALE));
@@ -447,7 +479,7 @@ fn deployed_examples_price_only_their_own_id_and_evidence() {
             check: CheckId::UnusedCapacityReservation,
             ..target_request
         },
-        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)),
+        Some(quote(target_request, LOOKBACK_SCALED_HOURS, 168 * SCALE)?),
     );
     assert_eq!(
         wrong_target.decision,
@@ -458,7 +490,7 @@ fn deployed_examples_price_only_their_own_id_and_evidence() {
     let capacity_request = capacity(24 * SCALE);
     let capacity_result = evaluate(
         capacity_request,
-        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)),
+        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)?),
     );
     assert_bound(capacity_result, capacity_request);
     assert_eq!(amount(capacity_result), Some(12 * SCALE));
@@ -471,43 +503,39 @@ fn deployed_examples_price_only_their_own_id_and_evidence() {
             check: CheckId::UnattachedTargetGroup,
             ..capacity_request
         },
-        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)),
+        Some(quote(capacity_request, 24 * SCALE, 12 * SCALE)?),
     );
     assert_eq!(
         wrong_capacity.decision,
         Decision::NoMatch(NoMatchReason::NotEligible)
     );
     assert_eq!(amount(wrong_capacity), None);
+    Ok(())
 }
 
 #[test]
-fn real_public_consumer_uses_production_pricing_and_repeats_without_double_counting() {
+fn real_public_consumer_uses_production_pricing_and_repeats_without_double_counting()
+-> Result<(), Box<dyn Error>> {
     let target_request = target(LOOKBACK_SCALED_HOURS);
-    let target_result = consume(target_request, Some(price(target_request, SCALE)));
+    let target_price = price(target_request, SCALE)?;
+    let target_result = consume(target_request, Some(target_price));
     assert_bound(target_result, target_request);
     assert_eq!(amount(target_result), Some(LOOKBACK_SCALED_HOURS));
     let target_rows = consume_batch(
         &[target_request, target_request],
-        &[
-            Some(price(target_request, SCALE)),
-            Some(price(target_request, SCALE)),
-        ],
-    )
-    .unwrap();
+        &[Some(target_price), Some(target_price)],
+    )?;
     assert_eq!(target_rows, vec![target_result]);
 
     let capacity_request = capacity(24 * SCALE);
-    let capacity_result = consume(capacity_request, Some(price(capacity_request, SCALE / 2)));
+    let capacity_price = price(capacity_request, SCALE / 2)?;
+    let capacity_result = consume(capacity_request, Some(capacity_price));
     assert_bound(capacity_result, capacity_request);
     assert_eq!(amount(capacity_result), Some(12 * SCALE));
     let capacity_rows = consume_batch(
         &[capacity_request, capacity_request],
-        &[
-            Some(price(capacity_request, SCALE / 2)),
-            Some(price(capacity_request, SCALE / 2)),
-        ],
-    )
-    .unwrap();
+        &[Some(capacity_price), Some(capacity_price)],
+    )?;
     assert_eq!(capacity_rows, vec![capacity_result]);
 
     for request in [target(24 * SCALE), capacity(SCALE)] {
@@ -518,56 +546,74 @@ fn real_public_consumer_uses_production_pricing_and_repeats_without_double_count
         );
         assert_eq!(amount(unpriced), None);
     }
+    Ok(())
 }
 #[test]
-fn capacity_maximum_uses_available_instances_not_total_instances() {
+fn capacity_maximum_uses_available_instances_not_total_instances() -> Result<(), Box<dyn Error>> {
     let at_maximum = capacity(LOOKBACK_SCALED_HOURS);
     assert!(matches!(
-        consume(at_maximum, Some(price(at_maximum, 1))).decision,
+        consume(at_maximum, Some(price(at_maximum, 1)?)).decision,
         Decision::Priced(_)
     ));
 
     // The fixture has total=4 and available=1: 672 scaled hours was formerly accepted.
     let excessive = capacity(4 * LOOKBACK_SCALED_HOURS);
     assert_eq!(
-        consume(excessive, Some(price(excessive, 1))).decision,
+        consume(excessive, Some(price(excessive, 1)?)).decision,
         Decision::Unknown(UnknownReason::InvalidQuantity)
     );
+    Ok(())
 }
 
 #[test]
-fn batch_deduplicates_identical_subjects_across_identity_sort_keys() {
+fn batch_deduplicates_identical_subjects_across_identity_sort_keys() -> Result<(), Box<dyn Error>> {
     let east = target(24 * SCALE);
     let mut west = east;
-    west.evidence.subject.as_mut().unwrap().region = region_id(WEST_REGION);
+    west.evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject"))?
+        .region = region_id(WEST_REGION);
     let mut other_account = east;
-    other_account.evidence.subject.as_mut().unwrap().account = account_identity(OTHER_ACCOUNT);
+    other_account
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject"))?
+        .account = account_identity(OTHER_ACCOUNT);
     let mut other_resource = east;
-    other_resource.evidence.subject.as_mut().unwrap().resource = resource_identity(OTHER_RESOURCE);
+    other_resource
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject"))?
+        .resource = resource_identity(OTHER_RESOURCE);
     let requests = [east, west, other_account, other_resource, east];
-    let prices = requests.map(|request| Some(price(request, 1)));
-    let Ok(rows) = consume_batch(&requests, &prices) else {
-        assert!(false, "valid distinct batch fixtures must be consumed");
-        return;
-    };
+    let prices = requests
+        .map(|request| price(request, 1).map(Some))
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    let rows = consume_batch(&requests, &prices)?;
     assert_eq!(rows.len(), 4);
     for request in [east, west, other_account, other_resource] {
-        assert!(rows.contains(&consume(request, Some(price(request, 1)))));
+        assert!(rows.contains(&consume(request, Some(price(request, 1)?))));
     }
+    Ok(())
 }
 
 #[test]
-fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
+fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches()
+-> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
     let evidence = evidence_reference();
     assert_eq!(
-        consume(request, Some(price(request, 3 * SCALE))).evidence_reference,
+        consume(request, Some(price(request, 3 * SCALE)?)).evidence_reference,
         ASSESSED_EVIDENCE_REFERENCE
     );
-    let parsed = parsed_price(request, "3");
+    let parsed = parsed_price(request, "3")?;
     assert_eq!(amount(consume(request, Some(parsed))), Some(72 * SCALE));
     let published =
-        consume_and_publish(request, Some(parsed), ACCOUNT, REGION, RESOURCE, evidence).unwrap();
+        consume_and_publish(request, Some(parsed), ACCOUNT, REGION, RESOURCE, evidence)?;
     assert_eq!(published.usd_micros, 72_000_000);
     assert_eq!(
         published.csv,
@@ -578,13 +624,12 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     );
     let repeated = consume_and_publish(
         request,
-        Some(price(request, 3 * SCALE)),
+        Some(price(request, 3 * SCALE)?),
         ACCOUNT,
         REGION,
         RESOURCE,
         evidence,
-    )
-    .unwrap();
+    )?;
     assert_eq!(published, repeated);
     assert!(matches!(
         consume_and_publish(request, None, ACCOUNT, REGION, RESOURCE, evidence),
@@ -593,7 +638,7 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     assert!(matches!(
         consume_and_publish(
             request,
-            Some(price(request, 1)),
+            Some(price(request, 1)?),
             OTHER_ACCOUNT,
             REGION,
             RESOURCE,
@@ -604,7 +649,7 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     assert!(matches!(
         consume_and_publish(
             request,
-            Some(price(request, 1)),
+            Some(price(request, 1)?),
             ACCOUNT,
             REGION,
             OTHER_RESOURCE,
@@ -615,7 +660,7 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     assert!(matches!(
         consume_and_publish(
             request,
-            Some(price(request, 1)),
+            Some(price(request, 1)?),
             ACCOUNT,
             WEST_REGION,
             RESOURCE,
@@ -626,7 +671,7 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     assert!(matches!(
         consume_and_publish(
             request,
-            Some(price(request, 3 * SCALE)),
+            Some(price(request, 3 * SCALE)?),
             ACCOUNT,
             REGION,
             RESOURCE,
@@ -637,7 +682,7 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
     assert!(matches!(
         consume_and_publish(
             request,
-            Some(price(request, 1)),
+            Some(price(request, 1)?),
             ACCOUNT,
             REGION,
             RESOURCE,
@@ -645,10 +690,12 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
         ),
         Err(PublicationError::AmountPrecision)
     ));
+    Ok(())
 }
 
 #[test]
-fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows() {
+fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows()
+-> Result<(), Box<dyn Error>> {
     let target_request = target(24 * SCALE);
     let capacity_request = capacity(24 * SCALE);
     let requests = [
@@ -657,8 +704,8 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
         target_request,
         capacity_request,
     ];
-    let target_price = parsed_price(target_request, "3");
-    let capacity_price = parsed_price(capacity_request, "0.5");
+    let target_price = parsed_price(target_request, "3")?;
+    let capacity_price = parsed_price(capacity_request, "0.5")?;
     let prices = [
         Some(target_price),
         Some(capacity_price),
@@ -691,17 +738,18 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
             evidence_reference: evidence_reference(),
         },
     ];
-    let Ok(result) = consume_batch_and_publish(&requests, &prices, &contexts) else {
-        assert!(false, "valid publication fixtures must be accepted");
-        return;
-    };
+    let result = consume_batch_and_publish(&requests, &prices, &contexts)?;
     let expected_target = consume(target_request, Some(target_price));
     let expected_capacity = consume(capacity_request, Some(capacity_price));
     assert_eq!(result.assessments, vec![expected_target, expected_capacity]);
-    let [target_assessment, capacity_assessment] = result.assessments.as_slice() else {
-        assert_eq!(result.assessments.len(), 2);
-        return;
-    };
+    let target_assessment = result
+        .assessments
+        .first()
+        .ok_or_else(|| std::io::Error::other("batch omitted target assessment"))?;
+    let capacity_assessment = result
+        .assessments
+        .get(1)
+        .ok_or_else(|| std::io::Error::other("batch omitted capacity assessment"))?;
     assert_eq!(target_assessment.id, CheckId::UnattachedTargetGroup);
     assert_eq!(target_assessment.subject, target_request.evidence.subject);
     assert_eq!(
@@ -738,32 +786,30 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
         }) if quantity == 24 * SCALE && amount_minor == 12 * SCALE && id > 0
     ));
     assert_eq!(result.publications.len(), 2);
-    let [target_publication, capacity_publication] = result.publications.as_slice() else {
-        assert_eq!(result.publications.len(), 2);
-        return;
-    };
-    let Ok(expected_target_publication) = consume_and_publish(
+    let target_publication = result
+        .publications
+        .first()
+        .ok_or_else(|| std::io::Error::other("batch omitted target publication"))?;
+    let capacity_publication = result
+        .publications
+        .get(1)
+        .ok_or_else(|| std::io::Error::other("batch omitted capacity publication"))?;
+    let expected_target_publication = consume_and_publish(
         target_request,
         Some(target_price),
         ACCOUNT,
         REGION,
         RESOURCE,
         evidence_reference(),
-    ) else {
-        assert!(false, "valid target publication fixture must be accepted");
-        return;
-    };
-    let Ok(expected_capacity_publication) = consume_and_publish(
+    )?;
+    let expected_capacity_publication = consume_and_publish(
         capacity_request,
         Some(capacity_price),
         ACCOUNT,
         REGION,
         RESOURCE,
         evidence_reference(),
-    ) else {
-        assert!(false, "valid capacity publication fixture must be accepted");
-        return;
-    };
+    )?;
     assert_eq!(
         result.publications,
         vec![expected_target_publication, expected_capacity_publication]
@@ -814,39 +860,36 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
         ..target_request
     };
     let mut missing = missing;
-    let Some(subject) = missing.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
-    };
+    let subject = missing
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject evidence"))?;
     subject.id = 12;
     let mut active = active;
-    let Some(subject) = active.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
-    };
+    let subject = active
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject evidence"))?;
     subject.id = 13;
     let adverse_requests = [target_request, missing, active];
     let adverse_prices = [Some(target_price), Some(target_price), Some(target_price)];
-    let Some(first_context) = contexts.first().copied() else {
-        assert!(
-            false,
-            "publication contexts must include at least one entry"
-        );
-        return;
-    };
+    let first_context = contexts
+        .first()
+        .copied()
+        .ok_or_else(|| std::io::Error::other("publication fixtures lack context"))?;
     let adverse_contexts = [first_context; 3];
-    let Ok(adverse) =
-        consume_batch_and_publish(&adverse_requests, &adverse_prices, &adverse_contexts)
-    else {
-        assert!(false, "adverse consumer fixtures must be accepted");
-        return;
-    };
+    let adverse = consume_batch_and_publish(&adverse_requests, &adverse_prices, &adverse_contexts)?;
     assert_eq!(adverse.assessments.len(), 3);
     assert_eq!(adverse.publications.len(), 1);
-    let [_, missing_assessment, active_assessment] = adverse.assessments.as_slice() else {
-        assert_eq!(adverse.assessments.len(), 3);
-        return;
-    };
+    let missing_assessment = adverse.assessments.get(1).ok_or_else(|| {
+        std::io::Error::other("adverse batch omitted missing-evidence assessment")
+    })?;
+    let active_assessment = adverse
+        .assessments
+        .get(2)
+        .ok_or_else(|| std::io::Error::other("adverse batch omitted active-case assessment"))?;
     assert_eq!(
         missing_assessment.decision,
         Decision::Unknown(UnknownReason::MissingInterval)
@@ -868,23 +911,20 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
         consume_batch_and_publish(&requests, &prices, &conflicting_contexts),
         Err(BatchPublicationError::ConflictingContext)
     ));
-    let Some(short_contexts) = contexts.get(..2) else {
-        assert!(
-            false,
-            "four publication contexts must include the first two"
-        );
-        return;
-    };
+    let short_contexts = contexts
+        .get(..2)
+        .ok_or_else(|| std::io::Error::other("publication fixtures lack two contexts"))?;
     assert!(matches!(
         consume_batch_and_publish(&requests, &prices, short_contexts),
         Err(BatchPublicationError::ContextCountMismatch)
     ));
+    Ok(())
 }
 
 #[test]
-fn production_consumer_preserves_fractional_p02_prices() {
+fn production_consumer_preserves_fractional_p02_prices() -> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
-    let parsed = parsed_price(request, "0.096");
+    let parsed = parsed_price(request, "0.096")?;
     assert_eq!(amount(consume(request, Some(parsed))), Some(23_040_000_000));
     let published = consume_and_publish(
         request,
@@ -893,64 +933,71 @@ fn production_consumer_preserves_fractional_p02_prices() {
         REGION,
         RESOURCE,
         evidence_reference(),
-    )
-    .unwrap();
+    )?;
     assert_eq!(published.usd_micros, 2_304_000);
     assert!(
         published
             .csv
             .contains("123456789012,2.304,USD,weekly,known\r\n")
     );
+    Ok(())
 }
 
 #[test]
-fn canonical_finding_identity_separates_account_region_and_kind() {
+fn canonical_finding_identity_separates_account_region_and_kind() -> Result<(), Box<dyn Error>> {
     let evidence = evidence_reference();
     let base_request = target(24 * SCALE);
+    let base_price = price(base_request, 3 * SCALE)?;
     let base = consume_and_publish(
         base_request,
-        Some(price(base_request, 3 * SCALE)),
+        Some(base_price),
         ACCOUNT,
         REGION,
         RESOURCE,
         evidence,
-    )
-    .unwrap();
+    )?;
 
     let mut account_request = base_request;
-    account_request.evidence.subject.as_mut().unwrap().account = account_identity(OTHER_ACCOUNT);
+    account_request
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject"))?
+        .account = account_identity(OTHER_ACCOUNT);
     let other_account = consume_and_publish(
         account_request,
-        Some(price(account_request, 3 * SCALE)),
+        Some(price(account_request, 3 * SCALE)?),
         OTHER_ACCOUNT,
         REGION,
         RESOURCE,
         evidence,
-    )
-    .unwrap();
+    )?;
 
     let mut region_request = base_request;
-    region_request.evidence.subject.as_mut().unwrap().region = region_id(WEST_REGION);
+    region_request
+        .evidence
+        .subject
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("target fixture lacks subject"))?
+        .region = region_id(WEST_REGION);
     let other_region = consume_and_publish(
         region_request,
-        Some(price(region_request, 3 * SCALE)),
+        Some(price(region_request, 3 * SCALE)?),
         ACCOUNT,
         WEST_REGION,
         RESOURCE,
         evidence,
-    )
-    .unwrap();
+    )?;
 
     let kind_request = capacity(24 * SCALE);
     let other_kind = consume_and_publish(
         kind_request,
-        Some(price(kind_request, 3 * SCALE)),
+        Some(price(kind_request, 3 * SCALE)?),
         ACCOUNT,
         REGION,
         RESOURCE,
         evidence,
-    )
-    .unwrap();
+    )?;
 
     assert!(base.csv.contains(ACCOUNT));
     assert!(other_account.csv.contains(OTHER_ACCOUNT));
@@ -974,9 +1021,10 @@ fn canonical_finding_identity_separates_account_region_and_kind() {
             assert_ne!(left, right);
         }
     }
+    Ok(())
 }
 
-fn assert_insufficient_controls(request: Request) {
+fn assert_insufficient_controls(request: Request) -> Result<(), Box<dyn Error>> {
     for case in 0..12 {
         let mut changed = request;
         match case {
@@ -988,17 +1036,15 @@ fn assert_insufficient_controls(request: Request) {
             5 => changed.evidence.dependency_scope = None,
             6 => changed.evidence.signal = None,
             7 => {
-                let Some(interval) = changed.evidence.interval.as_mut() else {
-                    assert!(false, "interval fixture must be present");
-                    return;
-                };
+                let interval = changed.evidence.interval.as_mut().ok_or_else(|| {
+                    std::io::Error::other("insufficient-evidence fixture lacks interval")
+                })?;
                 interval.complete = false;
             }
             8 => {
-                let Some(scope) = changed.evidence.dependency_scope.as_mut() else {
-                    assert!(false, "dependency scope fixture must be present");
-                    return;
-                };
+                let scope = changed.evidence.dependency_scope.as_mut().ok_or_else(|| {
+                    std::io::Error::other("insufficient-evidence fixture lacks scope")
+                })?;
                 scope.complete = false;
             }
             9 => match changed.evidence.signal.as_mut() {
@@ -1012,22 +1058,22 @@ fn assert_insufficient_controls(request: Request) {
                     *unused_instance_hours = None;
                 }
                 None => {
-                    assert!(false, "signal fixture must be present");
-                    return;
+                    return Err(std::io::Error::other(
+                        "insufficient-evidence fixture lacks signal",
+                    )
+                    .into());
                 }
             },
             10 => {
-                let Some(scope) = changed.evidence.dependency_scope.as_mut() else {
-                    assert!(false, "dependency scope fixture must be present");
-                    return;
-                };
+                let scope = changed.evidence.dependency_scope.as_mut().ok_or_else(|| {
+                    std::io::Error::other("insufficient-evidence fixture lacks scope")
+                })?;
                 scope.scope = 78;
             }
             _ => {
-                let Some(interval) = changed.evidence.interval.as_mut() else {
-                    assert!(false, "interval fixture must be present");
-                    return;
-                };
+                let interval = changed.evidence.interval.as_mut().ok_or_else(|| {
+                    std::io::Error::other("insufficient-evidence fixture lacks interval")
+                })?;
                 interval.end_ms += 1;
             }
         }
@@ -1039,23 +1085,28 @@ fn assert_insufficient_controls(request: Request) {
         assert_eq!(amount(result), None, "case {case}");
         assert_eq!(result.remediation, Remediation::None, "case {case}");
     }
+    Ok(())
 }
 
 #[test]
-fn removed_fields_intervals_and_dependency_scopes_are_unknown_for_both_ids() {
-    assert_insufficient_controls(target(LOOKBACK_SCALED_HOURS));
-    assert_insufficient_controls(capacity(24 * SCALE));
+fn removed_fields_intervals_and_dependency_scopes_are_unknown_for_both_ids()
+-> Result<(), Box<dyn Error>> {
+    assert_insufficient_controls(target(LOOKBACK_SCALED_HOURS))?;
+    assert_insufficient_controls(capacity(24 * SCALE))?;
+    Ok(())
 }
 
 #[test]
-fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_exact() {
+fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_exact()
+-> Result<(), Box<dyn Error>> {
     let valid = target(LOOKBACK_SCALED_HOURS);
-    let accepted = consume(valid, Some(price(valid, SCALE)));
+    let valid_price = price(valid, SCALE)?;
+    let accepted = consume(valid, Some(valid_price));
     assert!(amount(accepted).is_some());
 
     let mut missing = valid;
     missing.evidence.interval = None;
-    let rejected = consume(missing, Some(price(missing, SCALE)));
+    let rejected = consume(missing, Some(price(missing, SCALE)?));
     assert_eq!(
         rejected.decision,
         Decision::Unknown(UnknownReason::MissingInterval)
@@ -1063,18 +1114,19 @@ fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_e
     assert_eq!(amount(rejected), None);
 
     let mut active = target(0);
-    set_peak(&mut active, 1);
-    let counterexample = consume(active, Some(price(active, SCALE)));
+    set_peak(&mut active, 1)?;
+    let counterexample = consume(active, Some(price(active, SCALE)?));
     assert_eq!(
         counterexample.decision,
         Decision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
     assert_eq!(amount(counterexample), None);
-    assert_eq!(consume(valid, Some(price(valid, SCALE))), accepted);
+    assert_eq!(consume(valid, Some(valid_price)), accepted);
+    Ok(())
 }
 
 #[test]
-fn exact_threshold_either_side_is_deterministic_for_both_ids() {
+fn exact_threshold_either_side_is_deterministic_for_both_ids() -> Result<(), Box<dyn Error>> {
     for request in [target(24 * SCALE), capacity(SCALE)] {
         let threshold = policy(request.check).threshold;
         for (quantity, priced) in [
@@ -1083,8 +1135,8 @@ fn exact_threshold_either_side_is_deterministic_for_both_ids() {
             (threshold + 1, true),
         ] {
             let mut changed = request;
-            set_quantity(&mut changed, quantity);
-            let result = evaluate(changed, Some(quote(changed, quantity, 1)));
+            set_quantity(&mut changed, quantity)?;
+            let result = evaluate(changed, Some(quote(changed, quantity, 1)?));
             if priced {
                 assert_eq!(amount(result), Some(1));
             } else {
@@ -1096,62 +1148,56 @@ fn exact_threshold_either_side_is_deterministic_for_both_ids() {
             }
         }
     }
+    Ok(())
 }
 
 #[test]
-fn duplicates_collapse_reordering_is_canonical_and_conflicts_publish_no_prefix() {
+fn duplicates_collapse_reordering_is_canonical_and_conflicts_publish_no_prefix()
+-> Result<(), Box<dyn Error>> {
     let mut first = target(24 * SCALE);
     let Some(subject) = first.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
+        return Err(std::io::Error::other("target fixture lacks subject evidence").into());
     };
     subject.id = 1;
     let mut second = target(48 * SCALE);
     let Some(subject) = second.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
+        return Err(std::io::Error::other("target fixture lacks subject evidence").into());
     };
     subject.id = 2;
-    let forward = consume_batch(
-        &[first, second],
-        &[Some(price(first, SCALE)), Some(price(second, SCALE))],
-    )
-    .unwrap();
-    let reversed = consume_batch(
-        &[second, first],
-        &[Some(price(second, SCALE)), Some(price(first, SCALE))],
-    )
-    .unwrap();
+    let first_price = price(first, SCALE)?;
+    let second_price = price(second, SCALE)?;
+    let forward = consume_batch(&[first, second], &[Some(first_price), Some(second_price)])?;
+    let reversed = consume_batch(&[second, first], &[Some(second_price), Some(first_price)])?;
     assert_eq!(forward, reversed);
     assert_eq!(forward.len(), 2);
 
     let mut other_kind = first;
     let Some(subject) = other_kind.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
+        return Err(std::io::Error::other("target fixture lacks subject evidence").into());
     };
     subject.kind = ResourceKind::Other;
-    let distinct_kinds = consume_batch(&[first, other_kind], &[None, None]).unwrap();
+    let distinct_kinds = consume_batch(&[first, other_kind], &[None, None])?;
     assert_eq!(distinct_kinds.len(), 2);
 
     let mut conflicting = first;
-    set_quantity(&mut conflicting, 48 * SCALE);
+    set_quantity(&mut conflicting, 48 * SCALE)?;
     assert!(matches!(
         consume_batch(
             &[first, conflicting],
-            &[Some(price(first, SCALE)), Some(price(conflicting, SCALE))],
+            &[Some(first_price), Some(price(conflicting, SCALE)?)],
         ),
         Err(BatchError::ConflictingEvidence { .. })
     ));
+    Ok(())
 }
 
 #[test]
-fn protection_and_retention_block_guidance_and_amounts() {
+fn protection_and_retention_block_guidance_and_amounts() -> Result<(), Box<dyn Error>> {
     for request in [target(24 * SCALE), capacity(SCALE)] {
         for protection in [Protection::DeleteProtection, Protection::RetentionLock] {
             let mut changed = request;
             changed.evidence.protection = protection;
-            let result = consume(changed, Some(price(changed, SCALE)));
+            let result = consume(changed, Some(price(changed, SCALE)?));
             assert_eq!(
                 result.decision,
                 Decision::Unpriced(UnpricedReason::ProtectionActive)
@@ -1160,10 +1206,11 @@ fn protection_and_retention_block_guidance_and_amounts() {
             assert_eq!(amount(result), None);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
+fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() -> Result<(), Box<dyn Error>> {
     let zero = evaluate(target(0), None);
     assert_eq!(
         zero.decision,
@@ -1176,21 +1223,21 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
         Decision::Unknown(UnknownReason::UnverifiedProvenance)
     );
 
-    let mut conflict = capacity(SCALE);
-    set_peak(&mut conflict, 0);
+    let mut conflict = capacity(24 * SCALE);
+    set_peak(&mut conflict, 0)?;
     assert_eq!(
         evaluate(conflict, None).decision,
         Decision::Unknown(UnknownReason::ConflictingEvidence)
     );
     let mut active = capacity(0);
-    set_peak(&mut active, 0);
+    set_peak(&mut active, 0)?;
     assert_eq!(
         evaluate(active, None).decision,
         Decision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
 
     let request = target(24 * SCALE);
-    let mut mismatched = quote(request, 24 * SCALE, 1);
+    let mut mismatched = quote(request, 24 * SCALE, 1)?;
     mismatched.quantity += 1;
     assert_eq!(
         evaluate(request, Some(mismatched)).decision,
@@ -1198,9 +1245,14 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
     );
     let capacity_request = capacity(24 * SCALE);
     for mutate in 0..3 {
-        let mut wrong_dimensions = quote(capacity_request, 24 * SCALE, 12 * SCALE);
+        let mut wrong_dimensions = quote(capacity_request, 24 * SCALE, 12 * SCALE)?;
         match mutate {
-            0 => wrong_dimensions.instance_type = Some(InstanceType::parse("m7i.large").unwrap()),
+            0 => {
+                wrong_dimensions.instance_type =
+                    Some(InstanceType::parse("m7i.large").ok_or_else(|| {
+                        std::io::Error::other("valid instance type fixture rejected")
+                    })?);
+            }
             1 => wrong_dimensions.platform = Some(InstancePlatform::Windows),
             _ => wrong_dimensions.tenancy = Some(InstanceTenancy::Dedicated),
         }
@@ -1209,29 +1261,32 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
             Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
         );
     }
-    let mut wrong_evidence_reference = quote(request, 24 * SCALE, 1);
+    let mut wrong_evidence_reference = quote(request, 24 * SCALE, 1)?;
     wrong_evidence_reference.evidence_reference = [92; 32];
     assert_eq!(
         evaluate(request, Some(wrong_evidence_reference)).decision,
         Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
     );
     assert_eq!(
-        evaluate(request, Some(quote(request, 24 * SCALE, -1))).decision,
+        evaluate(request, Some(quote(request, 24 * SCALE, -1)?)).decision,
         Decision::Unpriced(UnpricedReason::InvalidAmount)
     );
     assert_eq!(
-        evaluate(request, Some(quote(request, 24 * SCALE, 0))).decision,
+        evaluate(request, Some(quote(request, 24 * SCALE, 0)?)).decision,
         Decision::Unpriced(UnpricedReason::CredibleZeroAmount)
     );
+    Ok(())
 }
 
 #[test]
-fn production_price_resolution_rejects_sku_region_currency_and_date_then_recovers() {
+fn production_price_resolution_rejects_sku_region_currency_and_date_then_recovers()
+-> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
-    let date = ProductionPriceDate::new(2026, 12, 19).unwrap();
-    let index = price_index(request, "3");
+    let date = ProductionPriceDate::new(2026, 12, 19)
+        .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
+    let index = price_index(request, "3")?;
     let wrong_usage =
-        offer_index_with_usage(REGION, TARGET_SKU, "EC2-Instance-Hours", "Hrs", "3", "USD");
+        offer_index_with_usage(REGION, TARGET_SKU, "EC2-Instance-Hours", "Hrs", "3", "USD")?;
     assert_eq!(
         resolve_price(request, &wrong_usage, TARGET_SKU, REGION, date),
         Err(UnpricedReason::WrongSku)
@@ -1241,7 +1296,7 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         Err(UnpricedReason::WrongSku)
     );
 
-    let west = offer_index(WEST_REGION, TARGET_SKU, "Hrs", "3", "USD");
+    let west = offer_index(WEST_REGION, TARGET_SKU, "Hrs", "3", "USD")?;
     assert_eq!(
         resolve_price(request, &west, TARGET_SKU, WEST_REGION, date),
         Err(UnpricedReason::PriceRegionMismatch)
@@ -1259,7 +1314,7 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         "Hrs",
         "3",
         "USD",
-    );
+    )?;
     assert_eq!(
         resolve_price(request, &reserved, TARGET_SKU, REGION, date),
         Err(UnpricedReason::PriceRejected)
@@ -1279,31 +1334,32 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         Err(UnpricedReason::PriceRejected)
     );
 
-    let wrong_unit = offer_index(REGION, TARGET_SKU, "Requests", "3", "USD");
+    let wrong_unit = offer_index(REGION, TARGET_SKU, "Requests", "3", "USD")?;
     assert_eq!(
         resolve_price(request, &wrong_unit, TARGET_SKU, REGION, date),
         Err(UnpricedReason::PriceUnitMismatch)
     );
 
-    let euro = offer_index(REGION, TARGET_SKU, "Hrs", "3", "EUR");
+    let euro = offer_index(REGION, TARGET_SKU, "Hrs", "3", "EUR")?;
     assert_eq!(
         resolve_price(request, &euro, TARGET_SKU, REGION, date),
         Err(UnpricedReason::PriceCurrencyMismatch)
     );
 
-    let before_effective = offer_index(REGION, TARGET_SKU, "Hrs", "3", "USD");
+    let before_effective = offer_index(REGION, TARGET_SKU, "Hrs", "3", "USD")?;
     assert_eq!(
         resolve_price(
             request,
             &before_effective,
             TARGET_SKU,
             REGION,
-            ProductionPriceDate::new(2026, 11, 30).unwrap(),
+            ProductionPriceDate::new(2026, 11, 30)
+                .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?,
         ),
         Err(UnpricedReason::PriceDateMismatch)
     );
 
-    let resolved = resolve_price(request, &index, TARGET_SKU, REGION, date).unwrap();
+    let resolved = resolve_price(request, &index, TARGET_SKU, REGION, date)?;
     assert_eq!(amount(consume(request, Some(resolved))), Some(72 * SCALE));
     let reserved_only = offer_index_with_term(
         REGION,
@@ -1320,21 +1376,18 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
     );
 
     let reservation = capacity(24 * SCALE);
-    let reservation_index = price_index(reservation, "0.5");
-    let Ok(reservation_price) =
-        resolve_price(reservation, &reservation_index, CAPACITY_SKU, REGION, date)
-    else {
-        assert!(false, "valid capacity price fixture must resolve");
-        return;
-    };
+    let reservation_index = price_index(reservation, "0.5")?;
+    let reservation_price =
+        resolve_price(reservation, &reservation_index, CAPACITY_SKU, REGION, date)?;
     assert_eq!(
         amount(consume(reservation, Some(reservation_price))),
         Some(12 * SCALE)
     );
+    Ok(())
 }
 
 #[test]
-fn capacity_without_any_required_quote_dimension_stays_unknown() {
+fn capacity_without_any_required_quote_dimension_stays_unknown() -> Result<(), Box<dyn Error>> {
     for missing in 0..3 {
         let mut request = capacity(24 * SCALE);
         let Some(Signal::CapacityReservation {
@@ -1344,38 +1397,38 @@ fn capacity_without_any_required_quote_dimension_stays_unknown() {
             ..
         }) = request.evidence.signal.as_mut()
         else {
-            assert!(false, "capacity fixture must retain capacity signal");
-            return;
+            return Err(std::io::Error::other("capacity fixture lost capacity signal").into());
         };
         match missing {
             0 => *instance_type = None,
             1 => *platform = None,
             _ => *tenancy = None,
         }
-        let assessment = consume(request, Some(price(capacity(24 * SCALE), SCALE / 2)));
+        let assessment = consume(request, Some(price(capacity(24 * SCALE), SCALE / 2)?));
         assert_eq!(
             assessment.decision,
             Decision::Unknown(UnknownReason::MissingSignal)
         );
         assert!(amount(assessment).is_none());
     }
+    Ok(())
 }
 
 #[test]
-fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary() {
+fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary()
+-> Result<(), Box<dyn Error>> {
     let request = capacity(24 * SCALE);
-    let resolved = price(request, SCALE / 2);
+    let resolved = price(request, SCALE / 2)?;
     let context = PublicationContext {
         account: ACCOUNT,
         region: REGION,
         resource_id: RESOURCE,
         evidence_reference: evidence_reference(),
     };
-    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context])?;
     assert_eq!(accepted.assessments.len(), 1);
     let Some(accepted_assessment) = accepted.assessments.first() else {
-        assert_eq!(accepted.assessments.len(), 1);
-        return;
+        return Err(std::io::Error::other("successful batch omitted its assessment").into());
     };
     assert!(matches!(
         accepted_assessment.decision,
@@ -1385,8 +1438,7 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
     assert_eq!(accepted.publications.len(), 1);
     let mut changed_requests = [request; 6];
     let Some(changed) = changed_requests.first_mut() else {
-        assert!(false, "six request fixtures must include a first entry");
-        return;
+        return Err(std::io::Error::other("six request fixtures omitted first request").into());
     };
     changed.evidence.interval = Some(Interval {
         start_ms: interval().start_ms + 1,
@@ -1394,13 +1446,11 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
         complete: true,
     });
     let Some(changed) = changed_requests.get_mut(1) else {
-        assert!(false, "six request fixtures must include a second entry");
-        return;
+        return Err(std::io::Error::other("six request fixtures omitted second request").into());
     };
     changed.evidence.evidence_reference = [92; 32];
     let Some(changed) = changed_requests.get_mut(2) else {
-        assert!(false, "six request fixtures must include a third entry");
-        return;
+        return Err(std::io::Error::other("six request fixtures omitted third request").into());
     };
     changed.evidence.provenance = Some(Provenance::AwsApi(43));
     for (index, changed) in changed_requests.iter_mut().enumerate().skip(3) {
@@ -1411,14 +1461,14 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
             ..
         }) = changed.evidence.signal.as_mut()
         else {
-            assert!(false, "capacity fixture must retain capacity signal");
-            return;
+            return Err(std::io::Error::other("capacity fixture lost capacity signal").into());
         };
         match index {
             3 => {
                 let Some(instance_type) = InstanceType::parse("m7i-flex.large") else {
-                    assert!(false, "valid instance type fixture must parse");
-                    return;
+                    return Err(
+                        std::io::Error::other("valid instance type fixture rejected").into(),
+                    );
                 };
                 *instance_type = Some(instance_type);
             }
@@ -1427,12 +1477,10 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
         }
     }
     for changed in changed_requests {
-        let rejected =
-            consume_batch_and_publish(&[changed], &[Some(resolved)], &[context]).unwrap();
+        let rejected = consume_batch_and_publish(&[changed], &[Some(resolved)], &[context])?;
         assert_eq!(rejected.assessments.len(), 1);
         let Some(rejected_assessment) = rejected.assessments.first() else {
-            assert_eq!(rejected.assessments.len(), 1);
-            return;
+            return Err(std::io::Error::other("rejected batch omitted its assessment").into());
         };
         assert_eq!(
             rejected_assessment.decision,
@@ -1440,8 +1488,9 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
         );
         assert!(rejected.publications.is_empty());
     }
-    let index = capacity_price_index(request, "0.5");
-    let date = ProductionPriceDate::new(2026, 12, 19).unwrap();
+    let index = capacity_price_index(request, "0.5")?;
+    let date = ProductionPriceDate::new(2026, 12, 19)
+        .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
     for mutate in 0..3 {
         let mut changed = request;
         let Some(Signal::CapacityReservation {
@@ -1451,14 +1500,14 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
             ..
         }) = changed.evidence.signal.as_mut()
         else {
-            assert!(false, "capacity fixture must retain capacity signal");
-            return;
+            return Err(std::io::Error::other("capacity fixture lost capacity signal").into());
         };
         match mutate {
             0 => {
                 let Some(instance_type) = InstanceType::parse("m7i.large") else {
-                    assert!(false, "valid instance type fixture must parse");
-                    return;
+                    return Err(
+                        std::io::Error::other("valid instance type fixture rejected").into(),
+                    );
                 };
                 *instance_type = Some(instance_type);
             }
@@ -1470,11 +1519,10 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
             Err(UnpricedReason::PriceRejected | UnpricedReason::WrongSku)
         ));
     }
-    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context])?;
     assert_eq!(recovered.assessments.len(), 1);
     let Some(recovered_assessment) = recovered.assessments.first() else {
-        assert_eq!(recovered.assessments.len(), 1);
-        return;
+        return Err(std::io::Error::other("recovered batch omitted its assessment").into());
     };
     assert!(matches!(
         recovered_assessment.decision,
@@ -1482,12 +1530,14 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
             if quantity == 24 * SCALE && amount_minor == 12 * SCALE
     ));
     assert_eq!(recovered.publications.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn capacity_missing_signal_after_success_rejects_without_publication_and_recovers() {
+fn capacity_missing_signal_after_success_rejects_without_publication_and_recovers()
+-> Result<(), Box<dyn Error>> {
     let request = capacity(24 * SCALE);
-    let resolved = price(request, SCALE / 2);
+    let resolved = price(request, SCALE / 2)?;
     let context = PublicationContext {
         account: ACCOUNT,
         region: REGION,
@@ -1495,11 +1545,10 @@ fn capacity_missing_signal_after_success_rejects_without_publication_and_recover
         evidence_reference: evidence_reference(),
     };
 
-    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context])?;
     assert_eq!(accepted.assessments.len(), 1);
     let Some(accepted_assessment) = accepted.assessments.first() else {
-        assert_eq!(accepted.assessments.len(), 1);
-        return;
+        return Err(std::io::Error::other("successful batch omitted its assessment").into());
     };
     assert_eq!(accepted_assessment.id, CheckId::UnusedCapacityReservation);
     assert_eq!(
@@ -1516,16 +1565,13 @@ fn capacity_missing_signal_after_success_rejects_without_publication_and_recover
     let Some(Signal::CapacityReservation { instance_type, .. }) =
         missing_signal.evidence.signal.as_mut()
     else {
-        assert!(false, "capacity fixture must retain capacity signal");
-        return;
+        return Err(std::io::Error::other("capacity fixture lost capacity signal").into());
     };
     *instance_type = None;
-    let rejected =
-        consume_batch_and_publish(&[missing_signal], &[Some(resolved)], &[context]).unwrap();
+    let rejected = consume_batch_and_publish(&[missing_signal], &[Some(resolved)], &[context])?;
     assert_eq!(rejected.assessments.len(), 1);
     let Some(rejected_assessment) = rejected.assessments.first() else {
-        assert_eq!(rejected.assessments.len(), 1);
-        return;
+        return Err(std::io::Error::other("rejected batch omitted its assessment").into());
     };
     assert_eq!(rejected_assessment.id, CheckId::UnusedCapacityReservation);
     assert_eq!(
@@ -1539,11 +1585,10 @@ fn capacity_missing_signal_after_success_rejects_without_publication_and_recover
     assert!(amount(*rejected_assessment).is_none());
     assert!(rejected.publications.is_empty());
 
-    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context])?;
     assert_eq!(recovered.assessments.len(), 1);
     let Some(recovered_assessment) = recovered.assessments.first() else {
-        assert_eq!(recovered.assessments.len(), 1);
-        return;
+        return Err(std::io::Error::other("recovered batch omitted its assessment").into());
     };
     assert_eq!(recovered_assessment.id, CheckId::UnusedCapacityReservation);
     assert_eq!(
@@ -1555,16 +1600,16 @@ fn capacity_missing_signal_after_success_rejects_without_publication_and_recover
         Decision::Priced(PricedComponent { amount_minor, .. }) if amount_minor == 12 * SCALE
     ));
     assert_eq!(recovered.publications.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn production_price_cannot_be_rebound_to_different_evidence() {
+fn production_price_cannot_be_rebound_to_different_evidence() -> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
-    let resolved = price(request, SCALE);
+    let resolved = price(request, SCALE)?;
     let mut changed = request;
     let Some(subject) = changed.evidence.subject.as_mut() else {
-        assert!(false, "target fixture must include subject evidence");
-        return;
+        return Err(std::io::Error::other("target fixture lacks subject evidence").into());
     };
     subject.id += 1;
     let result = consume(changed, Some(resolved));
@@ -1573,6 +1618,7 @@ fn production_price_cannot_be_rebound_to_different_evidence() {
         Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
     );
     assert_eq!(amount(result), None);
+    Ok(())
 }
 
 proptest! {
@@ -1598,18 +1644,19 @@ proptest! {
                 target(24 * SCALE)
             };
             let subject_id = 10_000 + u64::from(subject_index);
-            let Some(resource_id) = resource_ids.get(usize::from(subject_index)).copied() else {
-                prop_assert!(false, "generated subject index has no resource fixture");
-                return Ok(());
-            };
-            let Some(subject) = request.evidence.subject.as_mut() else {
-                prop_assert!(false, "policy fixture must include a subject");
-                return Ok(());
-            };
+            let resource_id = resource_ids
+                .get(usize::from(subject_index))
+                .copied()
+                .ok_or_else(|| TestCaseError::fail("generated subject index has no resource fixture"))?;
+            let subject = request
+                .evidence
+                .subject
+                .as_mut()
+                .ok_or_else(|| std::io::Error::other("policy fixture lacks subject"))?;
             subject.id = subject_id;
             subject.resource = resource_identity(resource_id);
             expected_requests.insert((request.check, subject_id), (request, resource_id));
-            prices.push(Some(price(request, SCALE)));
+            prices.push(Some(price(request, SCALE).map_err(|error| TestCaseError::fail(error.to_string()))?));
             requests.push(request);
             contexts.push(PublicationContext {
                 account: ACCOUNT,
@@ -1633,9 +1680,11 @@ proptest! {
         let expected_finding_ids: BTreeSet<_> = expected_requests
             .values()
             .map(|(request, resource_id)| {
+                let resolved = price(*request, SCALE)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 consume_and_publish(
                     *request,
-                    Some(price(*request, SCALE)),
+                    Some(resolved),
                     ACCOUNT,
                     REGION,
                     resource_id,
@@ -1658,7 +1707,7 @@ proptest! {
 }
 
 #[test]
-fn one_hundred_sixty_independent_public_consumer_controls() {
+fn one_hundred_sixty_independent_public_consumer_controls() -> Result<(), Box<dyn Error>> {
     for id_index in 0..2 {
         for case in 0..80 {
             let check = if id_index == 0 {
@@ -1672,19 +1721,19 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
             } else {
                 capacity(threshold)
             };
-            let Some(subject) = request.evidence.subject.as_mut() else {
-                assert!(false, "policy fixture must include subject evidence");
-                return;
-            };
+            let subject =
+                request.evidence.subject.as_mut().ok_or_else(|| {
+                    std::io::Error::other("policy fixture lacks subject evidence")
+                })?;
             subject.id = 10_000 + id_index * 100 + case;
             let mut expected_amount = None;
             match case {
                 0..=19 => {
                     let quantity = threshold + i128::from(case + 1) * SCALE;
-                    set_quantity(&mut request, quantity);
+                    set_quantity(&mut request, quantity)?;
                     expected_amount = Some(quantity);
                 }
-                20..=39 => set_quantity(&mut request, threshold - i128::from(case - 19)),
+                20..=39 => set_quantity(&mut request, threshold - i128::from(case - 19))?,
                 40..=59 => {
                     let reason_index = case - 40;
                     match reason_index {
@@ -1696,14 +1745,17 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
                         5 => request.evidence.dependency_scope = None,
                         6 => request.evidence.signal = None,
                         7 => {
-                            if let Some(interval) = request.evidence.interval.as_mut() {
-                                interval.complete = false;
-                            }
+                            let interval = request.evidence.interval.as_mut().ok_or_else(|| {
+                                std::io::Error::other("policy fixture lacks interval")
+                            })?;
+                            interval.complete = false;
                         }
                         8 => {
-                            if let Some(scope) = request.evidence.dependency_scope.as_mut() {
-                                scope.complete = false;
-                            }
+                            let scope =
+                                request.evidence.dependency_scope.as_mut().ok_or_else(|| {
+                                    std::io::Error::other("policy fixture lacks dependency scope")
+                                })?;
+                            scope.complete = false;
                         }
                         _ => match request.evidence.signal.as_mut() {
                             Some(Signal::TargetGroup {
@@ -1718,8 +1770,9 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
                                 *unused_instance_hours = None;
                             }
                             None => {
-                                assert!(false, "signal fixture must be present");
-                                return;
+                                return Err(
+                                    std::io::Error::other("policy fixture lacks signal").into()
+                                );
                             }
                         },
                     }
@@ -1748,8 +1801,8 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
                     let adverse = case - 60;
                     match adverse % 10 {
                         0 => {
-                            set_quantity(&mut request, 0);
-                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 });
+                            set_quantity(&mut request, 0)?;
+                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 })?;
                         }
                         1 => request.evidence.protection = Protection::DeleteProtection,
                         2 => request.evidence.protection = Protection::RetentionLock,
@@ -1760,19 +1813,18 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
                             } else {
                                 4 * LOOKBACK_SCALED_HOURS
                             },
-                        ),
+                        )?,
                         4 => {
-                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 });
+                            set_peak(&mut request, if id_index == 0 { 1 } else { 0 })?;
                         }
                         5 => {
-                            set_quantity(&mut request, 0);
-                            set_peak(&mut request, if id_index == 0 { 0 } else { 1 });
+                            set_quantity(&mut request, 0)?;
+                            set_peak(&mut request, if id_index == 0 { 0 } else { 1 })?;
                         }
                         6 => {
-                            let Some(subject) = request.evidence.subject.as_mut() else {
-                                prop_assert!(false, "policy fixture must include a subject");
-                                return Ok(());
-                            };
+                            let subject = request.evidence.subject.as_mut().ok_or_else(|| {
+                                std::io::Error::other("policy fixture lacks subject")
+                            })?;
                             subject.kind = ResourceKind::Other;
                         }
                         7 => request.evidence.source = Some(AwsSource::Other),
@@ -1796,18 +1848,17 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
                     continue;
                 }
             }
-            let result = consume(request, Some(price(request, SCALE)));
+            let result = consume(request, Some(price(request, SCALE)?));
             if let Some(expected) = expected_amount {
-                match result.decision {
-                    Decision::Priced(component) => {
-                        assert_eq!(component.amount_minor, expected);
-                        assert_eq!(component.quantity, expected);
-                    }
-                    other => assert!(
-                        false,
-                        "id {id_index} case {case}: expected priced assessment, got {other:?}"
-                    ),
-                }
+                let Decision::Priced(component) = result.decision else {
+                    return Err(std::io::Error::other(format!(
+                        "id {id_index} case {case}: expected priced assessment, got {:?}",
+                        result.decision
+                    ))
+                    .into());
+                };
+                assert_eq!(component.amount_minor, expected);
+                assert_eq!(component.quantity, expected);
             } else {
                 assert_eq!(
                     result.decision,
@@ -1818,4 +1869,5 @@ fn one_hundred_sixty_independent_public_consumer_controls() {
             }
         }
     }
+    Ok(())
 }

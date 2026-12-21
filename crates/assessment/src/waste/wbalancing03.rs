@@ -10,12 +10,15 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wbalancing03/flux_core.rs"]
+mod flux_core;
+use flux_core::{
+    CAPACITY_RESERVATION_THRESHOLD, TARGET_GROUP_THRESHOLD, capacity_quantity_within,
+    capacity_reservation_threshold_reached, interval_matches, scope_matches,
+    target_group_quantity_within, target_group_threshold_reached,
+};
+pub use flux_core::{LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE};
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const SCALE: i128 = 10_000_000_000;
-#[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
-#[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_SCALED_HOURS: i128 = 168 * SCALE;
 pub const MAX_BATCH_INPUTS: usize = 64;
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -329,7 +332,7 @@ pub const POLICIES: [Policy; 2] = [
         kind: ResourceKind::TargetGroup,
         source: AwsSource::Elbv2DescribeTargetGroups,
         unit: Unit::TargetGroupHours,
-        threshold: 24 * SCALE,
+        threshold: TARGET_GROUP_THRESHOLD,
         lookback_ms: LOOKBACK_MS,
         remediation: Remediation::ReviewDeleteUnattachedTargetGroup,
     },
@@ -338,7 +341,7 @@ pub const POLICIES: [Policy; 2] = [
         kind: ResourceKind::CapacityReservation,
         source: AwsSource::Ec2DescribeCapacityReservations,
         unit: Unit::InstanceHours,
-        threshold: SCALE,
+        threshold: CAPACITY_RESERVATION_THRESHOLD,
         lookback_ms: LOOKBACK_MS,
         remediation: Remediation::ReviewReleaseUnusedCapacity,
     },
@@ -431,33 +434,6 @@ pub const fn policy(check: CheckId) -> Policy {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(complete: bool, scope: u64, expected: u64) -> bool[complete && scope == expected]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && scope == expected)))]
-fn scope_matches(complete: bool, scope: u64, expected: u64) -> bool {
-    complete && scope == expected
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && start < end && (end as int) - (start as int) == lookback as int)))]
-fn interval_matches(complete: bool, start: u64, end: u64, lookback: u64) -> bool {
-    complete && start < end && end - start == lookback
-}
-
-#[cfg_attr(flux, flux::sig(fn(quantity: i128, maximum: i128) -> bool[quantity >= 0 && quantity <= maximum]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0 && quantity <= maximum)))]
-fn quantity_within(quantity: i128, maximum: i128) -> bool {
-    quantity >= 0 && quantity <= maximum
-}
-
-#[cfg_attr(flux, flux::sig(fn(quantity: i128, threshold: i128) -> bool[quantity > 0 && quantity >= threshold]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= threshold)))]
-fn reaches_threshold(quantity: i128, threshold: i128) -> bool {
-    quantity > 0 && quantity >= threshold
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Validated {
@@ -486,7 +462,7 @@ verus! {
                 kind: ResourceKind::TargetGroup,
                 source: AwsSource::Elbv2DescribeTargetGroups,
                 unit: Unit::TargetGroupHours,
-                threshold: 24i128 * scale,
+                threshold: TARGET_GROUP_THRESHOLD,
                 lookback_ms: LOOKBACK_MS,
                 remediation: Remediation::ReviewDeleteUnattachedTargetGroup,
             },
@@ -495,7 +471,7 @@ verus! {
                 kind: ResourceKind::CapacityReservation,
                 source: AwsSource::Ec2DescribeCapacityReservations,
                 unit: Unit::InstanceHours,
-                threshold: scale,
+                threshold: CAPACITY_RESERVATION_THRESHOLD,
                 lookback_ms: LOOKBACK_MS,
                 remediation: Remediation::ReviewReleaseUnusedCapacity,
             },
@@ -801,11 +777,22 @@ fn validate_complete(
     signal: Signal,
 ) -> Result<Validated, Assessment> {
     let policy = policy(request.check);
-    if subject.kind != policy.kind
-        || source != policy.source
-        || unit != policy.unit
-        || signal.kind() != policy.kind
-    {
+    // Required signal measurements are handled below as Unknown::MissingSignal, not as a policy mismatch.
+    let inputs_admitted = match request.check {
+        CheckId::UnattachedTargetGroup => flux_core::target_group_inputs_admitted(
+            subject.kind == policy.kind,
+            source == policy.source,
+            unit == policy.unit,
+            signal.kind() == policy.kind,
+        ),
+        CheckId::UnusedCapacityReservation => flux_core::capacity_reservation_inputs_admitted(
+            subject.kind == policy.kind,
+            source == policy.source,
+            unit == policy.unit,
+            signal.kind() == policy.kind,
+        ),
+    };
+    if !inputs_admitted {
         return Err(no_match(request, NoMatchReason::NotEligible));
     }
     if !evidence_provenance_valid(provenance) {
@@ -836,13 +823,19 @@ fn validate_complete(
             max_attachments,
             unattached_hours,
         } => {
+            if !flux_core::target_group_measurements_present(
+                max_attachments.is_some(),
+                unattached_hours.is_some(),
+            ) {
+                return Err(unknown(request, UnknownReason::MissingSignal));
+            }
             let (Some(attachments), Some(hours)) = (max_attachments, unattached_hours) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            if !quantity_within(hours, LOOKBACK_SCALED_HOURS) {
+            if !target_group_quantity_within(hours) {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
-            if attachments > 0 {
+            if !flux_core::target_group_is_unattached(attachments) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             if hours == 0 {
@@ -858,6 +851,16 @@ fn validate_complete(
             platform,
             tenancy,
         } => {
+            if !flux_core::capacity_reservation_measurements_present(
+                total_instances.is_some(),
+                max_available_instances.is_some(),
+                unused_instance_hours.is_some(),
+                instance_type.is_some(),
+                platform.is_some(),
+                tenancy.is_some(),
+            ) {
+                return Err(unknown(request, UnknownReason::MissingSignal));
+            }
             let (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) = (
                 total_instances,
                 max_available_instances,
@@ -868,20 +871,25 @@ fn validate_complete(
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            let maximum = i128::from(available) * LOOKBACK_SCALED_HOURS;
-            if total == 0 || available > total || !quantity_within(hours, maximum) {
+            if !flux_core::capacity_reservation_counts_valid(total, available)
+                || !capacity_quantity_within(hours, available)
+            {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
-            if (available == 0) != (hours == 0) {
+            if !flux_core::capacity_reservation_counts_agree(available, hours) {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
             }
-            if available == 0 {
+            if !flux_core::capacity_reservation_is_idle(available, hours) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             hours
         }
     };
-    if !reaches_threshold(quantity, policy.threshold) {
+    let threshold_reached = match request.check {
+        CheckId::UnattachedTargetGroup => target_group_threshold_reached(quantity),
+        CheckId::UnusedCapacityReservation => capacity_reservation_threshold_reached(quantity),
+    };
+    if !threshold_reached {
         return Err(no_match(request, NoMatchReason::BelowThreshold));
     }
     Ok(Validated {
