@@ -1342,14 +1342,14 @@ fn retention_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
-fn priced_subject_without_exclusion_gets_guidance() -> Result<(), Box<dyn Error>> {
+fn priced_legacy_subject_gets_guidance_but_burstable_stays_unpriced() -> Result<(), Box<dyn Error>>
+{
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(
         &region,
         [
             (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
             (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
-            (BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
         ],
     )?;
     let key = resource_key()?;
@@ -1366,9 +1366,27 @@ fn priced_subject_without_exclusion_gets_guidance() -> Result<(), Box<dyn Error>
     let burstable = full_burstable(&case, &key)?;
     let burstable_outcomes = wec203::assess_all(&burstable);
     ensure_eq!(
-        cleanup_guidance(&burstable_outcomes),
-        Some(wec203::core::Remediation::ReclaimBurstableCredit)
+        burstable_outcomes.len(),
+        wec203::registration_entries().len()
     );
+    let legacy_outcome = burstable_outcomes
+        .iter()
+        .find(|outcome| outcome.check_id == CheckId::LegacyGenerationPriceGap)
+        .ok_or("legacy outcome is missing")?;
+    ensure_eq!(legacy_outcome.classification, Classification::NotEligible);
+    let burstable_outcome = burstable_outcomes
+        .iter()
+        .find(|outcome| outcome.check_id == CheckId::BurstableCreditPremium)
+        .ok_or("burstable outcome is missing")?;
+    ensure_eq!(burstable_outcome.lookback_hours, Some(720));
+    ensure_eq!(
+        burstable_outcome.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+    );
+    ensure_eq!(burstable_outcome.remediation, None);
+    ensure_eq!(burstable_outcome.savings_scaled(), None);
+    ensure_eq!(burstable_outcome.currency, None);
+    ensure_eq!(cleanup_guidance(&burstable_outcomes), None);
     Ok(())
 }
 
@@ -1754,8 +1772,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         b"i-0abc1234",
         17,
     )?;
-    let (burstable_view, burstable_bound) =
-        view_of(&burstable_finding, &key, burstable_source)?;
+    let (burstable_view, burstable_bound) = view_of(&burstable_finding, &key, burstable_source)?;
     ensure_eq!(burstable_outcome.lookback_hours, Some(720));
     let burstable_projection = wec203::recommendation_projection(
         &burstable_outcome,
