@@ -9,6 +9,8 @@ use inventory_engine::inventory::SweepId;
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct ProbePage {
+    /// Request input without pagination token fields; each continuation merges into it.
+    base: Record,
     request: Record,
     response: Record,
     pub items: Vec<Record>,
@@ -91,8 +93,14 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
             self.probe.scope.account,
             Some(&scope),
         )?;
-        self.page(self.probe.plan, branch, base, Cursor::default())
-            .await
+        self.page(
+            self.probe.plan,
+            branch,
+            base.clone(),
+            base,
+            Cursor::default(),
+        )
+        .await
     }
 
     pub async fn next_page(&self, page: &ProbePage) -> Result<Option<ProbePage>, SweepError> {
@@ -101,10 +109,16 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         };
         let cursor = Cursor::decode(Some(token.as_bytes()))?;
         let fields = cursor.request_fields(self.probe.plan.pagination())?;
-        let base = input::merge_input(&page.request, &fields)?;
-        self.page(self.probe.plan, self.parent_branch, base, cursor)
-            .await
-            .map(Some)
+        let request = continuation_request(page, &fields)?;
+        self.page(
+            self.probe.plan,
+            self.parent_branch,
+            page.base.clone(),
+            request,
+            cursor,
+        )
+        .await
+        .map(Some)
     }
     async fn describe(
         &self,
@@ -149,13 +163,9 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
             })
             .collect::<Result<Vec<_>, SweepError>>()?;
         let empty = Record::encode(&inventory_core::record::Value::Map(Default::default()))?;
-        self.page(
-            plan,
-            branch,
-            input::merge_input(&empty, &fields)?,
-            Cursor::default(),
-        )
-        .await
+        let request = input::merge_input(&empty, &fields)?;
+        self.page(plan, branch, request.clone(), request, Cursor::default())
+            .await
     }
 
     fn validate_child(&self, child: &CallablePlan<'_>) -> Result<(), SweepError> {
@@ -186,10 +196,11 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         plan: &CallablePlan<'catalog>,
         branch: Option<&ExecutionBranch>,
         base: Record,
+        request: Record,
         cursor: Cursor,
     ) -> Result<ProbePage, SweepError> {
-        bounded_bytes(&base)?;
-        let response = self.raw_request(plan, branch, &base).await?;
+        bounded_bytes(&request)?;
+        let response = self.raw_request(plan, branch, &request).await?;
         bounded_bytes(&response.record)?;
         let items = record::item_records(&response.record, plan.items())?;
         let total = items.iter().try_fold(0usize, |total, item| {
@@ -204,7 +215,8 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         }
         let continuation = continuation(plan, cursor, &response.record, &response.headers)?;
         Ok(ProbePage {
-            request: base,
+            base,
+            request,
             response: response.record,
             items,
             continuation,
@@ -285,6 +297,15 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     }
 }
 
+/// The next page's request: the page's token-free base plus only the tokens
+/// that the latest continuation carries.
+fn continuation_request(
+    page: &ProbePage,
+    fields: &[input::InputField],
+) -> Result<Record, SweepError> {
+    input::merge_input(&page.base, fields)
+}
+
 pub async fn probe_pair<'row, 'catalog>(
     session: &ProbeSession<'_, 'catalog>,
     child: &CallablePlan<'catalog>,
@@ -355,7 +376,8 @@ fn continuation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inventory_core::record::{Key, Value};
+    use inventory_core::record::{FieldId, Key, Value};
+    use std::collections::BTreeMap;
 
     #[test]
     fn oversized_raw_record_is_an_error_not_a_truncation() -> Result<(), Box<dyn std::error::Error>>
@@ -370,6 +392,38 @@ mod tests {
         assert!(bounded_bytes(&oversized).is_err());
         let small = Record::encode(&Value::Map(Default::default()))?;
         assert!(bounded_bytes(&small).is_ok());
+        Ok(())
+    }
+
+    fn record(entries: &[(u32, &str)]) -> Result<Record, Box<dyn std::error::Error>> {
+        let mut map = BTreeMap::new();
+        for (field, text) in entries {
+            map.insert(
+                Key::Field(FieldId::new(*field)?),
+                Value::Text((*text).to_owned()),
+            );
+        }
+        Ok(Record::encode(&Value::Map(map))?)
+    }
+
+    #[test]
+    fn continuation_drops_optional_tokens_absent_from_the_latest_continuation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let page = ProbePage {
+            base: record(&[(1, "filter")])?,
+            request: record(&[(1, "filter"), (2, "token-1"), (3, "marker-1")])?,
+            response: record(&[])?,
+            items: Vec::new(),
+            continuation: None,
+        };
+        let fields = vec![input::InputField {
+            path: vec![FieldId::new(2)?].into_boxed_slice(),
+            value: Value::Text("token-2".to_owned()),
+        }];
+        assert_eq!(
+            continuation_request(&page, &fields)?,
+            record(&[(1, "filter"), (2, "token-2")])?
+        );
         Ok(())
     }
 }
