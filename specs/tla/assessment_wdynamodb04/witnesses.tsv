@@ -1,0 +1,4 @@
+ExpectedWrongIdViolation.cfg	12	Invariant NoWrongID is violated.
+ExpectedMissingViolation.cfg	12	Invariant MissingNeverSucceeds is violated.
+ExpectedThresholdViolation.cfg	12	Invariant ThresholdWitness is violated.
+ExpectedDuplicateViolation.cfg	12	Invariant DuplicateBatchWitness is violated.
