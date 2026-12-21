@@ -611,77 +611,6 @@ mod tests {
         .expect("fixed price fixture indexes")
     }
 
-        use crate::prices::p02::ingest_offer_file;
-        use inventory_core::inventory::Region;
-        use inventory_fleet_core::Partition;
-
-        let classes = [
-            ("STANDARD", "Infrequent Access"),
-            ("ONEZONE", "One Zone - Infrequent Access"),
-            ("INSTANT", "Glacier Instant Retrieval"),
-            ("FLEXIBLE", "Glacier Flexible Retrieval"),
-            ("DEEP", "Glacier Deep Archive"),
-        ];
-        let mut products = serde_json::Map::new();
-        let mut sku_terms = serde_json::Map::new();
-        for (suffix, class) in classes {
-            let sku = format!("AmazonS3-{suffix}");
-            let rate_code = format!("{sku}.OD.gb");
-            let term_code = format!("{sku}.OD");
-            products.insert(
-                sku.clone(),
-                serde_json::json!({
-                    "sku": sku,
-                    "productFamily": "Storage",
-                    "attributes": {
-                        "regionCode": "us-east-1",
-                        "servicecode": "AmazonS3",
-                        "location": "US East (N. Virginia)",
-                        "storageClass": class
-                    }
-                }),
-            );
-            sku_terms.insert(
-                sku.clone(),
-                serde_json::json!({
-                    (term_code): {
-                        "sku": sku,
-                        "offerTermCode": "OD",
-                        "effectiveDate": "1970-01-01",
-                        "termAttributes": {
-                            "storageClass": class,
-                            "location": "US East (N. Virginia)"
-                        },
-                        "priceDimensions": {
-                            (rate_code): {
-                                "rateCode": rate_code,
-                                "description": "Storage",
-                                "unit": "GB-Mo",
-                                "beginRange": "0",
-                                "endRange": "Inf",
-                                "appliesTo": [],
-                                "pricePerUnit": {"USD": "0.00000001"}
-                            }
-                        }
-                    }
-                }),
-            );
-        }
-        let source = serde_json::to_vec(&serde_json::json!({
-            "formatVersion": "v1.0",
-            "publicationDate": "1970-02-01T00:00:00Z",
-            "products": products,
-            "terms": {"OnDemand": sku_terms}
-        }))
-        .expect("fixed price fixture serializes");
-        ingest_offer_file(
-            Partition::Aws,
-            Region::parse("us-east-1").expect("fixed fixture region is valid"),
-            &source,
-        )
-        .expect("fixed price fixture indexes")
-    }
-
     #[test]
     fn each_policy_id_matches_only_its_own_deployed_kind() {
         for id in CheckId::ALL {
@@ -884,7 +813,7 @@ mod tests {
             size_gib in 1_u64..=8,
             shortfall_thirds in 1_i64..=10,
         ) {
-            let price_index = price_index();
+            let price_index = indexed_s3_prices();
             for id in CheckId::ALL {
                 let kind = match id {
                     CheckId::StandardIaEarlyDelete => StorageKind::StandardIa,
@@ -917,8 +846,20 @@ mod tests {
                 prop_assert!(report[0].binds_result());
                 prop_assert_eq!(report[0].subject(), item.subject);
                 prop_assert_eq!(report[0].evidence_reference(), item.evidence_reference);
-                prop_assert!(matches!(report[0].result(), Assessment::Cost(cost)
-                    if cost.check_id == id && cost.subject == item.subject));
+                let Assessment::Cost(report_cost) = report[0].result() else {
+                    prop_assert!(false, "public report did not retain the eligible cost for {id:?}");
+                    continue;
+                };
+                prop_assert_eq!(report_cost.check_id, id);
+                prop_assert_eq!(report_cost.days_short, u32::try_from(days_short).unwrap());
+                prop_assert_eq!(
+                    report_cost.quantity.amount().scaled_units(),
+                    i128::from(size_gib) * i128::from(days_short) * 1_000_000_000 / 3
+                );
+                prop_assert_eq!(
+                    report_cost.amount.amount().scaled_units(),
+                    i128::from(size_gib) * i128::from(days_short) * 10 / 3
+                );
                 prop_assert_eq!(batch.len(), 1);
                 prop_assert_eq!(batch[0].check_id, Some(id));
                 let Assessment::Cost(cost) = batch[0].result else {
