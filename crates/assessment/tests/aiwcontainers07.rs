@@ -1,9 +1,43 @@
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        if $left != $right {
+            return Err(format!(
+                "assertion failed: {} == {}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    };
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        if $left == $right {
+            return Err(format!(
+                "assertion failed: {} != {}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    };
+}
 #[path = "aiwcontainers07/inventory.rs"]
 mod inventory;
 
 use std::error::Error;
 
 const LOOKBACK_MS: i128 = 2_592_000_000;
+const GIB: i128 = 1_073_741_824;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -134,8 +168,8 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
     cost_consent: bool,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
@@ -267,7 +301,12 @@ fn assert_projection_rejected<'a>(
 }
 
 #[test]
-fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
+fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim() {
+    run_ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
 -> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
@@ -275,7 +314,7 @@ fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate
@@ -287,12 +326,12 @@ fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
         &finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let external_claim = Classification::Priced {
         monthly_savings: 48,
     };
-    assert!(
+    check!(
         recommendation(
             &view,
             CheckId::UnreferencedEcrLayerBytes,
@@ -309,22 +348,28 @@ fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
         None,
     )?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
+    check_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
 }
 
 #[test]
-fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(), Box<dyn Error>> {
+fn stale_priced_classification_is_rejected_for_unknown_scope_csv() {
+    run_stale_priced_classification_is_rejected_for_unknown_scope_csv()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(), Box<dyn Error>>
+{
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         ecr_evidence(16 * 1_073_741_824, true),
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate
@@ -337,7 +382,7 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
         &current_finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let current = recommendation(
         &current_view,
@@ -347,9 +392,9 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
     )?;
     let current_safe = safe_report(&current_view, true)?;
     let current_csv = encode_savings_csv(&current_view, &current_safe, &[current])?;
-    assert_eq!(
+    check_eq!(
         current_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let stale_finding = finding_with_context(
@@ -372,8 +417,8 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
         .first()
         .copied()
         .ok_or("view has no finding")?;
-    assert_eq!(stale_view_finding.coverage_class(), CoverageClass::Fresh);
-    assert_eq!(stale_view_finding.next_action(), NextAction::ResolveScope);
+    check_eq!(stale_view_finding.coverage_class(), CoverageClass::Fresh);
+    check_eq!(stale_view_finding.next_action(), NextAction::ResolveScope);
 
     let stale = SavingsAssessment {
         check: CheckId::UnreferencedEcrLayerBytes,
@@ -400,14 +445,20 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
 }
 
 #[test]
-fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(), Box<dyn Error>> {
+fn priced_projection_rejects_currency_period_and_amount_relabeling() {
+    run_priced_projection_rejects_currency_period_and_amount_relabeling()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_priced_projection_rejects_currency_period_and_amount_relabeling()
+-> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         ecr_evidence(16 * 1_073_741_824, true),
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate
@@ -420,7 +471,7 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
         &valid_finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let valid = recommendation(
         &view,
@@ -430,9 +481,9 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
     )?;
     let valid_safe = safe_report(&view, true)?;
     let valid_csv = encode_savings_csv(&view, &valid_safe, &[valid])?;
-    assert_eq!(
+    check_eq!(
         valid_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let external_claim = Classification::Priced {
@@ -466,7 +517,12 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
 }
 
 #[test]
-fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
+fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv() {
+    run_stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
 -> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
@@ -474,7 +530,7 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate
@@ -487,7 +543,7 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
         &valid_finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let valid = recommendation(
         &valid_view,
@@ -497,9 +553,9 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
     )?;
     let valid_safe = safe_report(&valid_view, true)?;
     let valid_csv = encode_savings_csv(&valid_view, &valid_safe, &[valid])?;
-    assert_eq!(
+    check_eq!(
         valid_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let assert_rejected = |amount_basis: AmountBasis| -> Result<(), Box<dyn Error>> {
@@ -508,7 +564,7 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
             &stale_finding,
             &key,
             b"aws.containers.scan",
-            SectionStatus::Complete,
+            SectionStatus::Partial,
         )?;
         let stale_view_finding = stale_view
             .sections()
@@ -518,7 +574,7 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
             .first()
             .copied()
             .ok_or("view has no finding")?;
-        assert_eq!(stale_view_finding.next_action(), NextAction::Assess);
+        check_eq!(stale_view_finding.next_action(), NextAction::Assess);
 
         let stale = SavingsAssessment {
             check: CheckId::UnreferencedEcrLayerBytes,
@@ -556,7 +612,12 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
 }
 
 #[test]
-fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
+fn duplicate_subject_assessment_is_published_once_and_conflict_rejected() {
+    run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
 -> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
@@ -570,7 +631,7 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
         &finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let view_finding = view
         .sections()
@@ -588,8 +649,8 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
     };
     let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(unique.len(), 1);
-    assert_eq!(
+    check_eq!(unique.len(), 1);
+    check_eq!(
         unique
             .first()
             .ok_or("missing unique assessment")?
@@ -600,10 +661,10 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
     let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
-    assert_eq!(csv.matches("\r\n").count(), 2);
-    assert_eq!(
+    check_eq!(csv.matches("\r\n").count(), 2);
+    check_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let conflicting = SavingsAssessment {
@@ -612,7 +673,7 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
         ),
         ..first
     };
-    assert!(matches!(
+    check!(matches!(
         project_unique_assessments(&[first, conflicting], "USD", BillingPeriod::Monthly,),
         Err(SavingsBatchProjectionError::ConflictingEvidence)
     ));
@@ -620,7 +681,13 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
 }
 
 #[test]
-fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), Box<dyn Error>> {
+fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() {
+    run_unknown_scope_duplicates_are_idempotent_and_withhold_savings()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), Box<dyn Error>>
+{
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         SubjectEvidence {
@@ -651,7 +718,7 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         .first()
         .copied()
         .ok_or("view has no finding")?;
-    assert!(matches!(
+    check!(matches!(
         view_finding.finding().selected_context().scope(),
         inventory_assessment::evidence::fact::ResourceScope::Unknown
     ));
@@ -663,8 +730,8 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
     };
     let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(unique.len(), 1);
-    assert!(
+    check_eq!(unique.len(), 1);
+    check!(
         unique
             .first()
             .ok_or("missing recommendation")?
@@ -672,7 +739,7 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
             .amount()
             .is_none()
     );
-    assert_eq!(
+    check_eq!(
         unique
             .first()
             .ok_or("missing unique assessment")?
@@ -683,11 +750,11 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
     let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
-    assert_eq!(
+    check_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    assert!(!csv.contains(",0,"));
+    check!(!csv.contains(",0,"));
 
     let conflicting_first = SavingsAssessment {
         classification: Classification::NotAssessed(
@@ -703,7 +770,7 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         amount: None,
         ..first
     };
-    assert!(matches!(
+    check!(matches!(
         project_unique_assessments(
             &[conflicting_first, conflicting_second],
             "USD",
@@ -715,14 +782,20 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
 }
 
 #[test]
-fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), Box<dyn Error>> {
+fn active_provider_counterexample_is_rejected_before_projection() {
+    run_active_provider_counterexample_is_rejected_before_projection()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_active_provider_counterexample_is_rejected_before_projection() -> Result<(), Box<dyn Error>>
+{
     let accepted = classify(
         CheckId::EmptyEcsCapacityProvider,
         provider_evidence(),
         rates(),
         config(),
     );
-    assert!(matches!(accepted, Classification::Unpriced(_)));
+    check!(matches!(accepted, Classification::Unpriced(_)));
 
     let classification = classify(
         CheckId::EmptyEcsCapacityProvider,
@@ -730,22 +803,19 @@ fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), 
         rates(),
         config(),
     );
-    assert_eq!(classification, Classification::NotEligible);
-    assert!(!carries_savings_claim(&classification));
+    check_eq!(classification, Classification::NotEligible);
+    check!(!carries_savings_claim(&classification));
 
     let key = provider_key()?;
-    let finding = finding(
-        RULE_PROVIDER,
-        b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE",
-        AmountBasis::Absent,
-    )?;
+    let finding =
+        provider_finding(b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE")?;
     let view = view_for(
         &finding,
         &key,
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    assert!(
+    check!(
         recommendation(
             &view,
             CheckId::EmptyEcsCapacityProvider,
@@ -758,34 +828,36 @@ fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), 
 }
 
 #[test]
-fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dyn Error>> {
+fn unpriced_capacity_provider_requires_inventory_evidence() {
+    run_unpriced_capacity_provider_requires_inventory_evidence()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::EmptyEcsCapacityProvider,
         provider_evidence(),
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::Unpriced(
             inventory_assessment::waste::wcontainers07::UnpricedReason::NoDirectCharge
         )
     );
-    assert!(!carries_savings_claim(&classification));
+    check!(!carries_savings_claim(&classification));
 
     let key = provider_key()?;
-    let finding = finding(
-        RULE_PROVIDER,
-        b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE",
-        AmountBasis::Absent,
-    )?;
+    let finding =
+        provider_finding(b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE")?;
     let view = view_for(
         &finding,
         &key,
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    assert!(
+    check!(
         recommendation(
             &view,
             CheckId::EmptyEcsCapacityProvider,
@@ -802,7 +874,7 @@ fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dy
         .first()
         .copied()
         .ok_or("view has no finding")?;
-    assert!(matches!(
+    check!(matches!(
         inventory_assessment::waste::wcontainers07::savings_projection::project_savings_recommendation(
             CheckId::EmptyEcsCapacityProvider,
             finding_view,
@@ -817,7 +889,13 @@ fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dy
 }
 
 #[test]
-fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(), Box<dyn Error>> {
+fn not_assessed_then_recovered_classification_projects_correctly() {
+    run_not_assessed_then_recovered_classification_projects_correctly()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_not_assessed_then_recovered_classification_projects_correctly() -> Result<(), Box<dyn Error>>
+{
     let adverse = classify(
         CheckId::UnreferencedEcrLayerBytes,
         SubjectEvidence {
@@ -827,13 +905,13 @@ fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(),
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         adverse,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingLookback
         )
     );
-    assert!(!carries_savings_claim(&adverse));
+    check!(!carries_savings_claim(&adverse));
 
     let recovered = classify(
         CheckId::UnreferencedEcrLayerBytes,
@@ -841,13 +919,13 @@ fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(),
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         recovered,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate
         )
     );
-    assert_ne!(recovered, adverse);
+    check_ne!(recovered, adverse);
 
     let key = ecr_key()?;
     let adverse_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
@@ -865,18 +943,18 @@ fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(),
     )?;
     let adverse_safe = safe_report(&adverse_view, true)?;
     let adverse_csv = encode_savings_csv(&adverse_view, &adverse_safe, &[adverse_recommendation])?;
-    assert_eq!(
+    check_eq!(
         adverse_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    assert!(!adverse_csv.contains(",0,"));
+    check!(!adverse_csv.contains(",0,"));
 
     let recovered_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let recovered_view = view_for(
         &recovered_finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let recovered_recommendation = recommendation(
         &recovered_view,
@@ -890,15 +968,21 @@ fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(),
         &recovered_safe,
         &[recovered_recommendation],
     )?;
-    assert_eq!(
+    check_eq!(
         recovered_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
 }
 
 #[test]
-fn missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), Box<dyn Error>> {
+fn missing_dependency_scope_projects_as_unknown_without_savings() {
+    run_missing_dependency_scope_projects_as_unknown_without_savings()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), Box<dyn Error>>
+{
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         SubjectEvidence {
@@ -908,13 +992,13 @@ fn missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), 
         rates(),
         config(),
     );
-    assert_eq!(
+    check_eq!(
         classification,
         Classification::NotAssessed(
             inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingScope
         )
     );
-    assert!(!carries_savings_claim(&classification));
+    check!(!carries_savings_claim(&classification));
 
     let key = ecr_key()?;
     let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
@@ -932,23 +1016,29 @@ fn missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), 
     )?;
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
+    check_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    assert!(!csv.contains(",0,"));
+    check!(!csv.contains(",0,"));
     Ok(())
 }
 
 #[test]
-fn unpriced_classification_without_cost_consent_stays_amountless() -> Result<(), Box<dyn Error>> {
+fn unpriced_classification_without_cost_consent_stays_amountless() {
+    run_unpriced_classification_without_cost_consent_stays_amountless()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run_unpriced_classification_without_cost_consent_stays_amountless() -> Result<(), Box<dyn Error>>
+{
     let key = ecr_key()?;
     let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
         &finding,
         &key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
+        SectionStatus::Partial,
     )?;
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
@@ -964,7 +1054,7 @@ fn unpriced_classification_without_cost_consent_stays_amountless() -> Result<(),
     )?;
     let safe = safe_report(&view, false)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
+    check_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );

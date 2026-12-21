@@ -1,6 +1,7 @@
 use super::*;
 
 const MONTHLY_SAVINGS_THRESHOLD: i128 = 10;
+const GIB: i128 = 1_073_741_824;
 const LOOKBACK_MS: i128 = 2_592_000_000;
 
 fn provider(clusters: i128, referenced: bool) -> SubjectEvidence {

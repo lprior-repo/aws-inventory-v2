@@ -471,20 +471,16 @@ pub fn classify(
             }
             if !flux_core::ecr_quantity_eligible(
                 subject.scope_observed == Some(true),
-                flux_core::EcrEligibilityStatus {
-                    config_valid: config_valid(config),
-                    retention_present: subject.retention_governed.is_some(),
-                    retention_clear: subject.retention_governed == Some(false),
-                    protection_present: subject.protected.is_some(),
-                    protection_clear: subject.protected == Some(false),
-                    bytes_present: subject.unreferenced_bytes.is_some(),
-                    age_present: subject.unreferenced_age_ms.is_some(),
-                },
-                flux_core::EcrQuantity {
-                    bytes,
-                    age_ms,
-                    lookback_ms: config.lookback_ms,
-                },
+                config.ecr_min_monthly_savings,
+                subject.retention_governed.is_some(),
+                subject.retention_governed == Some(false),
+                subject.protected.is_some(),
+                subject.protected == Some(false),
+                subject.unreferenced_bytes.is_some(),
+                subject.unreferenced_age_ms.is_some(),
+                bytes,
+                age_ms,
+                config.lookback_ms,
             ) {
                 return Classification::NotEligible;
             }

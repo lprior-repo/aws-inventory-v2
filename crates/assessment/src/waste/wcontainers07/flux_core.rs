@@ -57,49 +57,38 @@ pub fn ecr_protection_blocks_cleanup(protection_present: bool, protected: bool) 
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EcrEligibilityStatus {
-    pub config_valid: bool,
-    pub retention_present: bool,
-    pub retention_clear: bool,
-    pub protection_present: bool,
-    pub protection_clear: bool,
-    pub bytes_present: bool,
-    pub age_present: bool,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EcrQuantity {
-    pub bytes: i128,
-    pub age_ms: i128,
-    pub lookback_ms: i128,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (scope_observed && status.config_valid
-        && status.retention_present && status.retention_clear
-        && status.protection_present && status.protection_clear
-        && status.bytes_present && status.age_present
-        && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms),
+    result == (scope_observed && minimum_monthly_savings > 0
+        && retention_present && retention_clear
+        && protection_present && protection_clear
+        && bytes_present && age_present
+        && bytes > 0 && age_ms >= lookback_ms && lookback_ms > 0),
 ))]
-#[cfg_attr(flux, flux::sig(fn(scope_observed: bool, status: EcrEligibilityStatus, quantity: EcrQuantity) -> bool[scope_observed && status.config_valid && status.retention_present && status.retention_clear && status.protection_present && status.protection_clear && status.bytes_present && status.age_present && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms]))]
+#[cfg_attr(flux, flux::sig(fn(scope_observed: bool, minimum_monthly_savings: i128, retention_present: bool, retention_clear: bool, protection_present: bool, protection_clear: bool, bytes_present: bool, age_present: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[scope_observed && minimum_monthly_savings > 0 && lookback_ms > 0 && retention_present && retention_clear && protection_present && protection_clear && bytes_present && age_present && bytes > 0 && age_ms >= lookback_ms]))]
 pub fn ecr_quantity_eligible(
     scope_observed: bool,
-    status: EcrEligibilityStatus,
-    quantity: EcrQuantity,
+    minimum_monthly_savings: i128,
+    retention_present: bool,
+    retention_clear: bool,
+    protection_present: bool,
+    protection_clear: bool,
+    bytes_present: bool,
+    age_present: bool,
+    bytes: i128,
+    age_ms: i128,
+    lookback_ms: i128,
 ) -> bool {
     scope_observed
-        && status.config_valid
-        && status.retention_present
-        && status.retention_clear
-        && status.protection_present
-        && status.protection_clear
-        && status.bytes_present
-        && status.age_present
-        && quantity.bytes > 0
-        && quantity.age_ms >= quantity.lookback_ms
+        && minimum_monthly_savings > 0
+        && lookback_ms > 0
+        && retention_present
+        && retention_clear
+        && protection_present
+        && protection_clear
+        && bytes_present
+        && age_present
+        && bytes > 0
+        && age_ms >= lookback_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
