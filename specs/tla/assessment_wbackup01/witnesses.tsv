@@ -1,0 +1,4 @@
+AssessmentWbackup01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWbackup01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated after invalid interval rejection and same-subject recovery.
+AssessmentWbackup01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWbackup01.stale.expect-violation.cfg	12	Invariant NotReachedStale is violated.

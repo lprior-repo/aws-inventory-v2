@@ -1,0 +1,4 @@
+scenario	status
+edge	expected-reachability-only; TLC-not-rerun
+failure	expected-reachability-only; TLC-not-rerun
+happy	expected-reachability-only; TLC-not-rerun

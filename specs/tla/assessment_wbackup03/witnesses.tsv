@@ -1,0 +1,6 @@
+happy.safety.cfg	0
+happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+failure.safety.cfg	0
+failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+edge.safety.cfg	0
+edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

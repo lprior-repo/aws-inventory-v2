@@ -1,0 +1,12 @@
+AssessmentWebs04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWebs04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWebs04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWebs04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWebs04.conflict-recovery.expect-violation.cfg	12	Invariant NotReachedConflictRecovery is violated.
+AssessmentWebs04.PriceAuthorityIsExplicit	2	USD EBS Price List scope, source, units, rate dimensions, publication and effective date bound to savings.
+AssessmentWebs04.UnknownWhenRequiredEvidenceAbsent	2	Missing utilization interval/dependency yields not-assessed without savings.
+AssessmentWebs04.Eligible	2	Deployed IO2 and detached EBS examples price distinct checks; an active-utilization counterexample does not match.
+AssessmentWebs04.ThresholdEitherSide	2	At threshold there is no claim; one unit above is exact.
+AssessmentWebs04.PublicIntegration	2	Price-indexed, distinct EBS examples propagate exact priced amounts and unpriced adverse outcomes to the savings consumer CSV.
+AssessmentWebs04.QuoteRecovery	3	A previously priced unmounted EBS quote is rejected without stale savings, then recovers to exact indexed savings.
+AssessmentWebs04.DuplicateConflictRecovery	2	Conflicting duplicate EBS observations reject per-volume savings and a later clean observation recovers.

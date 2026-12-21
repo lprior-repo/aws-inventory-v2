@@ -1,0 +1,12 @@
+AssessmentWs304.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated; an active conflicting duplicate follows a valid input, replaces the result with rejection, and leaves publication empty.
+AssessmentWs304.conflict.safety.cfg	0	No errors; conflict scenario policy gates and rejection produce no savings.
+AssessmentWs304.edge.expect-violation.cfg	12	Expected: NotReachedEdge violation after both IDs cross -1/0/1 USD-hundredths policy thresholds using the defined ThresholdPolicySamplesUSDHundredths set and archive/IA lookback boundaries; no quote and zero savings.
+AssessmentWs304.edge.safety.cfg	0	Expected: no safety invariant errors; no authoritative quote and no savings across the defined USD-hundredths policy samples and lookback gates.
+AssessmentWs304.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated; FailureWitness reached; missing-evidence and conflicting duplicate rejection follow valid input without publication.
+AssessmentWs304.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated; HappyWitness reached.
+AssessmentWs304.lookback.expect-violation.cfg	12	Invariant NotReachedLookback is violated; both check IDs evaluate below, at, and above their configured day-based lookback and retain no savings without an authoritative quote.
+AssessmentWs304.lookback.safety.cfg	0	No errors; policy gates and lookback boundaries preserve zero savings.
+AssessmentWs304.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated; a valid observation, conflicting batch, and fresh valid recovery preserve empty publication and unpriced evidence.
+AssessmentWs304.recovery.safety.cfg	0	No safety invariant fails across accepted, conflicting, and recovered batch outcomes.
+AssessmentWs304.duplicate.safety.cfg	0	No errors; exact duplicate evidence collapses to one item per subject and ID, with no savings publication.
+AssessmentWs304.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated; exact duplicate evidence follows a valid IA candidate, preserving one ID-specific unpriced result and no publication.

@@ -1,0 +1,6 @@
+AssessmentWec202.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWec202.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec202.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWec202.accelerator-edge.expect-violation.cfg	12	Invariant NotReachedAcceleratorEdge is violated.
+AssessmentWec202.price-failure.expect-violation.cfg	12	Invariant NotReachedPriceFailure is violated.
+AssessmentWec202.accelerator-price-failure.expect-violation.cfg	12	Invariant NotReachedAcceleratorPriceFailure is violated.

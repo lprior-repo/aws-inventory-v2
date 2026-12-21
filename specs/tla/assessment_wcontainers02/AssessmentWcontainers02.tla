@@ -1,0 +1,595 @@
+---- MODULE AssessmentWcontainers02 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge",
+    "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history",
+    "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwcontainers02"
+ConsumerID == "aws-inventory-v2-aitsavings"
+
+Checks == {"low-requested-memory", "unscheduled-reserved-capacity"}
+ResourceKinds == {"ecs-task-definition", "ecs-service"}
+Classifications == {"priced", "below-threshold", "excluded", "not-assessed", "not-eligible"}
+
+MissingRate == -1
+MissingP95 == -1
+MissingRevision == -2
+MissingUnits == -3
+MissingAssigned == -4
+RateDomain == {MissingRate} \cup 0..100
+QuantityDomain == {MissingP95, MissingRevision, MissingUnits, MissingAssigned} \cup 0..4096
+UnitDomain == {MissingUnits, MissingAssigned} \cup 0..1000
+
+MemoryThresholdNumerator == 1
+MemoryThresholdDenominator == 4
+
+Input(check, kind, requested_mib, p95_mib, revision, memory_window_complete,
+      units, assigned, schedule_complete, history_complete, standby,
+      protection_enabled, retention_active, cleanup_safety_known,
+      price_identity_matches, mem_rate, unit_rate) ==
+    [check |-> check, kind |-> kind,
+     requested_mib |-> requested_mib, p95_mib |-> p95_mib,
+     revision |-> revision, memory_window_complete |-> memory_window_complete,
+     units |-> units, assigned |-> assigned,
+     schedule_complete |-> schedule_complete, history_complete |-> history_complete,
+     standby |-> standby, protection_enabled |-> protection_enabled,
+     retention_active |-> retention_active,
+     cleanup_safety_known |-> cleanup_safety_known,
+     price_identity_matches |-> price_identity_matches,
+     mem_rate |-> mem_rate, unit_rate |-> unit_rate]
+
+MemPriced == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+MemZeroPrice == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 0, MissingRate)
+MemProjectionMismatch == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, 1, MissingRate)
+MemNoRate == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, MissingRate)
+MemNearMiss == Input("low-requested-memory", "ecs-task-definition",
+    1024, 257, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+MemMissingP95 == Input("low-requested-memory", "ecs-task-definition",
+    1024, MissingP95, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+MemMissingRevision == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, MissingRevision, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+MemIncompleteWindow == Input("low-requested-memory", "ecs-task-definition",
+    1024, 256, 7, FALSE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+
+ResPriced == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResOneTask == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 1, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResStandby == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResProtected == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResRetained == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, MissingRate, 10)
+ResUnknownSafety == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
+ResMissingWindow == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResMissingHistory == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResMissingRate == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, MissingRate)
+
+TaskDefOnResCheck == Input("unscheduled-reserved-capacity", "ecs-task-definition",
+    1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
+ServiceOnMemCheck == Input("low-requested-memory", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+
+AllInputs == {MemPriced, MemZeroPrice, MemProjectionMismatch, MemNoRate, MemNearMiss,
+    MemMissingP95, MemMissingRevision, MemIncompleteWindow, ResPriced, ResOneTask,
+    ResStandby, ResProtected, ResRetained, ResUnknownSafety, ResMissingWindow,
+    ResMissingHistory, ResMissingRate, TaskDefOnResCheck, ServiceOnMemCheck}
+
+ReservationSafetyInputs == {ResProtected, ResRetained, ResUnknownSafety}
+
+Eligible(input) ==
+    (input.check = "low-requested-memory" <=> input.kind = "ecs-task-definition")
+
+MemQuantitiesPresent(input) ==
+    /\ input.requested_mib >= 0
+    /\ input.p95_mib >= 0
+    /\ input.revision >= 0
+
+ResQuantitiesPresent(input) ==
+    /\ input.units >= 0
+    /\ input.assigned >= 0
+
+MemWindowsComplete(input) == input.memory_window_complete
+ResWindowsComplete(input) == input.schedule_complete /\ input.history_complete
+
+MemWithinThreshold(input) == input.p95_mib * MemoryThresholdDenominator <= input.requested_mib
+MemDelta(input) == input.requested_mib - input.p95_mib
+ResDelta(input) == input.assigned
+
+MemPricedEligible(input) ==
+    /\ Eligible(input)
+    /\ MemQuantitiesPresent(input)
+    /\ MemWindowsComplete(input)
+    /\ MemWithinThreshold(input)
+    /\ MemDelta(input) > 0
+    /\ input.mem_rate >= 0
+
+ResPricedEligible(input) ==
+    /\ Eligible(input)
+    /\ ResQuantitiesPresent(input)
+    /\ ResWindowsComplete(input)
+    /\ ~input.standby
+    /\ ~input.protection_enabled
+    /\ ~input.retention_active
+    /\ input.cleanup_safety_known
+    /\ input.units > 0
+    /\ input.assigned = 0
+    /\ input.unit_rate >= 0
+
+Classify(input) ==
+    IF input.check = "low-requested-memory"
+    THEN IF ~Eligible(input)
+         THEN "not-eligible"
+         ELSE IF ~MemQuantitiesPresent(input)
+              THEN "not-assessed"
+              ELSE IF ~MemWindowsComplete(input)
+                   THEN "not-assessed"
+                   ELSE IF ~MemWithinThreshold(input) \/ MemDelta(input) <= 0
+                        THEN "below-threshold"
+                        ELSE IF input.mem_rate < 0
+                             THEN "not-assessed"
+                             ELSE "priced"
+    ELSE IF ~Eligible(input)
+         THEN "not-eligible"
+         ELSE IF ~ResQuantitiesPresent(input)
+              THEN "not-assessed"
+              ELSE IF ~ResWindowsComplete(input)
+                   THEN "not-assessed"
+                   ELSE IF input.standby \/ input.protection_enabled \/ input.retention_active
+                        THEN "excluded"
+                        ELSE IF ~input.cleanup_safety_known
+                             THEN "not-assessed"
+                             ELSE IF input.units > 0 /\ input.assigned = 0
+                             THEN IF input.unit_rate < 0
+                                  THEN "not-assessed"
+                                  ELSE "priced"
+                             ELSE "below-threshold"
+
+MemSavings(input) ==
+    IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+    THEN MemDelta(input) * input.mem_rate
+    ELSE 0
+ResSavings(input) ==
+    IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+    THEN input.units * input.unit_rate
+    ELSE 0
+
+PricedSavings(input) == MemSavings(input) + ResSavings(input)
+
+Result(input) ==
+    [classification |-> Classify(input),
+     savings |-> PricedSavings(input),
+     input |-> input]
+
+\* The classifier can calculate a reservation hygiene amount, but the current
+\* shared AWS price catalog has no reserved-task-capacity monthly unit. The
+\* consumer therefore withholds the reservation's classification candidate instead of publishing it.
+ConsumerResult(input) ==
+    [classification |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                        THEN "unpriced"
+                        ELSE Classify(input),
+     savings |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                 THEN 0
+                 ELSE PricedSavings(input),
+     reason |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                THEN "unsupported-price-unit"
+                ELSE IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+                        /\ ~input.price_identity_matches
+                     THEN "price-identity-mismatch"
+                     ELSE "none",
+     projection |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                    THEN "withheld"
+                    ELSE IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+                            /\ ~input.price_identity_matches
+                         THEN "failed"
+                         ELSE IF Classify(input) = "priced" THEN "succeeded" ELSE "not-attempted",
+     input |-> input]
+
+NoResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     input |-> Input("", "ecs-task-definition", 0, 0, 0, FALSE, 0, MissingAssigned,
+         FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, MissingRate)]
+
+NoConsumerResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     reason |-> "none",
+     projection |-> "not-attempted",
+     input |-> NoResult.input]
+
+Calls ==
+    CASE Scenario = "happy" -> <<MemPriced, MemPriced>>
+      [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
+      [] Scenario = "edge" -> <<MemPriced>>
+      [] Scenario = "reservation" -> <<ResPriced>>
+      [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
+      [] Scenario = "reservation-edge" -> <<ResPriced, ResOneTask>>
+      [] Scenario = "reservation-missing-rate" -> <<ResPriced, ResMissingRate>>
+      [] Scenario = "reservation-no-stale" -> <<ResPriced, ResMissingWindow>>
+      [] Scenario = "reservation-missing-history" -> <<ResPriced, ResMissingHistory>>
+      [] Scenario = "reservation-safety" -> <<ResProtected, ResRetained, ResUnknownSafety>>
+      [] Scenario = "reservation-safety-recovery" -> <<ResProtected, ResUnknownSafety, ResPriced>>
+      [] Scenario = "memory-projection-recovery" -> <<MemProjectionMismatch, MemZeroPrice>>
+
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ConsumerResultDomain == {NoConsumerResult} \cup {ConsumerResult(i) : i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoConsumerResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN LET consumed == ConsumerResult(Calls[call])
+          IN /\ public_result' = result
+             /\ consumer_result' = consumed
+             /\ history' = Append(history, result)
+             /\ publication' = IF consumed.projection = "succeeded"
+                               THEN <<consumed.savings>>
+                               ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication \in {<<n>> : n \in 0..500000} \cup {<<>>}
+
+EvidenceTypes ==
+    \A input \in AllInputs :
+        /\ input.check \in Checks
+        /\ input.kind \in ResourceKinds
+        /\ input.requested_mib \in QuantityDomain
+        /\ input.p95_mib \in QuantityDomain
+        /\       input.revision \in QuantityDomain
+        /\ input.units \in UnitDomain
+        /\ input.assigned \in UnitDomain
+        /\ input.protection_enabled \in BOOLEAN
+        /\ input.retention_active \in BOOLEAN
+        /\ input.cleanup_safety_known \in BOOLEAN
+        /\ input.price_identity_matches \in BOOLEAN
+        /\ input.mem_rate \in RateDomain
+        /\ input.unit_rate \in RateDomain
+
+EligibilityIsolatesCheck ==
+    \A input \in AllInputs :
+        (Eligible(input) <=> Classify(input) # "not-eligible")
+    /\ Classify(TaskDefOnResCheck) = "not-eligible"
+    /\ Classify(ServiceOnMemCheck) = "not-eligible"
+    /\ Classify(MemPriced) = "priced"
+    /\ Classify(ResPriced) = "priced"
+    /\ Classify(ResMissingRate) = "not-assessed"
+    /\ PricedSavings(ResMissingRate) = 0
+
+ThresholdExact25 ==
+    \A input \in AllInputs :
+        (input.check = "low-requested-memory" /\ Eligible(input) /\ MemQuantitiesPresent(input)
+         /\ MemWindowsComplete(input) =>
+            (Classify(input) = "priced" <=>
+                MemWithinThreshold(input) /\ MemDelta(input) > 0 /\ input.mem_rate >= 0)
+            /\ (Classify(input) = "below-threshold" <=> ~MemWithinThreshold(input) \/ MemDelta(input) <= 0))
+    /\ MemPriced.p95_mib * MemoryThresholdDenominator = MemPriced.requested_mib
+    /\ MemNearMiss.p95_mib * MemoryThresholdDenominator > MemNearMiss.requested_mib
+    /\ Classify(MemPriced) = "priced"
+    /\ Classify(MemNearMiss) = "below-threshold"
+    /\ Result(MemPriced).savings = MemDelta(MemPriced) * MemPriced.mem_rate
+
+NotAssessedHasNoSavings ==
+    \A input \in AllInputs :
+        Classify(input) = "not-assessed" => PricedSavings(input) = 0
+    /\ Classify(MemNoRate) = "not-assessed"
+    /\ PricedSavings(MemNoRate) = 0
+    /\ Classify(MemMissingP95) = "not-assessed"
+    /\ Classify(MemMissingRevision) = "not-assessed"
+    /\ Classify(ResMissingWindow) = "not-assessed"
+
+PricedSavingsEqualsDelta ==
+    \A input \in AllInputs :
+        (Classify(input) = "priced" =>
+            (PricedSavings(input) =
+                IF input.check = "low-requested-memory"
+                THEN MemDelta(input) * input.mem_rate
+                ELSE input.units * input.unit_rate))
+    /\ (PricedSavings(MemPriced) = 768)
+    /\ (PricedSavings(ResPriced) = 30)
+    /\ Classify(MemZeroPrice) = "priced"
+    /\ PricedSavings(MemZeroPrice) = 0
+    /\ ConsumerResult(MemZeroPrice).projection = "succeeded"
+
+ExcludedHasNoSavings ==
+    \A input \in AllInputs :
+        Classify(input) = "excluded" => PricedSavings(input) = 0
+    /\ Classify(ResStandby) = "excluded"
+    /\ Classify(ResProtected) = "excluded"
+    /\ Classify(ResRetained) = "excluded"
+    /\ PricedSavings(ResStandby) = 0
+    /\ PricedSavings(ResProtected) = 0
+    /\ PricedSavings(ResRetained) = 0
+    /\ Classify(ResUnknownSafety) = "not-assessed"
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
+    /\ (Len(history) > 0 =>
+        consumer_result = ConsumerResult(history[Len(history)].input))
+
+NoUnverifiedPublication ==
+    /\ (consumer_result.projection \in {"not-attempted", "withheld", "failed"}
+        => publication = <<>>)
+    /\ (consumer_result.projection = "succeeded"
+        => publication = <<consumer_result.savings>>)
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ ConsumerResult(MemProjectionMismatch).projection = "failed"
+    /\ ConsumerResult(MemZeroPrice).projection = "succeeded"
+    /\ ConsumerResult(MemZeroPrice).savings = 0
+
+ReservationConsumerWithholdsUnsupportedPrice ==
+    /\ \A input \in AllInputs :
+        (input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced" =>
+            /\ ConsumerResult(input).classification = "unpriced"
+            /\ ConsumerResult(input).savings = 0
+            /\ ConsumerResult(input).reason = "unsupported-price-unit")
+    /\ Classify(ResProtected) = "excluded"
+    /\ ConsumerResult(ResProtected).savings = 0
+    /\ Classify(ResRetained) = "excluded"
+    /\ ConsumerResult(ResRetained).savings = 0
+    /\ Classify(ResUnknownSafety) = "not-assessed"
+    /\ ConsumerResult(ResUnknownSafety).savings = 0
+    /\ (consumer_result.classification = "unpriced" => publication = <<>>)
+    /\ (consumer_result.classification = "not-assessed" => publication = <<>>)
+
+ReservationWitness ==
+    /\ Scenario = "reservation"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(ResPriced)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 30
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationFailureWitness ==
+    /\ Scenario = "reservation-failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingWindow)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(ResPriced)
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+    /\ ConsumerResult(history[2].input).classification = "not-assessed"
+    /\ ConsumerResult(history[2].input).savings = 0
+
+ReservationMissingHistoryWitness ==
+    /\ Scenario = "reservation-missing-history"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingHistory)
+    /\ public_result = Result(ResMissingHistory)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResMissingHistory)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationNoStaleWitness ==
+    /\ Scenario = "reservation-no-stale"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingWindow)
+    /\ public_result = Result(ResMissingWindow)
+    /\ consumer_result = ConsumerResult(ResMissingWindow)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+    /\ ConsumerResult(history[2].input) = consumer_result
+
+ReservationMissingRateWitness ==
+    /\ Scenario = "reservation-missing-rate"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingRate)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResMissingRate)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.reason = "none"
+    /\ publication = <<>>
+
+ReservationSafetyWitness ==
+    /\ Scenario = "reservation-safety"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResProtected)
+    /\ history[1].classification = "excluded"
+    /\ history[2] = Result(ResRetained)
+    /\ history[2].classification = "excluded"
+    /\ history[3] = Result(ResUnknownSafety)
+    /\ history[3].classification = "not-assessed"
+    /\ consumer_result = ConsumerResult(ResUnknownSafety)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationSafetyRecoveryWitness ==
+    /\ Scenario = "reservation-safety-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResProtected)
+    /\ history[1].classification = "excluded"
+    /\ history[2] = Result(ResUnknownSafety)
+    /\ history[2].classification = "not-assessed"
+    /\ history[3] = Result(ResPriced)
+    /\ history[3].classification = "priced"
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationEdgeWitness ==
+    /\ Scenario = "reservation-edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResOneTask)
+    /\ history[2].classification = "below-threshold"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResOneTask)
+    /\ consumer_result.classification = "below-threshold"
+    /\ publication = <<>>
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(MemPriced)
+    /\ history[2] = Result(MemPriced)
+    /\ history[1] = history[2]
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 768
+    /\ public_result = history[2]
+    /\ consumer_result = ConsumerResult(MemPriced)
+    /\ consumer_result.projection = "succeeded"
+    /\ publication = <<768>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(MemPriced)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 768
+    /\ history[2] = Result(MemNoRate)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = ConsumerResult(MemNoRate)
+    /\ consumer_result.projection = "not-attempted"
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(MemPriced)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 768
+    /\ MemPriced.p95_mib * MemoryThresholdDenominator = MemPriced.requested_mib
+    /\ public_result = history[1]
+    /\ consumer_result = ConsumerResult(MemPriced)
+    /\ consumer_result.projection = "succeeded"
+    /\ publication = <<768>>
+
+NotReachedHappy == ~HappyWitness
+ProjectionRecoveryWitness ==
+    /\ Scenario = "memory-projection-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(MemProjectionMismatch)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 768
+    /\ ConsumerResult(MemProjectionMismatch).projection = "failed"
+    /\ ConsumerResult(MemProjectionMismatch).reason = "price-identity-mismatch"
+    /\ history[2] = Result(MemZeroPrice)
+    /\ history[2].classification = "priced"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(MemZeroPrice)
+    /\ consumer_result.reason = "none"
+    /\ consumer_result.projection = "succeeded"
+    /\ consumer_result.savings = 0
+    /\ publication = <<0>>
+
+NotReachedProjectionRecovery == ~ProjectionRecoveryWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+NotReachedReservationSafety == ~ReservationSafetyWitness
+NotReachedReservationSafetyRecovery == ~ReservationSafetyRecoveryWitness
+NotReachedReservation == ~ReservationWitness
+NotReachedReservationFailure == ~ReservationFailureWitness
+NotReachedReservationEdge == ~ReservationEdgeWitness
+NotReachedReservationMissingRate == ~ReservationMissingRateWitness
+NotReachedReservationNoStale == ~ReservationNoStaleWitness
+NotReachedReservationMissingHistory == ~ReservationMissingHistoryWitness
+====

@@ -1,0 +1,5 @@
+AssessmentWcloudwatch01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcloudwatch01.failure.expect-violation.cfg	13	Invariant NotReachedFailure is violated; Consume copies the immediately preceding Evaluate result, whose stale-period not-assessed projection is zero savings. A later input resolves rates and recovery keeps the subject/check/evidence/period/policy link while becoming priced. NotReachedRecoverySubjectBinding is also violated by the same witness.
+AssessmentWcloudwatch01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcloudwatch01.authority.expect-violation.cfg	13	NotReachedAuthority is violated at the terminal state after 13 cases: missing/stale/wrong-region quote, out-of-projection period, invalid partition/currency/unit/SKU/dimension/index and fabricated rate; same-subject recovery then publishes only the verified amount.
+AssessmentWcloudwatch01.authority.safety.cfg	13	Safety configuration checks AuthorityWitnessOrPending, requiring each authority case to be consumed before completion and the 13-case witness to publish only the same-subject recovery's verified amount.

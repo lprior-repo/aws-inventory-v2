@@ -1,0 +1,224 @@
+//! WS303-specific binding between classified evidence and public savings input.
+//!
+//! The generic CSV contract deliberately accepts caller-supplied decimal
+//! amounts. This adapter narrows that contract for WS303: the finding's
+//! `AmountBasis` must come from the same classification, known amounts must
+//! equal that basis exactly, and an absent or unpublished basis cannot inject
+//! an amount into the generic projection.
+
+use crate::evidence::fact::{AmountBasis, MAX_SUBJECT_KEY_BYTES};
+use crate::evidence::view::FindingView;
+use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+
+use super::{BucketEvidence, CheckId, Classification, Rates, classify};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ProjectionError {
+    #[error("WS303 classified savings cannot be represented by AmountBasis")]
+    AmountOutOfRange,
+    #[error("WS303 finding AmountBasis does not match its classified evidence")]
+    BasisMismatch,
+    #[error("WS303 recommendation amount does not exactly match its AmountBasis")]
+    AmountMismatch,
+    #[error("WS303 savings assessments are monthly; other billing periods are unsupported")]
+    UnsupportedBillingPeriod,
+    #[error("WS303 assessment does not match the finding's check, identity, or period")]
+    FindingMismatch,
+    #[error("WS303 findings must be bound to an AWS::S3::Bucket resource")]
+    UnsupportedResourceKind,
+    #[error("WS303 subject identity is invalid for assessment binding")]
+    InvalidSubject,
+    #[error(transparent)]
+    Input(#[from] SavingsInputError),
+}
+
+/// A classification together with the only amount basis its evidence proves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assessment {
+    check: CheckId,
+    subject_key: [u8; MAX_SUBJECT_KEY_BYTES],
+    subject_key_len: u16,
+    period: u64,
+    classification: Classification,
+    amount_basis: AmountBasis,
+}
+
+impl Assessment {
+    pub const fn classification(self) -> Classification {
+        self.classification
+    }
+
+    pub const fn amount_basis(self) -> AmountBasis {
+        self.amount_basis
+    }
+
+    pub const fn check(self) -> CheckId {
+        self.check
+    }
+
+    pub const fn period(self) -> u64 {
+        self.period
+    }
+
+    pub fn subject_key(&self) -> &[u8] {
+        &self.subject_key[..usize::from(self.subject_key_len)]
+    }
+
+    fn publishes_amount(self) -> bool {
+        matches!(
+            self.amount_basis,
+            AmountBasis::Gross { .. } | AmountBasis::KnownZero
+        )
+    }
+}
+
+/// Classify real WS303 evidence and bind its non-negative amount basis.
+///
+/// A below-threshold count or day signal is not a savings delta. Only after
+/// the corresponding signal threshold has been reached can a zero delta bind
+/// `KnownZero`, or a positive delta bind `Gross`. Negative deltas and all
+/// unassessed or ineligible outcomes remain `Absent`.
+pub fn assess(
+    check: CheckId,
+    evidence: BucketEvidence,
+    rates: Rates,
+    subject_key: &[u8],
+    period: u64,
+    count_threshold: i128,
+    days_threshold: i128,
+    savings_threshold: i128,
+) -> Result<Assessment, ProjectionError> {
+    if subject_key.is_empty() || subject_key.len() > MAX_SUBJECT_KEY_BYTES {
+        return Err(ProjectionError::InvalidSubject);
+    }
+    let subject_key_len =
+        u16::try_from(subject_key.len()).map_err(|_| ProjectionError::InvalidSubject)?;
+    let mut bound_subject = [0; MAX_SUBJECT_KEY_BYTES];
+    bound_subject[..subject_key.len()].copy_from_slice(subject_key);
+    let classification = classify(
+        check,
+        evidence,
+        rates,
+        count_threshold,
+        days_threshold,
+        savings_threshold,
+    );
+    let price_signal_reached = match check {
+        CheckId::S3VersionAccumulation => evidence
+            .noncurrent_version_count
+            .is_some_and(|count| count >= count_threshold),
+        CheckId::S3ColdStandardObjects => evidence
+            .days_since_last_access
+            .is_some_and(|days| days >= days_threshold),
+    };
+    let amount_basis = match classification {
+        Classification::Priced { monthly_savings } => AmountBasis::Gross {
+            usd_micros: u64::try_from(monthly_savings)
+                .map_err(|_| ProjectionError::AmountOutOfRange)?,
+        },
+        Classification::BelowThreshold { signal } if price_signal_reached => match signal.cmp(&0) {
+            std::cmp::Ordering::Greater => AmountBasis::Gross {
+                usd_micros: u64::try_from(signal).map_err(|_| ProjectionError::AmountOutOfRange)?,
+            },
+            std::cmp::Ordering::Equal => AmountBasis::KnownZero,
+            std::cmp::Ordering::Less => AmountBasis::Absent,
+        },
+        Classification::BelowThreshold { .. }
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => AmountBasis::Absent,
+    };
+    Ok(Assessment {
+        check,
+        subject_key: bound_subject,
+        subject_key_len,
+        period,
+        classification,
+        amount_basis,
+    })
+}
+
+/// Bind a WS303 finding and decimal-USD recommendation before the unchanged
+/// generic savings CSV contract consumes them.
+pub fn project_recommendation<'a>(
+    finding: FindingView<'a>,
+    assessment: Assessment,
+    amount: Option<&'a str>,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<SavingsRecommendationInput<'a>, ProjectionError> {
+    if billing_period != BillingPeriod::Monthly {
+        return Err(ProjectionError::UnsupportedBillingPeriod);
+    }
+    if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
+        return Err(ProjectionError::UnsupportedResourceKind);
+    }
+    // Validate the original public input even when policy suppresses its amount.
+    let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;
+    let fact = finding.finding();
+    if fact.rule_id() != assessment.check.as_str().as_bytes()
+        || fact.subject_key() != assessment.subject_key()
+        || fact.period() != assessment.period
+    {
+        return Err(ProjectionError::FindingMismatch);
+    }
+    if finding.amount_basis() != assessment.amount_basis() {
+        return Err(ProjectionError::BasisMismatch);
+    }
+    let projected = match (assessment.publishes_amount(), amount) {
+        (false, _) | (true, None) => None,
+        (true, Some(text)) => {
+            let expected = match assessment.amount_basis() {
+                AmountBasis::Gross { usd_micros } => usd_micros,
+                AmountBasis::KnownZero => 0,
+                AmountBasis::Absent => return Err(ProjectionError::BasisMismatch),
+            };
+            if decimal_usd_micros(text)? != expected {
+                return Err(ProjectionError::AmountMismatch);
+            }
+            Some(text)
+        }
+    };
+    if projected == amount {
+        Ok(input)
+    } else {
+        Ok(SavingsRecommendationInput::new(
+            finding,
+            projected,
+            currency,
+            billing_period,
+        )?)
+    }
+}
+
+/// Parse an already validated generic decimal without floating point and
+/// return its exact USD-micros value. Fractions beyond six places must be zero.
+fn decimal_usd_micros(text: &str) -> Result<u64, ProjectionError> {
+    let bytes = text.as_bytes();
+    let decimal = bytes.iter().position(|byte| *byte == b'.');
+    let whole_end = decimal.unwrap_or(bytes.len());
+    let mut micros = 0u64;
+    for byte in &bytes[..whole_end] {
+        micros = micros
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(u64::from(byte - b'0')))
+            .ok_or(ProjectionError::AmountMismatch)?;
+    }
+    micros = micros
+        .checked_mul(1_000_000)
+        .ok_or(ProjectionError::AmountMismatch)?;
+    if let Some(decimal) = decimal {
+        let fraction = &bytes[decimal + 1..];
+        let significant = fraction.len().min(6);
+        let mut scale = 100_000u64;
+        for byte in &fraction[..significant] {
+            micros = micros
+                .checked_add(u64::from(byte - b'0') * scale)
+                .ok_or(ProjectionError::AmountMismatch)?;
+            scale /= 10;
+        }
+        if fraction[significant..].iter().any(|byte| *byte != b'0') {
+            return Err(ProjectionError::AmountMismatch);
+        }
+    }
+    Ok(micros)
+}
