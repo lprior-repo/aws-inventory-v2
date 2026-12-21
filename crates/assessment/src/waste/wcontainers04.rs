@@ -522,7 +522,7 @@ pub(crate) fn classify_idle_fargate_kernel(
     if lookback_days <= 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if idle_days <= lookback_days {
+    if !profile_idle_beyond_lookback(idle_days, lookback_days) {
         return Classification::NotEligible;
     }
     if !tasks_observed {
@@ -534,16 +534,7 @@ pub(crate) fn classify_idle_fargate_kernel(
     if running_tasks > 0 {
         return Classification::NotEligible;
     }
-    if !scope_complete {
-        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
-    }
-    if retention_days < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if protected || retention_days > 0 {
-        return Classification::NotAssessed(NotAssessedReason::CleanupBlocked);
-    }
-    Classification::HygieneOnly
+    profile_final_classification(scope_complete, protected, retention_days)
 }
 
 #[cfg_attr(flux, flux::sig(fn(ev: ContainerEvidence, policy: ContainerPolicy) -> Classification))]
@@ -973,6 +964,19 @@ pub fn assess_with_price_index(
     assess_with_rate_source(observations, |_| rates)
 }
 
+fn same_assessment_identity(
+    left_check: CheckId,
+    left_account_id: [u8; 12],
+    left_subject_id: u64,
+    right_check: CheckId,
+    right_account_id: [u8; 12],
+    right_subject_id: u64,
+) -> bool {
+    left_check == right_check
+        && left_account_id == right_account_id
+        && left_subject_id == right_subject_id
+}
+
 fn assess_with_rate_source(
     observations: &[Observation],
     rates_for: impl Fn(&Observation) -> ContainerRates,
@@ -981,9 +985,14 @@ fn assess_with_rate_source(
     let mut total: i128 = 0;
     for obs in observations {
         if items.iter().any(|it| {
-            it.check == obs.check
-                && it.account_id == obs.evidence.account_id
-                && it.subject_id == obs.evidence.subject_id
+            same_assessment_identity(
+                it.check,
+                it.account_id,
+                it.subject_id,
+                obs.check,
+                obs.evidence.account_id,
+                obs.evidence.subject_id,
+            )
         }) {
             continue;
         }
