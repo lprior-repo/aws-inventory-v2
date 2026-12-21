@@ -334,6 +334,9 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() {
         ]
     );
     assert!(reported_duplicates.iter().all(|entry| entry.binds_result()));
+    assert!(reported_duplicates
+        .iter()
+        .all(|entry| entry.assessment_period_day() == Some(39)));
     let recovered_one_zone =
         assess_batch(&[one_zone], rates(&price_index, 39), currency()).unwrap();
     assert!(matches!(

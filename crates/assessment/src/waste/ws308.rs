@@ -392,10 +392,7 @@ pub fn assess_report<'a>(
                 check_id,
                 subject: observed.subject,
                 evidence_reference: observed.evidence_reference,
-                assessment_period_day: match item.result {
-                    Assessment::Cost(cost) => Some(cost.assessment_period_day),
-                    Assessment::NoMatch | Assessment::NotAssessed(_) => None,
-                },
+                assessment_period_day: observed.deleted_at_day,
                 result: item.result,
             });
         }
