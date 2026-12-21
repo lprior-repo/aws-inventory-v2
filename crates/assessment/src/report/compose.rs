@@ -9,8 +9,12 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
 use super::filter::{
     FilterDimension, FilterError, FilteredReport, FilteredSection, ReportFilter, ResourceMetadata,
 };
+use super::ownership_coverage::{
+    OwnershipCoverageBinding, OwnershipCoverageError, ownership_coverage_report,
+};
 use super::redaction::{
-    AppliedRedactions, RedactionError, RedactionPolicy, ShareSafeReport, share_view,
+    AppliedRedactions, RedactionError, RedactionPolicy, RedactionTracker, ShareSafeReport,
+    redact_ownership_label, share_view,
 };
 use super::sections::{ReportSections, SectionSelectionError};
 use super::template::{SectionId, Template};
@@ -565,6 +569,7 @@ pub struct ReportPresentation {
     evidence_kinds: Vec<EvidenceRefKind>,
     sections: Vec<PresentationSection>,
     safe_json: Value,
+    ownership_coverage: Option<String>,
     redactions: AppliedRedactions,
 }
 
@@ -578,6 +583,9 @@ impl ReportPresentation {
     }
     pub fn safe_json(&self) -> &Value {
         &self.safe_json
+    }
+    pub fn ownership_coverage(&self) -> Option<&str> {
+        self.ownership_coverage.as_deref()
     }
     pub fn redactions(&self) -> AppliedRedactions {
         self.redactions
@@ -710,6 +718,8 @@ pub enum ComposeError {
     ReferenceLimit,
     #[error("report selection repeats a section")]
     DuplicateSection,
+    #[error("ownership coverage could not be composed: {0}")]
+    OwnershipCoverage(#[from] OwnershipCoverageError),
 }
 
 pub fn compose_report<'data>(
@@ -718,6 +728,30 @@ pub fn compose_report<'data>(
     filter: ReportFilter<'_>,
     metadata: &[ResourceMetadata<'data>],
     policy: &RedactionPolicy<'_>,
+) -> Result<ReportPresentation, ComposeError> {
+    compose_report_internal(view, template, filter, metadata, policy, None)
+}
+
+/// Compose the assessment report and its ownership coverage table using
+/// exact resource bindings and typed service membership.
+pub fn compose_report_with_ownership<'data>(
+    view: &AssessmentView<'data>,
+    template: &Template,
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    bindings: &[OwnershipCoverageBinding<'data>],
+) -> Result<ReportPresentation, ComposeError> {
+    compose_report_internal(view, template, filter, metadata, policy, Some(bindings))
+}
+
+fn compose_report_internal<'data>(
+    view: &AssessmentView<'data>,
+    template: &Template,
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    ownership_bindings: Option<&[OwnershipCoverageBinding<'data>]>,
 ) -> Result<ReportPresentation, ComposeError> {
     if template.sections().len() > crate::evidence::view::MAX_SECTIONS {
         return Err(ComposeError::ReferenceLimit);
@@ -760,10 +794,22 @@ pub fn compose_report<'data>(
     };
     let sections = compose_sections(&composition)?;
     let safe_json = selected_safe_json(shared_json, &sections, filtered.had_rejected_sections())?;
+    let mut ownership_tracker = RedactionTracker::new(policy);
+    let ownership_coverage = ownership_bindings
+        .map(|bindings| -> Result<String, ComposeError> {
+            let report = ownership_coverage_report(view, &selected, &filtered, bindings)?;
+            report
+                .render_with_labels(|label| redact_ownership_label(label, &mut ownership_tracker))
+                .map_err(ComposeError::from)
+        })
+        .transpose()?;
     let evidence_kinds = bounded_vec(evidence.len(), |output| {
         output.extend(evidence.iter().copied().map(EvidenceKey::kind));
         Ok(())
     })?;
+    let redactions = AppliedRedactions::from_mask(
+        shared.applied_redactions().category_mask() | ownership_tracker.applied().category_mask(),
+    );
     Ok(ReportPresentation {
         identity,
         source_view_identity: Arc::clone(view.provenance_identity()),
@@ -773,7 +819,8 @@ pub fn compose_report<'data>(
         evidence_kinds,
         sections,
         safe_json,
-        redactions: shared.applied_redactions(),
+        ownership_coverage,
+        redactions,
     })
 }
 

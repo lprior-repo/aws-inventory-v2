@@ -1084,14 +1084,14 @@ fn validate_policy(
     Ok(())
 }
 
-struct RedactionTracker<'a> {
+pub(crate) struct RedactionTracker<'a> {
     policy: &'a RedactionPolicy<'a>,
     mask: u8,
     expansion: usize,
 }
 
 impl<'a> RedactionTracker<'a> {
-    fn new(policy: &'a RedactionPolicy<'a>) -> Self {
+    pub(crate) fn new(policy: &'a RedactionPolicy<'a>) -> Self {
         Self {
             policy,
             mask: 0,
@@ -1099,7 +1099,7 @@ impl<'a> RedactionTracker<'a> {
         }
     }
 
-    fn applied(&self) -> AppliedRedactions {
+    pub(crate) fn applied(&self) -> AppliedRedactions {
         AppliedRedactions::from_mask(self.mask)
     }
 
@@ -1314,6 +1314,36 @@ fn redact_text(
     }
     redacted.push_str(text.get(cursor..).ok_or(RedactionError::ReportEncoding)?);
     *text = redacted;
+    Ok(())
+}
+
+pub(crate) fn redact_ownership_label(
+    label: &str,
+    tracker: &mut RedactionTracker<'_>,
+) -> Result<String, RedactionError> {
+    let policy = tracker.policy;
+    let mut redacted = String::new();
+    redacted
+        .try_reserve_exact(label.len())
+        .map_err(|_| RedactionError::ReportTooLarge)?;
+    redacted.push_str(label);
+    redact_text(&mut redacted, policy, tracker)?;
+    verify_ownership_label(&redacted, policy)?;
+    Ok(redacted)
+}
+
+fn verify_ownership_label(label: &str, policy: &RedactionPolicy<'_>) -> Result<(), RedactionError> {
+    if matching_categories(label.as_bytes(), policy) != 0 {
+        return Err(RedactionError::ReportEncoding);
+    }
+    let escaped = format!("{label:?}");
+    let escaped = escaped
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+        .ok_or(RedactionError::ReportEncoding)?;
+    if matching_categories(escaped.as_bytes(), policy) != 0 {
+        return Err(RedactionError::ReportEncoding);
+    }
     Ok(())
 }
 

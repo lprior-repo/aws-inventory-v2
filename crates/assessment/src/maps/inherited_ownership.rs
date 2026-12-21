@@ -67,6 +67,7 @@ impl<'a> InheritedOwnershipQuery<'a> {
 /// caller observes the same hops, provenance and evidence the engine chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InheritedOwnershipView {
+    resource: ResourceKey,
     outcome: InheritanceOutcome,
     status: InheritedOwnershipStatus,
 }
@@ -87,7 +88,15 @@ impl InheritedOwnershipView {
         }
         let outcome = resolve_inherited_owner(&engine_query)?;
         let status = OperationalOwner::new(&outcome).status();
-        Ok(Self { status, outcome })
+        Ok(Self {
+            resource: query.resource.clone(),
+            status,
+            outcome,
+        })
+    }
+
+    pub fn resource(&self) -> &ResourceKey {
+        &self.resource
     }
 
     pub fn outcome(&self) -> &InheritanceOutcome {
