@@ -17,7 +17,7 @@ proptest! {
         unit_rate in 0u16..=100,
         threshold_edge in 0u8..=2,
         adverse_case in 0u8..=4,
-    ) {
+    ) -> Result<(), TestCaseError> {
         let quantity_seed = i128::from(quantity_seed);
         let unit_rate = i128::from(unit_rate);
         let check = if storage {
@@ -26,32 +26,55 @@ proptest! {
             CheckId::ExcessThroughput
         };
         let (evidence, unthresholded_savings, public_id) = if storage {
-            let allocated = 121 + quantity_seed;
-            let peak_percent = quantity_seed % UNDERUSED_STORAGE_PERCENT;
-            let target_gib = ((peak_percent * allocated) / 100 + DOWNSIZE_HEADROOM_GIB)
+            let allocated = quantity_seed.checked_add(121)
+                .ok_or_else(|| TestCaseError::fail("bounded storage allocation overflowed"))?;
+            let peak_percent = quantity_seed.checked_rem(UNDERUSED_STORAGE_PERCENT)
+                .ok_or_else(|| TestCaseError::fail("bounded storage modulus failed"))?;
+            let peak_gib = peak_percent.checked_mul(allocated)
+                .and_then(|peak| peak.checked_div(100))
+                .ok_or_else(|| TestCaseError::fail("bounded storage peak calculation failed"))?;
+            let target_gib = peak_gib.checked_add(DOWNSIZE_HEADROOM_GIB)
+                .ok_or_else(|| TestCaseError::fail("bounded storage headroom overflowed"))?
                 .max(MINIMUM_DOWNSIZE_GIB);
+            let savings = allocated.checked_sub(target_gib)
+                .and_then(|delta| delta.checked_mul(unit_rate))
+                .ok_or_else(|| TestCaseError::fail("bounded storage savings calculation failed"))?;
             (
                 general_db(allocated, Some(peak_percent)),
-                (allocated - target_gib) * unit_rate,
+                savings,
                 "wrds05.underused_storage",
             )
         } else {
-            let provisioned = 9 + quantity_seed;
-            let observed = quantity_seed % (EXCESS_THROUGHPUT_CEILING_MBPS + 1);
+            let provisioned = quantity_seed.checked_add(9)
+                .ok_or_else(|| TestCaseError::fail("bounded throughput allocation overflowed"))?;
+            let observed_modulus = EXCESS_THROUGHPUT_CEILING_MBPS.checked_add(1)
+                .ok_or_else(|| TestCaseError::fail("throughput ceiling modulus overflowed"))?;
+            let observed = quantity_seed.checked_rem(observed_modulus)
+                .ok_or_else(|| TestCaseError::fail("bounded throughput modulus failed"))?;
+            let savings = provisioned.checked_sub(EXCESS_THROUGHPUT_CEILING_MBPS)
+                .and_then(|delta| delta.checked_mul(unit_rate))
+                .ok_or_else(|| TestCaseError::fail("bounded throughput savings calculation failed"))?;
             (
                 DbEvidence {
                     observed_peak_throughput_mbps: Some(observed),
                     ..throughput_db(1000, Some(provisioned))
                 },
-                (provisioned - EXCESS_THROUGHPUT_CEILING_MBPS) * unit_rate,
+                savings,
                 "wrds05.excess_throughput",
             )
         };
         let threshold = match threshold_edge {
-            0 => unthresholded_savings - 1,
-            1 => unthresholded_savings,
-            _ => unthresholded_savings + 1,
-        };
+            0 => unthresholded_savings.checked_sub(1),
+            1 => Some(unthresholded_savings),
+            _ => unthresholded_savings.checked_add(1),
+        }
+        .ok_or_else(|| TestCaseError::fail("bounded threshold calculation failed"))?;
+        let short_lookback = REQUIRED_LOOKBACK_HOURS
+            .checked_sub(1)
+            .ok_or_else(|| TestCaseError::fail("lookback boundary underflowed"))?;
+        let active_throughput = EXCESS_THROUGHPUT_CEILING_MBPS
+            .checked_add(1)
+            .ok_or_else(|| TestCaseError::fail("throughput boundary overflowed"))?;
         let evidence = match (check, adverse_case) {
             (CheckId::ExcessThroughput, 1) => DbEvidence {
                 observed_peak_throughput_mbps: None,
@@ -62,7 +85,7 @@ proptest! {
                 ..evidence
             },
             (_, 2) => DbEvidence {
-                lookback_hours: Some(REQUIRED_LOOKBACK_HOURS - 1),
+                lookback_hours: Some(short_lookback),
                 ..evidence
             },
             (_, 3) => DbEvidence {
@@ -70,7 +93,7 @@ proptest! {
                 ..evidence
             },
             (CheckId::ExcessThroughput, 4) => DbEvidence {
-                observed_peak_throughput_mbps: Some(EXCESS_THROUGHPUT_CEILING_MBPS + 1),
+                observed_peak_throughput_mbps: Some(active_throughput),
                 ..evidence
             },
             (CheckId::UnderusedStorage, 4) => DbEvidence {
@@ -103,22 +126,29 @@ proptest! {
         };
         let rows = assess_batch(&[input]);
         prop_assert_eq!(rows.len(), 1);
-        prop_assert_eq!(rows[0].check().as_str(), public_id);
-        prop_assert_eq!(rows[0].classification(), expected);
+        prop_assert_eq!(rows.first().map(|row| row.check().as_str()), Some(public_id));
+        prop_assert_eq!(rows.first().map(|row| row.classification()), Some(expected));
 
+        let duplicate_threshold = threshold.checked_add(1)
+            .ok_or_else(|| TestCaseError::fail("bounded duplicate threshold overflowed"))?;
         let contradictory = AssessmentInput {
-            savings_threshold: threshold + 1,
+            savings_threshold: duplicate_threshold,
             ..input
         };
         let duplicate_rows = assess_batch(&[input, contradictory, input]);
         prop_assert_eq!(duplicate_rows.len(), 1);
-        prop_assert_eq!(duplicate_rows[0].check().as_str(), public_id);
         prop_assert_eq!(
-            duplicate_rows[0].classification(),
-            Classification::NotAssessed(NotAssessedReason::DuplicateEvidence),
+            duplicate_rows.first().map(|row| row.check().as_str()),
+            Some(public_id),
         );
+        prop_assert_eq!(
+            duplicate_rows.first().map(|row| row.classification()),
+            Some(Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)),
+        );
+        Ok(())
     }
 }
+
 const THRESHOLD: i128 = 100;
 
 fn throughput_db(allocated: i128, mbps: Option<i128>) -> DbEvidence {
@@ -166,13 +196,16 @@ fn input(subject: u8, check: CheckId, evidence: DbEvidence) -> AssessmentInput {
 fn excess_throughput_priced_when_delta_meets_threshold() {
     let evidence = throughput_db(1000, Some(500));
     let rows = assess_batch(&[input(1, CheckId::ExcessThroughput, evidence)]);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].subject(), &[1; 32]);
-    assert_eq!(rows[0].check(), CheckId::ExcessThroughput);
-    assert_eq!(rows[0].evidence(), evidence);
-    assert_eq!(rows[0].rates(), rates());
+    let [row] = rows.as_slice() else {
+        assert_eq!(rows.len(), 1);
+        return;
+    };
+    assert_eq!(row.subject(), &[1; 32]);
+    assert_eq!(row.check(), CheckId::ExcessThroughput);
+    assert_eq!(row.evidence(), evidence);
+    assert_eq!(row.rates(), rates());
     assert_eq!(
-        rows[0].classification(),
+        row.classification(),
         Classification::Priced {
             monthly_savings: 984,
         }
@@ -188,13 +221,16 @@ fn underused_storage_priced_when_delta_meets_threshold() {
     // 400 GiB at 5% has a 100 GiB minimum target: (400 - 100) * 1 = 300.
     let evidence = general_db(400, Some(5));
     let rows = assess_batch(&[input(2, CheckId::UnderusedStorage, evidence)]);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].subject(), &[2; 32]);
-    assert_eq!(rows[0].check(), CheckId::UnderusedStorage);
-    assert_eq!(rows[0].evidence(), evidence);
-    assert_eq!(rows[0].rates(), rates());
+    let [row] = rows.as_slice() else {
+        assert_eq!(rows.len(), 1);
+        return;
+    };
+    assert_eq!(row.subject(), &[2; 32]);
+    assert_eq!(row.check(), CheckId::UnderusedStorage);
+    assert_eq!(row.evidence(), evidence);
+    assert_eq!(row.rates(), rates());
     assert_eq!(
-        rows[0].classification(),
+        row.classification(),
         Classification::Priced {
             monthly_savings: 300,
         }
@@ -314,7 +350,7 @@ fn missing_scope_or_incomplete_lookback_is_unknown() {
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         let short = DbEvidence {
-            lookback_hours: Some(REQUIRED_LOOKBACK_HOURS - 1),
+            lookback_hours: Some(719),
             ..evidence
         };
         assert_eq!(
@@ -720,8 +756,10 @@ fn repeated_exact_conflicts_never_restore_success() {
     let rows = assess_batch(&[valid, conflict, valid, conflict]);
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        rows[0].classification(),
-        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        rows.first().map(|row| row.classification()),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::DuplicateEvidence
+        )),
     );
 }
 
@@ -740,10 +778,10 @@ fn repeated_batch_isolated_and_contradiction_is_unknown() {
         let accepted = assess_batch(&[valid, valid]);
         assert_eq!(accepted.len(), 1);
         assert_eq!(
-            accepted[0].classification(),
-            Classification::Priced {
+            accepted.first().map(|row| row.classification()),
+            Some(Classification::Priced {
                 monthly_savings: savings,
-            }
+            })
         );
 
         let rejected = AssessmentInput {
@@ -756,20 +794,24 @@ fn repeated_batch_isolated_and_contradiction_is_unknown() {
         let next = assess_batch(&[rejected]);
         assert_eq!(next.len(), 1);
         assert_eq!(
-            next[0].classification(),
-            Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            next.first().map(|row| row.classification()),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingLookback
+            ))
         );
         assert_eq!(assess_batch(&[valid]), accepted);
 
         let conflict = AssessmentInput {
-            savings_threshold: THRESHOLD + 1,
+            savings_threshold: 101,
             ..valid
         };
         let contradictory = assess_batch(&[valid, conflict, valid]);
         assert_eq!(contradictory.len(), 1);
         assert_eq!(
-            contradictory[0].classification(),
-            Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+            contradictory.first().map(|row| row.classification()),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::DuplicateEvidence
+            ))
         );
     }
 }
@@ -787,8 +829,10 @@ fn contradictory_duplicate_evidence_cannot_retain_success() {
     let rows = assess_batch(&[valid, contradictory]);
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        rows[0].classification(),
-        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        rows.first().map(|row| row.classification()),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::DuplicateEvidence
+        ))
     );
 }
 
@@ -809,8 +853,10 @@ fn conflicting_rate_duplicate_stays_unknown_after_repetition() {
     let rows = assess_batch(&[valid, conflict, valid]);
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        rows[0].classification(),
-        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        rows.first().map(|row| row.classification()),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::DuplicateEvidence
+        ))
     );
 }
 
@@ -823,17 +869,20 @@ fn each_check_is_independent_and_single() {
     );
     let storage = input(12, CheckId::UnderusedStorage, general_db(400, Some(5)));
     let rows = assess_batch(&[throughput, throughput, storage, storage]);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].check(), CheckId::ExcessThroughput);
+    let [throughput, storage] = rows.as_slice() else {
+        assert_eq!(rows.len(), 2);
+        return;
+    };
+    assert_eq!(throughput.check(), CheckId::ExcessThroughput);
     assert_eq!(
-        rows[0].classification(),
+        throughput.classification(),
         Classification::Priced {
             monthly_savings: 984,
         }
     );
-    assert_eq!(rows[1].check(), CheckId::UnderusedStorage);
+    assert_eq!(storage.check(), CheckId::UnderusedStorage);
     assert_eq!(
-        rows[1].classification(),
+        storage.classification(),
         Classification::Priced {
             monthly_savings: 300,
         }
@@ -866,15 +915,19 @@ fn protection_or_retention_blocks_cleanup_guidance() {
                 cleanup_guards: guards,
                 ..valid
             };
-            let rows = assess_batch(&[blocked]);
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].cleanup_guards(), guards);
-            assert_eq!(rows[0].classification(), Classification::NotEligible);
+            let [row] = rows.as_slice() else {
+                assert_eq!(rows.len(), 1);
+                continue;
+            };
+            assert_eq!(row.cleanup_guards(), guards);
+            assert_eq!(row.classification(), Classification::NotEligible);
             assert_eq!(
-                assess_batch(&[valid])[0].classification(),
-                Classification::Priced {
+                assess_batch(&[valid])
+                    .first()
+                    .map(|row| row.classification()),
+                Some(Classification::Priced {
                     monthly_savings: savings,
-                }
+                })
             );
         }
     }
@@ -884,8 +937,7 @@ fn protection_or_retention_blocks_cleanup_guidance() {
 
 #[test]
 fn policy_table_describes_source_units_thresholds_and_remediation() {
-    assert_eq!(POLICIES.len(), 2);
-    let throughput = POLICIES[0];
+    let [throughput, storage] = POLICIES;
     assert_eq!(throughput.id, CheckId::ExcessThroughput);
     assert_eq!(throughput.eligible_kind, DbKind::ProvisionedThroughput);
     assert_eq!(
@@ -897,7 +949,6 @@ fn policy_table_describes_source_units_thresholds_and_remediation() {
     assert_eq!(throughput.minimum_lookback_hours, 720);
     assert!(!throughput.exclusions.contains("rate"));
 
-    let storage = POLICIES[1];
     assert_eq!(storage.id, CheckId::UnderusedStorage);
     assert_eq!(storage.eligible_kind, DbKind::GeneralPurpose);
     assert_eq!(

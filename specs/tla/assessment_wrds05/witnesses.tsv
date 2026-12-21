@@ -1,8 +1,14 @@
-happy.expect-violation.cfg	12	Expected violation reaches `UnpricedThroughput`: valid throughput is unknown and unpublished without trusted SKU price authority.
-storage.expect-violation.cfg	12	Expected violation reaches `UnpricedStorage`: valid storage is unknown and unpublished without trusted SKU price authority.
-adverse.expect-violation.cfg	12	Expected violation reaches `UnpricedAdverse`: adverse evidence or unresolved price authority remains unknown and unpublished.
-active.expect-violation.cfg	12	Expected violation reaches `UnpricedActiveCounterexample`: active use is not-eligible and has no savings output.
-edge.expect-violation.cfg	12	Expected violation reaches `UnpricedThresholdEqual`: threshold-equal input is safely unknown without trusted SKU authority.
-recovery-throughput.expect-violation.cfg	12	Expected violation reaches `UnpricedThroughputRecovery` after adverse input, Reset and otherwise valid throughput recovery; remains unknown/unpublished.
-recovery-storage.expect-violation.cfg	12	Expected violation reaches `UnpricedStorageRecovery` after adverse input, Reset and otherwise valid storage recovery; remains unknown/unpublished.
-edge-below.expect-violation.cfg	12	Expected violation reaches `UnpricedThresholdBelow`: threshold-below input is unknown without trusted SKU authority.
+# Valid throughput reaches the no-publication predicate without deployed-SKU authority.
+happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+# Valid storage reaches the no-publication predicate without deployed-SKU authority.
+storage.expect-violation.cfg	12	Invariant NotReachedStorage is violated.
+# Missing evidence and unresolved or mismatched price authority remain unknown.
+adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+# Active use is excluded and emits no savings result.
+active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
+# Exact and below-threshold evidence remain unknown without trusted price authority.
+edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+edge-below.expect-violation.cfg	12	Invariant NotReachedEdgeBelow is violated.
+# Adverse input is reset before valid throughput/storage evidence recovers.
+recovery-throughput.expect-violation.cfg	12	Invariant NotReachedRecoveryThroughput is violated.
+recovery-storage.expect-violation.cfg	12	Invariant NotReachedRecoveryStorage is violated.
