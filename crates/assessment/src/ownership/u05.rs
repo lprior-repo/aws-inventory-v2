@@ -59,10 +59,6 @@ pub(super) fn classify(view: Option<&InheritedOwnershipView>) -> (CoverageClass,
     }
 }
 
-pub(super) fn coverage_asset_admitted(eligible: bool, deployed: bool) -> bool {
-    decision::coverage_denominator_admitted(eligible, deployed)
-}
-
 fn class_from_code(code: u8) -> CoverageClass {
     match code {
         decision::COVERAGE_KNOWN => CoverageClass::Known,

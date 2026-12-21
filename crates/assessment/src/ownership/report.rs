@@ -3,7 +3,6 @@ use super::u02::OwnerId;
 use super::u05::{classify, coverage_asset_admitted};
 use crate::maps::inherited_ownership::InheritedOwnershipView;
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageClass {
@@ -28,10 +27,8 @@ pub struct Counts {
 
 impl Counts {
     fn add(&mut self, class: CoverageClass) {
-        self.denominator = self
-            .denominator
-            .checked_add(1)
-            .expect("asset slice length bounds the denominator");
+        // A slice cannot contain more than usize::MAX elements.
+        self.denominator = self.denominator.saturating_add(1);
         let count = match class {
             CoverageClass::Known => &mut self.known,
             CoverageClass::Inferred => &mut self.inferred,
@@ -40,9 +37,8 @@ impl Counts {
             CoverageClass::Unavailable => &mut self.unavailable,
             CoverageClass::NotAssigned => &mut self.not_assigned,
         };
-        *count = count
-            .checked_add(1)
-            .expect("class count is bounded by the denominator");
+        // Both counts are bounded by the input slice length, so saturation is unreachable.
+        *count = count.saturating_add(1);
     }
 
     pub fn rate(&self, class: CoverageClass) -> Option<Rate> {
@@ -156,9 +152,8 @@ impl OwnershipReport {
 }
 
 fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) {
-    writeln!(
-        output,
-        "{group}\t{name:?}\tdenominator={}\tknown={}\tinferred={}\tconflicting={}\tunmapped={}\tunavailable={}\tnot_assigned={}",
+    output.push_str(&format!(
+        "{group}\t{name:?}\tdenominator={}\tknown={}\tinferred={}\tconflicting={}\tunmapped={}\tunavailable={}\tnot_assigned={}\n",
         counts.denominator,
         render_rate(counts.rate(CoverageClass::Known)),
         render_rate(counts.rate(CoverageClass::Inferred)),
@@ -166,20 +161,21 @@ fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) 
         render_rate(counts.rate(CoverageClass::Unmapped)),
         render_rate(counts.rate(CoverageClass::Unavailable)),
         render_rate(counts.rate(CoverageClass::NotAssigned)),
-    )
-    .expect("writing to a String is infallible");
+    ));
 }
 
 fn render_rate(rate: Option<Rate>) -> String {
     let Some(rate) = rate else {
         return "N/A".to_owned();
     };
-    let numerator = u128::try_from(rate.numerator).expect("usize fits in u128");
-    let denominator = u128::try_from(rate.denominator).expect("usize fits in u128");
-    let hundredths = numerator
+    let numerator = u128::from(rate.numerator);
+    let denominator = u128::from(rate.denominator);
+    let Some(hundredths) = numerator
         .checked_mul(10_000)
         .and_then(|scaled| scaled.checked_div(denominator))
-        .expect("non-empty coverage rate is representable");
+    else {
+        return "N/A".to_owned();
+    };
     format!(
         "{}/{}({}.{:02}%)",
         rate.numerator,
