@@ -1,3 +1,5 @@
+# Each adverse probe has its own reachable classification invariant; priced and retained witnesses remain distinct positive paths.
+# Positive pricing and retention paths, missing evidence, exclusions, quote failures, usage-period boundaries, and recovery each have distinct invariant probes.
 AssessmentWother08.priced.expect-violation.cfg	12	Invariant NotReachedPriced is violated.
 AssessmentWother08.retained.expect-violation.cfg	12	Invariant NotReachedRetained is violated.
 AssessmentWother08.not-assessed.expect-violation.cfg	12	Invariant NotReachedNotAssessed is violated.

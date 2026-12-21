@@ -736,6 +736,20 @@ mod tests {
         }
     }
 
+    fn first<T>(items: &[T]) -> &T {
+        match items.first() {
+            Some(item) => item,
+            None => panic!("expected at least one assessment"),
+        }
+    }
+
+    fn second<T>(items: &[T]) -> &T {
+        match items.get(1) {
+            Some(item) => item,
+            None => panic!("expected at least two assessments"),
+        }
+    }
+
     fn record(subject: i128, evidence: StackEvidence) -> Record<'static> {
         Record {
             subject,
@@ -755,10 +769,10 @@ mod tests {
         let rec = record(1, sandbox_expired(Some(false), Some(COST)));
         let items = assess_table(&[rec], &PolicyRow::TABLE);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].subject, 1);
-        assert_eq!(items[0].check, CheckId::SandboxStackExpiredCleanup);
+        assert_eq!(first(&items).subject, 1);
+        assert_eq!(first(&items).check, CheckId::SandboxStackExpiredCleanup);
         assert_eq!(
-            items[0].classification,
+            first(&items).classification,
             Classification::Priced {
                 monthly_savings: COST
             }
@@ -770,8 +784,8 @@ mod tests {
         let rec = record(1, sandbox_expired(Some(true), Some(COST)));
         let items = assess_table(&[rec], &PolicyRow::TABLE);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].check, CheckId::SandboxStackExpiredRetained);
-        assert_eq!(items[0].classification, Classification::Retained);
+        assert_eq!(first(&items).check, CheckId::SandboxStackExpiredRetained);
+        assert_eq!(first(&items).classification, Classification::Retained);
     }
 
     #[test]
@@ -780,7 +794,7 @@ mod tests {
         let items = assess_table(&[rec], &PolicyRow::TABLE);
         assert_eq!(items.len(), 1);
         assert_eq!(
-            items[0].classification,
+            first(&items).classification,
             Classification::Unpriced(NotAssessedReason::MissingCost)
         );
     }
@@ -1087,7 +1101,7 @@ mod tests {
         let items = assess_table(&[rec, rec, rec], &PolicyRow::TABLE);
         assert_eq!(items.len(), 1);
         assert_eq!(
-            items[0].classification,
+            first(&items).classification,
             Classification::Priced {
                 monthly_savings: COST
             }
@@ -1123,17 +1137,17 @@ mod tests {
         let protected = record(2, sandbox_expired(Some(true), Some(COST)));
         let items = assess_table(&[unprotected, protected], &PolicyRow::TABLE);
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].subject, 1);
-        assert_eq!(items[0].check, CheckId::SandboxStackExpiredCleanup);
+        assert_eq!(first(&items).subject, 1);
+        assert_eq!(first(&items).check, CheckId::SandboxStackExpiredCleanup);
         assert_eq!(
-            items[0].classification,
+            first(&items).classification,
             Classification::Priced {
                 monthly_savings: COST
             }
         );
-        assert_eq!(items[1].subject, 2);
-        assert_eq!(items[1].check, CheckId::SandboxStackExpiredRetained);
-        assert_eq!(items[1].classification, Classification::Retained);
+        assert_eq!(second(&items).subject, 2);
+        assert_eq!(second(&items).check, CheckId::SandboxStackExpiredRetained);
+        assert_eq!(second(&items).classification, Classification::Retained);
     }
 
     // ---- stable registration keys ----

@@ -22,6 +22,37 @@ const DIMENSIONS: [(&str, &str); 3] = [
     ("servicecode", SERVICE),
 ];
 
+trait FixtureResult<T> {
+    fn fixture(self, context: &str) -> T;
+}
+
+impl<T, E: std::fmt::Debug> FixtureResult<T> for Result<T, E> {
+    fn fixture(self, context: &str) -> T {
+        match self {
+            Ok(value) => value,
+            Err(error) => panic!("{context}: {error:?}"),
+        }
+    }
+}
+
+impl<T> FixtureResult<T> for Option<T> {
+    fn fixture(self, context: &str) -> T {
+        match self {
+            Some(value) => value,
+            None => panic!("{context}"),
+        }
+    }
+}
+
+impl<T> FixtureResult<T> for Option<T> {
+    fn fixture(self, context: &str) -> T {
+        match self {
+            Some(value) => value,
+            None => panic!("{context}"),
+        }
+    }
+}
+
 fn offer_bytes(publication_date: &str, effective_date: &str, currency: &str) -> Vec<u8> {
     let dimension_key = DIMENSION.to_owned();
     let mut currencies = Map::new();
@@ -61,7 +92,7 @@ fn offer_bytes(publication_date: &str, effective_date: &str, currency: &str) -> 
             }
         }}
     }))
-    .expect("test offer serializes")
+    .fixture("test offer serializes")
 }
 
 fn price_evidence(
@@ -69,10 +100,10 @@ fn price_evidence(
     effective_date: &str,
     currency: &str,
 ) -> (inventory_assessment::prices::p02::PriceIndex, Region) {
-    let region = Region::parse(REGION).expect("fixture region is valid");
+    let region = Region::parse(REGION).fixture("fixture region is valid");
     let bytes = offer_bytes(publication_date, effective_date, currency);
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes)
-        .expect("fixture offer is accepted by the production price index");
+        .fixture("fixture offer is accepted by the production price index");
     (index, region)
 }
 
@@ -123,10 +154,10 @@ fn quote<'a>(
 fn monthly_usage(quantity: UsageQuantity) -> MonthlyUsage {
     MonthlyUsage::new(
         quantity,
-        PriceInstant::parse("2026-11-01T00:00:00Z").expect("month start is valid"),
-        PriceInstant::parse("2026-12-01T00:00:00Z").expect("month end is valid"),
+        PriceInstant::parse("2026-11-01T00:00:00Z").fixture("month start is valid"),
+        PriceInstant::parse("2026-12-01T00:00:00Z").fixture("month end is valid"),
     )
-    .expect("fixture contains a complete calendar month")
+    .fixture("fixture contains a complete calendar month")
 }
 
 fn quote_for<'a>(
@@ -155,21 +186,35 @@ fn quote_for<'a>(
             MonthlyUsage::new(
                 UsageQuantity::new(
                     Unit::Requests,
-                    DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
+                    DecimalScaled::parse("25000000").fixture("fixture quantity is valid"),
                 )
-                .expect("fixture quantity is nonnegative"),
-                PriceInstant::parse("2026-11-01T00:00:00Z").expect("month starts at midnight"),
-                PriceInstant::parse("2026-12-01T00:00:00Z").expect("month ends at midnight"),
+                .fixture("fixture quantity is nonnegative"),
+                PriceInstant::parse("2026-11-01T00:00:00Z").fixture("month starts at midnight"),
+                PriceInstant::parse("2026-12-01T00:00:00Z").fixture("month ends at midnight"),
             )
-            .expect("fixture contains a complete calendar month"),
+            .fixture("fixture contains a complete calendar month"),
         ),
-        assessment_at: PriceInstant::parse(QUOTE_AT).expect("fixture instant is valid"),
+        assessment_at: PriceInstant::parse(QUOTE_AT).fixture("fixture instant is valid"),
         currency,
     }
 }
 
 fn consume(records: &[Record<'_>]) -> Vec<Assessment> {
     assess(records)
+}
+
+fn first<T>(items: &[T]) -> &T {
+    match items.first() {
+        Some(item) => item,
+        None => panic!("expected at least one result"),
+    }
+}
+
+fn second<T>(items: &[T]) -> &T {
+    match items.get(1) {
+        Some(item) => item,
+        None => panic!("expected at least two results"),
+    }
 }
 
 #[test]
@@ -183,10 +228,12 @@ fn stable_check_ids_and_table_rows_are_registered() {
         "wother08.sandbox_stack_expired_retained"
     );
     assert_eq!(PolicyRow::TABLE.len(), 2);
-    assert_eq!(PolicyRow::TABLE[0], PolicyRow::CLEANUP);
-    assert_eq!(PolicyRow::TABLE[1], PolicyRow::RETAINED);
-    assert_eq!(PolicyRow::TABLE[0].expiry_days, 90);
-    assert_eq!(PolicyRow::TABLE[0].min_savings_cents, 1000);
+    let cleanup = first(&PolicyRow::TABLE);
+    let retained = second(&PolicyRow::TABLE);
+    assert_eq!(cleanup, &PolicyRow::CLEANUP);
+    assert_eq!(retained, &PolicyRow::RETAINED);
+    assert_eq!(cleanup.expiry_days, 90);
+    assert_eq!(cleanup.min_savings_cents, 1000);
 }
 
 #[test]
@@ -195,56 +242,68 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
     let mut missing = quote(&index, &region, Currency::USD);
     missing.monthly_usage = None;
     assert_eq!(
-        consume(&[record(91, stack_evidence(Some(false)), Some(missing))])[0].classification,
+        first(&consume(&[record(
+            91,
+            stack_evidence(Some(false)),
+            Some(missing)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::MissingUsageInterval),
     );
 
     let valid = quote(&index, &region, Currency::USD)
         .monthly_usage
-        .expect("fixture usage is supplied");
+        .fixture("fixture usage is supplied");
     let invalid_start = MonthlyUsage::new(
         valid.quantity(),
-        PriceInstant::parse("2026-11-02T00:00:00Z").expect("date valid"),
+        PriceInstant::parse("2026-11-02T00:00:00Z").fixture("date valid"),
         valid.end(),
     );
     assert_eq!(invalid_start, Err(NotAssessedReason::InvalidUsagePeriod));
     let invalid_end = MonthlyUsage::new(
         valid.quantity(),
         valid.start(),
-        PriceInstant::parse("2026-11-30T00:00:00Z").expect("date valid"),
+        PriceInstant::parse("2026-11-30T00:00:00Z").fixture("date valid"),
     );
     assert_eq!(invalid_end, Err(NotAssessedReason::InvalidUsagePeriod));
 
     let future_usage = MonthlyUsage::new(
         valid.quantity(),
-        PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
-        PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
+        PriceInstant::parse("2026-12-01T00:00:00Z").fixture("date valid"),
+        PriceInstant::parse("2027-01-01T00:00:00Z").fixture("date valid"),
     )
-    .expect("full calendar month is a valid interval value");
+    .fixture("full calendar month is a valid interval value");
     let mut future = quote(&index, &region, Currency::USD);
     future.monthly_usage = Some(future_usage);
     assert_eq!(
-        consume(&[record(92, stack_evidence(Some(false)), Some(future))])[0].classification,
+        first(&consume(&[record(
+            92,
+            stack_evidence(Some(false)),
+            Some(future)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
     );
     let mut assessment_boundary = quote(&index, &region, Currency::USD);
     assessment_boundary.monthly_usage = Some(
         MonthlyUsage::new(
             valid.quantity(),
-            PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
-            PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
+            PriceInstant::parse("2026-12-01T00:00:00Z").fixture("date valid"),
+            PriceInstant::parse("2027-01-01T00:00:00Z").fixture("date valid"),
         )
-        .expect("calendar month is complete"),
+        .fixture("calendar month is complete"),
     );
     assessment_boundary.assessment_at = PriceInstant::parse("2026-12-31T23:59:59Z")
-        .expect("assessment instant precedes full month's end");
+        .fixture("assessment instant precedes full month's end");
     assert_eq!(
         consume(&[record(
             93,
             stack_evidence(Some(false)),
             Some(assessment_boundary)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
     );
 }
@@ -267,8 +326,10 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             35,
             stack_evidence(Some(false)),
             Some(wrong_resource_service_quote)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongService)
     );
     let priced_record = record(
@@ -297,8 +358,10 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             12,
             stack_evidence(Some(false)),
             Some(quote(&stale_index, &stale_region, Currency::USD))
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
     );
 
@@ -309,20 +372,24 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             17,
             stack_evidence(Some(false)),
             Some(quote(&future_index, &future_region, Currency::USD))
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
     );
     let mut before_effective = quote(&index, &region, Currency::USD);
     before_effective.assessment_at =
-        PriceInstant::parse("2026-11-30T00:00:00Z").expect("fixture instant is valid");
+        PriceInstant::parse("2026-11-30T00:00:00Z").fixture("fixture instant is valid");
     assert_eq!(
         consume(&[record(
             16,
             stack_evidence(Some(false)),
             Some(before_effective)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
     );
     let (foreign_index, foreign_region) =
@@ -332,8 +399,10 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             13,
             stack_evidence(Some(false)),
             Some(quote(&foreign_index, &foreign_region, Currency::USD))
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
     );
     assert_eq!(
@@ -341,8 +410,10 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             14,
             stack_evidence(Some(false)),
             Some(quote(&index, &region, Currency::EUR))
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
     );
     let (no_usd_index, no_usd_region) =
@@ -352,8 +423,10 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             26,
             stack_evidence(Some(false)),
             Some(quote(&no_usd_index, &no_usd_region, Currency::USD))
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
     );
 
@@ -369,50 +442,69 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             27,
             stack_evidence(Some(false)),
             Some(wrong_scope_dimensions)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
-    let other_region = Region::parse("us-west-2").expect("fixture region is valid");
+    let other_region = Region::parse("us-west-2").fixture("fixture region is valid");
     let mut wrong_region = quote(&index, &region, Currency::USD);
     wrong_region.region = &other_region;
     assert_eq!(
-        consume(&[record(18, stack_evidence(Some(false)), Some(wrong_region))])[0].classification,
+        first(&consume(&[record(
+            18,
+            stack_evidence(Some(false)),
+            Some(wrong_region)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut zero_quantity = quote(&index, &region, Currency::USD);
     zero_quantity.monthly_usage = Some(monthly_usage(
         UsageQuantity::new(
             Unit::Requests,
-            DecimalScaled::parse("0").expect("zero fixture is valid"),
+            DecimalScaled::parse("0").fixture("zero fixture is valid"),
         )
-        .expect("fixture quantity is nonnegative"),
+        .fixture("fixture quantity is nonnegative"),
     ));
     assert_eq!(
-        consume(&[record(28, stack_evidence(Some(false)), Some(zero_quantity))])[0].classification,
+        first(&consume(&[record(
+            28,
+            stack_evidence(Some(false)),
+            Some(zero_quantity)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuote)
     );
     let mut fractional_cent = quote(&index, &region, Currency::USD);
     fractional_cent.monthly_usage = Some(monthly_usage(
         UsageQuantity::new(
             Unit::Requests,
-            DecimalScaled::parse("25000000.0000001").expect("fixture quantity is precise enough"),
+            DecimalScaled::parse("25000000.0000001").fixture("fixture quantity is precise enough"),
         )
-        .expect("fixture quantity is nonnegative"),
+        .fixture("fixture quantity is nonnegative"),
     ));
     assert_eq!(
         consume(&[record(
             19,
             stack_evidence(Some(false)),
             Some(fractional_cent)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::FractionalCentQuote)
     );
     let mut bad = quote(&index, &region, Currency::USD);
     bad.service_code = "AWSExampleOtherService";
     assert_eq!(
-        consume(&[record(15, stack_evidence(Some(false)), Some(bad))])[0].classification,
+        first(&consume(&[record(
+            15,
+            stack_evidence(Some(false)),
+            Some(bad)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongService)
     );
     let mut wrong_dimension = quote(&index, &region, Currency::USD);
@@ -422,15 +514,22 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             29,
             stack_evidence(Some(false)),
             Some(wrong_dimension)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::QuoteUnavailable)
     );
     let wrong_term_attributes = [("term", "Reserved")];
     let mut wrong_term = quote(&index, &region, Currency::USD);
     wrong_term.term_attributes = &wrong_term_attributes;
     assert_eq!(
-        consume(&[record(30, stack_evidence(Some(false)), Some(wrong_term))])[0].classification,
+        first(&consume(&[record(
+            30,
+            stack_evidence(Some(false)),
+            Some(wrong_term)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::QuoteUnavailable)
     );
 }
@@ -442,9 +541,9 @@ fn public_assessment_collapses_retained_duplicates_and_recovers_cleanup_at_thres
     threshold_quote.monthly_usage = Some(monthly_usage(
         UsageQuantity::new(
             Unit::Requests,
-            DecimalScaled::parse("10000000").expect("fixture quantity is valid"),
+            DecimalScaled::parse("10000000").fixture("fixture quantity is valid"),
         )
-        .expect("fixture quantity is nonnegative"),
+        .fixture("fixture quantity is nonnegative"),
     ));
     let good = record(40, stack_evidence(Some(false)), Some(threshold_quote));
     assert_eq!(
@@ -599,13 +698,13 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         Some(quote(&index, &region, Currency::USD)),
     );
     assert_eq!(
-        consume(&[good])[0].classification,
+        first(&consume(&[good])).classification,
         Classification::Priced {
             monthly_savings: 2500
         }
     );
     assert_eq!(
-        consume(&[record(21, stack_evidence(Some(false)), None)])[0].classification,
+        first(&consume(&[record(21, stack_evidence(Some(false)), None)])).classification,
         Classification::NotAssessed(NotAssessedReason::QuoteUnavailable)
     );
     let no_interval = record(
@@ -669,8 +768,10 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
             26,
             stack_evidence(Some(false)),
             Some(unrelated_resource_quote)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let unrelated_stack_quote = quote_for(
@@ -687,20 +788,27 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
             27,
             stack_evidence(Some(false)),
             Some(unrelated_stack_quote)
-        )])[0]
-            .classification,
+        )])
+        .first()
+        .fixture("expected nonempty assessment results")
+        .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut wrong_unit = quote(&index, &region, Currency::USD);
     wrong_unit.monthly_usage = Some(monthly_usage(
         UsageQuantity::new(
             Unit::Hours,
-            DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
+            DecimalScaled::parse("25000000").fixture("fixture quantity is valid"),
         )
-        .expect("fixture quantity is nonnegative"),
+        .fixture("fixture quantity is nonnegative"),
     ));
     assert_eq!(
-        consume(&[record(25, stack_evidence(Some(false)), Some(wrong_unit))])[0].classification,
+        first(&consume(&[record(
+            25,
+            stack_evidence(Some(false)),
+            Some(wrong_unit)
+        )]))
+        .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuoteUnit)
     );
     let mut conflicting_resource = good;
@@ -761,11 +869,12 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         == Classification::NotAssessed(NotAssessedReason::MissingLastUpdate)));
     let recovered = consume(&[good]);
     assert_eq!(recovered.len(), 1);
-    assert_eq!(recovered[0].check, CheckId::SandboxStackExpiredCleanup);
-    assert_eq!(recovered[0].stack_id, STACK_ID);
-    assert_eq!(recovered[0].resource_id, RESOURCE_ID);
+    let recovered = first(&recovered);
+    assert_eq!(recovered.check, CheckId::SandboxStackExpiredCleanup);
+    assert_eq!(recovered.stack_id, STACK_ID);
+    assert_eq!(recovered.resource_id, RESOURCE_ID);
     assert_eq!(
-        recovered[0].classification,
+        recovered.classification,
         Classification::Priced {
             monthly_savings: 2500
         }
