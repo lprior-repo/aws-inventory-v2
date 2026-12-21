@@ -312,6 +312,55 @@ fn service_rejection_after_success_has_no_stale_result_and_recovers_at_public_bo
 }
 
 #[test]
+fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence() {
+    let report = assess_report(&[orphan_task(), service()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+
+    assert_eq!(report.items.len(), 2);
+    assert_eq!(report.items[0].observation, orphan_task());
+    assert_eq!(
+        report.items[0].policy_id,
+        "wcontainers05.orphaned_fargate_task"
+    );
+    assert_eq!(
+        report.items[0].evidence_source,
+        "ecs:ListTasks+DescribeTasks+complete-service-scope"
+    );
+    assert_eq!(
+        report.items[0].decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 1_440_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: Some(720_000_000),
+            currency: "USD",
+            projection_seconds: 30 * 24 * 60 * 60,
+            remediation: "review ownership and stop the standalone task",
+        }
+    );
+
+    assert_eq!(report.items[1].observation, service());
+    assert_eq!(
+        report.items[1].policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
+    assert_eq!(
+        report.items[1].evidence_source,
+        "ecs:DescribeServices+cloudwatch:CPUUtilization"
+    );
+    assert_eq!(
+        report.items[1].decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 720_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: None,
+            currency: "USD",
+            projection_seconds: 30 * 24 * 60 * 60,
+            remediation: "review and deploy the evidenced lower service CPU allocation",
+        }
+    );
+    assert_eq!(report.total_projected_savings_micro_usd, 2_160_000_000);
+}
+
+#[test]
 fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
     let task_ok = assess_report(&[orphan_task(), orphan_task()], &[], NOW).unwrap();
     assert_eq!(task_ok.items.len(), 1);

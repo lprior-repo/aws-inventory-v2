@@ -208,6 +208,7 @@ pub enum Decision {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
+    pub observation: Observation<'a>,
     pub policy_id: &'static str,
     pub subject: &'a str,
     pub evidence_source: &'static str,
@@ -296,9 +297,7 @@ pub fn assess_current<'a>(
             });
         let assessment = if conflict {
             result(
-                identity.0,
-                identity.1,
-                observation.observed_at(),
+                observation,
                 Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence),
             )
         } else {
@@ -329,20 +328,15 @@ fn assess_one<'a>(
         && task.allocated_memory_milli_mib matches Some(value) && value > 0,
 ))]
 fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) -> Assessment<'a> {
-    let id = PolicyId::OrphanedFargateTask;
     if task.subject.is_empty() || task.region.is_empty() {
         return result(
-            id,
-            task.subject,
-            task.observed_at,
+            Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
     if task.observed_at != now {
         return result(
-            id,
-            task.subject,
-            task.observed_at,
+            Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
@@ -359,34 +353,23 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
         now,
     ) {
         SignalClassification::MissingEvidence => result(
-            id,
-            task.subject,
-            task.observed_at,
+            Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         ),
         SignalClassification::IncompleteScope => result(
-            id,
-            task.subject,
-            task.observed_at,
+            Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
         ),
         SignalClassification::InvalidInterval => result(
-            id,
-            task.subject,
-            task.observed_at,
+            Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         ),
-        SignalClassification::NoMatch => {
-            result(id, task.subject, task.observed_at, Decision::NoMatch)
-        }
+        SignalClassification::NoMatch => result(Observation::FargateTask(task), Decision::NoMatch),
         SignalClassification::Eligible {
             vcpu_milli,
             memory_milli_mib,
         } => project(
-            id,
-            task.subject,
-            task.region,
-            task.observed_at,
+            Observation::FargateTask(task),
             u64::from(vcpu_milli),
             memory_milli_mib.map(u64::from),
             prices,
@@ -412,20 +395,15 @@ fn assess_service<'a>(
     prices: &[VcpuHourPrice],
     now: u64,
 ) -> Assessment<'a> {
-    let id = PolicyId::UnderutilizedEcsCpu;
     if service.subject.is_empty() || service.region.is_empty() {
         return result(
-            id,
-            service.subject,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
     if service.observed_at != now {
         return result(
-            id,
-            service.subject,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
@@ -444,34 +422,25 @@ fn assess_service<'a>(
         now,
     ) {
         SignalClassification::MissingEvidence => result(
-            id,
-            service.subject,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         ),
         SignalClassification::IncompleteScope => result(
-            id,
-            service.subject,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
         ),
         SignalClassification::InvalidInterval => result(
-            id,
-            service.subject,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         ),
         SignalClassification::NoMatch => {
-            result(id, service.subject, service.observed_at, Decision::NoMatch)
+            result(Observation::EcsServiceCpu(service), Decision::NoMatch)
         }
         SignalClassification::Eligible {
             vcpu_milli,
             memory_milli_mib: None,
         } => project(
-            id,
-            service.subject,
-            service.region,
-            service.observed_at,
+            Observation::EcsServiceCpu(service),
             u64::from(vcpu_milli),
             None,
             prices,
@@ -481,7 +450,7 @@ fn assess_service<'a>(
         SignalClassification::Eligible {
             memory_milli_mib: Some(_),
             ..
-        } => result(id, service.subject, service.observed_at, Decision::NoMatch),
+        } => result(Observation::EcsServiceCpu(service), Decision::NoMatch),
     }
 }
 
@@ -490,10 +459,7 @@ fn assess_service<'a>(
     result.decision matches Decision::Projected { .. } ==> reducible_vcpu_milli > 0,
 ))]
 fn project<'a>(
-    id: PolicyId,
-    subject: &'a str,
-    region: &'static str,
-    observed_at: u64,
+    observation: Observation<'a>,
     reducible_vcpu_milli: u64,
     reducible_memory_milli_mib: Option<u64>,
     prices: &[VcpuHourPrice],
@@ -501,11 +467,16 @@ fn project<'a>(
     remediation: &'static str,
 ) -> Assessment<'a> {
     if reducible_vcpu_milli == 0 {
-        return result(id, subject, observed_at, Decision::NoMatch);
+        return result(observation, Decision::NoMatch);
     }
-    let cpu_price = match exact_current_price(prices, PriceComponent::FargateVcpu, region, now) {
+    let cpu_price = match exact_current_price(
+        prices,
+        PriceComponent::FargateVcpu,
+        observation.region(),
+        now,
+    ) {
         Ok(price) => price,
-        Err(reason) => return result(id, subject, observed_at, Decision::NotAssessed(reason)),
+        Err(reason) => return result(observation, Decision::NotAssessed(reason)),
     };
     let cpu_numerator = u128::from(reducible_vcpu_milli)
         .checked_mul(u128::from(CURRENT_PROJECTION_SECONDS))
@@ -515,30 +486,30 @@ fn project<'a>(
         Some(value) if value % cpu_denominator == 0 => value / cpu_denominator,
         Some(_) => {
             return result(
-                id,
-                subject,
-                observed_at,
+                observation,
                 Decision::NotAssessed(NotAssessedReason::InexactProjection),
             );
         }
         None => {
             return result(
-                id,
-                subject,
-                observed_at,
+                observation,
                 Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
             );
         }
     };
     let memory_amount = match reducible_memory_milli_mib {
         Some(quantity) => {
-            let memory_price =
-                match exact_current_price(prices, PriceComponent::FargateMemory, region, now) {
-                    Ok(price) => price,
-                    Err(reason) => {
-                        return result(id, subject, observed_at, Decision::NotAssessed(reason));
-                    }
-                };
+            let memory_price = match exact_current_price(
+                prices,
+                PriceComponent::FargateMemory,
+                observation.region(),
+                now,
+            ) {
+                Ok(price) => price,
+                Err(reason) => {
+                    return result(observation, Decision::NotAssessed(reason));
+                }
+            };
             let numerator = u128::from(quantity)
                 .checked_mul(u128::from(CURRENT_PROJECTION_SECONDS))
                 .and_then(|value| {
@@ -549,17 +520,13 @@ fn project<'a>(
                 Some(value) if value % denominator == 0 => value / denominator,
                 Some(_) => {
                     return result(
-                        id,
-                        subject,
-                        observed_at,
+                        observation,
                         Decision::NotAssessed(NotAssessedReason::InexactProjection),
                     );
                 }
                 None => {
                     return result(
-                        id,
-                        subject,
-                        observed_at,
+                        observation,
                         Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
                     );
                 }
@@ -572,17 +539,13 @@ fn project<'a>(
         .and_then(|value| u64::try_from(value).ok())
     else {
         return result(
-            id,
-            subject,
-            observed_at,
+            observation,
             Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
         );
     };
     let Ok(vcpu_amount) = u64::try_from(cpu_amount) else {
         return result(
-            id,
-            subject,
-            observed_at,
+            observation,
             Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
         );
     };
@@ -590,17 +553,13 @@ fn project<'a>(
         Ok(value) => value,
         Err(_) => {
             return result(
-                id,
-                subject,
-                observed_at,
+                observation,
                 Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
             );
         }
     };
     result(
-        id,
-        subject,
-        observed_at,
+        observation,
         Decision::Projected {
             monthly_savings_micro_usd: amount,
             vcpu_monthly_micro_usd: vcpu_amount,
@@ -734,17 +693,14 @@ fn exact_current_price(
     selected.ok_or(NotAssessedReason::MissingPrice)
 }
 
-fn result<'a>(
-    id: PolicyId,
-    subject: &'a str,
-    observed_at: u64,
-    decision: Decision,
-) -> Assessment<'a> {
+fn result<'a>(observation: Observation<'a>, decision: Decision) -> Assessment<'a> {
+    let (id, subject) = observation.identity();
     Assessment {
+        observation,
         policy_id: id.stable_id(),
         subject,
         evidence_source: id.evidence_source(),
-        observed_at,
+        observed_at: observation.observed_at(),
         decision,
     }
 }
@@ -772,10 +728,21 @@ mod projection_tests {
     #[test]
     fn zero_reducible_cpu_is_not_projected_even_with_valid_price() {
         let assessment = project(
-            PolicyId::UnderutilizedEcsCpu,
-            "service/zero",
-            "us-east-1",
-            NOW,
+            Observation::EcsServiceCpu(EcsServiceCpu {
+                subject: "service/zero",
+                fargate: Some(true),
+                region: "us-east-1",
+                observed_at: NOW,
+                scope: Some(ScopeEvidence::Complete),
+                active_deployment: Some(false),
+                protected: Some(false),
+                guardrails_clear: Some(true),
+                mean_cpu_percent: Some(19),
+                metric_window_seconds: Some(CPU_LOOKBACK_SECONDS),
+                allocated_vcpu_milli: Some(1000),
+                target_vcpu_milli: Some(1000),
+                minimum_safe_vcpu_milli: Some(1000),
+            }),
             0,
             None,
             &[PRICE],
