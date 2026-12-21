@@ -34,16 +34,21 @@ FullCosts == Costs(1000, 5000)
 NoClusterCost == Costs(1000, MissingRate)
 BoundaryCosts == Costs(100, 5000)
 
-Input(check, res, costs) ==
-    [check |-> check, res |-> res, costs |-> costs, threshold |-> Threshold]
+Input(check, res, costs, priceBound, partition) ==
+    [check |-> check, res |-> res, costs |-> costs, priceBound |-> priceBound,
+     partition |-> partition, threshold |-> Threshold]
 
-ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts)
-BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts)
-AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts)
-NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost)
-AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts)
-ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts)
+ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws")
+BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts, TRUE, "aws")
+AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "aws")
+NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost, TRUE, "aws")
+UnboundProxyCostInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, FALSE, "aws")
+UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE, "aws")
+NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none")
+AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws")
+ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws")
 AllInputs == {ProxyInput, BoundaryInput, AuroraInput, NoClusterCostInput,
+              UnboundProxyCostInput, UnboundAuroraCostInput, NonAwsInput,
               AuroraActiveInput, ProxyOnAuroraInput}
 
 CostOf(input) ==
@@ -59,7 +64,8 @@ SignalPresent(input) ==
          /\ input.res.lookback # MissingRate
     ELSE /\ input.res.connections # MissingRate
          /\ input.res.lookback # MissingRate
-CostPresent(input) == CostOf(input) # MissingRate
+CostPresent(input) == (CostOf(input) # MissingRate) /\ input.priceBound
+PriceCanPublish(input) == CostPresent(input) /\ input.partition = "aws"
 
 \* Observed need may not exceed provisioned capacity.
 QuantitiesValid(input) ==
@@ -78,7 +84,7 @@ Classify(input) ==
     THEN "not-eligible"
     ELSE IF ~QuantitiesValid(input)
          THEN "not-assessed"
-         ELSE IF ~CostPresent(input)
+         ELSE IF ~PriceCanPublish(input)
               THEN "not-assessed"
               ELSE IF ~SignalPresent(input)
                    THEN "not-assessed"
@@ -99,11 +105,12 @@ Result(input) ==
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate))]
+     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none")]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProxyInput, AuroraInput, ProxyInput, AuroraInput>>
-      [] Scenario = "failure" -> <<ProxyInput, AuroraInput, NoClusterCostInput, AuroraActiveInput>>
+      [] Scenario = "failure" -> <<ProxyInput, AuroraInput, UnboundProxyCostInput,
+                                      ProxyInput, AuroraActiveInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -165,6 +172,8 @@ EvidenceTypes ==
          /\ input.res.lookback \in {MissingRate} \cup 0..1000
          /\ input.costs.proxyUnit \in CostDomain
          /\ input.costs.cluster \in CostDomain
+         /\ input.priceBound \in BOOLEAN
+         /\ input.partition \in {"aws", "none"}
          /\ input.threshold = Threshold
 
 EligibilityIsolatesCheck ==
@@ -179,7 +188,7 @@ EligibilityIsolatesCheck ==
 \* (an active cluster is a counterexample that "below-threshold" regardless of
 \* the computed delta, so the delta comparison is out of scope there).
 Decides(input) ==
-    Eligible(input) /\ QuantitiesValid(input) /\ CostPresent(input)
+    Eligible(input) /\ QuantitiesValid(input) /\ PriceCanPublish(input)
         /\ SignalPresent(input)
         /\ ~(/\ input.check = "aurora-idle" /\ input.res.connections > 0)
 
@@ -189,6 +198,7 @@ ThresholdEitherSide ==
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(ProxyInput) = 6000
+    /\ Delta(UnboundProxyCostInput) = 6000
     /\ Delta(BoundaryInput) = 100
     /\ Delta(AuroraInput) = 5000
     /\ Classify(BoundaryInput) = "priced"
@@ -198,6 +208,15 @@ NotAssessedHasNoSavings ==
         Classify(input) = "not-assessed" => PricedSavings(input) = 0
     /\ Classify(NoClusterCostInput) = "not-assessed"
     /\ PricedSavings(NoClusterCostInput) = 0
+    /\ Classify(UnboundProxyCostInput) = "not-assessed"
+    /\ PricedSavings(UnboundProxyCostInput) = 0
+    /\ Classify(UnboundAuroraCostInput) = "not-assessed"
+    /\ PricedSavings(UnboundAuroraCostInput) = 0
+    /\ Classify(NonAwsInput) = "not-assessed"
+    /\ PricedSavings(NonAwsInput) = 0
+    /\ (UnboundProxyCostInput.priceBound = FALSE)
+    /\ (UnboundAuroraCostInput.priceBound = FALSE)
+    /\ (ProxyInput.priceBound = TRUE)
 
 ActiveCounterexampleNeverPrices ==
     Classify(AuroraActiveInput) = "below-threshold"
@@ -219,6 +238,9 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
+    /\ \A input \in AllInputs :
+         ((input.priceBound = FALSE \/ input.partition # "aws") =>
+             Classify(input) # "priced" /\ PricedSavings(input) = 0)
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
@@ -255,22 +277,26 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 5
     /\ history[1] = Result(ProxyInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 6000
     /\ history[2] = Result(AuroraInput)
     /\ history[2].classification = "priced"
     /\ history[2].savings = 5000
-    /\ history[3] = Result(NoClusterCostInput)
+    /\ history[3] = Result(UnboundProxyCostInput)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
-    /\ history[4] = Result(AuroraActiveInput)
-    /\ history[4].classification = "below-threshold"
-    /\ history[4].savings = 0
+    /\ history[4] = Result(ProxyInput)
+    /\ history[4].input.priceBound = TRUE
+    /\ history[4].classification = "priced"
+    /\ history[4].savings = 6000
+    /\ history[5] = Result(AuroraActiveInput)
+    /\ history[5].classification = "below-threshold"
+    /\ history[5].savings = 0
     /\ publication = <<>>
-    /\ public_result = history[4]
-    /\ consumer_result = history[4]
+    /\ public_result = history[5]
+    /\ consumer_result = history[5]
 
 EdgeWitness ==
     /\ Scenario = "edge"

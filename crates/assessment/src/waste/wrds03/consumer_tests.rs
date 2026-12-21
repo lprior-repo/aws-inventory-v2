@@ -7,11 +7,141 @@ use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
+use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
+use crate::prices::p02::{PriceInstant, ingest_offer_file};
+use crate::prices::p07::{DatabaseEngine, Deployment, ManagedDbQuery, price_managed_db};
+use crate::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
 use crate::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+
+fn offer_index(check: CheckId, monthly_cost: i128) -> crate::prices::p02::PriceIndex {
+    assert_eq!(
+        monthly_cost % 9,
+        0,
+        "fixture cost must map to exact USD micros"
+    );
+    let hourly_units = monthly_cost
+        .checked_div(9)
+        .and_then(|amount| amount.checked_mul(125))
+        .expect("fixture monthly cost has exact hourly quote");
+    let family = match check {
+        CheckId::OverprovisionedProxyCapacity => "Database Proxy",
+        CheckId::IdleAuroraCluster => "Database Instance",
+    };
+    let dimensions = match check {
+        CheckId::OverprovisionedProxyCapacity => {
+            r#""servicecode":"AmazonRDS","regionCode":"us-east-1""#
+        }
+        CheckId::IdleAuroraCluster => {
+            r#""servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"Aurora MySQL","deploymentOption":"Aurora""#
+        }
+    };
+    let description = match check {
+        CheckId::OverprovisionedProxyCapacity => "proxy hourly",
+        CheckId::IdleAuroraCluster => "instance hour",
+    };
+    let source = format!(
+        r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"RDS-SKU":{{"sku":"RDS-SKU","productFamily":"{family}","attributes":{{{dimensions}}}}}}},"terms":{{"OnDemand":{{"RDS-SKU":{{"RDS-SKU.TERM":{{"sku":"RDS-SKU","offerTermCode":"TERM","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"RDS-SKU.TERM.hourly":{{"rateCode":"RDS-SKU.TERM.hourly","description":"{description}","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"0.{hourly_units:010}"}}}}}}}}}}}}}}}}"#
+    );
+    ingest_offer_file(
+        Partition::Aws,
+        Region::parse("us-east-1").expect("fixture region"),
+        source.as_bytes(),
+    )
+    .expect("fixture offer indexes")
+}
+
+fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> {
+    inputs
+        .iter()
+        .map(|input| {
+            let Some(monthly_cost) = input.cost.usd_micros_per_month else {
+                return input.clone();
+            };
+            let Some(finding) = view
+                .findings()
+                .find(|finding| finding.resource() == &input.binding.resource)
+            else {
+                return input.clone();
+            };
+            let index = offer_index(input.check, monthly_cost);
+            let region = finding.resource().region.clone();
+            match input.check {
+                CheckId::OverprovisionedProxyCapacity => {
+                    let dimensions = [
+                        ("regionCode", region.as_str()),
+                        ("servicecode", "AmazonRDS"),
+                    ];
+                    let candidates = [RateCandidate {
+                        sku: "RDS-SKU",
+                        dimension_code: "RDS-SKU.TERM.hourly",
+                    }];
+                    let quote = price_item_quantity(
+                        &index,
+                        ItemRateQuery {
+                            partition: Partition::Aws,
+                            region: &region,
+                            service_code: "AmazonRDS",
+                            dimensions: &dimensions,
+                            candidates: &candidates,
+                            term_attributes: &[],
+                            applicable_to: &[],
+                            term_type: "OnDemand",
+                            currency: Currency::USD,
+                            at: PriceInstant::parse("2024-12-01T00:00:00Z")
+                                .expect("fixture instant"),
+                            tier: 0,
+                        },
+                        UsageQuantity::new(
+                            Unit::Hours,
+                            DecimalScaled::parse("720").expect("monthly hours"),
+                        )
+                        .expect("valid usage"),
+                    )
+                    .expect("proxy quote resolves");
+                    input
+                        .clone()
+                        .with_proxy_item_price(quote, finding)
+                        .unwrap_or_else(|_| input.clone())
+                }
+                CheckId::IdleAuroraCluster => {
+                    let index = offer_index(input.check, monthly_cost);
+                    let quote = price_managed_db(
+                        &index,
+                        ManagedDbQuery {
+                            engine: DatabaseEngine::AuroraMySql,
+                            deployment: Deployment::Aurora,
+                            region: &region,
+                            sku: "RDS-SKU",
+                            dimension_code: "RDS-SKU.TERM.hourly",
+                            cores: 2,
+                            support_start_seconds: 0,
+                            support_end_seconds: 2_592_000,
+                            currency: Currency::USD,
+                            at: PriceInstant::parse("2024-12-01T00:00:00Z")
+                                .expect("fixture instant"),
+                        },
+                    )
+                    .expect("Aurora quote resolves");
+                    input
+                        .clone()
+                        .with_managed_db_price(quote, finding)
+                        .unwrap_or_else(|_| input.clone())
+                }
+            }
+        })
+        .collect()
+}
+
+/// Exercises the actual public consumer after resolving authentic test offers.
+fn assess_rds(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> RdsAssessment {
+    let priced = bind_prices(view, inputs);
+    super::assess_rds(view, &priced)
+}
 
 fn rds_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     Ok(ResourceKey {
@@ -131,22 +261,29 @@ fn aurora_input(subject: &str, connections: i128, cluster_cost: Option<i128>) ->
 
 fn valid_input(check: CheckId, subject: &str) -> RdsInput {
     match check {
-        CheckId::OverprovisionedProxyCapacity => proxy_input(subject, 20, 5, Some(10)),
-        CheckId::IdleAuroraCluster => aurora_input(subject, 0, Some(100)),
+        CheckId::OverprovisionedProxyCapacity => proxy_input(subject, 20, 5, Some(18)),
+        CheckId::IdleAuroraCluster => aurora_input(subject, 0, Some(108)),
     }
 }
 
 fn expected_savings(check: CheckId) -> i128 {
     match check {
-        CheckId::OverprovisionedProxyCapacity => 150,
-        CheckId::IdleAuroraCluster => 100,
+        CheckId::OverprovisionedProxyCapacity => 270,
+        CheckId::IdleAuroraCluster => 108,
+    }
+}
+
+fn expected_savings_text(check: CheckId) -> &'static str {
+    match check {
+        CheckId::OverprovisionedProxyCapacity => "0.000270",
+        CheckId::IdleAuroraCluster => "0.000108",
     }
 }
 
 fn expected_component_cost(check: CheckId) -> i128 {
     match check {
-        CheckId::OverprovisionedProxyCapacity => 10,
-        CheckId::IdleAuroraCluster => 100,
+        CheckId::OverprovisionedProxyCapacity => 18,
+        CheckId::IdleAuroraCluster => 108,
     }
 }
 
@@ -166,9 +303,7 @@ fn put_section_with_mode<'a>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let coverage: Vec<ResourceCoverageEvidence> = keys
         .iter()
-        .map(|key| {
-            ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds")
-        })
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds"))
         .collect();
     let source_links: Vec<_> = keys
         .iter()
@@ -247,7 +382,10 @@ fn project_csv_request(
         let assessment = assess_rds(view, requested);
         let recommendations = current_recommendations(view, &assessment);
         if recommendations.len() != 1 {
-            return Err(format!("expected one recommendation, got {}", recommendations.len()));
+            return Err(format!(
+                "expected one recommendation, got {}",
+                recommendations.len()
+            ));
         }
         let recommendation = &recommendations[0];
         let amount_text = priced_amount_text(recommendation);
@@ -261,13 +399,18 @@ fn project_csv_request(
         )
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe = safe_report_with_consent(view, cost_consent).map_err(|error| error.to_string())?;
+        let safe =
+            safe_report_with_consent(view, cost_consent).map_err(|error| error.to_string())?;
         encode_savings_csv(view, &safe, &[savings]).map_err(|error| error.to_string())
     })
 }
 
 fn project_csv(input: RdsInput, cost_consent: bool) -> Result<String, String> {
-    project_csv_request(std::slice::from_ref(&input), std::slice::from_ref(&input), cost_consent)
+    project_csv_request(
+        std::slice::from_ref(&input),
+        std::slice::from_ref(&input),
+        cost_consent,
+    )
 }
 
 #[test]
@@ -279,31 +422,24 @@ fn public_caller_projects_each_priced_id_through_existing_savings_csv() {
     .expect("proxy CSV projection");
     assert_eq!(
         proxy,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000150,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000270,USD,monthly,known\r\n")
     );
-    let aurora = project_csv(
-        valid_input(CheckId::IdleAuroraCluster, "aurora-csv"),
-        true,
-    )
-    .expect("Aurora CSV projection");
+    let aurora = project_csv(valid_input(CheckId::IdleAuroraCluster, "aurora-csv"), true)
+        .expect("Aurora CSV projection");
     assert_eq!(
         aurora,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000108,USD,monthly,known\r\n")
     );
 }
 
 #[test]
 fn duplicate_public_input_produces_one_csv_row() {
     let input = valid_input(CheckId::OverprovisionedProxyCapacity, "proxy-duplicate-csv");
-    let csv = project_csv_request(
-        std::slice::from_ref(&input),
-        &[input.clone(), input],
-        true,
-    )
-    .expect("duplicate input still has one authentic projection");
+    let csv = project_csv_request(std::slice::from_ref(&input), &[input.clone(), input], true)
+        .expect("duplicate input still has one authentic projection");
     assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000150,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000270,USD,monthly,known\r\n")
     );
     assert_eq!(csv.matches("123456789012").count(), 1);
 }
@@ -317,9 +453,7 @@ fn csv_without_cost_consent_withholds_amount_and_marks_coverage_unknown() {
     .expect("projection without consent");
     assert_eq!(
         csv,
-        format!(
-            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
-        )
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     assert!(!csv.contains(",0,"));
 }
@@ -349,31 +483,49 @@ fn public_proxy_valid_projects_only_its_id_evidence_and_price() {
         let assessment = assess_rds(view, &[input]);
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.publication().len(), 1);
-        assert_eq!(assessment.priced_total_monthly_savings(), 150);
+        assert_eq!(
+            assessment.priced_total_monthly_savings(),
+            expected_savings(CheckId::OverprovisionedProxyCapacity)
+        );
         let result = &assessment.items()[0];
         assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
         assert_eq!(result.subject_id(), "proxy-0abc1234");
         assert_eq!(result.evidence().proxy_capacity_units, Some(20));
         assert_eq!(result.evidence().observed_needed_capacity_units, Some(5));
-        assert_eq!(result.priced_monthly_savings_micros(), Some(150));
+        assert_eq!(
+            result.priced_monthly_savings_micros(),
+            Some(expected_savings(CheckId::OverprovisionedProxyCapacity))
+        );
         assert_eq!(result.unpriced_reason(), None);
         assert!(result.remediation().is_some());
 
         let recommendations = current_recommendations(view, &assessment);
         assert_eq!(recommendations.len(), 1);
         let recommendation = &recommendations[0];
-        assert_eq!(recommendation.check_id(), "wrds03.overprovisioned_proxy_capacity");
+        assert_eq!(
+            recommendation.check_id(),
+            "wrds03.overprovisioned_proxy_capacity"
+        );
         assert_eq!(recommendation.subject_id(), "proxy-0abc1234");
-        assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes([23; 32]));
+        assert_eq!(
+            recommendation.evidence_reference(),
+            EvidenceReference::from_bytes([23; 32])
+        );
         assert_eq!(recommendation.evidence_period(), 17);
-        assert_eq!(recommendation.priced_monthly_savings_micros(), Some(150));
-        assert_eq!(priced_amount_text(recommendation).as_deref(), Some("0.000150"));
+        assert_eq!(
+            recommendation.priced_monthly_savings_micros(),
+            Some(expected_savings(CheckId::OverprovisionedProxyCapacity))
+        );
+        assert_eq!(
+            priced_amount_text(recommendation).as_deref(),
+            Some(expected_savings_text(CheckId::OverprovisionedProxyCapacity))
+        );
         assert!(
             savings_input(
                 view,
                 &assessment,
                 recommendation,
-                Some("0.000150"),
+                Some(expected_savings_text(CheckId::OverprovisionedProxyCapacity)),
                 "USD",
                 BillingPeriod::Monthly,
             )
@@ -390,28 +542,82 @@ fn public_aurora_valid_projects_only_its_id_evidence_and_price() {
         let assessment = assess_rds(view, &[input]);
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.publication().len(), 1);
-        assert_eq!(assessment.priced_total_monthly_savings(), 100);
+        assert_eq!(
+            assessment.priced_total_monthly_savings(),
+            expected_savings(CheckId::IdleAuroraCluster)
+        );
         let result = &assessment.items()[0];
         assert_eq!(result.check_id(), "wrds03.idle_aurora_cluster");
         assert_eq!(result.subject_id(), "aurora-0abc1234");
         assert_eq!(result.evidence().connection_count, Some(0));
         assert_eq!(result.evidence().lookback_hours, Some(720));
-        assert_eq!(result.priced_monthly_savings_micros(), Some(100));
+        assert_eq!(
+            result.priced_monthly_savings_micros(),
+            Some(expected_savings(CheckId::IdleAuroraCluster))
+        );
         assert_eq!(result.unpriced_reason(), None);
 
         let recommendations = current_recommendations(view, &assessment);
         assert_eq!(recommendations.len(), 1);
         let recommendation = &recommendations[0];
         assert_eq!(recommendation.check_id(), "wrds03.idle_aurora_cluster");
-        assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes([24; 32]));
+        assert_eq!(
+            recommendation.evidence_reference(),
+            EvidenceReference::from_bytes([24; 32])
+        );
         assert_eq!(recommendation.evidence_period(), 18);
-        assert_eq!(recommendation.priced_monthly_savings_micros(), Some(100));
+        assert_eq!(
+            recommendation.priced_monthly_savings_micros(),
+            Some(expected_savings(CheckId::IdleAuroraCluster))
+        );
     });
 }
 
 #[test]
+fn price_binding_is_required_after_manual_cost_replacement() {
+    let input = valid_input(CheckId::OverprovisionedProxyCapacity, "manual-replacement");
+    with_view(&[input.clone()], |view| {
+        let assessed = assess_rds(view, &[input.clone()]);
+        assert_eq!(assessed.publication().len(), 1);
+        let mut manually_changed = input;
+        manually_changed.cost = ComponentCost::unbound(Some(18));
+        let assessment = super::assess_rds(view, &[manually_changed]);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(
+            assessment.items()[0].unpriced_reason(),
+            Some(NotAssessedReason::InvalidBinding)
+        );
+    });
+}
+
+#[test]
+fn unbound_costs_cannot_create_public_savings() {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
+        let mut input = valid_input(check, "unbound-cost");
+        input.cost = ComponentCost::unbound(Some(expected_component_cost(check)));
+        with_view(&[input.clone()], |view| {
+            let assessment = super::assess_rds(view, &[input]);
+            assert!(assessment.publication().is_empty());
+            assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            assert_eq!(
+                assessment.items()[0].unpriced_reason(),
+                Some(NotAssessedReason::InvalidBinding)
+            );
+            assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+        });
+    }
+}
+
+#[test]
 fn missing_component_cost_is_explicitly_unpriced_for_each_id() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let mut input = valid_input(check, "missing-cost");
         input.cost = ComponentCost::unbound(None);
         with_view(&[input.clone()], |view| {
@@ -450,9 +656,15 @@ fn missing_component_cost_is_explicitly_unpriced_for_each_id() {
 
 #[test]
 fn short_lookback_is_not_published_and_720_hour_evidence_recovers() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "interval-recovery");
-        assert_eq!(valid.cost.usd_micros_per_month, Some(expected_component_cost(check)));
+        assert_eq!(
+            valid.cost.usd_micros_per_month,
+            Some(expected_component_cost(check))
+        );
         with_view(&[valid.clone()], |view| {
             let accepted = assess_rds(view, &[valid.clone()]);
             assert_eq!(accepted.publication().len(), 1);
@@ -493,7 +705,10 @@ fn short_lookback_is_not_published_and_720_hour_evidence_recovers() {
 
 #[test]
 fn missing_required_field_and_dependency_scope_are_not_published() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "required-recovery");
         let mut missing_field = valid.clone();
         match check {
@@ -542,7 +757,10 @@ fn missing_required_field_and_dependency_scope_are_not_published() {
 
 #[test]
 fn active_counterexample_has_no_match_and_recovery_is_clean() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "active-recovery");
         let mut adverse = valid.clone();
         match check {
@@ -574,7 +792,10 @@ fn active_counterexample_has_no_match_and_recovery_is_clean() {
 
 #[test]
 fn invalid_duplicate_cannot_suppress_later_authentic_observation() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "duplicate-recovery");
         let mut invalid = valid.clone();
         invalid.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
@@ -591,15 +812,15 @@ fn invalid_duplicate_cannot_suppress_later_authentic_observation() {
 }
 
 #[test]
-fn exact_threshold_and_just_below_are_distinct_for_each_id() {
+fn priceable_values_above_and_below_threshold_are_distinct_for_each_id() {
     let cases = [
         (
-            proxy_input("proxy-exact", 11, 1, Some(10)),
-            proxy_input("proxy-below", 11, 1, Some(9)),
+            proxy_input("proxy-exact", 12, 0, Some(9)),
+            proxy_input("proxy-below", 11, 0, Some(9)),
             CheckId::OverprovisionedProxyCapacity,
         ),
         (
-            aurora_input("aurora-exact", 0, Some(100)),
+            aurora_input("aurora-above", 0, Some(108)),
             aurora_input("aurora-below", 0, Some(99)),
             CheckId::IdleAuroraCluster,
         ),
@@ -621,7 +842,7 @@ fn exact_threshold_and_just_below_are_distinct_for_each_id() {
                 .find(|result| result.subject_id() == below.binding.resource.id.as_str())
                 .expect("below threshold result");
             assert_eq!(exact_result.check(), check);
-            assert_eq!(exact_result.priced_monthly_savings_micros(), Some(100));
+            assert_eq!(exact_result.priced_monthly_savings_micros(), Some(108));
             assert!(matches!(
                 below_result.classification(),
                 Classification::BelowThreshold { .. }
@@ -633,7 +854,10 @@ fn exact_threshold_and_just_below_are_distinct_for_each_id() {
 
 #[test]
 fn protection_and_retention_block_public_cleanup_guidance() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "protected");
         let mut protected = valid.clone();
         match check {
@@ -660,7 +884,10 @@ fn protection_and_retention_block_public_cleanup_guidance() {
 
 #[test]
 fn historical_observation_cannot_republish_and_current_observation_recovers() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let old = valid_input(check, "historical-recovery");
         let mut current = old.clone();
         current.binding.evidence_reference = EvidenceReference::from_bytes([40; 32]);
@@ -708,7 +935,10 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         let assessment = assess_rds(view, &requested);
         assert_eq!(assessment.items().len(), 2);
         assert_eq!(assessment.publication().len(), 2);
-        for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+        for check in [
+            CheckId::OverprovisionedProxyCapacity,
+            CheckId::IdleAuroraCluster,
+        ] {
             assert_eq!(
                 assessment
                     .items()
@@ -720,7 +950,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
                 1
             );
         }
-        assert_eq!(assessment.priced_total_monthly_savings(), 250);
+        assert_eq!(assessment.priced_total_monthly_savings(), 378);
     });
 }
 
@@ -774,7 +1004,10 @@ fn public_missing_required_fields_are_unpriced_then_recover() {
 
 #[test]
 fn out_of_scope_dependency_is_invalid_and_recovery_is_clean() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
+    for check in [
+        CheckId::OverprovisionedProxyCapacity,
+        CheckId::IdleAuroraCluster,
+    ] {
         let valid = valid_input(check, "dependency-scope");
         let mut adverse = valid.clone();
         adverse.binding.source = "cur://missing-scope".to_string();
@@ -794,24 +1027,5 @@ fn out_of_scope_dependency_is_invalid_and_recovery_is_clean() {
     }
 }
 
-#[test]
-fn protection_or_retention_blocks_cleanup_guidance() {
-    for check in [CheckId::OverprovisionedProxyCapacity, CheckId::IdleAuroraCluster] {
-        for protected in [true, false] {
-            let mut input = valid_input(check, "protected");
-            input.evidence.deletion_protection = Some(protected);
-            input.evidence.backup_retention_days = Some(if protected { 0 } else { 30 });
-            with_view(&[input.clone()], |view| {
-                let assessment = assess_rds(view, &[input]);
-                assert!(assessment.publication().is_empty());
-                assert_eq!(assessment.priced_total_monthly_savings(), 0);
-                assert_eq!(
-                    assessment.items()[0].unpriced_reason(),
-                    Some(NotAssessedReason::ExcludedProtected)
-                );
-                assert_eq!(assessment.items()[0].remediation(), None);
-                assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
-            });
-        }
-    }
-}
+#[path = "consumer_price_recovery.rs"]
+mod consumer_price_recovery;

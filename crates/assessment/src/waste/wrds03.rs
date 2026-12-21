@@ -1,8 +1,8 @@
 //! wrds03 — RDS waste checks: overprovisioned proxy capacity and idle Aurora
 //! cluster. Pure, deterministic, table-driven; no I/O. Pricing is joined only
-//! on proven quantities: the resolved monthly cost of the eligible component is
-//! supplied as evidence, never recomputed from a guess. Missing required
-//! evidence yields [`Classification::NotAssessed`], never a zero, a negative,
+//! through validated AWS price quotes bound to the exact current finding and
+//! eligible component. Missing or unbound prices and required evidence yield
+//! [`Classification::NotAssessed`], never a zero, a negative,
 //! or a savings claim. A hygiene flag alone never produces a billing claim —
 //! the priced component is the proven monthly cost of the capacity itself.
 //!
@@ -17,8 +17,6 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,7 +394,9 @@ pub fn resolved_cost(cost: ComponentCost) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_verify)]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     let result = if delta > 0 && delta >= threshold {
-        Classification::Priced { monthly_savings: delta }
+        Classification::Priced {
+            monthly_savings: delta,
+        }
     } else {
         Classification::BelowThreshold { delta }
     };
@@ -424,10 +424,15 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
     };
     match e.lookback_hours {
         Some(hours) if hours >= 720 => {}
-        Some(_) => return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours),
+        Some(_) => {
+            return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
+        }
         None => return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
     }
-    match capacity.checked_sub(needed).and_then(|units| units.checked_mul(cost)) {
+    match capacity
+        .checked_sub(needed)
+        .and_then(|units| units.checked_mul(cost))
+    {
         Some(delta) => threshold_classification(delta, threshold),
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
@@ -444,7 +449,9 @@ pub fn classify_idle(e: RdsEvidence, cost: i128, threshold: i128) -> Classificat
     };
     match e.lookback_hours {
         Some(hours) if hours >= 720 => {}
-        Some(_) => return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours),
+        Some(_) => {
+            return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
+        }
         None => return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
     }
     if connections > 0 {
