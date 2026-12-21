@@ -30,6 +30,12 @@ pub mod pack;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+mod flux_core;
+pub use flux_core::{
+    Classification, CloudWatchPriceFailure, ExclusionReason, NotAssessedReason,
+    threshold_classification,
+};
+
 // =====================================================================
 // Shared definitions and the verified pure core.
 // =====================================================================
@@ -109,27 +115,6 @@ pub enum AlarmKind {
     StandardResolution,
     HighResolution,
     Composite,
-}
-
-/// Price authority token created only from a resolved regional catalog rate.
-/// Monetary values use USD micros per billable unit-month. The token captures
-/// the check, source digest, catalog region, service, SKU, dimension, unit,
-/// currency and effective/catalog/reporting dates selected by the resolver.
-/// Intake additionally binds its reporting date and resource region.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloudWatchPriceFailure {
-    RegionAbsent,
-    NoCandidate,
-    UnknownDimension,
-    TermAbsent,
-    CurrencyAbsent,
-    EffectiveDateAbsent,
-    TierAbsent,
-    Ambiguous,
-    ServiceMismatch,
-    UnsupportedRate,
-    UnsupportedCurrency,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -567,66 +552,6 @@ impl CloudWatchPolicy {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    /// A proven quantity (metric or alarm count, datapoints, references,
-    /// lookback length) is negative or beyond the policy cap.
-    InvalidQuantity,
-    /// The resolved per-unit rate is negative.
-    InvalidRate,
-    /// A configured lookback window is non-positive.
-    InvalidPolicy,
-    /// The proven orphaned-alarm count was not supplied.
-    MissingQuantity,
-    /// The observation interval (datapoints, metric activity, lookback) is
-    /// unavailable.
-    MissingObservation,
-    /// The dependency scope was not walked, so liveness cannot be decided.
-    MissingDependencyScope,
-    /// The alarm tier was not reported.
-    MissingAlarmKind,
-    /// No quote lookup result was supplied.
-    MissingRate,
-    /// The catalog lookup could not resolve an applicable quote.
-    PriceUnavailable(CloudWatchPriceFailure),
-    /// Protection or retention status was not observed, so exclusions cannot
-    /// be decided.
-    MissingExclusion,
-    /// A proven retention value is negative.
-    InvalidExclusion,
-    /// A required multiply/add would overflow i128.
-    ArithmeticOverflow,
-}
-
-/// Why cleanup guidance is blocked despite a satisfied signal.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExclusionReason {
-    /// A protection flag was observed on the resource.
-    Protection,
-    /// Proven retention at or above the policy floor still needs the data.
-    Retention,
-}
-
-/// The outcome for one (check, resource) pair.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Classification {
-    /// Priced monthly savings: proven billable units × resolved unit rate.
-    Priced { monthly_savings: i128 },
-    /// Cost computed but strictly below the check's flag threshold.
-    BelowThreshold { monthly_cost: i128 },
-    /// Evidence insufficient — no savings claim is made.
-    NotAssessed(NotAssessedReason),
-    /// The resource kind, namespace, tier or live signal does not match.
-    NotEligible,
-    /// A satisfied signal, but protection or retention blocks cleanup
-    /// guidance. Never a savings claim.
-    Excluded(ExclusionReason),
-}
-
 #[cfg(inventory_verus)]
 verus! {
 
@@ -963,7 +888,7 @@ fn classify_metric(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classifi
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == metric_signal_spec(ev, policy)))]
 fn metric_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
-    if !count_valid(ev.unused_metric_count, policy.max_billable_units) {
+    if !flux_core::count_valid(ev.unused_metric_count, policy.max_billable_units) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if ev.unused_metric_count == 0 {
@@ -983,12 +908,6 @@ fn metric_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classifica
         Some(refs) if refs > 0 => Classification::NotEligible,
         Some(_) => metric_cost(ev, policy),
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_mul_spec(left, right)))]
-fn checked_mul_i128(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
 }
 
 /// Metric lookback and rate gates; the priced component is
@@ -1019,7 +938,7 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
                     Some(quote) if quote.usd_micros_per_unit_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
-                    Some(quote) => match checked_mul_i128(
+                    Some(quote) => match flux_core::checked_mul_i128(
                         ev.unused_metric_count,
                         quote.usd_micros_per_unit_month,
                     ) {
@@ -1066,7 +985,7 @@ fn alarm_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificat
             Some(refs) if refs > 0 => Classification::NotEligible,
             Some(_) => match ev.orphaned_alarm_count {
                 None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-                Some(count) if !count_valid(count, policy.max_billable_units) => {
+                Some(count) if !flux_core::count_valid(count, policy.max_billable_units) => {
                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                 }
                 Some(0) => Classification::NotEligible,
@@ -1105,7 +1024,7 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
                     (Some(count), Some(quote)) => {
-                        match checked_mul_i128(count, quote.usd_micros_per_unit_month) {
+                        match flux_core::checked_mul_i128(count, quote.usd_micros_per_unit_month) {
                             None => {
                                 Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                             }
@@ -1118,29 +1037,6 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
                 }
             }
         }
-    }
-}
-
-/// Proven-unit count within `[0, max]`, else the quantity is invalid.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == count_valid_spec(count, max)))]
-fn count_valid(count: i128, max: i128) -> bool {
-    count >= 0 && count <= max
-}
-
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero or a loss into a
-/// savings claim.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold)))]
-pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
-        Classification::Priced {
-            monthly_savings: cost,
-        }
-    } else {
-        Classification::BelowThreshold { monthly_cost: cost }
     }
 }
 
