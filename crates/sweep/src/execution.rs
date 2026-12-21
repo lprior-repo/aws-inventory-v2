@@ -406,17 +406,22 @@ fn parse_regions(
     rows: &[inventory_core::record::Record],
     path: &[inventory_core::record::FieldId],
 ) -> Result<Vec<Region>, SweepError> {
-    rows.iter()
-        .map(|row| {
-            let value = record::path_value(row.root(), path)?
-                .ok_or(SweepError::Operation("region row omitted its name"))?;
-            let name = match value {
-                inventory_core::record::ValueRef::Text(value) => value,
-                _ => return Err(SweepError::Operation("region name is not text")),
-            };
-            RegionId::parse(name)
-                .map(Region::Regional)
-                .map_err(|_| SweepError::Operation("region name is invalid"))
-        })
-        .collect()
+    // A repeated region name would seed its root work twice; keep the first occurrence.
+    let mut seen = std::collections::BTreeSet::new();
+    let mut regions = Vec::new();
+    for row in rows {
+        let value = record::path_value(row.root(), path)?
+            .ok_or(SweepError::Operation("region row omitted its name"))?;
+        let name = match value {
+            inventory_core::record::ValueRef::Text(value) => value,
+            _ => return Err(SweepError::Operation("region name is not text")),
+        };
+        let region = RegionId::parse(name)
+            .map(Region::Regional)
+            .map_err(|_| SweepError::Operation("region name is invalid"))?;
+        if seen.insert(region.clone()) {
+            regions.push(region);
+        }
+    }
+    Ok(regions)
 }

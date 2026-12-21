@@ -23,6 +23,25 @@ fn account_scope_is_scheduled_once_at_home_region() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
+#[test]
+fn discovered_region_names_are_deduplicated_in_first_seen_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let rows = ["us-west-2", "us-east-1", "us-west-2", "us-east-1"]
+        .into_iter()
+        .map(|name| {
+            inventory_core::record::scalar_record(inventory_core::record::ValueRef::Text(name))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        parse_regions(&rows, &[])?,
+        vec![
+            Region::Regional(RegionId::parse("us-west-2")?),
+            Region::Regional(RegionId::parse("us-east-1")?),
+        ]
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn cancelled_executor_rejects_unstarted_request() -> Result<(), Box<dyn std::error::Error>> {
     let executor = ApiExecutor::new(ExecutorConfig::default())?;
