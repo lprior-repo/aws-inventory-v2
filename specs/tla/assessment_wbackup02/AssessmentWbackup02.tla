@@ -327,9 +327,13 @@ MissingObservationWindowIsAbsent ==
 \* unpriced outcomes use FieldAbsent without inventing a shared reason.
 ConsumerClassificationAndFactReasonStayDistinct ==
     /\ \A ev \in AllEvidence :
-          Result(ev).intakeOutcome = "published"
+          Result(ev).intakeOutcome = LedgerOutcome(ev)
           /\ Result(ev).classification = Classify(ev)
           /\ Result(ev).factReasonCode = FactReasonCode(ev)
+    /\ Result(ExpiredDuplicate).intakeOutcome = "duplicate"
+    /\ Result(RedundantDuplicate).intakeOutcome = "duplicate"
+    /\ Result(ExpiredHealthy).intakeOutcome = "published"
+    /\ Result(RedundantHealthy).intakeOutcome = "published"
     /\ Classify(ExpiredNoLifecycle) = "not-assessed-missing-lifecycle"
     /\ Result(ExpiredNoLifecycle).factReasonCode = "field-absent"
     /\ Classify(ExpiredLegalHold) = "excluded-legal-hold"
@@ -437,6 +441,38 @@ NotReachedEdge ==
       /\ history[1].savings = 1000
       /\ current_result = history[1]
       /\ publication = <<1000>>)
+
+NotReachedRecovery ==
+    ~(Scenario = "recovery" /\ phase = "done"
+      /\ Len(history) = 6
+      /\ history[1].classification = "priced"
+      /\ history[1].intakeOutcome = "published"
+      /\ history[1].projectionResult = "recommendation"
+      /\ history[1].savings = 1000
+      /\ history[2].classification = "not-assessed-missing-rate"
+      /\ history[2].intakeOutcome = "published"
+      /\ history[2].projectionResult = "no-priced-amount"
+      /\ history[2].amountBasis = "absent"
+      /\ history[2].savings = NoValue
+      /\ history[3].classification = "priced"
+      /\ history[3].intakeOutcome = "published"
+      /\ history[3].projectionResult = "recommendation"
+      /\ history[3].savings = 1000
+      /\ history[4].classification = "priced"
+      /\ history[4].intakeOutcome = "published"
+      /\ history[4].projectionResult = "recommendation"
+      /\ history[4].savings = 600
+      /\ history[5].classification = "not-assessed-missing-rate"
+      /\ history[5].intakeOutcome = "published"
+      /\ history[5].projectionResult = "no-priced-amount"
+      /\ history[5].amountBasis = "absent"
+      /\ history[5].savings = NoValue
+      /\ history[6].classification = "priced"
+      /\ history[6].intakeOutcome = "published"
+      /\ history[6].projectionResult = "recommendation"
+      /\ history[6].savings = 600
+      /\ current_result = history[6]
+      /\ publication = <<600>>)
 
 NotReachedRecoveryWindow ==
     ~(Scenario = "required-field-recovery" /\ phase = "done"

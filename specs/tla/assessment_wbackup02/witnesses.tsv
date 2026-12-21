@@ -1,7 +1,8 @@
-# TLC status 12: each reachable witness intentionally violates its NotReached* invariant.
+# Reachable witnesses intentionally violate their named NotReached* invariant.
 AssessmentWbackup02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWbackup02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWbackup02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWbackup02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 AssessmentWbackup02.projection-recovery.expect-violation.cfg	12	Invariant NotReachedProjectionRecovery is violated.
+AssessmentWbackup02.required-field-recovery.expect-violation.cfg	12	Invariant NotReachedRecoveryWindow is violated.
 AssessmentWbackup02.scope-recovery.expect-violation.cfg	12	Invariant NotReachedRecoveryWindow is violated.
