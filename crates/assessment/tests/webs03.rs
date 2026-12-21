@@ -182,7 +182,7 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
     ];
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let result = publish_bound_storage_batch(
-        &[inputs[0], inputs[1], inputs[0]],
+        &[inputs[0], inputs[1], inputs[0], inputs[1]],
         Some(&index),
         &[],
         &policy,
