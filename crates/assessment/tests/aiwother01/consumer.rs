@@ -793,6 +793,189 @@ fn deployed_batch_consumer_replaces_valid_redshift_with_active_evidence() -> Con
 }
 
 #[test]
+fn deployed_batch_consumer_replaces_valid_with_missing_window_evidence() -> ConsumerResult {
+    let mut missing_cache = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    missing_cache.lookback_days = 29;
+    let mut missing_redshift = redshift();
+    missing_redshift.lookback_days = 29;
+    let caches = [
+        cache(vec![
+            node(CACHE_NODE_A, &zeros_count()),
+            node(CACHE_NODE_B, &zeros_count()),
+        ]),
+        missing_cache,
+    ];
+    let redshifts = [redshift(), missing_redshift];
+    let cache_evidence = [
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [71; 32],
+            observed_at_ms: OBSERVED,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [72; 32],
+            observed_at_ms: OBSERVED + 1,
+        },
+    ];
+    let redshift_evidence = [
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [73; 32],
+            observed_at_ms: OBSERVED,
+        },
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [74; 32],
+            observed_at_ms: OBSERVED + 1,
+        },
+    ];
+
+    let report =
+        wother01::assess_idle_batch(&caches, &cache_evidence, &redshifts, &redshift_evidence)?;
+    assert!(report.unpriced_findings.is_empty());
+    assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+    let public: Value = serde_json::from_str(&report.assessment_json)?;
+    let findings = public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("missing-window findings missing")?;
+    assert_eq!(findings.len(), 2);
+    for (check, resource_id) in [
+        (CheckId::IdleElastiCacheCluster, CACHE_ID),
+        (CheckId::IdleRedshiftCluster, REDSHIFT_ID),
+    ] {
+        let check_bytes: Vec<Value> = check
+            .as_str()
+            .as_bytes()
+            .iter()
+            .copied()
+            .map(Value::from)
+            .collect();
+        let finding = findings
+            .iter()
+            .find(|finding| finding["rule_id"] == Value::Array(check_bytes.clone()))
+            .ok_or("missing-window policy finding missing")?;
+        assert_eq!(finding["resource"]["id"], resource_id);
+        assert_eq!(
+            finding["subject_key"],
+            Value::Array(
+                resource_id
+                    .as_bytes()
+                    .iter()
+                    .copied()
+                    .map(Value::from)
+                    .collect()
+            ),
+        );
+        assert_eq!(finding["envelope"]["coverage"], "partial");
+        assert_eq!(finding["envelope"]["amount_basis"]["state"], "absent");
+        assert_eq!(finding["envelope"]["context"]["eligibility"], "unknown");
+    }
+
+    let recovered_caches = [caches[0].clone(), caches[1].clone(), caches[0].clone()];
+    let recovered_redshifts = [
+        redshifts[0].clone(),
+        redshifts[1].clone(),
+        redshifts[0].clone(),
+    ];
+    let recovered_cache_evidence = [
+        cache_evidence[0],
+        cache_evidence[1],
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [75; 32],
+            observed_at_ms: OBSERVED + 2,
+        },
+    ];
+    let recovered_redshift_evidence = [
+        redshift_evidence[0],
+        redshift_evidence[1],
+        IdleEvidenceBinding {
+            source: SOURCE,
+            reference: [76; 32],
+            observed_at_ms: OBSERVED + 2,
+        },
+    ];
+    let recovered = wother01::assess_idle_batch(
+        &recovered_caches,
+        &recovered_cache_evidence,
+        &recovered_redshifts,
+        &recovered_redshift_evidence,
+    )?;
+    assert_eq!(
+        recovered.unpriced_findings,
+        vec![
+            wother01::IdleUnpricedFinding {
+                check: CheckId::IdleElastiCacheCluster,
+                resource_id: CACHE_ID.to_owned(),
+                evidence: Evidence::CacheCluster {
+                    covered_nodes: 2,
+                    days: 30,
+                },
+                reason: UnpricedReason::NoProvenBillableQuantity,
+            },
+            wother01::IdleUnpricedFinding {
+                check: CheckId::IdleRedshiftCluster,
+                resource_id: REDSHIFT_ID.to_owned(),
+                evidence: Evidence::RedshiftCluster {
+                    cpu_days: 30,
+                    connection_days: 30,
+                },
+                reason: UnpricedReason::NoProvenBillableQuantity,
+            },
+        ],
+    );
+    assert_eq!(
+        recovered.savings_csv,
+        format!(
+            "{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,unknown\r\n{ACCOUNT},,USD,monthly,unknown\r\n"
+        ),
+    );
+    let recovered_public: Value = serde_json::from_str(&recovered.assessment_json)?;
+    let recovered_findings = recovered_public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("recovered findings missing")?;
+    assert_eq!(recovered_findings.len(), 2);
+    for (check, resource_id) in [
+        (CheckId::IdleElastiCacheCluster, CACHE_ID),
+        (CheckId::IdleRedshiftCluster, REDSHIFT_ID),
+    ] {
+        let check_id = Value::Array(
+            check
+                .as_str()
+                .as_bytes()
+                .iter()
+                .copied()
+                .map(Value::from)
+                .collect(),
+        );
+        let finding = recovered_findings
+            .iter()
+            .find(|finding| finding["rule_id"] == check_id)
+            .ok_or("recovered policy finding missing")?;
+        assert_eq!(finding["resource"]["id"], resource_id);
+        assert_eq!(
+            finding["subject_key"],
+            Value::Array(
+                resource_id
+                    .as_bytes()
+                    .iter()
+                    .copied()
+                    .map(Value::from)
+                    .collect()
+            ),
+        );
+        assert_eq!(finding["envelope"]["coverage"], "fresh");
+        assert_eq!(finding["envelope"]["amount_basis"]["state"], "known_zero");
+        assert_eq!(finding["envelope"]["context"]["eligibility"], "eligible");
+    }
+    Ok(())
+}
+
+#[test]
 fn deployed_batch_consumer_blocks_protected_or_retained_recommendations() -> ConsumerResult {
     let mut protected_cache = cache(vec![
         node(CACHE_NODE_A, &zeros_count()),

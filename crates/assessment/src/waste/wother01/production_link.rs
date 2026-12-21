@@ -187,13 +187,13 @@ pub fn record_idle_observation(
     if bound.period != Some(observation.period) {
         return Err(RecordError::PeriodMismatch);
     }
-    let Some(window_end) = bound.window_end_ms else {
-        return Err(RecordError::InvalidWindow);
-    };
-    if observation.observed_at_ms < window_end {
-        return Err(RecordError::StaleObservation);
-    }
     if let Classification::Idle { finding } = &bound.classification {
+        let Some(window_end) = bound.window_end_ms else {
+            return Err(RecordError::InvalidWindow);
+        };
+        if observation.observed_at_ms < window_end {
+            return Err(RecordError::StaleObservation);
+        }
         if finding.resource_id != observation.cluster_id {
             return Err(RecordError::ResourceMismatch);
         }
@@ -459,6 +459,9 @@ fn record_batch_outcome(
     log: &mut crate::evidence::fact::FindingLog,
     unpriced_findings: &mut Vec<IdleUnpricedFinding>,
 ) -> Result<(), IdleAssessmentError> {
+    let period = classification
+        .period()
+        .ok_or(IdleAssessmentError::Record(RecordError::InvalidWindow))?;
     let observation = IdleObservation {
         check,
         cluster_id: classification.resource_id(),
@@ -466,9 +469,7 @@ fn record_batch_outcome(
         region_id: classification.region_id(),
         evidence_source: evidence.source,
         evidence_reference: evidence.reference,
-        period: classification
-            .period()
-            .ok_or(IdleAssessmentError::Record(RecordError::InvalidWindow))?,
+        period,
         observed_at_ms: evidence.observed_at_ms,
     };
     unpriced_findings

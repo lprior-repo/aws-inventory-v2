@@ -9,38 +9,46 @@ CacheCheck == "wother01.idle_elasticache_cluster"
 RedshiftCheck == "wother01.idle_redshift_cluster"
 UnpricedReason == "no-proven-billable-quantity"
 Lookback == 30
+DayMs == 86400000
+WindowStart == 1000000000
 
 Cases == {
     "cache-idle", "cache-active", "cache-partial", "cache-duplicate",
     "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
     "cache-bad-lookback", "cache-unsupported", "cache-missing-node",
+    "cache-gap", "cache-duplicate-time", "cache-out-of-window",
     "redshift-idle", "redshift-cpu-active", "redshift-connection-active",
     "redshift-partial-cpu", "redshift-partial-connections",
     "redshift-node-scoped", "redshift-wrong-metric", "redshift-wrong-unit",
     "redshift-scope-mismatch", "redshift-protected", "redshift-retained",
-    "redshift-bad-lookback", "redshift-missing-connections"
+    "redshift-bad-lookback", "redshift-missing-connections", "redshift-protected-missing",
+    "redshift-gap", "redshift-duplicate-time", "redshift-out-of-window"
 }
 
 CheckOf(case) ==
     IF case \in {"cache-idle", "cache-active", "cache-partial", "cache-duplicate",
                  "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
-                 "cache-bad-lookback", "cache-unsupported", "cache-missing-node"}
+                 "cache-bad-lookback", "cache-unsupported", "cache-missing-node",
+                 "cache-gap", "cache-duplicate-time", "cache-out-of-window"}
     THEN CacheCheck ELSE RedshiftCheck
 
 IdleCases == {"cache-idle", "redshift-idle"}
 CacheCases == {"cache-idle", "cache-active", "cache-partial", "cache-duplicate",
                "cache-wrong-unit", "cache-protected", "cache-retained", "cache-recovered",
-               "cache-bad-lookback", "cache-unsupported", "cache-missing-node"}
+               "cache-bad-lookback", "cache-unsupported", "cache-missing-node",
+               "cache-gap", "cache-duplicate-time", "cache-out-of-window"}
 SubjectOf(case) == IF case \in CacheCases THEN "cache-1" ELSE "redshift-1"
 ActiveCases == {"cache-active", "redshift-cpu-active", "redshift-connection-active"}
 RecoveryCases == {"cache-recovered"}
-ProtectedCases == {"cache-protected", "redshift-protected"}
+ProtectedCases == {"cache-protected", "redshift-protected", "redshift-protected-missing"}
 RetainedCases == {"cache-retained", "redshift-retained"}
 InvalidCases == {"cache-partial", "cache-duplicate", "cache-wrong-unit",
                  "cache-bad-lookback", "cache-missing-node", "redshift-partial-cpu",
                  "redshift-partial-connections", "redshift-node-scoped",
     "redshift-wrong-metric", "redshift-wrong-unit", "redshift-scope-mismatch",
-    "redshift-bad-lookback", "redshift-missing-connections"}
+                 "redshift-bad-lookback", "redshift-missing-connections",
+    "cache-gap", "cache-duplicate-time", "cache-out-of-window", "redshift-gap",
+    "redshift-duplicate-time", "redshift-out-of-window"}
 UnsupportedCases == {"cache-unsupported"}
 
 SampleValues(case, signal) ==
@@ -49,6 +57,17 @@ SampleValues(case, signal) ==
          case = "redshift-cpu-active" /\ signal = "cpu" \/
          case = "redshift-connection-active" /\ signal = "connections")
         THEN 1 ELSE 0]
+
+SampleTimestamps(case, signal) ==
+    [i \in 1..(IF (case = "cache-partial" /\ signal = "cache") \/
+                   (case = "redshift-partial-cpu" /\ signal = "cpu") \/
+                   (case = "redshift-partial-connections" /\ signal = "connections")
+               THEN 29 ELSE Lookback) |->
+        WindowStart + (i - 1) * DayMs
+        + (IF case \in {"cache-gap", "redshift-gap"} /\ i = 2 THEN 1
+           ELSE IF case \in {"cache-duplicate-time", "redshift-duplicate-time"} /\ i = 2 THEN -DayMs
+           ELSE IF case \in {"cache-out-of-window", "redshift-out-of-window"} /\ i = 1 THEN -DayMs
+           ELSE 0)]
 
 CacheNode(case, index) ==
     [id |-> IF case = "cache-duplicate" /\ index = 2 THEN "node-a"
@@ -64,6 +83,7 @@ CacheNode(case, index) ==
      samples |-> IF case = "cache-partial"
                   THEN [i \in 1..29 |-> 0]
                   ELSE SampleValues(case, "cache"),
+     timestamps |-> SampleTimestamps(case, "cache"),
      idle_threshold |-> 0]
 
 CacheInput(case) ==
@@ -72,6 +92,7 @@ CacheInput(case) ==
      retained |-> case = "cache-retained",
      cluster_id |-> "cache-1",
      region_id |-> "us-east-1",
+     window_start_ms |-> WindowStart,
      lookback |-> IF case = "cache-bad-lookback" THEN 29 ELSE Lookback,
      expected_nodes |-> {"node-a", "node-b"},
      nodes |-> IF case = "cache-missing-node" THEN <<CacheNode(case, 1)>>
@@ -87,23 +108,27 @@ RedshiftSeries(case, signal) ==
      scope |-> IF case = "redshift-node-scoped" THEN "Node" ELSE "Cluster",
      owner_cluster_id |-> IF case = "redshift-scope-mismatch" THEN "other-cluster" ELSE "redshift-1",
      region_id |-> "us-east-1",
-     present |-> ~(case = "redshift-missing-connections" /\ signal = "connections"),
+     present |-> ~(case \in {"redshift-missing-connections", "redshift-protected-missing"}
+                  /\ signal = "connections"),
      samples |-> IF (case = "redshift-partial-cpu" /\ signal = "cpu") \/
                      (case = "redshift-partial-connections" /\ signal = "connections")
                   THEN [i \in 1..29 |-> 0]
                   ELSE SampleValues(case, signal),
+     timestamps |-> SampleTimestamps(case, signal),
      idle_threshold |-> 0]
 
 RedshiftInput(case) ==
     [cluster_id |-> "redshift-1",
      region_id |-> "us-east-1",
-     protected |-> case = "redshift-protected",
+     window_start_ms |-> WindowStart,
+     protected |-> case \in {"redshift-protected", "redshift-protected-missing"},
      retained |-> case = "redshift-retained",
      lookback |-> IF case = "redshift-bad-lookback" THEN 29 ELSE Lookback,
      cpu |-> RedshiftSeries(case, "cpu"),
      connections |-> RedshiftSeries(case, "connections")]
 
-SeriesValid(series, namespace, metric, unit, statistic, scope, cluster, region) ==
+SeriesValid(series, namespace, metric, unit, statistic, scope, cluster, region,
+            window_start) ==
     /\ series.namespace = namespace
     /\ series.metric = metric
     /\ series.unit = unit
@@ -114,6 +139,13 @@ SeriesValid(series, namespace, metric, unit, statistic, scope, cluster, region) 
     /\ series.present
     /\ DOMAIN series.samples = 1..Lookback
     /\ Cardinality(DOMAIN series.samples) = Lookback
+    /\ DOMAIN series.timestamps = DOMAIN series.samples
+    /\ \A i \in DOMAIN series.samples :
+         series.timestamps[i] = window_start + (i - 1) * DayMs
+         /\ window_start <= series.timestamps[i]
+         /\ series.timestamps[i] < window_start + Lookback * DayMs
+    /\ series.timestamps[1] = window_start
+    /\ series.timestamps[Lookback] = window_start + (Lookback - 1) * DayMs
 
 CacheValid(input) ==
     /\ input.lookback = Lookback
@@ -123,14 +155,14 @@ CacheValid(input) ==
         /\ node.owner_cluster_id = input.cluster_id
         /\ node.region_id = input.region_id
         /\ SeriesValid(node, "AWS/ElastiCache", "ProcessedCommands", "Count", "Sum", "CacheNode",
-                       input.cluster_id, input.region_id)
+                       input.cluster_id, input.region_id, input.window_start_ms)
 
 RedshiftValid(input) ==
     /\ input.lookback = Lookback
     /\ SeriesValid(input.cpu, "AWS/Redshift", "CPUUtilization", "Percent", "Maximum", "Cluster",
-                   input.cluster_id, input.region_id)
+                   input.cluster_id, input.region_id, input.window_start_ms)
     /\ SeriesValid(input.connections, "AWS/Redshift", "DatabaseConnections", "Count", "Maximum", "Cluster",
-                   input.cluster_id, input.region_id)
+                   input.cluster_id, input.region_id, input.window_start_ms)
 
 ClassifyCache(input) ==
     IF ~input.engine_supported THEN "not-eligible"
@@ -142,8 +174,8 @@ ClassifyCache(input) ==
     ELSE "no-finding"
 
 ClassifyRedshift(input) ==
-    IF ~RedshiftValid(input) THEN "not-assessed"
-    ELSE IF input.protected \/ input.retained THEN "not-eligible"
+    IF input.protected \/ input.retained THEN "not-eligible"
+    ELSE IF ~RedshiftValid(input) THEN "not-assessed"
     ELSE IF (\A i \in DOMAIN input.cpu.samples : input.cpu.samples[i] = input.cpu.idle_threshold)
             /\ (\A i \in DOMAIN input.connections.samples :
                    input.connections.samples[i] = input.connections.idle_threshold)
@@ -282,6 +314,7 @@ PolicyEvidence ==
     /\ ClassifyInput(InputOf("cache-bad-lookback"), CacheCheck) = "not-assessed"
     /\ ClassifyInput(InputOf("cache-missing-node"), CacheCheck) = "not-assessed"
     /\ ClassifyInput(InputOf("redshift-missing-connections"), RedshiftCheck) = "not-assessed"
+    /\ ClassifyInput(InputOf("redshift-protected-missing"), RedshiftCheck) = "not-eligible"
     /\ ClassifyInput(InputOf("cache-active"), CacheCheck) = "no-finding"
     /\ ClassifyInput(InputOf("redshift-cpu-active"), RedshiftCheck) = "no-finding"
     /\ ClassifyInput(InputOf("redshift-connection-active"), RedshiftCheck) = "no-finding"
@@ -303,7 +336,9 @@ EvidenceGates ==
     \A c \in InvalidCases : Result(c).classification = "not-assessed"
 
 ProtectionAndRetentionGate ==
-    \A c \in ProtectedCases \cup RetainedCases : Result(c).classification = "not-eligible"
+    /\ \A c \in ProtectedCases \cup RetainedCases : Result(c).classification = "not-eligible"
+    /\ ClassifyInput(InputOf("redshift-protected-missing"), RedshiftCheck) = "not-eligible"
+    /\ ClassifyInput(InputOf("cache-protected"), CacheCheck) = "not-eligible"
 
 NoUnverifiedPublication ==
     /\ \A i \in 1..Len(publication) :
@@ -348,19 +383,22 @@ IntegratedOutputInvariant ==
     /\ NoUnverifiedPublication
 
 InputShape ==
-    /\ \A c \in CacheCases : DOMAIN InputOf(c) = {"cluster_id", "region_id", "engine_supported",
-                                                   "protected", "retained", "lookback",
-                                                   "expected_nodes", "nodes"}
+    /\ \A c \in CacheCases : DOMAIN InputOf(c) = {"cluster_id", "region_id", "window_start_ms",
+                                                   "engine_supported", "protected", "retained",
+                                                   "lookback", "expected_nodes", "nodes"}
     /\ \A c \in Cases \ CacheCases : DOMAIN InputOf(c) = {"cluster_id", "region_id",
-                                                            "protected", "retained", "lookback",
-                                                            "cpu", "connections"}
+                                                            "window_start_ms", "protected",
+                                                            "retained", "lookback", "cpu", "connections"}
     /\ \A c \in CacheCases :
          \A node \in Range(InputOf(c).nodes) :
              DOMAIN node.samples = 1..(IF c = "cache-partial" THEN 29 ELSE Lookback)
+             /\ DOMAIN node.timestamps = DOMAIN node.samples
     /\ \A c \in Cases \ CacheCases :
          DOMAIN InputOf(c).cpu.samples = 1..(IF c = "redshift-partial-cpu" THEN 29 ELSE Lookback)
          /\ DOMAIN InputOf(c).connections.samples =
               1..(IF c = "redshift-partial-connections" THEN 29 ELSE Lookback)
+         /\ DOMAIN InputOf(c).cpu.timestamps = DOMAIN InputOf(c).cpu.samples
+         /\ DOMAIN InputOf(c).connections.timestamps = DOMAIN InputOf(c).connections.samples
 
 NoSavingsClaim ==
     /\ \A c \in Cases : Result(c).savings = "none" \/ Result(c).savings = "unknown"
