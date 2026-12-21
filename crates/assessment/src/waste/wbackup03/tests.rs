@@ -580,10 +580,13 @@ fn stale_ami_missing_evidence_is_not_assessed() {
 
     let mut partial_chain = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
     partial_chain.chain_complete = Observed::Known(false);
+    let partial_chain_result = evaluate_wbackup03(&partial_chain);
     assert!(matches!(
-        evaluate_wbackup03(&partial_chain).disposition,
+        partial_chain_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage { .. })
     ));
+    assert!(!partial_chain_result.evidence.newest_snapshot_present);
+    assert_eq!(partial_chain_result.evidence.newest_age_days, None);
 
     let mut fresh = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
     fresh.newest_snapshot_epoch_day = Observed::Known(WINDOW_END + 1);

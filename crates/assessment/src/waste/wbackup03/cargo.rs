@@ -594,6 +594,9 @@ mod native {
                 && age.is_some_and(|days| days >= STALE_AMI_AGE_DAYS);
             return (false, sufficiently_covered.then_some(age).flatten());
         }
+        if !matches!(ev.chain_complete, Observed::Known(true)) {
+            return (false, None);
+        }
         (
             matches!(ev.newest_snapshot_epoch_day, Observed::Known(_)),
             age_days_i64(ev.newest_snapshot_epoch_day, ev.window_end_epoch_day),
