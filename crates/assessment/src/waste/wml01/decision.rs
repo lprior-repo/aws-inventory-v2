@@ -553,10 +553,7 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
 ]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
     if instances > 0 {
-        match instances.checked_sub(1) {
-            Some(removed) => removed,
-            None => 0,
-        }
+        instances.checked_sub(1).unwrap_or_default()
     } else {
         0
     }

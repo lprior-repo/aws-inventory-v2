@@ -187,29 +187,27 @@ fn public_classifier_isolates_ids_and_preserves_recovery() {
 
 #[test]
 fn public_projection_rejects_reachable_overflow_without_partial_publication() {
-    let account = AccountId::parse("123456789012").expect("valid account fixture");
-    let key = ResourceKey {
-        account,
-        region: Region::parse("us-east-1").expect("valid region fixture"),
-        kind: Kind::parse(ELIGIBLE_KIND).expect("valid endpoint kind fixture"),
-        id: ResourceId::parse("ep-0abc1234").expect("valid endpoint id fixture"),
-    };
-    let source = b"cloudwatch://invocations";
-    let idle_finding =
-        finding(CheckId::IdleEndpoint, [17; 32]).expect("valid idle finding fixture");
-    let oversized_finding = finding(CheckId::OversizedInferenceMinimum, [18; 32])
-        .expect("valid oversized finding fixture");
-    let coverage = [ResourceCoverageEvidence::new(
-        &key,
-        Eligibility::Eligible,
-        true,
-        source,
-    )];
-    let findings = [&idle_finding, &oversized_finding];
-    let source_links = [(&key, source.as_slice())];
-    let mut builder = ViewBuilder::new();
-    builder
-        .add_section(SectionInput {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let account = AccountId::parse("123456789012")?;
+        let key = ResourceKey {
+            account,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse(ELIGIBLE_KIND)?,
+            id: ResourceId::parse("ep-0abc1234")?,
+        };
+        let source = b"cloudwatch://invocations";
+        let idle_finding = finding(CheckId::IdleEndpoint, [17; 32])?;
+        let oversized_finding = finding(CheckId::OversizedInferenceMinimum, [18; 32])?;
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )];
+        let findings = [&idle_finding, &oversized_finding];
+        let source_links = [(&key, source.as_slice())];
+        let mut builder = ViewBuilder::new();
+        builder.add_section(SectionInput {
             id: "wml01",
             status: SectionStatus::Complete,
             findings: &findings,
@@ -227,285 +225,290 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
             source_links: &source_links,
             scope_explanations: &[],
             observed_at_ms: 1_735_689_600_000,
-        })
-        .expect("valid assessment view fixture");
-    let view = builder.finish();
-    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let safe = share_view(&view, &policy).expect("valid share-safe view fixture");
-    let current = view
-        .findings()
-        .find(|candidate| candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id())
-        .expect("idle fixture finding present");
-    let oversized = view
-        .findings()
-        .find(|candidate| {
-            candidate.finding().rule_id() == CheckId::OversizedInferenceMinimum.finding_rule_id()
-        })
-        .expect("oversized fixture finding present");
-    let idle_valid = bound_evidence(current, 0, 168, 2);
-    let oversized_valid = bound_evidence(oversized, 5, 168, 3);
-    let rate = RateQuote::unbound(Some(RATE));
+        })?;
+        let view = builder.finish();
+        let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        let safe = share_view(&view, &policy)?;
+        let current = view
+            .findings()
+            .find(|candidate| {
+                candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id()
+            })
+            .ok_or("idle fixture finding absent")?;
+        let oversized = view
+            .findings()
+            .find(|candidate| {
+                candidate.finding().rule_id()
+                    == CheckId::OversizedInferenceMinimum.finding_rule_id()
+            })
+            .ok_or("oversized fixture finding absent")?;
+        let idle_valid = bound_evidence(current, 0, 168, 2);
+        let oversized_valid = bound_evidence(oversized, 5, 168, 3);
+        let rate = RateQuote::unbound(Some(RATE));
 
-    for (check, current_finding, valid) in [
-        (CheckId::IdleEndpoint, current, idle_valid),
-        (
-            CheckId::OversizedInferenceMinimum,
-            oversized,
-            oversized_valid,
-        ),
-    ] {
-        assert_eq!(
-            project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
-        );
-        assert_eq!(
-            project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
-        );
+        for (check, current_finding, valid) in [
+            (CheckId::IdleEndpoint, current, idle_valid),
+            (
+                CheckId::OversizedInferenceMinimum,
+                oversized,
+                oversized_valid,
+            ),
+        ] {
+            assert_eq!(
+                project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
+                Err(ProjectionError::MissingAuthoritativeEvidence)
+            );
+            assert_eq!(
+                project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
+                Err(ProjectionError::MissingAuthoritativeEvidence)
+            );
 
-        let adverse = [
-            (
-                EndpointEvidence {
-                    instance_type_digest: None,
-                    ..valid
-                },
-                NotAssessedReason::MissingInstanceType,
-            ),
-            (
-                EndpointEvidence {
-                    lookback_minutes: None,
-                    ..valid
-                },
-                NotAssessedReason::MissingLookback,
-            ),
-            (
-                EndpointEvidence {
-                    dependency_scope: None,
-                    ..valid
-                },
-                NotAssessedReason::MissingDependencyScope,
-            ),
-        ];
-        for (rejected, reason) in adverse {
+            let adverse = [
+                (
+                    EndpointEvidence {
+                        instance_type_digest: None,
+                        ..valid
+                    },
+                    NotAssessedReason::MissingInstanceType,
+                ),
+                (
+                    EndpointEvidence {
+                        lookback_minutes: None,
+                        ..valid
+                    },
+                    NotAssessedReason::MissingLookback,
+                ),
+                (
+                    EndpointEvidence {
+                        dependency_scope: None,
+                        ..valid
+                    },
+                    NotAssessedReason::MissingDependencyScope,
+                ),
+            ];
+            for (rejected, reason) in adverse {
+                assert_eq!(
+                    project_savings_row(
+                        check,
+                        &view,
+                        &safe,
+                        current_finding,
+                        rejected,
+                        rate,
+                        THRESHOLD,
+                    ),
+                    Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                        reason
+                    )))
+                );
+            }
+
+            let active_invocations = match check {
+                CheckId::IdleEndpoint => 1,
+                CheckId::OversizedInferenceMinimum => 11,
+            };
+            let active = EndpointEvidence {
+                invocations_per_minute: Some(active_invocations),
+                ..valid
+            };
             assert_eq!(
                 project_savings_row(
                     check,
                     &view,
                     &safe,
                     current_finding,
-                    rejected,
+                    active,
                     rate,
                     THRESHOLD,
                 ),
+                Err(ProjectionError::NotPriced(Classification::NotEligible))
+            );
+            let protected = EndpointEvidence {
+                protection_blocks_cleanup: true,
+                ..valid
+            };
+            assert_eq!(
+                project_savings_row(
+                    check,
+                    &view,
+                    &safe,
+                    current_finding,
+                    protected,
+                    rate,
+                    THRESHOLD,
+                ),
+                Err(ProjectionError::NotPriced(Classification::NotEligible))
+            );
+
+            let overflow = match check {
+                CheckId::IdleEndpoint => EndpointEvidence {
+                    invocations_per_minute: Some(0),
+                    instance_hours_per_instance: Some(2),
+                    deployed_instances: Some(1),
+                    ..valid
+                },
+                CheckId::OversizedInferenceMinimum => EndpointEvidence {
+                    invocations_per_minute: Some(5),
+                    instance_hours_per_instance: Some(2),
+                    deployed_instances: Some(2),
+                    ..valid
+                },
+            };
+            assert_eq!(
+                project_savings_row(
+                    check,
+                    &view,
+                    &safe,
+                    current_finding,
+                    overflow,
+                    RateQuote::unbound(Some(i128::MAX)),
+                    THRESHOLD,
+                ),
                 Err(ProjectionError::NotPriced(Classification::NotAssessed(
-                    reason
+                    NotAssessedReason::ArithmeticOverflow
                 )))
+            );
+
+            assert_eq!(
+                project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
+                Err(ProjectionError::MissingAuthoritativeEvidence)
             );
         }
 
-        let active_invocations = match check {
-            CheckId::IdleEndpoint => 1,
-            CheckId::OversizedInferenceMinimum => 11,
-        };
-        let active = EndpointEvidence {
-            invocations_per_minute: Some(active_invocations),
-            ..valid
-        };
         assert_eq!(
             project_savings_row(
-                check,
+                CheckId::OversizedInferenceMinimum,
                 &view,
                 &safe,
-                current_finding,
-                active,
+                current,
+                idle_valid,
                 rate,
                 THRESHOLD,
             ),
-            Err(ProjectionError::NotPriced(Classification::NotEligible))
+            Err(ProjectionError::FindingRuleMismatch)
         );
-        let protected = EndpointEvidence {
-            protection_blocks_cleanup: true,
-            ..valid
-        };
         assert_eq!(
             project_savings_row(
-                check,
+                CheckId::IdleEndpoint,
                 &view,
                 &safe,
-                current_finding,
-                protected,
+                oversized,
+                oversized_valid,
                 rate,
                 THRESHOLD,
             ),
-            Err(ProjectionError::NotPriced(Classification::NotEligible))
+            Err(ProjectionError::FindingRuleMismatch)
+        );
+        assert_eq!(
+            project_savings_batch(
+                &view,
+                &safe,
+                &[(
+                    CheckId::OversizedInferenceMinimum,
+                    current,
+                    idle_valid,
+                    rate,
+                    THRESHOLD
+                ),],
+            ),
+            Err(ProjectionError::FindingRuleMismatch)
+        );
+        assert_eq!(
+            project_savings_batch(
+                &view,
+                &safe,
+                &[(
+                    CheckId::IdleEndpoint,
+                    oversized,
+                    oversized_valid,
+                    rate,
+                    THRESHOLD
+                ),],
+            ),
+            Err(ProjectionError::FindingRuleMismatch)
+        );
+        let wrong_subject = EndpointEvidence {
+            deployed_digest: Some([99; 32]),
+            ..idle_valid
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::IdleEndpoint,
+                &view,
+                &safe,
+                current,
+                wrong_subject,
+                rate,
+                THRESHOLD,
+            ),
+            Err(ProjectionError::EvidenceBindingMismatch)
         );
 
-        let overflow = match check {
-            CheckId::IdleEndpoint => EndpointEvidence {
-                invocations_per_minute: Some(0),
-                instance_hours_per_instance: Some(2),
-                deployed_instances: Some(1),
-                ..valid
-            },
-            CheckId::OversizedInferenceMinimum => EndpointEvidence {
-                invocations_per_minute: Some(5),
-                instance_hours_per_instance: Some(2),
-                deployed_instances: Some(2),
-                ..valid
-            },
+        let overflow_oversized = EndpointEvidence {
+            invocations_per_minute: Some(5),
+            instance_hours_per_instance: Some(2),
+            deployed_instances: Some(2),
+            ..oversized_valid
         };
         assert_eq!(
-            project_savings_row(
-                check,
+            project_savings_batch(
                 &view,
                 &safe,
-                current_finding,
-                overflow,
-                RateQuote::unbound(Some(i128::MAX)),
-                THRESHOLD,
+                &[
+                    (CheckId::IdleEndpoint, current, idle_valid, rate, THRESHOLD,),
+                    (
+                        CheckId::OversizedInferenceMinimum,
+                        oversized,
+                        overflow_oversized,
+                        RateQuote::unbound(Some(i128::MAX)),
+                        THRESHOLD,
+                    ),
+                ],
             ),
             Err(ProjectionError::NotPriced(Classification::NotAssessed(
                 NotAssessedReason::ArithmeticOverflow
             )))
         );
 
-        assert_eq!(
-            project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
-        );
-    }
-
-    assert_eq!(
-        project_savings_row(
-            CheckId::OversizedInferenceMinimum,
-            &view,
-            &safe,
-            current,
-            idle_valid,
-            rate,
-            THRESHOLD,
-        ),
-        Err(ProjectionError::FindingRuleMismatch)
-    );
-    assert_eq!(
-        project_savings_row(
-            CheckId::IdleEndpoint,
-            &view,
-            &safe,
-            oversized,
-            oversized_valid,
-            rate,
-            THRESHOLD,
-        ),
-        Err(ProjectionError::FindingRuleMismatch)
-    );
-    assert_eq!(
-        project_savings_batch(
-            &view,
-            &safe,
-            &[(
+        for (check, current_finding, valid) in [
+            (CheckId::IdleEndpoint, current, idle_valid),
+            (
                 CheckId::OversizedInferenceMinimum,
-                current,
-                idle_valid,
-                rate,
-                THRESHOLD
-            ),],
-        ),
-        Err(ProjectionError::FindingRuleMismatch)
-    );
-    assert_eq!(
-        project_savings_batch(
-            &view,
-            &safe,
-            &[(
-                CheckId::IdleEndpoint,
                 oversized,
                 oversized_valid,
-                rate,
-                THRESHOLD
-            ),],
-        ),
-        Err(ProjectionError::FindingRuleMismatch)
-    );
-    let wrong_subject = EndpointEvidence {
-        deployed_digest: Some([99; 32]),
-        ..idle_valid
-    };
-    assert_eq!(
-        project_savings_row(
-            CheckId::IdleEndpoint,
-            &view,
-            &safe,
-            current,
-            wrong_subject,
-            rate,
-            THRESHOLD,
-        ),
-        Err(ProjectionError::EvidenceBindingMismatch)
-    );
-
-    let overflow_oversized = EndpointEvidence {
-        invocations_per_minute: Some(5),
-        instance_hours_per_instance: Some(2),
-        deployed_instances: Some(2),
-        ..oversized_valid
-    };
-    assert_eq!(
-        project_savings_batch(
-            &view,
-            &safe,
-            &[
-                (CheckId::IdleEndpoint, current, idle_valid, rate, THRESHOLD,),
-                (
-                    CheckId::OversizedInferenceMinimum,
-                    oversized,
-                    overflow_oversized,
-                    RateQuote::unbound(Some(i128::MAX)),
-                    THRESHOLD,
+            ),
+        ] {
+            assert_eq!(
+                project_savings_batch(
+                    &view,
+                    &safe,
+                    &[
+                        (check, current_finding, valid, rate, THRESHOLD),
+                        (check, current_finding, valid, rate, THRESHOLD),
+                    ],
                 ),
-            ],
-        ),
-        Err(ProjectionError::NotPriced(Classification::NotAssessed(
-            NotAssessedReason::ArithmeticOverflow
-        )))
-    );
+                Err(ProjectionError::DuplicateBinding)
+            );
+        }
 
-    for (check, current_finding, valid) in [
-        (CheckId::IdleEndpoint, current, idle_valid),
-        (
-            CheckId::OversizedInferenceMinimum,
-            oversized,
-            oversized_valid,
-        ),
-    ] {
         assert_eq!(
             project_savings_batch(
                 &view,
                 &safe,
                 &[
-                    (check, current_finding, valid, rate, THRESHOLD),
-                    (check, current_finding, valid, rate, THRESHOLD),
+                    (CheckId::IdleEndpoint, current, idle_valid, rate, THRESHOLD,),
+                    (
+                        CheckId::OversizedInferenceMinimum,
+                        oversized,
+                        oversized_valid,
+                        rate,
+                        THRESHOLD,
+                    ),
                 ],
             ),
-            Err(ProjectionError::DuplicateBinding)
+            Err(ProjectionError::MissingAuthoritativeEvidence)
         );
-    }
-
-    assert_eq!(
-        project_savings_batch(
-            &view,
-            &safe,
-            &[
-                (CheckId::IdleEndpoint, current, idle_valid, rate, THRESHOLD,),
-                (
-                    CheckId::OversizedInferenceMinimum,
-                    oversized,
-                    oversized_valid,
-                    rate,
-                    THRESHOLD,
-                ),
-            ],
-        ),
-        Err(ProjectionError::MissingAuthoritativeEvidence)
-    );
+        Ok(())
+    };
+    run().unwrap_or_else(|error| panic!("public projection fixture failed: {error}"));
 }
