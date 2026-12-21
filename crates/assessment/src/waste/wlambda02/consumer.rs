@@ -3,7 +3,7 @@
 use super::{CheckId, Classification, LambdaEvidence, NotAssessedReason, classify};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, SavingsProjectionError,
+    BillingPeriod, SavingsInputError, SavingsProjectionError,
     SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
@@ -30,7 +30,7 @@ pub struct LambdaRecommendation {
     pub classification: Classification,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct BoundLambdaRecommendation<'view> {
     pub finding: FindingView<'view>,
     pub check: CheckId,
@@ -44,7 +44,7 @@ pub struct LambdaAssessment {
     publication: Vec<LambdaRecommendation>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct LambdaReportBatch<'view> {
     pub assessment: LambdaAssessment,
     pub bound_recommendations: Vec<BoundLambdaRecommendation<'view>>,
@@ -378,7 +378,7 @@ mod tests {
                 lookback_days: None,
                 alias_references: Some(if active { 1 } else { 0 }),
                 version_size_kib: Some(262_144),
-                storage_rate_per_gib_month: Some(400),
+                storage_rate_per_gib_month: None,
                 protected: false,
                 deployed_resource_digest: Some(subject),
             },
@@ -395,12 +395,10 @@ mod tests {
         let accepted = input([5; 32], CheckId::UnreferencedPublishedVersion, false);
         let success = assess(&[accepted, accepted], 30, 100);
         assert_eq!(success.results().len(), 1);
-        assert_eq!(success.publication().len(), 1);
+        assert!(success.publication().is_empty());
         assert_eq!(
-            success.publication()[0].classification,
-            Classification::Priced {
-                monthly_savings: 100
-            }
+            success.results()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
         let mut missing = accepted;
         missing.evidence.alias_references = None;
@@ -411,12 +409,50 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
         );
         let recovered = assess(&[accepted], 30, 100);
-        assert_eq!(recovered.publication().len(), 1);
+        assert!(recovered.publication().is_empty());
         assert_eq!(
-            recovered.publication()[0].classification,
-            Classification::Priced {
-                monthly_savings: 100
-            }
+            recovered.results()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        );
+    }
+
+    #[test]
+    fn two_public_check_ids_are_isolated_and_fresh() {
+        let function = input([11; 32], CheckId::UnusedFunctionHygiene, false);
+        let version = input([12; 32], CheckId::UnreferencedPublishedVersion, false);
+        let mixed = assess(&[function, version], 30, 100);
+        assert_eq!(mixed.results().len(), 2);
+        assert_eq!(mixed.results()[0].classification, Classification::Flagged);
+        assert_eq!(
+            mixed.results()[1].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        );
+        assert!(mixed.publication().is_empty());
+
+        let missing_function = LambdaInput {
+            evidence: LambdaEvidence {
+                invocations_over_lookback: None,
+                ..function.evidence
+            },
+            ..function
+        };
+        let failure = assess(&[function, missing_function, version], 30, 100);
+        assert_eq!(failure.results().len(), 2);
+        assert_eq!(
+            failure.results()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(
+            failure.results()[1].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        );
+
+        let recovered = assess(&[function, version], 30, 100);
+        assert_eq!(recovered.results().len(), 2);
+        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
+        assert_eq!(
+            recovered.results()[1].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 

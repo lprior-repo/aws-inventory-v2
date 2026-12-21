@@ -7,11 +7,10 @@
 //!   with proven zero invocations over a proven lookback at least the minimum
 //!   flag hygiene (cleanup guidance). A hygiene flag NEVER produces a billing
 //!   claim: the result is [`Classification::Flagged`], never `Priced`.
-//! - `wlambda02.unreferenced_published_version`: a published
-//!   `AWS::Lambda::Version` referenced by no alias and no invocation target,
-//!   whose retention costs provable version storage. The priced component is
-//!   the computed monthly storage cost itself, joined only on proven
-//!   quantities.
+//! - `wlambda02.unreferenced_published_version`: a deployed
+//!   `AWS::Lambda::Version` referenced by no alias. Storage size is retained
+//!   as evidence, but no savings are claimed until a production price adapter
+//!   establishes the applicable storage cost.
 //!
 //! Missing required evidence yields [`Classification::NotAssessed`] — unknown,
 //! never zero, never negative, never proof of completion. An active
@@ -55,8 +54,8 @@ pub struct LambdaEvidence {
     pub alias_references: Option<i128>,
     /// Provisioned version code size in whole KiB; `None` unobserved.
     pub version_size_kib: Option<i128>,
-    /// Monthly storage rate per GiB for published versions, proven from the
-    /// price list; `None` unresolved.
+    /// Retained Lambda version storage price; unresolved until a price-list
+    /// adapter is connected to this consumer.
     pub storage_rate_per_gib_month: Option<i128>,
     /// Reserved concurrency or retention policy holds the subject; when true,
     /// cleanup guidance is blocked.
@@ -99,19 +98,17 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     }
 }
 
-/// Every proven quantity must be non-negative; absent means unknown, not zero.
+/// Every observed usage or size quantity must be non-negative.
 #[verifier::opaque]
 pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
     opt_nonneg(e.invocations_over_lookback)
         && opt_nonneg(e.lookback_days)
         && opt_nonneg(e.alias_references)
         && opt_nonneg(e.version_size_kib)
-        && opt_nonneg(e.storage_rate_per_gib_month)
 }
 
-/// The single threshold decision for the priced version check: a strictly
-/// positive delta at or above the threshold flags; anything else does not.
-pub open spec fn threshold_classification_spec(delta: int, threshold: int) -> Classification {
+/// The single threshold decision for a separately proven monetary delta.
+pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
     if delta > 0 && delta >= threshold {
         Classification::Priced { monthly_savings: delta }
     } else {
@@ -120,7 +117,7 @@ pub open spec fn threshold_classification_spec(delta: int, threshold: int) -> Cl
 }
 
 /// The either-side invariant for every delta/threshold pair.
-pub open spec fn either_side(delta: int, threshold: int) -> bool {
+pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
     match threshold_classification_spec(delta, threshold) {
         Classification::Priced { monthly_savings } => {
             monthly_savings == delta && delta > 0 && delta >= threshold
@@ -132,16 +129,11 @@ pub open spec fn either_side(delta: int, threshold: int) -> bool {
     }
 }
 
-/// Monthly storage cost of one unreferenced published version.
-pub open spec fn version_storage_delta_spec(size_kib: int, rate: int) -> int {
-    (size_kib * rate) / 1_048_576
-}
 
 /// Classification for the unused-function-hygiene ID, mirroring the cargo
 /// ordering exactly: identity, kind eligibility, protection, invocations,
 /// lookback, minimum-lookback threshold, zero-invocation signal.
-#[verifier::opaque]
-pub open spec fn classify_hygiene_spec(e: LambdaEvidence, min_lookback_days: int) -> Classification {
+pub open spec fn classify_hygiene_spec(e: LambdaEvidence, min_lookback_days: i128) -> Classification {
     if e.deployed_resource_digest.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     } else if e.resource_kind != ResourceKind::Function {
@@ -170,11 +162,11 @@ pub open spec fn classify_hygiene_spec(e: LambdaEvidence, min_lookback_days: int
 }
 
 /// Classification for the unreferenced-published-version ID: identity, kind
-/// eligibility, protection, references, then the priced storage delta.
-#[verifier::opaque]
+/// eligibility, protection and references. Storage remains unpriced until a
+/// production price-index adapter can establish the monetary unit.
 pub open spec fn classify_version_spec(
     e: LambdaEvidence,
-    threshold: int,
+    threshold: i128,
 ) -> Classification {
     if e.deployed_resource_digest.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
@@ -195,23 +187,11 @@ pub open spec fn classify_version_spec(
                         None => {
                             Classification::NotAssessed(NotAssessedReason::MissingVersionSize)
                         }
-                        Some(size_kib) => match e.storage_rate_per_gib_month {
-                            None => Classification::NotAssessed(
-                                NotAssessedReason::MissingStorageRate,
-                            ),
-                            Some(rate) => {
-                                if size_kib < 0 || rate < 0 {
-                                    Classification::NotAssessed(
-                                        NotAssessedReason::InvalidQuantity,
-                                    )
-                                } else if size_kib * rate > 170141183460469231731687303715884105727 {
-                                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                                } else {
-                                    threshold_classification_spec(
-                                        version_storage_delta_spec(size_kib, rate),
-                                        threshold,
-                                    )
-                                }
+                        Some(size_kib) => {
+                            if size_kib < 0 {
+                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                            } else {
+                                Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
                             }
                         },
                     }
@@ -222,12 +202,11 @@ pub open spec fn classify_version_spec(
 }
 
 /// One (check, subject) classification, mirroring cargo `classify` exactly.
-#[verifier::opaque]
 pub open spec fn classify_spec(
     check: CheckId,
     e: LambdaEvidence,
-    min_lookback_days: int,
-    threshold: int,
+    min_lookback_days: i128,
+    threshold: i128,
 ) -> Classification {
     if !quantities_valid_spec(e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -287,8 +266,8 @@ pub struct LambdaEvidence {
     pub alias_references: Option<i128>,
     /// Proven version code size in whole KiB; `None` unobserved.
     pub version_size_kib: Option<i128>,
-    /// Monthly storage rate per GiB for published versions, proven from the
-    /// price list; `None` unresolved.
+    /// Retained Lambda version storage price; unresolved until a price-list
+    /// adapter is connected to this consumer.
     pub storage_rate_per_gib_month: Option<i128>,
     /// Reserved concurrency or retention policy holds the subject.
     pub protected: bool,
@@ -338,7 +317,7 @@ pub enum Classification {
     NotEligible,
 }
 
-/// Every proven quantity must be non-negative; absent means unknown, not zero.
+/// Every observed usage or size quantity must be non-negative; absent price is not an input.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid_spec(e),
@@ -354,7 +333,6 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
         && opt_nonneg(e.lookback_days)
         && opt_nonneg(e.alias_references)
         && opt_nonneg(e.version_size_kib)
-        && opt_nonneg(e.storage_rate_per_gib_month)
 }
 
 /// The single threshold decision: a strictly positive delta at or above the
@@ -375,27 +353,9 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
     }
 }
 
-/// Monthly storage cost of one unreferenced published version, in whole USD
-/// micros: `size_kib * rate_per_gib_month / 1_048_576`. Overflow-checked.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match result {
-        Ok(delta) => delta == version_storage_delta_spec(size_kib, rate),
-        Err(_) => size_kib.checked_mul(rate).is_none(),
-    },
-))]
-fn version_storage_delta(size_kib: i128, rate: i128) -> Result<i128, NotAssessedReason> {
-    size_kib
-        .checked_mul(rate)
-        .ok_or(NotAssessedReason::ArithmeticOverflow)?
-        .checked_div(1_048_576)
-        .ok_or(NotAssessedReason::ArithmeticOverflow)
-}
-
 /// Classify one subject against one check. `NotEligible` when the subject kind
 /// does not match, is invoked/referenced, or is protected; `NotAssessed` when
-/// required evidence is missing; otherwise the hygiene flag or the priced
-/// storage delta decides.
+/// required evidence is missing; otherwise the hygiene flag is returned.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, min_lookback_days, threshold),
@@ -406,7 +366,6 @@ pub fn classify(
     min_lookback_days: i128,
     threshold: i128,
 ) -> Classification {
-    proof! { reveal(classify_spec); }
     if !quantities_valid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
@@ -421,7 +380,6 @@ pub fn classify(
     result == classify_hygiene_spec(e, min_lookback_days),
 ))]
 fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classification {
-    proof! { reveal(classify_hygiene_spec); }
     if e.deployed_resource_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
     }
@@ -460,7 +418,6 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
     result == classify_version_spec(e, threshold),
 ))]
 fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
-    proof! { reveal(classify_version_spec); }
     if e.deployed_resource_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
     }
@@ -486,16 +443,10 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingVersionSize),
     };
-    let rate = match e.storage_rate_per_gib_month {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
-    };
-    if size_kib < 0 || rate < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    match version_storage_delta(size_kib, rate) {
-        Ok(delta) => threshold_classification(delta, threshold),
-        Err(reason) => Classification::NotAssessed(reason),
+    if size_kib < 0 {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else {
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     }
 }
 
@@ -538,14 +489,12 @@ mod tests {
         LambdaEvidence {
             alias_references: Some(references),
             version_size_kib: Some(20_971_520),
-            storage_rate_per_gib_month: Some(6_291_456),
+            storage_rate_per_gib_month: None,
             ..deployed_version()
         }
     }
 
-    /// 20 GiB of published version storage at the proven rate: the priced
-    /// component is the storage cost itself.
-    fn priced_version() -> LambdaEvidence {
+    fn unreferenced_version() -> LambdaEvidence {
         referenced_version(0)
     }
 
@@ -565,19 +514,17 @@ mod tests {
     }
 
     #[test]
-    fn unreferenced_version_prices_its_id_only() {
-        // 20 GiB @ 6_291_456 micros/GiB-mo => 20 * 6_291_456 = 125_829_120 micros.
+    fn unreferenced_version_is_unassessed_until_a_price_adapter_exists() {
+        // Even a claimed input rate is not trusted without a connected production adapter.
         let c = classify(
             CheckId::UnreferencedPublishedVersion,
-            priced_version(),
+            unreferenced_version(),
             MIN_LOOKBACK_DAYS,
             THRESHOLD,
         );
         assert_eq!(
             c,
-            Classification::Priced {
-                monthly_savings: 125_829_120
-            }
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 
@@ -779,7 +726,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnusedFunctionHygiene,
-                priced_version(),
+                unreferenced_version(),
                 MIN_LOOKBACK_DAYS,
                 THRESHOLD
             ),
@@ -839,13 +786,11 @@ mod tests {
     }
 
     #[test]
-    fn version_threshold_exact_equality_flags() {
-        // size 262_144 KiB (256 GiB) @ 400 micros/KiB-equivalent rate:
-        // delta = 262_144 * rate / 1_048_576 == threshold exactly.
+    fn version_with_size_but_no_production_rate_is_not_assessed() {
         let e = LambdaEvidence {
             alias_references: Some(0),
             version_size_kib: Some(262_144),
-            storage_rate_per_gib_month: Some(400),
+            storage_rate_per_gib_month: None,
             ..deployed_version()
         };
         assert_eq!(
@@ -855,15 +800,26 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 100
             ),
-            Classification::Priced {
-                monthly_savings: 100
-            }
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        );
+    }
+
+    #[test]
+    fn supplied_rate_without_connected_adapter_is_still_not_assessed() {
+        let e = LambdaEvidence {
+            alias_references: Some(0),
+            version_size_kib: Some(262_144),
+            storage_rate_per_gib_month: Some(400),
+            ..deployed_version()
+        };
+        assert_eq!(
+            classify(CheckId::UnreferencedPublishedVersion, e, MIN_LOOKBACK_DAYS, THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 
     #[test]
     fn version_threshold_one_below_does_not_flag() {
-        // delta = 262_144 * 400 / 1_048_576 = 100; one micros less => 99.
         let e = LambdaEvidence {
             alias_references: Some(0),
             version_size_kib: Some(262_144),
@@ -877,7 +833,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 100
             ),
-            Classification::BelowThreshold { delta: 99 }
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 
@@ -904,7 +860,7 @@ mod tests {
     fn protected_version_gets_no_guidance() {
         let e = LambdaEvidence {
             protected: true,
-            ..priced_version()
+            ..unreferenced_version()
         };
         assert_eq!(
             classify(
@@ -918,6 +874,25 @@ mod tests {
     }
 
     // ---- invalid quantities and no double counting ----
+
+    #[test]
+    fn unconnected_storage_rate_does_not_change_version_assessment() {
+        let evidence = LambdaEvidence {
+            alias_references: Some(0),
+            version_size_kib: Some(1_048_576),
+            storage_rate_per_gib_month: Some(i128::MAX),
+            ..deployed_version()
+        };
+        assert_eq!(
+            classify(
+                CheckId::UnreferencedPublishedVersion,
+                evidence,
+                MIN_LOOKBACK_DAYS,
+                THRESHOLD
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        );
+    }
 
     #[test]
     fn negative_quantities_are_invalid_never_negative_savings() {
@@ -936,7 +911,7 @@ mod tests {
         );
         let e = LambdaEvidence {
             alias_references: Some(-1),
-            ..priced_version()
+            ..unreferenced_version()
         };
         assert_eq!(
             classify(
@@ -949,7 +924,7 @@ mod tests {
         );
         let e = LambdaEvidence {
             version_size_kib: Some(-1),
-            ..priced_version()
+            ..unreferenced_version()
         };
         assert_eq!(
             classify(
@@ -962,7 +937,7 @@ mod tests {
         );
         let e = LambdaEvidence {
             storage_rate_per_gib_month: Some(-1),
-            ..priced_version()
+            ..unreferenced_version()
         };
         assert_eq!(
             classify(
@@ -990,7 +965,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 THRESHOLD
             ),
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 
@@ -1011,7 +986,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 0
             ),
-            Classification::BelowThreshold { delta: 0 }
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 

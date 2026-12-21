@@ -21,7 +21,7 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         result.version_size_kib == None,
         result.storage_rate_per_gib_month == None,
         !result.protected,
-        result.deployed_resource_digest == Some([7;32]),
+        result.deployed_resource_digest == Some([7u8; 32]),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Function,
@@ -31,7 +31,7 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         version_size_kib: None,
         storage_rate_per_gib_month: None,
         protected: false,
-        deployed_resource_digest: Some([7;32]),
+        deployed_resource_digest: Some([7u8; 32]),
     }
 }
 
@@ -48,7 +48,7 @@ pub exec fn ver_evidence(
         result.version_size_kib == size_kib,
         result.storage_rate_per_gib_month == rate,
         !result.protected,
-        result.deployed_resource_digest == Some([9;32]),
+        result.deployed_resource_digest == Some([9u8; 32]),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Version,
@@ -58,7 +58,7 @@ pub exec fn ver_evidence(
         version_size_kib: size_kib,
         storage_rate_per_gib_month: rate,
         protected: false,
-        deployed_resource_digest: Some([9;32]),
+        deployed_resource_digest: Some([9u8; 32]),
     }
 }
 
@@ -70,16 +70,16 @@ fn proves_unused_function_flagged_executable() {
     assert(result == Classification::Flagged);
 }
 
-/// Executable linkage for the priced version ID through the same single
+/// Executable linkage for the unpriced version ID through the same single
 /// executable body.
-fn proves_unreferenced_version_priced_executable() {
+fn proves_unreferenced_version_without_price_is_unassessed_executable() {
     let result = classify(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144), Some(400)),
+        ver_evidence(Some(0), Some(262_144), None),
         30,
         100,
     );
-    assert(result == Classification::Priced { monthly_savings: 100 });
+    assert(result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
 }
 
 /// Deployed unused-function example: 0 invocations over a proven 30-day
@@ -90,16 +90,15 @@ fn witness_unused_function_flagged() {
         == Classification::Flagged);
 }
 
-/// Deployed unreferenced-version example: 0 alias references,
-/// 262_144 KiB (256 GiB) @ 400 micros/KiB-rate => delta exactly 100 >= 100
-/// threshold => Priced(100), the version ID only.
-fn witness_unreferenced_version_priced() {
+/// Deployed unreferenced-version example: with no connected production price
+/// adapter, complete structural evidence remains unassessed and unpriced.
+fn witness_unreferenced_version_without_price() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144), Some(400)),
+        ver_evidence(Some(0), Some(262_144), None),
         30,
         100,
-    ) == Classification::Priced { monthly_savings: 100 });
+    ) == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
 }
 
 /// Removing a required field: no invocation observation makes the hygiene
@@ -121,7 +120,7 @@ fn witness_missing_lookback_not_assessed() {
 fn witness_missing_references_not_assessed() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(None, Some(262_144), Some(400)),
+        ver_evidence(None, Some(262_144), None),
         30,
         100,
     ) == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
@@ -149,7 +148,7 @@ fn witness_invoked_function_not_eligible() {
 fn witness_referenced_version_not_eligible() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(1), Some(262_144), Some(400)),
+        ver_evidence(Some(1), Some(262_144), None),
         30,
         100,
     ) == Classification::NotEligible);
@@ -166,7 +165,7 @@ fn witness_check_isolation() {
     ) == Classification::NotEligible);
     assert(classify_spec(
         CheckId::UnusedFunctionHygiene,
-        ver_evidence(Some(0), Some(262_144), Some(400)),
+        ver_evidence(Some(0), Some(262_144), None),
         30,
         100,
     ) == Classification::NotEligible);
@@ -174,8 +173,8 @@ fn witness_check_isolation() {
 
 /// Hygiene never prices, for every evidence combination: no threshold
 /// turns a hygiene flag into a billing claim.
-fn witness_hygiene_never_prices() {
-    assert(forall|e: LambdaEvidence, min_lookback: int, threshold: int|
+pub fn witness_hygiene_never_prices() {
+    assert(forall|e: LambdaEvidence, min_lookback: i128, threshold: i128|
         match classify_spec(CheckId::UnusedFunctionHygiene, e, min_lookback, threshold) {
             Classification::Priced { .. } => false,
             Classification::BelowThreshold { .. } => false,
@@ -187,12 +186,12 @@ fn witness_hygiene_never_prices() {
 /// pair: Priced iff delta >= threshold and savings == delta.
 fn witness_threshold_either_side_symbolic()
     ensures
-        forall|delta: int, threshold: int| either_side(delta, threshold),
+        forall|delta: i128, threshold: i128| either_side(delta, threshold),
 {
-    assert forall|delta: int, threshold: int| either_side(delta, threshold) by {
+    assert forall|delta: i128, threshold: i128| either_side(delta, threshold) by {
         reveal(threshold_classification_spec);
     }
-    assert(forall|delta: int, threshold: int| either_side(delta, threshold));
+    assert(forall|delta: i128, threshold: i128| either_side(delta, threshold));
 }
 
 /// Boundary exactness on concrete values: == flags, one below does not.
@@ -208,7 +207,7 @@ fn witness_protected_blocked() {
         == Classification::NotEligible);
     let protected_ver = LambdaEvidence {
         protected: true,
-        ..ver_evidence(Some(0), Some(262_144), Some(400))
+        ..ver_evidence(Some(0), Some(262_144), None)
     };
     assert(classify_spec(CheckId::UnreferencedPublishedVersion, protected_ver, 30, 100)
         == Classification::NotEligible);
@@ -219,10 +218,10 @@ fn witness_protected_blocked() {
 fn witness_zero_delta_zero_threshold() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(0), Some(400)),
+        ver_evidence(Some(0), Some(0), None),
         30,
         0,
-    ) == Classification::BelowThreshold { delta: 0 });
+    ) == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
 }
 
 /// Executable linkage for the fail-closed adverse case: the single
@@ -231,7 +230,7 @@ fn witness_zero_delta_zero_threshold() {
 fn proves_missing_references_fail_closed_executable() {
     let result = classify(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(None, Some(262_144), Some(400)),
+        ver_evidence(None, Some(262_144), None),
         30,
         100,
     );

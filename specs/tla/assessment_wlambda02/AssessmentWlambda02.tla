@@ -11,9 +11,9 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"hygiene", "version"}
 Kinds == {"function", "version"}
-Classifications == {"flagged", "priced", "below-threshold", "not-assessed", "not-eligible"}
+Classifications == {"flagged", "not-assessed", "not-eligible"}
 Missing == -1
-RateDomain == {Missing, 400, 6291456}
+EvidenceFields == {"kind", "invocations", "lookback", "references", "size", "rate", "protected"}
 InvocationDomain == {Missing, 0, 1, 5}
 LookbackDomain == {Missing, 29, 30, 60}
 SizeDomain == {Missing, 0, 262144, 20971520}
@@ -21,7 +21,6 @@ RefDomain == {Missing, 0, 1}
 
 MinLookbackDays == 30
 Threshold == 100
-MicrosPerGib == 1048576
 
 KindOf(check) == IF check = "hygiene" THEN "function" ELSE "version"
 
@@ -40,27 +39,27 @@ NoLookbackFn == Input("hygiene", Evidence("function", 0, Missing, Missing, Missi
 ProtectedFn == Input("hygiene", Evidence("function", 0, 30, Missing, Missing, Missing, TRUE))
 UnrefVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, 400, FALSE))
 JustBelowVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, 399, FALSE))
-RefVersion == Input("version", Evidence("version", Missing, Missing, 1, 262144, 400, FALSE))
-NoRefsVersion == Input("version", Evidence("version", Missing, Missing, Missing, 262144, 400, FALSE))
+RefVersion == Input("version", Evidence("version", Missing, Missing, 1, 262144, Missing, FALSE))
+NoRefsVersion == Input("version", Evidence("version", Missing, Missing, Missing, 262144, Missing, FALSE))
 NoRateVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, FALSE))
 ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 400, FALSE))
-ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, 400, TRUE))
+ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, TRUE))
+NoInput == Input("hygiene", Evidence("function", Missing, Missing, Missing, Missing, Missing, FALSE))
 AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackFn,
               ProtectedFn, UnrefVersion, JustBelowVersion, RefVersion, NoRefsVersion,
-              NoRateVersion, ZeroSizeVersion, ProtectedVersion}
+              NoRateVersion, ZeroSizeVersion, ProtectedVersion, NoInput}
 
 OptVal(name, value) == IF value = Missing THEN "absent" ELSE "present"
 
 Eligible(input) == input.e.kind = KindOf(input.check) /\ ~input.e.protected
 
 QuantitiesValid(input) ==
-    /\ input.e.invocations >= 0
-    /\ input.e.lookback >= 0
-    /\ input.e.references >= 0
-    /\ input.e.size >= 0
-    /\ input.e.rate >= 0
+     /\ (input.e.invocations = Missing \/ input.e.invocations >= 0)
+     /\ (input.e.lookback = Missing \/ input.e.lookback >= 0)
+     /\ (input.e.references = Missing \/ input.e.references >= 0)
+     /\ (input.e.size = Missing \/ input.e.size >= 0)
+     /\ (input.e.rate = Missing \/ input.e.rate >= 0)
 
-Delta(input) == (input.e.size * input.e.rate) \div MicrosPerGib
 
 Classify(input) ==
     IF ~QuantitiesValid(input)
@@ -81,26 +80,20 @@ Classify(input) ==
                    THEN "not-assessed"
                    ELSE IF input.e.references > 0
                         THEN "not-eligible"
-                        ELSE IF input.e.size = Missing
-                             THEN "not-assessed"
-                             ELSE IF input.e.rate = Missing
-                                  THEN "not-assessed"
-                                  ELSE IF Delta(input) > 0 /\ Delta(input) >= input.threshold
-                                       THEN "priced"
-                                       ELSE "below-threshold"
+                        ELSE "not-assessed"
 
-PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+Savings(input) == 0
 Flagged(input) == Classify(input) = "flagged"
 
 Result(input) ==
     [classification |-> Classify(input),
-     savings |-> PricedSavings(input),
+     savings |-> Savings(input),
      input |-> input]
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("", Evidence("function", Missing, Missing, Missing, Missing, Missing, FALSE))]
+     input |-> NoInput]
 
 Calls ==
     CASE Scenario = "happy" -> <<UnusedFn, UnrefVersion>>
@@ -157,14 +150,15 @@ TypeOK ==
     /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
 
 EvidenceTypes ==
-    /\ \A input \in AllInputs :
+    \A input \in AllInputs :
          /\ input.check \in Checks
+         /\ DOMAIN input.e = EvidenceFields
          /\ input.e.kind \in Kinds
          /\ input.e.invocations \in InvocationDomain
          /\ input.e.lookback \in LookbackDomain
          /\ input.e.references \in RefDomain
          /\ input.e.size \in SizeDomain
-         /\ input.e.rate \in RateDomain
+         /\ input.e.rate \in {Missing, -1, 399, 400, 6291456}
          /\ input.e.protected \in BOOLEAN
          /\ input.min_lookback = MinLookbackDays
          /\ input.threshold = Threshold
@@ -174,9 +168,10 @@ EligibilityIsolatesCheck ==
         (input.e.kind # KindOf(input.check) => Classify(input) = "not-eligible")
     /\ Classify(UnusedFn) = "flagged"
     /\ Classify(InvokedFn) = "not-eligible"
-    /\ Classify(UnrefVersion) = "priced"
+    /\ Classify(UnrefVersion) = "not-assessed"
+    /\ Classify(JustBelowVersion) = "not-assessed"
     /\ Classify(RefVersion) = "not-eligible"
-    /\ Classify(ZeroSizeVersion) = "below-threshold"
+    /\ Classify(ZeroSizeVersion) = "not-assessed"
 
 HygieneNeverPrices ==
     \A input \in AllInputs :
@@ -185,7 +180,7 @@ HygieneNeverPrices ==
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
-        (Classify(input) \in {"not-assessed", "not-eligible"} => PricedSavings(input) = 0)
+        (Classify(input) \in {"not-assessed", "not-eligible"} => Savings(input) = 0)
     /\ Classify(NoInvocationsFn) = "not-assessed"
     /\ Classify(NoLookbackFn) = "not-assessed"
     /\ Classify(NoRefsVersion) = "not-assessed"
@@ -196,11 +191,12 @@ NotAssessedHasNoSavings ==
     /\ Classify(ProtectedVersion) = "not-eligible"
     /\ Classify(ShortLookbackFn) = "not-eligible"
 
-PricedSavingsEqualsDelta ==
+NoClaimWithoutAssessment ==
+    \A input \in AllInputs : Savings(input) = 0
+
+VersionPricingUnavailable ==
     \A input \in AllInputs :
-        Classify(input) = "priced" => PricedSavings(input) = Delta(input)
-    /\ Delta(UnrefVersion) = 100
-    /\ Delta(JustBelowVersion) = 99
+        input.check = "version" => Classify(input) \in {"not-assessed", "not-eligible"}
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -234,11 +230,11 @@ HappyWitness ==
     /\ history[1].classification = "flagged"
     /\ history[1].savings = 0
     /\ history[2] = Result(UnrefVersion)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 100
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<100>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -246,8 +242,8 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 3
     /\ history[1] = Result(UnrefVersion)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[2] = Result(NoRefsVersion)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -268,14 +264,14 @@ EdgeWitness ==
     /\ history[2] = Result(UnusedFn)
     /\ history[2].classification = "flagged"
     /\ history[3] = Result(JustBelowVersion)
-    /\ history[3].classification = "below-threshold"
+    /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
     /\ history[4] = Result(UnrefVersion)
-    /\ history[4].classification = "priced"
-    /\ history[4].savings = 100
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
     /\ public_result = history[4]
     /\ consumer_result = history[4]
-    /\ publication = <<100>>
+    /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

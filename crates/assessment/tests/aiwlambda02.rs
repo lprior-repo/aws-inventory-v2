@@ -53,7 +53,7 @@ fn input(check: CheckId, key: &ResourceKey, active: bool) -> LambdaInput {
             lookback_days: None,
             alias_references: Some(if active { 1 } else { 0 }),
             version_size_kib: Some(262_144),
-            storage_rate_per_gib_month: Some(400),
+            storage_rate_per_gib_month: None,
             protected: false,
             deployed_resource_digest: Some(subject),
         },
@@ -221,25 +221,23 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-1")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, 41, AmountBasis::Gross { usd_micros: 100 })?;
+    let finding = finding(&accepted, &key, 41, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
 
     let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30, 100);
     assert_eq!(success.results().len(), 1);
     assert_eq!(bound.len(), 1);
-    assert_eq!(publication.len(), 1);
+    assert!(publication.is_empty());
     assert_eq!(success.results()[0].subject, accepted.subject);
     assert_eq!(success.results()[0].check, check);
     assert_eq!(
         bound[0].classification,
-        Classification::Priced {
-            monthly_savings: 100
-        }
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert_projection(&bound[0], &accepted, &key, 41);
-    let expected = format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n");
+    let expected = SAVINGS_CSV_HEADER.to_owned();
     assert_eq!(
-        project_savings(&view, &success, &bound, Some("0.000100"))?,
+        project_savings(&view, &success, &bound, None)?,
         expected
     );
 
@@ -271,9 +269,9 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
 
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
-    assert_eq!(recovered_publication.len(), 1);
+    assert!(recovered_publication.is_empty());
     assert_eq!(
-        project_savings(&view, &recovered, &recovered_bound, Some("0.000100"))?,
+        project_savings(&view, &recovered, &recovered_bound, None)?,
         expected
     );
     Ok(())
@@ -303,7 +301,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     );
     assert_eq!(
         savings_input(&view, &success, &bound[0], Some("0.000100"), "US"),
-        Err(SavingsInputError::InvalidCurrency)
+        Err(SavingsInputError::InvalidAmount)
     );
 
     let mut missing = accepted;
@@ -345,18 +343,15 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-report")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, 51, AmountBasis::Gross { usd_micros: 100 })?;
+    let finding = finding(&accepted, &key, 51, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
     let safe = safe_report(&view)?;
 
     let success = assess_view_and_project(&view, &safe, &[accepted, accepted], 30, 100)?;
     assert_eq!(success.assessment.results().len(), 1);
     assert_eq!(success.bound_recommendations.len(), 1);
-    assert_eq!(success.publication.len(), 1);
-    assert_eq!(
-        success.savings_csv,
-        format!("{SAVINGS_CSV_HEADER},0.000100,USD,monthly,known\r\n")
-    );
+    assert!(success.publication.is_empty());
+    assert_eq!(success.savings_csv, SAVINGS_CSV_HEADER);
 
     let mut adverse = accepted;
     adverse.evidence.alias_references = None;
@@ -369,7 +364,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = assess_view_and_project(&view, &safe, &[accepted], 30, 100)?;
-    assert_eq!(recovered.publication.len(), 1);
+    assert!(recovered.publication.is_empty());
     assert_eq!(recovered.savings_csv, success.savings_csv);
 
     let hygiene_check = CheckId::UnusedFunctionHygiene;
@@ -416,12 +411,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let version_check = CheckId::UnreferencedPublishedVersion;
     let version_key = resource(version_check, "lambda-version-2")?;
     let accepted_version = input(version_check, &version_key, false);
-    let version_finding = finding(
-        &accepted_version,
-        &version_key,
-        43,
-        AmountBasis::Gross { usd_micros: 100 },
-    )?;
+    let version_finding = finding(&accepted_version, &version_key, 43, AmountBasis::Absent)?;
     let version_view = view_for(&version_finding, &version_key)?;
 
     let mut below = accepted_version;
@@ -430,7 +420,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
         assess_view(&version_view, &[below], 30, 100);
     assert_eq!(
         below_assessment.results()[0].classification,
-        Classification::BelowThreshold { delta: 99 }
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert!(below_publication.is_empty());
     assert_eq!(
@@ -500,7 +490,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     let key = resource(check, "lambda-version-conflict")?;
     let accepted = input(check, &key, false);
     let active = input(check, &key, true);
-    let finding = finding(&accepted, &key, 45, AmountBasis::Gross { usd_micros: 100 })?;
+    let finding = finding(&accepted, &key, 45, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
     let unrelated_key = resource(check, "lambda-version-unrelated")?;
     let unrelated = input(check, &unrelated_key, false);
@@ -521,12 +511,9 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
             .expect("unrelated subject must be preserved");
         assert_eq!(
             unrelated_result.classification,
-            Classification::Priced {
-                monthly_savings: 100
-            }
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
-        assert_eq!(assessment.publication().len(), 1);
-        assert_eq!(assessment.publication()[0].subject, unrelated.subject);
+        assert!(assessment.publication().is_empty());
         assert!(bound.is_empty());
         assert!(publication.is_empty());
         assert_eq!(
@@ -553,14 +540,14 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
         assess_view(&view, &[accepted, accepted], 30, 100);
     assert_eq!(deduplicated.results().len(), 1);
     assert_eq!(deduplicated_bound.len(), 1);
-    assert_eq!(deduplicated_publication.len(), 1);
+    assert!(deduplicated_publication.is_empty());
 
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
-    assert_eq!(recovered_publication.len(), 1);
+    assert!(recovered_publication.is_empty());
     assert_eq!(
-        project_savings(&view, &recovered, &recovered_bound, Some("0.000100"))?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n")
+        project_savings(&view, &recovered, &recovered_bound, None)?,
+        SAVINGS_CSV_HEADER
     );
     Ok(())
 }
@@ -570,30 +557,27 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-ambiguous-version")?;
     let accepted = input(check, &key, false);
-    let first = finding(&accepted, &key, 51, AmountBasis::Gross { usd_micros: 100 })?;
-    let second = finding(&accepted, &key, 52, AmountBasis::Gross { usd_micros: 100 })?;
+    let first = finding(&accepted, &key, 51, AmountBasis::Absent)?;
+    let second = finding(&accepted, &key, 52, AmountBasis::Absent)?;
 
     let single_view = view_for(&first, &key)?;
     let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30, 100);
     assert_eq!(bound.len(), 1);
-    assert_eq!(publication.len(), 1);
+    assert!(publication.is_empty());
     let valid = bound[0];
-    assert!(savings_input(&single_view, &assessment, &valid, Some("0.000101"), "USD",).is_err());
+    assert_eq!(
+        valid.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
+    assert!(savings_input(&single_view, &assessment, &valid, None, "USD")?.is_none());
+    assert!(savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD").is_err());
+
     let wrong_classification = BoundLambdaRecommendation {
         finding: valid.finding,
         check,
-        classification: Classification::BelowThreshold { delta: 99 },
+        classification: Classification::Flagged,
     };
-    assert!(
-        savings_input(
-            &single_view,
-            &assessment,
-            &wrong_classification,
-            Some("0.000100"),
-            "USD",
-        )
-        .is_err()
-    );
+    assert!(savings_input(&single_view, &assessment, &wrong_classification, None, "USD").is_err());
 
     let findings = [&first, &second];
     let ambiguous_view = view_for_many(&findings, &key)?;
@@ -621,18 +605,9 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
             .is_err()
         );
     }
-
     assert_eq!(
-        savings_input(&single_view, &assessment, &valid, Some("0.000100"), "EUR",),
-        Err(SavingsInputError::InvalidCurrency),
-        "USD-denominated Lambda savings must not be relabeled as EUR"
-    );
-    let recovered = savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD")?
-        .expect("matching currency recovers the valid recommendation");
-    assert_eq!(recovered.currency().as_str(), "USD");
-    assert_eq!(
-        project_savings(&single_view, &assessment, &[valid], Some("0.000100"))?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n")
+        project_savings(&single_view, &assessment, &[valid], None)?,
+        SAVINGS_CSV_HEADER
     );
     Ok(())
 }
