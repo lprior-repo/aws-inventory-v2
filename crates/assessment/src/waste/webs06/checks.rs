@@ -487,11 +487,7 @@ impl EbsRates {
     /// Resolve standard-magnetic and gp3 storage rates from the exact regional
     /// AWS Price List offers effective at `at`. A missing, ambiguous, foreign
     /// currency, stale, or non-GB-month offer remains absent and cannot price.
-    pub fn from_price_index(
-        index: &PriceIndex,
-        region: &Region,
-        at: PriceInstant,
-    ) -> Self {
+    pub fn from_price_index(index: &PriceIndex, region: &Region, at: PriceInstant) -> Self {
         let source = resolve_gib_month_rate(index, region, at, Currency::USD, "standard");
         let target = resolve_gib_month_rate(index, region, at, Currency::USD, "gp3");
         Self {
@@ -516,12 +512,18 @@ impl EbsRates {
     /// Explicit test-only absence states exercise the resolver's fail-closed behavior.
     #[cfg(test)]
     pub(crate) const fn without_magnetic_rate() -> Self {
-        Self { magnetic_per_gib_month: None, gp3_per_gib_month: Some(8) }
+        Self {
+            magnetic_per_gib_month: None,
+            gp3_per_gib_month: Some(8),
+        }
     }
 
     #[cfg(test)]
     pub(crate) const fn without_gp3_rate() -> Self {
-        Self { magnetic_per_gib_month: Some(10), gp3_per_gib_month: None }
+        Self {
+            magnetic_per_gib_month: Some(10),
+            gp3_per_gib_month: None,
+        }
     }
     /// Test/proof-only fixture rates. Production code cannot construct raw
     /// rates and must use the PriceIndex resolver above.
@@ -573,7 +575,9 @@ fn resolve_gib_month_rate(
         }
         let mut rate_code = None;
         for rate in offer.rates() {
-            let Some(typed) = rate.as_rate() else { continue };
+            let Some(typed) = rate.as_rate() else {
+                continue;
+            };
             if rate.term_type() != "OnDemand"
                 || typed.unit() != Unit::GBMonth
                 || typed.amount().currency() != currency
@@ -595,7 +599,9 @@ fn resolve_gib_month_rate(
     }
     let (offer, dimension_code) = selected?;
     let mut dimensions: Vec<(&str, &str)> = Vec::new();
-    dimensions.try_reserve_exact(offer.dimensions().len()).ok()?;
+    dimensions
+        .try_reserve_exact(offer.dimensions().len())
+        .ok()?;
     dimensions.extend(
         offer
             .dimensions()
@@ -620,12 +626,12 @@ fn resolve_gib_month_rate(
     if rate.unit() != Unit::GBMonth || rate.amount().currency() != Currency::USD {
         return None;
     }
-    let one_gib_month = UsageQuantity::new(
-        Unit::GBMonth,
-        DecimalScaled::from_scaled(10_000_000_000),
-    )
-    .ok()?;
-    let amount = price_quantity(rate, one_gib_month).ok()?.amount().scaled_units();
+    let one_gib_month =
+        UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000)).ok()?;
+    let amount = price_quantity(rate, one_gib_month)
+        .ok()?
+        .amount()
+        .scaled_units();
     (amount >= 0 && amount % 10_000 == 0).then_some(amount / 10_000)
 }
 
@@ -928,10 +934,10 @@ pub fn finding_for(
     }
 }
 
-/// Evaluate every volume against both IDs, emitting at most one item per
-/// (volume, check): duplicate evidence for the same subject collapses to its
-/// first occurrence, so double counting cannot arise from a repeated
-/// observation.
+/// Evaluate every volume against both checks, emitting only applicable
+/// classifications and at most one item per (volume, check): duplicate
+/// evidence for the same subject collapses to its first occurrence, so double
+/// counting cannot arise from a repeated observation.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs06(
     volumes: &[VolumeEvidence],
@@ -947,7 +953,10 @@ pub fn evaluate_webs06(
                 continue;
             }
             seen.push(key);
-            items.push(finding_for(check, *vol, rates, threshold));
+            let finding = finding_for(check, *vol, rates, threshold);
+            if finding.classification != Classification::NotEligible {
+                items.push(finding);
+            }
         }
     }
     items
@@ -1505,13 +1514,28 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_emits_both_ids_for_one_volume_with_only_matching_priced() {
+    fn evaluate_emits_nothing_for_volume_outside_all_checks() {
+        let inapplicable = VolumeEvidence {
+            volume_id: VolumeId(3),
+            volume_type: VolumeType::Gp3,
+            provisioned_gib: 1000,
+            guest_filesystem: Some(FilesystemObservation {
+                used_gib: 100,
+                window_complete: true,
+            }),
+            lookback_hours: 24,
+            protection: Protection::Unprotected,
+        };
+        let items = evaluate_webs06(&[inapplicable], rates(), THRESHOLD);
+        assert!(items.is_empty());
+    }
+
+    #[test]
+    fn evaluate_emits_only_applicable_checks_for_one_volume() {
         let items = evaluate_webs06(&[standard_vol(100)], rates(), THRESHOLD);
-        assert_eq!(items.len(), 2);
+        assert_eq!(items.len(), 1);
         assert_eq!(items[0].check_id, CheckId::LegacyMagneticRateGap);
         assert_eq!(items[0].priced_monthly, Some(200));
-        assert_eq!(items[1].check_id, CheckId::OversizedFilesystem);
-        assert_eq!(items[1].priced_monthly, None);
     }
 
     #[test]
