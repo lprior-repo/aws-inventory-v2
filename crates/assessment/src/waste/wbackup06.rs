@@ -52,8 +52,6 @@ pub struct BackupEvidence {
     /// Candidate rate in minor currency units per GiB-month; no Backup source
     /// binding establishes it as authoritative for pricing.
     pub rate_per_gib_month: Option<i128>,
-    /// Candidate rate currency metadata; it is not a typed price-source binding.
-    pub rate_currency: Option<[u8; 3]>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -615,7 +613,6 @@ mod tests {
             stored_gib: Some(500),
             observed_days: Some(45),
             rate_per_gib_month: Some(25),
-            rate_currency: Some([b'U', b'S', b'D']),
         }
     }
     fn archive(id: u64) -> BackupEvidence {
@@ -626,7 +623,6 @@ mod tests {
             migration_completed: Some(false),
             archive_expired: Some(true),
             age_days: Some(91),
-            rate_currency: Some([b'U', b'S', b'D']),
             ..migration(id)
         }
     }
@@ -785,7 +781,6 @@ mod tests {
             (CheckId::TemporaryMigrationBackup, migration(45)),
             (CheckId::ExpiredAmiArchive, archive(46)),
         ] {
-            evidence.rate_currency = Some([b'E', b'U', b'R']);
             let finding = match check {
                 CheckId::TemporaryMigrationBackup => {
                     assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup
@@ -988,7 +983,6 @@ mod tests {
 
     fn evidence_with_price(mut evidence: BackupEvidence) -> BackupEvidence {
         evidence.rate_per_gib_month = Some(25);
-        evidence.rate_currency = Some([b'U', b'S', b'D']);
         evidence
     }
 
@@ -999,7 +993,6 @@ mod tests {
                 archive(93),
                 BackupEvidence {
                     stored_gib: Some(499),
-                    rate_currency: Some([b'U', b'S', b'D']),
                     ..archive(93)
                 },
                 Some(93),

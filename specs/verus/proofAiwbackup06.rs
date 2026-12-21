@@ -13,7 +13,7 @@ pub fn migration(id: u64, scope: u64) -> (ev: BackupEvidence)
             == Some(true) && ev.archive_expired == Some(false) && ev.dependent_resource_present
             == Some(false) && ev.protection_or_retention_active == Some(false) && ev.age_days
             == Some(30) && ev.stored_gib == Some(500) && ev.observed_days == Some(45)
-            && ev.rate_per_gib_month == Some(25) && ev.rate_currency == Some([b'U', b'S', b'D']),
+            && ev.rate_per_gib_month == Some(25),
 {
     BackupEvidence {
         recovery_point_id: Some(id),
@@ -28,7 +28,6 @@ pub fn migration(id: u64, scope: u64) -> (ev: BackupEvidence)
         stored_gib: Some(500),
         observed_days: Some(45),
         rate_per_gib_month: Some(25),
-        rate_currency: Some([b'U', b'S', b'D']),
     }
 }
 
@@ -39,7 +38,7 @@ pub fn archive(id: u64, scope: u64) -> (ev: BackupEvidence)
             == Some(false) && ev.archive_expired == Some(true) && ev.dependent_resource_present
             == Some(false) && ev.protection_or_retention_active == Some(false) && ev.age_days
             == Some(90) && ev.stored_gib == Some(500) && ev.observed_days == Some(45)
-            && ev.rate_per_gib_month == Some(25) && ev.rate_currency == Some([b'U', b'S', b'D']),
+            && ev.rate_per_gib_month == Some(25),
 {
     BackupEvidence {
         recovery_point_id: Some(id),
@@ -54,7 +53,6 @@ pub fn archive(id: u64, scope: u64) -> (ev: BackupEvidence)
         stored_gib: Some(500),
         observed_days: Some(45),
         rate_per_gib_month: Some(25),
-        rate_currency: Some([b'U', b'S', b'D']),
     }
 }
 

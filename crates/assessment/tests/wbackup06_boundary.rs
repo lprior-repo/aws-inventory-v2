@@ -32,7 +32,6 @@ fn migration(id: u64) -> BackupEvidence {
         stored_gib: Some(500),
         observed_days: Some(45),
         rate_per_gib_month: Some(25),
-        rate_currency: Some(*b"USD"),
     }
 }
 
@@ -45,6 +44,13 @@ fn archive(id: u64) -> BackupEvidence {
         archive_expired: Some(true),
         age_days: Some(90),
         ..migration(id)
+    }
+}
+
+fn evidence_for(check: CheckId, id: u64) -> BackupEvidence {
+    match check {
+        CheckId::TemporaryMigrationBackup => migration(id),
+        CheckId::ExpiredAmiArchive => archive(id),
     }
 }
 
@@ -180,20 +186,6 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             )?,
             SAVINGS_CSV_HEADER,
             "deployed report fixture carries no authoritative Backup price",
-        );
-        let mut foreign_currency = evidence;
-        foreign_currency.rate_currency = Some(*b"EUR");
-        assert_eq!(
-            consume_savings_csv(
-                &[foreign_currency],
-                &report,
-                &report_safe,
-                THRESHOLD,
-                LOOKBACK,
-                "USD"
-            )?,
-            SAVINGS_CSV_HEADER,
-            "bare EUR metadata must not be mislabeled as USD savings",
         );
         let mut missing_scope = evidence;
         missing_scope.scope_id = None;
@@ -359,7 +351,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
 }
 
 #[test]
-fn missing_evidence_and_unbound_foreign_currency_stays_unpriced_at_the_batch_boundary()
+fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
 -> Result<(), Box<dyn Error>> {
     let view = ViewBuilder::new().finish();
     let safe = safe_report(&view)?;
@@ -384,9 +376,8 @@ fn missing_evidence_and_unbound_foreign_currency_stays_unpriced_at_the_batch_bou
             SAVINGS_CSV_HEADER,
         );
 
-        let mut foreign = evidence_for(check, 81);
-        foreign.rate_currency = Some(*b"EUR");
-        let findings = consume_subjects(&[foreign], THRESHOLD, LOOKBACK);
+        let candidate = evidence_for(check, 81);
+        let findings = consume_subjects(&[candidate], THRESHOLD, LOOKBACK);
         let finding = match check {
             CheckId::TemporaryMigrationBackup => findings[0].temporary_migration_backup,
             CheckId::ExpiredAmiArchive => findings[0].expired_ami_archive,
@@ -400,7 +391,7 @@ fn missing_evidence_and_unbound_foreign_currency_stays_unpriced_at_the_batch_bou
         ));
         assert_eq!(priced_component(&finding), None);
         assert_eq!(
-            consume_savings_csv(&[foreign], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
+            consume_savings_csv(&[candidate], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
         );
     }

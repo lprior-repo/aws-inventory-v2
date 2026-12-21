@@ -37,7 +37,7 @@ Both successful-classification scenarios retain explicit missing-price results.
 The recovery sequence checks missing-scope rejection and subsequent identified
 unpriced results for both policies without stale savings. There is no typed
 Backup price binding; neither GiB-month rates nor USD savings are inferred from
-bare candidate rates or currency fields. `witnesses.tsv` records expected
+bare candidate rates. `witnesses.tsv` records expected
 model-checker statuses; no TLC run is claimed for this change.
 
 Safety configs check invariants. `*.expect-violation.cfg` add the corresponding
