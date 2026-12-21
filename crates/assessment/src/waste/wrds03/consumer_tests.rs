@@ -17,6 +17,7 @@ use crate::report::csv::savings::{
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 
 fn offer_index(check: CheckId, monthly_cost: i128) -> crate::prices::p02::PriceIndex {
     assert_eq!(
@@ -944,6 +945,84 @@ fn priceable_values_above_and_below_threshold_are_distinct_for_each_id() {
             }
             assert_eq!(below_result.priced_monthly_savings_micros(), None);
         });
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 8,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(30503),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn generated_public_rds_cases_preserve_thresholds_and_adverse_gating(
+        needed in 0_i128..=20,
+        connections in 0_i128..=3,
+        missing_field in 0_u8..=2,
+    ) {
+        for (case, (excess, expected_delta)) in [("below", (11_i128, 99_i128)), ("above", (12, 108))] {
+            let proxy = proxy_input(
+                &format!("proxy-{case}-{needed}"),
+                excess + needed,
+                needed,
+                Some(9),
+            );
+            with_view(&[proxy.clone()], |view| {
+                let assessment = assess_rds(view, std::slice::from_ref(&proxy));
+                prop_assert_eq!(assessment.items().len(), 1);
+                let result = &assessment.items()[0];
+                prop_assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
+                prop_assert_eq!(result.evidence().observed_needed_capacity_units, Some(needed));
+                if expected_delta >= 100 {
+                    prop_assert_eq!(result.priced_monthly_savings_micros(), Some(expected_delta));
+                    prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_delta);
+                    prop_assert_eq!(assessment.publication().len(), 1);
+                } else {
+                    prop_assert!(matches!(result.classification(), Classification::BelowThreshold { delta } if delta == expected_delta));
+                    prop_assert!(assessment.publication().is_empty());
+                    prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
+                }
+            })?;
+        }
+
+        let mut adverse = proxy_input("proxy-missing-field", 20, 5, Some(18));
+        match missing_field {
+            0 => adverse.evidence.proxy_capacity_units = None,
+            1 => adverse.evidence.observed_needed_capacity_units = None,
+            _ => adverse.evidence.lookback_hours = None,
+        }
+        rebind_evidence(&mut adverse);
+        with_view(&[adverse.clone()], |view| {
+            let assessment = assess_rds(view, std::slice::from_ref(&adverse));
+            prop_assert_eq!(assessment.items().len(), 1);
+            prop_assert_eq!(assessment.items()[0].check_id(), "wrds03.overprovisioned_proxy_capacity");
+            prop_assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+            prop_assert!(assessment.publication().is_empty());
+            prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            let expected_reason = match missing_field {
+                0 => NotAssessedReason::MissingProxyCapacity,
+                1 => NotAssessedReason::MissingObservedNeed,
+                _ => NotAssessedReason::MissingLookbackHours,
+            };
+            prop_assert_eq!(assessment.items()[0].unpriced_reason(), Some(expected_reason));
+        })?;
+
+        let aurora = aurora_input("aurora-generated-scope", connections, Some(108));
+        with_view(&[aurora.clone()], |view| {
+            let assessment = assess_rds(view, std::slice::from_ref(&aurora));
+            prop_assert_eq!(assessment.items().len(), 1);
+            let result = &assessment.items()[0];
+            prop_assert_eq!(result.check_id(), "wrds03.idle_aurora_cluster");
+            prop_assert_eq!(result.evidence().connection_count, Some(connections));
+            prop_assert_eq!(result.priced_monthly_savings_micros(), None);
+            prop_assert!(assessment.publication().is_empty());
+            if connections == 0 {
+                prop_assert_eq!(result.unpriced_reason(), Some(NotAssessedReason::IncompleteClusterPricingScope));
+            } else {
+                prop_assert!(matches!(result.classification(), Classification::BelowThreshold { .. }));
+            }
+        })?;
     }
 }
 
