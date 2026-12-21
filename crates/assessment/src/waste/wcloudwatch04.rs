@@ -21,7 +21,7 @@ use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::prices::p01::{Currency, PriceDate};
 #[cfg(not(inventory_verus))]
-use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
 #[cfg(not(inventory_verus))]
 use crate::prices::quote::{ItemRateQuery, RateCandidate, resolve_item_rate};
 #[cfg(not(inventory_verus))]
@@ -83,6 +83,10 @@ impl CheckId {
 const DASHBOARD_LOOKBACK_DAYS: i128 = 90;
 const STREAM_LOOKBACK_DAYS: i128 = 7;
 const STREAM_THRESHOLD_USD_MICROS: i128 = 100_000_000;
+// The metric-stream rule accepts only this AWS offer identity. It is policy
+// metadata for the resolver, not a caller-selectable scalar price.
+#[cfg(not(inventory_verus))]
+const METRIC_STREAM_OFFER_SKU: &str = "CW-STREAM-SKU";
 
 /// Immutable source, policy and remediation metadata for a stable check ID.
 #[cfg(not(inventory_verus))]
@@ -537,7 +541,7 @@ impl StreamRates {
             return Self::unresolved();
         }
         let candidates = [RateCandidate {
-            sku,
+            sku: METRIC_STREAM_OFFER_SKU,
             dimension_code,
         }];
         let query = ItemRateQuery {
@@ -556,9 +560,11 @@ impl StreamRates {
         let Ok(resolved) = resolve_item_rate(index, query) else {
             return Self::unresolved();
         };
+        let offer = resolved.offer();
         let rate = resolved.rate();
-        if resolved.sku() != sku
-            || rate.sku() != sku
+        if offer.sku() != METRIC_STREAM_OFFER_SKU
+            || offer.sku() != sku
+            || rate.dimension_code() != dimension_code
             || rate.unit() != "MetricUpdate"
             || rate.amount().currency() != currency
             || !rate.begin_range().bytes().all(|byte| byte == b'0')
@@ -576,7 +582,7 @@ impl StreamRates {
         if per_1000_records_month != flux_core::monthly_rate_from_offer_amount(scaled) {
             return Self::unresolved();
         }
-        let Some(offer_binding) = offer_binding(index, sku, dimension_code, dimensions, at) else {
+        let Some(offer_binding) = offer_binding(index, offer, rate, at) else {
             return Self::unresolved();
         };
         let Some(resource_binding) = resource_binding(resource) else {
@@ -641,21 +647,19 @@ verus! {
 #[cfg(not(inventory_verus))]
 fn offer_binding(
     index: &PriceIndex,
-    sku: &str,
-    dimension_code: &str,
-    dimensions: &[(&str, &str)],
+    offer: &SkuOffer,
+    rate: &IndexedRate,
     at: PriceInstant,
 ) -> Option<[u8; 32]> {
-    let offer = index.sku(sku, dimensions)?;
     let mut matched = None;
-    for (position, rate) in offer.rates().iter().enumerate() {
-        if !rate.effective_interval().contains_instant(at)
-            || rate.term_type() != "OnDemand"
-            || rate.dimension_code() != dimension_code
-            || rate.amount().currency() != Currency::USD
-            || rate.unit() != "MetricUpdate"
-            || !rate.begin_range().bytes().all(|byte| byte == b'0')
-            || rate.end_range() != "Inf"
+    for (position, candidate) in offer.rates().iter().enumerate() {
+        if !candidate.effective_interval().contains_instant(at)
+            || candidate.term_type() != "OnDemand"
+            || candidate.dimension_code() != rate.dimension_code()
+            || candidate.amount().currency() != Currency::USD
+            || candidate.unit() != "MetricUpdate"
+            || !candidate.begin_range().bytes().all(|byte| byte == b'0')
+            || candidate.end_range() != "Inf"
         {
             continue;
         }
@@ -666,9 +670,12 @@ fn offer_binding(
         if matched.is_some() {
             return None;
         }
-        matched = Some(rate);
+        matched = Some(candidate);
     }
-    let rate = matched?;
+    let matched_rate = matched?;
+    if !std::ptr::eq(matched_rate, rate) {
+        return None;
+    }
     let mut digest = Sha256::new();
     digest.update(index.source_sha256());
     let date = index.source_date();
@@ -678,8 +685,8 @@ fn offer_binding(
         date.month().to_be_bytes().as_slice(),
         date.day().to_be_bytes().as_slice(),
         index.region().as_str().as_bytes(),
-        sku.as_bytes(),
-        dimension_code.as_bytes(),
+        offer.sku().as_bytes(),
+        rate.dimension_code().as_bytes(),
         rate.offer_term_code().as_bytes(),
         rate.unit().as_bytes(),
         rate.begin_range().as_bytes(),
@@ -692,7 +699,7 @@ fn offer_binding(
         digest.update(u64::try_from(value.len()).ok()?.to_be_bytes());
         digest.update(value);
     }
-    for (name, value) in dimensions {
+    for (name, value) in offer.dimensions() {
         digest.update(u64::try_from(name.len()).ok()?.to_be_bytes());
         digest.update(name.as_bytes());
         digest.update(u64::try_from(value.len()).ok()?.to_be_bytes());

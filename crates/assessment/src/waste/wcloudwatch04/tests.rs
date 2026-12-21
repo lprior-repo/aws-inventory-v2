@@ -72,12 +72,29 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties()
         kind: Kind::parse("AWS::CloudWatch::MetricStream")?,
         id: ResourceId::parse("stream-prod")?,
     };
-    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
-    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer)?;
+    let offer = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes())?;
     let dimensions = [
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonCloudWatch"),
     ];
+    let wrong_sku_offer = offer.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
+    let wrong_sku_index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        wrong_sku_offer.as_bytes(),
+    )?;
+    assert_eq!(
+        StreamRates::resolve(
+            &wrong_sku_index,
+            &resource,
+            "CALLER-SUPPLIED-PRICE",
+            "CALLER-SUPPLIED-PRICE.T1.Update",
+            &dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
     let stale_index = ingest_offer_file(
         Partition::Aws,
         resource.region.clone(),

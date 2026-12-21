@@ -610,14 +610,30 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &future_effective),
         StreamRates::unresolved()
     );
-    let unknown_sku_index =
-        ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
+    let wrong_caller_rate = StreamRates::resolve(
+        &valid_index,
+        &key,
+        "CALLER-SUPPLIED-PRICE",
+        "CW-STREAM-SKU.T1.Update",
+        &[
+            ("regionCode", key.region.as_str()),
+            ("servicecode", "AmazonCloudWatch")
+        ],
+        OBSERVED_AT_MS,
+    );
+    assert_eq!(wrong_caller_rate, StreamRates::unresolved());
+    let wrong_sku_offer = STREAM_OFFER.replace("CW-STREAM-SKU", "CALLER-SUPPLIED-PRICE");
+    let wrong_sku_index = ingest_offer_file(
+        Partition::Aws,
+        key.region.clone(),
+        wrong_sku_offer.as_bytes(),
+    )?;
     assert_eq!(
         StreamRates::resolve(
-            &unknown_sku_index,
+            &wrong_sku_index,
             &key,
             "CALLER-SUPPLIED-PRICE",
-            "CW-STREAM-SKU.T1.Update",
+            "CALLER-SUPPLIED-PRICE.T1.Update",
             &[
                 ("regionCode", key.region.as_str()),
                 ("servicecode", "AmazonCloudWatch")
@@ -625,6 +641,23 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
             OBSERVED_AT_MS,
         ),
         StreamRates::unresolved()
+    );
+    let mut wrong_sku_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://wrong-sku-stream-rate",
+    );
+    wrong_sku_input.rates = wrong_caller_rate;
+    let wrong_sku_assessment = assess(wrong_sku_input)?;
+    assert_eq!(
+        wrong_sku_assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(wrong_sku_assessment.amount(), None);
+    assert_eq!(
+        publish(&[&wrong_sku_assessment])?,
+        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     assert_eq!(
         stream_rates(&key, OBSERVED_AT_MS + 86_400_000),

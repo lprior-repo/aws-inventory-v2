@@ -12,8 +12,9 @@ AssessmentID == "aws-inventory-v2-aiwcloudwatch04"
 \* Refinement map: each Calls[call] is one production classify(check, evidence,
 \* policy, rate) and savings_recommendations projection. publication abstracts
 \* the report::csv::savings::encode_savings_csv output. Identity and provenance
-\* Resource, SKU, and complete offer binding are checked in Rust consumer tests;
-\* this model keeps the publication-before-observation gate explicit.
+\* Resource and complete offer binding are checked in Rust consumer tests;
+\* this model also checks the resolved offer SKU explicitly and keeps the
+\* publication-before-observation gate explicit.
 
 CheckIDs == {"wcloudwatch04.dormant_dashboard",
              "wcloudwatch04.unused_metric_stream"}
