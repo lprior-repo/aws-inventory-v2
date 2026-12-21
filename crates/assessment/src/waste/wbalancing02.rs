@@ -678,10 +678,24 @@ mod public {
         }
     }
 
+    fn scope_matches_resource(input: &FindingInput<'_>) -> bool {
+        let scope = input.scope_id;
+        let account = input.resource.account.as_str().as_bytes();
+        scope.len() == 16
+            && scope.starts_with(b"aws/")
+            && account.len() == 12
+            && account.iter().all(u8::is_ascii_digit)
+            && scope.get(4..) == Some(account)
+    }
+
     fn context(input: &FindingInput<'_>) -> Result<EvidenceContext, FactError> {
         match input.observation.scope {
-            Scope::Known => EvidenceContext::known(Eligibility::Eligible, input.scope_id),
-            Scope::Unknown => Ok(EvidenceContext::unknown_scope(Eligibility::Unknown)),
+            Scope::Known if scope_matches_resource(input) => {
+                EvidenceContext::known(Eligibility::Eligible, input.scope_id)
+            }
+            Scope::Known | Scope::Unknown => {
+                Ok(EvidenceContext::unknown_scope(Eligibility::Unknown))
+            }
         }
     }
 
@@ -689,7 +703,12 @@ mod public {
         input: &FindingInput<'_>,
         price: PriceEvidence,
     ) -> Result<(Finding, Classification), BalanceError> {
-        let classification = classify(input.check, input.observation, price);
+        let classification =
+            if input.observation.scope == Scope::Known && !scope_matches_resource(input) {
+                Classification::Unknown(UnknownReason::UnknownScope)
+            } else {
+                classify(input.check, input.observation, price)
+            };
         let context = context(input)?;
         let envelope = match classification {
             Classification::Matched(MatchedFinding { amount, .. }) => {

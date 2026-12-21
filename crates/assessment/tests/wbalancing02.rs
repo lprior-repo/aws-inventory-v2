@@ -27,6 +27,7 @@ const KIND: &str = "AWS::ElasticLoadBalancingV2::LoadBalancer";
 const START: u64 = 1_000_000;
 const END: u64 = START + LOOKBACK_MS;
 const SCOPE: &[u8] = b"aws/123456789012";
+const MALFORMED_SCOPE: &[u8] = b"aws/123456789012/evil";
 const OTHER_SCOPE: &[u8] = b"aws/210987654321";
 const SUBJECT: &[u8] = b"net-prod";
 
@@ -448,6 +449,26 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     assert_eq!(results[2].classification.priced_micros(), Some(4_200_000));
     assert_eq!(results[2].outcome, Some(RecordOutcome::Added));
     assert_eq!(log.len(), 2);
+    let repeated_connections = record(
+        &mut log,
+        input(CheckId::ZeroConnections, connections, 22, &key),
+        &price,
+    )?;
+    assert_eq!(repeated_connections.outcome, Some(RecordOutcome::Duplicate));
+    assert_eq!(log.len(), 2);
+    let repeated_view = view_for(&log.entries()[1], &key)?;
+    let repeated_report = savings_report_csv(
+        &log,
+        &repeated_view,
+        &safe_report(&repeated_view)?,
+        &[&price],
+    )?;
+    assert_eq!(
+        repeated_report
+            .matches("123456789012,4.2,USD,weekly,known")
+            .count(),
+        1
+    );
 
     for (check, reference) in [
         (CheckId::ZeroRequests, [21; 32]),
@@ -1018,6 +1039,36 @@ fn threshold_sides_and_interval_boundaries_are_exact() {
         classify(check, wrong_observation_time, pure_price(check)),
         Classification::Unknown(UnknownReason::InvalidInterval)
     );
+}
+
+#[test]
+fn malformed_aws_account_scope_cannot_publish_savings() -> Result<(), Box<dyn Error>> {
+    let fixtures = Fixtures::new()?;
+    let key = fixtures.resource(KIND)?;
+    let index = fixtures.index()?;
+    let price = resolved_price(&fixtures, &key, &index, false)?;
+    let observed = observation(BalancerKind::Application, Signal::Requests);
+    let malformed = FindingInput {
+        check: CheckId::ZeroRequests,
+        resource: &key,
+        scope_id: MALFORMED_SCOPE,
+        evidence_reference: EvidenceReference::from_bytes([29; 32]),
+        observation: observed,
+    };
+    let mut log = BalancingLog::new();
+    let rejected = record(&mut log, malformed, &price)?;
+    assert_eq!(
+        rejected.classification,
+        Classification::Unknown(UnknownReason::UnknownScope)
+    );
+    assert_eq!(rejected.classification.priced_micros(), None);
+    let finding = log.entries().first().ok_or("missing unknown finding")?;
+    assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+    let view = view_for(finding, &key)?;
+    let report = savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?;
+    assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
+    assert!(!report.contains(",4.2,"));
+    Ok(())
 }
 
 #[test]
