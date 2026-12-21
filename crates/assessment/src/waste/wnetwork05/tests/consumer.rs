@@ -275,12 +275,12 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     assert_eq!(subjects.next(), Some(Some("endpoint-above")));
     assert!(matches!(
         report.items().get(1),
-        Assessment::Match {
+        Some(Assessment::Match {
             decision: CostDecision::Priced {
                 amount_micro_usd: 1_000_000
             },
             ..
-        }
+        })
     ));
     assert!(matches!(
         report

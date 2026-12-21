@@ -290,6 +290,8 @@ CallLimit == Len(Calls)
 
 CallSet(sequence) == {sequence[index] : index \in 1..Len(sequence)}
 Key(input) == [id |-> input.id, account |-> input.account, region |-> input.region, resource |-> input.subject]
+ItemKey(item) ==
+    [id |-> item.id, account |-> item.account, region |-> item.region, resource |-> item.subject]
 FirstOccurrence(sequence, index) ==
     \A prior \in 1..(index - 1) : Key(sequence[prior]) # Key(sequence[index])
 Conflicting(sequence, input) ==
@@ -428,7 +430,7 @@ NoStaleSuccessfulResult ==
     Classification(history[Len(history)]) \in {"unknown", "no-match"} =>
         \A item \in consumer_result :
             item.decision = "priced" =>
-                /\ Key(history[Len(history)]) # [id |-> item.id, subject |-> item.subject]
+                /\ Key(history[Len(history)]) # ItemKey(item)
                 /\ (history[Len(history)].subject # Missing
                     \/ history[Len(history)].id # item.id)
 
@@ -613,7 +615,11 @@ FailureWitness ==
     /\ Result(history[6]).classification = "unknown"
     /\ Result(history[8]).classification = "no-match"
     /\ consumer_result = BatchPublication(history)
-    /\ \A item \in consumer_result : item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
+    /\ Result(EndpointRecovered).classification = "priced"
+    /\ Item(EndpointRecovered) \in consumer_result
+    /\ \A item \in consumer_result :
+        item.id # EndpointID \/ Key(EndpointValid) # ItemKey(item) \/
+        (item.decision # "priced" /\ item.savings = 0)
     /\ public_result = Result(EndpointActiveSameKey)
     /\ public_result.classification = "no-match"
     /\ public_result.savings = 0
@@ -624,7 +630,11 @@ EdgeWitness ==
     /\ phase = "done"
     /\ history = <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected, EndpointValid, EndpointMissingInterval, EndpointMissingScope, EndpointRecovered, EndpointActiveSameKey>>
     /\ consumer_result = BatchPublication(history)
-    /\ \A item \in consumer_result : item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
+    /\ Result(EndpointRecovered).classification = "priced"
+    /\ Item(EndpointRecovered) \in consumer_result
+    /\ \A item \in consumer_result :
+        item.id # EndpointID \/ Key(EndpointValid) # ItemKey(item) \/
+        (item.decision # "priced" /\ item.savings = 0)
     /\ public_result = Result(EndpointActiveSameKey)
     /\ public_result.classification = "no-match"
     /\ public_result.savings = 0

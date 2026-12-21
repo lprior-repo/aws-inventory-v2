@@ -370,7 +370,7 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
     ));
 
     let matching = endpoint_resource("available", &[], TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64));
-    let recovered = NetworkObservation::from_inventory(
+    let recovered = test_ok!(NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &matching,
         &snapshot,
@@ -380,7 +380,7 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
         false,
         false,
         false,
-    );
+    ));
     assert!(matches!(
         consume(&[recovered]).as_slice(),
         [Assessment::Match {
