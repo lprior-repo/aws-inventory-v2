@@ -24,7 +24,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
-const OBSERVED_AT_MS: i64 = 1_735_689_600_000;
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn object(
     subject_id: i128,
