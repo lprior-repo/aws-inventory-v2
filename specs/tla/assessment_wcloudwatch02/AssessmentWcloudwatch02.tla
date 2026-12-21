@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "debug-recovery"}
+Scenarios == {"happy", "failure", "edge", "recovery", "debug-recovery", "scoped-batch"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcloudwatch02"
@@ -313,6 +313,7 @@ Calls ==
       [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
       [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupInput>>
       [] Scenario = "debug-recovery" -> <<DebugInput, DebugMissingAgeInput, DebugInput>>
+      [] Scenario = "scoped-batch" -> <<DebugInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -574,6 +575,86 @@ EdgeWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<>>
 
+
+ScopedFinding(id, period, provenance) ==
+    [stableId |-> id, period |-> period, provenance |-> provenance]
+
+ScopedCandidate(resource, finding, classification, amount, current) ==
+    [resource |-> resource, subject |-> "shared-log-group",
+     check |-> "cloudwatch.old_debug_retention", finding |-> finding, rank |-> 1,
+     classification |-> classification, amount |-> amount, current |-> current]
+
+ScopedBatchKey(candidate) == <<candidate.check, candidate.subject, candidate.resource>>
+
+ScopedSameOutcome(left, right) ==
+    left.finding = right.finding /\ left.rank = right.rank
+    /\ left.classification = right.classification /\ left.amount = right.amount
+
+RECURSIVE EncodeScopedBatch(_, _, _)
+EncodeScopedBatch(candidates, seen, rows) ==
+    IF Len(candidates) = 0
+    THEN [status |-> "ok", rows |-> rows]
+    ELSE LET candidate == Head(candidates)
+             rest == Tail(candidates)
+             previous == SelectSeq(seen,
+                 LAMBDA p : ScopedBatchKey(p) = ScopedBatchKey(candidate))
+         IN IF ~candidate.current
+            THEN EncodeScopedBatch(rest, seen, rows)
+            ELSE IF Len(previous) > 0
+                 THEN IF ScopedSameOutcome(previous[1], candidate)
+                      THEN EncodeScopedBatch(rest, seen, rows)
+                      ELSE [status |-> "conflict", rows |-> <<>>]
+                 ELSE LET nextRows ==
+                          IF candidate.classification \in {"priced", "not-assessed"}
+                          THEN Append(rows, candidate)
+                          ELSE rows
+                      IN EncodeScopedBatch(rest, Append(seen, candidate), nextRows)
+
+ScopedBatch(candidates) == EncodeScopedBatch(candidates, <<>>, <<>>)
+
+ScopedFindingA == ScopedFinding("finding-a", 41, "provenance-a")
+ScopedFindingB == ScopedFinding("finding-b", 42, "provenance-b")
+ScopedFindingBRecovery == ScopedFinding("finding-b-recovered", 43, "provenance-b-recovered")
+ScopedFirst ==
+    ScopedCandidate("123456789012/us-east-1/shared-log-group",
+        ScopedFindingA, "priced", "6", TRUE)
+ScopedFirstConflict ==
+    ScopedCandidate("123456789012/us-east-1/shared-log-group",
+        ScopedFindingA, "priced", "9", TRUE)
+ScopedSecond ==
+    ScopedCandidate("210987654321/us-east-1/shared-log-group",
+        ScopedFindingB, "priced", "9", TRUE)
+ScopedAdverse ==
+    ScopedCandidate("210987654321/us-east-1/shared-log-group",
+        ScopedFindingB, "not-assessed", "", TRUE)
+ScopedStaleAdverse ==
+    ScopedCandidate("210987654321/us-east-1/shared-log-group",
+        ScopedFindingB, "not-assessed", "", FALSE)
+ScopedSecondRecovery ==
+    ScopedCandidate("210987654321/us-east-1/shared-log-group",
+        ScopedFindingBRecovery, "priced", "9", TRUE)
+
+ScopedBatchWitness ==
+    LET initial == ScopedBatch(<<ScopedFirst, ScopedSecond>>)
+        replay == ScopedBatch(<<ScopedFirst, ScopedSecond, ScopedFirst, ScopedSecond>>)
+        forward == ScopedBatch(<<ScopedFirst, ScopedFirstConflict>>)
+        reversed == ScopedBatch(<<ScopedFirstConflict, ScopedFirst>>)
+        adverse == ScopedBatch(<<ScopedAdverse>>)
+        stale == ScopedBatch(<<ScopedStaleAdverse>>)
+        recovery == ScopedBatch(<<ScopedFirst, ScopedSecondRecovery>>)
+    IN ScopedBatchKey(ScopedFirst) # ScopedBatchKey(ScopedSecond)
+       /\ initial.status = "ok" /\ Len(initial.rows) = 2
+       /\ initial.rows[1].resource # initial.rows[2].resource
+       /\ replay.status = "ok" /\ replay.rows = initial.rows
+       /\ forward.status = "conflict" /\ reversed.status = "conflict"
+       /\ adverse.status = "ok" /\ Len(adverse.rows) = 1
+       /\ adverse.rows[1].classification = "not-assessed"
+       /\ stale.status = "ok" /\ stale.rows = <<>>
+       /\ recovery.status = "ok" /\ Len(recovery.rows) = 2
+       /\ recovery.rows[2].classification = "priced"
+       /\ recovery.rows[2].finding = ScopedFindingBRecovery
+
+NotReachedScopedBatch == ~ScopedBatchWitness
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

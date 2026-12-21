@@ -6,8 +6,8 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
@@ -51,7 +51,16 @@ fn finding_for(
     subject: &[u8],
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
-    let scope = b"aws/123456789012";
+    finding_in_scope(check, source, subject, period, b"aws/123456789012")
+}
+
+fn finding_in_scope(
+    check: CheckId,
+    source: &[u8],
+    subject: &[u8],
+    period: u64,
+    scope: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, scope)?,
         CoverageClass::Fresh,
@@ -117,6 +126,30 @@ fn view_for<'a>(
 
 fn view<'a>(finding: &'a Finding, key: &'a ResourceKey, source: &'a [u8]) -> AssessmentView<'a> {
     view_for(std::slice::from_ref(&finding), key, source)
+}
+
+fn scoped_view_pair<'a>(
+    findings: &[&'a Finding],
+    resources: &[&'a ResourceKey],
+    sources: &[&'a [u8]],
+) -> AssessmentView<'a> {
+    assert_eq!(findings.len(), 2);
+    assert_eq!(resources.len(), 2);
+    assert_eq!(sources.len(), 2);
+    let coverage = [
+        ResourceCoverageEvidence::new(resources[0], Eligibility::Eligible, true, sources[0]),
+        ResourceCoverageEvidence::new(resources[1], Eligibility::Eligible, true, sources[1]),
+    ];
+    let source_links = [(resources[0], sources[0]), (resources[1], sources[1])];
+    let mut builder = ViewBuilder::new();
+    let mut section = input(findings, &source_links);
+    section.resource_coverage = &coverage;
+    section.eligible_resources = ResourceDenominator::Known {
+        eligible: 2,
+        observed: 2,
+    };
+    builder.add_section(section).expect("valid scoped fixture");
+    builder.finish()
 }
 
 fn safe_report<'a>(view: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box<dyn Error>> {
@@ -282,6 +315,31 @@ fn candidate_for<'a>(
         .findings()
         .find(|finding| finding.finding().rule_id() == rule_id(check))
         .expect("fixture finding for check");
+    candidate_from_finding(finding, check, evidence, rate, cleanup_safety)
+}
+
+fn candidate_for_source<'a>(
+    view: &AssessmentView<'a>,
+    source: &'a [u8],
+    check: CheckId,
+    evidence: CloudWatchEvidence,
+    rate: i128,
+    cleanup_safety: CleanupSafety,
+) -> SavingsCandidate<'a> {
+    let finding = view
+        .findings()
+        .find(|finding| finding.finding().evidence_source() == source)
+        .expect("fixture finding for evidence source");
+    candidate_from_finding(finding, check, evidence, rate, cleanup_safety)
+}
+
+fn candidate_from_finding<'a>(
+    finding: FindingView<'a>,
+    check: CheckId,
+    evidence: CloudWatchEvidence,
+    rate: i128,
+    cleanup_safety: CleanupSafety,
+) -> SavingsCandidate<'a> {
     let scaled_rate = rate.checked_mul(10_000_000_000).expect("test rate scaling");
     let index = price_index(scaled_rate, "USD", "GB-Mo").expect("fixture price index");
     let region = Region::parse(CW_REGION).expect("fixture region");
@@ -717,6 +775,249 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
     assert_eq!(csv.matches("123456789012,").count(), 2);
     assert!(csv.contains("123456789012,6,USD,monthly,known\r\n"));
     assert!(csv.contains("123456789012,3,USD,monthly,known\r\n"));
+    Ok(())
+}
+
+#[test]
+fn same_named_scoped_resources_replay_conflict_and_recover_independently()
+-> Result<(), Box<dyn Error>> {
+    let subject: &[u8] = b"/aws/lambda/shared-log-group";
+    let first = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::Logs::LogGroup")?,
+        id: ResourceId::parse("/aws/lambda/shared-log-group")?,
+    };
+    let second = ResourceKey {
+        account: AccountId::parse("210987654321")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::Logs::LogGroup")?,
+        id: ResourceId::parse("/aws/lambda/shared-log-group")?,
+    };
+    let first_source: &[u8] = b"logs://account-123456789012";
+    let second_source: &[u8] = b"logs://account-210987654321";
+    let first_finding = finding_in_scope(
+        CheckId::OldDebugRetention,
+        first_source,
+        subject,
+        41,
+        b"aws/123456789012",
+    )?;
+    let second_finding = finding_in_scope(
+        CheckId::OldDebugRetention,
+        second_source,
+        subject,
+        42,
+        b"aws/210987654321",
+    )?;
+    let findings = [&first_finding, &second_finding];
+    let resources = [&first, &second];
+    let sources = [first_source, second_source];
+    let view = scoped_view_pair(&findings, &resources, &sources);
+    let safe = safe_report(&view)?;
+
+    let bound_first = view
+        .findings()
+        .find(|finding| finding.finding().evidence_source() == first_source)
+        .expect("first scoped binding");
+    let bound_second = view
+        .findings()
+        .find(|finding| finding.finding().evidence_source() == second_source)
+        .expect("second scoped binding");
+    assert_eq!(
+        bound_first.finding().subject_key(),
+        bound_second.finding().subject_key()
+    );
+    assert_ne!(bound_first.resource(), bound_second.resource());
+    assert_ne!(bound_first.stable_id(), bound_second.stable_id());
+
+    let mut second_debug = debug_log(31);
+    second_debug.billed_gb_month = Some(3);
+    let second_evidence = CloudWatchEvidence::DebugLog(second_debug.clone());
+    let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    let inputs = [
+        CloudWatchSavingsInput {
+            check: CheckId::OldDebugRetention,
+            evidence: debug_evidence(),
+            finding_stable_id: bound_first.stable_id(),
+            subject_key: bound_first.finding().subject_key(),
+            evidence_source: bound_first.finding().evidence_source(),
+            query: quote_query(&region, &rate_candidates, Currency::USD),
+            cleanup_safety: CleanupSafety::Clear,
+        },
+        CloudWatchSavingsInput {
+            check: CheckId::OldDebugRetention,
+            evidence: second_evidence.clone(),
+            finding_stable_id: bound_second.stable_id(),
+            subject_key: bound_second.finding().subject_key(),
+            evidence_source: bound_second.finding().evidence_source(),
+            query: quote_query(&region, &rate_candidates, Currency::USD),
+            cleanup_safety: CleanupSafety::Clear,
+        },
+    ];
+    let csv = publish_savings_batch(&view, &safe, &inputs, &index, "USD", BillingPeriod::Monthly)?;
+    assert_eq!(csv.lines().count(), 3);
+    assert!(csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    assert!(csv.contains("210987654321,9,USD,monthly,known\r\n"));
+
+    let replay = [
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &view,
+            second_source,
+            CheckId::OldDebugRetention,
+            second_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &view,
+            second_source,
+            CheckId::OldDebugRetention,
+            second_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        ),
+    ];
+    assert_eq!(project(&view, &safe, &replay)?, csv);
+
+    let forward = [
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            second_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        ),
+    ];
+    let reversed = [
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            second_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &view,
+            first_source,
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            3,
+            CleanupSafety::Clear,
+        ),
+    ];
+    assert!(matches!(
+        encode_savings_candidates(&view, &safe, &forward, "USD", BillingPeriod::Monthly),
+        Err(CloudWatchSavingsError::ConflictingOutcome)
+    ));
+    assert!(matches!(
+        encode_savings_candidates(&view, &safe, &reversed, "USD", BillingPeriod::Monthly),
+        Err(CloudWatchSavingsError::ConflictingOutcome)
+    ));
+
+    let mut adverse_debug = debug_log(31);
+    adverse_debug.last_event_age_days = None;
+    let adverse_evidence = CloudWatchEvidence::DebugLog(adverse_debug);
+    let adverse = candidate_for_source(
+        &view,
+        second_source,
+        CheckId::OldDebugRetention,
+        adverse_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    );
+    let adverse_csv = encode_savings_candidates(
+        &view,
+        &safe,
+        std::slice::from_ref(&adverse),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(adverse_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
+
+    let recovered_source: &[u8] = b"logs://account-210987654321-recovered";
+    let recovered_second = finding_in_scope(
+        CheckId::OldDebugRetention,
+        recovered_source,
+        subject,
+        43,
+        b"aws/210987654321",
+    )?;
+    let recovered_findings = [&first_finding, &recovered_second];
+    let recovered_sources = [first_source, recovered_source];
+    let recovered_view = scoped_view_pair(&recovered_findings, &resources, &recovered_sources);
+    let recovered_safe = safe_report(&recovered_view)?;
+    let stale_adverse = candidate_for_source(
+        &view,
+        second_source,
+        CheckId::OldDebugRetention,
+        adverse_evidence,
+        3,
+        CleanupSafety::Clear,
+    );
+    assert_eq!(
+        encode_savings_candidates(
+            &recovered_view,
+            &recovered_safe,
+            std::slice::from_ref(&stale_adverse),
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        SAVINGS_CSV_HEADER
+    );
+    let recovered = [
+        candidate_for_source(
+            &recovered_view,
+            first_source,
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            3,
+            CleanupSafety::Clear,
+        ),
+        candidate_for_source(
+            &recovered_view,
+            recovered_source,
+            CheckId::OldDebugRetention,
+            second_evidence,
+            3,
+            CleanupSafety::Clear,
+        ),
+    ];
+    let recovered_csv = project(&recovered_view, &recovered_safe, &recovered)?;
+    assert_eq!(recovered_csv.lines().count(), 3);
+    assert!(recovered_csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    assert!(recovered_csv.contains("210987654321,9,USD,monthly,known\r\n"));
     Ok(())
 }
 

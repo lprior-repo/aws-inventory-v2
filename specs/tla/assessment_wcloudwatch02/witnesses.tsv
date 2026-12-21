@@ -5,3 +5,4 @@ AssessmentWcloudwatch02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is
 AssessmentWcloudwatch02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 # AssessmentWcloudwatch02.debug-recovery.safety.cfg: all safety invariants hold through accepted, rejected, recovered debug publication.
 AssessmentWcloudwatch02.debug-recovery.expect-violation.cfg	12	Invariant NotReachedDebugRecovery is violated.
+AssessmentWcloudwatch02.scoped-batch.expect-violation.cfg	12	Invariant NotReachedScopedBatch is violated.

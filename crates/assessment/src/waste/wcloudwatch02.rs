@@ -1278,7 +1278,7 @@ where
 }
 
 /// Encode recommendations for current findings only, using the established
-/// share-safe savings CSV projection. Repeated subject/check outcomes must agree.
+/// share-safe savings CSV projection. Repeated scoped resource/check outcomes must agree.
 #[cfg(not(inventory_verus))]
 pub fn encode_savings_candidates<'view, 'data>(
     view: &'view AssessmentView<'data>,
@@ -1322,12 +1322,12 @@ where
             previous.check == candidate.check
                 && previous.finding.finding().subject_key()
                     == candidate.finding.finding().subject_key()
+                && previous.finding.resource() == candidate.finding.resource()
         }) {
             if previous.classification != candidate.classification
                 || previous.amount != candidate.amount
                 || previous.finding.stable_id() != candidate.finding.stable_id()
                 || previous.finding.finding() != candidate.finding.finding()
-                || previous.finding.resource() != candidate.finding.resource()
                 || previous.finding.rank() != candidate.finding.rank()
                 || previous.finding.finding().period() != candidate.finding.finding().period()
                 || previous.finding.finding().selected_provenance()
