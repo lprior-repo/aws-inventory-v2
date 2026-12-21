@@ -194,9 +194,6 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         self.grouping.groups()
     }
 
-    /// Returns `None` outside the graph, for unevaluated resources, or when
-    /// conflicting membership evidence prevents an ownership decision. An
-    /// evaluated resource with ambiguous contextual evidence returns `Some(Unknown)`.
     pub fn repository_ownership_for<'view>(
         &'view self,
         resource: &ResourceKey,

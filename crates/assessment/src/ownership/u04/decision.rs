@@ -55,8 +55,6 @@ impl EvidenceClass {
     }
 }
 
-// Return true only when verified provenance authorizes repository assignment.
-// Tag and author claims are retained as context but cannot authorize it.
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn evidence_class_spec(

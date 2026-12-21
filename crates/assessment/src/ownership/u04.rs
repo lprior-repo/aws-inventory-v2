@@ -1,5 +1,3 @@
-//! Repository attribution normalized from provenance-backed application groups.
-
 #[cfg_attr(inventory_verus, verus_verify)]
 mod decision;
 #[cfg(test)]
@@ -10,14 +8,11 @@ mod proofs;
 use super::app::{ApplicationGroupingOutcome, ApplicationProvenance};
 use inventory_core::inventory::ResourceKey;
 
-/// Normalized repository ownership. A group can only reach this boundary after
-/// the application grouping engine has checked catalog, mapping, or stack evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepositoryOwnership<'a> {
     Assigned {
         application_id: &'a str,
         provenance: &'a ApplicationProvenance,
-        /// Lower-priority evidence retained without replacing verified provenance.
         lower_tag: Option<&'a str>,
     },
     Unknown {
@@ -26,9 +21,6 @@ pub enum RepositoryOwnership<'a> {
     },
 }
 
-/// Project the real application-grouping result for one resource. Verified
-/// mapping precedes stack; catalog, tag, and author remain
-/// contextual evidence only and never create successful membership.
 pub fn resolve_repository_ownership<'a>(
     grouping: &'a ApplicationGroupingOutcome,
     resource: &ResourceKey,
