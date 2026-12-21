@@ -26,7 +26,6 @@ pub struct PolicySpec {
     pub pricing_unit: &'static str,
     pub minimum_lookback_minutes: i128,
     pub minimum_savings_micros: i128,
-    pub minimum_savings_micros: i128,
     pub required_fields: &'static [&'static str],
     pub exclusions: &'static [&'static str],
     pub remediation: &'static str,
