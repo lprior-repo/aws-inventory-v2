@@ -57,6 +57,40 @@ fn expired_marker_evidence_is_not_assessed_without_authoritative_price() {
 }
 
 #[test]
+fn stale_negative_age_validation_respects_missing_age_precedence() {
+    assert_eq!(
+        assess(
+            CheckId::StaleNoncurrentVersions,
+            stale_ev(None, Some(-1)),
+            rates()
+        )
+        .outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+        ))
+    );
+    assert_eq!(
+        assess(
+            CheckId::StaleNoncurrentVersions,
+            stale_ev(Some(-1), None),
+            rates()
+        )
+        .outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingNoncurrentAge
+        ))
+    );
+    assert_eq!(
+        classify(
+            CheckId::StaleNoncurrentVersions,
+            stale_ev(Some(-1), None),
+            rates()
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge)
+    );
+}
+
+#[test]
 fn missing_evidence_has_distinct_not_assessed_reasons() {
     assert_eq!(
         assess(

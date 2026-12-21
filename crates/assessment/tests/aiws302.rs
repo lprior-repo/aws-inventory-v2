@@ -96,9 +96,9 @@ fn publish_unpriced(
         observed_at_ms: OBSERVED_AT_MS,
         confidence_permille: 1000,
     })?;
-    let published_assessment = &policy_result.assessment;
+    let published_assessment = policy_result.assessment();
     let mut log = FindingLog::new();
-    log.record(&policy_result.finding)?;
+    log.record(policy_result.finding())?;
     let findings: Vec<&Finding> = log.entries().iter().collect();
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
@@ -143,7 +143,7 @@ fn publish_unpriced(
         .expect("published WS302 evidence should have a finding");
     let finding_rule_id = finding_view.finding().rule_id().to_vec();
     let finding_id = finding_view.stable_id();
-    assert_eq!(finding_view.finding(), &policy_result.finding);
+    assert_eq!(finding_view.finding(), policy_result.finding());
     assert_eq!(
         finding_view.finding().rule_id(),
         published_assessment.id.as_bytes()
@@ -163,8 +163,8 @@ fn publish_unpriced(
         finding_view.finding().envelope().amount_basis(),
         AmountBasis::Absent
     );
-    assert_eq!(policy_result.assessment.check, check);
-    assert_eq!(policy_result.assessment.id, published_assessment.id);
+    assert_eq!(policy_result.assessment().check, check);
+    assert_eq!(policy_result.assessment().id, published_assessment.id);
     let evidence_reference = finding_view
         .finding()
         .selected_provenance()
@@ -190,7 +190,7 @@ fn publish_unpriced(
         .first()
         .ok_or("typed WS302 result missing from public report projection")?;
     assert_eq!(projected_row.policy_finding(), &policy_result);
-    let projected_outcome = projected_row.policy_finding().assessment.outcome;
+    let projected_outcome = projected_row.policy_finding().assessment().outcome;
     assert_eq!(projected_row.row().period(), Some(period));
     assert!(projected_row.row().resource_matches(resource));
     let row = savings_rows(&view, &safe, &recommendations)?
@@ -248,7 +248,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     )?;
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
-        policy_result.assessment.outcome,
+        policy_result.assessment().outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingStaleRate
         ))
@@ -259,25 +259,25 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
             NotAssessedReason::MissingStaleRate
         ))
     );
-    assert_eq!(policy_result.assessment.id, result.id);
-    assert_eq!(policy_result.assessment.evidence, stale_evidence());
+    assert_eq!(policy_result.assessment().id, result.id);
+    assert_eq!(policy_result.assessment().evidence, stale_evidence());
     assert_eq!(finding_rule_id, result.id.as_bytes());
-    assert_eq!(policy_result.finding.rule_id(), result.id.as_bytes());
-    assert_eq!(policy_result.finding.subject_key(), b"versioned-archive");
+    assert_eq!(policy_result.finding().rule_id(), result.id.as_bytes());
+    assert_eq!(policy_result.finding().subject_key(), b"versioned-archive");
     assert_eq!(
-        policy_result.finding.evidence_source(),
+        policy_result.finding().evidence_source(),
         b"s3:GetBucketVersioning+s3:ListObjectVersions"
     );
-    assert_eq!(policy_result.finding.period(), 17);
+    assert_eq!(policy_result.finding().period(), 17);
     assert_eq!(
         policy_result
-            .finding
+            .finding()
             .selected_provenance()
             .evidence_reference(),
         EvidenceReference::from_bytes([17; 32])
     );
     assert_eq!(
-        policy_result.finding.envelope().amount_basis(),
+        policy_result.finding().envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
@@ -323,7 +323,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
     )?;
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
-        policy_result.assessment.outcome,
+        policy_result.assessment().outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerRate
         ))
@@ -334,25 +334,25 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
             NotAssessedReason::MissingMarkerRate
         ))
     );
-    assert_eq!(policy_result.assessment.id, result.id);
-    assert_eq!(policy_result.assessment.evidence, marker_evidence());
+    assert_eq!(policy_result.assessment().id, result.id);
+    assert_eq!(policy_result.assessment().evidence, marker_evidence());
     assert_eq!(finding_rule_id, result.id.as_bytes());
-    assert_eq!(policy_result.finding.rule_id(), result.id.as_bytes());
-    assert_eq!(policy_result.finding.subject_key(), b"versioned-archive");
+    assert_eq!(policy_result.finding().rule_id(), result.id.as_bytes());
+    assert_eq!(policy_result.finding().subject_key(), b"versioned-archive");
     assert_eq!(
-        policy_result.finding.evidence_source(),
+        policy_result.finding().evidence_source(),
         b"s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration"
     );
-    assert_eq!(policy_result.finding.period(), 18);
+    assert_eq!(policy_result.finding().period(), 18);
     assert_eq!(
         policy_result
-            .finding
+            .finding()
             .selected_provenance()
             .evidence_reference(),
         EvidenceReference::from_bytes([18; 32])
     );
     assert_eq!(
-        policy_result.finding.envelope().amount_basis(),
+        policy_result.finding().envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([18; 32]));

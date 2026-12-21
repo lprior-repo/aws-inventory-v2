@@ -53,9 +53,20 @@ pub struct PolicyObservationInput<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyFinding {
     /// Typed WS302 outcome and the exact count/age evidence used to derive it.
-    pub assessment: Assessment,
+    assessment: Assessment,
     /// Generic fact derived from the same policy observation input.
-    pub finding: crate::evidence::fact::Finding,
+    finding: crate::evidence::fact::Finding,
+}
+
+#[cfg(not(inventory_verus))]
+impl PolicyFinding {
+    pub fn assessment(&self) -> &Assessment {
+        &self.assessment
+    }
+
+    pub fn finding(&self) -> &crate::evidence::fact::Finding {
+        &self.finding
+    }
 }
 
 /// Derive the typed WS302 assessment and generic stored finding from one
@@ -158,6 +169,8 @@ pub fn project_policy_findings<'a>(
         if assessment.check.as_str() != assessment.id
             || assessment != assess(assessment.check, assessment.evidence, S3Rates::unresolved())
             || policy_finding.finding.rule_id() != assessment.id.as_bytes()
+            || policy_finding.finding.evidence_source()
+                != policy_for(assessment.check).aws_source.as_bytes()
         {
             return Err(PolicyFindingReportError::InvalidPolicyBinding);
         }
