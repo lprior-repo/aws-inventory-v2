@@ -1,7 +1,7 @@
 use inventory_assessment::evidence::fact::Eligibility;
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
+    ViewBuilder,
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::inherited_ownership::{
@@ -20,10 +20,12 @@ use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
 
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
-use inventory_assessment::ownership::u02::{DirectOwnerQuery, OwnerId, TagKey, TagObservationRef};
+use inventory_assessment::ownership::u02::{
+    DirectOwnerQuery, OwnerId, SourceRef as OwnershipSourceRef, TagKey, TagObservationRef,
+};
 use inventory_assessment::ownership::u03::{
     AccountClass, AllowedRelation, DirectoryScope, InheritanceEdge, InheritanceRelation,
-    ServiceOwnerDirectoryFact, SharedAccountOptIn, SourceRef as OwnershipSourceRef,
+    ServiceOwnerDirectoryFact, SharedAccountOptIn,
 };
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey, ScopeOutcome, Tag, TagCoverage,
