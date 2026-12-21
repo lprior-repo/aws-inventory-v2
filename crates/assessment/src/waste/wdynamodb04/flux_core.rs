@@ -132,12 +132,15 @@ pub fn standard_policy_thresholds()
 {
     let policy = Policy::standard();
     assert(policy == policy_standard_spec());
-    assert(policy.stale_latency_ms() == 900_000);
-    assert(policy.lookback_ms() == 3_600_000);
-    assert(policy.stream_retention_ms() == 86_400_000);
-    assert(policy.stale_latency_ms() == policy_stale_latency_ms_spec(policy));
-    assert(policy.lookback_ms() == policy_lookback_ms_spec(policy));
-    assert(policy.stream_retention_ms() == policy_stream_retention_ms_spec(policy));
+    let stale_latency_ms = policy.stale_latency_ms();
+    let lookback_ms = policy.lookback_ms();
+    let stream_retention_ms = policy.stream_retention_ms();
+    assert(stale_latency_ms == 900_000);
+    assert(lookback_ms == 3_600_000);
+    assert(stream_retention_ms == 86_400_000);
+    assert(stale_latency_ms == policy_stale_latency_ms_spec(policy));
+    assert(lookback_ms == policy_lookback_ms_spec(policy));
+    assert(stream_retention_ms == policy_stream_retention_ms_spec(policy));
     assert(
         policy_stale_latency_ms_spec(policy) == policy_stale_latency_ms_spec(policy_standard_spec())
     );
