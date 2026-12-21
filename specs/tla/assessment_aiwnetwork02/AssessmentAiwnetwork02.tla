@@ -469,7 +469,7 @@ RecoveryEndpointStaleRateIdentityIsUnpricedWitness ==
     /\ result.id = EndpointID
     /\ result.status = "match"
     /\ result.reason = "unpriced"
-    /\ result.rate_identity = "ENDPOINT-rate-A"
+    /\ result.rate_identity = "none"
     /\ result.provenance = "none"
     /\ ~result.amount_known
 
