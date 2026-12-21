@@ -13,6 +13,7 @@ use crate::evidence::view::{
 use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv};
 use crate::report::redaction::{RedactionPolicy, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 
 fn resource() -> ResourceKey {
     ResourceKey {
@@ -196,6 +197,70 @@ fn public_constructor_returns_only_unobserved_bound_evidence() {
             assessment.items()[0].classification,
             super::Classification::NotEligible
         ));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(24004),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_boundary_routes_each_check_to_its_own_quantity(retry_gb_seconds in 0_i128..20_001) {
+        const RATE: i128 = 1_000;
+        const THRESHOLD: i128 = 10_000_000;
+        let recursion_gb_seconds = 20_000 - retry_gb_seconds;
+
+        for (check, expected_quantity) in [
+            (CheckId::HighRetrySpend, retry_gb_seconds),
+            (CheckId::RecursiveInvocationCost, recursion_gb_seconds),
+        ] {
+            let key = resource();
+            let finding = finding_for(check);
+            let view = view(&finding, &key);
+            let finding_view = view.sections()[0].findings()[0];
+            let input = LambdaInput {
+                check,
+                resource: key,
+                evidence: super::LambdaEvidence {
+                    function_class: super::FunctionClass::DeployedFunction,
+                    retries_observed: true,
+                    retry_count: 1,
+                    recursion_observed: true,
+                    recursive_cycles: 1,
+                    retry_gb_seconds: Some(retry_gb_seconds),
+                    recursive_gb_seconds: Some(recursion_gb_seconds),
+                    lookback_days: Some(30),
+                    deployed_identity: Some(*finding_view.resource().digest().as_bytes()),
+                },
+                binding: LambdaBinding::from_finding(finding_view),
+            };
+            let assessment = assess_lambda_bound(
+                &view,
+                &[input],
+                LambdaPolicy::default_policy(),
+                LambdaRates::resolved(RATE),
+            );
+            let cost = expected_quantity * RATE;
+            let expected = if cost > 0 && cost >= THRESHOLD {
+                super::Classification::Priced { monthly_savings: cost }
+            } else {
+                super::Classification::BelowThreshold { monthly_cost: cost }
+            };
+            prop_assert_eq!(assessment.items().len(), 1);
+            prop_assert_eq!(assessment.items()[0].input.check, check);
+            prop_assert_eq!(assessment.items()[0].classification, expected);
+            let expected_publication_count = if matches!(expected, super::Classification::Priced { .. }) {
+                1
+            } else {
+                0
+            };
+            let expected_total = if expected_publication_count == 1 { cost } else { 0 };
+            prop_assert_eq!(assessment.publication().len(), expected_publication_count);
+            prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_total);
+        }
     }
 }
 
