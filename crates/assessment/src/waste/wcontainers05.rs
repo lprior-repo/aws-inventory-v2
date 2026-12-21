@@ -130,10 +130,14 @@ pub enum Observation<'a> {
 }
 
 impl Observation<'_> {
-    fn identity(self) -> (PolicyId, &str) {
+    fn identity(self) -> (PolicyId, &'static str, &str) {
         match self {
-            Self::FargateTask(task) => (PolicyId::OrphanedFargateTask, task.subject),
-            Self::EcsServiceCpu(service) => (PolicyId::UnderutilizedEcsCpu, service.subject),
+            Self::FargateTask(task) => (PolicyId::OrphanedFargateTask, task.region, task.subject),
+            Self::EcsServiceCpu(service) => (
+                PolicyId::UnderutilizedEcsCpu,
+                service.region,
+                service.subject,
+            ),
         }
     }
 
@@ -265,7 +269,7 @@ pub fn assess_report<'a>(
 }
 
 /// Assess bounded observations and return at most one item for each stable
-/// policy/subject. Exact duplicates collapse; conflicting duplicates become
+/// policy/region/subject. Exact duplicates collapse; conflicting duplicates become
 /// unknown. Price facts are similarly de-duplicated and ambiguity rejects pricing.
 pub fn assess_current<'a>(
     observations: &[Observation<'a>],
@@ -523,8 +527,8 @@ fn project<'a>(
         }
         None => 0,
     };
-    let Some(amount) = flux_core::checked_amount_sum(cpu_amount, memory_amount)
-        .and_then(flux_core::amount_as_u64)
+    let Some(amount) =
+        flux_core::checked_amount_sum(cpu_amount, memory_amount).and_then(flux_core::amount_as_u64)
     else {
         return result(
             observation,
@@ -682,7 +686,7 @@ fn exact_current_price(
 }
 
 fn result<'a>(observation: Observation<'a>, decision: Decision) -> Assessment<'a> {
-    let (id, subject) = observation.identity();
+    let (id, _, subject) = observation.identity();
     Assessment {
         observation,
         policy_id: id.stable_id(),
