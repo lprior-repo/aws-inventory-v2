@@ -880,6 +880,7 @@ pub fn evaluate_and_encode_other_savings_csv<'data>(
     encode_other_savings_csv(&report, check, subject, view, safe_report)
 }
 
+#[cfg(not(inventory_verus))]
 pub fn encode_other_savings_csv<'data>(
     report: &OtherReport<'_>,
     check: CheckId,
