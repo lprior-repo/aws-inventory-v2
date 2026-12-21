@@ -507,6 +507,118 @@ fn witness_negative_price_and_overflow_not_assessed() {
     ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
 }
 
+fn witness_efs_exact_lookback_and_measurement_boundary() {
+    let exact = ResourceEvidence {
+        kind: ResourceKind::EfsFileSystem,
+        deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: Some(64) },
+        measurement: Measurement {
+            unused_quantity: Some(40),
+            lookback_days: Some(30),
+            exclusions_applied: false,
+        },
+        control: ControlScope::None,
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        exact,
+        efs_scope(),
+        mbps_rate(),
+        threshold(100_000_000),
+    ) == Classification::Priced { monthly_savings: 120_000_000 });
+
+    let too_short = ResourceEvidence {
+        measurement: Measurement { lookback_days: Some(29), ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        too_short,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::LookbackTooShort));
+
+    let missing_measurement = ResourceEvidence {
+        measurement: Measurement { unused_quantity: None, ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        missing_measurement,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::MissingMeasurement));
+
+    let excluded = ResourceEvidence {
+        measurement: Measurement { exclusions_applied: true, ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        excluded,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::ExcludedInterval));
+
+    let missing_deployed = ResourceEvidence {
+        deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: None },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        missing_deployed,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::MissingDeployedQuantity));
+
+    let missing_lookback = ResourceEvidence {
+        measurement: Measurement { lookback_days: None, ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        missing_lookback,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::MissingLookback));
+
+    let negative_measurement = ResourceEvidence {
+        measurement: Measurement { unused_quantity: Some(-1), ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        negative_measurement,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+
+    let over_bound_measurement = ResourceEvidence {
+        measurement: Measurement { unused_quantity: Some(65), ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        over_bound_measurement,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        efs_ev(0, 64, ControlScope::None),
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::BelowThreshold { cost: 0 });
+}
+
 fn main() {
 }
 

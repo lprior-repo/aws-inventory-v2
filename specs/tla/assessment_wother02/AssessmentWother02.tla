@@ -153,6 +153,22 @@ RetentionInput == [OsInput EXCEPT !.ev.control = Retention, !.subject = "domain:
 UnknownControlInput == AtSubject([OsInput EXCEPT !.ev.control = Unknown], "domain:unknown-control")
 OtherKindInput == AtSubject(Input("idle-opensearch", OtherEv, FullRates), "domain:other-kind")
 NoInput == Input("idle-opensearch", OtherEv, Rates(MissingRate, MissingRate))
+EfsExactBoundaryInput == [EfsInput EXCEPT !.ev.meas.unused = 64, !.ev.meas.days = MinLookback,
+    !.subject = "efs:exact", !.rateSubject = "efs:exact"]
+EfsMissingMeasurementInput == [EfsInput EXCEPT !.ev.meas.unused = Missing,
+    !.subject = "efs:missing-measurement", !.rateSubject = "efs:missing-measurement"]
+EfsMissingDeployedInput == [EfsInput EXCEPT !.ev.deployed = Missing,
+    !.subject = "efs:missing-deployed", !.rateSubject = "efs:missing-deployed"]
+EfsShortLookbackInput == [EfsInput EXCEPT !.ev.meas.days = MinLookback - 1,
+    !.subject = "efs:short-lookback", !.rateSubject = "efs:short-lookback"]
+EfsExcludedInput == [EfsInput EXCEPT !.ev.meas.excluded = TRUE,
+    !.subject = "efs:excluded", !.rateSubject = "efs:excluded"]
+EfsMissingLookbackInput == [EfsInput EXCEPT !.ev.meas.days = Missing,
+    !.subject = "efs:missing-lookback", !.rateSubject = "efs:missing-lookback"]
+EfsOverBoundInput == [EfsInput EXCEPT !.ev.meas.unused = 65,
+    !.subject = "efs:over-bound", !.rateSubject = "efs:over-bound"]
+EfsNegativeInput == [EfsInput EXCEPT !.ev.meas.unused = -1,
+    !.subject = "efs:negative", !.rateSubject = "efs:negative"]
 
 AllInputs == {OsInput, EfsInput, ConflictInput, NoRatesInput, NoIntervalInput, ShortIntervalInput,
               ExcludedIntervalInput, MissingMeasurementInput, MissingDeployedInput,
@@ -161,11 +177,15 @@ AllInputs == {OsInput, EfsInput, ConflictInput, NoRatesInput, NoIntervalInput, S
               WrongSignalInput, MissingSignalInput,
               ActiveInput, BoundaryInput, BelowBoundaryInput, AboveBoundaryInput,
               QuoteFailureInput, WrongQuoteCurrencyInput, QuoteRecoveryInput, FutureQuoteInput,
-              ProtectedInput, RetentionInput, UnknownControlInput, OtherKindInput}
+              ProtectedInput, RetentionInput, UnknownControlInput, OtherKindInput,
+              EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
+              EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
+              EfsOverBoundInput, EfsNegativeInput}
 
 IsolatedSubjects ==
-    {"domain:no-rates", "domain:no-interval", "domain:short-interval",
-     "domain:excluded-interval", "domain:missing-measurement", "domain:missing-deployed",
+    {"efs:exact", "efs:missing-measurement", "efs:missing-deployed", "efs:short-lookback", "efs:excluded",
+     "efs:missing-lookback", "efs:over-bound", "efs:negative",
+     "domain:no-rates", "domain:no-interval", "domain:short-interval", "domain:excluded-interval", "domain:missing-measurement", "domain:missing-deployed",
      "domain:no-scope", "domain:no-price-scope", "domain:cross-account", "domain:cross-subject",
      "domain:wrong-currency", "domain:wrong-unit", "domain:negative-rate", "domain:negative-threshold",
      "domain:zero-threshold", "domain:wrong-source", "domain:wrong-signal", "domain:missing-signal",
@@ -224,6 +244,15 @@ MeasurementProven(input) ==
     THEN /\ ~input.ev.meas.excluded
          /\ input.ev.meas.unused <= input.ev.deployed
     ELSE FALSE
+
+MeasurementFailure(input) ==
+    IF input.ev.meas.excluded THEN "excluded"
+    ELSE IF input.ev.meas.days = Missing THEN "missing-lookback"
+    ELSE IF input.ev.meas.days < MinLookback THEN "short-lookback"
+    ELSE IF input.ev.meas.unused = Missing THEN "missing-measurement"
+    ELSE IF input.ev.deployed = Missing THEN "missing-deployed"
+    ELSE IF input.ev.meas.unused < 0 \\/ input.ev.meas.unused > input.ev.deployed THEN "invalid-quantity"
+    ELSE "none"
 
 UnusedCost(input) ==
     IF MeasurementProven(input) /\ RatesPresent(input) /\ QuoteResolved(input) /\ QuoteBridgeValid(input)
@@ -287,7 +316,10 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<OsInput, EfsInput, OsInput>>
               [] Scenario = "failure" -> <<OsInput, ConflictInput, NoIntervalInput, NoScopeInput, CrossAccountInput, CrossSubjectInput, ActiveInput, OtherKindInput, QuoteFailureInput, QuoteRecoveryInput, WrongQuoteCurrencyInput>>
-      [] Scenario = "edge" -> <<BoundaryInput, BelowBoundaryInput, AboveBoundaryInput, ProtectedInput>>
+      [] Scenario = "edge" -> <<BoundaryInput, BelowBoundaryInput, AboveBoundaryInput, ProtectedInput,
+          EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
+           EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
+          EfsOverBoundInput, EfsNegativeInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs} \cup {ConflictResult(i) : i \in AllInputs}
 Identity(result) == <<result.id, result.scope, result.subject>>
@@ -379,7 +411,7 @@ EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
          /\ input.ev.kind \in Kinds
-         /\ input.ev.meas.unused \in (0..100 \cup {Missing})
+         /\ input.ev.meas.unused \in (-1..100 \cup {Missing})
          /\ input.ev.meas.days \in (0..60 \cup {Missing})
          /\ input.ev.meas.excluded \in BOOLEAN
          /\ input.ev.deployed \in (0..100 \cup {Missing})
@@ -445,6 +477,22 @@ ThresholdEitherSide ==
 
 NotAssessedHasNoSavings ==
     /\ (public_result.classification = "not-assessed" => public_result.savings = "unknown")
+    /\ Classify(EfsExactBoundaryInput) = "priced"
+    /\ MeasurementFailure(EfsExactBoundaryInput) = "none"
+    /\ Classify(EfsMissingLookbackInput) = "not-assessed"
+    /\ MeasurementFailure(EfsMissingLookbackInput) = "missing-lookback"
+    /\ Classify(EfsMissingMeasurementInput) = "not-assessed"
+    /\ MeasurementFailure(EfsMissingMeasurementInput) = "missing-measurement"
+    /\ Classify(EfsMissingDeployedInput) = "not-assessed"
+    /\ MeasurementFailure(EfsMissingDeployedInput) = "missing-deployed"
+    /\ Classify(EfsShortLookbackInput) = "not-assessed"
+    /\ MeasurementFailure(EfsShortLookbackInput) = "short-lookback"
+    /\ Classify(EfsExcludedInput) = "not-assessed"
+    /\ MeasurementFailure(EfsExcludedInput) = "excluded"
+    /\ Classify(EfsOverBoundInput) = "not-assessed"
+    /\ MeasurementFailure(EfsOverBoundInput) = "invalid-quantity"
+    /\ Classify(EfsNegativeInput) = "not-assessed"
+    /\ MeasurementFailure(EfsNegativeInput) = "invalid-quantity"
     /\ (Classify(QuoteFailureInput) = "not-assessed")
     /\ (Classify(WrongQuoteCurrencyInput) = "not-assessed")
     /\ ~QuoteResolved(WrongQuoteCurrencyInput)
@@ -612,7 +660,7 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 12
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 120_000_000
@@ -623,10 +671,34 @@ EdgeWitness ==
     /\ history[4] = Result(ProtectedInput)
     /\ history[4].classification = "priced"
     /\ history[4].guidance = "blocked-by-protection"
+    /\ history[5] = Result(EfsExactBoundaryInput)
+    /\ history[5].classification = "priced"
+    /\ history[5].savings = 192_000_000
+    /\ history[6] = Result(EfsMissingMeasurementInput)
+    /\ history[6].classification = "not-assessed"
+    /\ history[6].savings = "unknown"
+    /\ history[7] = Result(EfsMissingDeployedInput)
+    /\ history[7].classification = "not-assessed"
+    /\ history[7].savings = "unknown"
+    /\ history[8] = Result(EfsShortLookbackInput)
+    /\ history[8].classification = "not-assessed"
+    /\ history[8].savings = "unknown"
+    /\ history[9] = Result(EfsExcludedInput)
+    /\ history[9].classification = "not-assessed"
+    /\ history[9].savings = "unknown"
+    /\ history[10] = Result(EfsMissingLookbackInput)
+    /\ history[10].classification = "not-assessed"
+    /\ history[10].savings = "unknown"
+    /\ history[11] = Result(EfsOverBoundInput)
+    /\ history[11].classification = "not-assessed"
+    /\ history[11].savings = "unknown"
+    /\ history[12] = Result(EfsNegativeInput)
+    /\ history[12].classification = "not-assessed"
+    /\ history[12].savings = "unknown"
     /\ publication = <<>>
-    /\ published = <<Result(BoundaryInput), Result(AboveBoundaryInput)>>
-    /\ public_result = history[4]
-    /\ consumer_result = history[4]
+    /\ published = <<Result(BoundaryInput), Result(AboveBoundaryInput), Result(EfsExactBoundaryInput)>>
+    /\ public_result = history[12]
+    /\ consumer_result = history[12]
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

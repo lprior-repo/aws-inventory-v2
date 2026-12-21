@@ -488,25 +488,21 @@ mod tests {
         region: Region::UsEast1,
     };
 
-    fn report_entry(report: &PolicyReport) -> &ReportEntry {
+    type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+    fn report_entry(report: &PolicyReport) -> TestResult<&ReportEntry> {
         match report.entries.as_slice() {
-            [entry] => entry,
-            entries => panic!("expected one report entry, got {}", entries.len()),
+            [entry] => Ok(entry),
+            entries => Err(format!("expected one report entry, got {}", entries.len()).into()),
         }
     }
 
-    fn test_result<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> T {
-        match result {
-            Ok(value) => value,
-            Err(error) => panic!("{context}: {error:?}"),
-        }
+    fn test_result<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> TestResult<T> {
+        result.map_err(|error| format!("{context}: {error:?}").into())
     }
 
-    fn test_option<T>(value: Option<T>, context: &str) -> T {
-        match value {
-            Some(value) => value,
-            None => panic!("{context}"),
-        }
+    fn test_option<T>(value: Option<T>, context: &str) -> TestResult<T> {
+        value.ok_or_else(|| context.to_owned().into())
     }
 
     fn measurement(unused: Option<i128>, days: i128) -> Measurement {
@@ -566,7 +562,7 @@ mod tests {
         ]
     }
 
-    fn price_index() -> PriceIndex {
+    fn price_index() -> TestResult<PriceIndex> {
         let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
             let rate_code = format!("{sku}-rate");
             json!({
@@ -605,8 +601,8 @@ mod tests {
             }}
             })),
             "fixture JSON serializes",
-        );
-        let region = test_result(PriceRegion::parse("us-east-1"), "region");
+        )?;
+        let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
         test_result(
             ingest_offer_file(Partition::Aws, region, &bytes),
             "fixture price index ingests",
@@ -618,7 +614,7 @@ mod tests {
         observation: ScopedEvidence,
         threshold: MoneyThreshold,
         index: &PriceIndex,
-    ) -> PolicyReport {
+    ) -> TestResult<PolicyReport> {
         let (sku, dimension) = match policy {
             PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-hourly"),
             PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-throughput"),
@@ -628,7 +624,7 @@ mod tests {
             dimension_code: dimension,
         }];
         let term_attributes = [("operation", "")];
-        evaluate_observations(
+        Ok(evaluate_observations(
             policy,
             &[observation],
             threshold,
@@ -638,10 +634,10 @@ mod tests {
                 term_attributes: &term_attributes,
                 applicable_to: &[],
                 term_type: "OnDemand",
-                at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+                at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
                 tier: 0,
             },
-        )
+        ))
     }
 
     fn quote_evaluation(
@@ -652,12 +648,12 @@ mod tests {
         sku: &str,
         dimension: &str,
         currency: PriceCurrency,
-    ) -> QuoteEvaluation {
+    ) -> TestResult<QuoteEvaluation> {
         let service_code = match policy {
             PolicyId::IdleOpenSearchDomain => "AmazonES",
             PolicyId::UnusedEfsThroughput => "AmazonEFS",
         };
-        let region = test_result(PriceRegion::parse("us-east-1"), "region");
+        let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
         let dimensions = [
             ("regionCode", region.as_str()),
             ("servicecode", service_code),
@@ -677,15 +673,22 @@ mod tests {
             applicable_to: &[],
             term_type: "OnDemand",
             currency,
-            at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+            at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
             tier: 0,
         };
-        evaluate_with_quote(policy, observation, threshold, index, query)
+        Ok(evaluate_with_quote(
+            policy,
+            observation,
+            threshold,
+            index,
+            query,
+        ))
     }
 
     #[test]
-    fn dated_typed_quotes_bridge_to_scoped_monthly_rates_and_recover_after_miss() {
-        let index = price_index();
+    fn dated_typed_quotes_bridge_to_scoped_monthly_rates_and_recover_after_miss() -> TestResult<()>
+    {
+        let index = price_index()?;
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, expected_cost) in deployed_cases() {
             let (sku, dimension, expected_rate, expected_effective) = match policy {
@@ -693,13 +696,13 @@ mod tests {
                     "OS-SKU",
                     "OS-hourly",
                     58_400_000,
-                    test_result(PriceDate::parse("2026-12-01"), "date"),
+                    test_result(PriceDate::parse("2026-12-01"), "date")?,
                 ),
                 PolicyId::UnusedEfsThroughput => (
                     "EFS-SKU",
                     "EFS-throughput",
                     3_000_000,
-                    test_result(PriceDate::parse("2026-12-01"), "date"),
+                    test_result(PriceDate::parse("2026-12-01"), "date")?,
                 ),
             };
             let missed = quote_evaluation(
@@ -710,7 +713,7 @@ mod tests {
                 "missing-sku",
                 dimension,
                 PriceCurrency::USD,
-            );
+            )?;
             assert_eq!(missed.quote, None);
             assert!(missed.quote_failure.is_some());
             assert_eq!(
@@ -727,17 +730,17 @@ mod tests {
                 sku,
                 dimension,
                 PriceCurrency::USD,
-            );
-            let quote = test_option(recovered.quote, "dated quote resolves");
+            )?;
+            let quote = test_option(recovered.quote, "dated quote resolves")?;
             assert_eq!(quote.rate.amount_micros, expected_rate);
             assert_eq!(quote.rate.currency, Currency::Usd);
             assert_eq!(
                 quote.source_date,
-                test_result(PriceDate::parse("2026-12-02"), "source date")
+                test_result(PriceDate::parse("2026-12-02"), "source date")?
             );
             assert_eq!(
                 quote.evaluated_at,
-                test_result(PriceInstant::parse("2026-12-20"), "date")
+                test_result(PriceInstant::parse("2026-12-20"), "date")?
             );
             assert_eq!(quote.effective_date, expected_effective);
             assert_ne!(quote.source_sha256, [0; 32]);
@@ -753,9 +756,9 @@ mod tests {
     }
 
     #[test]
-    fn typed_quote_rejects_scope_and_date_mismatches() {
-        let index = price_index();
-        let region = test_result(PriceRegion::parse("us-east-1"), "region");
+    fn typed_quote_rejects_scope_and_date_mismatches() -> TestResult<()> {
+        let index = price_index()?;
+        let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
         let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
         let candidates = [RateCandidate {
             sku: "OS-SKU",
@@ -772,7 +775,7 @@ mod tests {
             applicable_to: &[],
             term_type: "OnDemand",
             currency: PriceCurrency::USD,
-            at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+            at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
             tier: 0,
         };
 
@@ -807,7 +810,7 @@ mod tests {
         );
 
         let future_source = ItemRateQuery {
-            at: test_result(PriceInstant::parse("2026-12-01"), "date"),
+            at: test_result(PriceInstant::parse("2026-12-01"), "date")?,
             ..query
         };
         assert_eq!(
@@ -822,8 +825,8 @@ mod tests {
         );
     }
     #[test]
-    fn typed_quote_rejects_non_usd_and_non_exact_micros() {
-        let index = price_index();
+    fn typed_quote_rejects_non_usd_and_non_exact_micros() -> TestResult<()> {
+        let index = price_index()?;
         let eur = quote_evaluation(
             PolicyId::UnusedEfsThroughput,
             efs(),
@@ -832,7 +835,7 @@ mod tests {
             "EFS-SKU",
             "EFS-throughput",
             PriceCurrency::EUR,
-        );
+        )?;
         assert_eq!(eur.quote, None);
         assert_eq!(eur.quote_failure, Some(QuoteFailure::UnsupportedCurrency));
         assert_eq!(
@@ -854,12 +857,12 @@ mod tests {
                 }}
             }}}}
         }));
-        let inexact_bytes = test_result(inexact_bytes, "fixture JSON serializes");
-        let region = test_result(PriceRegion::parse("us-east-1"), "region");
+        let inexact_bytes = test_result(inexact_bytes, "fixture JSON serializes")?;
+        let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
         let inexact_index = test_result(
             ingest_offer_file(Partition::Aws, region, &inexact_bytes),
             "inexact decimal remains valid at price scale",
-        );
+        )?;
         let inexact = quote_evaluation(
             PolicyId::UnusedEfsThroughput,
             efs(),
@@ -868,7 +871,7 @@ mod tests {
             "EFS-SKU",
             "EFS-throughput",
             PriceCurrency::USD,
-        );
+        )?;
         assert_eq!(inexact.quote, None);
         assert_eq!(inexact.quote_failure, Some(QuoteFailure::InexactMicros));
         assert_eq!(
@@ -878,14 +881,15 @@ mod tests {
     }
 
     #[test]
-    fn public_policy_reports_match_independent_bounded_monthly_cost_oracle() {
+    fn public_policy_reports_match_independent_bounded_monthly_cost_oracle()
+    -> Result<(), std::io::Error> {
         let mut runner = TestRunner::new(ProptestConfig {
             cases: 48,
             rng_seed: RngSeed::Fixed(0xA1_02_2026),
             ..ProptestConfig::default()
         });
         let cases = (0i128..65, 0i128..200_000_001);
-        let index = price_index();
+        let index = price_index().map_err(std::io::Error::other)?;
 
         let result = runner.run(&cases, |(unused, threshold_micros)| {
             for (policy, mut observation, _) in deployed_cases() {
@@ -896,14 +900,15 @@ mod tests {
                 let unused = unused.min(deployed);
                 observation.evidence.measurement.unused_quantity = Some(unused);
                 let threshold = usd_threshold(threshold_micros);
-                let report = report_for_deployed_case(policy, observation, threshold, &index);
-                let actual_cost = match unused.checked_mul(unit_rate) {
-                    Some(cost) => cost,
-                    None => {
-                        prop_assert!(false, "bounded monthly-cost oracle overflowed");
-                        return Ok(());
-                    }
-                };
+                let report = report_for_deployed_case(policy, observation, threshold, &index)
+                    .map_err(|error| {
+                        proptest::test_runner::TestCaseError::fail(error.to_string())
+                    })?;
+                let actual_cost = unused.checked_mul(unit_rate).ok_or_else(|| {
+                    proptest::test_runner::TestCaseError::fail(
+                        "bounded monthly-cost oracle overflowed",
+                    )
+                })?;
                 let expected = if actual_cost > 0 && actual_cost >= threshold_micros {
                     Classification::Priced {
                         monthly_savings: actual_cost,
@@ -913,8 +918,10 @@ mod tests {
                 };
                 prop_assert_eq!(report.policy_id, policy.as_str());
                 let [entry] = report.entries.as_slice() else {
-                    prop_assert_eq!(report.entries.len(), 1);
-                    return Ok(());
+                    return Err(proptest::test_runner::TestCaseError::fail(format!(
+                        "expected one policy entry, got {}",
+                        report.entries.len()
+                    )));
                 };
                 prop_assert_eq!(entry.result.classification, expected);
                 prop_assert_eq!(
@@ -930,31 +937,31 @@ mod tests {
             }
             Ok(())
         });
-        match result {
-            Ok(()) => {}
-            Err(error) => panic!("bounded consumer property failed: {error}"),
-        }
+        result.map_err(|error| {
+            std::io::Error::other(format!("bounded consumer property failed: {error}"))
+        })?;
+        Ok(())
     }
 
     #[test]
-    fn public_report_prices_each_deployed_policy_and_rejects_after_success() {
-        let index = price_index();
+    fn public_report_prices_each_deployed_policy_and_rejects_after_success() -> TestResult<()> {
+        let index = price_index()?;
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, cost) in deployed_cases() {
-            let valid = report_for_deployed_case(policy, observation, threshold, &index);
+            let valid = report_for_deployed_case(policy, observation, threshold, &index)?;
             assert_eq!(valid.policy_id, policy.as_str());
             assert_eq!(valid.entries.len(), 1);
-            assert_eq!(report_entry(&valid).result.policy_id, policy.as_str());
+            assert_eq!(report_entry(&valid)?.result.policy_id, policy.as_str());
             assert_eq!(
-                report_entry(&valid).result.classification,
+                report_entry(&valid)?.result.classification,
                 Classification::Priced {
                     monthly_savings: cost
                 },
             );
             let quote = test_option(
-                report_entry(&valid).quote,
+                report_entry(&valid)?.quote,
                 "report carries typed quote provenance",
-            );
+            )?;
             assert_eq!(quote.rate.dependency, observation.dependency);
             assert_eq!(quote.rate.subject, observation.subject);
             assert_eq!(
@@ -965,9 +972,9 @@ mod tests {
                 }
             );
             assert_eq!(quote.rate.currency, Currency::Usd);
-            assert_eq!(report_entry(&valid).quote_failure, None);
+            assert_eq!(report_entry(&valid)?.quote_failure, None);
 
-            let region = test_result(PriceRegion::parse("us-east-1"), "region");
+            let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
             let specification = policy.specification();
             let dimensions = [
                 ("regionCode", region.as_str()),
@@ -994,27 +1001,27 @@ mod tests {
                     applicable_to: &[],
                     term_type: "OnDemand",
                     currency: PriceCurrency::USD,
-                    at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+                    at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
                     tier: 0,
                 },
             };
             let failed = evaluate_report(policy, &[failed_request], threshold, &index);
             assert_eq!(failed.entries.len(), 1);
-            assert_eq!(report_entry(&failed).quote, None);
-            assert!(report_entry(&failed).quote_failure.is_some());
+            assert_eq!(report_entry(&failed)?.quote, None);
+            assert!(report_entry(&failed)?.quote_failure.is_some());
             assert_eq!(
-                report_entry(&failed).quote_failure,
+                report_entry(&failed)?.quote_failure,
                 Some(QuoteFailure::Pricing(ItemPricingError::Selection(
                     ItemRateError::Unpriced(UnpricedReason::SkuAbsent)
                 ))),
                 "the policy-specific missing SKU must reach price selection"
             );
             assert_eq!(
-                report_entry(&failed).result.classification,
+                report_entry(&failed)?.result.classification,
                 Classification::NotAssessed(NotAssessedReason::MissingRate),
             );
             assert_eq!(
-                report_entry(&failed).result.guidance,
+                report_entry(&failed)?.result.guidance,
                 Guidance::NotRecommended
             );
 
@@ -1035,16 +1042,16 @@ mod tests {
             let recovered = evaluate_report(policy, &[recovered_request], threshold, &index);
             assert_eq!(recovered.entries.len(), 1);
             assert_eq!(
-                report_entry(&recovered).result.classification,
+                report_entry(&recovered)?.result.classification,
                 Classification::Priced {
                     monthly_savings: cost
                 }
             );
-            assert!(report_entry(&recovered).quote.is_some());
-            assert_eq!(report_entry(&recovered).quote_failure, None);
+            assert!(report_entry(&recovered)?.quote.is_some());
+            assert_eq!(report_entry(&recovered)?.quote_failure, None);
 
             assert_eq!(
-                report_entry(&valid).result.classification,
+                report_entry(&valid)?.result.classification,
                 Classification::Priced {
                     monthly_savings: cost
                 }
@@ -1053,8 +1060,8 @@ mod tests {
     }
 
     #[test]
-    fn production_observation_adapter_rejects_after_success_and_recovers() {
-        let index = price_index();
+    fn production_observation_adapter_rejects_after_success_and_recovers() -> TestResult<()> {
+        let index = price_index()?;
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, expected_cost) in deployed_cases() {
             let (sku, dimension) = match policy {
@@ -1071,19 +1078,19 @@ mod tests {
                 term_attributes: &term_attributes,
                 applicable_to: &[],
                 term_type: "OnDemand",
-                at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+                at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
                 tier: 0,
             };
 
             let successful =
                 evaluate_observations(policy, &[observation], threshold, &index, selection);
             assert_eq!(
-                report_entry(&successful).result.classification,
+                report_entry(&successful)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&successful).quote.is_some());
+            assert!(report_entry(&successful)?.quote.is_some());
 
             let missing_candidates = [RateCandidate {
                 sku: "missing-sku",
@@ -1095,32 +1102,32 @@ mod tests {
             };
             let rejected =
                 evaluate_observations(policy, &[observation], threshold, &index, failed_selection);
-            assert_eq!(report_entry(&rejected).quote, None);
-            assert!(report_entry(&rejected).quote_failure.is_some());
+            assert_eq!(report_entry(&rejected)?.quote, None);
+            assert!(report_entry(&rejected)?.quote_failure.is_some());
             assert_eq!(
-                report_entry(&rejected).result.classification,
+                report_entry(&rejected)?.result.classification,
                 Classification::NotAssessed(NotAssessedReason::MissingRate)
             );
             assert_eq!(
-                report_entry(&rejected).result.guidance,
+                report_entry(&rejected)?.result.guidance,
                 Guidance::NotRecommended
             );
 
             let recovered =
                 evaluate_observations(policy, &[observation], threshold, &index, selection);
             assert_eq!(
-                report_entry(&recovered).result.classification,
+                report_entry(&recovered)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&recovered).quote.is_some());
+            assert!(report_entry(&recovered)?.quote.is_some());
         }
     }
 
     #[test]
-    fn public_report_deduplicates_identical_identity_and_suppresses_conflict() {
-        let index = price_index();
+    fn public_report_deduplicates_identical_identity_and_suppresses_conflict() -> TestResult<()> {
+        let index = price_index()?;
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, expected_cost) in deployed_cases() {
             let (sku, dimension) = match policy {
@@ -1138,19 +1145,19 @@ mod tests {
                 term_attributes: &term_attributes,
                 applicable_to: &[],
                 term_type: "OnDemand",
-                at: test_result(PriceInstant::parse("2026-12-20"), "date"),
+                at: test_result(PriceInstant::parse("2026-12-20"), "date")?,
                 tier: 0,
             };
             let duplicate =
                 evaluate_observations(policy, &observations, threshold, &index, selection);
             assert_eq!(duplicate.entries.len(), 1);
             assert_eq!(
-                report_entry(&duplicate).result.classification,
+                report_entry(&duplicate)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&duplicate).quote.is_some());
+            assert!(report_entry(&duplicate)?.quote.is_some());
 
             let mut conflicting_observation = observation;
             conflicting_observation.evidence.measurement.unused_quantity = Some(3);
@@ -1163,14 +1170,14 @@ mod tests {
                 selection,
             );
             assert_eq!(conflict.entries.len(), 1);
-            assert_eq!(report_entry(&conflict).quote, None);
-            assert_eq!(report_entry(&conflict).quote_failure, None);
+            assert_eq!(report_entry(&conflict)?.quote, None);
+            assert_eq!(report_entry(&conflict)?.quote_failure, None);
             assert_eq!(
-                report_entry(&conflict).result.classification,
+                report_entry(&conflict)?.result.classification,
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             );
             assert_eq!(
-                report_entry(&conflict).result.guidance,
+                report_entry(&conflict)?.result.guidance,
                 Guidance::NotRecommended
             );
 
@@ -1178,18 +1185,18 @@ mod tests {
                 evaluate_observations(policy, &[observation], threshold, &index, selection);
             assert_eq!(recovered.entries.len(), 1);
             assert_eq!(
-                report_entry(&recovered).result.classification,
+                report_entry(&recovered)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&recovered).quote.is_some());
+            assert!(report_entry(&recovered)?.quote.is_some());
 
             let service_code = match policy {
                 PolicyId::IdleOpenSearchDomain => "AmazonES",
                 PolicyId::UnusedEfsThroughput => "AmazonEFS",
             };
-            let region = test_result(PriceRegion::parse("us-east-1"), "region");
+            let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
             let dimensions = [
                 ("regionCode", region.as_str()),
                 ("servicecode", service_code),
@@ -1213,12 +1220,12 @@ mod tests {
             let duplicate_report = evaluate_report(policy, &[request, request], threshold, &index);
             assert_eq!(duplicate_report.entries.len(), 1);
             assert_eq!(
-                report_entry(&duplicate_report).result.classification,
+                report_entry(&duplicate_report)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&duplicate_report).quote.is_some());
+            assert!(report_entry(&duplicate_report)?.quote.is_some());
 
             let missing_candidates = [RateCandidate {
                 sku: "missing-sku",
@@ -1234,14 +1241,14 @@ mod tests {
             for mixed_requests in [[failed_request, request], [request, failed_request]] {
                 let mixed = evaluate_report(policy, &mixed_requests, threshold, &index);
                 assert_eq!(mixed.entries.len(), 1);
-                assert_eq!(report_entry(&mixed).quote, None);
-                assert_eq!(report_entry(&mixed).quote_failure, None);
+                assert_eq!(report_entry(&mixed)?.quote, None);
+                assert_eq!(report_entry(&mixed)?.quote_failure, None);
                 assert_eq!(
-                    report_entry(&mixed).result.classification,
+                    report_entry(&mixed)?.result.classification,
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
                 );
                 assert_eq!(
-                    report_entry(&mixed).result.guidance,
+                    report_entry(&mixed)?.result.guidance,
                     Guidance::NotRecommended
                 );
             }
@@ -1263,25 +1270,25 @@ mod tests {
             let conflict_report =
                 evaluate_report(policy, &[request, conflict_request], threshold, &index);
             assert_eq!(conflict_report.entries.len(), 1);
-            assert_eq!(report_entry(&conflict_report).quote, None);
-            assert_eq!(report_entry(&conflict_report).quote_failure, None);
+            assert_eq!(report_entry(&conflict_report)?.quote, None);
+            assert_eq!(report_entry(&conflict_report)?.quote_failure, None);
             assert_eq!(
-                report_entry(&conflict_report).result.classification,
+                report_entry(&conflict_report)?.result.classification,
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             );
             assert_eq!(
-                report_entry(&conflict_report).result.guidance,
+                report_entry(&conflict_report)?.result.guidance,
                 Guidance::NotRecommended
             );
             let recovered_report = evaluate_report(policy, &[request], threshold, &index);
             assert_eq!(recovered_report.entries.len(), 1);
             assert_eq!(
-                report_entry(&recovered_report).result.classification,
+                report_entry(&recovered_report)?.result.classification,
                 Classification::Priced {
                     monthly_savings: expected_cost
                 }
             );
-            assert!(report_entry(&recovered_report).quote.is_some());
+            assert!(report_entry(&recovered_report)?.quote.is_some());
         }
     }
 
@@ -1391,12 +1398,12 @@ mod tests {
     }
 
     #[test]
-    fn exact_threshold_and_duplicate_evidence_are_deterministic() {
+    fn exact_threshold_and_duplicate_evidence_are_deterministic() -> TestResult<()> {
         for (policy, observation, cost) in deployed_cases() {
             let (lower_threshold, higher_threshold) =
                 match (cost.checked_sub(1), cost.checked_add(1)) {
                     (Some(lower), Some(higher)) => (lower, higher),
-                    _ => panic!("fixture cost must have neighboring thresholds"),
+                    _ => return Err("fixture cost must have neighboring thresholds".into()),
                 };
             let at = evaluate(policy, observation, usd_threshold(cost));
             let repeated = evaluate(policy, observation, usd_threshold(cost));
@@ -1426,6 +1433,7 @@ mod tests {
                 evaluate_batch(policy, &[observation, observation], usd_threshold(cost));
             assert_eq!(duplicates.as_slice(), &[at]);
         }
+        Ok(())
     }
 
     #[test]

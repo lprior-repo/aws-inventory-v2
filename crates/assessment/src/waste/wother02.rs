@@ -26,6 +26,8 @@ use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
 pub mod consumer;
 
+mod flux_core;
+
 // One production implementation is used by Cargo and by the Verus harness.
 // Verification contracts are attached to these functions below; there is no
 // separately maintained executable model.
@@ -297,9 +299,12 @@ pub fn scoped_rate_from_quote_amount(
         || dependency.region == Region::Unspecified
         || subject == 0
         || currency != Currency::Usd
-        || scaled_usd_amount < 0
-        || scaled_usd_amount % 10_000 != 0
-        || !quote_usage_matches(unit, usage_unit, scaled_quantity)
+        || !flux_core::scaled_amount_has_exact_micros(scaled_usd_amount)
+        || !flux_core::quote_usage_quantity_matches(
+            unit == RateUnit::NodeMonth && usage_unit == QuoteUsageUnit::Hours,
+            unit == RateUnit::MbpsMonth && usage_unit == QuoteUsageUnit::MonthlyThroughput,
+            scaled_quantity,
+        )
     {
         return None;
     }
@@ -308,7 +313,7 @@ pub fn scoped_rate_from_quote_amount(
         subject: Some(subject),
         currency: Currency::Usd,
         unit,
-        amount_micros: scaled_usd_amount / 10_000,
+        amount_micros: flux_core::exact_micros_from_scaled_amount(scaled_usd_amount),
     })
 }
 
@@ -657,7 +662,9 @@ pub(crate) fn measurement_proven(
     ev: ResourceEvidence,
 ) -> Result<(), NotAssessedReason> {
     if match policy_specification(check).exclusions {
-        ExclusionRule::RejectAnyExcludedWindow => ev.measurement.exclusions_applied,
+        ExclusionRule::RejectAnyExcludedWindow => {
+            !flux_core::measurement_exclusions_admissible(ev.measurement.exclusions_applied)
+        }
     } {
         return Err(NotAssessedReason::ExcludedInterval);
     }
@@ -665,19 +672,19 @@ pub(crate) fn measurement_proven(
         .measurement
         .lookback_days
         .ok_or(NotAssessedReason::MissingLookback)?;
-    if lookback < policy_specification(check).minimum_lookback_days {
+    if !flux_core::lookback_is_sufficient(
+        lookback,
+        policy_specification(check).minimum_lookback_days,
+    ) {
         return Err(NotAssessedReason::LookbackTooShort);
     }
     let unused = ev
         .measurement
         .unused_quantity
         .ok_or(NotAssessedReason::MissingMeasurement)?;
-    if unused < 0 {
-        return Err(NotAssessedReason::InvalidQuantity);
-    }
     let deployed =
         deployed_quantity(check, ev).ok_or(NotAssessedReason::MissingDeployedQuantity)?;
-    if unused > deployed {
+    if !flux_core::measurement_quantity_admissible(unused, deployed) {
         return Err(NotAssessedReason::InvalidQuantity);
     }
     Ok(())
@@ -908,7 +915,7 @@ pub fn policy_guidance_for(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_view(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if flux_core::positive_cost_meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
