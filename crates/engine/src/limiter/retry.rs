@@ -57,11 +57,11 @@ impl ApiExecutor {
         }
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
-        if let Some(primary_error) = primary_error {
-            if carries_pressure(&primary_error) {
-                let primary_result: Result<(), ApiError> = Err(primary_error);
-                self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
-            }
+        if let Some(primary_error) = primary_error
+            && carries_pressure(&primary_error)
+        {
+            let primary_result: Result<(), ApiError> = Err(primary_error);
+            self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
         }
         // A throttled hedge, or one carrying a server retry directive, still
         // tells the send gate that AWS pushed back, so its pressure is not
@@ -398,7 +398,12 @@ mod tests {
         assert_eq!(result, 7);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         assert_eq!(executor.stats().throttles, 1);
-        assert!(executor.bucket_limits()[0].cooldown_remaining_ms > 0);
+        assert!(
+            executor
+                .bucket_limits()
+                .first()
+                .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
+        );
         Ok(())
     }
 
@@ -434,7 +439,12 @@ mod tests {
             .await?;
         assert_eq!(result, 7);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
-        assert!(executor.bucket_limits()[0].cooldown_remaining_ms > 0);
+        assert!(
+            executor
+                .bucket_limits()
+                .first()
+                .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
+        );
         Ok(())
     }
 

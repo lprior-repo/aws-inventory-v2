@@ -446,9 +446,9 @@ fn aws_managed_policies_are_excluded_in_every_partition() -> Result<()> {
 }
 
 #[test]
-fn managed_policy_rule_matches_aws_owned_arns_in_every_partition() {
+fn managed_policy_rule_matches_aws_owned_arns_in_every_partition() -> Result<()> {
     let Some(Rule::Text { test, .. }) = rule("AWS::IAM::ManagedPolicy") else {
-        panic!("managed policies use a text rule");
+        return Err("managed policies use a text rule".into());
     };
     for arn in AWS_MANAGED_POLICY_ARNS.into_iter().chain([
         "arn:aws-iso:iam::aws:policy/ReadOnlyAccess",
@@ -459,4 +459,5 @@ fn managed_policy_rule_matches_aws_owned_arns_in_every_partition() {
     }
     assert!(!test.matches("arn:aws-us-gov:iam::000000000000:policy/Mine", ACCOUNT));
     assert!(!test.matches("arn:aws:iam::000000000000:policy/aws:x", ACCOUNT));
+    Ok(())
 }
