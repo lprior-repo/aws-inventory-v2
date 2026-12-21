@@ -206,7 +206,8 @@ mod tests {
     #[test]
     fn ec2_members_sit_directly_under_the_response() {
         let names = vec!["tagSet".to_owned()];
-        let body = b"<DescribeTagsResponse><requestId>r</requestId><tagSet/></DescribeTagsResponse>";
+        let body =
+            b"<DescribeTagsResponse><requestId>r</requestId><tagSet/></DescribeTagsResponse>";
         assert_eq!(
             super::scan(super::WireProtocol::Xml, &names, body, true).ok(),
             Some(vec![true])
