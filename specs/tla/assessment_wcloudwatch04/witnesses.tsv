@@ -1,0 +1,13 @@
+AssessmentWcloudwatch04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcloudwatch04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.unverified-rate.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.wrong-currency.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.wrong-unit.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.stale-rate.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.wrong-region.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.wrong-sku.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.wrong-price-dimension.expect-counterexample.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcloudwatch04.recovery.expect-counterexample.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWcloudwatch04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWcloudwatch04.unknown.expect-counterexample.cfg	12	Invariant NotReachedMissingRecords is violated.

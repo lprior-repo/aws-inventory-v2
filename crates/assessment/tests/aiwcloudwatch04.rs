@@ -1,0 +1,1109 @@
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, EvidenceReference, Finding, ResourceScope,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::prices::p02::ingest_offer_file;
+use inventory_assessment::report::csv::savings::BillingPeriod;
+use inventory_assessment::report::csv::savings::{
+    SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
+};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wcloudwatch04::{
+    CLOUDWATCH_RULES, CheckId, Classification, CloudWatchAssessment, CloudWatchAssessmentInput,
+    CloudWatchPolicy, CloudWatchResourceEvidence, NotAssessedReason, ResourceKind, StreamRates,
+    assess_cloudwatch_resource, savings_recommendation, savings_recommendations,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use proptest::prelude::*;
+
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const SCOPE: &[u8] = b"aws/123456789012";
+const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+
+fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::CloudWatch::Dashboard")?,
+        id: ResourceId::parse("dashboard-prod")?,
+    })
+}
+
+#[test]
+fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<dyn Error>> {
+    let first_key = stream_key()?;
+    let first = assess(input(
+        CheckId::UnusedMetricStream,
+        &first_key,
+        stream_evidence(),
+        b"cw://stream-first-region",
+    ))?;
+    let mut second_key = first_key.clone();
+    second_key.region = Region::parse("eu-west-1")?;
+    let mut second_input = input(
+        CheckId::UnusedMetricStream,
+        &second_key,
+        stream_evidence(),
+        b"cw://stream-second-region",
+    );
+    second_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);
+    let second = assess(second_input)?;
+    assert_eq!(first.finding().stable_id(), second.finding().stable_id());
+    assert_ne!(first.resource(), second.resource());
+    assert_eq!(
+        publish(&[&first, &second])?,
+        expected_rows(Some("3000"), "known", 2)
+    );
+    Ok(())
+}
+
+#[test]
+fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let mut missing_quantity = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-unproven",
+    );
+    missing_quantity.evidence.monthly_metric_records = None;
+    let missing_quantity = assess(missing_quantity)?;
+    let view = view_for(&[&missing_quantity])?;
+    let candidate = missing_quantity.candidate(&view)?;
+    assert!(
+        savings_recommendation(
+            candidate.check,
+            candidate.finding,
+            Classification::Priced {
+                monthly_savings: 3_000_000_000,
+            },
+            Some("3000"),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+
+    let mut missing_scope = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-wrong-scope",
+    );
+    missing_scope.dependency_scope = Some(b"aws/210987654321");
+    let missing_scope = assess(missing_scope)?;
+    let view = view_for(&[&missing_scope])?;
+    let candidate = missing_scope.candidate(&view)?;
+    assert!(
+        savings_recommendation(
+            candidate.check,
+            candidate.finding,
+            Classification::Priced {
+                monthly_savings: 3_000_000_000,
+            },
+            Some("3000"),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+
+    let dashboard_key = dashboard_key()?;
+    let wrong_kind = assess(input(
+        CheckId::UnusedMetricStream,
+        &dashboard_key,
+        dashboard_evidence(),
+        b"cw://stream-wrong-kind",
+    ))?;
+    let view = view_for(&[&wrong_kind])?;
+    let candidate = wrong_kind.candidate(&view)?;
+    assert!(
+        savings_recommendation(
+            candidate.check,
+            candidate.finding,
+            Classification::Priced {
+                monthly_savings: 3_000_000_000,
+            },
+            Some("3000"),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+fn stream_key() -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::CloudWatch::MetricStream")?,
+        id: ResourceId::parse("stream-0abc1234")?,
+    })
+}
+
+fn dashboard_evidence() -> CloudWatchResourceEvidence {
+    CloudWatchResourceEvidence {
+        resource_kind: ResourceKind::Dashboard,
+        last_update_days_ago: Some(91),
+        last_delivery_days_ago: Some(0),
+        monthly_metric_records: Some(0),
+        cleanup_protected_or_retained: Some(false),
+    }
+}
+
+fn stream_evidence() -> CloudWatchResourceEvidence {
+    CloudWatchResourceEvidence {
+        resource_kind: ResourceKind::MetricStream,
+        last_update_days_ago: Some(0),
+        last_delivery_days_ago: Some(8),
+        monthly_metric_records: Some(1_000_000),
+        cleanup_protected_or_retained: Some(false),
+    }
+}
+
+fn stream_rate_with_offer(resource: &ResourceKey, observed_at_ms: u64, offer: &str) -> StreamRates {
+    let region = resource.region.as_str();
+    let offer = offer.replace("us-east-1", region);
+    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes())
+        .expect("valid CloudWatch price offer fixture");
+    StreamRates::resolve(
+        &index,
+        resource,
+        "CW-STREAM-SKU",
+        "CW-STREAM-SKU.T1.Update",
+        &[("regionCode", region), ("servicecode", "AmazonCloudWatch")],
+        observed_at_ms,
+    )
+}
+
+fn stream_rates(resource: &ResourceKey, observed_at_ms: u64) -> StreamRates {
+    stream_rate_with_offer(resource, observed_at_ms, STREAM_OFFER)
+}
+
+fn input<'a>(
+    check: CheckId,
+    resource: &'a ResourceKey,
+    evidence: CloudWatchResourceEvidence,
+    source: &'a [u8],
+) -> CloudWatchAssessmentInput<'a> {
+    CloudWatchAssessmentInput {
+        check,
+        resource,
+        evidence,
+        policy: CloudWatchPolicy::default_policy(),
+        rates: stream_rates(resource, OBSERVED_AT_MS),
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([17; 32]),
+        dependency_scope: Some(SCOPE),
+        observed_at_ms: OBSERVED_AT_MS,
+        observation_period: 17,
+    }
+}
+
+fn assess(input: CloudWatchAssessmentInput<'_>) -> Result<CloudWatchAssessment, Box<dyn Error>> {
+    Ok(assess_cloudwatch_resource(input)?)
+}
+
+fn view_for<'a>(
+    assessments: &[&'a CloudWatchAssessment],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    if assessments.is_empty() {
+        return Err("at least one assessment is required".into());
+    }
+    let findings: Vec<&'a Finding> = assessments
+        .iter()
+        .map(|assessment| (*assessment).finding())
+        .collect();
+    let bindings: Vec<FindingResourceBinding<'a>> = assessments
+        .iter()
+        .map(|assessment| {
+            FindingResourceBinding::new((*assessment).finding(), (*assessment).resource())
+        })
+        .collect();
+    let mut coverage = Vec::new();
+    for assessment in assessments {
+        if coverage
+            .iter()
+            .any(|existing: &ResourceCoverageEvidence<'a>| {
+                existing.resource() == (*assessment).resource()
+            })
+        {
+            continue;
+        }
+        let context = assessment.finding().selected_context();
+        let scope_known = context.scope() != ResourceScope::Unknown;
+        let observed = scope_known
+            && !matches!(
+                assessment.classification(),
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            );
+        coverage.push(ResourceCoverageEvidence::new(
+            (*assessment).resource(),
+            context.eligibility(),
+            observed,
+            (*assessment).finding().evidence_source(),
+        ));
+    }
+    let source_links: Vec<(&'a ResourceKey, &'a [u8])> = assessments
+        .iter()
+        .map(|assessment| {
+            (
+                (*assessment).resource(),
+                (*assessment).finding().evidence_source(),
+            )
+        })
+        .collect();
+    let mut eligible = 0u32;
+    let mut observed_eligible = 0u32;
+    let mut defaults = 0u32;
+    let mut observed_defaults = 0u32;
+    let mut unknown = 0u32;
+    for resource in &coverage {
+        match resource.eligibility() {
+            inventory_assessment::evidence::fact::Eligibility::Eligible => {
+                eligible += 1;
+                observed_eligible += u32::from(resource.observed());
+            }
+            inventory_assessment::evidence::fact::Eligibility::DefaultResource => {
+                defaults += 1;
+                observed_defaults += u32::from(resource.observed());
+            }
+            inventory_assessment::evidence::fact::Eligibility::Unknown => unknown += 1,
+        }
+    }
+    let (denominator, default_denominator) = if unknown == 0 {
+        (
+            ResourceDenominator::Known {
+                eligible,
+                observed: observed_eligible,
+            },
+            ResourceDenominator::Known {
+                eligible: defaults,
+                observed: observed_defaults,
+            },
+        )
+    } else {
+        (ResourceDenominator::Unknown, ResourceDenominator::Unknown)
+    };
+    let complete = assessments.iter().all(|assessment| {
+        let context = assessment.finding().selected_context();
+        context.scope() != ResourceScope::Unknown
+            && matches!(
+                assessment.classification(),
+                Classification::Priced { .. }
+                    | Classification::BelowThreshold { .. }
+                    | Classification::NotEligible
+            )
+    });
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wcloudwatch04",
+            status: if complete {
+                SectionStatus::Complete
+            } else {
+                SectionStatus::Partial
+            },
+            findings: &findings,
+            eligible_resources: denominator,
+            default_resources: default_denominator,
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &bindings,
+    )?;
+    Ok(builder.finish())
+}
+
+fn safe_report<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    Ok(share_view(view, &policy)?)
+}
+
+fn publish(assessments: &[&CloudWatchAssessment]) -> Result<String, Box<dyn Error>> {
+    let view = view_for(assessments)?;
+    let candidates: Vec<_> = assessments
+        .iter()
+        .map(|assessment| (*assessment).candidate(&view))
+        .collect::<Result<_, _>>()?;
+    let recommendations = savings_recommendations(&candidates)?;
+    let safe = safe_report(&view)?;
+    Ok(encode_savings_csv(&view, &safe, &recommendations)?)
+}
+
+fn expected_rows(amount: Option<&str>, coverage: &str, count: usize) -> String {
+    let mut csv = SAVINGS_CSV_HEADER.to_string();
+    for _ in 0..count {
+        csv.push_str(&format!(
+            "123456789012,{},USD,monthly,{coverage}\r\n",
+            amount.unwrap_or("")
+        ));
+    }
+    csv
+}
+
+fn expected_row(amount: Option<&str>, coverage: &str) -> String {
+    expected_rows(amount, coverage, 1)
+}
+
+#[test]
+fn cloudwatch_rule_table_pins_sources_policy_units_and_remediation() {
+    assert_eq!(CLOUDWATCH_RULES.len(), 2);
+    let [dashboard, stream] = CLOUDWATCH_RULES;
+    assert_eq!(dashboard.id, "wcloudwatch04.dormant_dashboard");
+    assert_eq!(dashboard.resource_kind, ResourceKind::Dashboard);
+    assert_eq!(dashboard.source, "cloudwatch:ListDashboards.LastModified");
+    assert_eq!(dashboard.signal, "last dashboard update");
+    assert_eq!(dashboard.unit, "whole days");
+    assert_eq!(dashboard.lookback_days, 90);
+    assert_eq!(dashboard.monthly_threshold_usd_micros, None);
+    assert!(dashboard.exclusions.contains("protected or retained"));
+    assert!(dashboard.remediation.contains("no billing claim"));
+    assert_eq!(stream.id, "wcloudwatch04.unused_metric_stream");
+    assert_eq!(stream.resource_kind, ResourceKind::MetricStream);
+    assert!(stream.source.contains("date-"));
+    assert!(stream.source.contains("USD-bound AWS offer evidence"));
+    assert_eq!(
+        stream.signal,
+        "last delivery and monthly metric update quantity"
+    );
+    assert!(stream.unit.contains("updates/month"));
+    assert!(stream.unit.contains("USD micros per 1,000 updates"));
+    assert_eq!(stream.lookback_days, 7);
+    assert_eq!(stream.monthly_threshold_usd_micros, Some(100_000_000));
+    assert!(stream.exclusions.contains("protected or retained"));
+    assert!(stream.remediation.contains("dependency validation"));
+}
+
+#[test]
+fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), Box<dyn Error>> {
+    let dashboard_key = dashboard_key()?;
+    let stream_key = stream_key()?;
+    let cases = [
+        (
+            CheckId::DormantDashboard,
+            &dashboard_key,
+            dashboard_evidence(),
+            b"cw://dashboard-prod".as_slice(),
+            Classification::UnpricedHygiene,
+            None,
+            expected_row(None, UNKNOWN_SAVINGS_COVERAGE),
+        ),
+        (
+            CheckId::UnusedMetricStream,
+            &stream_key,
+            stream_evidence(),
+            b"cw://stream-success".as_slice(),
+            Classification::Priced {
+                monthly_savings: 3_000_000_000,
+            },
+            Some("3000"),
+            expected_row(Some("3000"), "known"),
+        ),
+    ];
+    for (check, key, evidence, source, expected, amount, csv) in cases {
+        let assessment = assess(input(check, key, evidence, source))?;
+        assert_eq!(assessment.classification(), expected);
+        assert_eq!(assessment.amount(), amount);
+        assert_eq!(assessment.finding().rule_id(), check.as_str().as_bytes());
+        assert_eq!(assessment.finding().evidence_source(), source);
+        if check == CheckId::DormantDashboard {
+            assert_eq!(
+                assessment.finding().envelope().amount_basis(),
+                AmountBasis::Absent
+            );
+        }
+        assert_eq!(publish(&[&assessment])?, csv);
+
+        let other = match check {
+            CheckId::DormantDashboard => CheckId::UnusedMetricStream,
+            CheckId::UnusedMetricStream => CheckId::DormantDashboard,
+        };
+        let isolated = assess(input(other, key, evidence, source))?;
+        assert_eq!(isolated.classification(), Classification::NotEligible);
+        assert_eq!(isolated.amount(), None);
+        assert_eq!(publish(&[&isolated])?, SAVINGS_CSV_HEADER);
+    }
+    Ok(())
+}
+
+#[test]
+fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
+-> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let valid_index =
+        ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
+    let valid_rate = StreamRates::resolve(
+        &valid_index,
+        &key,
+        "CW-STREAM-SKU",
+        "CW-STREAM-SKU.T1.Update",
+        &[
+            ("regionCode", key.region.as_str()),
+            ("servicecode", "AmazonCloudWatch"),
+        ],
+        OBSERVED_AT_MS,
+    );
+    let mut arbitrary = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://resolved-price-control",
+    );
+    arbitrary.rates = valid_rate;
+    assert_eq!(
+        assess(arbitrary)?.classification(),
+        Classification::Priced {
+            monthly_savings: 3_000_000_000
+        }
+    );
+    let wrong_currency = STREAM_OFFER.replace("\"USD\":\"0.003\"", "\"EUR\":\"0.003\"");
+    assert_eq!(
+        stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_currency),
+        StreamRates::unresolved()
+    );
+    let mut wrong_currency_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://wrong-currency-stream-rate",
+    );
+    wrong_currency_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_currency);
+    let wrong_currency_assessment = assess(wrong_currency_input)?;
+    assert_eq!(
+        wrong_currency_assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(wrong_currency_assessment.amount(), None);
+    assert_eq!(
+        publish(&[&wrong_currency_assessment])?,
+        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+    );
+    let wrong_unit = STREAM_OFFER.replace("MetricUpdate", "Requests");
+    assert_eq!(
+        stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_unit),
+        StreamRates::unresolved()
+    );
+    let stale = STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2024-12-31T00:00:00Z");
+    assert_eq!(
+        stream_rate_with_offer(&key, OBSERVED_AT_MS, &stale),
+        StreamRates::unresolved()
+    );
+    let future_effective = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-02T00:00:00Z");
+    assert_eq!(
+        stream_rate_with_offer(&key, OBSERVED_AT_MS, &future_effective),
+        StreamRates::unresolved()
+    );
+    let unknown_sku_index =
+        ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
+    assert_eq!(
+        StreamRates::resolve(
+            &unknown_sku_index,
+            &key,
+            "CALLER-SUPPLIED-PRICE",
+            "CW-STREAM-SKU.T1.Update",
+            &[
+                ("regionCode", key.region.as_str()),
+                ("servicecode", "AmazonCloudWatch")
+            ],
+            OBSERVED_AT_MS,
+        ),
+        StreamRates::unresolved()
+    );
+    assert_eq!(
+        stream_rates(&key, OBSERVED_AT_MS + 86_400_000),
+        StreamRates::unresolved()
+    );
+    let mut same_day_stale = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://same-day-stale-stream-rate",
+    );
+    same_day_stale.observed_at_ms += 60_000;
+    let same_day_stale_assessment = assess(same_day_stale)?;
+    assert_eq!(
+        same_day_stale_assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(same_day_stale_assessment.amount(), None);
+    let not_yet_effective = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-02T00:00:00Z");
+    assert_eq!(
+        stream_rate_with_offer(&key, OBSERVED_AT_MS, &not_yet_effective),
+        StreamRates::unresolved()
+    );
+    let mut stale_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stale-stream-rate",
+    );
+    stale_input.observed_at_ms += 86_400_000;
+    let stale_assessment = assess(stale_input)?;
+    assert_eq!(
+        stale_assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(stale_assessment.amount(), None);
+    let offer = STREAM_OFFER.replace("us-east-1", key.region.as_str());
+    let index = ingest_offer_file(Partition::Aws, key.region.clone(), offer.as_bytes())?;
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &key,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &[
+                ("regionCode", "eu-west-1"),
+                ("servicecode", "AmazonCloudWatch")
+            ],
+            OBSERVED_AT_MS,
+        ),
+        StreamRates::unresolved()
+    );
+    let mut mismatched = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-rate-rebound",
+    );
+    let mut other_key = key.clone();
+    other_key.id = ResourceId::parse("stream-another")?;
+    mismatched.rates = stream_rates(&key, OBSERVED_AT_MS);
+    mismatched.resource = &other_key;
+    let rebound = assess(mismatched)?;
+    assert_eq!(
+        rebound.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(rebound.amount(), None);
+    assert_eq!(
+        publish(&[&rebound])?,
+        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+    );
+    Ok(())
+}
+
+#[test]
+fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let transition = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
+    let before = OBSERVED_AT_MS;
+    let after = before + 12 * 60 * 60 * 1000;
+    assert_eq!(
+        stream_rate_with_offer(&key, before, &transition),
+        StreamRates::unresolved()
+    );
+    let resolved = stream_rate_with_offer(&key, after, &transition);
+    let mut after_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://effective-transition-after",
+    );
+    after_input.observed_at_ms = after;
+    after_input.rates = resolved;
+    let after_assessment = assess(after_input)?;
+    assert_eq!(
+        after_assessment.classification(),
+        Classification::Priced {
+            monthly_savings: 3_000_000_000,
+        }
+    );
+    let mut stale_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://effective-transition-stale",
+    );
+    stale_input.observed_at_ms = before;
+    stale_input.rates = resolved;
+    assert_eq!(
+        assess(stale_input)?.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    let mut same_day_stale = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://effective-transition-same-day-stale",
+    );
+    same_day_stale.observed_at_ms = before + 1_000;
+    same_day_stale.rates = stream_rate_with_offer(&key, before, STREAM_OFFER);
+    assert_eq!(
+        assess(same_day_stale)?.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    Ok(())
+}
+#[test]
+fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let assessment = assess(input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-success",
+    ))?;
+    assert_eq!(assessment.amount(), Some("3000"));
+    assert_eq!(
+        assessment.finding().envelope().amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 3_000_000_000,
+        }
+    );
+    assert_eq!(
+        publish(&[&assessment, &assessment])?,
+        expected_row(Some("3000"), "known")
+    );
+
+    let view = view_for(&[&assessment])?;
+    let candidate = assessment.candidate(&view)?;
+    for (amount, currency, period) in [
+        (Some("3001"), "USD", BillingPeriod::Monthly),
+        (Some("-3000"), "USD", BillingPeriod::Monthly),
+        (Some("3000"), "EUR", BillingPeriod::Monthly),
+        (Some("3000"), "USD", BillingPeriod::Annual),
+        (None, "USD", BillingPeriod::Monthly),
+    ] {
+        assert!(
+            savings_recommendation(
+                CheckId::UnusedMetricStream,
+                candidate.finding,
+                candidate.classification,
+                amount,
+                currency,
+                period,
+            )
+            .is_err()
+        );
+    }
+    Ok(())
+}
+
+fn assert_rejected_after_valid(
+    adverse: CloudWatchAssessmentInput<'_>,
+    expected: Classification,
+    expected_csv: &str,
+) -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let valid = assess(input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-success",
+    ))?;
+    assert_eq!(publish(&[&valid])?, expected_row(Some("3000"), "known"));
+    let rejected = assess(adverse)?;
+    assert_eq!(rejected.classification(), expected);
+    assert_eq!(rejected.amount(), None);
+    assert_eq!(publish(&[&rejected])?, expected_csv);
+    Ok(())
+}
+
+#[test]
+fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    let unknown = expected_row(None, UNKNOWN_SAVINGS_COVERAGE);
+
+    let mut missing_field = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://missing-records",
+    );
+    missing_field.evidence.monthly_metric_records = None;
+    assert_rejected_after_valid(
+        missing_field,
+        Classification::NotAssessed(NotAssessedReason::MissingRecordQuantity),
+        &unknown,
+    )?;
+
+    let mut missing_rate = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://missing-rate",
+    );
+    missing_rate.rates = StreamRates::unresolved();
+    assert_rejected_after_valid(
+        missing_rate,
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
+        &unknown,
+    )?;
+
+    let mut missing_observation = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://missing-observation",
+    );
+    missing_observation.evidence.last_delivery_days_ago = None;
+    assert_rejected_after_valid(
+        missing_observation,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        &unknown,
+    )?;
+
+    let mut missing_scope = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://missing-scope",
+    );
+    missing_scope.dependency_scope = None;
+    assert_rejected_after_valid(
+        missing_scope,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        &unknown,
+    )?;
+
+    let mut missing_protection = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://missing-protection",
+    );
+    missing_protection.evidence.cleanup_protected_or_retained = None;
+    assert_rejected_after_valid(
+        missing_protection,
+        Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus),
+        &unknown,
+    )?;
+
+    let mut active = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-active",
+    );
+    active.evidence.last_delivery_days_ago = Some(7);
+    assert_rejected_after_valid(active, Classification::NotEligible, SAVINGS_CSV_HEADER)?;
+
+    let recovered = assess(input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-recovered",
+    ))?;
+    assert_eq!(publish(&[&recovered])?, expected_row(Some("3000"), "known"));
+
+    let dashboard_key = dashboard_key()?;
+    let dashboard_valid = assess(input(
+        CheckId::DormantDashboard,
+        &dashboard_key,
+        dashboard_evidence(),
+        b"cw://dashboard-valid",
+    ))?;
+    assert_eq!(
+        dashboard_valid.classification(),
+        Classification::UnpricedHygiene
+    );
+    assert_eq!(publish(&[&dashboard_valid])?, unknown);
+    assert_eq!(publish(&[&dashboard_valid, &dashboard_valid])?, unknown);
+    let mut dashboard_missing = input(
+        CheckId::DormantDashboard,
+        &dashboard_key,
+        dashboard_evidence(),
+        b"cw://dashboard-missing",
+    );
+    dashboard_missing.evidence.last_update_days_ago = None;
+    let dashboard_rejected = assess(dashboard_missing)?;
+    assert_eq!(
+        dashboard_rejected.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    assert_eq!(dashboard_rejected.amount(), None);
+    assert_eq!(publish(&[&dashboard_rejected])?, unknown);
+    let mut dashboard_active = input(
+        CheckId::DormantDashboard,
+        &dashboard_key,
+        dashboard_evidence(),
+        b"cw://dashboard-active",
+    );
+    dashboard_active.evidence.last_update_days_ago = Some(90);
+    let dashboard_active = assess(dashboard_active)?;
+    assert_eq!(
+        dashboard_active.classification(),
+        Classification::NotEligible
+    );
+    assert_eq!(publish(&[&dashboard_active])?, SAVINGS_CSV_HEADER);
+    let dashboard_recovered = assess(input(
+        CheckId::DormantDashboard,
+        &dashboard_key,
+        dashboard_evidence(),
+        b"cw://dashboard-recovered",
+    ))?;
+    assert_eq!(
+        dashboard_recovered.classification(),
+        Classification::UnpricedHygiene
+    );
+    assert_eq!(publish(&[&dashboard_recovered])?, unknown);
+    Ok(())
+}
+
+#[test]
+fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
+    let key = stream_key()?;
+    for (records, expected, expected_basis, amount, csv) in [
+        (
+            99_000,
+            Classification::BelowThreshold {
+                monthly_cost: 99_000_000,
+            },
+            AmountBasis::Gross {
+                usd_micros: 99_000_000,
+            },
+            None,
+            SAVINGS_CSV_HEADER.to_string(),
+        ),
+        (
+            100_000,
+            Classification::Priced {
+                monthly_savings: 100_000_000,
+            },
+            AmountBasis::Gross {
+                usd_micros: 100_000_000,
+            },
+            Some("100"),
+            expected_row(Some("100"), "known"),
+        ),
+        (
+            101_000,
+            Classification::Priced {
+                monthly_savings: 101_000_000,
+            },
+            AmountBasis::Gross {
+                usd_micros: 101_000_000,
+            },
+            Some("101"),
+            expected_row(Some("101"), "known"),
+        ),
+    ] {
+        let mut evidence = stream_evidence();
+        evidence.monthly_metric_records = Some(records);
+        let mut input = input(
+            CheckId::UnusedMetricStream,
+            &key,
+            evidence,
+            b"cw://stream-threshold",
+        );
+        input.rates = stream_rates(&key, OBSERVED_AT_MS);
+        let assessment = assess(input)?;
+        assert_eq!(assessment.classification(), expected);
+        assert_eq!(
+            assessment.finding().envelope().amount_basis(),
+            expected_basis
+        );
+        assert_eq!(assessment.amount(), amount);
+        assert_eq!(publish(&[&assessment])?, csv);
+        if amount.is_some() {
+            assert_eq!(publish(&[&assessment, &assessment])?, csv);
+        } else {
+            let view = view_for(&[&assessment])?;
+            let candidate = assessment.candidate(&view)?;
+            assert!(
+                savings_recommendation(
+                    candidate.check,
+                    candidate.finding,
+                    candidate.classification,
+                    candidate.amount,
+                    candidate.currency,
+                    candidate.period,
+                )
+                .is_err()
+            );
+        }
+    }
+
+    for (check, key, evidence, source, active_at, inactive_at) in [
+        (
+            CheckId::DormantDashboard,
+            dashboard_key()?,
+            dashboard_evidence(),
+            b"cw://dashboard-boundary".as_slice(),
+            90,
+            91,
+        ),
+        (
+            CheckId::UnusedMetricStream,
+            stream_key()?,
+            stream_evidence(),
+            b"cw://stream-boundary".as_slice(),
+            7,
+            8,
+        ),
+    ] {
+        let mut active_evidence = evidence;
+        if check == CheckId::DormantDashboard {
+            active_evidence.last_update_days_ago = Some(active_at);
+        } else {
+            active_evidence.last_delivery_days_ago = Some(active_at);
+        }
+        let active = assess(input(check, &key, active_evidence, source))?;
+        assert_eq!(active.classification(), Classification::NotEligible);
+        assert_eq!(active.amount(), None);
+        assert_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
+        let mut flagged_evidence = evidence;
+        if check == CheckId::DormantDashboard {
+            flagged_evidence.last_update_days_ago = Some(inactive_at);
+        } else {
+            flagged_evidence.last_delivery_days_ago = Some(inactive_at);
+        }
+        let flagged = assess(input(check, &key, flagged_evidence, source))?;
+        match check {
+            CheckId::DormantDashboard => {
+                assert_eq!(flagged.classification(), Classification::UnpricedHygiene);
+                assert_eq!(
+                    flagged.finding().envelope().amount_basis(),
+                    AmountBasis::Absent
+                );
+                assert_eq!(
+                    publish(&[&flagged])?,
+                    expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+                );
+            }
+            CheckId::UnusedMetricStream => {
+                assert_eq!(
+                    flagged.classification(),
+                    Classification::Priced {
+                        monthly_savings: 3_000_000_000,
+                    }
+                );
+                assert_eq!(
+                    flagged.finding().envelope().amount_basis(),
+                    AmountBasis::Gross {
+                        usd_micros: 3_000_000_000,
+                    }
+                );
+                assert_eq!(flagged.amount(), Some("3000"));
+                assert_eq!(publish(&[&flagged])?, expected_row(Some("3000"), "known"));
+            }
+        }
+    }
+
+    let mut protected_evidence = stream_evidence();
+    protected_evidence.cleanup_protected_or_retained = Some(true);
+    let protected = assess(input(
+        CheckId::UnusedMetricStream,
+        &key,
+        protected_evidence,
+        b"cw://stream-protected",
+    ))?;
+    assert_eq!(protected.classification(), Classification::NotEligible);
+    assert_eq!(protected.amount(), None);
+    assert_eq!(publish(&[&protected])?, SAVINGS_CSV_HEADER);
+
+    let dashboard_key = dashboard_key()?;
+    let mut retained_evidence = dashboard_evidence();
+    retained_evidence.cleanup_protected_or_retained = Some(true);
+    let retained = assess(input(
+        CheckId::DormantDashboard,
+        &dashboard_key,
+        retained_evidence,
+        b"cw://dashboard-retained",
+    ))?;
+    assert_eq!(retained.classification(), Classification::NotEligible);
+    assert_eq!(retained.amount(), None);
+    assert_eq!(publish(&[&retained])?, SAVINGS_CSV_HEADER);
+
+    let mut at_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://stream-conflict",
+    );
+    at_input.evidence.monthly_metric_records = Some(100_000);
+    at_input.rates = stream_rates(&key, OBSERVED_AT_MS);
+    let at = assess(at_input)?;
+    let expected_at = expected_row(Some("100"), "known");
+    assert_eq!(publish(&[&at])?, expected_at);
+    let mut conflicting_input = at_input;
+    conflicting_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);
+    let conflicting = assess(conflicting_input)?;
+    assert_eq!(at.classification(), conflicting.classification());
+    assert_eq!(at.amount(), conflicting.amount());
+    assert_eq!(publish(&[&conflicting])?, expected_at);
+    assert!(publish(&[&at, &conflicting]).is_err());
+    assert!(publish(&[&conflicting, &at]).is_err());
+    assert_eq!(publish(&[&at])?, expected_at);
+
+    let mut above_input = at_input;
+    above_input.evidence.monthly_metric_records = Some(101_000);
+    let above = assess(above_input)?;
+    assert!(publish(&[&at, &above]).is_err());
+    assert!(publish(&[&above, &at]).is_err());
+    assert_eq!(publish(&[&at])?, expected_at);
+    Ok(())
+}
+
+#[test]
+fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>> {
+    let key = dashboard_key()?;
+    let result = assess_cloudwatch_resource(input(
+        CheckId::DormantDashboard,
+        &key,
+        stream_evidence(),
+        b"cw://wrong-kind",
+    ));
+    assert!(result.is_err());
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn priced_claims_follow_proven_quantities(
+        records in -10i128..1_000_000i128,
+        days in -10i128..200i128
+    ) {
+        let policy = CloudWatchPolicy::default_policy();
+        let key = stream_key().expect("valid fixture resource key");
+        let rates = stream_rates(&key, OBSERVED_AT_MS);
+        let mut evidence = stream_evidence();
+        evidence.last_delivery_days_ago = Some(days);
+        evidence.monthly_metric_records = Some(records);
+        let classification = inventory_assessment::waste::wcloudwatch04::classify(
+            CheckId::UnusedMetricStream,
+            evidence,
+            policy,
+            rates,
+        );
+        match classification {
+            Classification::Priced { monthly_savings } => {
+                prop_assert!(days > policy.stream_lookback_days);
+                prop_assert!(records >= 0);
+                let thousands = records / 1000 + i128::from(records % 1000 > 0);
+                prop_assert_eq!(monthly_savings, thousands * 3_000_000);
+            }
+            Classification::BelowThreshold { monthly_cost } => {
+                prop_assert!(days > policy.stream_lookback_days);
+                prop_assert!(records >= 0);
+                let thousands = records / 1000 + i128::from(records % 1000 > 0);
+                prop_assert_eq!(monthly_cost, thousands * 3_000_000);
+            }
+            Classification::NotAssessed(_) => {
+                prop_assert!(days < 0 || records < 0);
+            }
+            Classification::NotEligible => {
+                prop_assert!(days <= policy.stream_lookback_days && days >= 0);
+            }
+            Classification::UnpricedHygiene => prop_assert!(false),
+        }
+    }
+}
