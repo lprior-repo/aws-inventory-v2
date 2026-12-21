@@ -955,14 +955,17 @@ mod consumer {
     };
     use crate::evidence::view::{
         AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-        ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+        ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
+        ViewBuilder,
     };
     use crate::report::csv::savings::{
         BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
         encode_savings_csv,
     };
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-    use inventory_core::inventory::{AccountId, ResourceId};
+    use inventory_core::inventory::{
+        AccountId, OperationId, ResourceId, ScopeKey, ScopeOutcome, ServiceId,
+    };
 
     fn wml_finding(
         rule_id: &[u8],
@@ -1053,6 +1056,17 @@ mod consumer {
         keys: &'a [ResourceKey],
         replace: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        put_section_with_scope(builder, id, findings, keys, replace, None)
+    }
+
+    fn put_section_with_scope<'a>(
+        builder: &mut ViewBuilder<'a>,
+        id: &'a str,
+        findings: &[&'a Finding],
+        keys: &'a [ResourceKey],
+        replace: bool,
+        dependency_scope: Option<(&'a ScopeKey, ScopeOutcome)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let coverage: Vec<ResourceCoverageEvidence> = findings
             .iter()
             .zip(keys.iter())
@@ -1078,9 +1092,44 @@ mod consumer {
             .zip(keys.iter())
             .map(|(finding, key)| FindingResourceBinding::new(finding, key))
             .collect();
+        let (status, expected_scopes, scope_outcomes, scope_explanations) =
+            if let Some((scope, outcome)) = dependency_scope {
+                let outcomes = [ScopeOutcomeEvidence::new(
+                    scope,
+                    outcome,
+                    findings[0].evidence_source(),
+                )];
+                let explanations = if outcome == ScopeOutcome::Complete {
+                    Vec::new()
+                } else {
+                    vec![ScopeExplanation::new(
+                        outcome,
+                        scope,
+                        findings[0].evidence_source(),
+                        b"dependency scope incomplete",
+                    )]
+                };
+                (
+                    if outcome == ScopeOutcome::Complete {
+                        SectionStatus::Complete
+                    } else {
+                        SectionStatus::Partial
+                    },
+                    ScopeDenominator::Known { expected: 1 },
+                    outcomes.to_vec(),
+                    explanations,
+                )
+            } else {
+                (
+                    SectionStatus::Complete,
+                    ScopeDenominator::Known { expected: 0 },
+                    Vec::new(),
+                    Vec::new(),
+                )
+            };
         let input = SectionInput {
             id,
-            status: SectionStatus::Complete,
+            status,
             findings,
             eligible_resources: ResourceDenominator::Known {
                 eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
@@ -1091,10 +1140,10 @@ mod consumer {
                 observed: 0,
             },
             resource_coverage: &coverage,
-            expected_scopes: ScopeDenominator::Known { expected: 0 },
-            scope_outcomes: &[],
+            expected_scopes,
+            scope_outcomes: &scope_outcomes,
             source_links: &source_links,
-            scope_explanations: &[],
+            scope_explanations: &scope_explanations,
             observed_at_ms: 1_735_689_600_000,
         };
         if replace {
@@ -1284,6 +1333,146 @@ mod consumer {
         .expect("recovered projection");
         assert!(recovered.contains("0.000010"));
         assert!(!recovered.contains(",0,"));
+    }
+
+    #[test]
+    fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks() {
+        let cases = [
+            (
+                CheckId::UnusedInferenceComponent,
+                "AWS::SageMaker::InferenceComponent",
+                "ic-scope-recovery",
+                "cw://sagemaker",
+                31,
+                component_ev(true, 0, 10, 14, 45),
+            ),
+            (
+                CheckId::OverprovisionedVectorCapacity,
+                "AWS::OpenSearch::Index",
+                "vi-scope-recovery",
+                "cw://vectors",
+                32,
+                vector_ev(true, 5, 24, 14, 45),
+            ),
+        ];
+        for (check, kind, subject, source, evidence_byte, evidence) in cases {
+            let key = wml_resource(kind, subject).expect("resource key");
+            let scope = ScopeKey::new(
+                key.account.clone(),
+                key.region.clone(),
+                ServiceId::parse("ml").expect("service"),
+                OperationId::parse("DescribeResource").expect("operation"),
+                Some(key.clone()),
+            )
+            .expect("dependency scope");
+            let input = captured_input(
+                check,
+                kind,
+                subject,
+                source,
+                evidence_byte,
+                41,
+                evidence,
+            );
+            let finding = consumer::wml_finding_for_input(&input).expect("finding");
+            let keys = [key];
+            let findings = [&finding];
+
+            let mut initial_builder = ViewBuilder::new();
+            put_section_with_scope(
+                &mut initial_builder,
+                "wml-waste",
+                &findings,
+                &keys,
+                false,
+                Some((&scope, ScopeOutcome::Complete)),
+            )
+            .expect("initial complete view");
+            let initial_view = initial_builder.finish();
+            let initial_assessment = assess_wml(
+                &initial_view,
+                &request(vec![input.clone()], WmlRates::test_rate(1)),
+            );
+            let initial_recommendations =
+                current_recommendations(&initial_view, &initial_assessment);
+            assert_eq!(initial_assessment.publication().len(), 1);
+            assert_eq!(initial_recommendations.len(), 1);
+            let initial_recommendation = &initial_recommendations[0];
+            let initial_amount = priced_amount_text(initial_recommendation);
+            assert!(
+                savings_input(
+                    &initial_view,
+                    &initial_assessment,
+                    initial_recommendation,
+                    initial_amount.as_deref(),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .expect("initial consumer projection")
+                .is_some()
+            );
+
+            let mut partial_builder = ViewBuilder::new();
+            put_section_with_scope(
+                &mut partial_builder,
+                "wml-waste",
+                &findings,
+                &keys,
+                false,
+                Some((&scope, ScopeOutcome::Unobserved)),
+            )
+            .expect("partial-scope view");
+            let partial_view = partial_builder.finish();
+            let priced_request = request(vec![input.clone()], WmlRates::test_rate(1));
+            let prior_assessment = assess_wml(&partial_view, &priced_request);
+            assert_eq!(prior_assessment.items().len(), 1);
+            assert_eq!(
+                prior_assessment.items()[0].classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+            );
+            assert!(prior_assessment.publication().is_empty());
+            assert_eq!(prior_assessment.priced_total_monthly_savings(), 0);
+            assert!(current_recommendations(&partial_view, &prior_assessment).is_empty());
+            assert!(
+                savings_input(
+                    &partial_view,
+                    &prior_assessment,
+                    initial_recommendation,
+                    initial_amount.as_deref(),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .is_err()
+            );
+
+            let mut recovered_builder = ViewBuilder::new();
+            put_section_with_scope(
+                &mut recovered_builder,
+                "wml-waste",
+                &findings,
+                &keys,
+                false,
+                Some((&scope, ScopeOutcome::Complete)),
+            )
+            .expect("recovered view");
+            let recovered_view = recovered_builder.finish();
+            let recovered_assessment = assess_wml(&recovered_view, &priced_request);
+            assert_eq!(recovered_assessment.publication().len(), 1);
+            let recommendations = current_recommendations(&recovered_view, &recovered_assessment);
+            assert_eq!(recommendations.len(), 1);
+            let recommendation = &recommendations[0];
+            let amount = priced_amount_text(recommendation);
+            let projected = savings_input(
+                &recovered_view,
+                &recovered_assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("recovered recommendation remains consumable");
+            assert!(projected.is_some());
+        }
     }
 
     #[test]

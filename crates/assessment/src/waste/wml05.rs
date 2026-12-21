@@ -934,7 +934,8 @@ fn finding_for_result<'view>(
 ) -> Option<FindingView<'view>> {
     let mut matches = view.sections().iter().flat_map(|section| {
         section.findings().iter().copied().filter(move |finding| {
-            result_identity_matches(result, finding)
+            section.is_green()
+                && result_identity_matches(result, finding)
                 && source_link_matches(section, finding, result.binding.source.as_bytes())
                 && !is_historical(view, finding)
         })
