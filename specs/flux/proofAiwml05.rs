@@ -1,4 +1,3 @@
-
 #[path = "../../crates/assessment/src/waste/wml05/flux_core.rs"]
 mod flux_core;
 

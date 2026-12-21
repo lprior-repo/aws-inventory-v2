@@ -52,7 +52,48 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestRe
     );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
-    assert!(current_recommendations(&view, &assessment).is_empty());
+    let current = current_recommendations(&view, &assessment);
+    assert_eq!(current.len(), 1);
+    let recommendation = current
+        .first()
+        .ok_or("MissingRate recommendation missing")?;
+    assert_eq!(recommendation.check, CheckId::UnusedInferenceComponent);
+    assert_eq!(recommendation.subject_id(), "ic-unsupported");
+    assert_eq!(
+        recommendation.evidence_reference(),
+        input.binding.evidence_reference
+    );
+    assert_eq!(recommendation.evidence_period(), input.binding.period);
+    assert_eq!(
+        recommendation.outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
+        }
+    );
+    assert_eq!(recommendation.priced_monthly_savings_micros(), None);
+    assert_eq!(priced_amount_text(recommendation), None);
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            recommendation,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none()
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            recommendation,
+            Some("0.000010"),
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
     Ok(())
 }
 
@@ -582,25 +623,11 @@ fn changed_stable_period_and_evidence_never_reach_publication() -> TestResult<()
         CheckId::UnusedInferenceComponent,
         CheckId::OverprovisionedVectorCapacity,
     ] {
-        let (kind, subject, source, evidence_byte, period, quantity, expected_total) = match check {
-            CheckId::UnusedInferenceComponent => (
-                "AWS::SageMaker::InferenceComponent",
-                "ic-0abc1234",
-                "cw://sagemaker",
-                31,
-                17,
-                10,
-                10,
-            ),
-            CheckId::OverprovisionedVectorCapacity => (
-                "AWS::OpenSearch::Index",
-                "vi-0abc1234",
-                "cw://vectors",
-                32,
-                18,
-                24,
-                24,
-            ),
+        let (subject, source, evidence_byte, period, quantity, expected_total) = match check {
+            CheckId::UnusedInferenceComponent => ("ic-0abc1234", "cw://sagemaker", 31, 17, 10, 10),
+            CheckId::OverprovisionedVectorCapacity => {
+                ("vi-0abc1234", "cw://vectors", 32, 18, 24, 24)
+            }
         };
         let authentic_input = match check {
             CheckId::UnusedInferenceComponent => component_input(subject, quantity)?,
