@@ -38,6 +38,7 @@ Quantities == {0, 1, Scale - 1, Scale, Scale + 1,
     TargetThreshold - 1, TargetThreshold, TargetThreshold + 1,
     LookbackQuantity, LookbackQuantity + Scale,
     4 * LookbackQuantity, 4 * LookbackQuantity + Scale}
+InstanceCounts == {0, 1, 4, 5}
 
 ExpectedKind(check) == IF check = TargetID THEN "target" ELSE "capacity"
 ExpectedSource(check) == IF check = TargetID THEN "elb" ELSE "ec2"
@@ -45,6 +46,9 @@ ExpectedUnit(check) == IF check = TargetID THEN "target-hours" ELSE "instance-ho
 Threshold(check) == IF check = TargetID THEN TargetThreshold ELSE CapacityThreshold
 MaximumQuantity(input) ==
     IF input.check = TargetID THEN LookbackQuantity ELSE input.peak * LookbackQuantity
+
+CapacityCountsValid(input) ==
+    input.check # CapacityID \/ (input.total_instances > 0 /\ input.peak <= input.total_instances)
 SubjectID(check) == IF check = TargetID THEN 11 ELSE 21
 RegionName(region) == IF region = 1 THEN "us-east-1" ELSE "us-west-2"
 CanonicalSubjectKey(input) ==
@@ -64,6 +68,7 @@ Input(check, quantity, peak, amount) ==
      api_observation |-> IF check = TargetID THEN 41 ELSE 42,
      scope_present |-> TRUE, scope_complete |-> TRUE, scope_match |-> TRUE,
      signal_present |-> TRUE, quantity_present |-> TRUE, peak_present |-> TRUE,
+     total_instances |-> IF check = CapacityID THEN 4 ELSE 0,
      instance_type_present |-> TRUE, platform_present |-> TRUE, tenancy_present |-> TRUE,
      instance_type |-> "m5.large", platform |-> "linux", tenancy |-> "shared",
      quantity |-> quantity, peak |-> peak, protection |-> "none",
@@ -92,6 +97,8 @@ CapacityAt == Input(CapacityID, CapacityThreshold, 1, 1)
 CapacityAbove == Input(CapacityID, CapacityThreshold + 1, 1, 1)
 CapacityAtAvailableMaximum == Input(CapacityID, LookbackQuantity, 1, 1)
 ExcessiveCapacity == Input(CapacityID, 4 * LookbackQuantity, 1, 1)
+ZeroTotalCapacity == [CapacityInput EXCEPT !.total_instances = 0]
+AvailableExceedsTotalCapacity == [CapacityInput EXCEPT !.peak = 5]
 NoInterval == [TargetInput EXCEPT !.interval_present = FALSE]
 NoSubject == [TargetInput EXCEPT !.subject_present = FALSE]
 NoScope == [CapacityInput EXCEPT !.scope_present = FALSE]
@@ -138,7 +145,8 @@ AllInputs == {TargetInput, CapacityInput, TargetBelow, TargetAt, TargetAbove,
     BadEvidenceProvenanceKind,
     BadTargetInterval, BadTargetApiProvenance, BadTargetEvidenceReference,
     BadProjectionIdentity, BadEvidenceReference, ForeignEvidenceReference,
-    CrossAccountTarget, NonUnitTarget, FractionalTarget, ZeroAmount}
+    CrossAccountTarget, NonUnitTarget, FractionalTarget, ZeroAmount,
+    ZeroTotalCapacity, AvailableExceedsTotalCapacity}
 Amounts == {0} \cup {input.amount : input \in AllInputs}
 
 RequiredPresent(input) ==
@@ -150,7 +158,8 @@ RequiredPresent(input) ==
     /\ input.scope_present
     /\ input.signal_present
      /\ input.quantity_present
-     /\ input.peak_present
+        /\ input.peak_present
+        /\ input.total_instances \in InstanceCounts
      /\ (input.check # CapacityID \/
          (input.instance_type_present /\ input.platform_present /\ input.tenancy_present))
 
@@ -193,6 +202,8 @@ Decision(input) ==
     ELSE IF ~input.provenance_valid THEN [classification |-> "unknown", reason |-> "provenance"]
     ELSE IF ~ScopeValid(input) THEN [classification |-> "unknown", reason |-> "scope"]
     ELSE IF ~IntervalValid(input) THEN [classification |-> "unknown", reason |-> "interval"]
+    ELSE IF ~CapacityCountsValid(input)
+         THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
     ELSE IF input.quantity < 0 \/ input.quantity > MaximumQuantity(input)
          THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
     ELSE IF input.check = TargetID /\ input.peak > 0
@@ -340,6 +351,7 @@ EvidenceTypes ==
         /\ input.subject_region \in Regions
         /\ input.subject_account \in Accounts
         /\ input.subject_resource \in Resources
+        /\ input.total_instances \in InstanceCounts
         /\ input.evidence_reference \in EvidenceReferences
         /\ input.projected_evidence_reference \in EvidenceReferences
         /\ input.publication_evidence_reference \in EvidenceReferences
@@ -405,6 +417,8 @@ PricedSavingsEqualsQuote ==
 
 AvailableHoursBound ==
     /\ Decision(ExcessiveCapacity).reason = "invalid-quantity"
+    /\ Decision(ZeroTotalCapacity).reason = "invalid-quantity"
+    /\ Decision(AvailableExceedsTotalCapacity).reason = "invalid-quantity"
     /\ Decision(CapacityAtAvailableMaximum).classification = "priced"
     /\ \A input \in AllInputs :
         (Decision(input).classification = "priced" /\ input.check = CapacityID) =>

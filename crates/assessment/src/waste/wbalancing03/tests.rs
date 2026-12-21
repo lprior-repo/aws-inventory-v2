@@ -692,8 +692,13 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
     );
     assert!(matches!(
         result.assessments[1].decision,
-        Decision::Priced(PricedComponent { quantity, amount_minor, currency: [85, 83, 68], .. })
-            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+        Decision::Priced(PricedComponent {
+            quantity,
+            amount_minor,
+            currency: [85, 83, 68],
+            rate_date: PriceDate { year: 2026, month: 12, day: 19 },
+            price_provenance: Provenance::AwsPrice(id),
+        }) if quantity == 24 * SCALE && amount_minor == 12 * SCALE && id > 0
     ));
     assert_eq!(result.publications.len(), 2);
     let expected_target_publication = consume_and_publish(
