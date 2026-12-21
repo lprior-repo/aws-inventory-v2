@@ -1,10 +1,14 @@
 use super::Json;
 use crate::HarnessError;
 
+/// Nesting bound for arrays and objects; the same limit serde_json applies.
+const MAX_DEPTH: usize = 128;
+
 pub(super) fn parse(text: &str) -> Result<Json, HarnessError> {
     let mut parser = Parser {
         bytes: text.as_bytes(),
         index: 0,
+        depth: 0,
     };
     let value = parser.value()?;
     parser.whitespace();
@@ -17,6 +21,7 @@ pub(super) fn parse(text: &str) -> Result<Json, HarnessError> {
 struct Parser<'a> {
     bytes: &'a [u8],
     index: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -41,8 +46,8 @@ impl Parser<'_> {
     fn value(&mut self) -> Result<Json, HarnessError> {
         self.whitespace();
         match self.peek() {
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
+            Some(b'{') => self.nested(Self::object),
+            Some(b'[') => self.nested(Self::array),
             Some(b'"') => Ok(Json::String(self.string()?)),
             Some(b't') => self.literal("true", Json::Bool(true)),
             Some(b'f') => self.literal("false", Json::Bool(false)),
@@ -50,6 +55,21 @@ impl Parser<'_> {
             Some(b'-' | b'0'..=b'9') => self.number(),
             _ => Err(self.failure("expected a value")),
         }
+    }
+
+    /// Bounds recursion so deeply nested input fails instead of overflowing
+    /// the stack.
+    fn nested(
+        &mut self,
+        parse: fn(&mut Self) -> Result<Json, HarnessError>,
+    ) -> Result<Json, HarnessError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.failure("nesting too deep"));
+        }
+        self.depth = self.depth.saturating_add(1);
+        let result = parse(self);
+        self.depth = self.depth.saturating_sub(1);
+        result
     }
 
     fn literal(&mut self, word: &str, value: Json) -> Result<Json, HarnessError> {
@@ -246,5 +266,13 @@ mod tests {
             Json::parse(r#""\u0041""#),
             Ok(Json::String(value)) if value == "A"
         ));
+    }
+
+    #[test]
+    fn deeply_nested_input_is_rejected_without_overflowing_the_stack() {
+        assert!(Json::parse(&"[".repeat(100_000)).is_err());
+        assert!(Json::parse(&r#"{"a":"#.repeat(100_000)).is_err());
+        let shallow = format!("{}{}", "[".repeat(100), "]".repeat(100));
+        assert!(Json::parse(&shallow).is_ok());
     }
 }
