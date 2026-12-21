@@ -187,7 +187,8 @@ fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity(
         memorydb_case.evidence.clone(),
         other_region,
     ];
-    let results = consume_batch(memorydb_case.check, &evidence)?;
+    let results = consume_batch(memorydb_case.check, &evidence)
+        .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
     assert_eq!(results.len(), 2);
     assert_eq!(results[0].subject_id, memorydb_case.evidence.subject_id);
     assert_eq!(results[1].subject_id, memorydb_case.evidence.subject_id);
@@ -456,7 +457,8 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             valid_csv,
             format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
-        let accepted = consume_batch(case.check, &[case.evidence.clone()])?;
+        let accepted = consume_batch(case.check, &[case.evidence.clone()])
+            .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].check_id, case.check.as_str());
         assert_eq!(
@@ -497,7 +499,8 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
                 NotAssessedReason::MissingDependencyScope
             ))
         ));
-        let adverse_results = consume_batch(case.check, &[adverse.clone()])?;
+        let adverse_results = consume_batch(case.check, &[adverse.clone()])
+            .map_err(|error| std::io::Error::other(format!("consume_batch failed: {error:?}")))?;
         assert_eq!(adverse_results.len(), 1);
         assert_eq!(
             adverse_results[0].classification,
@@ -506,7 +509,9 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         assert_eq!(adverse_results[0].monthly_savings_cents(), 0);
         assert_eq!(adverse_results[0].cleanup_guidance(), None);
         let conflicting_results =
-            consume_batch(case.check, &[case.evidence.clone(), adverse.clone()])?;
+            consume_batch(case.check, &[case.evidence.clone(), adverse.clone()]).map_err(
+                |error| std::io::Error::other(format!("consume_batch failed: {error:?}")),
+            )?;
         assert_eq!(conflicting_results.len(), 1);
         assert_eq!(
             conflicting_results[0].classification,
