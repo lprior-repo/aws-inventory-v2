@@ -280,3 +280,68 @@ fn selection_rejects_non_vpc_and_unobserved_vpc() -> Result<(), Box<dyn std::err
     )?;
     Ok(())
 }
+
+/// A VPC view at the graph limits (2,000 nodes) projects every verified
+/// attachment well inside the bound; the old per-call node and edge scans made
+/// this scale quadratically.
+#[test]
+fn vpc_projection_at_graph_limits_stays_fast() -> Result<(), Box<dyn std::error::Error>> {
+    const SUBNETS: usize = 999;
+    const INTERFACES: usize = 1_000;
+    let subnet_ids: Vec<String> = (0..SUBNETS).map(|index| format!("subnet-{index:04}")).collect();
+    let interface_ids: Vec<String> = (0..INTERFACES)
+        .map(|index| format!("eni-{index:04}"))
+        .collect();
+    let vpc = key("AWS::EC2::VPC", "vpc-1")?;
+    let mut nodes = vec![vpc.clone()];
+    let mut edges = Vec::new();
+    for id in &subnet_ids {
+        nodes.push(key("AWS::EC2::Subnet", id)?);
+        edges.push(verified_claim(
+            endpoint("AWS::EC2::Subnet", id)?,
+            "IN_VPC",
+            "AWS::EC2::VPC",
+            "vpc-1",
+        )?);
+    }
+    for (id, subnet) in interface_ids.iter().zip(subnet_ids.iter().cycle()) {
+        nodes.push(key("AWS::EC2::NetworkInterface", id)?);
+        edges.push(verified_claim(
+            endpoint("AWS::EC2::NetworkInterface", id)?,
+            "IN_SUBNET",
+            "AWS::EC2::Subnet",
+            subnet,
+        )?);
+        edges.push(verified_claim(
+            endpoint("AWS::EC2::NetworkInterface", id)?,
+            "IN_VPC",
+            "AWS::EC2::VPC",
+            "vpc-1",
+        )?);
+    }
+    let input = SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &edges,
+        evidence: &[],
+    };
+    let topology = VpcTopology::from_snapshot(&input)?;
+    let started = std::time::Instant::now();
+    let projected = topology.vpc_topology_edges(&vpc)?;
+    let elapsed = started.elapsed();
+    eprintln!(
+        "VPC projection over {} nodes and {} edges took {elapsed:?}",
+        nodes.len(),
+        edges.len()
+    );
+    check_eq(projected.len(), edges.len())?;
+    check(
+        projected.iter().all(|edge| edge.verified()),
+        "unverified attachment entered the VPC projection",
+    )?;
+    check(
+        elapsed < std::time::Duration::from_secs(30),
+        "VPC projection exceeded its time bound",
+    )?;
+    Ok(())
+}
