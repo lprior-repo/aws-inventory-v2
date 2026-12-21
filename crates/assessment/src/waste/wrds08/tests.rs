@@ -378,7 +378,7 @@ fn future_intraday_index_publication_is_rejected_at_same_date() {
         },
     )
     .unwrap();
-    let rejected = assess_resolved_rate(input.evidence, &region, Some(resolved));
+    let rejected = assess_resolved_observation(input.evidence, &region, Some(resolved));
     assert!(rejected.publication().is_empty());
     assert_eq!(
         rejected.items()[0].classification,
