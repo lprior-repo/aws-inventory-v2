@@ -116,18 +116,27 @@ pub(crate) fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end:
     result == instant_key_result(julian_day, second_of_day),
 ))]
 pub(crate) fn instant_key(julian_day: i64, second_of_day: i64) -> Option<i64> {
-    if !(-106_751_991_167_300..=106_751_991_167_300).contains(&julian_day) {
+    if julian_day < -106_751_991_167_300 {
+        return None;
+    }
+    if julian_day > 106_751_991_167_300 {
         return None;
     }
 
     let day_seconds = julian_day * 86_400;
-    if (second_of_day > 0 && day_seconds > i64::MAX - second_of_day)
-        || (second_of_day < 0 && day_seconds < i64::MIN - second_of_day)
-    {
-        return None;
+    if second_of_day > 0 {
+        if day_seconds > i64::MAX - second_of_day {
+            return None;
+        }
+        return Some(day_seconds + second_of_day);
     }
-
-    Some(day_seconds + second_of_day)
+    if second_of_day < 0 {
+        if day_seconds < i64::MIN - second_of_day {
+            return None;
+        }
+        return Some(day_seconds + second_of_day);
+    }
+    Some(day_seconds)
 }
 
 #[cfg(test)]
