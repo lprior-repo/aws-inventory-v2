@@ -87,6 +87,9 @@ pub struct InstanceEvidence {
     pub observation: ObservationEvidence,
     pub monthly_cost_cents: Option<i128>,
     pub target_monthly_cost_cents: Option<i128>,
+    /// Digest of the canonical resource identity associated with this evidence.
+    #[cfg(not(inventory_verus))]
+    pub resource_identity_digest: Option<[u8; 32]>,
     /// Digest of the exact deployed EC2 `InstanceType` canonical fact associated
     /// with these utilization observations; price-backed assessment requires an exact match.
     pub instance_type_digest: Option<[u8; 32]>,
@@ -99,6 +102,51 @@ pub struct Wec202Config {
     pub memory_max_peak_pct: i128,
     pub accelerator_max_peak_pct: i128,
     pub savings_threshold_cents: i128,
+}
+
+/// Classification produced while bound to one canonical EC2 resource identity.
+/// Its private fields prevent callers from relabeling a price-backed result.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PriceBoundAssessment<'a> {
+    identity: crate::snapshot::s03::ResourceIdentity<'a>,
+    resource_identity_digest: [u8; 32],
+    check: CheckId,
+    classification: Classification,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> PriceBoundAssessment<'a> {
+    pub const fn check(&self) -> CheckId {
+        self.check
+    }
+
+    pub const fn classification(&self) -> Classification {
+        self.classification
+    }
+
+    pub const fn identity(&self) -> &crate::snapshot::s03::ResourceIdentity<'a> {
+        &self.identity
+    }
+
+    pub const fn resource_identity_digest(&self) -> [u8; 32] {
+        self.resource_identity_digest
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub fn resource_identity_digest(identity: &crate::snapshot::s03::ResourceIdentity<'_>) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    for part in [
+        identity.account(),
+        identity.region(),
+        identity.kind(),
+        identity.id(),
+    ] {
+        hasher.update(&(part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
 }
 
 /// The target instance type to price. Capacity and accelerator eligibility
@@ -417,15 +465,48 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
     }
 }
 
-/// Resolve both deployed and remediation-target monthly costs from one scoped,
-/// dated EC2 offer index before running the policy. The monthly estimate uses a
-/// fixed 730-hour month; only exact USD-cent quotes are admitted. The input
-/// must not already contain caller-supplied costs. The shared EC2 resolver
-/// enforces partition, region, dimensions, currency, unit, tier, and effective
-/// interval against the published offer; this boundary additionally requires
-/// that index publication not postdate the assessment instant.
+/// Resolve prices only when utilization evidence is bound to the same canonical
+/// EC2 resource identity. The returned private-field wrapper carries that
+/// identity through publication so a priced result cannot be relabeled.
 #[cfg(not(inventory_verus))]
-pub fn classify_with_ec2_prices(
+pub fn classify_with_ec2_prices<'a>(
+    identity: crate::snapshot::s03::ResourceIdentity<'a>,
+    check: CheckId,
+    inst: InstanceEvidence,
+    index: &crate::prices::p02::PriceIndex,
+    source_query: crate::prices::p04::Ec2Query<'_>,
+    target_query: crate::prices::p04::Ec2Query<'_>,
+    remediation_target: Ec2RemediationTarget<'_>,
+    cfg: Wec202Config,
+) -> PriceBoundAssessment<'a> {
+    let classification = if inst.resource_identity_digest
+        == Some(resource_identity_digest(&identity))
+        && identity.kind() == "aws::ec2::instance"
+        && identity.region() == source_query.region.as_str()
+    {
+        classify_with_ec2_prices_inner(
+            check,
+            inst,
+            index,
+            source_query,
+            target_query,
+            remediation_target,
+            cfg,
+        )
+    } else {
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    };
+    PriceBoundAssessment {
+        identity,
+        resource_identity_digest: resource_identity_digest(&identity),
+        check,
+        classification,
+    }
+}
+
+/// Price-backed classification after canonical identity binding has succeeded.
+#[cfg(not(inventory_verus))]
+fn classify_with_ec2_prices_inner(
     check: CheckId,
     mut inst: InstanceEvidence,
     index: &crate::prices::p02::PriceIndex,
@@ -525,13 +606,6 @@ pub fn classify_with_ec2_prices(
                 return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
             }
         };
-    if !same_product_dimension(
-        source_quote.offer(),
-        target_quote.offer(),
-        "processorArchitecture",
-    ) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
-    }
     let target_is_eligible = match check {
         CheckId::OversizedMemory => {
             matches!(
@@ -555,6 +629,17 @@ pub fn classify_with_ec2_prices(
                 && target_kind == InstanceKind::AcceleratedComputing
         }
     };
+    let remediated_dimension = match check {
+        CheckId::OversizedMemory => "memory",
+        CheckId::UnderusedAccelerator => "gpu",
+    };
+    if !same_product_dimensions_except(
+        source_quote.offer(),
+        target_quote.offer(),
+        remediated_dimension,
+    ) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
+    }
     if !target_is_eligible {
         return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
     }
@@ -572,21 +657,24 @@ pub fn classify_with_ec2_prices(
 }
 
 #[cfg(not(inventory_verus))]
-fn same_product_dimension(
+fn same_product_dimensions_except(
     source: &crate::prices::p02::SkuOffer,
     target: &crate::prices::p02::SkuOffer,
-    key: &str,
+    remediated_dimension: &str,
 ) -> bool {
-    let one_value = |offer: &crate::prices::p02::SkuOffer| {
-        let mut values = offer
-            .dimensions()
-            .iter()
-            .filter(|(dimension, _)| dimension == key)
-            .map(|(_, value)| value.as_str());
-        let value = values.next()?;
-        values.next().is_none().then_some(value)
+    let dimensions_match = |left: &[(String, String)], right: &[(String, String)]| {
+        left.iter()
+            .filter(|(key, _)| key != "instanceType" && key != remediated_dimension)
+            .all(|(key, value)| {
+                right
+                    .iter()
+                    .filter(|(candidate, _)| candidate == key)
+                    .map(|(_, candidate)| candidate)
+                    .eq([value])
+            })
     };
-    matches!((one_value(source), one_value(target)), (Some(left), Some(right)) if left == right)
+    dimensions_match(source.dimensions(), target.dimensions())
+        && dimensions_match(target.dimensions(), source.dimensions())
 }
 
 #[cfg(not(inventory_verus))]
