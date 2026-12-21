@@ -328,7 +328,8 @@ proptest! {
     #[test]
     fn public_consumer_tracks_bounded_policy_transition_sequences(
         events in prop::collection::vec(0_u8..4, 1..=8),
-    ) -> Result<(), TestCaseError> {
+    ) {
+        let result = (|| -> Result<(), TestCaseError> {
         let fixtures = Fixtures::new()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let key = fixtures.resource(KIND)
@@ -413,6 +414,8 @@ proptest! {
             }
         }
         Ok(())
+        })();
+        prop_assert!(result.is_ok(), "generated test failed: {result:?}");
     }
 }
 #[test]
@@ -793,7 +796,8 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
                 ..
             })
         ));
-        let finding = &log.entries()[0];
+        let stale_log = log.clone();
+        let finding = &stale_log.entries()[0];
         assert_eq!(finding.rule_id(), check.rule_id());
         assert_eq!(
             finding.envelope().amount_basis(),
@@ -804,7 +808,7 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
         assert!(report.contains(",,USD,weekly,"));
         assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
         assert!(!report.contains(",0,"));
-        let csv = consumer_csv(&log, &view, &unpriced, None)?;
+        let csv = consumer_csv(&stale_log, &view, &unpriced, None)?;
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,weekly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -1531,7 +1535,11 @@ fn incomplete_conflicting_and_untrusted_signals_are_not_negative_or_zero()
             let mut log = BalancingLog::new();
             let accepted = record(&mut log, input(check, valid, reference - 10, &key), &price)?;
             assert_eq!(accepted.classification.priced_micros(), Some(4_200_000));
-            let old_view = view_for(log.entries().first().ok_or("missing valid finding")?, &key)?;
+            let stale_log = log.clone();
+            let old_view = view_for(
+                stale_log.entries().first().ok_or("missing valid finding")?,
+                &key,
+            )?;
             let adverse = record(&mut log, input(check, observed, reference, &key), &price)?;
             assert_eq!(adverse.classification, Classification::Unknown(reason));
             assert_eq!(adverse.outcome, Some(RecordOutcome::Replaced));

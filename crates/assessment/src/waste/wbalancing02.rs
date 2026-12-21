@@ -276,15 +276,18 @@ pub fn threshold_matches(value: u64, threshold: u64) -> bool {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(interval_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_spec(start, end, lookback)))]
 pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
-    end > start && end - start == lookback
+    flux_core::interval_matches(start, end, lookback)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(expected_hours_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == expected_hours_spec(id)))]
 pub fn expected_hours_scaled(id: CheckId) -> i128 {
+    proof! {
+        reveal(expected_hours_spec);
+    }
     match id {
-        CheckId::ZeroRequests | CheckId::ZeroConnections => 1_680_000_000_000,
+        CheckId::ZeroRequests | CheckId::ZeroConnections => flux_core::expected_hours_scaled(),
     }
 }
 
