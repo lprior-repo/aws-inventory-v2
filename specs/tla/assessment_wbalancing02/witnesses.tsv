@@ -1,0 +1,3 @@
+AssessmentWbalancing02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWbalancing02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWbalancing02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
