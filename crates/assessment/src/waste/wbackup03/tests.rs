@@ -86,6 +86,54 @@ fn evaluate_pack_keeps_ami_and_backup_plan_checks_separate() {
 }
 
 #[test]
+fn evaluate_pack_keeps_same_subject_separate_across_check_ids() {
+    let ami_evidence = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
+    let mut plan_evidence = plan(DUPLICATE_SCHEDULE_COUNT);
+    plan_evidence.subject_id = ami_evidence.subject_id.clone();
+
+    let results = evaluate_pack(&[ami_evidence.clone(), plan_evidence.clone()]);
+
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].id, CheckId::StaleAmiBackingChain);
+    assert_eq!(results[0].evidence.subject_id, ami_evidence.subject_id);
+    assert_eq!(
+        results[0].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::StaleAmiBackingChain,
+        }
+    );
+    assert_eq!(
+        results[0].evidence.newest_age_days,
+        Some(STALE_AMI_AGE_DAYS)
+    );
+    assert_eq!(
+        results[0].economic_effect,
+        EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
+        )
+    );
+
+    assert_eq!(results[1].id, CheckId::DuplicatePolicySchedules);
+    assert_eq!(results[1].evidence.subject_id, plan_evidence.subject_id);
+    assert_eq!(
+        results[1].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::DuplicatePolicySchedules,
+        }
+    );
+    assert_eq!(
+        results[1].evidence.occurrence_count,
+        Some(DUPLICATE_SCHEDULE_COUNT)
+    );
+    assert_eq!(
+        results[1].economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
+    );
+}
+
+#[test]
 fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(POLICY_SPECS.len(), 2);
     let ami_policy = policy_for(CheckId::StaleAmiBackingChain).expect("AMI policy exists");
