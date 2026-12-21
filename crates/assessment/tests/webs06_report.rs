@@ -490,16 +490,29 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
 }
 
 #[test]
-fn public_batch_deduplicates_legacy_findings_by_subject_and_check() -> Result<(), Box<dyn Error>> {
+fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box<dyn Error>> {
     let rates = rates_from_index("USD")?;
-    let volume = standard_volume();
-    let emitted = evaluate_webs06(&[volume, volume], rates, 100);
+    let standard = standard_volume();
+    let gp3 = VolumeEvidence {
+        volume_type: VolumeType::Gp3,
+        provisioned_gib: 1000,
+        guest_filesystem: Some(FilesystemObservation {
+            used_gib: 100,
+            window_complete: true,
+        }),
+        ..standard
+    };
+    let emitted = evaluate_webs06(&[standard, gp3, standard, gp3], rates, 100);
 
-    assert_eq!(emitted.len(), 1);
-    assert_eq!(emitted[0].volume_id, volume.volume_id);
+    assert_eq!(emitted.len(), 2);
+    assert_eq!(emitted[0].volume_id, standard.volume_id);
     assert_eq!(emitted[0].check_id, CheckId::LegacyMagneticRateGap);
     assert_eq!(emitted[0].priced_monthly, Some(200));
     assert_eq!(emitted[0].unpriced_reason, None);
+    assert_eq!(emitted[1].volume_id, gp3.volume_id);
+    assert_eq!(emitted[1].check_id, CheckId::OversizedFilesystem);
+    assert_eq!(emitted[1].priced_monthly, Some(7080));
+    assert_eq!(emitted[1].unpriced_reason, None);
     Ok(())
 }
 
