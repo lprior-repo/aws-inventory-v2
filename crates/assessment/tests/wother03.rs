@@ -1389,6 +1389,48 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
         fsx_capture.assessment().price_component(),
         inventory_assessment::waste::wother03::PriceComponent::NotApplicable
     );
+
+    let rejected_fsx = capture_stored(fsx.key.clone(), [(102, Value::Bool(false))])?;
+    let rejected_fsx_report = add_fsx_capture(&fsx_finding, &rejected_fsx, Some(catalog))?;
+    let [rejected_fsx_capture] = rejected_fsx_report.captures() else {
+        return Err("missing rejected FSx assessment".into());
+    };
+    ensure_eq!(
+        rejected_fsx_capture.assessment().outcome(),
+        Outcome::Unknown(UnknownReason::MissingRequiredField)
+    );
+    ensure_eq!(
+        rejected_fsx_report.savings_csv(),
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let recovered_fsx = add_fsx_capture(&fsx_finding, &fsx, Some(catalog))?;
+    let [recovered_fsx_capture] = recovered_fsx.captures() else {
+        return Err("missing recovered FSx assessment".into());
+    };
+    ensure_eq!(
+        recovered_fsx_capture.assessment().outcome(),
+        fsx_capture.assessment().outcome()
+    );
+    ensure_eq!(recovered_fsx.savings_csv(), fsx_batch.savings_csv());
+
+    let protected_fsx = capture_stored(
+        fsx.key.clone(),
+        [(101, Value::Int(100)), (102, Value::Bool(true))],
+    )?;
+    let protected_report = add_fsx_capture(&fsx_finding, &protected_fsx, Some(catalog))?;
+    let [protected_capture] = protected_report.captures() else {
+        return Err("missing protected FSx assessment".into());
+    };
+    ensure_eq!(
+        protected_capture.assessment().outcome(),
+        Outcome::NotMatched
+    );
+    ensure_eq!(
+        protected_report.savings_csv(),
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
     ensure!(matches!(
         kinesis_capture.assessment().outcome(),
         Outcome::Observed {
@@ -1396,6 +1438,38 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
             ..
         }
     ));
+    let active_kinesis = capture_stored(
+        kinesis.key.clone(),
+        [
+            (103, Value::Int(3)),
+            (104, Value::Text("PROVISIONED".into())),
+            (105, Value::Int(1)),
+            (102, Value::Bool(false)),
+            (106, Value::Int(24)),
+        ],
+    )?;
+    let active_report = add_kinesis_capture(
+        &kinesis_finding,
+        &active_kinesis,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+    )?;
+    let [active_capture] = active_report.captures() else {
+        return Err("missing active-consumer Kinesis assessment".into());
+    };
+    ensure_eq!(active_capture.assessment().outcome(), Outcome::NotMatched);
+    ensure_eq!(
+        active_capture.assessment().check_id(),
+        CheckId::KinesisEmptyStream
+    );
+    ensure!(
+        active_report
+            .savings_csv()
+            .contains(UNKNOWN_SAVINGS_COVERAGE)
+    );
+    ensure!(!active_report.savings_csv().contains(",0,"));
     ensure_eq!(
         fsx_capture.assessment().price_component(),
         inventory_assessment::waste::wother03::PriceComponent::NotApplicable
