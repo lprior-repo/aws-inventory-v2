@@ -2,36 +2,33 @@
 use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(rank: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceClass {
+    #[cfg_attr(flux, flux::variant(EvidenceClass[0]))]
     VerifiedMapping,
+    #[cfg_attr(flux, flux::variant(EvidenceClass[1]))]
     VerifiedStack,
+    #[cfg_attr(flux, flux::variant(EvidenceClass[2]))]
     Tag,
+    #[cfg_attr(flux, flux::variant(EvidenceClass[3]))]
     Author,
+    #[cfg_attr(flux, flux::variant(EvidenceClass[4]))]
     Missing,
 }
 
 impl EvidenceClass {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(evidence_class_rank_spec))]
-    #[cfg_attr(
-        flux,
-        flux::sig(fn(self: EvidenceClass[@class]) -> u8[
-            if class == EvidenceClass::VerifiedMapping { 0 }
-            else if class == EvidenceClass::VerifiedStack { 1 }
-            else if class == EvidenceClass::Tag { 2 }
-            else if class == EvidenceClass::Author { 3 }
-            else { 4 }
-        ])
-    )]
+    #[cfg_attr(flux, flux::sig(fn(self: EvidenceClass[@rank]) -> u8[rank]))]
     #[cfg_attr(
         inventory_verus,
         verus_spec(rank => ensures
-            (rank == 0) == (self is EvidenceClass::VerifiedMapping),
-            (rank == 1) == (self is EvidenceClass::VerifiedStack),
-            (rank == 2) == (self is EvidenceClass::Tag),
-            (rank == 3) == (self is EvidenceClass::Author),
-            (rank == 4) == (self is EvidenceClass::Missing),
+            (rank == 0) == (self is VerifiedMapping),
+            (rank == 1) == (self is VerifiedStack),
+            (rank == 2) == (self is Tag),
+            (rank == 3) == (self is Author),
+            (rank == 4) == (self is Missing),
         )
     )]
     pub const fn rank(self) -> u8 {
@@ -49,7 +46,7 @@ impl EvidenceClass {
 verus! {
     pub open spec fn evidence_class_rank_spec(
         class: EvidenceClass,
-    ) -> u8{rank: rank <= 4} {
+    ) -> u8 {
         match class {
             EvidenceClass::VerifiedMapping => 0,
             EvidenceClass::VerifiedStack => 1,
@@ -135,11 +132,7 @@ pub(crate) fn trusted_mapping(valid: bool, same_mapping: bool, verified: bool) -
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
-    flux::sig(
-        fn(class: EvidenceClass[@class]) -> bool{v:
-            v == (class.rank() <= EvidenceClass::VerifiedStack.rank())
-        }
-    )
+    flux::sig(fn(class: EvidenceClass[@class_rank]) -> bool[class_rank <= 1]),
 )]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(assignment_admitted_spec))]
 #[cfg_attr(

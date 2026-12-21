@@ -25,10 +25,8 @@ proof fn mapping_authority_is_production_linked(valid: bool, same: bool, verifie
         ownership::u04::decision::trusted_mapping_spec(valid, same, verified)
             == ownership::app::mapping_authorized_spec(valid, same, verified),
 {
-    assert(
-        ownership::u04::decision::trusted_mapping_spec(valid, same, verified)
-            == ownership::app::mapping_authorized_spec(valid, same, verified),
-    );
+    assert(ownership::u04::decision::trusted_mapping_spec(valid, same, verified)
+        == ownership::app::mapping_authorized_spec(valid, same, verified));
 }
 
 proof fn verified_mapping_precedes_verified_stack()
@@ -82,7 +80,23 @@ proof fn every_evidence_rank_is_bounded(class: ownership::u04::decision::Evidenc
     ensures
         ownership::u04::decision::evidence_class_rank_spec(class) <= 4,
 {
-    assert(ownership::u04::decision::evidence_class_rank_spec(class) <= 4);
+    match class {
+        ownership::u04::decision::EvidenceClass::VerifiedMapping => assert(
+            ownership::u04::decision::evidence_class_rank_spec(class) == 0,
+        ),
+        ownership::u04::decision::EvidenceClass::VerifiedStack => assert(
+            ownership::u04::decision::evidence_class_rank_spec(class) == 1,
+        ),
+        ownership::u04::decision::EvidenceClass::Tag => assert(
+            ownership::u04::decision::evidence_class_rank_spec(class) == 2,
+        ),
+        ownership::u04::decision::EvidenceClass::Author => assert(
+            ownership::u04::decision::evidence_class_rank_spec(class) == 3,
+        ),
+        ownership::u04::decision::EvidenceClass::Missing => assert(
+            ownership::u04::decision::evidence_class_rank_spec(class) == 4,
+        ),
+    }
 }
 
 proof fn missing_class_is_the_typed_missing_rank()

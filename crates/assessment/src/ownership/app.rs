@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 
 mod decision;
+#[cfg(inventory_verus)]
 pub(super) use decision::{mapping_authorized, mapping_authorized_spec};
 mod grouping;
 mod inventory_binding;

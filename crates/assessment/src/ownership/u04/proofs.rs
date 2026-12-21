@@ -1,4 +1,4 @@
-use super::decision::{EvidenceClass, assignment_admitted, evidence_class};
+use super::decision::{assignment_admitted, evidence_class, EvidenceClass};
 
 #[cfg(kani)]
 #[kani::proof]
