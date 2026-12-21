@@ -23,6 +23,7 @@ use inventory_core::inventory::{
 };
 use inventory_core::record::ContentHash;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use std::error::Error;
 
 const HOUR: i128 = 10_000_000_000;
@@ -1128,6 +1129,98 @@ fn live_network_report<'a>(
     Ok((view, safe))
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(4004),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn consumer_scope_hash_binds_evidence_and_ignores_source_order(
+        provenance_byte in 0_u8..=254,
+        reverse_batch_order in any::<bool>(),
+        partial_scope in any::<bool>(),
+        changed_account in any::<bool>(),
+    ) {
+        for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let subject = subject(policy);
+        let interval = interval(policy);
+        let outcome = if partial_scope { ScopeOutcome::Partial } else { ScopeOutcome::Complete };
+        let mut canonical = evidence(policy);
+        canonical.observation = Some(observation_with(
+            policy, subject, interval, outcome, provenance_byte, false, false,
+        ));
+        let mut reordered = evidence(policy);
+        reordered.observation = Some(observation_with(
+            policy, subject, interval, outcome, provenance_byte, true, false,
+        ));
+        let mut changed_source = evidence(policy);
+        changed_source.observation = Some(observation_with(
+            policy, subject, interval, outcome, provenance_byte.wrapping_add(1), false, false,
+        ));
+
+        let expected_decision = match (policy.id, partial_scope) {
+            (CheckId::FirewallEndpoint, false) => {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            }
+            (CheckId::Accelerator, false) => CoreDecision::Priced { amount: 100 },
+            _ => CoreDecision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
+        };
+        let expected_savings = (policy.id == CheckId::Accelerator && !partial_scope).then_some(100);
+        let canonical_assessment = assess(&canonical);
+        let reordered_assessment = assess(&reordered);
+        let changed_assessment = assess(&changed_source);
+        let expected_id = match policy.id {
+            CheckId::FirewallEndpoint => "aws-inventory-v2-aiwnetwork04/firewall-endpoint",
+            CheckId::Accelerator => "aws-inventory-v2-aiwnetwork04/accelerator",
+        };
+        prop_assert_eq!(canonical_assessment.stable_id(), expected_id);
+        prop_assert_eq!(canonical_assessment.decision(), expected_decision);
+        prop_assert_eq!(reordered_assessment.decision(), expected_decision);
+        prop_assert_eq!(canonical_assessment.savings(), expected_savings);
+        prop_assert_eq!(reordered_assessment.savings(), expected_savings);
+        prop_assert_eq!(canonical_assessment.provenance(), reordered_assessment.provenance());
+        prop_assert_ne!(canonical_assessment.provenance(), changed_assessment.provenance());
+
+        let batch = if reverse_batch_order {
+            evaluate(&[reordered, canonical])
+        } else {
+            evaluate(&[canonical, reordered])
+        };
+        let batch = batch.unwrap();
+        prop_assert_eq!(batch.len(), 1);
+        prop_assert_eq!(batch[0].stable_id(), expected_id);
+        prop_assert_eq!(batch[0].decision(), expected_decision);
+        prop_assert_eq!(batch[0].savings(), expected_savings);
+        prop_assert_eq!(batch[0].provenance(), canonical_assessment.provenance());
+        prop_assert!(matches!(
+            evaluate(&[canonical, changed_source]),
+            Err(BatchError::ConflictingEvidence { check_id, .. }) if check_id == policy.id
+        ));
+
+        let mut detached = canonical;
+        let changed_subject = if changed_account {
+            Subject { account: "210987654321", ..subject }
+        } else {
+            match policy.id {
+                CheckId::FirewallEndpoint => Subject {
+                    related: RelatedResources { firewall_id: Some("firewall-2"), ..subject.related },
+                    ..subject
+                },
+                CheckId::Accelerator => Subject { resource_id: "accelerator-2", ..subject },
+            }
+        };
+        detached.subject = Some(changed_subject);
+        let detached_result = assess(&detached);
+        let expected_detached = CoreDecision::NotAssessed(NotAssessedReason::InvalidProvenance);
+        prop_assert_eq!(detached_result.decision(), expected_detached);
+        prop_assert_eq!(detached_result.component(), None);
+        prop_assert_eq!(detached_result.savings(), None);
+        }
+    }
+}
+
 #[test]
 fn deployed_accelerator_projects_through_share_safe_library_report() {
     let mut accelerator = accelerator();
@@ -1461,7 +1554,8 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
             ObservationRejection::MissingScope,
         ));
         let unknown_scope = evaluate(&[missing_scope]).unwrap();
-    assert_eq!(unknown_scope[0].decision(),
+        assert_eq!(
+            unknown_scope[0].decision(),
             CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         assert_eq!(unknown_scope[0].component(), None);
