@@ -2,10 +2,10 @@ AssessmentWlambda03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is v
 AssessmentWlambda03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWlambda03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 
-AssessmentWlambda03.happy	Memory	classified-and-consumed	priced	150000
-AssessmentWlambda03.happy	MemoryVariant	duplicate-subject-check-consumed-once	priced	160000
-AssessmentWlambda03.happy	NonDivisible	single-final-division	priced	999023
-AssessmentWlambda03.happy	Storage	independent-check	priced	180000
+AssessmentWlambda03.happy	Memory	classified-and-consumed	priced	150
+AssessmentWlambda03.happy	MemoryVariant	duplicate-subject-check-consumed-once	priced	160
+AssessmentWlambda03.happy	NonDivisible	single-final-division	priced	999
+AssessmentWlambda03.happy	Storage	independent-check	priced	180
 AssessmentWlambda03.failure	WrongUnit	wrong-unit-quote	NotAssessed	0
 AssessmentWlambda03.failure	WrongDimension	wrong-dimension-quote	NotAssessed	0
 AssessmentWlambda03.failure	WrongCurrency	wrong-currency-quote	NotAssessed	0
@@ -15,7 +15,7 @@ AssessmentWlambda03.failure	MissingDependency	missing-dependency-scope	NotAssess
 AssessmentWlambda03.failure	MissingInterval	missing-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ShortInterval	incomplete-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ActiveCounterexample	active-counterexample	NotEligible	0
-AssessmentWlambda03.happy	Recovery	valid-current-bound-rate-after-exclusions	priced	150000
+AssessmentWlambda03.happy	Recovery	valid-current-bound-rate-after-exclusions	priced	150
 AssessmentWlambda03.failure	NoRate	unresolved-rate	NotAssessed	0
 AssessmentWlambda03.failure	StaleQuote	stale-publication-date	NotAssessed	0
 AssessmentWlambda03.failure	WrongUnit	wrong-unit-quote	NotAssessed	0
@@ -33,7 +33,7 @@ AssessmentWlambda03.failure	MissingDependency	missing-dependency-scope	NotAssess
 AssessmentWlambda03.failure	MissingInterval	missing-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ShortInterval	incomplete-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ActiveCounterexample	active-counterexample	NotEligible	0
-AssessmentWlambda03.happy	Memory	valid-quote-recovered	priced	150000
+AssessmentWlambda03.happy	Memory	valid-quote-recovered	priced	150
 AssessmentWlambda03.failure	WrongUnit	wrong-unit-quote	NotAssessed	0
 AssessmentWlambda03.failure	WrongCurrency	wrong-currency-quote	NotAssessed	0
 AssessmentWlambda03.failure	WrongRegion	wrong-region-quote	NotAssessed	0
@@ -42,9 +42,13 @@ AssessmentWlambda03.failure	MissingDependency	missing-dependency-scope	NotAssess
 AssessmentWlambda03.failure	MissingInterval	missing-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ShortInterval	incomplete-lookback	NotAssessed	0
 AssessmentWlambda03.failure	ActiveCounterexample	active-counterexample	NotEligible	0
-AssessmentWlambda03.happy	Memory	valid-quote-recovered	priced	150000
+AssessmentWlambda03.happy	Memory	valid-quote-recovered	priced	150
 AssessmentWlambda03.failure	EqualNoObservation	equal-allocation-with-missing-observation	NotAssessed	0
 AssessmentWlambda03.failure	StorageNoObservation	missing-observation	NotAssessed	0
-AssessmentWlambda03.edge	AtBelow	measured-delta-below-boundary	below-threshold	99999
-AssessmentWlambda03.edge	AtThreshold	exact-boundary	priced	100000
-AssessmentWlambda03.edge	AtAbove	measured-delta-above-boundary	priced	100001
+AssessmentWlambda03.failure	MissingQuantity	memory-billed-gb-seconds-missing	NotAssessed	0
+AssessmentWlambda03.failure	StorageMissingQuantity	storage-billed-gb-seconds-missing	NotAssessed	0
+AssessmentWlambda03.failure	Recovery	valid-memory-after-missing-billing	priced	150
+AssessmentWlambda03.failure	Recovery	valid-storage-after-missing-billing	priced	180
+AssessmentWlambda03.edge	AtBelow	measured-delta-below-boundary	below-threshold	99
+AssessmentWlambda03.edge	AtThreshold	exact-boundary	priced	100
+AssessmentWlambda03.edge	AtAbove	measured-delta-above-boundary	priced	101

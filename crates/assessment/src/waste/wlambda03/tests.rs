@@ -25,6 +25,10 @@ const DIMENSIONS: [(&str, &str); 3] = [
 ];
 
 fn resolved_for(check: CheckId) -> LambdaRates {
+    resolved_for_amount(check, "0.0000010000")
+}
+
+fn resolved_for_amount(check: CheckId, amount: &str) -> LambdaRates {
     let region = Region::parse(REGION).expect("valid fixture region");
     let at = PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid fixture instant");
     let query = RateQuery {
@@ -39,7 +43,7 @@ fn resolved_for(check: CheckId) -> LambdaRates {
     };
     LambdaRates::resolve(
         &quote_index_with_description(
-            "0.0000010000",
+            amount,
             "Lambda-GB-Second",
             match check {
                 CheckId::LowMeasuredMemory => "AWS Lambda compute GB-second",
@@ -177,7 +181,7 @@ fn non_divisible_delta_rounds_once_after_applying_rate() {
     let mut e = evidence(1, 600);
     e.allocated_memory_mb = 1024;
     e.measured_memory_mb = 1;
-    let rates = resolved();
+    let rates = resolved_for_amount(CheckId::LowMeasuredMemory, "0.0010000000");
     assert_eq!(
         classify(CheckId::LowMeasuredMemory, e, rates, 1),
         Classification::Priced {
@@ -455,143 +459,146 @@ fn no_overallocation_is_not_eligible() {
 }
 
 #[test]
-fn consuming_boundary_preserves_delta_scopes_checks_and_drops_collisions() {
-    let rows = select_priced([
-        (
-            "fn-a".to_owned(),
+fn batch_consumer_uses_validated_deployed_assessment_for_both_ids() {
+    let inputs = [
+        deployed_input(
+            "arn:aws:lambda:us-east-1:123:function:memory",
             CheckId::LowMeasuredMemory,
-            evidence(200, 600),
-            resolved(),
-            THRESHOLD,
         ),
-        (
-            "fn-a".to_owned(),
-            CheckId::LowMeasuredMemory,
-            evidence(200, 600),
-            resolved(),
-            THRESHOLD,
-        ),
-        (
-            "fn-a".to_owned(),
+        deployed_input(
+            "arn:aws:lambda:us-east-1:123:function:storage",
             CheckId::OverallocatedEphemeralStorage,
-            evidence(200, 600),
-            resolved_for(CheckId::OverallocatedEphemeralStorage),
-            THRESHOLD,
         ),
+    ];
+    let report = select_priced(inputs);
+    assert_eq!(report.items().len(), 2);
+    assert_eq!(report.publication().count(), 2);
+    assert_eq!(report.recommendations().count(), 2);
+    for (item, (subject, check)) in report.items().iter().zip([
         (
-            "fn-b".to_owned(),
+            "arn:aws:lambda:us-east-1:123:function:memory",
             CheckId::LowMeasuredMemory,
-            evidence(200, 600),
-            missing(),
-            THRESHOLD,
         ),
         (
-            "fn-c".to_owned(),
-            CheckId::LowMeasuredMemory,
-            equal_allocation_without_observation(),
-            resolved(),
-            THRESHOLD,
-        ),
-    ]);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[0],
-        ("fn-a".to_owned(), CheckId::LowMeasuredMemory, 150)
-    );
-    assert_eq!(
-        rows[1],
-        (
-            "fn-a".to_owned(),
+            "arn:aws:lambda:us-east-1:123:function:storage",
             CheckId::OverallocatedEphemeralStorage,
-            150
-        )
-    );
+        ),
+    ]) {
+        assert_eq!(item.input().subject, subject);
+        assert_eq!(item.input().check, check);
+        assert_eq!(item.monthly_savings(), Some(150));
+    }
 }
 
 #[test]
-fn conflicting_repeats_fail_closed_in_either_order_and_a_new_call_recovers() {
-    let row = |billed, rates| {
-        (
-            "fn-a".to_owned(),
-            CheckId::LowMeasuredMemory,
-            evidence(billed, 600),
-            rates,
-            THRESHOLD,
-        )
-    };
-
-    assert!(select_priced([row(200, missing()), row(200, resolved())]).is_empty());
-    assert!(select_priced([row(200, resolved()), row(200, missing())]).is_empty());
-    assert!(select_priced([row(200, resolved()), row(10_000, resolved())]).is_empty());
-    assert!(select_priced([row(10_000, resolved()), row(200, resolved())]).is_empty());
-
-    assert_eq!(
-        select_priced([row(200, resolved())]),
-        vec![("fn-a".to_owned(), CheckId::LowMeasuredMemory, 150)]
-    );
-}
-
-#[test]
-fn irrelevant_dimensions_are_independent_in_both_orders() {
-    let memory_row = |allocated_storage, measured_storage| {
-        let mut e = evidence(200, 600);
-        e.allocated_storage_mb = allocated_storage;
-        e.measured_storage_mb = measured_storage;
-        (
-            "fn-a".to_owned(),
-            CheckId::LowMeasuredMemory,
-            e,
-            resolved(),
-            THRESHOLD,
-        )
-    };
-    let memory_expected = vec![("fn-a".to_owned(), CheckId::LowMeasuredMemory, 150)];
-    assert_eq!(
-        select_priced([memory_row(8, 2), memory_row(200, 4)]),
-        memory_expected
-    );
-    assert_eq!(
-        select_priced([memory_row(200, 4), memory_row(8, 2)]),
-        memory_expected
-    );
-
-    let storage_row = |allocated_memory, measured_memory| {
-        let mut e = evidence(200, 600);
-        e.allocated_memory_mb = allocated_memory;
-        e.measured_memory_mb = measured_memory;
-        (
-            "fn-a".to_owned(),
-            CheckId::OverallocatedEphemeralStorage,
-            e,
-            resolved_for(CheckId::OverallocatedEphemeralStorage),
-            THRESHOLD,
-        )
-    };
-    let storage_expected = vec![(
-        "fn-a".to_owned(),
+fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() {
+    for check in [
+        CheckId::LowMeasuredMemory,
         CheckId::OverallocatedEphemeralStorage,
-        150,
-    )];
-    assert_eq!(
-        select_priced([storage_row(4, 1), storage_row(200, 4)]),
-        storage_expected
-    );
-    assert_eq!(
-        select_priced([storage_row(200, 4), storage_row(4, 1)]),
-        storage_expected
-    );
+    ] {
+        let valid = deployed_input("arn:aws:lambda:us-east-1:123:function:boundary", check);
+        let mut adverse = valid.clone();
+        adverse.evidence.billed_gb_seconds = None;
+        let rejected = select_priced([valid.clone(), adverse]);
+        assert_eq!(sole(&rejected).input().check, check);
+        assert_eq!(
+            sole(&rejected).classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingEvidence)
+        );
+        assert_eq!(rejected.recommendations().count(), 1);
+        assert_eq!(rejected.publication().count(), 0);
 
-    let storage_conflict = |billed| {
-        (
-            "fn-a".to_owned(),
-            CheckId::OverallocatedEphemeralStorage,
-            evidence(billed, 600),
-            resolved_for(CheckId::OverallocatedEphemeralStorage),
-            THRESHOLD,
-        )
-    };
-    assert!(select_priced([storage_conflict(200), storage_conflict(10_000)]).is_empty());
-    assert!(select_priced([storage_conflict(10_000), storage_conflict(200)]).is_empty());
+        let same_batch_recovery = select_priced([valid.clone(), adverse.clone(), valid.clone()]);
+        assert_eq!(
+            sole(&same_batch_recovery).classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingEvidence)
+        );
+        assert_eq!(same_batch_recovery.publication().count(), 0);
+        let recovered = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered).monthly_savings(), Some(150));
+        assert_eq!(recovered.publication().count(), 1);
+
+        let mut missing_scope = valid.clone();
+        missing_scope.dependency_scope = None;
+        let rejected = select_priced([valid.clone(), missing_scope]);
+        assert_eq!(
+            sole(&rejected).classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_eq!(rejected.publication().count(), 0);
+        let same_batch_recovery =
+            select_priced([valid.clone(), missing_scope.clone(), valid.clone()]);
+        assert_eq!(
+            sole(&same_batch_recovery).classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_eq!(same_batch_recovery.publication().count(), 0);
+        let recovered = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered).monthly_savings(), Some(150));
+        assert_eq!(recovered.publication().count(), 1);
+
+        let mut short_lookback = valid.clone();
+        short_lookback.evidence.observation_seconds = Some(LOOKBACK_SECONDS - 1);
+        let rejected = select_priced([valid.clone(), short_lookback]);
+        assert_eq!(
+            sole(&rejected).classification(),
+            Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+        );
+        assert_eq!(rejected.publication().count(), 0);
+        let same_batch_recovery =
+            select_priced([valid.clone(), short_lookback.clone(), valid.clone()]);
+        assert_eq!(
+            sole(&same_batch_recovery).classification(),
+            Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+        );
+        assert_eq!(same_batch_recovery.publication().count(), 0);
+        let recovered = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered).monthly_savings(), Some(150));
+        assert_eq!(recovered.publication().count(), 1);
+
+        let recovered = select_priced([valid.clone()]);
+        assert_eq!(sole(&recovered).monthly_savings(), Some(150));
+        assert_eq!(recovered.publication().count(), 1);
+
+        let mut active = valid.clone();
+        let allocated_observation = allocated_observation(&active);
+        set_measured_observation(&mut active, allocated_observation);
+        let rejected = select_priced([valid, active]);
+        assert_eq!(
+            sole(&rejected).classification(),
+            Classification::NotEligible
+        );
+        assert_eq!(rejected.recommendations().count(), 0);
+        assert_eq!(rejected.publication().count(), 0);
+    }
+}
+
+#[test]
+fn batch_consumer_deduplicates_each_subject_check_and_blocks_excluded_inputs() {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let valid = deployed_input("arn:aws:lambda:us-east-1:123:function:duplicate", check);
+        let duplicate = select_priced([valid.clone(), valid.clone()]);
+        assert_eq!(duplicate.items().len(), 1);
+        assert_eq!(sole(&duplicate).monthly_savings(), Some(150));
+        assert_eq!(duplicate.publication().count(), 1);
+
+        let mut protected = valid.clone();
+        protected.protected = true;
+        let blocked = select_priced([valid.clone(), protected]);
+        assert_eq!(sole(&blocked).classification(), Classification::NotEligible);
+        assert_eq!(blocked.recommendations().count(), 0);
+        assert_eq!(blocked.publication().count(), 0);
+
+        let mut retained = valid.clone();
+        retained.deployed_age_seconds = Some(RETENTION_SECONDS - 1);
+        let blocked = select_priced([valid, retained]);
+        assert_eq!(sole(&blocked).classification(), Classification::NotEligible);
+        assert_eq!(blocked.recommendations().count(), 0);
+        assert_eq!(blocked.publication().count(), 0);
+    }
 }
 
 #[test]

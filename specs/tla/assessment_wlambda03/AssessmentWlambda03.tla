@@ -10,14 +10,14 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 Checks == {"low-measured-memory", "overallocated-ephemeral-storage"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Missing == -1
-Threshold == 100000
+Threshold == 100
 BelowBilled == Threshold - 1
 AtBilled == Threshold
 AboveBilled == Threshold + 1
 QuantityDomain == {Missing, 0, 1, 2, 4, 5, 8, 10, 198, 200, 202, 1000, 1024, 1980, 2000,
                    2020, 20000, BelowBilled, AtBilled, AboveBilled}
 ObservationDomain == {Missing, 0, 600, 3600}
-RateDomain == {Missing, 0, 1, 1000}
+RateDomain == {Missing, 0, 1, 10000, 10000000}
 QuoteDomain == {"valid", "missing", "wrong-unit", "wrong-currency", "wrong-region", "expired", "wrong-dimension", "stale"}
 
 Base(check, allocated, measured, billed, observation, rate, threshold) ==
@@ -30,16 +30,16 @@ Base(check, allocated, measured, billed, observation, rate, threshold) ==
      price_scope |-> IF check = "low-measured-memory" THEN "compute" ELSE "ephemeral-storage",
      quote_date |-> "current", counterexample |-> FALSE]
 
-Memory == Base("low-measured-memory", 4, 1, 200, 600, 1000, Threshold)
+Memory == Base("low-measured-memory", 4, 1, 200, 600, 10000, Threshold)
 MemoryVariant == [Memory EXCEPT !.allocated = 5, !.measured = 1]
 MemoryIrrelevantVariant == [Memory EXCEPT !.other_allocated = 200, !.other_measured = 4]
-Storage == Base("overallocated-ephemeral-storage", 10, 1, 200, 600, 1000, Threshold)
+Storage == Base("overallocated-ephemeral-storage", 10, 1, 200, 600, 10000, Threshold)
 StorageIrrelevantVariant == [Storage EXCEPT !.other_allocated = 200, !.other_measured = 4]
 StorageBilledVariant == [Storage EXCEPT !.billed = 20000]
-NonDivisible == Base("low-measured-memory", 1024, 1, 1000, 600, 1000, Threshold)
-AtBelow == Base("low-measured-memory", 1, 0, BelowBilled, 600, 1, Threshold)
-AtThreshold == Base("low-measured-memory", 1, 0, AtBilled, 600, 1, Threshold)
-AtAbove == Base("low-measured-memory", 1, 0, AboveBilled, 600, 1, Threshold)
+NonDivisible == Base("low-measured-memory", 1024, 1, 1000, 600, 10000000, Threshold)
+AtBelow == Base("low-measured-memory", 1, 0, BelowBilled, 600, 10000, Threshold)
+AtThreshold == Base("low-measured-memory", 1, 0, AtBilled, 600, 10000, Threshold)
+AtAbove == Base("low-measured-memory", 1, 0, AboveBilled, 600, 10000, Threshold)
 NoRate == [Memory EXCEPT !.rate = Missing, !.quote = "missing"]
 WrongUnit == [Memory EXCEPT !.unit = "Requests"]
 WrongDimension == [Memory EXCEPT !.quote = "wrong-dimension"]
@@ -57,18 +57,20 @@ MissingQuantity == [Memory EXCEPT !.billed = Missing]
 ZeroQuantity == [Memory EXCEPT !.billed = 0]
 StorageNoRate == [Storage EXCEPT !.rate = Missing]
 StorageNoObservation == [Storage EXCEPT !.observation = 0]
+StorageMissingQuantity == [Storage EXCEPT !.billed = Missing]
 EqualAllocated == [Memory EXCEPT !.measured = 4]
 EqualNoObservation == [EqualAllocated EXCEPT !.observation = 0]
 
 AllInputs == {Memory, MemoryVariant, MemoryIrrelevantVariant, Storage, StorageIrrelevantVariant,
               StorageBilledVariant, NonDivisible, AtBelow, AtThreshold, AtAbove, NoRate,
               NoObservation, MissingQuantity, ZeroQuantity, StorageNoRate, StorageNoObservation,
+              StorageMissingQuantity,
               EqualAllocated, EqualNoObservation, WrongUnit, WrongDimension, WrongCurrency, WrongRegion,
               ExpiredQuote, StaleQuote, AmbiguousStorageQuote, MissingDependency, MissingInterval, ShortInterval,
               ActiveCounterexample}
 Calls == CASE Scenario = "happy" -> <<Memory, MemoryVariant, NonDivisible, Storage>>
           [] Scenario = "failure" ->
-              <<Memory, NoRate, EqualNoObservation, Memory, StorageNoObservation, Storage>>
+              <<Memory, MissingQuantity, Memory, StorageNoObservation, StorageMissingQuantity, Storage>>
           [] Scenario = "edge" -> <<AtBelow, AtThreshold, AtAbove>>
 CallLimit == Len(Calls)
 
@@ -94,7 +96,9 @@ RequiredPresent(input) ==
     /\ input.observation > 0
     /\ QuoteValid(input)
 
-Delta(input) == (input.billed * (input.allocated - input.measured) * input.rate) \div input.allocated
+Delta(input) ==
+    (input.billed * (input.allocated - input.measured) * input.rate)
+        \div (input.allocated * 10000)
 
 Classify(input) ==
     IF ~RequiredPresent(input) THEN "not-assessed"
@@ -250,6 +254,7 @@ EvidenceTypes ==
     /\ NoRate.rate = Missing
     /\ NoObservation.observation = 0
     /\ MissingQuantity.billed = Missing
+    /\ StorageMissingQuantity.billed = Missing
     /\ StorageNoRate.rate = Missing
     /\ StorageNoObservation.observation = 0
     /\ EqualNoObservation.observation = 0
@@ -281,6 +286,8 @@ CheckIdsAreIsolated ==
     /\ Classify(ZeroQuantity) = "below-threshold"
     /\ Classify(StorageNoRate) = "not-assessed"
     /\ Classify(StorageNoObservation) = "not-assessed"
+    /\ Classify(StorageMissingQuantity) = "not-assessed"
+    /\ Savings(StorageMissingQuantity) = 0
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
             (RequiredPresent(input) /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
@@ -350,12 +357,12 @@ FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 6
     /\ history[1] = Result(Memory) /\ history[1].classification = "priced"
-    /\ history[2] = Result(NoRate) /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = 0
-    /\ history[3] = Result(EqualNoObservation)
-    /\ history[3].classification = "not-assessed" /\ history[3].savings = 0
-    /\ history[4] = Result(Memory) /\ history[4].classification = "priced"
-    /\ history[5] = Result(StorageNoObservation)
+    /\ history[2] = Result(MissingQuantity)
+    /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
+    /\ history[3] = Result(Memory) /\ history[3].classification = "priced"
+    /\ history[4] = Result(StorageNoObservation)
+    /\ history[4].classification = "not-assessed" /\ history[4].savings = 0
+    /\ history[5] = Result(StorageMissingQuantity)
     /\ history[5].classification = "not-assessed" /\ history[5].savings = 0
     /\ history[6] = Result(Storage) /\ history[6].classification = "priced"
     /\ history[6].savings = 180000

@@ -549,62 +549,16 @@ fn same_relevant_evidence(check: CheckId, left: &LambdaEvidence, right: &LambdaE
         && left.observation_seconds == right.observation_seconds
 }
 
-/// Consuming boundary: exact check-relevant repeats within a check's scope are
-/// idempotent; the other check's dimensions do not conflict. Conflicting
-/// relevant evidence for a repeated (subject, check) pair rejects that pair in
-/// either order; a later independent call can still supply valid evidence.
-/// Only verified priced outcomes reach the consumer.
-pub fn select_priced<I>(inputs: I) -> Vec<(String, CheckId, i128)>
+/// Consume a batch of deployed Lambda observations through the same validated
+/// assessment boundary used to build recommendations and savings publication.
+/// Missing dependency scope, incomplete lookback, protection and retention are
+/// applied before any priced result can be published.
+#[cfg(not(inventory_verus))]
+pub fn select_priced<I>(inputs: I) -> LambdaAssessment
 where
-    I: IntoIterator<Item = (String, CheckId, LambdaEvidence, LambdaRates, i128)>,
+    I: IntoIterator<Item = LambdaInput>,
 {
-    struct SeenInput {
-        subject: String,
-        check: CheckId,
-        evidence: LambdaEvidence,
-        rates: LambdaRates,
-        threshold: i128,
-        conflict: bool,
-    }
-
-    let mut seen: Vec<SeenInput> = Vec::new();
-    for (subject, check, evidence, rates, threshold) in inputs {
-        if let Some(index) = seen
-            .iter()
-            .position(|entry| entry.subject == subject && entry.check == check)
-        {
-            let entry = &mut seen[index];
-            if !same_relevant_evidence(check, &evidence, &entry.evidence)
-                || rates != entry.rates
-                || threshold != entry.threshold
-            {
-                entry.conflict = true;
-            }
-            continue;
-        }
-        seen.push(SeenInput {
-            subject,
-            check,
-            evidence,
-            rates,
-            threshold,
-            conflict: false,
-        });
-    }
-
-    seen.into_iter()
-        .filter_map(|entry| {
-            if entry.conflict {
-                return None;
-            }
-            match classify(entry.check, entry.evidence, entry.rates, entry.threshold) {
-                Classification::Priced { monthly_savings } => {
-                    Some((entry.subject, entry.check, monthly_savings))
-                }
-                _ => None,
-            }
-        })
-        .collect()
+    assess_lambda(inputs)
 }
 
 /// Deployed resource kinds understood by this policy slice.

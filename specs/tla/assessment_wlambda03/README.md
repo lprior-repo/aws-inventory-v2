@@ -2,9 +2,11 @@
 
 Source: `crates/assessment/src/waste/wlambda03.rs` (`classify`,
 `select_priced`). Pricing uses the selected check's allocation and measured
-peak: `floor(billed_monthly_GB_seconds * (allocated_MB - measured_MB) /
-allocated_MB) * resolved_USD_micros_per_GB_second`. It never claims the whole
-bill or prices from a hygiene signal alone. Missing rate/observation and
+peak: `floor(billed_GB_seconds * (allocated_MB - measured_MB) *
+resolved_USD_10_decimal_units_per_GB_second / (allocated_MB * 10000))`. The
+`10000` divisor converts the source price-list's 10-decimal USD units to USD
+micros only after applying the selected allocation share. It never claims the
+whole bill or prices from a hygiene signal alone. Missing rate/observation and
 malformed quantity are not assessed; arithmetic overflow is not assessed.
 
 IDs are isolated: `wlambda03.low_measured_memory` reads memory evidence;
