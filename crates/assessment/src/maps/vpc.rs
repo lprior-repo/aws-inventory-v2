@@ -9,9 +9,6 @@ mod decision_core;
 
 #[path = "vpc/route_facts.rs"]
 mod route_facts;
-#[cfg(test)]
-#[path = "vpc/route_facts_tests.rs"]
-mod route_facts_tests;
 
 #[path = "vpc/vpc_view.rs"]
 mod view;

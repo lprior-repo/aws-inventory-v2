@@ -448,7 +448,12 @@ mod projection_tests {
         }
     }
 
-    fn endpoint_of(account: &str, region: &str, kind: &str, id: &str) -> Endpoint<'static> {
+    fn endpoint_of(
+        account: &'static str,
+        region: &'static str,
+        kind: &'static str,
+        id: &'static str,
+    ) -> Endpoint<'static> {
         Endpoint::new(account, region, kind, id).expect("endpoint")
     }
 
