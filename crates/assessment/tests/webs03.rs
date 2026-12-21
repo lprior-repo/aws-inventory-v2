@@ -49,10 +49,9 @@ fn price(priced_quantity: i128, monthly_micros: i128) -> Option<ExcessPrice> {
     })
 }
 
-fn item<T: Copy>(items: &[T], index: usize) -> Result<T, Box<dyn std::error::Error>> {
+fn item<T>(items: &[T], index: usize) -> Result<&T, Box<dyn std::error::Error>> {
     items
         .get(index)
-        .copied()
         .ok_or_else(|| "test fixture item is missing".into())
 }
 

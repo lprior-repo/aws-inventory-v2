@@ -14,8 +14,9 @@
 (* requires query.at <= observed_at_ms and the selected price interval to  *)
 (* contain both instants. A quote later than the observation is rejected.  *)
 (* Invalid priced bindings, timing, or component intervals publish nothing. *)
-(* An expired common interval instead supplies the canonical unpriced/     *)
-(* no-proven-rate outcome.  Canonical unknown and unpriced outcomes remain *)
+(* An expired common interval is rejected as invalid-price-interval; a      *)
+(* query-time missing rate supplies the canonical unpriced/no-proven-rate   *)
+(* outcome.  Canonical unknown and unpriced outcomes remain                 *)
 (* explicit absent-amount findings; below, excluded, and rejected outcomes *)
 (* publish nothing, so an adverse observation cannot inherit a prior amount.*)
 (*                                                                         *)
@@ -90,8 +91,9 @@ MismatchedPriceI == [ValidI EXCEPT
 
 \* Bad subject/scope/source/interval inputs are deliberately inconsistent
 \* canonical/priced inputs.  They witness deployed rejection rather than
-\* asking this module to reclassify evidence.  ExpiredIntervalT instead
-\* carries the canonical unpriced result of resolving no rate at observedAt.
+\* asking this module to reclassify evidence.  ExpiredIntervalT retains the
+\* priced canonical input but ends the interval at observation, so deployed
+\* timing validation rejects it; MissingPriceT is the distinct no-rate witness.
 BadSubjectT == [ValidT EXCEPT
   !.label = "bad-subject", !.priceSubject = "vol-other"]
 BadScopeI == [ValidI EXCEPT
@@ -105,9 +107,7 @@ PriceAfterObservationT == [ValidT EXCEPT
   !.label = "price-after-observation",
   !.capacityStart = 101, !.iopsStart = 101, !.throughputStart = 101]
 ExpiredIntervalT == [ValidT EXCEPT
-  !.label = "expired-interval", !.canonicalStatus = "unpriced",
-  !.canonicalReason = "no-proven-rate", !.savings = NULL,
-  !.pricedQuantity = -1, !.monthlyMicros = -1,
+  !.label = "expired-interval",
   !.capacityEnd = 100, !.iopsEnd = 100, !.throughputEnd = 100]
 
 Inputs == {ValidT, ValidI, MissingObservationT, ActiveT, AtProvisionedT,
@@ -259,8 +259,8 @@ PriceEvidenceBound ==
        current.status = "not-published" /\ current.reason = "invalid-price-interval"
        /\ Publication(current) = {})
   /\ (input.label = "expired-interval" =>
-       current = Outcome(ThroughputId, "unpriced", 375, NULL, "no-proven-rate")
-       /\ Cardinality(Publication(current)) = 1)
+       current = Outcome(ThroughputId, "not-published", NULL, NULL, "invalid-price-interval")
+       /\ Publication(current) = {})
 
 AcceptedIdsRemainIsolated ==
   /\ (input.label = "throughput" =>
