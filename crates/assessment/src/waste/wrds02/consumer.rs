@@ -10,6 +10,12 @@ use vstd::prelude::*;
 use super::decision::{
     CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, classify,
 };
+#[cfg(not(inventory_verus))]
+use crate::evidence::view::{AssessmentView, FindingView};
+#[cfg(not(inventory_verus))]
+use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+#[cfg(not(inventory_verus))]
+use std::fmt::Write as _;
 
 #[cfg(not(inventory_verus))]
 use crate::prices::{
@@ -69,7 +75,6 @@ pub struct BoundaryRow<'a> {
 
 /// The observable result for one ID: only its own evidence and either the
 /// priced component or an explicit unpriced reason.
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundaryOutcome {
     Priced {
@@ -82,6 +87,88 @@ pub enum BoundaryOutcome {
         check: CheckId,
         reason: UnpricedReason,
     },
+}
+
+/// A policy result attached to the exact report finding it describes.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoundBoundaryOutcome<'a> {
+    finding: FindingView<'a>,
+    outcome: BoundaryOutcome,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> BoundBoundaryOutcome<'a> {
+    pub fn finding(&self) -> FindingView<'a> {
+        self.finding
+    }
+
+    pub fn check(&self) -> CheckId {
+        match self.outcome {
+            BoundaryOutcome::Priced { check, .. }
+            | BoundaryOutcome::NotPriced { check, .. } => check,
+        }
+    }
+
+    pub fn monthly_savings(&self) -> Option<i128> {
+        match self.outcome {
+            BoundaryOutcome::Priced { monthly_savings, .. } => Some(monthly_savings),
+            BoundaryOutcome::NotPriced { .. } => None,
+        }
+    }
+
+    pub fn unpriced_reason(&self) -> Option<UnpricedReason> {
+        match self.outcome {
+            BoundaryOutcome::Priced { .. } => None,
+            BoundaryOutcome::NotPriced { reason, .. } => Some(reason),
+        }
+    }
+
+    /// Build the report's savings input using this exact finding and the
+    /// projected monthly amount. The buffer owns the amount text for the
+    /// returned input's lifetime.
+    #[cfg(not(inventory_verus))]
+    pub fn savings_recommendation<'b>(
+        &self,
+        amount_buffer: &'b mut String,
+    ) -> Result<SavingsRecommendationInput<'b>, RecommendationError>
+    where
+        'a: 'b,
+    {
+        amount_buffer.clear();
+        let amount = match self.outcome {
+            BoundaryOutcome::Priced {
+                monthly_savings, ..
+            } => {
+                write!(
+                    amount_buffer,
+                    "{}.{:06}",
+                    monthly_savings / 1_000_000,
+                    monthly_savings % 1_000_000
+                )
+                .map_err(|_| RecommendationError::AmountFormatting)?;
+                while amount_buffer.ends_with('0') {
+                    amount_buffer.pop();
+                }
+                if amount_buffer.ends_with('.') {
+                    amount_buffer.pop();
+                }
+                Some(amount_buffer.as_str())
+            }
+            BoundaryOutcome::NotPriced { .. } => None,
+        };
+        SavingsRecommendationInput::new(self.finding, amount, "USD", BillingPeriod::Monthly)
+            .map_err(RecommendationError::InvalidInput)
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RecommendationError {
+    #[error("unable to format the projected savings amount")]
+    AmountFormatting,
+    #[error("projected savings input is invalid: {0}")]
+    InvalidInput(#[from] SavingsInputError),
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -412,18 +499,70 @@ fn project_resolved_classification(
     }
 }
 
-/// Project one row. Price resolution is scoped to the AWS partition, region,
-/// exact SKU/dimension, currency and effective instant before a rate is used.
-#[cfg_attr(inventory_verus, verus_verify)]
+/// Project one row without binding it to a report finding. Only policy unit
+/// tests may use this classifier boundary.
+#[cfg(all(test, not(inventory_verus)))]
+pub(super) fn project_row_unbound(row: &BoundaryRow<'_>) -> BoundaryOutcome {
+    project_row(row)
+}
+
 #[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == project_row_spec(*row),))]
 pub fn project_row_public(row: &BoundaryRow) -> BoundaryOutcome {
     project_row(row)
 }
 
 #[cfg(not(inventory_verus))]
-pub fn project_row_public(row: &BoundaryRow<'_>) -> BoundaryOutcome {
-    project_row(row)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BoundaryBindingError {
+    #[error("no unique current report finding matches this policy result")]
+    FindingUnavailable,
+}
+
+#[cfg(not(inventory_verus))]
+fn matching_view_finding<'data>(
+    view: &AssessmentView<'data>,
+    check: CheckId,
+    evidence: RdsEvidence,
+) -> Result<FindingView<'data>, BoundaryBindingError> {
+    let Some(resource_digest) = evidence.deployed_resource_digest else {
+        return Err(BoundaryBindingError::FindingUnavailable);
+    };
+    let expected_kind = match check {
+        CheckId::IdleReader => "AWS::RDS::DBInstance",
+        CheckId::UnusedProxy => "AWS::RDS::Proxy",
+    };
+    let mut matched = None;
+    for finding in view.findings() {
+        if finding.finding().rule_id() == check.finding_rule_id()
+            && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
+            && finding.resource().kind.as_str() == expected_kind
+            && finding.resource().digest().as_bytes() == &resource_digest
+            && match check {
+                CheckId::IdleReader => evidence.kind == super::decision::ResourceKind::ReaderInstance,
+                CheckId::UnusedProxy => evidence.kind == super::decision::ResourceKind::Proxy,
+            }
+        {
+            if matched.is_some() {
+                return Err(BoundaryBindingError::FindingUnavailable);
+            }
+            matched = Some(finding);
+        }
+    }
+    matched.ok_or(BoundaryBindingError::FindingUnavailable)
+}
+
+#[cfg(not(inventory_verus))]
+pub fn project_row_public<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    row: &BoundaryRow<'_>,
+) -> Result<BoundBoundaryOutcome<'data>, BoundaryBindingError> {
+    let finding = matching_view_finding(view, row.check, row.evidence)?;
+    Ok(BoundBoundaryOutcome {
+        finding,
+        outcome: project_row(row),
+    })
 }
 
 /// Project a batch. Duplicate (check, deployed resource) bindings fail closed;
@@ -434,12 +573,24 @@ pub fn project_row_public(row: &BoundaryRow<'_>) -> BoundaryOutcome {
 pub enum BatchError {
     #[error("duplicate savings binding in batch")]
     DuplicateBinding,
+    #[error("no unique current report finding matches a policy result")]
+    FindingUnavailable,
+    #[error("unable to allocate bound policy results")]
+    Allocation,
 }
 
 #[cfg(not(inventory_verus))]
-pub fn project_batch(rows: &[BoundaryRow<'_>]) -> Result<Vec<BoundaryOutcome>, BatchError> {
+#[cfg(test)]
+pub(super) fn project_batch_unbound(
+    rows: &[BoundaryRow<'_>],
+) -> Result<Vec<BoundaryOutcome>, BatchError> {
     let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
+    seen.try_reserve_exact(rows.len())
+        .map_err(|_| BatchError::Allocation)?;
     let mut outcomes = Vec::new();
+    outcomes
+        .try_reserve_exact(rows.len())
+        .map_err(|_| BatchError::Allocation)?;
     for row in rows {
         if let Some(digest) = row.evidence.deployed_resource_digest {
             let binding = (row.check, digest);
@@ -449,6 +600,44 @@ pub fn project_batch(rows: &[BoundaryRow<'_>]) -> Result<Vec<BoundaryOutcome>, B
             seen.push(binding);
         }
         outcomes.push(project_row(row));
+    }
+    Ok(outcomes)
+}
+
+/// Project a batch only when every row binds uniquely to a current finding in
+/// the supplied assessment view. Any duplicate or missing binding rejects the
+/// entire batch before results can be published.
+#[cfg(not(inventory_verus))]
+pub fn project_batch<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    rows: &[BoundaryRow<'_>],
+) -> Result<Vec<BoundBoundaryOutcome<'data>>, BatchError> {
+    if rows.len() > crate::evidence::view::MAX_FINDINGS {
+        return Err(BatchError::FindingUnavailable);
+    }
+    let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
+    seen.try_reserve_exact(rows.len())
+        .map_err(|_| BatchError::Allocation)?;
+    let mut outcomes = Vec::new();
+    outcomes
+        .try_reserve_exact(rows.len())
+        .map_err(|_| BatchError::Allocation)?;
+    for row in rows {
+        let digest = row
+            .evidence
+            .deployed_resource_digest
+            .ok_or(BatchError::FindingUnavailable)?;
+        let binding = (row.check, digest);
+        if seen.contains(&binding) {
+            return Err(BatchError::DuplicateBinding);
+        }
+        seen.push(binding);
+        let finding = matching_view_finding(view, row.check, row.evidence)
+            .map_err(|_| BatchError::FindingUnavailable)?;
+        outcomes.push(BoundBoundaryOutcome {
+            finding,
+            outcome: project_row(row),
+        });
     }
     Ok(outcomes)
 }

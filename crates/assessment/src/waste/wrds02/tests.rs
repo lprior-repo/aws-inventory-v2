@@ -4,20 +4,40 @@
 //! are regression guards rather than a parallel model.
 
 use super::consumer::{
-    BatchError, BoundaryOutcome, BoundaryRow, RdsPricingRequest, UnpricedReason, project_batch,
-    project_row_public,
+    BatchError, BoundaryOutcome, BoundaryRow, RdsPricingRequest, UnpricedReason,
+    project_batch as project_batch_unbound, project_row_unbound,
+};
+use super::consumer::{
+    project_batch as project_batch_bound, project_row_public as project_row_bound,
 };
 use super::{
     CheckId, Classification, MonthlyRate, NotAssessedReason, Protection, RdsEvidence, ResourceKind,
     classify, threshold_classification,
 };
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode, STABLE_ID_BYTES,
+};
+use crate::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use crate::report::csv::savings::SavingsRecommendationInput;
 use crate::prices::{
     p01::Currency,
     p02::{PriceIndex, PriceInstant, ingest_offer_file},
 };
-use inventory_core::inventory::Region;
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use std::sync::LazyLock;
+
+fn project_row_public(row: &BoundaryRow<'_>) -> BoundaryOutcome {
+    project_row_unbound(row)
+}
+
+fn project_batch(rows: &[BoundaryRow<'_>]) -> Result<Vec<BoundaryOutcome>, BatchError> {
+    project_batch_unbound(rows)
+}
 
 const CEILING: i128 = 5;
 const THRESHOLD: i128 = 100;
@@ -426,6 +446,204 @@ fn row(check: CheckId, evidence: RdsEvidence, _rate: MonthlyRate) -> BoundaryRow
     }
 }
 
+fn finding(rule_id: &'static [u8], resource_id: &'static str) -> Finding {
+    let context =
+        EvidenceContext::known(Eligibility::Eligible, b"123456789012").expect("valid test context");
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )
+    .expect("valid test envelope");
+    Finding::new(
+        rule_id,
+        b"1",
+        resource_id.as_bytes(),
+        b"wrds02-test",
+        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+        1,
+        envelope,
+    )
+    .expect("valid test finding")
+}
+
+fn resource(kind: &'static str, resource_id: &'static str) -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid account"),
+        region: Region::parse("us-east-1").expect("valid region"),
+        kind: Kind::parse(kind).expect("valid kind"),
+        id: ResourceId::parse(resource_id).expect("valid resource id"),
+    }
+}
+
+#[test]
+fn public_projection_binds_each_policy_result_to_current_report_findings() {
+    let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+    let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
+    let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
+    let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
+    let findings = [&reader_finding, &proxy_finding];
+    let resources = [reader_resource, proxy_resource];
+    let view = report_view(&findings, &resources);
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
+    proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
+
+    let reader_bound = project_row_bound(&view, &reader_row).expect("current reader finding");
+    assert_eq!(
+        reader_bound.finding().finding().stable_id(),
+        reader_finding.stable_id()
+    );
+    assert_eq!(
+        reader_bound.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: *reader_resource.digest().as_bytes(),
+            monthly_savings: RATE,
+        }
+    );
+    let mut amount_buffer = String::new();
+    let recommendation = reader_bound
+        .savings_recommendation(&mut amount_buffer)
+        .expect("priced policy result binds its amount to report savings input");
+    assert_eq!(recommendation.finding_id(), reader_finding.stable_id());
+    assert_eq!(
+        recommendation.amount().expect("priced amount").as_str(),
+        "0.73"
+    );
+
+    let proxy_bound = project_row_bound(&view, &proxy_row).expect("current proxy finding");
+    assert_eq!(
+        proxy_bound.finding().finding().stable_id(),
+        proxy_finding.stable_id()
+    );
+    assert_eq!(
+        proxy_bound.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    let mut proxy_amount_buffer = String::new();
+    let proxy_recommendation = proxy_bound
+        .savings_recommendation(&mut proxy_amount_buffer)
+        .expect("unpriced proxy remains representable without amount");
+    assert_eq!(proxy_recommendation.finding_id(), proxy_finding.stable_id());
+    assert_eq!(proxy_recommendation.amount(), None);
+}
+
+#[test]
+fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
+    let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+    let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
+    let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
+    let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
+    let findings = [&reader_finding, &proxy_finding];
+    let resources = [reader_resource, proxy_resource];
+    let view = report_view(&findings, &resources);
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
+    proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
+    let mut outside_view_row = row(
+        CheckId::IdleReader,
+        RdsEvidence {
+            deployed_resource_digest: Some([99; 32]),
+            ..reader(Some(2), Some(744))
+        },
+        resolved(),
+    );
+    outside_view_row.pricing.resource_digest = [99; 32];
+
+    assert_eq!(
+        project_batch_bound(&view, &[reader_row, outside_view_row]),
+        Err(BatchError::FindingUnavailable)
+    );
+    let recovered = project_batch_bound(&view, &[reader_row, proxy_row])
+        .expect("later batch is independently eligible");
+    assert_eq!(recovered.len(), 2);
+    assert_eq!(
+        recovered[0].finding().finding().stable_id(),
+        reader_finding.stable_id()
+    );
+    assert_eq!(
+        recovered[1].finding().finding().stable_id(),
+        proxy_finding.stable_id()
+    );
+    assert_eq!(
+        recovered[0].outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: *reader_resource.digest().as_bytes(),
+            monthly_savings: RATE,
+        }
+    );
+    assert_eq!(
+        recovered[1].outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+}
+
+fn report_view<'a>(
+    findings: &'a [&'a Finding],
+    resources: &'a [ResourceKey],
+) -> AssessmentView<'a> {
+    let source = b"wrds02-test";
+    let coverage: Vec<_> = resources
+        .iter()
+        .map(|resource| {
+            ResourceCoverageEvidence::new(resource, Eligibility::Eligible, true, source)
+        })
+        .collect();
+    let links: Vec<_> = resources
+        .iter()
+        .map(|resource| (resource, source.as_slice()))
+        .collect();
+    let bindings: Vec<_> = findings
+        .iter()
+        .zip(resources)
+        .map(|(finding, resource)| FindingResourceBinding::new(finding, resource))
+        .collect();
+    let count = u32::try_from(resources.len()).expect("fixture count fits");
+    let mut builder = ViewBuilder::new();
+    builder
+        .add_section_with_finding_resources(
+            SectionInput {
+                id: "wrds02",
+                status: SectionStatus::Complete,
+                findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: count,
+                    observed: count,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &links,
+                scope_explanations: &[],
+                observed_at_ms: 1,
+            },
+            &bindings,
+        )
+        .expect("valid report view");
+    builder.finish()
+}
+
 fn unpriced_price_row(check: CheckId, evidence: RdsEvidence) -> BoundaryRow<'static> {
     let digest = evidence.deployed_resource_digest.unwrap_or([7; 32]);
     let mut request = pricing(digest);
@@ -567,6 +785,23 @@ fn boundary_emits_explicit_unpriced_reasons() {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotEligible,
         }
+    );
+    let duplicate_identity = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let empty_findings: [&Finding; 0] = [];
+    let empty_resources: [ResourceKey; 0] = [];
+    let empty_view = report_view(&empty_findings, &empty_resources);
+    assert_eq!(
+        project_row_bound(&empty_view, &duplicate_identity),
+        Err(super::consumer::BoundaryBindingError::FindingUnavailable)
+    );
+    let duplicate_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+    let duplicate_resource = resource("AWS::RDS::DBInstance", "db-reader");
+    let duplicate_findings = [&duplicate_finding, &duplicate_finding];
+    let duplicate_resources = [duplicate_resource, duplicate_resource];
+    let duplicate_view = report_view(&duplicate_findings, &duplicate_resources);
+    assert_eq!(
+        project_row_bound(&duplicate_view, &duplicate_identity),
+        Err(super::consumer::BoundaryBindingError::FindingUnavailable)
     );
 }
 
