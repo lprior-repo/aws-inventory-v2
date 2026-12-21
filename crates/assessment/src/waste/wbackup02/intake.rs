@@ -41,6 +41,7 @@
 
 use inventory_core::inventory::{InventoryError, ResourceKey};
 
+use super::{BackupPolicy, CheckId, Classification, RecoveryPointEvidence, classify};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
     FactError, Finding, FindingLog, ObservationInput, ReasonCode, ResourceScope, stable_digest,
@@ -50,7 +51,6 @@ use crate::evidence::view::{
     SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
-use super::{BackupPolicy, Classification, RecoveryPointEvidence, classify};
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::TryReserveError;
@@ -846,7 +846,8 @@ fn write_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionEr
                 .ok_or(BackupProjectionError::DecimalInvariant)?,
         )
         .map_err(|_| BackupProjectionError::DecimalInvariant)?;
-        let character = char::from_digit(digit, 10).ok_or(BackupProjectionError::DecimalInvariant)?;
+        let character =
+            char::from_digit(digit, 10).ok_or(BackupProjectionError::DecimalInvariant)?;
         text.push(character);
         divisor = divisor
             .checked_div(10)
@@ -891,8 +892,8 @@ fn write_integer_decimal(text: &mut String, value: u64) -> Result<(), BackupProj
         return Ok(());
     }
     for byte in reversed.iter().take(len).rev() {
-        let character = char::from_u32(u32::from(*byte))
-            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        let character =
+            char::from_u32(u32::from(*byte)).ok_or(BackupProjectionError::DecimalInvariant)?;
         text.push(character);
     }
     Ok(())
@@ -1004,14 +1005,8 @@ mod tests {
         let second = intake.intern_key(&key).must("intern");
         assert!(std::ptr::eq(first, second));
         let source = b"backup:DescribeRecoveryPoint".as_slice();
-        let first_source = intake
-            .intern_source(source)
-            .must("intern source")
-            .as_ptr();
-        let second_source = intake
-            .intern_source(source)
-            .must("intern source")
-            .as_ptr();
+        let first_source = intake.intern_source(source).must("intern source").as_ptr();
+        let second_source = intake.intern_source(source).must("intern source").as_ptr();
         assert_eq!(first_source, second_source);
     }
 
