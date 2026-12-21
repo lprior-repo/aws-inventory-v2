@@ -85,6 +85,9 @@ BindingCalls == <<RetryPriced, RetryTampered, RetryPriced,
                   RetryPeriodAdverse, RetryPriced,
                   RecursionPriced, RecursionTampered, RecursionPriced>>
 
+\* Each Calls element is a separate one-row assess_lambda_bound invocation;
+\* sequential calls do not share deduplication state. Same-batch duplicate
+\* selection is modeled separately by SameBatchDedupSemantics.
 Calls == CASE Scenario = "happy" -> <<RetryPriced, RecursionPriced>>
           [] Scenario = "failure" ->
                <<RetryPriced, NoLookback, RetryPriced, NoRetryQty, NoRate,
@@ -180,6 +183,30 @@ NoResult == [check |-> "none", classification |-> "not-eligible",
              period |-> 0]
 Publication(input) == [check |-> input.check, savings |-> Savings(input),
                        evidence |-> input.evidence, period |-> input.period]
+
+SameAssessmentKey(first, second) ==
+    /\ first.check = second.check
+    /\ first.subject = second.subject
+
+SelectDuplicate(first, second) ==
+    IF SameAssessmentKey(first, second)
+       /\ ~ObservationBindingValid(first)
+       /\ ObservationBindingValid(second)
+    THEN second
+    ELSE first
+
+BatchResults(first, second) ==
+    IF SameAssessmentKey(first, second)
+    THEN <<Result(SelectDuplicate(first, second))>>
+    ELSE <<Result(first), Result(second)>>
+
+SameBatchDedupSemantics ==
+    /\ BatchResults(RetryPriced, NoLookback) = <<Result(RetryPriced)>>
+    /\ BatchResults(NoLookback, RetryPriced) = <<Result(NoLookback)>>
+    /\ BatchResults(RetryTampered, RetryPriced) = <<Result(RetryPriced)>>
+    /\ BatchResults(RetryPriced, RetryTampered) = <<Result(RetryPriced)>>
+    /\ BatchResults(RetryPriced, RecursionPriced)
+       = <<Result(RetryPriced), Result(RecursionPriced)>>
 
 VARIABLES phase, call, public_result, modeled_consumer_result, history, publication
 vars == <<phase, call, public_result, modeled_consumer_result, history, publication>>
@@ -339,6 +366,7 @@ TamperedEvidenceNeverPublishes ==
     /\ ~ObservationBindingValid(OtherKindTampered)
     /\ Classify(OtherKindTampered) = "not-eligible"
     /\ Savings(OtherKindTampered) = 0
+    /\ SameBatchDedupSemantics
 
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
