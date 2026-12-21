@@ -9,14 +9,14 @@ use inventory_assessment::evidence::view::{
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv, priced_amount_text, savings_input,
+    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wdynamodb03::{
     CheckId, Classification, DynamoDbAssessment, DynamoDbBinding, DynamoDbEvidence, DynamoDbInput,
     DynamoDbPolicy, DynamoDbRates, DynamoDbRequest, DynamoDbSavingsProjectionError,
     NotAssessedReason, SavingsOutcome, assess_and_project_savings_csv, assess_dynamodb, classify,
-    current_recommendations, decide, project_savings_csv,
+    current_recommendations, decide, priced_amount_text, project_savings_csv, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -194,7 +194,7 @@ fn billing_public_consumer_valid_repeat_adverse_active_recovery() -> Result<(), 
     assert_eq!(first.priced_total_monthly_savings(), 90);
     assert_eq!(
         first_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,90.00,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000090,USD,monthly,known\r\n")
     );
     let recommendations = current_recommendations(&view, &first);
     assert_eq!(recommendations.len(), 1);
@@ -260,6 +260,18 @@ fn billing_public_consumer_valid_repeat_adverse_active_recovery() -> Result<(), 
     assert_eq!(
         project_savings_csv(&view, &safe, &active, "USD", BillingPeriod::Monthly)?,
         SAVINGS_CSV_HEADER
+    );
+
+    let (recovered, recovered_csv) = project(&view, &safe, &request)?;
+    assert_eq!(recovered, first);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 90);
+    assert_eq!(recovered_csv, first_csv);
+    assert_eq!(
+        recovered.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 90
+        }
     );
 
     let mut negative_delta_evidence = base_evidence();
@@ -374,6 +386,18 @@ fn premium_public_consumer_missing_rate_adverse_active_and_recovery() -> Result<
     assert_eq!(recovered, first);
     assert!(recovered.publication().is_empty());
     assert_eq!(recovered.priced_total_monthly_savings(), 0);
+    assert!(matches!(
+        recovered.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    ));
+    let recovered_recommendations = current_recommendations(&view, &recovered);
+    assert_eq!(recovered_recommendations.len(), 1);
+    assert!(matches!(
+        recovered_recommendations[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate
+        }
+    ));
     Ok(())
 }
 
@@ -464,7 +488,7 @@ fn deployed_same_table_dual_ids_project_independently() -> Result<(), Box<dyn Er
     .expect("priced billing projection input");
     assert_eq!(
         encode_savings_csv(&view, &safe, &[billing_projection])?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,90.00,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000090,USD,monthly,known\r\n")
     );
     Ok(())
 }
