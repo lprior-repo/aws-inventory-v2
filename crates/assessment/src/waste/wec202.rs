@@ -37,6 +37,8 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -266,27 +268,22 @@ verus! {
     }
 
     pub open spec fn memory_signal_ok_spec(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-        match inst.observed_peak_memory_gib {
-            Some(peak) => {
-                let lhs = peak * 100;
-                let rhs = cfg.memory_max_peak_pct * inst.provisioned_memory_gib;
-                i128::MIN as int <= lhs && lhs <= i128::MAX as int
-                    && i128::MIN as int <= rhs && rhs <= i128::MAX as int
-                    && lhs <= rhs
-            }
-            None => false,
-        }
+        flux_core::memory_signal_ok_spec(
+            inst.observed_peak_memory_gib,
+            inst.provisioned_memory_gib,
+            cfg.memory_max_peak_pct,
+        )
     }
 
     pub open spec fn accelerator_signal_ok_spec(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-        match inst.observed_peak_accelerator_pct {
-            Some(pct) => pct <= cfg.accelerator_max_peak_pct,
-            None => false,
-        }
+        flux_core::accelerator_signal_ok_spec(
+            inst.observed_peak_accelerator_pct,
+            cfg.accelerator_max_peak_pct,
+        )
     }
 
     pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
-        if delta > 0 && delta >= threshold {
+        if flux_core::threshold_exceeded_spec(delta, threshold) {
             Classification::Priced { monthly_savings: delta }
         } else {
             Classification::BelowThreshold { delta }
@@ -713,12 +710,10 @@ fn offer_capacity(offer: &crate::prices::p02::SkuOffer) -> Option<(i128, i128, I
 
 #[cfg(not(inventory_verus))]
 fn exact_usd_cents(amount: crate::prices::p01::Money) -> Option<i128> {
-    const SCALED_UNITS_PER_CENT: i128 = 100_000_000;
     if amount.currency() != crate::prices::p01::Currency::USD {
         return None;
     }
-    let scaled = amount.scaled_units();
-    (scaled % SCALED_UNITS_PER_CENT == 0).then_some(scaled / SCALED_UNITS_PER_CENT)
+    flux_core::exact_scaled_units_to_cents(amount.scaled_units())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -894,62 +889,28 @@ fn cfg_valid(cfg: Wec202Config) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (i128::MIN as int <= left as int * right as int
-        && left as int * right as int <= i128::MAX as int),
-    result.is_some() ==> result.unwrap() as int == left as int * right as int,
-))]
-fn checked_memory_product(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == memory_signal_ok_spec(inst, cfg),))]
 fn memory_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-    match inst.observed_peak_memory_gib {
-        Some(peak) => match (
-            checked_memory_product(peak, 100),
-            checked_memory_product(cfg.memory_max_peak_pct, inst.provisioned_memory_gib),
-        ) {
-            (Some(lhs), Some(rhs)) => {
-                #[cfg(inventory_verus)]
-                verus_exec_expr! { proof {
-                    assert(lhs as int == peak as int * 100);
-                    assert(rhs as int
-                        == cfg.memory_max_peak_pct as int * inst.provisioned_memory_gib as int);
-                } };
-                lhs <= rhs
-            }
-            _ => {
-                #[cfg(inventory_verus)]
-                verus_exec_expr! { proof {
-                    assert(!(i128::MIN as int <= peak as int * 100
-                        && peak as int * 100 <= i128::MAX as int
-                        && i128::MIN as int <= cfg.memory_max_peak_pct as int
-                            * inst.provisioned_memory_gib as int
-                        && cfg.memory_max_peak_pct as int * inst.provisioned_memory_gib as int
-                            <= i128::MAX as int));
-                } };
-                false
-            }
-        },
-        None => false,
-    }
+    flux_core::memory_signal_ok(
+        inst.observed_peak_memory_gib,
+        inst.provisioned_memory_gib,
+        cfg.memory_max_peak_pct,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == accelerator_signal_ok_spec(inst, cfg),))]
 fn accelerator_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-    match inst.observed_peak_accelerator_pct {
-        Some(pct) => pct <= cfg.accelerator_max_peak_pct,
-        None => false,
-    }
+    flux_core::accelerator_signal_ok(
+        inst.observed_peak_accelerator_pct,
+        cfg.accelerator_max_peak_pct,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(delta, threshold),))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if flux_core::threshold_exceeded(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
