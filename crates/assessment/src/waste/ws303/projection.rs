@@ -24,6 +24,8 @@ pub enum ProjectionError {
     UnsupportedBillingPeriod,
     #[error("WS303 assessment does not match the finding's check, identity, or period")]
     FindingMismatch,
+    #[error("WS303 findings must be bound to an AWS::S3::Bucket resource")]
+    UnsupportedResourceKind,
     #[error("WS303 subject identity is invalid for assessment binding")]
     InvalidSubject,
     #[error(transparent)]
@@ -146,6 +148,9 @@ pub fn project_recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, ProjectionError> {
     if billing_period != BillingPeriod::Monthly {
         return Err(ProjectionError::UnsupportedBillingPeriod);
+    }
+    if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
+        return Err(ProjectionError::UnsupportedResourceKind);
     }
     // Validate the original public input even when policy suppresses its amount.
     let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;

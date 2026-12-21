@@ -272,6 +272,40 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
 }
 
 #[test]
+fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result<(), Box<dyn Error>>
+{
+    let subject = b"ws303-resource-kind-mismatch";
+    let mut ec2_key = bucket_key("ws303-resource-kind-mismatch")?;
+    ec2_key.kind = Kind::parse("AWS::EC2::Instance")?;
+    let source = b"cur://ws303-kind-mismatch";
+    let assessment = production_assessment(
+        CheckId::S3VersionAccumulation,
+        versioned_bucket(VERSION_COUNT_THRESHOLD, 100),
+        resolved_rates(),
+        subject,
+    );
+    let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, assessment)?;
+    let view = view_for(&finding, &ec2_key, source, SectionStatus::Partial)?;
+    let finding_view = view.findings().next().ok_or("missing WS303 finding")?;
+    assert_eq!(finding_view.resource(), &ec2_key);
+    assert_eq!(
+        finding_view.resource().id.as_str(),
+        "ws303-resource-kind-mismatch"
+    );
+    assert_eq!(
+        project_recommendation(
+            finding_view,
+            assessment,
+            Some("1.00"),
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionError::UnsupportedResourceKind)
+    );
+    Ok(())
+}
+
+#[test]
 fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), Box<dyn Error>> {
     let subject = b"ws303-cold-standard-bucket";
     let key = bucket_key("ws303-cold-standard-bucket")?;
