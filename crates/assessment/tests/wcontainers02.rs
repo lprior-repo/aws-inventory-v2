@@ -602,6 +602,64 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         csv == format!("{SAVINGS_CSV_HEADER}123456789012,768,USD,monthly,known\r\n"),
         "valid savings CSV changed",
     )?;
+
+    // A zero unit rate still yields a valid, exactly-zero priced classification;
+    // it must pass the real consumer and preserve the zero amount through CSV.
+    let zero_rate_index = container_price_index(
+        "us-east-1",
+        "0",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
+    let zero_rate_price = priced_container(&zero_rate_index, "0.75")?;
+    let zero_rate_evidence = mem(1024, Observed::Known(256), Some(0));
+    let zero_rate_classification = classify(CheckId::LowRequestedMemory, zero_rate_evidence);
+    ensure(
+        zero_rate_classification == Classification::Priced { monthly_savings: 0 },
+        "zero unit rate was not classified as exactly zero savings",
+    )?;
+    let mut zero_rate_buffer = String::new();
+    let zero_rate_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        zero_rate_evidence,
+        zero_rate_price,
+        BillingPeriod::Monthly,
+        &mut zero_rate_buffer,
+    );
+    ensure(
+        zero_rate_result.classification == zero_rate_classification,
+        "current zero-rate evidence changed its classification",
+    )?;
+    ensure(
+        zero_rate_result.eligibility == ConsumerEligibility::EligibleForProjection,
+        "zero-rate priced evidence was withheld by the consumer",
+    )?;
+    let zero_recommendation = zero_rate_result
+        .projection
+        .map_err(|error| format!("zero-rate recommendation failed: {error}"))?
+        .ok_or("zero-rate priced evidence did not project")?;
+    ensure(
+        zero_recommendation.amount().map(|amount| amount.as_str()) == Some("0"),
+        "zero-rate recommendation did not preserve its zero amount",
+    )?;
+    let zero_batch = BatchRecommendation::new(
+        CheckId::LowRequestedMemory,
+        finding_view,
+        zero_rate_evidence,
+        zero_rate_classification,
+        zero_recommendation,
+        zero_rate_price,
+    )?;
+    let zero_deduplicated = deduplicate_batch(&[zero_batch])?;
+    ensure(zero_deduplicated.len() == 1, "zero recommendation was discarded")?;
+    let zero_csv = encode_savings_csv(&view, &safe, &zero_deduplicated)?;
+    ensure(
+        zero_csv
+            == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
+        "zero savings recommendation changed at CSV boundary",
+    )?;
+
     let annual_recommendation = SavingsRecommendationInput::new(
         finding_view,
         Some("768"),

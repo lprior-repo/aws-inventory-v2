@@ -163,7 +163,7 @@ fn require_monthly_period(period: BillingPeriod) -> Result<(), RecommendationErr
     if period == BillingPeriod::Monthly {
         Ok(())
     } else {
-        Err(RecommendationError::PriceMismatch)
+        Err(RecommendationError::UnsupportedBillingPeriod)
     }
 }
 
@@ -273,7 +273,6 @@ fn price_identity(
             }
             let rate_per_mib = evidence
                 .memory_rate_per_mib_month
-                .filter(|rate| *rate > 0)
                 .ok_or(RecommendationError::PriceMismatch)?;
             rate_per_mib
                 .checked_mul(1024)
@@ -308,7 +307,7 @@ fn price_identity(
         || rate.unit() != crate::prices::p01::Unit::GBMonth
         || amount.scaled_units() != expected_rate
         || priced.priced().unit() != crate::prices::p01::Unit::GBMonth
-        || monthly_savings <= 0
+        || monthly_savings < 0
         || source.partition() != inventory_fleet_core::Partition::Aws
         || source.region() != &finding.resource().region
         || source.source_date() > observed_date
@@ -317,7 +316,6 @@ fn price_identity(
         || priced.priced().amount().currency() != Currency::USD
         || priced.priced().rate_date() != rate.effective_interval().starts_on()
         || !is_usd
-        || monthly_savings < 0
         || priced.priced().amount().scaled_units() != expected_amount
     {
         return Err(RecommendationError::PriceMismatch);
