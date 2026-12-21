@@ -114,7 +114,7 @@ Load ==
     /\ outputLimit' = IF Witness = "recovery" /\ hadPriorSuccess /\ rejectedAfterSuccess
                       THEN SerializedBytes(ScenarioRows)
                       ELSE ScenarioLimit
-    /\ unverified' = Witness = "unverified"
+    /\ unverified' = (Witness = "unverified")
     /\ phase' = "ready"
     /\ UNCHANGED <<renderedRows, outputBytes, docPresent, hadPriorSuccess, rejectedAfterSuccess>>
 
