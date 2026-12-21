@@ -417,7 +417,7 @@ Evaluate ==
           /\ history' = Append(history, result)
     /\ phase' = "consume"
     /\ call' = call
-    /\ UNCHANGED <<consumer_result, publication>>
+    /\ UNCHANGED <<consumer_result, publication, publication_history>>
 
 Consume ==
     /\ phase = "consume"
@@ -448,6 +448,7 @@ ModelInvariants ==
     /\ PriceAuthorityRejectsUnprovenQuotes
     /\ PeriodPresence
     /\ MissingEvidenceAndNoSavings
+    /\ HistoryMatchesCalls
     /\ ConsumerBoundaryMatchesPublic
     /\ NoUnverifiedPublication
 TypeOK ==
@@ -698,8 +699,8 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
-\* Symbolic either-side window invariant for the directory check over the bounded
-\* domain: priced exactly when the observation window is met and fee is positive.
+\* Directory-month index quotes are not edition-bound in the production API;
+\* lacking that evidence, directory results remain unpriced on both sides of the threshold.
 DirectoryEditionBound ==
     /\ PriceAuthorityRejectsUnprovenQuotes
 PricingAuthorityBound ==
