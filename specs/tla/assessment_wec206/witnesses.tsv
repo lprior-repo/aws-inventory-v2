@@ -1,0 +1,5 @@
+AssessmentWec206.edge.expect-violation.cfg	13	Invariant NotReachedEdge is violated.
+AssessmentWec206.happy.safety.cfg	13	Invariant ProductionNeverPublishesSyntheticSavings holds for both qualified policy checks; synthetic rates never yield production savings.
+AssessmentWec206.happy.safety.cfg	13	Invariant EligibilityIsolatesCheck rejects swapped launch-template and instance-storage evidence.
+AssessmentWec206.failure.expect-violation.cfg	13	Invariant NotReachedFailure is violated.
+AssessmentWec206.happy.expect-violation.cfg	13	Invariant NotReachedHappy is violated.
