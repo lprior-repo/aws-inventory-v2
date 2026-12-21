@@ -30,7 +30,9 @@ impl CredentialError {
         }
     }
 
-    pub(super) fn into_provider(self) -> CredentialsError {
+    /// Converts to the SDK credential error, keeping only redacted text and the
+    /// `CREDENTIAL_PROVIDER_THROTTLED` marker for throttled providers.
+    pub fn into_provider(self) -> CredentialsError {
         if self.sts_throttled() {
             // Keep the signal and drop the provider body. STS error debug can echo request
             // metadata; the collector retry path only needs to know this was a throttle.
