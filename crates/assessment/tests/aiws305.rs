@@ -251,6 +251,108 @@ fn rates() -> RateTable {
 }
 
 #[test]
+fn protection_and_retention_block_each_check_at_the_consumer() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "protected-consumer",
+    )?;
+    let cases = [
+        (
+            CheckId::SmallObjectTransitionOverhead,
+            transition(Some(100), Some(45)),
+            "ws305.protected.transition",
+            TRANSITION_RULE_ID,
+        ),
+        (
+            CheckId::UnusedReplicationDestination,
+            replication(Some(50), Some(60)),
+            "ws305.protected.replication",
+            REPLICATION_RULE_ID,
+        ),
+    ];
+
+    for (check, valid, section_id, rule_id) in cases {
+        for protected in [true, false] {
+            let mut adverse = valid;
+            if protected {
+                adverse.cleanup_protected = true;
+            } else {
+                adverse.retention_active = true;
+            }
+            let classified = classify(check, adverse, rates());
+            assert_eq!(classified, Classification::NotEligible);
+            assert_eq!(cleanup_guidance(classified, check), None);
+
+            let mut log = FindingLog::new();
+            let mut builder = ViewBuilder::new();
+            let (accepted, amount) = publish_and_project(
+                &mut log,
+                &mut builder,
+                check,
+                valid,
+                &resource,
+                section_id,
+                1,
+            )?;
+            assert!(matches!(accepted, Classification::Priced { .. }));
+            assert!(!amount.is_empty());
+            assert_eq!(log.entries().len(), 1);
+
+            let observed_at_ms = 1_772_323_200_000;
+            let (record, quote) =
+                try_fixture_provenance(check, adverse, &resource, 2, observed_at_ms)?;
+            let evidence = Some(record.provenance(&quote)?);
+            let result = classify_and_record_bucket(
+                &mut log,
+                &mut builder,
+                check,
+                adverse,
+                evidence,
+                Some(quote),
+                &resource,
+                2,
+                observed_at_ms,
+                section_id,
+            );
+            assert!(matches!(
+                result,
+                Err(BucketIntakeError::UnpricedObservation)
+            ));
+
+            let current = builder.section(section_id).ok_or("section missing")?;
+            assert_eq!(
+                current.status(),
+                inventory_assessment::evidence::status::SectionStatus::Unavailable
+            );
+            assert!(current.findings().is_empty());
+            assert_eq!(log.entries().len(), 1);
+            assert_eq!(log.entries()[0].rule_id(), rule_id);
+            let mut stale_amount = String::new();
+            assert!(
+                current_savings_recommendation(
+                    &builder,
+                    &BucketFindingIdentity {
+                        rule_id,
+                        rule_version: RULE_VERSION,
+                        resource: &resource,
+                        period: 1,
+                    },
+                    section_id,
+                    &mut stale_amount,
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .is_err()
+            );
+            assert!(stale_amount.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn transition_rejects_storage_only_and_incomplete_component_quotes() {
     let resource = resource_key(
         "123456789012",
