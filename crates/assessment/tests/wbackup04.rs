@@ -78,7 +78,7 @@ fn legal_hold(resource: &ResourceKey) -> BackupObservation<'_> {
         resource,
         CheckId::LegalHoldExcludedCleanup,
         WarmTierEvidence::ColdConfigured,
-        Protection::LegalHold,
+        Protection::CleanupEligibleLegalHold,
     )
 }
 
@@ -127,19 +127,19 @@ fn valid_then_rejected_then_recovered_through_savings_boundary() -> TestResult {
     let warm_key = resource_key("warm-recovery-point")?;
     let hold_key = resource_key("held-recovery-point")?;
     let valid = [warm(&warm_key), legal_hold(&hold_key)];
-        for observation in valid {
-            let (classification, amount, basis) = match observation.check {
-                CheckId::UnneededWarmTier => (
-                    Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
-                    None,
-                    AmountBasis::Absent,
-                ),
-                CheckId::LegalHoldExcludedCleanup => (
-                    Classification::Excluded(ExclusionReason::LegalHold),
-                    None,
-                    AmountBasis::Absent,
-                ),
-            };
+    for observation in valid {
+        let (classification, amount, basis) = match observation.check {
+            CheckId::UnneededWarmTier => (
+                Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+                None,
+                AmountBasis::Absent,
+            ),
+            CheckId::LegalHoldExcludedCleanup => (
+                Classification::Excluded(ExclusionReason::LegalHold),
+                None,
+                AmountBasis::Absent,
+            ),
+        };
         let publication = publish(std::slice::from_ref(&observation))?;
         assert_only(&publication, &observation, classification, amount, basis)?;
 
@@ -254,26 +254,47 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
     let warm_key = resource_key("protected-warm-point")?;
     let hold_key = resource_key("protected-hold-point")?;
     for (protection, expected) in [
-        (Protection::LegalHold, ExclusionReason::LegalHold),
         (Protection::VaultLock, ExclusionReason::VaultLock),
         (
             Protection::RetentionActive,
             ExclusionReason::RetentionActive,
         ),
+        (Protection::LegalHold, ExclusionReason::LegalHold),
     ] {
-        for mut observation in [warm(&warm_key), legal_hold(&hold_key)] {
-            observation.protection = protection;
-            let publication = publish(std::slice::from_ref(&observation))?;
-            assert_only(
-                &publication,
-                &observation,
-                Classification::Excluded(expected),
-                None,
-                AmountBasis::Absent,
-            )?;
-            assert_eq!(publication.items[0].remediation, None);
-        }
+        let mut observation = warm(&warm_key);
+        observation.protection = protection;
+        let publication = publish(std::slice::from_ref(&observation))?;
+        assert_only(
+            &publication,
+            &observation,
+            Classification::Excluded(expected),
+            None,
+            AmountBasis::Absent,
+        )?;
+        assert_eq!(publication.items[0].remediation, None);
     }
+
+    let eligible_cleanup = legal_hold(&hold_key);
+    let publication = publish(std::slice::from_ref(&eligible_cleanup))?;
+    assert_only(
+        &publication,
+        &eligible_cleanup,
+        Classification::Excluded(ExclusionReason::LegalHold),
+        None,
+        AmountBasis::Absent,
+    )?;
+    assert_eq!(publication.items[0].remediation, None);
+
+    let mut hold_without_eligibility = eligible_cleanup;
+    hold_without_eligibility.protection = Protection::LegalHold;
+    let publication = publish(std::slice::from_ref(&hold_without_eligibility))?;
+    assert_only(
+        &publication,
+        &hold_without_eligibility,
+        Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility),
+        None,
+        AmountBasis::Absent,
+    )?;
     for mut observation in [warm(&warm_key), legal_hold(&hold_key)] {
         observation.protection = Protection::Unknown;
         let publication = publish(std::slice::from_ref(&observation))?;
@@ -337,14 +358,8 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
     let mut observation = legal_hold(&key);
     observation.protection = Protection::LegalHoldWithActiveRetention;
     let publication = publish(std::slice::from_ref(&observation))?;
-    assert_only(
-        &publication,
-        &observation,
-        Classification::NotEligible,
-        None,
-        AmountBasis::Absent,
-    )?;
-    assert_eq!(publication.items[0].remediation, None);
+    assert!(publication.items.is_empty());
+    assert_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     observation.protection = Protection::LegalHold;
     let publication = publish(std::slice::from_ref(&observation))?;
@@ -481,7 +496,10 @@ fn policy_table_specifies_sources_units_thresholds_and_remediation() {
     assert!(warm.rate_units.contains("bytes per GiB-month"));
     assert!(warm.rate_units.contains("not priced"));
     assert!(warm.rate_units.contains("no mapped AWS Backup offer"));
-    assert!(warm.rate_units.contains("scoped USD rate or effective date"));
+    assert!(
+        warm.rate_units
+            .contains("scoped USD rate or effective date")
+    );
     assert_eq!(warm.threshold_minor_units, Some(100));
     assert_eq!(warm.lookback_days, Some(90));
     assert!(warm.evidenced_signal.contains("BackupSizeInBytes"));

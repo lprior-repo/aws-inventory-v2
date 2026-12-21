@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "missing-tier-subject"}
+Scenarios == {"happy", "failure", "edge", "missing-tier-subject", "empty-publication"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwbackup04"
@@ -10,12 +10,14 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"unneeded-warm-tier", "legal-hold-excluded-cleanup"}
 TierStates == {"standard", "cold-configured", "no-cold-transition", "missing-subject", "missing", "partial"}
-ProtectionStates == {"unknown", "retention-active", "legal-hold", "vault-lock", "released"}
+ProtectionStates == {"unknown", "retention-active", "legal-hold", "cleanup-eligible-legal-hold", "legal-hold-with-active-retention", "vault-lock", "released"}
 Classifications == {"not-assessed", "excluded", "not-eligible"}
+CallerErrors == {"none", "missing-dependency-scope", "evidence-source-mismatch"}
 WarmTierAgeDays == 90
 GiB == 1073741824
+
 (* ByteQuantity is a bounded quotient/remainder representation of AWS byte
-   evidence. The scalar `rate` below is intentionally not a resolved offer. *)
+   evidence. A scalar rate is evidence only: no Backup offer is mapped. *)
 ByteQuantity(gib, remainder) == [gib |-> gib, remainder |-> remainder]
 
 WarmSubject ==
@@ -32,49 +34,46 @@ NoSourceSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> FALSE, source_match |-> FALSE,
-     scope |-> TRUE, window |-> 90,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 90, protection |-> "released"]
 ColdSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "cold-configured", bytes |-> ByteQuantity(0, 0), rate |-> 250,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 90,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 90, protection |-> "released"]
 HoldSubject ==
     [check |-> "legal-hold-excluded-cleanup", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "cold-configured", bytes |-> ByteQuantity(0, 0), rate |-> 250,
      offer |-> "not-applicable", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 90, protection |-> "legal-hold"]
+     scope |-> TRUE, window |-> 90, protection |-> "cleanup-eligible-legal-hold"]
+UnverifiedHoldSubject ==
+    [HoldSubject EXCEPT !.protection = "legal-hold"]
+ActiveRetentionHoldSubject ==
+    [HoldSubject EXCEPT !.protection = "legal-hold-with-active-retention"]
 MissingTierSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "missing-subject", bytes |-> ByteQuantity(90, 0), rate |-> 250,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 90,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 90, protection |-> "released"]
 MissingWindowSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 0,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 0, protection |-> "released"]
 MissingEvidenceSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "missing", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 90,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 90, protection |-> "released"]
 PartialEvidenceSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "partial", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> TRUE, window |-> 90,
-     protection |-> "released"]
+     scope |-> TRUE, window |-> 90, protection |-> "released"]
 MissingScopeSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::RecoveryPoint",
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
-     scope |-> FALSE, window |-> 90,
-     protection |-> "released"]
+     scope |-> FALSE, window |-> 90, protection |-> "released"]
 WrongKindSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::BackupPlan",
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
@@ -85,36 +84,38 @@ UnmatchedSubject ==
      tier |-> "no-cold-transition", bytes |-> ByteQuantity(0, 0), rate |-> 250,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
      scope |-> TRUE, window |-> 90, protection |-> "released"]
-AllSubjects == {WarmSubject, ColdSubject, HoldSubject, MissingTierSubject,
-                MissingWindowSubject, MissingEvidenceSubject, PartialEvidenceSubject,
-                MissingScopeSubject, NoSourceSubject, WrongSourceSubject,
-                WrongKindSubject, UnmatchedSubject}
+AllSubjects == {WarmSubject, ColdSubject, HoldSubject, UnverifiedHoldSubject,
+                ActiveRetentionHoldSubject, MissingTierSubject, MissingWindowSubject,
+                MissingEvidenceSubject, PartialEvidenceSubject, MissingScopeSubject,
+                NoSourceSubject, WrongSourceSubject, WrongKindSubject, UnmatchedSubject}
 
 WarmCheck(s) == s.check = "unneeded-warm-tier"
 HoldCheck(s) == s.check = "legal-hold-excluded-cleanup"
 EligibleKind(s) == s.kind = "AWS::Backup::RecoveryPoint"
 EligibleSignal(s) ==
-    \/ /\ WarmCheck(s) /\ s.tier \in {"standard", "cold-configured", "missing-subject", "missing", "partial"}
+    \/ /\ WarmCheck(s) /\ EligibleWarmSignal(s)
     \/ /\ HoldCheck(s) /\ s.tier = "cold-configured"
-SourceMatches(s) == s.source_match
-Blocks(s) == s.protection \in {"retention-active", "legal-hold", "vault-lock"}
-RequiredEvidence(s) ==
-    s.source /\ SourceMatches(s) /\ s.scope
-    /\ (HoldCheck(s) \/ s.window >= WarmTierAgeDays)
-    /\ (~WarmCheck(s) \/ s.tier \notin {"missing-subject", "missing", "partial"})
+WarmEvidenceComplete(s) ==
+    s.window >= WarmTierAgeDays
+    /\ s.tier = "standard"
+EligibleWarmSignal(s) ==
+    s.tier \in {"standard", "missing-subject", "missing", "partial"}
+BlocksWarmTier(s) == s.protection \in {"retention-active", "legal-hold", "cleanup-eligible-legal-hold", "legal-hold-with-active-retention", "vault-lock"}
 
+(* This is classifier output only. Dependency-scope and source failures happen
+   later in consumer preparation and are modeled by CallerError below. *)
 Classify(s) ==
     IF ~EligibleKind(s) \/ ~EligibleSignal(s) THEN "not-eligible"
-    ELSE IF ~RequiredEvidence(s) THEN "not-assessed"
+    ELSE IF WarmCheck(s) /\ ~WarmEvidenceComplete(s) THEN "not-assessed"
     ELSE IF s.protection = "unknown" THEN "not-assessed"
-    ELSE IF Blocks(s) THEN "excluded"
-    ELSE IF WarmCheck(s) THEN
-        "not-assessed"  \\ No linked AWS Backup price-offer mapping.
-    ELSE IF s.protection = "released" THEN "not-eligible"
-    ELSE "excluded"
+    ELSE IF WarmCheck(s) /\ BlocksWarmTier(s) THEN "excluded"
+    ELSE IF WarmCheck(s) THEN "not-assessed"  (* no mapped Backup offer; never price a scalar rate *)
+    ELSE IF s.protection = "cleanup-eligible-legal-hold" THEN "excluded"
+    ELSE IF s.protection = "legal-hold" THEN "not-assessed"
+    ELSE "not-eligible"
 
 ExclusionOf(s) ==
-    IF s.protection = "legal-hold" THEN "legal-hold"
+    IF s.protection \in {"legal-hold", "cleanup-eligible-legal-hold", "legal-hold-with-active-retention"} THEN "legal-hold"
     ELSE IF s.protection = "vault-lock" THEN "vault-lock"
     ELSE "retention-active"
 Result(s) ==
@@ -127,57 +128,104 @@ NoResult ==
                   bytes |-> ByteQuantity(0, 0), rate |-> 0, offer |-> "unmapped",
                   source |-> FALSE, source_match |-> FALSE,
                   scope |-> FALSE, window |-> 0, protection |-> "unknown"]]
+
+(* prepare() returns None for ineligible subjects before validating caller
+   scope/source. Eligible outputs fail with these exact consumer errors. *)
+CallerError(s) ==
+    IF ~EligibleKind(s) \/ Classify(s) = "not-eligible" THEN "none"
+    ELSE IF ~s.scope THEN "missing-dependency-scope"
+    ELSE IF ~s.source \/ ~s.source_match THEN "evidence-source-mismatch"
+    ELSE "none"
+PreparedResult(s) ==
+    IF CallerError(s) = "none" /\ EligibleKind(s) /\ Classify(s) # "not-eligible"
+    THEN Result(s) ELSE NoResult
+
 Calls ==
     CASE Scenario = "happy" -> <<WarmSubject, HoldSubject>>
       [] Scenario = "failure" -> <<MissingWindowSubject, MissingScopeSubject>>
-      [] Scenario = "edge" -> <<WrongKindSubject, MissingScopeSubject>>
+      [] Scenario = "edge" -> <<WrongKindSubject, WrongSourceSubject>>
       [] Scenario = "missing-tier-subject" -> <<MissingTierSubject, WarmSubject>>
+      [] Scenario = "empty-publication" -> <<WrongKindSubject, UnmatchedSubject>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(s) : s \in AllSubjects}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+(* history records each completed preparation attempt, including the NoResult
+   sentinel for None; staging contains only actual prepared findings. *)
+VARIABLES phase, call, direct_result, caller_error, history, staging, consumer_result, publication
+vars == <<phase, call, direct_result, caller_error, history, staging, consumer_result, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
-    /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ direct_result = NoResult
+    /\ caller_error = "none"
     /\ history = <<>>
+    /\ staging = <<>>
+    /\ consumer_result = <<>>
     /\ publication = <<>>
-Evaluate ==
+
+Prepare ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = <<>>
-    /\ IF call < CallLimit
-       THEN /\ phase' = "ready" /\ call' = call + 1
-       ELSE /\ phase' = "done" /\ call' = call
-Terminal == /\ phase = "done" /\ UNCHANGED vars
-Next == Evaluate \/ Terminal
+    /\ CallerError(Calls[call]) = "none"
+    /\ direct_result' = PreparedResult(Calls[call])
+    /\ history' = Append(history, PreparedResult(Calls[call]))
+    /\ IF direct_result' = NoResult
+          THEN staging' = staging
+          ELSE staging' = Append(staging, direct_result')
+    /\ call' = call + 1
+    /\ caller_error' = "none"
+    /\ UNCHANGED <<phase, consumer_result, publication>>
+RejectCallerInput ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ CallerError(Calls[call]) # "none"
+    /\ phase' = "rejected"
+    /\ caller_error' = CallerError(Calls[call])
+    /\ direct_result' = NoResult
+    /\ UNCHANGED <<call, history, staging, consumer_result, publication>>
+CommitBatch ==
+    /\ phase = "ready"
+    /\ call = CallLimit + 1
+    /\ phase' = "committed"
+    /\ publication' = staging
+    /\ consumer_result' = staging
+    /\ UNCHANGED <<call, direct_result, caller_error, history, staging>>
+Terminal ==
+    /\ phase \in {"committed", "rejected"}
+    /\ UNCHANGED vars
+Next == Prepare \/ RejectCallerInput \/ CommitBatch \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
     /\ Scenario \in Scenarios
-    /\ phase \in {"ready", "done"}
-    /\ call \in 1..CallLimit
+    /\ phase \in {"ready", "committed", "rejected"}
+    /\ call \in 1..(CallLimit + 1)
     /\ Calls \in Seq(AllSubjects)
     /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ direct_result \in ResultDomain
+    /\ caller_error \in CallerErrors
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication = <<>>
+    /\ staging \in Seq(ResultDomain)
+    /\ Len(staging) <= CallLimit
+    /\ consumer_result \in Seq(ResultDomain)
+    /\ publication \in Seq(ResultDomain)
 EvidenceTypes ==
     \A s \in AllSubjects :
         /\ s.check \in Checks
+        /\ s.kind \in {"AWS::Backup::RecoveryPoint", "AWS::Backup::BackupPlan"}
+        /\ (s.check = "unneeded-warm-tier" => s.offer = "unmapped")
+        /\ (s.check = "legal-hold-excluded-cleanup" => s.offer = "not-applicable")
+        /\ s.source \in BOOLEAN
         /\ s.source_match \in BOOLEAN
+        /\ s.scope \in BOOLEAN
+        /\ s.window \in {0, 90}
         /\ s.tier \in TierStates
         /\ s.protection \in ProtectionStates
+        /\ s.offer \in {"unmapped", "not-applicable"}
+        /\ s.rate \in {0, 2, 250}
         /\ s.bytes.gib \in {0, 90}
         /\ s.bytes.remainder \in {0, GiB - 1}
         /\ s.bytes.remainder < GiB
@@ -186,9 +234,65 @@ WarmHygieneNeverClaimsSavings ==
         /\ Classify(s) \in {"not-assessed", "not-eligible", "excluded"}
         /\ Result(s).savings = 0
 
+(* Classifier, caller, and publication safety invariants. *)
+EligibilityIsolatesCheck ==
+    \A s \in AllSubjects : Classify(s) # "not-eligible" =>
+        /\ EligibleKind(s)
+        /\ EligibleSignal(s)
+ScalarRateCannotPrice ==
+    /\ Classify([WarmSubject EXCEPT !.rate = 0]) = Classify(WarmSubject)
+    /\ Classify([WarmSubject EXCEPT !.rate = 250]) = Classify(WarmSubject)
+    /\ Classify([ColdSubject EXCEPT !.rate = 0]) = Classify(ColdSubject)
+    /\ Classify([ColdSubject EXCEPT !.rate = 250]) = Classify(ColdSubject)
+RemainderBoundaries ==
+    \A remainder \in {0, GiB - 1} :
+        /\ ByteQuantity(90, remainder).remainder < GiB
+        /\ Result([WarmSubject EXCEPT !.bytes = ByteQuantity(90, remainder)]).savings = 0
+NotAssessedHasNoSavings ==
+    \A s \in AllSubjects : Classify(s) = "not-assessed" => Result(s).savings = 0
+UnmappedOfferNeverPrices ==
+    \A s \in AllSubjects : s.offer = "unmapped" =>
+        /\ Classify(s) # "priced"
+        /\ Result(s).savings = 0
+ExclusionNeverPrices ==
+    \A s \in AllSubjects : Classify(s) = "excluded" => Result(s).savings = 0
+
+MissingTierSubjectSafety ==
+    /\ Classify(MissingTierSubject) = "not-assessed"
+    /\ Result(MissingTierSubject).savings = 0
+    /\ (direct_result.subject.tier = "missing-subject" => direct_result.savings = 0)
+    /\ \A s \in AllSubjects : s.tier = "missing-subject" => Result(s).savings = 0
+    /\ \A r \in staging : r.subject.tier = "missing-subject" => r.savings = 0
+    /\ \A r \in publication : r.subject.tier = "missing-subject" => r.savings = 0
+CallerErrorsAreNotClassifications ==
+    /\ Classify(MissingScopeSubject) = "not-assessed"
+    /\ CallerError(MissingScopeSubject) = "missing-dependency-scope"
+    /\ PreparedResult(MissingScopeSubject) = NoResult
+    /\ Classify(NoSourceSubject) = "not-assessed"
+    /\ CallerError(NoSourceSubject) = "evidence-source-mismatch"
+    /\ PreparedResult(NoSourceSubject) = NoResult
+    /\ Classify(WrongSourceSubject) = "not-assessed"
+    /\ CallerError(WrongSourceSubject) = "evidence-source-mismatch"
+    /\ PreparedResult(WrongSourceSubject) = NoResult
+    /\ CallerError([MissingScopeSubject EXCEPT !.scope = TRUE]) = "none"
+    /\ CallerError([WrongSourceSubject EXCEPT !.source_match = TRUE]) = "none"
+AtomicPublicationBoundary ==
+    /\ (phase # "committed" => publication = <<>> /\ consumer_result = <<>>)
+    /\ (phase = "committed" => publication = staging /\ consumer_result = publication)
+    /\ (phase = "rejected" => caller_error # "none")
+    /\ (phase # "rejected" => caller_error = "none")
+    /\ (phase = "rejected" => publication = <<>> /\ consumer_result = <<>>)
+    /\ (phase = "rejected" => staging = IF Scenario = "failure" THEN <<Result(MissingWindowSubject)>> ELSE <<>>)
+NoDirectResultCopy ==
+    /\ (phase = "rejected" => direct_result = NoResult)
+    /\ (phase = "committed" /\ Len(staging) > 1 => consumer_result # <<direct_result>>)
+SuccessfulEmptyPublication ==
+    /\ (phase = "committed" /\ Len(staging) = 0 => publication = <<>> /\ consumer_result = <<>>)
+    /\ (phase # "committed" => publication = <<>> /\ consumer_result = <<>>)
+
 MissingTierSubjectNotPriced ==
     /\ Scenario = "missing-tier-subject"
-    /\ phase = "done"
+    /\ phase = "committed"
     /\ Len(history) = 2
     /\ history[1] = Result(MissingTierSubject)
     /\ history[1].classification = "not-assessed"
@@ -196,81 +300,90 @@ MissingTierSubjectNotPriced ==
     /\ history[2] = Result(WarmSubject)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = public_result
-    /\ publication = <<>>
-
+    /\ Len(publication) = 2
+    /\ publication[1] = Result(MissingTierSubject)
+    /\ publication[2] = Result(WarmSubject)
+    /\ Len(staging) = 2
+    /\ \A r \in publication : r.subject.tier # "missing-subject" => r.savings = 0
+    /\ consumer_result = publication
+    /\ caller_error = "none"
 
 MissingRequirementsFailClosed ==
     /\ Classify(MissingTierSubject) = "not-assessed"
-    /\ MissingTierSubject.tier = "missing-subject"
     /\ Classify(MissingEvidenceSubject) = "not-assessed"
-    /\ MissingEvidenceSubject.tier = "missing"
     /\ Classify(PartialEvidenceSubject) = "not-assessed"
-    /\ PartialEvidenceSubject.tier = "partial"
-    /\ Result(MissingEvidenceSubject).savings = 0
-    /\ Result(PartialEvidenceSubject).savings = 0
     /\ Classify(MissingWindowSubject) = "not-assessed"
     /\ Classify(MissingScopeSubject) = "not-assessed"
     /\ Classify(NoSourceSubject) = "not-assessed"
     /\ Classify(WrongSourceSubject) = "not-assessed"
-    /\ Result(MissingTierSubject).savings = 0
-    /\ Result(MissingEvidenceSubject).savings = 0
-    /\ Result(PartialEvidenceSubject).savings = 0
-    /\ Result(MissingWindowSubject).savings = 0
-    /\ Result(MissingScopeSubject).savings = 0
-    /\ Result(NoSourceSubject).savings = 0
-    /\ Result(WrongSourceSubject).savings = 0
+    /\ \A s \in {MissingTierSubject, MissingEvidenceSubject, PartialEvidenceSubject,
+                  MissingWindowSubject, MissingScopeSubject, NoSourceSubject, WrongSourceSubject} :
+        Result(s).savings = 0
 EligibilityAndHoldAreSeparate ==
     /\ Classify(WarmSubject) = "not-assessed"
     /\ Classify(HoldSubject) = "excluded"
     /\ Result(HoldSubject).exclusion = "legal-hold"
+    /\ Classify(UnverifiedHoldSubject) = "not-assessed"
+    /\ Result(UnverifiedHoldSubject).exclusion = "none"
+    /\ Classify(ActiveRetentionHoldSubject) = "not-eligible"
+    /\ Result(ActiveRetentionHoldSubject).exclusion = "none"
+    /\ Classify([HoldSubject EXCEPT !.protection = "retention-active"]) = "not-eligible"
+    /\ Classify([HoldSubject EXCEPT !.protection = "vault-lock"]) = "not-eligible"
     /\ Classify(UnmatchedSubject) = "not-eligible"
     /\ Classify(WrongKindSubject) = "not-eligible"
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
-    /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
-    /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ (phase = "committed" => Len(history) = CallLimit)
+    /\ (phase = "rejected" => Len(history) = call - 1)
+    /\ \A i \in 1..Len(history) :
+        history[i] = (IF CallerError(Calls[i]) = "none"
+                      THEN PreparedResult(Calls[i]) ELSE NoResult)
+    /\ (Len(history) = 0 => direct_result = NoResult)
+    /\ (phase = "ready" /\ Len(history) > 0 => direct_result = history[Len(history)])
+    /\ (phase = "committed" => direct_result = history[Len(history)])
+    /\ (phase = "rejected" => direct_result = NoResult)
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ consumer_result = publication
+    /\ (phase = "committed" => publication = staging)
+    /\ (phase # "committed" => publication = <<>>)
 NoUnverifiedPublication ==
-    /\ publication = <<>>
-    /\ public_result.savings = 0
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (phase # "committed" => publication = <<>>)
+    /\ \A r \in publication : r.savings = 0
+    /\ \A r \in staging : r.savings = 0
+    /\ (phase = "rejected" => consumer_result = <<>>)
+
 HappyWitness ==
-    /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
+    /\ Scenario = "happy" /\ phase = "committed" /\ call = CallLimit + 1
     /\ Len(history) = 2 /\ history[1] = Result(WarmSubject)
-    /\ history[1].classification = "not-assessed" /\ history[1].savings = 0
     /\ history[2] = Result(HoldSubject)
     /\ history[2].classification = "excluded"
     /\ history[2].exclusion = "legal-hold"
-    /\ public_result = history[2] /\ consumer_result = history[2]
-    /\ publication = <<>>
+    /\ Len(staging) = 2 /\ publication = staging
+    /\ consumer_result = publication /\ caller_error = "none"
 FailureWitness ==
-    /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 2 /\ history[1] = Result(MissingWindowSubject)
-    /\ history[1].classification = "not-assessed" /\ history[1].savings = 0
-    /\ history[2] = Result(MissingScopeSubject)
-    /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
-    /\ public_result = history[2] /\ consumer_result = history[2]
-    /\ publication = <<>>
+    /\ Scenario = "failure" /\ phase = "rejected" /\ call = 2
+    /\ Len(history) = 1 /\ history[1] = Result(MissingWindowSubject)
+    /\ Len(staging) = 1 /\ staging[1] = Result(MissingWindowSubject)
+    /\ caller_error = "missing-dependency-scope"
+    /\ direct_result = NoResult /\ publication = <<>> /\ consumer_result = <<>>
 EdgeWitness ==
-    /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 2 /\ history[1] = Result(WrongKindSubject)
-    /\ history[1].classification = "not-eligible" /\ history[1].savings = 0
-    /\ history[2] = Result(MissingScopeSubject)
-    /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
-    /\ public_result = history[2] /\ consumer_result = history[2]
-    /\ publication = <<>>
+    /\ Scenario = "edge" /\ phase = "rejected" /\ call = 2
+    /\ Len(history) = 1 /\ history[1] = NoResult
+    /\ Len(staging) = 0
+    /\ caller_error = "evidence-source-mismatch"
+    /\ direct_result = NoResult /\ publication = <<>> /\ consumer_result = <<>>
+EmptyPublicationWitness ==
+    /\ Scenario = "empty-publication" /\ phase = "committed" /\ call = CallLimit + 1
+    /\ Len(history) = 2     /\ history[1] = NoResult
+    /\ history[2] = NoResult
+    /\ direct_result = NoResult
+    /\ staging = <<>> /\ publication = <<>> /\ consumer_result = <<>>
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedMissingTierSubject == ~MissingTierSubjectNotPriced
+NotReachedEmptyPublication == ~EmptyPublicationWitness
 
-RecoveryActions == {"reset", "complete"}
 Restored(subject) ==
     IF subject = MissingTierSubject
         \/ subject = MissingEvidenceSubject
@@ -279,7 +392,8 @@ Restored(subject) ==
         \/ subject = MissingScopeSubject
         \/ subject = NoSourceSubject
         \/ subject = WrongSourceSubject
-    THEN [WarmSubject EXCEPT !.check = subject.check]
+    THEN WarmSubject
+    ELSE IF subject = UnverifiedHoldSubject THEN HoldSubject
     ELSE subject
 Recover(subject, action) ==
     IF action = "complete" THEN Result(Restored(subject))
@@ -290,33 +404,15 @@ RecoveryFailsClosed ==
                 MissingWindowSubject, MissingScopeSubject, NoSourceSubject, WrongSourceSubject} :
         /\ Recover(s, "reset").classification = "not-assessed"
         /\ Recover(s, "reset").savings = 0
-
 RecoveryCanCompleteAfterEvidenceRestored ==
     /\ Recover(MissingTierSubject, "complete").classification = "not-assessed"
     /\ Recover(MissingTierSubject, "complete").savings = 0
-    /\ Recover(MissingEvidenceSubject, "complete").classification = "not-assessed"
-    /\ Recover(MissingEvidenceSubject, "complete").savings = 0
-    /\ Recover(PartialEvidenceSubject, "complete").classification = "not-assessed"
-    /\ Recover(PartialEvidenceSubject, "complete").savings = 0
-    /\ Recover(MissingWindowSubject, "complete").classification = "not-assessed"
-    /\ Recover(MissingScopeSubject, "complete").classification = "not-assessed"
-    /\ Recover(NoSourceSubject, "complete").classification = "not-assessed"
-    /\ Recover(WrongSourceSubject, "complete").classification = "not-assessed"
     /\ Recover(MissingTierSubject, "complete").subject = WarmSubject
-    /\ Recover(MissingEvidenceSubject, "complete").subject = WarmSubject
-    /\ Recover(PartialEvidenceSubject, "complete").subject = WarmSubject
-    /\ Recover(MissingWindowSubject, "complete").subject = WarmSubject
-    /\ Recover(MissingScopeSubject, "complete").subject = WarmSubject
-    /\ Recover(NoSourceSubject, "complete").subject = WarmSubject
-    /\ Recover(WrongSourceSubject, "complete").subject = WarmSubject
-    /\ Recover(MissingTierSubject, "complete").savings = 0
-    /\ Recover(MissingEvidenceSubject, "complete").savings = 0
-    /\ Recover(PartialEvidenceSubject, "complete").savings = 0
-    /\ Recover(MissingWindowSubject, "complete").savings = 0
-    /\ Recover(MissingScopeSubject, "complete").savings = 0
-    /\ Recover(NoSourceSubject, "complete").savings = 0
-    /\ Recover(WrongSourceSubject, "complete").savings = 0
-    /\ Recover(WarmSubject, "complete").classification = "not-assessed"
+    /\ Recover(MissingEvidenceSubject, "complete").classification = "not-assessed"
+    /\ Recover(PartialEvidenceSubject, "complete").classification = "not-assessed"
+    /\ Recover(MissingWindowSubject, "complete").classification = "not-assessed"
+    /\ Recover(UnverifiedHoldSubject, "complete").classification = "excluded"
+    /\ Recover(UnverifiedHoldSubject, "complete").exclusion = "legal-hold"
     /\ Recover(HoldSubject, "complete").classification = "excluded"
     /\ Recover(HoldSubject, "complete").exclusion = "legal-hold"
 ====

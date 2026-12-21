@@ -92,8 +92,8 @@ fn witness_missing_quantity_tier_or_interval() {
     assert(window == Classification::NotAssessed(NotAssessedReason::MissingObservationWindow));
 }
 
-/// Distinct policy IDs retain different semantics: legal hold excludes
-/// cleanup, without inferring bytes or a rate for that finding.
+/// Legal-hold cleanup is excluded only after independent cleanup eligibility;
+/// merely observing a hold does not establish that retention has expired.
 fn witness_distinct_policy_ids() {
     let warm = classify(
         CheckId::UnneededWarmTier,
@@ -103,7 +103,15 @@ fn witness_distinct_policy_ids() {
         WARM_TIER_AGE_DAYS,
         WARM_TIER_MIN_MONTHLY,
     );
-    let hold = classify(
+    let eligible_hold = classify(
+        CheckId::LegalHoldExcludedCleanup,
+        WarmTierEvidence::ColdConfigured,
+        None,
+        Protection::CleanupEligibleLegalHold,
+        WARM_TIER_AGE_DAYS,
+        WARM_TIER_MIN_MONTHLY,
+    );
+    let unverified_hold = classify(
         CheckId::LegalHoldExcludedCleanup,
         WarmTierEvidence::ColdConfigured,
         None,
@@ -111,8 +119,47 @@ fn witness_distinct_policy_ids() {
         WARM_TIER_AGE_DAYS,
         WARM_TIER_MIN_MONTHLY,
     );
+    let active_retention = classify(
+        CheckId::LegalHoldExcludedCleanup,
+        WarmTierEvidence::ColdConfigured,
+        None,
+        Protection::LegalHoldWithActiveRetention,
+        WARM_TIER_AGE_DAYS,
+        WARM_TIER_MIN_MONTHLY,
+    );
     assert(warm == Classification::NotAssessed(NotAssessedReason::MissingRate));
-    assert(hold == Classification::Excluded(ExclusionReason::LegalHold));
+    assert(eligible_hold == Classification::Excluded(ExclusionReason::LegalHold));
+    assert(classify_spec(
+        CheckId::LegalHoldExcludedCleanup,
+        WarmTierEvidence::ColdConfigured,
+        None,
+        Protection::CleanupEligibleLegalHold,
+        WARM_TIER_AGE_DAYS,
+        WARM_TIER_MIN_MONTHLY,
+    ) == eligible_hold);
+    assert(unverified_hold == Classification::NotAssessed(
+        NotAssessedReason::MissingCleanupEligibility,
+    ));
+    assert(classify_spec(
+        CheckId::LegalHoldExcludedCleanup,
+        WarmTierEvidence::ColdConfigured,
+        None,
+        Protection::LegalHold,
+        WARM_TIER_AGE_DAYS,
+        WARM_TIER_MIN_MONTHLY,
+    ) == unverified_hold);
+    assert(active_retention == Classification::NotEligible);
+    assert(classify_spec(
+        CheckId::LegalHoldExcludedCleanup,
+        WarmTierEvidence::ColdConfigured,
+        None,
+        Protection::LegalHoldWithActiveRetention,
+        WARM_TIER_AGE_DAYS,
+        WARM_TIER_MIN_MONTHLY,
+    ) == active_retention);
+    assert(eligible_hold != unverified_hold);
+    assert(unverified_hold != active_retention);
+    assert(eligible_hold != active_retention);
 }
 
 /// Wrong tier-transition signal and released hold are active counterexamples.

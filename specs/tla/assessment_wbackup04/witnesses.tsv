@@ -2,3 +2,4 @@ AssessmentWbackup04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is v
 AssessmentWbackup04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWbackup04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWbackup04.missing-tier-subject.expect-violation.cfg	12	Invariant NotReachedMissingTierSubject is violated.
+AssessmentWbackup04.empty-publication.expect-violation.cfg	12	Invariant NotReachedEmptyPublication is violated.
