@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::maps::inherited_ownership::{InheritedOwnershipQuery, InheritedOwnershipView};
+use inventory_assessment::maps::inherited_ownership::{
+    InheritedOwnershipQuery, InheritedOwnershipView,
+};
 use inventory_assessment::ownership::report::{CoverageAsset, CoverageClass, OwnershipReport};
 use inventory_assessment::ownership::u01::{
     ConfiguredStrategy, OrderedTagEvidence, OwnershipPolicy, OwnershipStrategy, PolicyError,
@@ -404,49 +406,48 @@ fn exercise_report(data: &[u8]) {
     })
     .expect("fixed report graph rejected");
     let configuration = fixed_configuration(0);
-    let policy = OwnershipPolicy::parse(&configuration, TEAM_KEY)
-        .expect("fixed report policy rejected");
+    let policy =
+        OwnershipPolicy::parse(&configuration, TEAM_KEY).expect("fixed report policy rejected");
     let known_tags = [tag];
-    let known_observation = TagObservation::dedicated(
-        resource.clone(),
-        TagCoverage::Complete,
-        known_tags.to_vec(),
-    )
-    .expect("fixed complete tag observation rejected");
-    let failed_observation = TagObservation::dedicated(
-        resource.clone(),
-        TagCoverage::Failed,
-        Vec::new(),
-    )
-    .expect("fixed failed tag observation rejected");
+    let known_observation =
+        TagObservation::dedicated(resource.clone(), TagCoverage::Complete, known_tags.to_vec())
+            .expect("fixed complete tag observation rejected");
+    let failed_observation =
+        TagObservation::dedicated(resource.clone(), TagCoverage::Failed, Vec::new())
+            .expect("fixed failed tag observation rejected");
     let known_direct = [DirectOwnerQuery {
         resource: &resource,
-        configured_owner_tag_keys: vec![TagKey::parse("owner").expect("fixed owner key rejected")].into_boxed_slice(),
+        configured_owner_tag_keys: vec![TagKey::parse("owner").expect("fixed owner key rejected")]
+            .into_boxed_slice(),
         explicit_override: None,
         tag_observation: Some(TagObservationRef::from(&known_observation)),
     }];
     let failed_direct = [DirectOwnerQuery {
         resource: &resource,
-        configured_owner_tag_keys: vec![TagKey::parse("owner").expect("fixed owner key rejected")].into_boxed_slice(),
+        configured_owner_tag_keys: vec![TagKey::parse("owner").expect("fixed owner key rejected")]
+            .into_boxed_slice(),
         explicit_override: None,
         tag_observation: Some(TagObservationRef::from(&failed_observation)),
     }];
     let allowed: [AllowedRelation; 0] = [];
-    let make_view = |direct| InheritedOwnershipView::resolve(
-        &graph,
-        &InheritedOwnershipQuery {
-            resource: &resource,
-            account_class: AccountClass::Dedicated,
-            allowed_relations: &allowed,
-            graph_coverage: ScopeOutcome::Complete,
-            max_hops: 0,
-            policy: &policy,
-            edges: &[],
-            direct_owner_queries: direct,
-            directory_facts: &[],
-            shared_opt_in: None,
-        },
-    ).expect("fixed report ownership query rejected");
+    let make_view = |direct| {
+        InheritedOwnershipView::resolve(
+            &graph,
+            &InheritedOwnershipQuery {
+                resource: &resource,
+                account_class: AccountClass::Dedicated,
+                allowed_relations: &allowed,
+                graph_coverage: ScopeOutcome::Complete,
+                max_hops: 0,
+                policy: &policy,
+                edges: &[],
+                direct_owner_queries: direct,
+                directory_facts: &[],
+                shared_opt_in: None,
+            },
+        )
+        .expect("fixed report ownership query rejected")
+    };
     let known = make_view(&known_direct);
     let failed = make_view(&failed_direct);
     assert_eq!(known.owner(), Some(&owner));
@@ -482,7 +483,11 @@ fn exercise_report(data: &[u8]) {
         if !deployed || !eligible {
             continue;
         }
-        let column = if state.is_none() || selector % 3 == 1 { 5 } else { 1 };
+        let column = if state.is_none() || selector % 3 == 1 {
+            5
+        } else {
+            1
+        };
         total[0] += 1;
         total[column] += 1;
         if column == 1 {
@@ -503,9 +508,7 @@ fn exercise_report(data: &[u8]) {
             actual.total.unavailable,
             actual.total.not_assigned
         ),
-        (
-            total[1], total[2], total[3], total[4], total[5], total[6]
-        )
+        (total[1], total[2], total[3], total[4], total[5], total[6])
     );
     assert_eq!(
         actual.total.known

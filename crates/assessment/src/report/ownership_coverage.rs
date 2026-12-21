@@ -82,7 +82,7 @@ pub(super) fn render_ownership_coverage(
     ordered.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
     if ordered
         .windows(2)
-        .any(|pair| pair[0].resource == pair[1].resource)
+        .any(|pair| matches!(pair, [left, right] if left.resource == right.resource))
     {
         return Err(OwnershipCoverageError::DuplicateBinding);
     }
@@ -108,7 +108,7 @@ pub(super) fn render_ownership_coverage(
     inventory_resources.sort_unstable();
     if inventory_resources
         .windows(2)
-        .any(|pair| pair[0] == pair[1])
+        .any(|pair| matches!(pair, [left, right] if left == right))
     {
         return Err(OwnershipCoverageError::DuplicateInventoryResource);
     }
