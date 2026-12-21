@@ -577,6 +577,62 @@ proptest! {
 
             let reversed: Vec<_> = rows.iter().rev().copied().collect();
             prop_assert_eq!(consume_subjects(&reversed, THRESHOLD, LOOKBACK), results);
+
+            let sibling_check = match check {
+                CheckId::TemporaryMigrationBackup => CheckId::ExpiredAmiArchive,
+                CheckId::ExpiredAmiArchive => CheckId::TemporaryMigrationBackup,
+            };
+            let (report_finding, key) = backup_report_finding(sibling_check, rows[0]).unwrap();
+            let coverage = [ResourceCoverageEvidence::new(
+                &key,
+                inventory_assessment::evidence::fact::Eligibility::Eligible,
+                true,
+                report_finding.evidence_source(),
+            )];
+            let source_links = [(&key, report_finding.evidence_source())];
+            let bindings = [
+                inventory_assessment::evidence::view::FindingResourceBinding::new(
+                    &report_finding,
+                    &key,
+                ),
+            ];
+            let mut builder = ViewBuilder::new();
+            builder
+                .add_section_with_finding_resources(
+                    SectionInput {
+                        id: "backup-waste",
+                        status: SectionStatus::Complete,
+                        findings: &[&report_finding],
+                        eligible_resources: ResourceDenominator::Known {
+                            eligible: 1,
+                            observed: 1,
+                        },
+                        default_resources: ResourceDenominator::Known {
+                            eligible: 0,
+                            observed: 0,
+                        },
+                        resource_coverage: &coverage,
+                        expected_scopes: ScopeDenominator::Known { expected: 0 },
+                        scope_outcomes: &[],
+                        source_links: &source_links,
+                        scope_explanations: &[],
+                        observed_at_ms: 1_735_689_600_000,
+                    },
+                    &bindings,
+                )
+                .unwrap();
+            let report = builder.finish();
+            let safe = safe_report(&report).unwrap();
+            let csv = consume_savings_csv(
+                &rows,
+                &report,
+                &safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD",
+            )
+            .unwrap();
+            prop_assert_eq!(csv, SAVINGS_CSV_HEADER);
         }
     }
 }
