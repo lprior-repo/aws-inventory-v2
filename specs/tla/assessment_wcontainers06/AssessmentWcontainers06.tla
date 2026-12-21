@@ -33,9 +33,11 @@ NoRates == Rates(Missing, Missing)
 OverflowRates == Rates(I128Max, 10)
 
 Input(check, ev, rates) ==
-    [check |-> check, ev |-> ev, rates |-> rates, finding_period |-> 17,
+    [check |-> check, ev |-> ev, rates |-> rates, finding_period |-> ev.period,
      th_mem |-> ThresholdMemory, th_des |-> ThresholdDesired,
      retention |-> RetentionDays]
+InputAtPeriod(check, ev, rates, finding_period) ==
+    [Input(check, ev, rates) EXCEPT !.finding_period = finding_period]
 
 SvcMemPriced == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 30, FALSE)
 SvcDesiredPriced == Evidence("EcsService", TRUE, 100, 100, TRUE, 3, 1, 30, FALSE)
@@ -64,7 +66,8 @@ Inputs ==
      Input("memory", SvcMemPriced, NoRates),
      Input("desired", SvcDesiredPriced, NoRates),
      Input("memory", SvcUnknownScope, FullRates),
-     Input("memory", SvcOtherPeriod, FullRates)}
+     Input("memory", SvcOtherPeriod, FullRates),
+     InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)}
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
@@ -123,13 +126,14 @@ Calls ==
     CASE Scenario = "happy" -> <<Input("memory", SvcMemPriced, FullRates),
                                  Input("desired", SvcDesiredPriced, FullRates)>>
       [] Scenario = "failure" -> <<Input("memory", SvcMemPriced, FullRates),
-                                   Input("memory", SvcMemPriced, NoRates)>>
+                                   Input("memory", SvcNoMemObs, FullRates),
+                                   Input("memory", SvcMemPriced, FullRates)>>
       [] Scenario = "edge" -> <<Input("memory", SvcBoundary, FullRates)>>
       [] Scenario = "precedence" -> <<Input("memory", SvcNoMemObs, FullRates),
                                         Input("memory", SvcProtectedMissingObservation, FullRates)>>
       [] Scenario = "scope" -> <<Input("memory", SvcUnknownScope, FullRates),
                                   Input("memory", SvcMemPriced, FullRates)>>
-      [] Scenario = "period" -> <<Input("memory", SvcOtherPeriod, FullRates),
+      [] Scenario = "period" -> <<InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17),
                                    Input("memory", SvcMemPriced, FullRates)>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in Inputs}
@@ -327,15 +331,23 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
+    /\ Len(history) = 3
+    /\ history[1] = Result(Input("memory", SvcMemPriced, FullRates))
     /\ history[1].classification = "priced"
+    /\ history[1].input.finding_period = 17
+    /\ history[1].input.ev.period = 17
     /\ history[1].savings = 10
-    /\ history[2] = Result(Input("memory", SvcMemPriced, NoRates))
+    /\ history[2] = Result(Input("memory", SvcNoMemObs, FullRates))
     /\ history[2].classification = "not-assessed"
+    /\ history[2].input.ev.mem_obs = FALSE
     /\ history[2].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<>>
+    /\ publication_history[2] = <<>>
+    /\ history[3] = Result(Input("memory", SvcMemPriced, FullRates))
+    /\ history[3].classification = "priced"
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication_history = << <<10>>, <<>>, <<10>> >>
+    /\ publication = <<10>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -376,16 +388,24 @@ ScopeWitness ==
     /\ publication_history = << <<>>, <<10>> >>
     /\ UnknownScopeClassifiesButConsumerWithholds
 
+
+ResultPeriodComesFromEvidence ==
+    /\ \A input \in Inputs : Result(input).period = input.ev.period
+    /\ Result(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)).period = 18
+    /\ InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17).finding_period = 17
+
 PeriodWitness ==
     /\ Scenario = "period"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
+    /\ history[1] = Result(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17))
     /\ history[1].period = 18
     /\ history[1].input.finding_period = 17
     /\ history[1].input.ev.period = 18
     /\ history[1].classification = "priced"
     /\ publication_history[1] = <<>>
+    /\ history[2] = Result(Input("memory", SvcMemPriced, FullRates))
     /\ history[2].period = 17
     /\ history[2].input.finding_period = 17
     /\ history[2].input.ev.period = 17
@@ -395,6 +415,7 @@ PeriodWitness ==
     /\ publication_history = << <<>>, <<10>> >>
     /\ publication = <<10>>
 
+NotReachedPeriod == ~PeriodWitness
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness

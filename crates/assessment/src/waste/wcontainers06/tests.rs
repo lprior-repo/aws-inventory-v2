@@ -1035,8 +1035,9 @@ mod bridge_tests {
         }
     }
 
+    /// One subject/check cannot be published twice from contradictory periods.
     #[test]
-    fn same_service_check_in_distinct_periods_is_not_deduplicated() {
+    fn same_service_check_across_periods_fails_closed_to_one_item() {
         let earlier = memory_input("svc-1", 10);
         let mut later = earlier.clone();
         later.evidence.period = 18;
@@ -1045,15 +1046,79 @@ mod bridge_tests {
             ContainersRates::resolved(1, 10),
         ));
         let ContainersAssessment::Total {
-            items, publication, ..
+            items,
+            publication,
+            priced_total_monthly_savings,
         } = assessment
         else {
-            panic!("separate observation periods do not overflow");
+            panic!("conflicting observation periods do not overflow");
         };
-        assert_eq!(items.len(), 2);
-        assert_eq!(publication.len(), 2);
-        assert_eq!(items[0].period, 17);
-        assert_eq!(items[1].period, 18);
+        assert_eq!(items.len(), 1);
+        assert_eq!(publication.len(), 0);
+        assert_eq!(priced_total_monthly_savings, 0);
+        assert_eq!(
+            items[0].classification,
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+    }
+
+    #[test]
+    fn public_batch_consumer_withholds_cross_period_conflict_once() {
+        let first = memory_input("svc-1", 10);
+        let mut second = first.clone();
+        second.evidence.period = 18;
+        let assessment = assess_containers(&request(
+            vec![first, second],
+            ContainersRates::resolved(1, 10),
+        ));
+        let ContainersAssessment::Total {
+            items, publication, ..
+        } = &assessment
+        else {
+            panic!("conflicting periods do not overflow");
+        };
+        assert_eq!(items.len(), 1);
+        assert!(publication.is_empty());
+        assert_eq!(
+            only_item(&assessment).classification,
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+        let first_finding = container_finding(RULE_MEMORY, 17);
+        let key = resource_key();
+        let first_view = view_for(
+            &first_finding,
+            &key,
+            first_finding.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let first_report = public_batch_report(&assessment, &first_view);
+        assert_eq!(first_report.csv(), SAVINGS_CSV_HEADER);
+        assert!(first_report.unpriced().is_empty());
+        assert!(first_report.unknown_scope().is_empty());
+
+        for period in [17, 18] {
+            let finding = container_finding(RULE_MEMORY, period);
+            assert_eq!(
+                project_finding(&assessment, &finding, Some("0.10")),
+                SAVINGS_CSV_HEADER
+            );
+        }
+        let finding = container_finding(RULE_DESIRED, 18);
+        let key = resource_key();
+        assert_eq!(
+            project_finding(&assessment, &finding, Some("0.20")),
+            SAVINGS_CSV_HEADER
+        );
+        let view = view_for(
+            &finding,
+            &key,
+            finding.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let report = public_batch_report(&assessment, &view);
+        assert_eq!(report.csv(), SAVINGS_CSV_HEADER);
+        assert!(report.unpriced().is_empty());
+        assert!(report.unknown_scope().is_empty());
     }
 
     #[test]

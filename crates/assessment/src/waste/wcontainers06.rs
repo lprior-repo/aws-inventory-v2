@@ -5,10 +5,9 @@
 //! the same exec functions — there is no second, unverified implementation.
 //! Each ID matches services with a proven running-task observation interval.
 //! Service protection and the retention lookback block cleanup guidance for
-//! both IDs. Duplicate inputs for the same (account, region, subject, period,
-//! check) must agree on their evidence: a conflict fails closed to
+//! both IDs. Duplicate inputs for the same (account, region, subject, check)
+//! must agree on their evidence, including period: a conflict fails closed to
 //! `NotAssessed`, never picks one side.
-
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -202,7 +201,7 @@ pub struct ContainersInput {
     pub evidence: ContainersEvidence,
 }
 
-/// One subject/check/period result carrying its evidence and outcome.
+/// One subject/check result carrying its evidence period and outcome.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersResult {
@@ -258,7 +257,8 @@ pub open spec fn policy_default() -> ContainersPolicy {
 
 pub open spec fn gate_quantity(check: CheckId, ev: ContainersEvidence) -> int {
     match check {
-        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib as int - ev.observed_memory_mib as int,
+        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib as int
+            - ev.observed_memory_mib as int,
         CheckId::ExcessDesiredMinimum => ev.desired_count as int - ev.observed_peak_tasks as int,
     }
 }
@@ -290,10 +290,10 @@ pub open spec fn observation_present(check: CheckId, ev: ContainersEvidence) -> 
     }
 }
 
-
 pub open spec fn quantity_non_negative(check: CheckId, ev: ContainersEvidence) -> bool {
     match check {
-        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib >= 0 && ev.observed_memory_mib >= 0,
+        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib >= 0 && ev.observed_memory_mib
+            >= 0,
         CheckId::ExcessDesiredMinimum => ev.desired_count >= 0 && ev.observed_peak_tasks >= 0,
     }
 }
@@ -307,10 +307,10 @@ pub open spec fn rate_model(rate: Option<i128>) -> Option<int> {
 
 pub open spec fn threshold_model(cost: int, threshold: int, result: Classification) -> bool {
     match result {
-        Classification::Priced { monthly_savings } =>
-            monthly_savings as int == cost && cost > 0 && cost >= threshold,
-        Classification::BelowThreshold { monthly_cost } =>
-            monthly_cost as int == cost && (cost <= 0 || cost < threshold),
+        Classification::Priced { monthly_savings } => monthly_savings as int == cost && cost > 0
+            && cost >= threshold,
+        Classification::BelowThreshold { monthly_cost } => monthly_cost as int == cost && (cost <= 0
+            || cost < threshold),
         _ => false,
     }
 }
@@ -330,10 +330,11 @@ pub open spec fn priced_gate_model(
     } else {
         match rate {
             None => result == Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(r) if r < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(r) if quantity * r > i128::MAX as int
-                || quantity * r < i128::MIN as int =>
-                result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(r) if r < 0 => result == Classification::NotAssessed(
+                NotAssessedReason::InvalidRate,
+            ),
+            Some(r) if quantity * r > i128::MAX as int || quantity * r < i128::MIN as int => result
+                == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(r) => threshold_model(quantity * r, threshold, result),
         }
     }
@@ -363,12 +364,16 @@ pub open spec fn classify_model(
     } else if gate_quantity(check, ev) < 0 {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
-        priced_gate_model(gate_quantity(check, ev), gate_rate(check, rates), gate_threshold(check, policy), result)
+        priced_gate_model(
+            gate_quantity(check, ev),
+            gate_rate(check, rates),
+            gate_threshold(check, policy),
+            result,
+        )
     }
 }
 
 } // verus!
-
 /// Executable observation predicate used by native and verified classification.
 /// Its Verus postcondition ties this production path to the spec predicate;
 /// the spec-only declaration remains unavailable to native builds.
@@ -534,8 +539,8 @@ fn merge_duplicate(
 }
 
 /// Evaluate a batch of inputs, collapsing identical duplicates by
-/// `(account_id, region, subject_id, period, check)` so each subject, period,
-/// and ID yields exactly one result; conflicting evidence fails closed.
+/// `(account_id, region, subject_id, check)` so each subject and ID yields
+/// exactly one result; conflicting evidence, including period, fails closed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     forall|index: int| 0 <= index < result@.len() ==>
@@ -547,12 +552,18 @@ fn merge_duplicate(
             result@[index].classification,
         ) || result@[index].classification ==
             Classification::NotAssessed(NotAssessedReason::ConflictingEvidence))
-        &&& exists|input_index: int| 0 <= input_index < inputs@.len()
-            &&& result@[index].subject_id@ == inputs@[input_index].subject_id@
-            &&& result@[index].account_id@ == inputs@[input_index].account_id@
-            &&& result@[index].region@ == inputs@[input_index].region@
-            &&& result@[index].period == inputs@[input_index].evidence.period
-            &&& result@[index].check == inputs@[input_index].check,
+        &&& exists|input_index: int| 0 <= input_index < inputs@.len() &&
+            result@[index].subject_id@ == inputs@[input_index].subject_id@ &&
+            result@[index].account_id@ == inputs@[input_index].account_id@ &&
+            result@[index].region@ == inputs@[input_index].region@ &&
+            result@[index].evidence == inputs@[input_index].evidence &&
+            result@[index].period == result@[index].evidence.period &&
+            result@[index].check == inputs@[input_index].check
+        &&& forall|other: int| 0 <= other < result@.len() && other != index ==>
+            (result@[other].subject_id@ != result@[index].subject_id@
+                || result@[other].account_id@ != result@[index].account_id@
+                || result@[other].region@ != result@[index].region@
+                || result@[other].check != result@[index].check),
 ))]
 pub fn classify_batch(
     inputs: &[ContainersInput],
@@ -565,7 +576,6 @@ pub fn classify_batch(
             existing.subject_id == input.subject_id
                 && existing.account_id == input.account_id
                 && existing.region == input.region
-                && existing.evidence.period == input.evidence.period
                 && existing.check == input.check
         });
         let position = match position {
@@ -660,8 +670,8 @@ pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
 pub mod bridge;
 #[cfg(not(inventory_verus))]
 pub use bridge::{
-    BatchProjectionError, ContainersSavingsReport, UnknownScopeContainersFinding,
-    UnpricedContainersFinding, containers_savings_report,
+    containers_savings_report, BatchProjectionError, ContainersSavingsReport,
+    UnknownScopeContainersFinding, UnpricedContainersFinding,
 };
 
 #[cfg(all(test, not(inventory_verus)))]
