@@ -527,13 +527,9 @@ RecoveryWitness ==
     /\ history[2] = Result(DupIntentionalReplicationInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].component.quantity = 0
-    /\ consumer_result = history[2]
-    /\ publication = <<>>
     /\ history[3] = Result(DupUnknownReplicationInput)
     /\ history[3].classification = "not-assessed"
     /\ history[3].component.quantity = 0
-    /\ consumer_result = history[3]
-    /\ publication = <<>>
     /\ history[4] = Result(DupInput)
     /\ history[4].classification = "priced"
     /\ history[4].component.quantity = 4
