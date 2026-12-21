@@ -1,0 +1,338 @@
+use inventory_assessment::prices::p01::{Currency, PriceDate};
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
+use inventory_assessment::waste::wrds08::{
+    AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
+    DbState, DependencyScope, Deployment, ExpiryEvidence, ExpirySource, Guidance,
+    NotAssessedReason, ObservationInterval, POLICY, PriceEvidence, RdsEvidence, ResourceKind,
+    StorageType, assess_resolved_observation, project_consumer,
+};
+use inventory_core::inventory::Region;
+use inventory_fleet_core::Partition;
+use sha2::{Digest, Sha256};
+
+const STARTED_AT: i64 = 1_800_000_000;
+const SKU: &str = "RDS-STORAGE-SKU";
+const RATE_CODE: &str = "RDS-STORAGE-SKU.ONDEMAND.STORAGE";
+const RATE_DIMENSIONS: [(&str, &str); 4] = [
+    ("regionCode", "us-east-1"),
+    ("usagetype", "RDS:GP3-Storage"),
+    ("databaseEngine", "MySQL"),
+    ("deploymentOption", "Single-AZ"),
+];
+
+fn observation_end() -> i64 {
+    STARTED_AT + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds
+}
+
+fn evidence(subject: [u8; 32]) -> RdsEvidence {
+    let ended_at = observation_end();
+    RdsEvidence {
+        kind: ResourceKind::TemporaryRdsClone,
+        resource_digest: Some(subject),
+        region_digest: Some(Sha256::digest(b"us-east-1").into()),
+        state: Some(DbState::Available),
+        clone_marker: Some(CloneMarker {
+            source: CloneMarkerSource::TemporaryCloneTag,
+            is_temporary_clone: true,
+        }),
+        expiry: Some(ExpiryEvidence {
+            expires_at: STARTED_AT,
+            observed_at: STARTED_AT,
+            observed_through: ended_at,
+            source: ExpirySource::TemporaryCloneExpiresAtTag,
+        }),
+        observation: Some(ObservationInterval {
+            started_at: STARTED_AT,
+            ended_at,
+            complete: true,
+        }),
+        dependency_scope: Some(DependencyScope {
+            resource_digest: subject,
+            scope_digest: [subject[0].wrapping_add(10); 32],
+            observed_through: ended_at,
+            complete: true,
+            dependent_count: 0,
+        }),
+        allocated_storage_gib: Some(10),
+        storage_type: Some(StorageType::Gp3),
+        database_engine: Some(DatabaseEngine::MySql),
+        deployment: Some(Deployment::Instance),
+        deletion_protection: Some(false),
+        retention_until: Some(0),
+    }
+}
+
+fn offer_index(region: Region) -> PriceIndex {
+    let source = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": {
+            "RDS-STORAGE-SKU": {
+                "sku": "RDS-STORAGE-SKU",
+                "productFamily": "Database Storage",
+                "attributes": {
+                    "regionCode": "us-east-1",
+                    "usagetype": "RDS:GP3-Storage",
+                    "databaseEngine": "MySQL",
+                    "deploymentOption": "Single-AZ"
+                }
+            }
+        },
+        "terms": {
+            "OnDemand": {
+                "RDS-STORAGE-SKU": {
+                    "RDS-STORAGE-SKU.ONDEMAND": {
+                        "sku": "RDS-STORAGE-SKU",
+                        "offerTermCode": "ondemand",
+                        "effectiveDate": "2026-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "RDS-STORAGE-SKU.ONDEMAND.STORAGE": {
+                                "rateCode": "RDS-STORAGE-SKU.ONDEMAND.STORAGE",
+                                "description": "RDS GP3 storage",
+                                "unit": "GB-Mo",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": {"USD": "1.0"}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let bytes = serde_json::to_vec(&source).expect("serialize deterministic price fixture");
+    ingest_offer_file(Partition::Aws, region, &bytes).expect("ingest deterministic AWS offer")
+}
+
+fn indexed_rate<'a>(index: &'a PriceIndex, region: &Region) -> ResolvedRate<'a> {
+    let at = PriceInstant::midnight(PriceDate::parse("2026-03-01").expect("valid fixture date"));
+    resolve_rate(
+        index,
+        RateQuery {
+            region,
+            sku: SKU,
+            dimensions: &RATE_DIMENSIONS,
+            term_type: "OnDemand",
+            dimension_code: RATE_CODE,
+            currency: Currency::USD,
+            at,
+            tier: 0,
+        },
+    )
+    .expect("resolve indexed RDS storage quote")
+}
+
+fn assess(
+    evidence: RdsEvidence,
+    region: &Region,
+    rate: ResolvedRate<'_>,
+) -> inventory_assessment::waste::wrds08::ConsumerAssessment {
+    assess_resolved_observation(evidence, region, Some(rate))
+}
+
+fn assert_published(
+    result: &inventory_assessment::waste::wrds08::ConsumerAssessment,
+    evidence: RdsEvidence,
+    expected: Classification,
+) {
+    assert_eq!(result.items().len(), 1);
+    assert_eq!(result.publication().len(), 1);
+    let item = &result.items()[0];
+    assert_eq!(item.check, CheckId::ExpiredTemporaryClone);
+    assert_eq!(item.subject_digest, evidence.resource_digest);
+    assert_eq!(item.evidence, Some(evidence));
+    let price = item
+        .price
+        .expect("accepted consumer item must retain indexed quote evidence");
+    assert!(price.resource_bound_to(evidence));
+    assert!(price.region_bound_to(evidence));
+    assert!(price.exact_scope_bound_to(evidence));
+    assert!(price.quote_metadata_valid());
+    assert_eq!(
+        price.unit(),
+        inventory_assessment::waste::wrds08::PriceUnit::GbMonth
+    );
+    assert_eq!(price.usd_micros_per_unit(), Some(1_000_000));
+    assert_ne!(price.source_digest(), [0; 32]);
+    assert_eq!(item.classification, expected);
+    assert_eq!(result.publication()[0], *item);
+}
+
+fn assert_unpublished(
+    result: &inventory_assessment::waste::wrds08::ConsumerAssessment,
+    evidence: RdsEvidence,
+    expected: Classification,
+) {
+    assert_eq!(result.items().len(), 1);
+    assert!(result.publication().is_empty());
+    let item = &result.items()[0];
+    assert_eq!(item.check, CheckId::ExpiredTemporaryClone);
+    assert_eq!(item.subject_digest, evidence.resource_digest);
+    assert_eq!(item.evidence, Some(evidence));
+    assert_eq!(item.classification, expected);
+}
+
+#[test]
+fn public_resolved_boundary_is_subject_local_and_recovers_after_rejections() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+
+    for subject in [[7; 32], [8; 32]] {
+        let accepted_evidence = evidence(subject);
+        let accepted = assess(accepted_evidence, &region, rate);
+        let expected = Classification::Priced {
+            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            guidance: Guidance::ReviewAndCleanupEligible,
+        };
+        assert_published(&accepted, accepted_evidence, expected);
+        assert_eq!(assess(accepted_evidence, &region, rate), accepted);
+        assert_unpublished(
+            &assess_resolved_observation(accepted_evidence, &region, None),
+            accepted_evidence,
+            Classification::NotAssessed(NotAssessedReason::MissingPrice),
+        );
+
+        let mut missing_observation = accepted_evidence;
+        missing_observation.observation = None;
+        assert_unpublished(
+            &assess(missing_observation, &region, rate),
+            missing_observation,
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+        );
+
+        let mut missing_scope = accepted_evidence;
+        missing_scope.dependency_scope = None;
+        assert_unpublished(
+            &assess(missing_scope, &region, rate),
+            missing_scope,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        );
+
+        let mut missing_protection = accepted_evidence;
+        missing_protection.deletion_protection = None;
+        assert_unpublished(
+            &assess(missing_protection, &region, rate),
+            missing_protection,
+            Classification::NotAssessed(NotAssessedReason::MissingProtectionObservation),
+        );
+
+        let mut active_counterexample = accepted_evidence;
+        active_counterexample
+            .expiry
+            .as_mut()
+            .expect("expiry observed")
+            .expires_at = observation_end();
+        assert_unpublished(
+            &assess(active_counterexample, &region, rate),
+            active_counterexample,
+            Classification::NotEligible,
+        );
+
+        assert_published(
+            &assess(accepted_evidence, &region, rate),
+            accepted_evidence,
+            expected,
+        );
+    }
+}
+
+#[test]
+fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let priced = |guidance| Classification::Priced {
+        monthly_savings_micros: POLICY.monthly_threshold_micros,
+        guidance,
+    };
+
+    for subject in [[7; 32], [8; 32]] {
+        let mut below_expiry = evidence(subject);
+        below_expiry
+            .expiry
+            .as_mut()
+            .expect("expiry observed")
+            .expires_at = observation_end() - POLICY.expiry_threshold_seconds + 1;
+        assert_unpublished(
+            &assess(below_expiry, &region, rate),
+            below_expiry,
+            Classification::NotEligible,
+        );
+
+        let at_expiry = evidence(subject);
+        let accepted = assess(at_expiry, &region, rate);
+        assert_published(
+            &accepted,
+            at_expiry,
+            priced(Guidance::ReviewAndCleanupEligible),
+        );
+
+        let mut older_than_threshold = at_expiry;
+        older_than_threshold
+            .expiry
+            .as_mut()
+            .expect("expiry observed")
+            .expires_at -= 1;
+        assert_published(
+            &assess(older_than_threshold, &region, rate),
+            older_than_threshold,
+            priced(Guidance::ReviewAndCleanupEligible),
+        );
+
+        let input = AssessmentInput {
+            evidence: at_expiry,
+            price: accepted.items()[0].price,
+        };
+        let duplicate = project_consumer(&[input, input]);
+        assert_eq!(duplicate.items().len(), 1);
+        assert_eq!(duplicate.publication().len(), 1);
+        assert_eq!(duplicate.items()[0].subject_digest, Some(subject));
+        assert_eq!(duplicate.items()[0].evidence, Some(at_expiry));
+        assert_eq!(
+            duplicate.items()[0].classification,
+            priced(Guidance::ReviewAndCleanupEligible)
+        );
+
+        let mut conflicting = at_expiry;
+        conflicting
+            .expiry
+            .as_mut()
+            .expect("expiry observed")
+            .expires_at -= 1;
+        let conflict = project_consumer(&[
+            input,
+            AssessmentInput {
+                evidence: conflicting,
+                price: assess(conflicting, &region, rate).items()[0].price,
+            },
+        ]);
+        assert_eq!(conflict.items().len(), 1);
+        assert!(conflict.publication().is_empty());
+        assert_eq!(conflict.items()[0].subject_digest, Some(subject));
+        assert_eq!(conflict.items()[0].evidence, None);
+        assert_eq!(
+            conflict.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
+        );
+
+        let mut protected = at_expiry;
+        protected.deletion_protection = Some(true);
+        assert_published(
+            &assess(protected, &region, rate),
+            protected,
+            priced(Guidance::BlockedByProtection),
+        );
+
+        let mut retained = at_expiry;
+        retained.retention_until = Some(observation_end() + 1);
+        assert_published(
+            &assess(retained, &region, rate),
+            retained,
+            priced(Guidance::BlockedByRetention),
+        );
+    }
+}
