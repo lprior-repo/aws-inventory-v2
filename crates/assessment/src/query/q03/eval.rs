@@ -966,19 +966,18 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             }))
         }
         BinaryKind::And | BinaryKind::Or => {
-            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+            // SQL three-valued logic: the absorbing value (FALSE for AND, TRUE
+            // for OR) decides the result even when the other side is NULL.
+            let left = boolean_operand(left)?;
+            let right = boolean_operand(right)?;
+            let absorbing = operator == BinaryKind::Or;
+            if left == Some(absorbing) || right == Some(absorbing) {
+                return Ok(Scalar::Boolean(absorbing));
+            }
+            if left.is_none() || right.is_none() {
                 return Ok(Scalar::Null);
             }
-            match (left, right) {
-                (Scalar::Boolean(left), Scalar::Boolean(right)) => {
-                    Ok(Scalar::Boolean(if operator == BinaryKind::And {
-                        left && right
-                    } else {
-                        left || right
-                    }))
-                }
-                _ => Err(EvalError::TypeMismatch),
-            }
+            Ok(Scalar::Boolean(!absorbing))
         }
         BinaryKind::Lt | BinaryKind::LtEq | BinaryKind::Gt | BinaryKind::GtEq => {
             if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
@@ -1014,6 +1013,14 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
                 _ => Err(EvalError::TypeMismatch),
             }
         }
+    }
+}
+
+fn boolean_operand(value: Scalar) -> Result<Option<bool>, EvalError> {
+    match value {
+        Scalar::Null => Ok(None),
+        Scalar::Boolean(value) => Ok(Some(value)),
+        _ => Err(EvalError::TypeMismatch),
     }
 }
 
@@ -1197,4 +1204,50 @@ fn limit_output(
         output.push(EvalRow(row.0.clone()));
     }
     Ok((output, reason))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BinaryKind, EvalError, Scalar, eval_binary};
+
+    #[test]
+    fn boolean_connectives_follow_sql_three_valued_logic() {
+        let cases = [
+            (BinaryKind::Or, Scalar::Null, Scalar::Boolean(true), Scalar::Boolean(true)),
+            (BinaryKind::Or, Scalar::Boolean(true), Scalar::Null, Scalar::Boolean(true)),
+            (BinaryKind::Or, Scalar::Null, Scalar::Boolean(false), Scalar::Null),
+            (BinaryKind::Or, Scalar::Boolean(false), Scalar::Null, Scalar::Null),
+            (BinaryKind::Or, Scalar::Null, Scalar::Null, Scalar::Null),
+            (BinaryKind::And, Scalar::Null, Scalar::Boolean(false), Scalar::Boolean(false)),
+            (BinaryKind::And, Scalar::Boolean(false), Scalar::Null, Scalar::Boolean(false)),
+            (BinaryKind::And, Scalar::Null, Scalar::Boolean(true), Scalar::Null),
+            (BinaryKind::And, Scalar::Boolean(true), Scalar::Null, Scalar::Null),
+            (BinaryKind::And, Scalar::Null, Scalar::Null, Scalar::Null),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+            ),
+        ];
+        for (operator, left, right, expected) in cases {
+            assert_eq!(eval_binary(operator, left, right), Ok(expected));
+        }
+        for operator in [BinaryKind::And, BinaryKind::Or] {
+            assert_eq!(
+                eval_binary(operator, Scalar::Null, Scalar::Integer(1)),
+                Err(EvalError::TypeMismatch)
+            );
+            assert_eq!(
+                eval_binary(operator, Scalar::Integer(1), Scalar::Boolean(true)),
+                Err(EvalError::TypeMismatch)
+            );
+        }
+    }
 }
