@@ -249,8 +249,9 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
 }
 
 #[test]
-fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -260,11 +261,10 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
     let assessment = assess_rds(
         &view,
         &request(
@@ -286,8 +286,7 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
             authentic_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("authentic projection remains valid")
+        )?
         .is_some()
     );
 
@@ -314,11 +313,13 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
             Err(SavingsInputError::InvalidAmount)
         );
     }
+    Ok(())
 }
 
 #[test]
-fn stale_amounts_are_rejected_after_authentic_repricing() {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+fn stale_amounts_are_rejected_after_authentic_repricing() -> Result<(), Box<dyn std::error::Error>>
+{
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -328,11 +329,10 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
     let input = zero_connection_input("db-0abc1234", 10);
     let previous_assessment =
         assess_rds(&view, &request(vec![input.clone()], RdsRates::resolved(1)));
@@ -380,16 +380,16 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
             current_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("current authentic amount remains valid")
+        )?
         .is_some()
     );
+    Ok(())
 }
 
 #[test]
 fn same_id_cross_account_and_source_cannot_transfer_finding()
 -> Result<(), Box<dyn std::error::Error>> {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -399,11 +399,10 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
     let mut cross_account_input = zero_connection_input("db-0abc1234", 10);
     cross_account_input.binding.resource.account =
@@ -440,7 +439,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
 #[test]
 fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>>
 {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -450,11 +449,10 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
     let mut cross_region_input = zero_connection_input("db-0abc1234", 10);
     cross_region_input.binding.resource.region = Region::parse("us-west-2").expect("other region");
@@ -479,7 +477,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
 #[test]
 fn same_id_different_stable_evidence_cannot_transfer_finding()
 -> Result<(), Box<dyn std::error::Error>> {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -489,11 +487,10 @@ fn same_id_different_stable_evidence_cannot_transfer_finding()
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
     let mut other_reference_input = zero_connection_input("db-0abc1234", 10);
     other_reference_input.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);

@@ -23,6 +23,35 @@ const MONTHLY_MICROS: i128 = 70_080_000;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: {} == {} (left: {:?}, right: {:?})",
+                stringify!($left),
+                stringify!($right),
+                left,
+                right
+            ))
+            .into());
+        }
+    }};
+}
+
+macro_rules! check {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: {}",
+                stringify!($condition)
+            ))
+            .into());
+        }
+    }};
+}
+
 fn resource(subject: &str) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -163,38 +192,41 @@ fn consume(
     assessment: &RdsAssessment,
     expected: Classification,
     expected_recommendations: usize,
-) -> String {
-    assert_eq!(assessment.items().len(), 1);
-    let result = assessment.items().first().expect("assessment item exists");
-    assert_eq!(result.classification, expected);
+) -> TestResult<String> {
+    check_eq!(assessment.items().len(), 1);
+    let result = assessment
+        .items()
+        .first()
+        .ok_or_else(|| std::io::Error::other("assessment item missing"))?;
+    check_eq!(result.classification, expected);
 
     let recommendations = recommendations(view, assessment);
-    assert_eq!(recommendations, current_recommendations(view, assessment));
-    assert_eq!(recommendations.len(), expected_recommendations);
+    check_eq!(recommendations, current_recommendations(view, assessment));
+    check_eq!(recommendations.len(), expected_recommendations);
     if let Some(recommendation) = recommendations.first() {
-        assert_eq!(recommendation.check, result.check);
-        assert_eq!(recommendation.finding.stable_id(), result.binding.stable_id);
-        assert_eq!(recommendation.finding.resource(), &result.binding.resource);
-        assert_eq!(
+        check_eq!(recommendation.check, result.check);
+        check_eq!(recommendation.finding.stable_id(), result.binding.stable_id);
+        check_eq!(recommendation.finding.resource(), &result.binding.resource);
+        check_eq!(
             recommendation.evidence_reference(),
             result.binding.evidence_reference
         );
-        assert_eq!(recommendation.evidence_period(), result.binding.period);
+        check_eq!(recommendation.evidence_period(), result.binding.period);
         match expected {
-            Classification::Priced { monthly_savings } => assert_eq!(
+            Classification::Priced { monthly_savings } => check_eq!(
                 recommendation.outcome,
                 SavingsOutcome::Priced {
                     monthly_savings_micros: monthly_savings,
                 }
             ),
             Classification::BelowThreshold { .. } => {
-                assert_eq!(recommendation.outcome, SavingsOutcome::BelowThreshold)
+                check_eq!(recommendation.outcome, SavingsOutcome::BelowThreshold)
             }
             Classification::NotAssessed(reason) => {
-                assert_eq!(recommendation.outcome, SavingsOutcome::NotPriced { reason })
+                check_eq!(recommendation.outcome, SavingsOutcome::NotPriced { reason })
             }
             Classification::NotEligible => {
-                assert_eq!(recommendation.outcome, SavingsOutcome::NotEligible)
+                check_eq!(recommendation.outcome, SavingsOutcome::NotEligible)
             }
         }
     }
@@ -210,8 +242,7 @@ fn consume(
             "USD",
             BillingPeriod::Monthly,
         )
-        .map_err(|error| std::io::Error::other(format!("{error:?}")))
-        .expect("authentic savings input is accepted")
+        .map_err(|error| std::io::Error::other(format!("{error:?}")))?
         {
             inputs.push(input);
         }
@@ -220,12 +251,10 @@ fn consume(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(view, &policy)
-        .map_err(|error| std::io::Error::other(format!("{error:?}")))
-        .expect("view sharing succeeds");
+    let safe =
+        share_view(view, &policy).map_err(|error| std::io::Error::other(format!("{error:?}")))?;
     encode_savings_csv(view, &safe, &inputs)
         .map_err(|error| std::io::Error::other(format!("{error:?}")))
-        .expect("savings CSV encoding succeeds")
 }
 
 fn exercise_public_consumer(
@@ -234,25 +263,31 @@ fn exercise_public_consumer(
     evidence_byte: u8,
     period: u64,
     expected_amount: &str,
-) {
-    let key = resource(subject).expect("valid resource");
-    let finding = finding(check, subject, evidence_byte, period).expect("valid finding");
+) -> TestResult<()> {
+    let key = resource(subject)?;
+    let finding = finding(check, subject, evidence_byte, period)?;
     let keys = [key.clone()];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("valid assessment view");
-    let rates = resolved_rates(&key).expect("production price is resolved");
+    let view = view_for(&findings, &keys)?;
+    let rates = resolved_rates(&key)?;
     let authority = rates
         .authority()
-        .expect("production price authority exists");
-    assert_eq!(authority.resource(), &key);
-    assert_eq!(authority.monthly_usd_micros(), MONTHLY_MICROS);
-    assert!(rates.applies_to(&key));
+        .ok_or_else(|| std::io::Error::other("production price authority missing"))?;
+    check_eq!(authority.resource(), &key);
+    check_eq!(authority.monthly_usd_micros(), MONTHLY_MICROS);
+    check!(rates.applies_to(&key));
 
     let valid = match check {
         CheckId::ZeroConnectionInstance => zero_evidence(0, 1),
         CheckId::LowCpuMemoryHeadroom => low_cpu_evidence(5, true, 1),
     };
     let expected_cost = MONTHLY_MICROS;
+    let multiple_expected_cost = expected_cost
+        .checked_mul(2)
+        .ok_or_else(|| std::io::Error::other("multiple quantity cost overflow"))?;
+    let threshold = expected_cost
+        .checked_add(1)
+        .ok_or_else(|| std::io::Error::other("assessment threshold overflow"))?;
     let policy = RdsPolicy {
         zero_connection_threshold: expected_cost,
         low_cpu_threshold: expected_cost,
@@ -269,13 +304,13 @@ fn exercise_public_consumer(
         )
     };
     let valid_input = input(check, &key, &finding, valid);
-    assert_eq!(
+    check_eq!(
         classify(check, valid, policy, rates.clone()),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
 
     let accepted = assess(vec![valid_input.clone()]);
-    assert_eq!(accepted.priced_total_monthly_savings(), expected_cost);
+    check_eq!(accepted.priced_total_monthly_savings(), expected_cost);
     let accepted_csv = consume(
         &view,
         &accepted,
@@ -283,14 +318,14 @@ fn exercise_public_consumer(
             monthly_savings: expected_cost,
         },
         1,
-    );
-    assert_eq!(
+    )?;
+    check_eq!(
         accepted_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
     );
-    let other_key = resource("db-wrong-rate-scope").expect("valid wrong-scope resource");
-    let wrong_scope_rates = resolved_rates(&other_key).expect("wrong-scope price is resolved");
-    assert!(!wrong_scope_rates.applies_to(&key));
+    let other_key = resource("db-wrong-rate-scope")?;
+    let wrong_scope_rates = resolved_rates(&other_key)?;
+    check!(!wrong_scope_rates.applies_to(&key));
     let wrong_scope = assess_rds(
         &view,
         &RdsRequest {
@@ -299,33 +334,33 @@ fn exercise_public_consumer(
             policy,
         },
     );
-    assert_eq!(wrong_scope.items().len(), 1);
+    check_eq!(wrong_scope.items().len(), 1);
     let wrong_scope_item = wrong_scope
         .items()
         .first()
-        .expect("wrong-scope assessment item exists");
-    assert_eq!(wrong_scope_item.binding.resource, key);
-    assert_eq!(
+        .ok_or_else(|| std::io::Error::other("wrong-scope assessment item missing"))?;
+    check_eq!(wrong_scope_item.binding.resource, key);
+    check_eq!(
         wrong_scope_item.classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
-    assert_eq!(wrong_scope.priced_total_monthly_savings(), 0);
-    assert!(wrong_scope.publication().is_empty());
-    assert_eq!(
+    check_eq!(wrong_scope.priced_total_monthly_savings(), 0);
+    check!(wrong_scope.publication().is_empty());
+    check_eq!(
         consume(
             &view,
             &wrong_scope,
             Classification::NotAssessed(NotAssessedReason::InvalidBinding),
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
     let recovered_scope = assess(vec![valid_input.clone()]);
-    assert_eq!(
+    check_eq!(
         recovered_scope.priced_total_monthly_savings(),
         expected_cost
     );
-    assert_eq!(
+    check_eq!(
         consume(
             &view,
             &recovered_scope,
@@ -333,7 +368,7 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
 
@@ -341,17 +376,17 @@ fn exercise_public_consumer(
     retained.age_days = policy
         .retention_days
         .checked_sub(1)
-        .expect("retention boundary does not underflow");
+        .ok_or_else(|| std::io::Error::other("retention boundary underflow"))?;
     let retained_assessment = assess(vec![input(check, &key, &finding, retained)]);
-    assert_eq!(
-        consume(&view, &retained_assessment, Classification::NotEligible, 0),
+    check_eq!(
+        consume(&view, &retained_assessment, Classification::NotEligible, 0)?,
         SAVINGS_CSV_HEADER
     );
 
     let mut retention_boundary = valid;
     retention_boundary.age_days = policy.retention_days;
     let boundary_assessment = assess(vec![input(check, &key, &finding, retention_boundary)]);
-    assert_eq!(
+    check_eq!(
         consume(
             &view,
             &boundary_assessment,
@@ -359,7 +394,7 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
 
@@ -368,20 +403,20 @@ fn exercise_public_consumer(
         .binding
         .period
         .checked_add(1)
-        .expect("period does not overflow");
+        .ok_or_else(|| std::io::Error::other("period overflow"))?;
     for inputs in [
         vec![valid_input.clone(), forged.clone()],
         vec![forged, valid_input.clone()],
     ] {
         let repeated = assess(inputs);
-        assert_eq!(repeated.items().len(), 1);
+        check_eq!(repeated.items().len(), 1);
         let repeated_item = repeated
             .items()
             .first()
-            .expect("repeated assessment item exists");
-        assert_eq!(repeated_item.binding, valid_input.binding);
-        assert_eq!(repeated.priced_total_monthly_savings(), expected_cost);
-        assert_eq!(
+            .ok_or_else(|| std::io::Error::other("repeated assessment item missing"))?;
+        check_eq!(repeated_item.binding, valid_input.binding);
+        check_eq!(repeated.priced_total_monthly_savings(), expected_cost);
+        check_eq!(
             consume(
                 &view,
                 &repeated,
@@ -389,7 +424,7 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            ),
+            )?,
             accepted_csv
         );
     }
@@ -397,11 +432,9 @@ fn exercise_public_consumer(
     let mut multiple_quantity = valid;
     multiple_quantity.quantity = 2;
     let multiple = assess(vec![input(check, &key, &finding, multiple_quantity)]);
-    let multiple_cost = expected_cost
-        .checked_mul(2)
-        .expect("multiple quantity cost does not overflow");
-    assert_eq!(multiple.priced_total_monthly_savings(), multiple_cost);
-    assert_eq!(
+    let multiple_cost = multiple_expected_cost;
+    check_eq!(multiple.priced_total_monthly_savings(), multiple_cost);
+    check_eq!(
         consume(
             &view,
             &multiple,
@@ -409,7 +442,7 @@ fn exercise_public_consumer(
                 monthly_savings: multiple_cost,
             },
             1,
-        ),
+        )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,140.160000,USD,monthly,known\r\n")
     );
     for quantity in [0, -1] {
@@ -419,20 +452,20 @@ fn exercise_public_consumer(
         let invalid_item = invalid
             .items()
             .first()
-            .expect("invalid assessment item exists");
-        assert_eq!(
+            .ok_or_else(|| std::io::Error::other("invalid assessment item missing"))?;
+        check_eq!(
             invalid_item.classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        assert_eq!(invalid.priced_total_monthly_savings(), 0);
-        assert!(invalid.publication().is_empty());
-        assert_eq!(
+        check_eq!(invalid.priced_total_monthly_savings(), 0);
+        check!(invalid.publication().is_empty());
+        check_eq!(
             consume(
                 &view,
                 &invalid,
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 1,
-            ),
+            )?,
             SAVINGS_CSV_HEADER
         );
     }
@@ -448,11 +481,11 @@ fn exercise_public_consumer(
         let mut boundary_memory = valid;
         boundary_memory.memory_used_pct = RdsPolicy::default_policy().memory_used_pct_limit;
         let boundary_assessment = assess(vec![input(check, &key, &finding, boundary_memory)]);
-        assert_eq!(
+        check_eq!(
             boundary_assessment.priced_total_monthly_savings(),
             expected_cost
         );
-        assert_eq!(
+        check_eq!(
             consume(
                 &view,
                 &boundary_assessment,
@@ -460,27 +493,27 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            ),
+            )?,
             accepted_csv
         );
 
         let mut high_memory = valid;
         high_memory.memory_used_pct = 61;
         let high_memory_assessment = assess(vec![input(check, &key, &finding, high_memory)]);
-        assert_eq!(high_memory_assessment.priced_total_monthly_savings(), 0);
-        assert!(high_memory_assessment.publication().is_empty());
-        assert_eq!(
+        check_eq!(high_memory_assessment.priced_total_monthly_savings(), 0);
+        check!(high_memory_assessment.publication().is_empty());
+        check_eq!(
             consume(
                 &view,
                 &high_memory_assessment,
                 Classification::NotEligible,
                 0
-            ),
+            )?,
             SAVINGS_CSV_HEADER
         );
         let recovered = assess(vec![valid_input.clone()]);
-        assert_eq!(recovered.priced_total_monthly_savings(), expected_cost);
-        assert_eq!(
+        check_eq!(recovered.priced_total_monthly_savings(), expected_cost);
+        check_eq!(
             consume(
                 &view,
                 &recovered,
@@ -488,12 +521,12 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost
                 },
                 1
-            ),
+            )?,
             accepted_csv
         );
     }
-    assert_eq!(
-        consume(&view, &active_assessment, Classification::NotEligible, 0),
+    check_eq!(
+        consume(&view, &active_assessment, Classification::NotEligible, 0)?,
         SAVINGS_CSV_HEADER
     );
 
@@ -503,23 +536,19 @@ fn exercise_public_consumer(
         CheckId::LowCpuMemoryHeadroom => missing.memory_observed = false,
     }
     let missing_assessment = assess(vec![input(check, &key, &finding, missing)]);
-    assert_eq!(
+    check_eq!(
         consume(
             &view,
             &missing_assessment,
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
 
     let below_policy = RdsPolicy {
-        zero_connection_threshold: expected_cost
-            .checked_add(1)
-            .expect("zero-connection threshold does not overflow"),
-        low_cpu_threshold: expected_cost
-            .checked_add(1)
-            .expect("low-CPU threshold does not overflow"),
+        zero_connection_threshold: threshold,
+        low_cpu_threshold: threshold,
         ..policy
     };
     let below_assessment = assess_rds(
@@ -530,7 +559,7 @@ fn exercise_public_consumer(
             policy: below_policy,
         },
     );
-    assert_eq!(
+    check_eq!(
         consume(
             &view,
             &below_assessment,
@@ -538,12 +567,12 @@ fn exercise_public_consumer(
                 monthly_cost: expected_cost,
             },
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
 
     let recovered = assess(vec![valid_input]);
-    assert_eq!(
+    check_eq!(
         consume(
             &view,
             &recovered,
@@ -551,29 +580,32 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
+    Ok(())
 }
 
 #[test]
-fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() {
+fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
     exercise_public_consumer(
         CheckId::ZeroConnectionInstance,
         "db-zero-public",
         23,
         17,
         "70.080000",
-    );
+    )?;
+    Ok(())
 }
 
 #[test]
-fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() {
+fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
     exercise_public_consumer(
         CheckId::LowCpuMemoryHeadroom,
         "db-low-public",
         24,
         18,
         "70.080000",
-    );
+    )?;
+    Ok(())
 }
