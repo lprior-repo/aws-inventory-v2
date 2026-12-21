@@ -1,7 +1,4 @@
-use super::{
-    CheckId, Classification, NotAssessedReason, PolicyDefinition, PreviewEvidence, classify,
-    project,
-};
+use super::{CheckId, Classification, PolicyDefinition, PreviewEvidence, classify};
 pub use super::{Outcome, UnknownReason, UnpricedReason};
 use std::fmt;
 
@@ -105,7 +102,7 @@ pub fn publish<'a>(observations: &[Observation<'a>]) -> Result<Publication<'a>, 
         if duplicate_or_conflict(observations, index, observation)? {
             continue;
         }
-        if let Some(item) = project(observation) {
+        if let Some(item) = project_observation(observation) {
             items.push(item);
         }
     }
@@ -132,7 +129,7 @@ fn duplicate_or_conflict<'a>(
     }
 }
 
-fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
+fn project_observation<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
     let policy = policy_for(observation.check_id);
     let classification = classify(observation.evidence, policy.threshold_ms);
     if classification == Classification::NotEligible {
