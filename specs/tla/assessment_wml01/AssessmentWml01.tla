@@ -101,7 +101,8 @@ AllInputs == {IdleOK, AtThresholdIdle, NoLookback, NoInvocations, NoHours,
               ZeroTrafficOversizedHighRate, NonzeroLowInvocationTwoInstancesHighRate}
 Calls == CASE Scenario = "happy" -> <<IdleOK, OversizedOK>>
           [] Scenario = "failure" ->
-              <<IdleOK, NoLookback, IdleOK, NoHours, OversizedOK, LoweredOversizedFloor>>
+              <<IdleOK, NoLookback, IdleOK, NoHours, NoDependencyScope, IdleOK,
+                OversizedOK, LoweredOversizedFloor>>
           [] Scenario = "edge" -> <<AtThresholdIdle>>
 CallLimit == Len(Calls)
 
@@ -402,18 +403,21 @@ HappyWitness ==
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 6
+    /\ Len(history) = 8
     /\ history[1] = Result(IdleOK) /\ history[1].classification = "priced"
     /\ history[2] = Result(NoLookback) /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ history[3] = Result(IdleOK) /\ history[3].classification = "priced"
     /\ history[4] = Result(NoHours)
     /\ history[4].classification = "not-assessed" /\ history[4].savings = 0
-    /\ history[5] = Result(OversizedOK) /\ history[5].classification = "priced"
-    /\ history[5].savings = 336000
-    /\ history[6] = Result(LoweredOversizedFloor)
-    /\ history[6].classification = "below-threshold" /\ history[6].savings = 0
-    /\ classifier_result = history[6]
+    /\ history[5] = Result(NoDependencyScope)
+    /\ history[5].classification = "not-assessed" /\ history[5].savings = 0
+    /\ history[6] = Result(IdleOK) /\ history[6].classification = "priced"
+    /\ history[7] = Result(OversizedOK) /\ history[7].classification = "priced"
+    /\ history[7].savings = 336000
+    /\ history[8] = Result(LoweredOversizedFloor)
+    /\ history[8].classification = "below-threshold" /\ history[8].savings = 0
+    /\ classifier_result = history[8]
     /\ consumer_result = ConsumerResult(LoweredOversizedFloor)
     /\ consumer_result.classification = "not-priced"
     /\ consumer_result.reason = "classifier-rejected"
