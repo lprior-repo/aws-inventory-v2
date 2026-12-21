@@ -683,7 +683,7 @@ pub fn consume(results: &[CollectedResult], subject_key: [u8; 16], check: CheckI
 #[cfg(not(inventory_verus))]
 mod consumer;
 #[cfg(not(inventory_verus))]
-pub use consumer::{ReportAssessmentError, ReportObservation, assess_report};
+pub use consumer::{ReportAssessmentError, assess_report};
 
 #[cfg(test)]
 mod consumer_tests;
