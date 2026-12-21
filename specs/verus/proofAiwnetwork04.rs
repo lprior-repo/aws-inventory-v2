@@ -68,7 +68,7 @@ fn observation_for(
             ScopeState::Complete,
             provenance_valid,
             if policy.id == CheckId::FirewallEndpoint {
-                Some(AttachmentState::Unattached)
+                Some(AttachmentState::Unknown)
             } else {
                 None
             },
@@ -129,9 +129,9 @@ fn detached_subject(policy: Policy) -> Subject<'static> {
 fn witness_public_id_isolation() {
     let firewall = assess(&evidence(FIREWALL_POLICY, 100));
     let accelerator = assess(&evidence(ACCELERATOR_POLICY, 100));
-    assert(firewall.decision() == (CoreDecision::Priced { amount: 100 }));
+    assert(firewall.decision() == CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal));
     assert(accelerator.decision() == (CoreDecision::Priced { amount: 100 }));
-    assert(firewall.savings() == Some(100));
+    assert(firewall.savings() == None);
     assert(accelerator.savings() == Some(100));
 
     let mut wrong_firewall = evidence(FIREWALL_POLICY, 100);
@@ -156,15 +156,12 @@ fn witness_public_threshold_either_side_symbolic(amount: i128)
 {
     let firewall = assess(&evidence(FIREWALL_POLICY, amount));
     let accelerator = assess(&evidence(ACCELERATOR_POLICY, amount));
-    assert((firewall.decision() == (CoreDecision::Priced { amount })) == (amount >= 100));
+    assert(firewall.decision() == CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal));
     assert((accelerator.decision() == (CoreDecision::Priced { amount })) == (amount >= 100));
-    assert((firewall.decision() == (CoreDecision::BelowThreshold { amount })) == (amount > 0
-        && amount < 100));
     assert((accelerator.decision() == (CoreDecision::BelowThreshold { amount })) == (amount > 0
         && amount < 100));
-    assert((firewall.decision() == CoreDecision::CredibleZero) == (amount == 0));
     assert((accelerator.decision() == CoreDecision::CredibleZero) == (amount == 0));
-    assert((firewall.savings() == Some(amount)) == (amount >= 100));
+    assert(firewall.savings() == None);
     assert((accelerator.savings() == Some(amount)) == (amount >= 100));
 }
 
@@ -341,76 +338,43 @@ fn witness_public_accelerator_inventory_path() {
     assert(assess(&present).savings() == None);
 }
 
-/// Active counterexamples and protection states retain their distinct
-/// public outcomes; a later valid call is a fresh recovery.
+/// Caller-supplied firewall attachment claims cannot replace the missing
+/// typed association-row evidence; protection never permits unsupported savings.
 fn witness_public_counterexample_guidance_and_recovery() {
     let valid = evidence(FIREWALL_POLICY, 100);
-    assert(assess(&valid).savings() == Some(100));
-    let mut inventory_attached = valid;
-    inventory_attached.observation = Some(
-        ObservationEvidence::Bound(
-            BoundObservation::witness(
-                FIREWALL_POLICY.id,
-                subject_for(FIREWALL_POLICY),
-                interval_for(FIREWALL_POLICY),
-                required_source_mask(FIREWALL_POLICY.id),
-                ScopeState::Complete,
-                true,
-                Some(AttachmentState::Attached),
-            ),
-        ),
-    );
-    assert(inventory_attached.signal == Some(Signal::Firewall(AttachmentState::Unattached)));
-    assert(assess(&inventory_attached).decision() == CoreDecision::NoMatch(
-        NoMatchReason::ActiveCounterexample,
-    ));
-    assert(assess(&inventory_attached).component().is_none());
-    assert(assess(&inventory_attached).savings() == None);
-    assert(assess(&inventory_attached).cleanup_guidance() == CleanupGuidance::Withheld);
-
-    let mut missing_associations = valid;
-    missing_associations.observation = Some(
-        ObservationEvidence::Bound(
-            BoundObservation::witness(
-                FIREWALL_POLICY.id,
-                subject_for(FIREWALL_POLICY),
-                interval_for(FIREWALL_POLICY),
-                required_source_mask(FIREWALL_POLICY.id),
-                ScopeState::Complete,
-                true,
-                None,
-            ),
-        ),
-    );
-    assert(assess(&missing_associations).decision() == CoreDecision::NotAssessed(
+    assert(assess(&valid).decision() == CoreDecision::NotAssessed(
         NotAssessedReason::UnknownSignal,
     ));
-    assert(assess(&missing_associations).component().is_none());
-    assert(assess(&missing_associations).savings() == None);
-
-    let mut active = valid;
-    active.signal = Some(Signal::Firewall(AttachmentState::Attached));
-    assert(assess(&active).decision() == CoreDecision::NoMatch(
-        NoMatchReason::ActiveCounterexample,
+    assert(assess(&valid).savings() == None);
+    let mut caller_claimed_unattached = valid;
+    caller_claimed_unattached.signal = Some(Signal::Firewall(AttachmentState::Unattached));
+    assert(assess(&caller_claimed_unattached).decision() == CoreDecision::NotAssessed(
+        NotAssessedReason::UnknownSignal,
     ));
-    assert(assess(&active).savings() == None);
-    assert(assess(&valid).savings() == Some(100));
+    let mut caller_claimed_attached = valid;
+    caller_claimed_attached.signal = Some(Signal::Firewall(AttachmentState::Attached));
+    assert(assess(&caller_claimed_attached).decision() == CoreDecision::NotAssessed(
+        NotAssessedReason::UnknownSignal,
+    ));
+    assert(assess(&caller_claimed_attached).component().is_none());
+    assert(assess(&caller_claimed_attached).savings() == None);
 
     let mut protected = valid;
     protected.protection = Some(Protection::Protected);
-    assert(assess(&protected).decision() == (CoreDecision::Priced { amount: 100 }));
-    assert(assess(&protected).cleanup_guidance() == CleanupGuidance::Blocked(
-        ProtectionBlock::Protected,
+    assert(assess(&protected).decision() == CoreDecision::NotAssessed(
+        NotAssessedReason::UnknownSignal,
     ));
+    assert(assess(&protected).cleanup_guidance() == CleanupGuidance::Withheld);
     let mut retained = valid;
     retained.protection = Some(Protection::Retained);
-    assert(assess(&retained).cleanup_guidance() == CleanupGuidance::Blocked(
-        ProtectionBlock::Retained,
+    assert(assess(&retained).decision() == CoreDecision::NotAssessed(
+        NotAssessedReason::UnknownSignal,
     ));
+    assert(assess(&retained).cleanup_guidance() == CleanupGuidance::Withheld);
     let mut unknown = valid;
     unknown.protection = Some(Protection::Unknown);
     assert(assess(&unknown).decision() == CoreDecision::NotAssessed(
-        NotAssessedReason::UnknownProtection,
+        NotAssessedReason::UnknownSignal,
     ));
     assert(assess(&unknown).savings() == None);
 }

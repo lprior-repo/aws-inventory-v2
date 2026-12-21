@@ -25,8 +25,7 @@ EffectiveSignal(input) ==
         /\ input.source = "valid"
         /\ input.provenance = "valid"
         /\ input.scope = "complete"
-        /\ input.observed_signal # "missing"
-    THEN input.observed_signal
+    THEN "unknown"
     ELSE input.signal
 
 Active(input) ==
@@ -38,7 +37,6 @@ Base(check, subject) ==
      kind |-> CheckKind(check),
      signal_kind |-> CheckKind(check),
      signal |-> ExpectedSignal(check),
-     observed_signal |-> "missing",
      subject |-> subject,
      source |-> "valid",
      provenance |-> "valid",
@@ -58,14 +56,14 @@ MissingInterval == [FirewallGood EXCEPT !.interval = "missing"]
 InvalidInterval == [FirewallGood EXCEPT !.interval = "invalid"]
 MissingScope == [AcceleratorGood EXCEPT !.scope = "missing"]
 PartialScope == [AcceleratorGood EXCEPT !.scope = "partial"]
-ActiveFirewall == [FirewallGood EXCEPT !.observed_signal = "attached"]
-MissingFirewallAssociations == [FirewallGood EXCEPT !.observed_signal = "unknown"]
-AttachedFirewallHint == [FirewallGood EXCEPT !.observed_signal = "attached"]
+ActiveFirewall == [FirewallGood EXCEPT !.signal = "attached"]
+MissingFirewallAssociations == FirewallGood
+AttachedFirewallHint == [FirewallGood EXCEPT !.signal = "attached"]
 ActiveAccelerator == [AcceleratorGood EXCEPT !.signal = "active"]
-Below == [FirewallGood EXCEPT !.amount = 99]
-Exact == [FirewallGood EXCEPT !.amount = 100]
-Above == [FirewallGood EXCEPT !.amount = 101]
-Zero == [FirewallGood EXCEPT !.amount = 0]
+Below == [AcceleratorGood EXCEPT !.amount = 99]
+Exact == [AcceleratorGood EXCEPT !.amount = 100]
+Above == [AcceleratorGood EXCEPT !.amount = 101]
+Zero == [AcceleratorGood EXCEPT !.amount = 0]
 MissingPrice == [AcceleratorGood EXCEPT !.price = "missing"]
 InvalidPrice == [AcceleratorGood EXCEPT !.amount = -1]
 ProtectedAccelerator == [AcceleratorGood EXCEPT !.protection = "protected"]
@@ -167,7 +165,7 @@ NoResult ==
      amount |-> -1]
 
 Calls ==
-    CASE Scenario = "happy" -> <<FirewallGood, FirewallGood, AcceleratorGood, AcceleratorGood>>
+    CASE Scenario = "happy" -> <<FirewallGood, MissingFirewallAssociations, AcceleratorGood, AcceleratorGood>>
       [] Scenario = "failure" ->
         <<FirewallGood, MissingInterval, FirewallGood, ActiveFirewall,
           AcceleratorGood, MissingScope, AcceleratorGood, ActiveAccelerator,
@@ -243,21 +241,8 @@ ConsumerOutcome(input) ==
     ELSE [class |-> "below-threshold", reason |-> "below-threshold"]
 
 ConsumerComponent(outcome) == outcome.class \in {"priced", "below-threshold", "credible-zero"}
-ConsumerResultFromInput(input) ==
-    LET outcome == ConsumerOutcome(input)
-    IN [key |-> input.subject,
-        check |-> input.check,
-        class |-> outcome.class,
-        reason |-> outcome.reason,
-        savings |-> IF outcome.class = "priced" /\ ConsumerComponent(outcome)
-                   THEN input.amount ELSE "unknown",
-        component |-> ConsumerComponent(outcome),
-        guidance |-> IF outcome.class # "priced" THEN "withheld"
-                    ELSE IF input.protection = "unprotected" THEN "allowed" ELSE "blocked"]
-
 ConsumerDomain == {ConsumerNoResult} \cup
-    {ConsumerResult(Result(input)) : input \in AllInputs} \cup
-    {ConsumerResultFromInput(input) : input \in AllInputs}
+    {ConsumerResult(Result(input)) : input \in AllInputs}
 
 ConsumerOutputPublication(results) ==
     {output \in results :
@@ -316,7 +301,7 @@ Consume ==
     /\ phase = "consume"
     /\ call \in 1..CallLimit
     /\ Len(consumer_history) = call - 1
-    /\ LET output == ConsumerResultFromInput(Calls[call])
+    /\ LET output == ConsumerResult(pending[1])
            nextHistory == Append(consumer_history, output)
        IN /\ consumer_result' = output
           /\ consumer_history' = nextHistory
@@ -372,7 +357,9 @@ EvidenceTypes ==
         /\ input.amount \in AmountDomain
 
 EligibilityIsolatesCheck ==
-    /\ Classify(FirewallGood) = "priced"
+    /\ Classify(FirewallGood) = "not-assessed"
+    /\ Reason(FirewallGood) = "unknown-signal"
+    /\ Savings(FirewallGood) = "unknown"
     /\ Classify(AcceleratorGood) = "priced"
     /\ Classify(CrossFirewall) = "no-match"
     /\ Reason(CrossFirewall) = "ineligible-kind"
@@ -388,7 +375,7 @@ MissingEvidenceHasNoSavings ==
             /\ ~ComponentPresent(input)
             /\ Guidance(input) = "withheld"
     /\ Reason(MissingSubject) = "missing-subject"
-    /\ Reason(MissingInterval) = "missing-interval"
+    /\ Reason(MissingInterval) = "unknown-signal"
     /\ Reason(MissingFirewallAssociations) = "unknown-signal"
     /\ Savings(MissingFirewallAssociations) = "unknown"
     /\ ~ComponentPresent(MissingFirewallAssociations)
@@ -399,13 +386,13 @@ MissingEvidenceHasNoSavings ==
     /\ Reason(UnknownProtection) = "unknown-protection"
 
 ActiveCounterexampleNoMatch ==
-    /\ Classify(ActiveFirewall) = "no-match"
+    /\ Classify(ActiveFirewall) = "not-assessed"
+    /\ Reason(ActiveFirewall) = "unknown-signal"
+    /\ Savings(ActiveFirewall) = "unknown"
     /\ Classify(MissingFirewallAssociations) = "not-assessed"
-    /\ Classify(AttachedFirewallHint) = "no-match"
-    /\ Reason(AttachedFirewallHint) = "active-counterexample"
-    /\ Classify(MissingFirewallAssociations) = "not-assessed"
+    /\ Classify(AttachedFirewallHint) = "not-assessed"
+    /\ Reason(AttachedFirewallHint) = "unknown-signal"
     /\ Classify(ActiveAccelerator) = "no-match"
-    /\ Reason(ActiveFirewall) = "active-counterexample"
     /\ Reason(ActiveAccelerator) = "active-counterexample"
     /\ Savings(ActiveFirewall) = "unknown"
     /\ Savings(ActiveAccelerator) = "unknown"
@@ -413,12 +400,14 @@ ActiveCounterexampleNoMatch ==
 ThresholdEitherSide ==
     /\ \A amount \in AmountDomain :
         amount >= 0 =>
-            /\ (Classify([FirewallGood EXCEPT !.amount = amount]) = "priced"
+            /\ (Classify([AcceleratorGood EXCEPT !.amount = amount]) = "priced"
                 <=> amount >= Threshold)
-            /\ (Classify([FirewallGood EXCEPT !.amount = amount]) = "below-threshold"
+            /\ (Classify([AcceleratorGood EXCEPT !.amount = amount]) = "below-threshold"
                 <=> amount > 0 /\ amount < Threshold)
-            /\ (Classify([FirewallGood EXCEPT !.amount = amount]) = "credible-zero"
+            /\ (Classify([AcceleratorGood EXCEPT !.amount = amount]) = "credible-zero"
                 <=> amount = 0)
+    /\ Classify(FirewallGood) = "not-assessed"
+    /\ Savings(FirewallGood) = "unknown"
     /\ Savings(Below) = "unknown"
     /\ Savings(Exact) = 100
     /\ Savings(Above) = 101
@@ -452,7 +441,7 @@ HistoryMatchesCalls ==
     /\ Len(consumer_history) = IF phase = "consume" THEN Len(history) - 1 ELSE Len(history)
     /\ \A index \in 1..Len(history) : history[index] = Result(Calls[index])
     /\ \A index \in 1..Len(consumer_history) :
-            consumer_history[index] = ConsumerResultFromInput(Calls[index])
+            consumer_history[index] = ConsumerResult(history[index])
     /\ publication = PendingPublication
     /\ pending = IF phase = "consume" THEN <<history[Len(history)]>> ELSE <<>>
     /\ (Len(history) = 0 => public_result = NoResult)
@@ -490,23 +479,27 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ Len(history) = 4
-    /\ history[1] = history[2]
+    /\ history[1].class = "not-assessed"
+    /\ history[1].reason = "unknown-signal"
+    /\ history[2].class = "not-assessed"
+    /\ history[2].reason = "unknown-signal"
     /\ history[3] = history[4]
-    /\ history[1].class = "priced"
     /\ history[3].class = "priced"
     /\ public_result = history[4]
     /\ consumer_result = ConsumerResult(public_result)
     /\ consumer_history = ConsumerProjection(history)
-    /\ publication = {ConsumerResult(Result(FirewallGood)), ConsumerResult(Result(AcceleratorGood))}
+    /\ publication = {ConsumerResult(Result(AcceleratorGood))}
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ Len(history) = 14
-    /\ history[1].class = "priced"
-    /\ history[2].reason = "missing-interval"
-    /\ history[3].class = "priced"
-    /\ history[4].reason = "active-counterexample"
+    /\ history[1].class = "not-assessed"
+    /\ history[1].reason = "unknown-signal"
+    /\ history[2].reason = "unknown-signal"
+    /\ history[3].class = "not-assessed"
+    /\ history[3].reason = "unknown-signal"
+    /\ history[4].reason = "unknown-signal"
     /\ history[5].class = "priced"
     /\ history[6].reason = "missing-scope"
     /\ history[7].class = "priced"
@@ -515,7 +508,8 @@ FailureWitness ==
     /\ history[10].reason = "active-counterexample"
     /\ history[11].class = "priced"
     /\ history[12].reason = "missing-scope"
-    /\ history[13].class = "priced"
+    /\ history[13].class = "not-assessed"
+    /\ history[13].reason = "unknown-signal"
     /\ history[14].reason = "unknown-signal"
     /\ public_result = history[14]
     /\ consumer_result = ConsumerResult(public_result)

@@ -100,21 +100,6 @@ pub enum ObservationRejection {
     InvalidInterval,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FirewallEndpointAssociation<'a> {
-    firewall_id: &'a str,
-    endpoint_id: &'a str,
-}
-
-impl<'a> FirewallEndpointAssociation<'a> {
-    pub const fn new(firewall_id: &'a str, endpoint_id: &'a str) -> Self {
-        Self {
-            firewall_id,
-            endpoint_id,
-        }
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundObservation<'a> {
@@ -369,7 +354,6 @@ impl<'a> ObservationEvidence<'a> {
         subject: Subject<'a>,
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
-        firewall_associations: Option<&[FirewallEndpointAssociation<'_>]>,
     ) -> Self {
         let policy = policy(check_id);
         if !valid_absolute_interval(policy, interval) {
@@ -377,46 +361,9 @@ impl<'a> ObservationEvidence<'a> {
         }
         let required_sources = sources_for_subject(check_id, subject);
         let expected = required_source_mask_for_subject(check_id, subject);
-        if firewall_associations.is_some_and(|associations| {
-            associations.len() > 4096
-                || associations.iter().any(|association| {
-                    association.firewall_id.is_empty() || association.endpoint_id.is_empty()
-                })
-                || associations.windows(2).any(|pair| {
-                    (pair[0].firewall_id, pair[0].endpoint_id)
-                        >= (pair[1].firewall_id, pair[1].endpoint_id)
-                })
-        }) {
-            return Self::Rejected(ObservationRejection::InvalidSource);
-        }
         let observed_attachment = match check_id {
-            CheckId::FirewallEndpoint => Some(match firewall_associations {
-                None => AttachmentState::Unknown,
-                Some(associations)
-                    if associations.iter().any(|association| {
-                        association.firewall_id == subject.related.firewall_id.unwrap_or("")
-                            && association.endpoint_id == subject.resource_id
-                    }) =>
-                {
-                    AttachmentState::Attached
-                }
-                Some(associations)
-                    if associations
-                        .iter()
-                        .any(|association| association.endpoint_id == subject.resource_id) =>
-                {
-                    AttachmentState::Unknown
-                }
-                Some(_) => AttachmentState::Unattached,
-            }),
-            CheckId::Accelerator
-                if firewall_associations.is_none_or(|associations| associations.is_empty()) =>
-            {
-                None
-            }
-            CheckId::Accelerator => {
-                return Self::Rejected(ObservationRejection::InvalidSource);
-            }
+            CheckId::FirewallEndpoint => Some(AttachmentState::Unknown),
+            CheckId::Accelerator => None,
         };
         if !related_path_valid(check_id, subject)
             || (check_id == CheckId::Accelerator
@@ -489,7 +436,6 @@ impl<'a> ObservationEvidence<'a> {
         hash_optional(&mut hasher, subject.related.endpoint_group_id);
         hasher.update(&interval.start_ms.to_le_bytes());
         hasher.update(&interval.end_ms.to_le_bytes());
-        hasher.update(&[u8::from(firewall_associations.is_some())]);
         if let Some(attachment) = observed_attachment {
             hash_bytes(
                 &mut hasher,
@@ -499,10 +445,6 @@ impl<'a> ObservationEvidence<'a> {
                     AttachmentState::Unknown => b"attachment:unknown",
                 },
             );
-        }
-        for association in firewall_associations.unwrap_or_default() {
-            hash_bytes(&mut hasher, association.firewall_id.as_bytes());
-            hash_bytes(&mut hasher, association.endpoint_id.as_bytes());
         }
         for source in required_sources {
             let (service, operation) = source.split_once(':').unwrap();

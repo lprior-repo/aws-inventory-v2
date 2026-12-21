@@ -276,34 +276,6 @@ fn observation_with_service_override(
     forged: bool,
     override_scope: Option<ScopeOverride>,
 ) -> ObservationEvidence<'static> {
-    observation_with_associations(
-        policy,
-        subject,
-        interval,
-        outcome,
-        provenance_byte,
-        reverse,
-        forged,
-        override_scope,
-        if policy.id == CheckId::FirewallEndpoint {
-            Some(&[])
-        } else {
-            None
-        },
-    )
-}
-
-fn observation_with_associations(
-    policy: Policy,
-    subject: Subject<'static>,
-    interval: Interval,
-    outcome: ScopeOutcome,
-    provenance_byte: u8,
-    reverse: bool,
-    forged: bool,
-    override_scope: Option<ScopeOverride>,
-    firewall_associations: Option<&[FirewallEndpointAssociation<'static>]>,
-) -> ObservationEvidence<'static> {
     let region = Region::parse(subject.region).unwrap();
     let mut scopes = Vec::new();
     for source in policy.sources() {
@@ -377,7 +349,7 @@ fn observation_with_associations(
     if reverse {
         rows.reverse();
     }
-    ObservationEvidence::from_scopes(policy.id, subject, interval, &rows, firewall_associations)
+    ObservationEvidence::from_scopes(policy.id, subject, interval, &rows)
 }
 
 fn observation(
@@ -385,7 +357,7 @@ fn observation(
     subject: Subject<'static>,
     interval: Interval,
 ) -> ObservationEvidence<'static> {
-    observation_with_associations(
+    observation_with_service_override(
         policy,
         subject,
         interval,
@@ -394,10 +366,6 @@ fn observation(
         false,
         false,
         None,
-        match policy.id {
-            CheckId::FirewallEndpoint => Some(&[]),
-            CheckId::Accelerator => None,
-        },
     )
 }
 
@@ -1004,14 +972,35 @@ fn independent_control_matrix_160() {
             set_amount(&mut input, control.amount);
             apply(policy, control.mutation, &mut input);
             let result = assess(&input);
+            let expected = if policy.id == CheckId::FirewallEndpoint {
+                match control.mutation {
+                    MissingSubject => Unknown(NotAssessedReason::MissingSubject),
+                    DifferentProvenance | EmptyProvenance => {
+                        Unknown(NotAssessedReason::InvalidProvenance)
+                    }
+                    DifferentResource | DifferentAccount => {
+                        Unknown(NotAssessedReason::InvalidProvenance)
+                    }
+                    MissingSources => Unknown(NotAssessedReason::MissingSource),
+                    InvalidSources => Unknown(NotAssessedReason::InvalidSource),
+                    MissingProvenance => Unknown(NotAssessedReason::MissingProvenance),
+                    MissingScope => Unknown(NotAssessedReason::MissingDependencyScope),
+                    PartialScope | UnknownScope => {
+                        Unknown(NotAssessedReason::IncompleteDependencyScope)
+                    }
+                    _ => Unknown(NotAssessedReason::UnknownSignal),
+                }
+            } else {
+                control.expected
+            };
             assert_eq!(
                 result.decision(),
-                expected_decision(control.expected),
+                expected_decision(expected),
                 "control {index} for {}",
                 policy.id.stable_id()
             );
             assert_eq!(result.check_id(), policy.id);
-            match control.expected {
+            match expected {
                 Priced(amount) => {
                     assert_eq!(result.savings(), Some(amount));
                     assert_eq!(
@@ -1140,122 +1129,38 @@ fn live_network_report<'a>(
 }
 
 #[test]
-fn deployed_network_batch_projects_through_share_safe_library_report() {
-    let mut firewall = firewall();
-    set_amount(&mut firewall, 10_000_000_000);
+fn deployed_accelerator_projects_through_share_safe_library_report() {
     let mut accelerator = accelerator();
     set_amount(&mut accelerator, 10_000_000_000);
-    let firewall_subject = firewall.subject.unwrap();
-    let accelerator_subject = accelerator.subject.unwrap();
-    let findings = [
-        report_finding(CheckId::FirewallEndpoint, &firewall, firewall_subject).unwrap(),
-        report_finding(CheckId::Accelerator, &accelerator, accelerator_subject).unwrap(),
-    ];
-    let firewall_key = ResourceKey {
-        account: AccountId::parse(firewall_subject.account).unwrap(),
-        region: Region::parse(firewall_subject.region).unwrap(),
-        kind: Kind::parse(firewall_subject.kind.aws_kind()).unwrap(),
-        id: ResourceId::parse(firewall_subject.resource_id).unwrap(),
-    };
-    let accelerator_key = ResourceKey {
-        account: AccountId::parse(accelerator_subject.account).unwrap(),
-        region: Region::parse(accelerator_subject.region).unwrap(),
-        kind: Kind::parse(accelerator_subject.kind.aws_kind()).unwrap(),
-        id: ResourceId::parse(accelerator_subject.resource_id).unwrap(),
-    };
-    let keys = [firewall_key, accelerator_key];
-    let finding_refs = [&findings[0], &findings[1]];
-    let (view, safe) = live_network_report(&finding_refs, &keys).unwrap();
-    let firewall_csv = evaluate_savings_batch(&view, &safe, &[firewall]).unwrap();
-    assert_eq!(firewall_csv.lines().count(), 2);
-    assert!(firewall_csv.contains("123456789012,1.0000000000,USD,daily,known"));
-    assert!(!firewall_csv.contains("accelerator"));
-    assert!(!firewall_csv.contains("weekly"));
-
-    let accelerator_csv = evaluate_savings_batch(&view, &safe, &[accelerator]).unwrap();
-    assert_eq!(accelerator_csv.lines().count(), 2);
-    assert!(accelerator_csv.contains("123456789012,1.0000000000,USD,weekly,known"));
-    assert!(!accelerator_csv.contains("firewall"));
-    assert!(!accelerator_csv.contains("daily"));
-
-    let evidence = [firewall, firewall, accelerator, accelerator];
-    let csv = evaluate_savings_batch(&view, &safe, &evidence).unwrap();
-    assert!(csv.starts_with(SAVINGS_CSV_HEADER));
-    assert_eq!(csv.lines().count(), 3);
-    assert!(csv.contains("123456789012,1.0000000000,USD,daily,known"));
-    assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
-
-    let firewall_only_findings = [&findings[0]];
-    let firewall_only_keys = [firewall_key];
-    let (firewall_view, firewall_safe) =
-        live_network_report(&firewall_only_findings, &firewall_only_keys).unwrap();
-    let firewall_only_evidence = [firewall, missing_scope];
-    assert!(
-        evaluate_savings_batch(&firewall_view, &firewall_safe, &firewall_only_evidence).is_err()
-    );
-    let firewall_csv = evaluate_savings_batch(&firewall_view, &firewall_safe, &[firewall]).unwrap();
-    assert_eq!(firewall_csv.lines().count(), 2);
-    assert!(firewall_csv.contains("123456789012,1.0000000000,USD,daily,known"));
-    assert!(!firewall_csv.contains("weekly"));
-
-    let accelerator_only_findings = [&findings[1]];
-    let accelerator_only_keys = [accelerator_key];
-    let (accelerator_view, accelerator_safe) =
-        live_network_report(&accelerator_only_findings, &accelerator_only_keys).unwrap();
-    let accelerator_csv =
-        evaluate_savings_batch(&accelerator_view, &accelerator_safe, &[accelerator]).unwrap();
-    assert_eq!(accelerator_csv.lines().count(), 2);
-    assert!(accelerator_csv.contains("123456789012,1.0000000000,USD,weekly,known"));
-    assert!(!accelerator_csv.contains("daily"));
-
-    let mut missing_scope = accelerator;
-    missing_scope.observation = Some(ObservationEvidence::Rejected(
-        ObservationRejection::MissingScope,
-    ));
-    assert!(evaluate_savings_batch(&view, &safe, &[firewall, missing_scope]).is_err());
-    assert!(evaluate_savings_batch(&view, &safe, &[missing_scope, firewall]).is_err());
-
-    assert!(evaluate_savings_batch(&firewall_view, &firewall_safe, &[firewall]).is_err());
-    let mut attached = firewall;
-    let subject = attached.subject.unwrap();
-    let association =
-        FirewallEndpointAssociation::new(subject.related.firewall_id.unwrap(), subject.resource_id);
-    attached.observation = Some(observation_with_associations(
-        FIREWALL_POLICY,
-        subject,
-        interval(FIREWALL_POLICY),
-        ScopeOutcome::Complete,
-        7,
-        false,
-        false,
-        None,
-        Some(&[association]),
-    ));
-    let rejection = evaluate_savings_batch(&view, &safe, &[firewall, attached]);
-    assert!(matches!(
-        rejection,
-        Err(ReportProjectionError::ConflictingEvidence)
-    ));
-    assert!(evaluate_savings_batch(&view, &safe, &[attached, firewall]).is_err());
-
-    let attached_finding = report_finding(CheckId::FirewallEndpoint, &attached, subject).unwrap();
-    let attached_key = ResourceKey {
+    let subject = accelerator.subject.unwrap();
+    let finding = report_finding(CheckId::Accelerator, &accelerator, subject).unwrap();
+    let key = ResourceKey {
         account: AccountId::parse(subject.account).unwrap(),
         region: Region::parse(subject.region).unwrap(),
         kind: Kind::parse(subject.kind.aws_kind()).unwrap(),
         id: ResourceId::parse(subject.resource_id).unwrap(),
     };
-    let attached_refs = [&attached_finding];
-    let attached_keys = [attached_key];
-    let (attached_view, attached_safe) =
-        live_network_report(&attached_refs, &attached_keys).unwrap();
-    assert!(matches!(
-        evaluate_savings_batch(&attached_view, &attached_safe, &[attached]),
-        Err(ReportProjectionError::NotPriced(CoreDecision::NoMatch(
-            NoMatchReason::ActiveCounterexample
-        )))
+    let findings = [&finding];
+    let keys = [key];
+    let (view, safe) = live_network_report(&findings, &keys).unwrap();
+
+    let csv = evaluate_savings_batch(&view, &safe, &[accelerator, accelerator]).unwrap();
+    assert!(csv.starts_with(SAVINGS_CSV_HEADER));
+    assert_eq!(csv.lines().count(), 2);
+    assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+    assert!(!csv.contains("daily"));
+
+    assert_eq!(
+        assess(&firewall()).decision(),
+        CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+    );
+    assert_eq!(assess(&firewall()).savings(), None);
+
+    let mut missing_scope = accelerator;
+    missing_scope.observation = Some(ObservationEvidence::Rejected(
+        ObservationRejection::MissingScope,
     ));
-    assert!(evaluate_savings_batch(&attached_view, &attached_safe, &[firewall]).is_err());
+    assert!(evaluate_savings_batch(&view, &safe, &[missing_scope]).is_err());
 }
 
 #[test]
@@ -1265,9 +1170,9 @@ fn deployed_examples_are_isolated_through_public_consumer() {
     assert_eq!(deployed_batch[0].check_id(), CheckId::Accelerator);
     assert_eq!(deployed_batch[1].check_id(), CheckId::FirewallEndpoint);
     assert_eq!(deployed_batch[0].savings(), Some(100));
-    assert_eq!(deployed_batch[1].savings(), Some(100));
+    assert_eq!(deployed_batch[1].savings(), None);
     assert_eq!(deployed_batch[0].component().unwrap().amount(), 100);
-    assert_eq!(deployed_batch[1].component().unwrap().amount(), 100);
+    assert_eq!(deployed_batch[1].component(), None);
 
     for policy in POLICIES {
         let input = evidence(policy);
@@ -1279,7 +1184,14 @@ fn deployed_examples_are_isolated_through_public_consumer() {
         let mut other_input = input;
         other_input.check_id = other_id;
         let other = assess(&other_input);
-        assert_eq!(own.decision(), CoreDecision::Priced { amount: 100 });
+        assert_eq!(
+            own.decision(),
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::Priced { amount: 100 }
+            }
+        );
         assert_eq!(own.stable_id(), policy.id.stable_id());
         assert_eq!(own.subject(), input.subject);
         assert_eq!(own.interval(), input.interval);
@@ -1294,13 +1206,18 @@ fn deployed_examples_are_isolated_through_public_consumer() {
         let consumed = evaluate(&[input]).unwrap();
         assert_eq!(consumed.len(), 1);
         assert_eq!(consumed[0], own);
-        let component = consumed[0].component().unwrap();
-        assert_eq!(component.amount(), 100);
-        assert_eq!(component.quantity_scaled(), HOUR);
-        assert_eq!(component.rate_scaled(), 100);
-        assert_eq!(component.source_row(), 1);
-        assert_ne!(component.source_sha256(), &[0; 32]);
-        assert!(component.effective_start_ms() <= START_MS);
+        if policy.id == CheckId::FirewallEndpoint {
+            assert_eq!(consumed[0].component(), None);
+            assert_eq!(consumed[0].savings(), None);
+        } else {
+            let component = consumed[0].component().unwrap();
+            assert_eq!(component.amount(), 100);
+            assert_eq!(component.quantity_scaled(), HOUR);
+            assert_eq!(component.rate_scaled(), 100);
+            assert_eq!(component.source_row(), 1);
+            assert_ne!(component.source_sha256(), &[0; 32]);
+            assert!(component.effective_start_ms() <= START_MS);
+        }
     }
 }
 
@@ -1314,7 +1231,11 @@ fn unpriced_deployed_examples_have_explicit_reason_and_only_own_id() {
         assert_eq!(consumed[0].check_id(), policy.id);
         assert_eq!(
             consumed[0].decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::MissingPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::MissingPrice)
+            }
         );
         assert_eq!(consumed[0].component(), None);
         assert_eq!(consumed[0].savings(), None);
@@ -1329,19 +1250,27 @@ fn threshold_and_zero_boundaries_survive_the_consuming_boundary() {
             set_amount(&mut input, amount);
             let consumed = evaluate(&[input]).unwrap();
             assert_eq!(consumed.len(), 1);
-            let expected = match amount {
-                0 => CoreDecision::CredibleZero,
-                99 => CoreDecision::BelowThreshold { amount },
-                _ => CoreDecision::Priced { amount },
+            let expected = if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                match amount {
+                    0 => CoreDecision::CredibleZero,
+                    99 => CoreDecision::BelowThreshold { amount },
+                    _ => CoreDecision::Priced { amount },
+                }
             };
             assert_eq!(consumed[0].decision(), expected);
             assert_eq!(
                 consumed[0].component().map(|component| component.amount()),
-                Some(amount)
+                (policy.id == CheckId::Accelerator).then_some(amount)
             );
             assert_eq!(
                 consumed[0].savings(),
-                if amount >= 100 { Some(amount) } else { None }
+                if policy.id == CheckId::Accelerator && amount >= 100 {
+                    Some(amount)
+                } else {
+                    None
+                }
             );
         }
     }
@@ -1358,7 +1287,7 @@ fn exact_duplicates_and_source_reordering_publish_once_without_double_counting()
     assert_eq!(consumed[0].check_id(), CheckId::Accelerator);
     assert_eq!(consumed[1].check_id(), CheckId::FirewallEndpoint);
     let total: i128 = consumed.iter().filter_map(Assessment::savings).sum();
-    assert_eq!(total, 200);
+    assert_eq!(total, 100);
 }
 
 #[test]
@@ -1378,9 +1307,9 @@ fn same_subject_keeps_explicit_ids_independent() {
         .unwrap();
     assert_eq!(
         firewall_result.decision(),
-        CoreDecision::Priced { amount: 100 }
+        CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
     );
-    assert_eq!(firewall_result.savings(), Some(100));
+    assert_eq!(firewall_result.savings(), None);
     assert_eq!(
         accelerator_result.decision(),
         CoreDecision::NoMatch(NoMatchReason::IneligibleKind)
@@ -1492,7 +1421,10 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
         let valid = evidence(policy);
         let published = evaluate(&[valid]).unwrap();
         assert_eq!(published.len(), 1);
-        assert_eq!(published[0].savings(), Some(100));
+        assert_eq!(
+            published[0].savings(),
+            (policy.id == CheckId::Accelerator).then_some(100)
+        );
         let restore = || {
             let recovered = evaluate(&[valid]).unwrap();
             assert_eq!(recovered, published);
@@ -1514,7 +1446,11 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
         let adverse = evaluate(&[removed]).unwrap();
         assert_eq!(
             adverse[0].decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::MissingInterval)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::MissingInterval)
+            }
         );
         assert_eq!(adverse[0].component(), None);
         assert_eq!(adverse[0].savings(), None);
@@ -1525,8 +1461,7 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
             ObservationRejection::MissingScope,
         ));
         let unknown_scope = evaluate(&[missing_scope]).unwrap();
-        assert_eq!(
-            unknown_scope[0].decision(),
+    assert_eq!(unknown_scope[0].decision(),
             CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         assert_eq!(unknown_scope[0].component(), None);
@@ -1538,7 +1473,11 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
         let counterexample = evaluate(&[active]).unwrap();
         assert_eq!(
             counterexample[0].decision(),
-            CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+            }
         );
         assert_eq!(counterexample[0].component(), None);
         assert_eq!(counterexample[0].savings(), None);
@@ -1556,9 +1495,26 @@ fn protection_and_retention_block_only_cleanup_guidance() {
             let mut input = evidence(policy);
             input.protection = Some(protection);
             let result = assess(&input);
-            assert_eq!(result.decision(), CoreDecision::Priced { amount: 100 });
-            assert_eq!(result.cleanup_guidance(), CleanupGuidance::Blocked(block));
-            assert_eq!(result.savings(), Some(100));
+            assert_eq!(
+                result.decision(),
+                if policy.id == CheckId::FirewallEndpoint {
+                    CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+                } else {
+                    CoreDecision::Priced { amount: 100 }
+                }
+            );
+            assert_eq!(
+                result.cleanup_guidance(),
+                if policy.id == CheckId::FirewallEndpoint {
+                    CleanupGuidance::Withheld
+                } else {
+                    CleanupGuidance::Blocked(block)
+                }
+            );
+            assert_eq!(
+                result.savings(),
+                (policy.id == CheckId::Accelerator).then_some(100)
+            );
         }
     }
     for policy in POLICIES {
@@ -1567,7 +1523,11 @@ fn protection_and_retention_block_only_cleanup_guidance() {
         let result = assess(&input);
         assert_eq!(
             result.decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::UnknownProtection)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownProtection)
+            }
         );
         assert_eq!(result.cleanup_guidance(), CleanupGuidance::Withheld);
         assert_eq!(result.component(), None);
@@ -1575,10 +1535,7 @@ fn protection_and_retention_block_only_cleanup_guidance() {
     }
     let mut input = firewall();
     input.protection = Some(Protection::Unprotected);
-    assert_eq!(
-        assess(&input).cleanup_guidance(),
-        CleanupGuidance::Allowed(FIREWALL_POLICY.remediation())
-    );
+    assert_eq!(assess(&input).cleanup_guidance(), CleanupGuidance::Withheld);
 }
 
 #[test]
@@ -1595,7 +1552,11 @@ fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
         );
         assert_eq!(
             assess(&overflow).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            }
         );
 
         let mut inexact = evidence(policy);
@@ -1603,7 +1564,11 @@ fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
         let result = assess(&inexact);
         assert_eq!(
             result.decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            }
         );
         assert_eq!(result.component(), None);
         assert_eq!(result.savings(), None);
@@ -1653,7 +1618,11 @@ fn forged_detached_and_stale_records_never_publish() {
         detached_price.observation = Some(observation(policy, detached_subject, interval));
         assert_eq!(
             assess(&detached_price).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            }
         );
         assert_eq!(assess(&detached_price).savings(), None);
 
@@ -1668,7 +1637,11 @@ fn forged_detached_and_stale_records_never_publish() {
         );
         assert_eq!(
             assess(&stale).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            }
         );
         assert_eq!(assess(&stale).savings(), None);
 
@@ -1679,7 +1652,11 @@ fn forged_detached_and_stale_records_never_publish() {
         });
         assert_eq!(
             assess(&absolute).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidInterval)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidInterval)
+            }
         );
         assert_eq!(assess(&absolute).savings(), None);
 
@@ -1697,7 +1674,11 @@ fn forged_detached_and_stale_records_never_publish() {
         ));
         assert_eq!(
             assess(&wrong_service).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::NotAssessed(NotAssessedReason::InvalidPrice)
+            }
         );
         assert_eq!(assess(&wrong_service).savings(), None);
     }
@@ -1872,98 +1853,35 @@ fn missing_firewall_related_links_are_invalid() {
 }
 
 #[test]
-fn firewall_attachment_state_comes_from_complete_association_inventory() {
-    let valid = firewall();
-    let first = evaluate(&[valid]).unwrap();
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].decision(), CoreDecision::Priced { amount: 100 });
-
-    let mut attached = firewall();
-    let subject = attached.subject.unwrap();
-    let association =
-        FirewallEndpointAssociation::new(subject.related.firewall_id.unwrap(), subject.resource_id);
-    attached.observation = Some(observation_with_associations(
-        FIREWALL_POLICY,
-        subject,
-        interval(FIREWALL_POLICY),
-        ScopeOutcome::Complete,
-        7,
-        false,
-        false,
-        None,
-        Some(&[association]),
-    ));
-    // The caller-provided Unattached hint cannot override complete row evidence.
+fn complete_firewall_scope_without_bound_response_is_unknown() {
+    let input = firewall();
+    let result = assess(&input);
     assert_eq!(
-        attached.signal,
-        Some(Signal::Firewall(AttachmentState::Unattached))
-    );
-    let rejected = evaluate(&[attached]).unwrap();
-    assert_eq!(rejected.len(), 1);
-    assert_eq!(
-        rejected[0].decision(),
-        CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
-    );
-    assert_eq!(rejected[0].component(), None);
-    assert_eq!(rejected[0].savings(), None);
-    assert_eq!(rejected[0].cleanup_guidance(), CleanupGuidance::Withheld);
-
-    // Conflicting retry evidence rejects the complete batch instead of publishing its valid prefix.
-    assert_eq!(
-        evaluate(&[valid, attached]),
-        Err(BatchError::ConflictingEvidence {
-            check_id: CheckId::FirewallEndpoint,
-            subject: attached.subject,
-        })
-    );
-    assert_eq!(evaluate(&[valid]).unwrap()[0].savings(), Some(100));
-    assert_eq!(evaluate(&[attached]).unwrap()[0], rejected[0]);
-
-    let mut missing_inventory = firewall();
-    missing_inventory.observation = Some(observation_with_associations(
-        FIREWALL_POLICY,
-        subject,
-        interval(FIREWALL_POLICY),
-        ScopeOutcome::Complete,
-        7,
-        false,
-        false,
-        None,
-        None,
-    ));
-    assert_eq!(
-        assess(&missing_inventory).signal(),
+        result.signal(),
         Some(Signal::Firewall(AttachmentState::Unknown))
     );
     assert_eq!(
-        assess(&missing_inventory).decision(),
+        result.decision(),
         CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
     );
-    assert_eq!(assess(&missing_inventory).component(), None);
-    assert_eq!(assess(&missing_inventory).savings(), None);
-    assert_eq!(
-        assess(&missing_inventory).cleanup_guidance(),
-        CleanupGuidance::Withheld
-    );
-    let partial = observation_with_associations(
+    assert_eq!(result.component(), None);
+    assert_eq!(result.savings(), None);
+    assert_eq!(result.cleanup_guidance(), CleanupGuidance::Withheld);
+
+    let partial = observation_with_service_override(
         FIREWALL_POLICY,
-        subject,
+        input.subject.unwrap(),
         interval(FIREWALL_POLICY),
         ScopeOutcome::Partial,
         7,
         false,
         false,
         None,
-        Some(&[association]),
     );
-    let mut incomplete = firewall();
+    let mut incomplete = input;
     incomplete.observation = Some(partial);
     assert_eq!(assess(&incomplete).component(), None);
     assert_eq!(assess(&incomplete).savings(), None);
-    assert_eq!(
-        assess(&incomplete).cleanup_guidance(),
-        CleanupGuidance::Withheld
-    );
 }
 
 #[test]
