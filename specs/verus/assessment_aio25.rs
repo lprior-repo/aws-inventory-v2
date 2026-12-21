@@ -74,6 +74,17 @@ fn unknown_signal_state_never_becomes_pending()
     assert(classification == DeadlineClass::Unknown);
 }
 
+fn exact_checked_subtraction_boundaries() {
+    let min = deadline_decision::days_remaining(0, i64::MIN);
+    let max = deadline_decision::days_remaining(0, i64::MAX);
+    let under = deadline_decision::days_remaining(1, i64::MIN);
+    let over = deadline_decision::days_remaining(-1, i64::MAX);
+    assert(min == Some(i64::MIN));
+    assert(max == Some(i64::MAX));
+    assert(under == None);
+    assert(over == None);
+}
+
 fn main() {
 }
 
