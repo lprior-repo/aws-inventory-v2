@@ -601,7 +601,10 @@ fn daily_metric_adapter_rejects_gaps_wrong_units_and_active_values() -> Result<(
         rejected_partial_series(&provenance, &resource, start, &observations)?,
     ] {
         assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
-        assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+        assert_eq!(
+            finding.envelope().amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        );
     }
     let active = active_docdb_series(&provenance, &resource, start, &observations)?;
     assert!(active.protected);

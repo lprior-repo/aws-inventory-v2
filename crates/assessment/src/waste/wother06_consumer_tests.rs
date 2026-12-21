@@ -43,7 +43,7 @@ fn assert_unpriced_rows(
 fn expected_csv(rows: usize) -> String {
     let mut csv = SAVINGS_CSV_HEADER.to_owned();
     for _ in 0..rows {
-        csv.push_str(",USD,monthly,unknown\r\n");
+        csv.push_str("123456789012,,USD,monthly,unknown\r\n");
     }
     csv
 }
