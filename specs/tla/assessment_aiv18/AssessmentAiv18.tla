@@ -55,6 +55,13 @@ CandidateMetadataMatches ==
     candidateProvenance = PathProvenance(candidateEdges)
     /\ candidateEvidence = PathEvidence(candidateEdges)
     /\ CandidateEdgeMembership
+CandidateEdgeShapeMismatch ==
+    \E i \in 1..Len(candidateEdges):
+        IF i + 1 <= Len(candidateNodes)
+        THEN candidateEdges[i].from # candidateNodes[i]
+            \/ candidateEdges[i].to # candidateNodes[i + 1]
+            \/ ~candidateEdges[i].resolved
+        ELSE TRUE
 CandidateRouteMismatch ==
     IF Len(candidateNodes) = 0 THEN
         Len(candidateEdges) # 0 \/ ~CandidateMetadataMatches
@@ -62,12 +69,7 @@ CandidateRouteMismatch ==
         Len(candidateNodes) # Len(candidateEdges) + 1
         \/ candidateNodes[1] # sourceInput
         \/ candidateNodes[Len(candidateNodes)] # targetInput
-        \/ \E i \in 1..Len(candidateEdges):
-            IF i + 1 <= Len(candidateNodes)
-            THEN candidateEdges[i].from # candidateNodes[i]
-                \/ candidateEdges[i].to # candidateNodes[i + 1]
-                \/ ~candidateEdges[i].resolved
-            ELSE TRUE
+        \/ CandidateEdgeShapeMismatch
         \/ ~CandidateMetadataMatches
 AttemptOutputBytes == OutputBaseBytes + OutputEdgeBytes * Len(candidateEdges)
 AdvanceHead(queue) == <<[Head(queue) EXCEPT !.edgeIndex = @ + 1]>> \o Tail(queue)
