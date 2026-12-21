@@ -1345,9 +1345,6 @@ mod savings {
                 }
                 let amount_micros = u64::try_from(monthly_savings)
                     .map_err(|_| ProjectionError::AmountTooLarge)?;
-                if amount_micros % 10_000 != 0 {
-                    return Err(ProjectionError::UnprovenAmount);
-                }
                 let mut matching = amounts.iter()
                     .filter(|entry| entry.subject == assessment.subject);
                 let amount = matching.next().ok_or(ProjectionError::UnprovenAmount)?;
@@ -1391,7 +1388,7 @@ mod savings {
         }
         let amount_micros =
             u64::try_from(monthly_savings).map_err(|_| ProjectionError::AmountTooLarge)?;
-        if amount_micros % 10_000 != 0 || amount_to_micros(amount) != Some(amount_micros) {
+        if amount_to_micros(amount) != Some(amount_micros) {
             return Err(ProjectionError::UnprovenAmount);
         }
         let finding_view = view
@@ -1458,10 +1455,12 @@ mod savings {
         }
     }
 
+    /// Convert an exact decimal dollar amount to USD-micros without rounding.
+    /// Fractional digits beyond the sixth must be zero.
     fn amount_to_micros(amount: &str) -> Option<u64> {
         let (whole, fraction) = amount.split_once('.')?;
         if whole.is_empty()
-            || fraction.len() != 2
+            || fraction.is_empty()
             || amount.len() > crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES
         {
             return None;
@@ -1473,14 +1472,22 @@ mod savings {
             }
             total.checked_mul(10)?.checked_add(u64::from(digit))
         })?;
-        let cents = fraction.bytes().try_fold(0u64, |total, byte| {
+        let mut fraction_micros = 0u64;
+        for (index, byte) in fraction.bytes().enumerate() {
             let digit = byte.checked_sub(b'0')?;
-            if digit > 9 {
+            if digit > 9 || (index >= 6 && digit != 0) {
                 return None;
             }
-            total.checked_mul(10)?.checked_add(u64::from(digit))
-        })?;
-        dollars.checked_mul(1_000_000)?.checked_add(cents.checked_mul(10_000)?)
+            if index < 6 {
+                fraction_micros = fraction_micros
+                    .checked_mul(10)?
+                    .checked_add(u64::from(digit))?;
+            }
+        }
+        for _ in fraction.len().min(6)..6 {
+            fraction_micros = fraction_micros.checked_mul(10)?;
+        }
+        dollars.checked_mul(1_000_000)?.checked_add(fraction_micros)
     }
 }
 

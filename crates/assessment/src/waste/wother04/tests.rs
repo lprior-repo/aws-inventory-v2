@@ -1218,11 +1218,28 @@ mod tests {
         let unaligned_key = resource_key("ws-unaligned");
         let unaligned_view = view_for(&unaligned_finding, &unaligned_key);
         let unaligned_safe = safe_for(&unaligned_view);
+        let unaligned_csv = project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.001")
+            .expect("exact sub-cent USD-micros projection");
+        assert!(unaligned_csv.contains("0.001"));
         assert_eq!(
-            project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.001"),
+            project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.0000001"),
             Err(ProjectionError::UnprovenAmount),
-            "raw classification at sub-cent USD-micros is not publishable through the currency CSV boundary"
+            "an inexact sub-micro amount must not publish"
         );
+        let batch = assess_other_csv(
+            &[("ws-unaligned", evidence)],
+            rates(),
+            &unaligned_view,
+            &unaligned_safe,
+            &[BatchReportAmount {
+                subject: "ws-unaligned",
+                amount: "0.001",
+                currency: "USD",
+                period: BillingPeriod::Monthly,
+            }],
+        )
+        .expect("exact sub-cent batch projection");
+        assert!(batch.csv.contains("0.001"));
         let key = resource_key("ws-1");
         let finding = finding_for(&assessment, 10_000_000);
         let view = view_for(&finding, &key);

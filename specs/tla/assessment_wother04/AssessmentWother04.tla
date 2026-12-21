@@ -10,8 +10,8 @@ CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 \* Refinement: classify/check-specific priced quantity -> public Assessment; Evaluation history -> assess_other output;
 \* publication -> project_assessment_csv's existing SavingsRecommendationInput/encode_savings_csv path.
-\* Only positive u64-representable USD-micros amounts divisible by 10000 publish;
-\* an unaligned raw priced result remains an assessment with empty publication.
+\* Only positive u64-representable USD-micros amounts publish; the CSV boundary
+\* rejects decimal amounts that cannot be bound exactly without rounding.
 
 Checks == {"idle-workspace", "unused-directory"}
 WorkspaceStates == {"stopped", "running", "unknown"}
@@ -140,6 +140,7 @@ MissingSourceInput ==
 WrongAccountScopeInput ==
     Input("idle-workspace",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongAccountScopeRates)
+\* Synthetic sub-cent classifier fixture; not a production AWS price authority.
 IdlePricedInput ==
     Input("idle-workspace",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
@@ -393,7 +394,6 @@ PublicationAllowed(result) ==
     /\ result.classification = "priced"
     /\ result.savings > 0
     /\ result.savings <= U64Max
-    /\ result.savings \mod 10000 = 0
 
 PublishedSavings(result) ==
     IF PublicationAllowed(result) THEN <<result.savings>> ELSE <<>>
@@ -651,8 +651,8 @@ NoUnverifiedPublication ==
     /\ (PublicationAllowed(consumer_result) => publication = <<consumer_result.savings>>)
     /\ (~PublicationAllowed(consumer_result) => publication = <<>>)
     /\ (consumer_result = NoResult => publication = <<>>)
-    /\ ~PublicationAllowed(Result(IdlePricedInput))
-    /\ PublishedSavings(Result(IdlePricedInput)) = <<>>
+    /\ PublicationAllowed(Result(IdlePricedInput))
+    /\ PublishedSavings(Result(IdlePricedInput)) = <<1000>>
     /\ PublicationAllowed(Result(PublishableInput))
     /\ PublishedSavings(Result(PublishableInput)) = <<40000>>
     /\ PublicationAllowed(Result(PublishableExactWindowInput))
@@ -698,7 +698,7 @@ FailureWitness ==
     /\ publication = <<40000>>
     /\ publication # <<>>
     /\ publication_history = <<PublishedSavings(Result(IdlePricedInput)), <<>>, <<>>, <<>>, PublishedSavings(Result(PublishableInput))>>
-    /\ publication_history[1] = <<>>
+    /\ publication_history[1] = <<1000>>
     /\ publication_history[2] = <<>>
     /\ publication_history[3] = <<>>
     /\ publication_history[4] = <<>>
