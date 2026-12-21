@@ -271,6 +271,24 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         Err(RecommendationError::UnsupportedPriceUnit)
     ));
     assert!(output.is_empty());
+    let overflow_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::UnscheduledReservedCapacity,
+        svc(i128::MAX, Observed::Known(0), Some(2)),
+        price,
+        BillingPeriod::Monthly,
+        &mut output,
+    );
+    assert_eq!(
+        overflow_result.classification,
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+    assert_eq!(
+        overflow_result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::ArithmeticOverflow))
+    );
+    assert!(matches!(overflow_result.projection, Ok(None)));
+    assert!(output.is_empty());
     let mut ev = complete;
     ev.schedule_window_complete = false;
     assert_eq!(
@@ -932,6 +950,35 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         current_buffer == "caller-prefix768",
         "recovered memory projection did not append exactly the current amount",
+    )?;
+
+    let overflow_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        mem(i128::MAX, Observed::Known(0), Some(2)),
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        overflow_result.classification
+            == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        "overflowing current memory price was not rejected",
+    )?;
+    ensure(
+        overflow_result.eligibility
+            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                NotAssessedReason::ArithmeticOverflow,
+            )),
+        "overflowing current memory price remained eligible for projection",
+    )?;
+    ensure(
+        matches!(overflow_result.projection, Ok(None)),
+        "overflowing current memory price reached the savings consumer",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix768",
+        "overflowing current memory price changed prior caller output",
     )?;
 
     // A zero unit rate still yields a valid, exactly-zero priced classification;
