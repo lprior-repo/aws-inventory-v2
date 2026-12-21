@@ -614,6 +614,73 @@ fn threshold_exact_equality_flags_both_ids() {
     assert_eq!(findings[1].monthly_savings, 100);
 }
 
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10D_0003),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn pack_preserves_independent_threshold_results_for_both_ids(
+        metric_count in 0i128..=128,
+        alarm_count in 0i128..=128,
+        metric_threshold in 1i128..=1_000_000_000,
+        alarm_threshold in 1i128..=1_000_000_000,
+    ) {
+        let policy = CloudWatchPolicy {
+            metrics_flag_threshold: metric_threshold,
+            alarms_flag_threshold: alarm_threshold,
+            ..policy()
+        };
+        let inputs = [
+            PackInput {
+                check: CheckId::UnusedCustomMetrics,
+                subject: subject("metric/property"),
+                observed_at_ms: OBSERVED_AT_MS,
+                evidence: metric_evidence(metric_count),
+            },
+            PackInput {
+                check: CheckId::OrphanedPaidAlarms,
+                subject: subject("alarm/property"),
+                observed_at_ms: OBSERVED_AT_MS,
+                evidence: alarm_evidence(alarm_count),
+            },
+        ];
+        let mut expected = Vec::new();
+        let metric_cost = metric_count * 2_000_000;
+        let alarm_cost = alarm_count * 10_000_000;
+        if alarm_cost > 0 && alarm_cost >= alarm_threshold {
+            expected.push((
+                "wcloudwatch03.orphaned_paid_alarms",
+                "alarm/property",
+                alarm_cost,
+            ));
+        }
+        if metric_cost > 0 && metric_cost >= metric_threshold {
+            expected.push((
+                "wcloudwatch03.unused_custom_metrics",
+                "metric/property",
+                metric_cost,
+            ));
+        }
+
+        let PackOutcome::Published(findings) = evaluate_pack(&inputs, policy) else {
+            proptest::prop_assert!(false, "bounded complete evidence must not reject");
+            return Ok(());
+        };
+        let actual: Vec<_> = findings
+            .iter()
+            .map(|finding| (
+                finding.check_id,
+                finding.subject.resource_id.as_str(),
+                finding.monthly_savings,
+            ))
+            .collect();
+        proptest::prop_assert_eq!(actual, expected);
+    }
+}
+
 #[test]
 fn threshold_one_below_publishes_no_finding_not_an_error() {
     let mut p = policy();
