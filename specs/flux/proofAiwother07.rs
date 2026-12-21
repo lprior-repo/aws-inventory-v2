@@ -1,0 +1,97 @@
+#[path = "../../crates/assessment/src/waste/wother07/flux_core.rs"]
+mod flux_core;
+
+#[flux::sig(fn() -> i128[14])]
+pub fn memorydb_policy_lookback_window() -> i128 {
+    flux_core::memorydb_required_lookback_days()
+}
+
+#[flux::sig(fn() -> i128[7])]
+pub fn route53_policy_lookback_window() -> i128 {
+    flux_core::route53_required_lookback_days()
+}
+
+#[flux::sig(fn() -> i128[100])]
+pub fn memorydb_policy_cost_threshold_cents() -> i128 {
+    flux_core::memorydb_savings_threshold_cents()
+}
+
+#[flux::sig(fn() -> i128[50])]
+pub fn route53_policy_cost_threshold_cents() -> i128 {
+    flux_core::route53_savings_threshold_cents()
+}
+
+#[flux::sig(fn() -> i128[0])]
+pub fn memorydb_idle_limit_is_zero() -> i128 {
+    flux_core::memorydb_max_idle_signal()
+}
+
+#[flux::sig(fn() -> i128[0])]
+pub fn route53_idle_limit_is_zero() -> i128 {
+    flux_core::route53_max_idle_signal()
+}
+#[flux::sig(fn() -> bool[true])]
+pub fn memorydb_exact_observation_window_is_sufficient() -> bool {
+    flux_core::observation_window_is_sufficient(
+        flux_core::memorydb_required_lookback_days(),
+        flux_core::memorydb_required_lookback_days(),
+    )
+}
+
+#[flux::sig(fn(days: i128{days >= 0}, required_days: i128{required_days > 0}) -> bool[true])]
+pub fn observation_window_helper_obligation(days: i128, required_days: i128) -> bool {
+    !flux_core::observation_window_is_short(days, required_days) == (days >= required_days)
+}
+
+#[flux::sig(fn(days: i128{days >= 0}) -> bool[true])]
+pub fn memorydb_observation_window_helper_obligation(days: i128) -> bool {
+    observation_window_helper_obligation(days, flux_core::memorydb_required_lookback_days())
+}
+
+#[flux::sig(fn(days: i128{days >= 0}) -> bool[true])]
+pub fn route53_observation_window_helper_obligation(days: i128) -> bool {
+    observation_window_helper_obligation(days, flux_core::route53_required_lookback_days())
+}
+#[flux::sig(fn() -> bool[false])]
+pub fn memorydb_adjacent_short_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(
+        flux_core::memorydb_required_lookback_days() - 1,
+        flux_core::memorydb_required_lookback_days(),
+    )
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn memorydb_zero_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(0, flux_core::memorydb_required_lookback_days())
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn memorydb_negative_window_is_rejected() -> bool {
+    flux_core::observation_window_is_invalid(i128::MIN)
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn route53_exact_observation_window_is_sufficient() -> bool {
+    flux_core::observation_window_is_sufficient(
+        flux_core::route53_required_lookback_days(),
+        flux_core::route53_required_lookback_days(),
+    )
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn route53_adjacent_short_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(
+        flux_core::route53_required_lookback_days() - 1,
+        flux_core::route53_required_lookback_days(),
+    )
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn route53_zero_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(0, flux_core::route53_required_lookback_days())
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn route53_negative_window_is_rejected() -> bool {
+    flux_core::observation_window_is_invalid(i128::MIN)
+}
