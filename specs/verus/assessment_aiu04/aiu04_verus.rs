@@ -60,12 +60,11 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
         } else {
             4
         });
-        assert(
-            ownership::u04::decision::evidence_class_rank_spec(class)
-                > ownership::u04::decision::evidence_class_rank_spec(
-                ownership::u04::decision::EvidenceClass::VerifiedStack,
-            ),
+        let class_rank = ownership::u04::decision::evidence_class_rank_spec(class);
+        let verified_stack_rank = ownership::u04::decision::evidence_class_rank_spec(
+            ownership::u04::decision::EvidenceClass::VerifiedStack,
         );
+        assert(class_rank > verified_stack_rank);
         assert(!ownership::u04::decision::assignment_admitted_spec(class));
     }
 }
@@ -74,23 +73,8 @@ proof fn every_evidence_rank_is_bounded(class: ownership::u04::decision::Evidenc
     ensures
         ownership::u04::decision::evidence_class_rank_spec(class) <= 4,
 {
-    match class {
-        ownership::u04::decision::EvidenceClass::VerifiedMapping => assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == 0,
-        ),
-        ownership::u04::decision::EvidenceClass::VerifiedStack => assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == 1,
-        ),
-        ownership::u04::decision::EvidenceClass::Tag => assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == 2,
-        ),
-        ownership::u04::decision::EvidenceClass::Author => assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == 3,
-        ),
-        ownership::u04::decision::EvidenceClass::Missing => assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == 4,
-        ),
-    }
+    let rank = ownership::u04::decision::evidence_class_rank_spec(class);
+    assert(rank <= 4);
 }
 
 proof fn missing_class_is_the_typed_missing_rank()
@@ -99,15 +83,12 @@ proof fn missing_class_is_the_typed_missing_rank()
             ownership::u04::decision::evidence_class_spec(false, false, false, false),
         ) == 4,
 {
-    assert(
-        ownership::u04::decision::evidence_class_spec(false, false, false, false)
-            == ownership::u04::decision::EvidenceClass::Missing,
+    let missing_class = ownership::u04::decision::evidence_class_spec(false, false, false, false);
+    assert(missing_class == ownership::u04::decision::EvidenceClass::Missing);
+    let missing_rank = ownership::u04::decision::evidence_class_rank_spec(
+        ownership::u04::decision::EvidenceClass::Missing,
     );
-    assert(
-        ownership::u04::decision::evidence_class_rank_spec(
-            ownership::u04::decision::EvidenceClass::Missing,
-        ) == 4,
-    );
+    assert(missing_rank == 4);
 }
 
 fn main() {
