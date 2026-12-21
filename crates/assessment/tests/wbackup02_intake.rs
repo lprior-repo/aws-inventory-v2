@@ -1090,6 +1090,8 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
     );
 
     let redundant = RecoveryPointEvidence {
+        storage_rate_per_byte_month: Some(3),
+        copy_storage_rate_per_byte_month: Some(10),
         copy_region: Some(2),
         copy_region_dr_role: Some(false),
         copy_region_inventory_complete: Some(true),
