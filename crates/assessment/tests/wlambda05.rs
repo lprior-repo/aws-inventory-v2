@@ -377,6 +377,82 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
 }
 
 #[test]
+fn consumer_missing_invalid_and_policy_reasons_keep_precedence() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let arch_finding = finding(35, 75)?;
+    let arch_view = view_for(&arch_finding, &resource)?;
+    let base = request(&arch_finding, &resource);
+    let cases = [
+        (None, Some(-1), Some(10_001), -1, NotAssessedReason::MissingDuration),
+        (Some(200), None, Some(10_001), -1, NotAssessedReason::MissingRequests),
+        (Some(200), Some(10_000), None, -1, NotAssessedReason::MissingArchShare),
+        (Some(-2), Some(10_000), Some(10_000), -1, NotAssessedReason::InvalidQuantity),
+        (Some(200), Some(10_000), Some(10_000), -1, NotAssessedReason::InvalidPolicy),
+    ];
+    for (duration, requests, share, threshold, reason) in cases {
+        let mut request = base.clone();
+        let input = assert_at_mut(&mut request.inputs, 0)?;
+        input.evidence.duration_gb_seconds = duration;
+        input.evidence.requests = requests;
+        input.evidence.arch_share_scaled = share;
+        request.policy.arch_threshold = threshold;
+        let assessment = assess_lambda(&arch_view, &request);
+        require_eq!(
+            assert_at(assessment.items(), 0)?.classification,
+            inventory_assessment::waste::wlambda05::Classification::NotAssessed(reason)
+        );
+        let projected = current_recommendations(&arch_view, &assessment);
+        require_eq!(projected.len(), 1);
+        require_eq!(
+            projected[0].outcome,
+            SavingsOutcome::NotPriced { reason }
+        );
+        require!(savings_input(
+            &arch_view,
+            &assessment,
+            &projected[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none());
+    }
+
+    let alias_finding = alias_finding(36, 76)?;
+    let alias_view = view_for(&alias_finding, &resource)?;
+    for (age, reason) in [
+        (None, NotAssessedReason::MissingAliasAge),
+        (Some(-2), NotAssessedReason::InvalidQuantity),
+    ] {
+        let mut policy = LambdaPolicy::default_policy();
+        policy.alias_threshold = -1;
+        let mut request = alias_request_with_policy(&alias_finding, &resource, policy);
+        assert_at_mut(&mut request.inputs, 0)?.evidence.alias_age_days = age;
+        let assessment = assess_lambda(&alias_view, &request);
+        require_eq!(
+            assert_at(assessment.items(), 0)?.classification,
+            inventory_assessment::waste::wlambda05::Classification::NotAssessed(reason)
+        );
+        let projected = current_recommendations(&alias_view, &assessment);
+        require_eq!(projected.len(), 1);
+        require_eq!(
+            projected[0].outcome,
+            SavingsOutcome::NotPriced { reason }
+        );
+        require!(savings_input(
+            &alias_view,
+            &assessment,
+            &projected[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn consumer_supported_duration_without_rates_never_publishes() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     for (reference, duration, period) in [(11_u8, 100_i128, 51_u64), (12, 101, 52)] {
