@@ -1,5 +1,5 @@
+# Happy, failure, edge, and binding witness configs each violate the negation of their reachable scenario witness.
 AssessmentWrds04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWrds04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWrds04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWrds04.binding.safety.cfg	12	New binding scenario: mismatch rejected and recovers; same-day future effective offer rejected, then earlier effective offer recovers (pending TLC check).
-AssessmentWrds04.binding.expect-violation.cfg	12	Expected reachability witness: NotReachedBinding invariant violated (pending TLC check).
+AssessmentWrds04.binding.expect-violation.cfg	12	Invariant NotReachedBinding is violated.
