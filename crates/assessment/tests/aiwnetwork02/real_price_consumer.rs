@@ -7,9 +7,9 @@ use inventory_assessment::prices::p06::{
 };
 use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::waste::wnetwork02::{
-    BatchReportError, FixedAssessmentError, FixedAssessmentInput, PriceDecision, PriceProvenance,
-    UnpricedReason, assess_fixed, project_fixed_savings, project_fixed_savings_batch,
-    project_fixed_savings_with_assessment,
+    BatchReportError, CleanupBlock, FixedAssessmentError, FixedAssessmentInput, PriceDecision,
+    PriceProvenance, Protection, Retention, UnpricedReason, assess_fixed, project_fixed_savings,
+    project_fixed_savings_batch, project_fixed_savings_with_assessment,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -446,6 +446,83 @@ fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings()
         project(input, &key(NAT)),
         Some(expected_row("1.20", "known"))
     );
+}
+
+#[test]
+fn protected_or_retained_resources_block_cleanup_and_suppress_priced_savings() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let query = query(&region, specs());
+    for (id, expected) in [(NAT, 151_200_000_000), (ENDPOINT, 16_800_000_000)] {
+        let subject = if id == ENDPOINT {
+            Subject {
+                resource_id: "vpce-0123456789abcdef0",
+                ..SUBJECT
+            }
+        } else {
+            SUBJECT
+        };
+        let resource = if id == ENDPOINT {
+            ResourceKey {
+                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                ..key(id)
+            }
+        } else {
+            key(id)
+        };
+        let clear = FixedAssessmentInput {
+            id,
+            subject,
+            observation: observation_for_subject(id, subject),
+            index: &index,
+            query,
+        };
+        let priced = assess_fixed(clear).expect("valid zero-traffic fixture is priced");
+        assert_eq!(priced.savings_minor(), Some(expected));
+        assert!(project(clear, &resource).is_some());
+
+        for (protection, retention, expected_block) in [
+            (
+                Protection::Protected,
+                Retention::None,
+                CleanupBlock::Protected,
+            ),
+            (
+                Protection::None,
+                Retention::Retained,
+                CleanupBlock::Retained,
+            ),
+        ] {
+            let blocked = FixedAssessmentInput {
+                observation: Observation {
+                    protection: Some(protection),
+                    retention: Some(retention),
+                    ..observation_for_subject(id, subject)
+                },
+                ..clear
+            };
+            let report = project_fixed_savings_with_assessment(
+                blocked,
+                &resource,
+                EvidenceReference::from_bytes([7; 32]),
+                1_735_689_600_000,
+                true,
+            )
+            .expect("protected or retained assessment reaches report consumer");
+            assert!(matches!(
+                report.assessment,
+                Assessment::Match {
+                    matched: Match {
+                        decision: PriceDecision::CleanupBlocked(block),
+                        ..
+                    },
+                    ..
+                } if block == expected_block
+            ));
+            assert_eq!(report.assessment.savings_minor(), None);
+            assert_eq!(report.csv, Some(expected_row("", "unknown")));
+        }
+    }
 }
 
 #[test]
