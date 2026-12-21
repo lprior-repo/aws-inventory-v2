@@ -1,6 +1,6 @@
 use super::*;
 use crate::prices::p01::{Currency, PriceDate};
-use crate::prices::p02::PriceInstant;
+use crate::prices::p02::{PriceInstant, ingest_offer_file};
 use crate::prices::rate::RateQuery;
 use CheckId::{
     DuplicateOverlappingLoadBalancer as Duplicate, UnreferencedSharedListener as Listener,
@@ -13,6 +13,8 @@ use PriceMutation as P;
 use Protection as Prot;
 use UnpricedReason as U;
 use inventory_core::inventory::Region;
+use inventory_fleet_core::Partition;
+
 fn fixture_failure(message: &str) -> ! {
     std::panic::resume_unwind(Box::new(message.to_owned()))
 }
