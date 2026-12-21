@@ -148,7 +148,7 @@ pub fn project_savings_batch(
 
 #[cfg(test)]
 mod tests {
-    use super::super::decision::{CheckId, Classification, EndpointEvidence};
+    use super::super::decision::{CheckId, Classification, EndpointEvidence, NotAssessedReason};
     use super::{ProjectionError, project_savings_batch, project_savings_row};
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -160,6 +160,8 @@ mod tests {
     };
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngSeed, TestRunner};
     use std::error::Error;
 
     #[test]
@@ -631,6 +633,64 @@ mod tests {
             ),
             Err(ProjectionError::MissingAuthoritativeEvidence),
         );
+        let cases = (0u8..2, 0i128..170, 0i128..12, 1u64..4);
+        let mut runner = TestRunner::new(Config {
+            cases: 64,
+            rng_seed: RngSeed::Fixed(22_120_01),
+            ..Config::default()
+        });
+        runner.run(&cases, |(policy, hours, invocations, instances)| {
+            let (check, finding) = if policy == 0 {
+                (CheckId::IdleEndpoint, current)
+            } else {
+                (CheckId::OversizedInferenceMinimum, oversized)
+            };
+            let sample = EndpointEvidence {
+                invocations_per_minute: Some(invocations),
+                instance_hours_per_instance: Some(hours),
+                deployed_instances: Some(instances),
+                ..evidence
+            };
+            let expected = if hours > 168 {
+                Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                    NotAssessedReason::InvalidQuantity,
+                )))
+            } else {
+                let qualifying = match check {
+                    CheckId::IdleEndpoint => invocations == 0,
+                    CheckId::OversizedInferenceMinimum => {
+                        (1..=10).contains(&invocations) && instances > 1
+                    }
+                };
+                if !qualifying {
+                    Err(ProjectionError::NotPriced(Classification::NotEligible))
+                } else {
+                    let reducible_instances = match check {
+                        CheckId::IdleEndpoint => instances,
+                        CheckId::OversizedInferenceMinimum => instances - 1,
+                    };
+                    let savings = hours * i128::from(reducible_instances) * 1_000;
+                    if savings > 0 && savings >= 336_000 {
+                        Err(ProjectionError::MissingAuthoritativeEvidence)
+                    } else {
+                        Err(ProjectionError::NotPriced(Classification::BelowThreshold))
+                    }
+                }
+            };
+            prop_assert_eq!(
+                project_savings_row(
+                    check,
+                    &view,
+                    &safe,
+                    finding,
+                    sample,
+                    super::super::decision::RateQuote::unbound(Some(1_000)),
+                    336_000
+                ),
+                expected,
+            );
+            Ok(())
+        })?;
         assert_eq!(
             project_savings_batch(&view, &safe, &[]),
             Ok(crate::report::csv::savings::SAVINGS_CSV_HEADER.to_owned()),
