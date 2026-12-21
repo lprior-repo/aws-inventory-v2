@@ -402,6 +402,39 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
             };
             assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
             assert_eq!(assessment.decision, Decision::NotAssessed);
+            assert_eq!(first.items[0].publication(), None);
+
+            for (expected_reason, mutate) in
+                [(N::MissingInterval, 0u8), (N::MissingDependencySource, 1u8)]
+            {
+                let mut rejected_evidence = evidence;
+                match mutate {
+                    0 => rejected_evidence.interval = None,
+                    _ => rejected_evidence.dependency_source = None,
+                }
+                let rejected = assess_batch(&[rejected_evidence], &[own_price]).unwrap();
+                assert_eq!(rejected.items.len(), 1);
+                assert!(matches!(
+                    rejected.items[0],
+                    Item::Unknown { reason, .. } if reason == expected_reason
+                ));
+                assert_eq!(rejected.items[0].amount_minor(), None);
+                assert_eq!(rejected.items[0].publication(), None);
+                let rejected_report = assess_report(&[rejected_evidence], &[own_price]).unwrap();
+                assert_eq!(rejected_report.recommended_savings_minor, 0);
+                assert_eq!(rejected_report.items, rejected.items);
+                assert!(matches!(
+                    rejected.items[0],
+                    Item::Unknown { reason: actual, .. } if actual == expected_reason
+                ));
+
+                let recovered = assess_batch(&[evidence], &[own_price]).unwrap();
+                assert_eq!(recovered, first);
+                let recovered_report = assess_report(&[evidence], &[own_price]).unwrap();
+                assert_eq!(recovered_report.items[0].amount_minor(), None);
+                assert_eq!(recovered_report.recommended_savings_minor, 0);
+                assert_eq!(recovered_report.items[0].publication(), None);
+            }
         }
         let report = assess_report(&[evidence], &[own_price, other_price]).unwrap();
         assert_eq!(report.items, first.items);
