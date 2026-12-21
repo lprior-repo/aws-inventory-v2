@@ -380,6 +380,7 @@ AcceleratorPriceFailureWitness ==
 
 NotReachedAcceleratorPriceFailure == ~AcceleratorPriceFailureWitness
 
+
 PriceFailureWitness ==
     /\ Scenario = "price-failure"
     /\ phase = "done"

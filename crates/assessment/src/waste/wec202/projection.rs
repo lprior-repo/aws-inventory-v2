@@ -13,9 +13,8 @@ use super::{CheckId, Classification, NotAssessedReason, PriceBoundAssessment};
 use crate::snapshot::s03::ResourceIdentity;
 
 /// One per-subject finding handed to the projection by the consuming
-/// boundary. The subject ID is the stable deployed-instance identity; the
-/// check ID and classification come from a `classify` call on that subject's
-/// own evidence.
+/// boundary. Bound findings retain the complete canonical resource identity;
+/// pure findings use their caller-supplied subject ID without a scope.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Finding<'a> {
     identity: Option<ResourceIdentity<'a>>,
@@ -81,8 +80,11 @@ pub enum UnpricedReason {
     BelowThreshold,
 }
 
-/// Maximum encoded subject-ID length before the projection rejects the row.
-pub const MAX_SUBJECT_ID_DIGITS: usize = 39;
+/// Maximum canonical resource-ID length accepted by the inventory identity.
+pub const MAX_SUBJECT_ID_BYTES: usize = 4096;
+
+/// Maximum CSV payload width, allowing CSV quotes to double the 4096-byte ID.
+const MAX_ROW_BYTES: usize = 8704;
 
 /// Why a row cannot be projected at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,18 +101,20 @@ pub enum Wec202ProjectionError {
 
 /// The bounded, table-driven CSV row for one finding.
 ///
-/// Header order (mirrors the consuming savings boundary):
-/// `subject_id,check_id,priced,amount_cents,unpriced_reason`.
-const HEADER: &str = "subject_id,check_id,priced,amount_cents,unpriced_reason";
+/// Header retains the existing savings fields and appends canonical resource scope:
+/// Bound findings retain local `subject_id` and append `account_id`, `region`,
+/// and `resource_kind`; unbound findings leave those scope columns empty.
+const HEADER: &str =
+    "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind";
 
 /// Encode the savings CSV for a batch of findings.
 ///
 /// Deterministic pure transformation; no I/O. Exact duplicates for the same
-/// subject and check collapse to their first occurrence; conflicting results
-/// for that key reject the whole batch before any row is encoded. Distinct
-/// subjects or checks retain their own rows. The header is always emitted
-/// first. Unknown or partial evidence yields an explicit `unpriced_reason`,
-/// never an amount.
+/// scoped subject and check collapse to their first occurrence; conflicting
+/// results for that key reject the whole batch before any row is encoded.
+/// Distinct canonical identities or checks retain their own rows. The header
+/// is always emitted first. Unknown or partial evidence yields an explicit
+/// `unpriced_reason`, never an amount.
 pub fn encode_savings_csv_for_findings(
     findings: &[Finding<'_>],
 ) -> Result<String, Wec202ProjectionError> {
@@ -130,7 +134,9 @@ fn unique_findings(findings: &[Finding<'_>]) -> Result<Vec<&Finding<'_>>, Wec202
     let mut unique: Vec<&Finding<'_>> = Vec::new();
     for finding in findings {
         match unique.iter().find(|existing| {
-            existing.subject_id == finding.subject_id && existing.check == finding.check
+            existing.identity == finding.identity
+                && existing.subject_id == finding.subject_id
+                && existing.check == finding.check
         }) {
             Some(existing) if *existing == finding => {}
             Some(_) => return Err(Wec202ProjectionError::ConflictingFinding),
@@ -142,7 +148,11 @@ fn unique_findings(findings: &[Finding<'_>]) -> Result<Vec<&Finding<'_>>, Wec202
 
 /// Encode one bounded CSV row for a single finding.
 fn row_for(finding: &Finding<'_>) -> Result<String, Wec202ProjectionError> {
-    let subject = subject_id_text(&finding.subject_id)?;
+    let subject = csv_field(&subject_id_text(&finding.subject_id)?);
+    let (account, region, kind) = match finding.identity {
+        Some(identity) => (identity.account(), identity.region(), identity.kind()),
+        None => ("", "", ""),
+    };
     let (priced, amount, unpriced) = match finding.classification {
         Classification::Priced { monthly_savings } => {
             if monthly_savings <= 0 {
@@ -156,8 +166,7 @@ fn row_for(finding: &Finding<'_>) -> Result<String, Wec202ProjectionError> {
             }) {
                 return Err(Wec202ProjectionError::UnboundPricedFinding);
             }
-            // Bounds are already enforced: the subject ID encodes within
-            // MAX_SUBJECT_ID_DIGITS and any i128 encodes within 40 bytes.
+            // Bounds are already enforced by subject_id_text and the classifier.
             ("true", monthly_savings.to_string(), String::new())
         }
         Classification::BelowThreshold { .. } => {
@@ -175,14 +184,41 @@ fn row_for(finding: &Finding<'_>) -> Result<String, Wec202ProjectionError> {
             exclusion_text(exclusion).to_string(),
         ),
     };
-    Ok(format!(
-        "{},{},{},{},{}",
+    let row = format!(
+        "{},{},{},{},{},{},{},{}",
         subject,
         finding.check.as_str(),
         priced,
         amount,
-        unpriced
-    ))
+        unpriced,
+        csv_field(account),
+        csv_field(region),
+        csv_field(kind)
+    );
+    if row.len() > MAX_ROW_BYTES {
+        return Err(Wec202ProjectionError::RowTooLong);
+    }
+    Ok(row)
+}
+
+fn csv_field(value: &str) -> String {
+    if value
+        .bytes()
+        .any(|byte| matches!(byte, b',' | b'"' | b'\r' | b'\n'))
+    {
+        let mut field = String::with_capacity(value.len() + 2);
+        field.push('"');
+        for character in value.chars() {
+            if character == '"' {
+                field.push('"');
+            }
+            field.push(character);
+        }
+        field.push('"');
+        field
+    } else {
+        value.to_owned()
+    }
 }
 
 /// The explicit unpriced reason for a not-assessed classification.
@@ -209,12 +245,10 @@ fn exclusion_text(exclusion: super::Exclusion) -> &'static str {
     }
 }
 
-/// Bounded decimal encoding of the subject ID; negative IDs are rejected by
-/// the caller's contract, so only non-negative values reach the projection
-/// through `classify`-backed findings. A negative ID is still encoded safely
-/// (it cannot overflow the bound) to keep the projection total.
+/// Bounded encoding of the subject ID. Inventory identities admit at most
+/// 4096 bytes; unbound pure findings remain bounded by that same limit.
 fn subject_id_text(subject_id: &str) -> Result<String, Wec202ProjectionError> {
-    if subject_id.len() > MAX_SUBJECT_ID_DIGITS {
+    if subject_id.len() > MAX_SUBJECT_ID_BYTES {
         return Err(Wec202ProjectionError::RowTooLong);
     }
     Ok(subject_id.to_owned())
@@ -268,7 +302,7 @@ mod tests {
     fn header_is_always_emitted() {
         assert_eq!(
             encode_savings_csv_for_findings(&[]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n".to_owned())
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n".to_owned())
         );
     }
 
@@ -285,9 +319,10 @@ mod tests {
         );
         assert_eq!(
             encode_savings_csv_for_findings(&[finding]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-                 7,wec202.oversized_memory,false,,missing-observation\n"
-                .to_owned())
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "7,wec202.oversized_memory,false,,missing-observation,,,\n"
+            ).to_owned())
         );
     }
 
@@ -304,9 +339,10 @@ mod tests {
         );
         assert_eq!(
             encode_savings_csv_for_findings(&[finding]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-                 9,wec202.oversized_memory,false,,excluded-protection\n"
-                .to_owned())
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "9,wec202.oversized_memory,false,,excluded-protection,,,\n"
+            ).to_owned())
         );
     }
 
@@ -327,8 +363,8 @@ mod tests {
         };
         let actual = encode_savings_csv_for_findings(&[Finding::from_assessment(assessment)])
             .map_err(|error| format!("{error:?}"))?;
-        let expected = "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             101,wec202.oversized_memory,true,25000,\n";
+        let expected = "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n\
+             101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n";
         if actual != expected {
             return Err(format!("unexpected projection: {actual:?}"));
         }
@@ -384,10 +420,11 @@ mod tests {
         let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator]);
         assert_eq!(
             csv,
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             1,wec202.oversized_memory,false,,not-eligible\n\
-             2,wec202.underused_accelerator,false,,not-eligible\n"
-                .to_owned())
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "1,wec202.oversized_memory,false,,not-eligible,,,\n",
+                "2,wec202.underused_accelerator,false,,not-eligible,,,\n"
+            ).to_owned())
         );
     }
 
@@ -401,10 +438,11 @@ mod tests {
                 finding,
                 finding,
             ]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-                 1,wec202.oversized_memory,false,,not-eligible\n\
-                 2,wec202.oversized_memory,false,,not-eligible\n"
-                .to_owned())
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "1,wec202.oversized_memory,false,,not-eligible,,,\n",
+                "2,wec202.oversized_memory,false,,not-eligible,,,\n"
+            ).to_owned())
         );
     }
 
@@ -430,11 +468,95 @@ mod tests {
         );
         assert_eq!(
             encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-                 1,wec202.oversized_memory,false,,not-eligible\n\
-                 1,wec202.underused_accelerator,false,,not-eligible\n"
-                .to_owned())
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "1,wec202.oversized_memory,false,,not-eligible,,,\n",
+                "1,wec202.underused_accelerator,false,,not-eligible,,,\n"
+            ).to_owned())
         );
+    }
+
+    #[cfg(not(inventory_verus))]
+    #[test]
+    fn distinct_scoped_identities_keep_rows_and_same_scope_conflicts_in_both_orders()
+    -> Result<(), String> {
+        let first_identity =
+            ResourceIdentity::new("123456789012", "us-east-1", "aws::ec2::instance", "101")
+                .map_err(|error| error.to_string())?;
+        let second_identity =
+            ResourceIdentity::new("210987654321", "us-east-1", "aws::ec2::instance", "101")
+                .map_err(|error| error.to_string())?;
+        let third_identity =
+            ResourceIdentity::new("123456789012", "us-west-2", "aws::ec2::instance", "101")
+                .map_err(|error| error.to_string())?;
+        let priced = |identity| {
+            let digest = super::super::resource_identity_digest(&identity);
+            Finding::from_assessment(PriceBoundAssessment {
+                identity,
+                resource_identity_digest: digest,
+                check: CheckId::OversizedMemory,
+                classification: Classification::Priced {
+                    monthly_savings: 25_000,
+                },
+            })
+        };
+        let first = priced(first_identity);
+        let second = priced(second_identity);
+        let expected = concat!(
+            "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+            "101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n",
+            "101,wec202.oversized_memory,true,25000,,210987654321,us-east-1,aws::ec2::instance\n"
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[first, second]),
+            Ok(expected.to_owned())
+        );
+        let reverse_expected = concat!(
+            "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+            "101,wec202.oversized_memory,true,25000,,210987654321,us-east-1,aws::ec2::instance\n",
+            "101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n"
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[second, first]),
+            Ok(reverse_expected.to_owned())
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[first, first]),
+            Ok(concat!(
+                "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
+                "101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n"
+            ).to_owned())
+        );
+        let third = priced(third_identity);
+        let third_csv = encode_savings_csv_for_findings(&[first, third]).unwrap();
+        assert!(third_csv.contains(
+            "101,wec202.oversized_memory,true,25000,,123456789012,us-west-2,aws::ec2::instance\n"
+        ));
+        let adverse = Finding::from_assessment(PriceBoundAssessment {
+            identity: first_identity,
+            resource_identity_digest: super::super::resource_identity_digest(&first_identity),
+            check: CheckId::OversizedMemory,
+            classification: Classification::Excluded(Exclusion::Protection),
+        });
+        assert_eq!(
+            encode_savings_csv_for_findings(&[first, adverse]),
+            Err(Wec202ProjectionError::ConflictingFinding)
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[adverse, first]),
+            Err(Wec202ProjectionError::ConflictingFinding)
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[first, first]),
+            encode_savings_csv_for_findings(&[first])
+        );
+        assert_eq!(
+            encode_savings_csv_for_findings(&[adverse, adverse]),
+            encode_savings_csv_for_findings(&[adverse])
+        );
+        assert!(encode_savings_csv_for_findings(&[adverse]).is_ok());
+        assert!(encode_savings_csv_for_findings(&[first]).is_ok());
+        Ok(())
     }
 
     #[test]
