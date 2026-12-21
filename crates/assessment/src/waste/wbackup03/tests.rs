@@ -612,7 +612,6 @@ fn stale_ami_empty_chain_without_creation_date_is_not_assessed() {
 
     let mut overridden = ev;
     overridden.newest_snapshot_epoch_day = Observed::Known(20_000);
-    overridden.chain_nonempty = Observed::Known(true);
     let result = evaluate_wbackup03(&overridden);
     assert_eq!(
         result.disposition,

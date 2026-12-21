@@ -222,7 +222,10 @@ pub fn classify_stale_ami(
         (Observed::Missing | Observed::Partial, _) => return CoreOutcome::MissingChainWindowStart,
         (_, Observed::Missing | Observed::Partial) => return CoreOutcome::MissingChainWindowEnd,
     };
-    if i128::from(end) - i128::from(start) < i128::from(STALE_AMI_AGE_DAYS) {
+    if !i128::from(end)
+        .checked_sub(i128::from(start))
+        .is_some_and(|days| days >= i128::from(STALE_AMI_AGE_DAYS))
+    {
         return CoreOutcome::IncompleteChainCoverage {
             window_end_epoch_day: end,
         };
@@ -322,10 +325,16 @@ fn bytes_equal(left: &[u8], right: &[u8]) -> bool {
         decreases left.len() - index,
     ))]
     while index < left.len() {
-        if left[index] != right[index] {
+        let (Some(left_byte), Some(right_byte)) = (left.get(index), right.get(index)) else {
+            return false;
+        };
+        if left_byte != right_byte {
             return false;
         }
-        index += 1;
+        let Some(next_index) = index.checked_add(1) else {
+            return false;
+        };
+        index = next_index;
     }
     #[cfg(inventory_verus)]
     proof! {
@@ -370,10 +379,14 @@ pub(crate) fn duplicate_rule_pair_count(
         decreases rule_ids.len() - validation_index,
     ))]
     while validation_index < rule_ids.len() {
-        if rule_ids[validation_index].is_empty()
-            || frequencies[validation_index].is_empty()
-            || expressions[validation_index].is_empty()
-        {
+        let (Some(rule_id), Some(frequency), Some(expression)) = (
+            rule_ids.get(validation_index),
+            frequencies.get(validation_index),
+            expressions.get(validation_index),
+        ) else {
+            return (false, -1);
+        };
+        if rule_id.is_empty() || frequency.is_empty() || expression.is_empty() {
             #[cfg(inventory_verus)]
             proof! {
                 assert(!duplicate_rule_pair_count_is_valid(rule_ids@, frequencies@, expressions@));
@@ -390,7 +403,12 @@ pub(crate) fn duplicate_rule_pair_count(
             decreases validation_index - prior,
         ))]
         while prior < validation_index {
-            if bytes_equal(&rule_ids[validation_index], &rule_ids[prior]) {
+            let (Some(current_rule_id), Some(prior_rule_id)) =
+                (rule_ids.get(validation_index), rule_ids.get(prior))
+            else {
+                return (false, -1);
+            };
+            if bytes_equal(current_rule_id, prior_rule_id) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(bytes_equal_spec(
@@ -407,7 +425,10 @@ pub(crate) fn duplicate_rule_pair_count(
                 }
                 return (false, -1);
             }
-            prior += 1;
+            let Some(next_prior) = prior.checked_add(1) else {
+                return (false, -1);
+            };
+            prior = next_prior;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -425,7 +446,10 @@ pub(crate) fn duplicate_rule_pair_count(
                 }
             }
         }
-        validation_index += 1;
+        let Some(next_validation_index) = validation_index.checked_add(1) else {
+            return (false, -1);
+        };
+        validation_index = next_validation_index;
     }
     #[cfg(inventory_verus)]
     proof! {
@@ -477,8 +501,18 @@ pub(crate) fn duplicate_rule_pair_count(
             decreases rule_ids.len() - next,
         ))]
         while next < rule_ids.len() {
-            let frequency_matches = bytes_equal(&frequencies[index], &frequencies[next]);
-            let expression_matches = bytes_equal(&expressions[index], &expressions[next]);
+            let (Some(current_frequency), Some(next_frequency)) =
+                (frequencies.get(index), frequencies.get(next))
+            else {
+                return (false, -1);
+            };
+            let (Some(current_expression), Some(next_expression)) =
+                (expressions.get(index), expressions.get(next))
+            else {
+                return (false, -1);
+            };
+            let frequency_matches = bytes_equal(current_frequency, next_frequency);
+            let expression_matches = bytes_equal(current_expression, next_expression);
             if frequency_matches && expression_matches {
                 #[cfg(inventory_verus)]
                 proof! {
@@ -501,7 +535,10 @@ pub(crate) fn duplicate_rule_pair_count(
                 };
                 count = incremented;
             }
-            next += 1;
+            let Some(next_position) = next.checked_add(1) else {
+                return (false, -1);
+            };
+            next = next_position;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -515,7 +552,10 @@ pub(crate) fn duplicate_rule_pair_count(
         if count > max_count {
             max_count = count;
         }
-        index += 1;
+        let Some(next_index) = index.checked_add(1) else {
+            return (false, -1);
+        };
+        index = next_index;
     }
     let Ok(maximum) = i64::try_from(max_count) else {
         return (false, -1);
@@ -602,7 +642,10 @@ pub(crate) fn classify_duplicate_schedules(
             return CoreOutcome::MissingBackupPlanWindowEnd;
         }
     };
-    if i128::from(end) - i128::from(start) < i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS) {
+    if !i128::from(end)
+        .checked_sub(i128::from(start))
+        .is_some_and(|days| days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS))
+    {
         return CoreOutcome::IncompletePlanCoverage {
             window_end_epoch_day: end,
         };
@@ -854,8 +897,11 @@ mod native {
                             (ev.window_start_epoch_day, ev.window_end_epoch_day),
                             (Observed::Known(start), Observed::Known(end))
                                 if start <= end
-                                    && i128::from(end) - i128::from(start)
-                                        >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
+                            && i128::from(end)
+                                .checked_sub(i128::from(start))
+                                .is_some_and(|days| {
+                                    days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
+                                })
                         );
                     (
                         false,

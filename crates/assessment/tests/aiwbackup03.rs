@@ -105,7 +105,7 @@ fn stale_ami_exact_threshold_either_side() {
 
     assert_eq!(evaluate_wbackup03(&valid_ev), valid);
 
-    let mut repeated_rule_identity = valid_ev.clone();
+    let mut repeated_rule_identity = plan(DUPLICATE_SCHEDULE_COUNT);
     repeated_rule_identity
         .subject_id
         .push_str("-duplicate-rule-id");
@@ -269,15 +269,25 @@ fn duplicate_schedules_exact_threshold_either_side() {
     let conflict = evaluate_pack(&[valid_ev.clone(), conflicting.clone()]);
     assert_eq!(conflict.len(), 1);
     assert_eq!(
-        conflict[0].disposition,
+        conflict.first().map(|result| result.disposition),
+        Some(Disposition::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))
+    );
+    let Some(conflict_result) = conflict.first() else {
+        assert_eq!(conflict.len(), 1);
+        return;
+    };
+    assert_eq!(
+        conflict_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
     );
-    assert_eq!(conflict[0].evidence.occurrence_count, None);
+    assert_eq!(conflict_result.evidence.occurrence_count, None);
     assert_eq!(
-        conflict[0].economic_effect,
+        conflict_result.economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
     );
-    assert_eq!(conflict[0].remediation, None);
+    assert_eq!(conflict_result.remediation, None);
     assert_eq!(
         evaluate_pack(&[conflicting.clone(), valid_ev.clone()]),
         conflict
@@ -286,7 +296,10 @@ fn duplicate_schedules_exact_threshold_either_side() {
         evaluate_pack(&[valid_ev.clone(), conflicting, valid_ev.clone()]),
         conflict
     );
-    assert_eq!(evaluate_pack(&[valid_ev.clone()]), vec![valid.clone()]);
+    assert_eq!(
+        evaluate_pack(std::slice::from_ref(&valid_ev)),
+        vec![valid.clone()]
+    );
 
     let mut missing = valid_ev.clone();
     missing.schedule_pairs = Observed::Missing;
