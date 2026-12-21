@@ -95,7 +95,10 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         .and_then(|tail| tail.split('-').next())
         .ok_or("second SVG resource identity missing")?;
     ensure(text.contains(identity), "first SVG identity missing")?;
-    ensure(text.contains(second_identity), "second SVG identity missing")?;
+    ensure(
+        text.contains(second_identity),
+        "second SVG identity missing",
+    )?;
     ensure(
         text.contains("123456789012 / us-east-1 / aws::ec2::Instance / i-12345678"),
         "resource details missing",
@@ -128,7 +131,10 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
     let oversized = graph(&long_nodes)?;
     publication.replace(&oversized, PdfLimits::maximum())?;
     let required = publication.bytes().ok_or("oversized PDF missing")?.len();
-    ensure(required > 1024, "oversized PDF did not exceed minimum limit")?;
+    ensure(
+        required > 1024,
+        "oversized PDF did not exceed minimum limit",
+    )?;
     let one_byte_short = required.checked_sub(1).ok_or("PDF size underflow")?;
     let rejection = publication.replace(&oversized, PdfLimits::new(one_byte_short, 2)?);
     ensure(
