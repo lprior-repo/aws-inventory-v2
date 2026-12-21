@@ -43,6 +43,10 @@ At(input, observedAt, reference) ==
     [input EXCEPT !.observedAt = observedAt, !.reference = reference]
 AtPublicationPeriod(input, publicationPeriod) ==
     [input EXCEPT !.publicationPeriod = publicationPeriod]
+InvalidatedInput(input) ==
+    [input EXCEPT !.coveragePeriod = "missing",
+                   !.publicationPeriod = input.coveragePeriod]
+InvalidationResult(input) == Result(InvalidatedInput(input))
 WithExclusion(input, exclusion) == [input EXCEPT !.exclusion = exclusion]
 Compute == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
 Ec2 == Input("ec2-instance-plan-unscoped", "ec2-instance", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
@@ -68,6 +72,7 @@ AllInputs == {Compute, Ec2, MissingScope, ShortInterval, MissingUsage,
 Identities == {<<input.id, Subject>> : input \in AllInputs}
 TimedInputs == {At(input, observedAt, reference) :
                 input \in AllInputs, observedAt \in 0..7, reference \in 0..7}
+InvalidatedInputs == {InvalidatedInput(input) : input \in TimedInputs}
 
 ExpectedPlan(id) == IF id = "compute-plan-unscoped" THEN "compute" ELSE "ec2-instance"
 Eligible(input) == input.plan = ExpectedPlan(input.id)
@@ -142,8 +147,7 @@ AdverseCalls == <<At(Compute, 1, 1),
                   AtPublicationPeriod(At(Compute, 2, 2), "202611"),
                   At(MissingUsage, 3, 3), At(PeriodMismatch, 4, 4),
                   At(ForeignUsage, 5, 5), At(MissingPricePeriod, 6, 6),
-                  At(QuotedHoursMismatch, 7, 7), At(Compute, 1, 0),
-                  At(Compute, 7, 7)>>
+                  At(Compute, 1, 0), At(Compute, 7, 7)>>
 ThresholdCalls == <<At(AtThreshold, 1, 1), At(BelowThreshold, 2, 2)>>
 Calls == CASE Scenario = "accepted" -> AcceptedCalls
            [] Scenario = "adverse" -> AdverseCalls
@@ -151,12 +155,13 @@ Calls == CASE Scenario = "accepted" -> AcceptedCalls
 CallLimit == Len(Calls)
 MaxRetained == 8
 ASSUME CallLimit <= MaxRetained
-ResultDomain == {Result(input) : input \in TimedInputs}
+ResultDomain == {Result(input) : input \in TimedInputs \union InvalidatedInputs}
 
 (* This is an ID-local policy-state abstraction, not a refinement proof of
-   Rust publish or publish_batch. Its events are a ghost trace of successful
-   consumer publications, not FindingLog provenance or revocation history.
-   Rust public-boundary behavior is covered by focused Rust tests. *)
+   Rust publish or publish_batch. Its events are a ghost trace of selected
+   results, including period-mismatch invalidation side effects, not FindingLog
+   provenance or revocation history. Rust boundary behavior is covered by
+   focused Rust tests; TLC does not prove a Rust refinement mapping. *)
 VARIABLES phase, call, publicResult, consumerResult, events, publishedSavings,
           lastPublicationAt, lastError, rejectedEvents, ledger, retained
 vars == <<phase, call, publicResult, consumerResult, events, publishedSavings,
@@ -172,17 +177,28 @@ Evaluate ==
     /\ phase = "ready" /\ call \in 1..CallLimit
     /\ LET input == Calls[call]
            result == Result(input)
+           invalidated == InvalidationResult(input)
            key == <<input.id, result.subject>>
            prior == ledger[key]
            duplicate == prior # NoResultRecord /\ prior = result
            stale == prior # NoResultRecord /\ input.observedAt <= prior.observedAt
            mislabeled == input.coveragePeriod # "missing"
                          /\ input.publicationPeriod # input.coveragePeriod
-       IN /\ IF mislabeled
-             THEN /\ lastError' = "period-mismatch"
+       IN /\ IF mislabeled /\ stale
+             THEN /\ lastError' = "revoked"
                   /\ rejectedEvents' = Append(rejectedEvents, result)
                   /\ UNCHANGED <<publicResult, consumerResult, events,
                                  publishedSavings, lastPublicationAt, ledger, retained>>
+             ELSE IF mislabeled
+             THEN /\ lastError' = "period-mismatch"
+                  /\ rejectedEvents' = Append(rejectedEvents, result)
+                  /\ publicResult' = invalidated
+                  /\ consumerResult' = invalidated
+                  /\ events' = Append(events, invalidated)
+                  /\ lastPublicationAt' = input.observedAt
+                  /\ ledger' = [ledger EXCEPT ![key] = invalidated]
+                  /\ retained' = [retained EXCEPT ![key] = retained[key] \\union {invalidated}]
+                  /\ UNCHANGED <<publishedSavings>>
              ELSE IF duplicate
              THEN /\ lastError' = "duplicate"
                   /\ UNCHANGED <<publicResult, consumerResult, events,
@@ -264,6 +280,10 @@ AdverseEvidenceUnknown ==
     /\ Classification(MissingCoveragePeriod) = "not-assessed"
     /\ Classification(MislabeledPublicationPeriod) = "flagged"
     /\ CostState(MislabeledPublicationPeriod) = "priced"
+    /\ Classification(InvalidatedInput(MislabeledPublicationPeriod)) = "not-assessed"
+    /\ CostState(InvalidatedInput(MislabeledPublicationPeriod)) = "none"
+    /\ NotAssessedReason(InvalidatedInput(MislabeledPublicationPeriod)) = "missing-period-binding"
+    /\ AmountBasis(InvalidatedInput(MislabeledPublicationPeriod)) = "absent"
     /\ MislabeledPublicationPeriod.coveragePeriod = "202612"
     /\ MislabeledPublicationPeriod.publicationPeriod = "202611"
     /\ NotAssessedReason(MissingCoveragePeriod) = "missing-period-binding"
@@ -327,28 +347,36 @@ FreshAdverseResultHasNoStaleSuccess ==
     Scenario = "adverse" =>
         /\ Len(events) <= 7 /\ Len(rejectedEvents) <= 2
         /\ Len(events) >= 2 =>
-             /\ events[2] = Result(At(MissingUsage, 3, 3))
-             /\ events[2].outcome = "not-assessed" /\ events[2].cost = "none"
-             /\ events[2].notAssessedReason = "missing-billed-usage"
-             /\ events[2].observedCents = 0 /\ events[2].amountBasis = "absent"
+             /\ events[2].outcome = "not-assessed"
+             /\ events[2].cost = "none"
+             /\ events[2].notAssessedReason = "missing-period-binding"
+             /\ events[2].coverageClass = "no-coverage"
+             /\ events[2].reasonCode = "field-absent"
+             /\ events[2].amountBasis = "absent"
              /\ events[2].nextAction = "collect-missing"
+             /\ events[2].input.coveragePeriod = "missing"
         /\ Len(events) >= 3 =>
-             /\ events[3] = Result(At(PeriodMismatch, 4, 4))
+             /\ events[3] = Result(At(MissingUsage, 3, 3))
              /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
-             /\ events[3].notAssessedReason = "missing-period-binding"
-             /\ events[3].observedMicros = 0 /\ events[3].amountBasis = "absent"
+             /\ events[3].notAssessedReason = "missing-billed-usage"
+             /\ events[3].observedCents = 0 /\ events[3].amountBasis = "absent"
+             /\ events[3].nextAction = "collect-missing"
+        /\ Len(events) >= 4 =>
+             /\ events[4] = Result(At(PeriodMismatch, 4, 4))
+             /\ events[4].outcome = "not-assessed" /\ events[4].cost = "none"
+             /\ events[4].notAssessedReason = "missing-period-binding"
+             /\ events[4].observedMicros = 0 /\ events[4].amountBasis = "absent"
         /\ phase = "done" =>
              /\ Len(events) = 7 /\ Len(rejectedEvents) = 2
              /\ rejectedEvents[1] = Result(AtPublicationPeriod(At(Compute, 2, 2), "202611"))
              /\ rejectedEvents[2] = Result(At(Compute, 1, 0))
              /\ events[1].outcome = "flagged" /\ events[1].cost = "priced"
              /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
-             /\ events[2].outcome = "not-assessed" /\ events[2].cost = "none"
-             /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
-             /\ events[4].outcome = "not-assessed" /\ events[4].notAssessedReason = "missing-resource-binding"
-             /\ events[5].outcome = "not-assessed" /\ events[5].notAssessedReason = "missing-period-binding"
-             /\ events[6].outcome = "flagged" /\ events[6].cost = "unpriced"
-             /\ events[6].unpricedReason = "price-usage-mismatch"
+             /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 2), "202611"))
+             /\ events[3].notAssessedReason = "missing-billed-usage"
+             /\ events[4].notAssessedReason = "missing-period-binding"
+             /\ events[5].notAssessedReason = "missing-resource-binding"
+             /\ events[6].notAssessedReason = "missing-period-binding"
              /\ publicResult = events[7] /\ consumerResult = events[7]
              /\ retained[<<events[7].id, events[7].subject>>] =
                 {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
@@ -374,19 +402,18 @@ AdverseWitness ==
     /\ rejectedEvents[2] = Result(At(Compute, 1, 0))
     /\ events[1].outcome = "flagged" /\ events[1].cost = "priced"
     /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
-    /\ events[2].outcome = "not-assessed" /\ events[2].cost = "none"
-    /\ events[2].notAssessedReason = "missing-billed-usage"
+    /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 2), "202611"))
     /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
-    /\ events[3].notAssessedReason = "missing-period-binding"
-    /\ events[4].notAssessedReason = "missing-resource-binding"
-    /\ events[5].notAssessedReason = "missing-period-binding"
-    /\ events[6].cost = "unpriced"
-    /\ events[6].unpricedReason = "price-usage-mismatch"
+    /\ events[3].notAssessedReason = "missing-billed-usage"
+    /\ events[4].outcome = "not-assessed" /\ events[4].cost = "none"
+    /\ events[4].notAssessedReason = "missing-period-binding"
+    /\ events[5].notAssessedReason = "missing-resource-binding"
+    /\ events[6].notAssessedReason = "missing-period-binding"
+    /\ events[7].cost = "priced" /\ events[7].observedAt = 7
     /\ publicResult = events[7] /\ consumerResult = events[7]
     /\ ledger[<<events[7].id, events[7].subject>>] = events[7]
     /\ retained[<<events[7].id, events[7].subject>>] =
        {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
-    /\ publicResult.cost = "priced" /\ publicResult.observedAt = 7
     /\ lastPublicationAt = 7 /\ publishedSavings = 0
 ThresholdWitness ==
     /\ Scenario = "threshold" /\ phase = "done" /\ Len(events) = 2

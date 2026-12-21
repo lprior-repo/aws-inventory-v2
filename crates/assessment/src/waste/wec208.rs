@@ -409,9 +409,10 @@ pub struct PublicationRequest<'a> {
 
 /// Assess and publish a batch through the canonical finding log and CSV
 /// encoder. Each row is evaluated independently and replaces only its own
-/// (check, subject) identity. Period bindings are preflighted before any row
-/// is published, so a mismatched period cannot leave a partially published
-/// batch. Other publication failures stop at the failing row.
+/// (check, subject) identity. Period bindings are preflighted before any valid
+/// row is published. A mismatched row records a missing-period result for its
+/// identity before returning the mismatch error; earlier valid rows are not
+/// partially published and stale priced evidence is not left selected.
 pub fn publish_batch<'a>(
     requests: &[PublicationRequest<'a>],
     log: &mut FindingLog,
@@ -422,6 +423,13 @@ pub fn publish_batch<'a>(
                 Some(coverage_period),
                 request.observation.period,
             ) {
+                invalidate_mislabeled_observation(
+                    request.id,
+                    request.evidence,
+                    request.observation,
+                    coverage_period,
+                    log,
+                )?;
                 return Err(PublicationError::ObservationPeriodMismatch {
                     observation_period: request.observation.period,
                     coverage_period,
@@ -444,9 +452,10 @@ pub fn publish_batch<'a>(
     Ok(output)
 }
 
-/// Assess and publish one ID through the canonical finding log. Every outcome
-/// replaces only its own subject identity; strictly newer evidence can recover
-/// an earlier adverse result without allowing stale replay to restore it.
+/// Assess and publish one ID through the canonical finding log. A publication
+/// period mismatch records a missing-period result for that identity before
+/// returning the error, so it cannot leave previously selected priced evidence
+/// active. A strictly newer valid observation can recover that result.
 pub fn publish<'a>(
     id: CheckId,
     evidence: &'a Evidence<'a>,
@@ -455,6 +464,7 @@ pub fn publish<'a>(
 ) -> Result<Option<String>, PublicationError> {
     if let Some(coverage_period) = evidence.coverage_period {
         if !decision::publication_period_matches(Some(coverage_period), observation.period) {
+            invalidate_mislabeled_observation(id, evidence, observation, coverage_period, log)?;
             return Err(PublicationError::ObservationPeriodMismatch {
                 observation_period: observation.period,
                 coverage_period,
@@ -534,7 +544,7 @@ pub fn publish<'a>(
         observation.period,
         envelope,
     )?;
-    match log.retract_subject(&finding)? {
+    match log.record(&finding)? {
         DedupOutcome::Added | DedupOutcome::Replaced { .. } => {
             let key = finding.observation_key();
             let retained = log
@@ -547,6 +557,22 @@ pub fn publish<'a>(
         DedupOutcome::Duplicate { observation_key } => {
             Err(PublicationError::DuplicateObservation(observation_key))
         }
+    }
+}
+
+fn invalidate_mislabeled_observation<'a>(
+    id: CheckId,
+    evidence: &'a Evidence<'a>,
+    mut observation: PublicationMetadata,
+    coverage_period: u64,
+    log: &mut FindingLog,
+) -> Result<(), PublicationError> {
+    let mut unknown = *evidence;
+    unknown.coverage_period = None;
+    observation.period = coverage_period;
+    match publish(id, &unknown, observation, log) {
+        Ok(_) | Err(PublicationError::DuplicateObservation(_)) => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
