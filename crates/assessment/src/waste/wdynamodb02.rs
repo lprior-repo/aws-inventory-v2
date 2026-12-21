@@ -34,6 +34,8 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+mod flux_core;
+
 /// Stable check IDs — one per DynamoDB waste signal. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -564,7 +566,7 @@ where
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if flux_core::cost_meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -596,7 +598,10 @@ pub fn classify(
 ) -> Classification {
     let result = if e.deployed_resource_digest.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-    } else if dimension_for_check(check) != e.dimension {
+    } else if !flux_core::check_dimension_matches(
+        matches!(check, CheckId::ExcessReadUnits),
+        matches!(e.dimension, CapacityDimension::Read),
+    ) {
         Classification::NotEligible
     } else {
         classify_dimension(e, rates, threshold)
@@ -688,15 +693,12 @@ fn classify_dimension(
         }
         let rate = match resolved_rate(e.dimension, rates) {
             None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) if rate < 0 => {
+            Some(rate) if !flux_core::rate_is_nonnegative(rate) => {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);
             }
             Some(rate) => rate,
         };
-        let checked = provisioned
-            .checked_sub(consumed)
-            .and_then(|excess_units| excess_units.checked_mul(730))
-            .and_then(|monthly_excess_unit_hours| monthly_excess_unit_hours.checked_mul(rate));
+        let checked = flux_core::checked_monthly_cost(provisioned, consumed, rate);
         match checked {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(cost) => threshold_classification(cost, threshold),

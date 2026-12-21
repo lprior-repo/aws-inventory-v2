@@ -1,0 +1,66 @@
+//! Pure arithmetic and dimension gates shared by DynamoDB production policy and Flux.
+
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(provisioned: i128, consumed: i128) -> Option<i128{v: v == provisioned - consumed}>))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (i128::MIN as int <= provisioned as int - consumed as int <= i128::MAX as int),
+    result is Some ==> result->Some_0 as int == provisioned as int - consumed as int,
+))]
+pub fn checked_excess_units(provisioned: i128, consumed: i128) -> Option<i128> {
+    provisioned.checked_sub(consumed)
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(excess_units: i128) -> Option<i128{v: v == excess_units * 730}>))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (i128::MIN as int <= excess_units as int * 730 <= i128::MAX as int),
+    result is Some ==> result->Some_0 as int == excess_units as int * 730,
+))]
+pub fn checked_monthly_unit_hours(excess_units: i128) -> Option<i128> {
+    excess_units.checked_mul(730)
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(unit_hours: i128, rate: i128) -> Option<i128{v: v == unit_hours * rate}>))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (i128::MIN as int <= unit_hours as int * rate as int <= i128::MAX as int),
+    result is Some ==> result->Some_0 as int == unit_hours as int * rate as int,
+))]
+pub fn checked_price(unit_hours: i128, rate: i128) -> Option<i128> {
+    unit_hours.checked_mul(rate)
+}
+
+#[cfg_attr(flux, flux::sig(fn(rate: i128) -> bool[rate >= 0]))]
+pub fn rate_is_nonnegative(rate: i128) -> bool {
+    rate >= 0
+}
+
+/// Exact production sequence: excess units, 730-hour month normalization, price.
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(provisioned: i128, consumed: i128, rate: i128) -> Option<i128{v: v == (provisioned - consumed) * 730 * rate}>))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() ==> result->Some_0 as int
+        == (provisioned as int - consumed as int) * 730 * rate as int,
+))]
+pub fn checked_monthly_cost(provisioned: i128, consumed: i128, rate: i128) -> Option<i128> {
+    let excess_units = checked_excess_units(provisioned, consumed)?;
+    let unit_hours = checked_monthly_unit_hours(excess_units)?;
+    checked_price(unit_hours, rate)
+}
+
+#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
+pub fn cost_meets_threshold(cost: i128, threshold: i128) -> bool {
+    cost > 0 && cost >= threshold
+}
+
+#[cfg_attr(flux, flux::sig(fn(check_is_read: bool, evidence_is_read: bool) -> bool[check_is_read == evidence_is_read]))]
+pub fn check_dimension_matches(check_is_read: bool, evidence_is_read: bool) -> bool {
+    check_is_read == evidence_is_read
+}
