@@ -896,6 +896,13 @@ fn supersedes_retained(retained: &[EvidenceProvenance], at: u64) -> bool {
                 recovery_supersedes(#[trigger] retained[i].observation_model(), new.observed_at_ms)),
         None => false,
     };
+    let recover_absence = prior.coverage_class is NoCoverage && prior.amount_basis is Absent
+        && prior.reason_code is FieldAbsent && new.observed_at_ms > prior.observed_at_ms
+        && tie.position.is_none() && ordinary_fresh_model(new)
+        && (new.amount_basis is KnownZero || new.amount_basis is Gross)
+        && context.eligibility is Eligible && context.scope is Known
+        && (forall|i: int| 0 <= i < retained.len() ==>
+            recovery_supersedes(#[trigger] retained[i].observation_model(), new.observed_at_ms));
     &&& replay ==> result is Duplicate
     &&& competing ==> {
         let incoming = newer && (!refresh || recover);
@@ -905,14 +912,17 @@ fn supersedes_retained(retained: &[EvidenceProvenance], at: u64) -> bool {
     }
     &&& !replay && historical ==>
         result == (Merge::Update { incoming: false, selected: Evidence { context, ..prior } })
-    &&& (recover || (!replay && !historical && !(prior.coverage_class is NoCoverage) && !(prior.amount_basis is Absent)
+    &&& (recover || recover_absence || (!replay && !historical && !(prior.coverage_class is NoCoverage) && !(prior.amount_basis is Absent)
         && new.coverage_class is NoCoverage && new.amount_basis is Absent))
         ==> result == (Merge::Update { incoming: true, selected: Evidence { context, ..new } })
-    &&& !recover && prior.coverage_class is NoCoverage && prior.amount_basis is Absent
+    &&& !recover && !recover_absence && prior.coverage_class is NoCoverage && prior.amount_basis is Absent
         && !(new.coverage_class is NoCoverage) && !(new.amount_basis is Absent)
         ==> (result is Duplicate) || result == (Merge::Update {
             incoming: false, selected: Evidence { context, ..prior },
         })
+    &&& recover_absence ==> result == (Merge::Update {
+        incoming: true, selected: Evidence { context, ..new },
+    })
     &&& match result {
         Merge::Update { incoming: use_new, selected } => {
             let provisional = if use_new { new } else { prior };
@@ -924,7 +934,8 @@ fn supersedes_retained(retained: &[EvidenceProvenance], at: u64) -> bool {
             &&& (provisional.amount_basis is Absent ==> selected.amount_basis is Absent)
             &&& (prior.amount_basis is Absent && new.amount_basis is Absent)
                 ==> selected.amount_basis is Absent
-            &&& (prior.coverage_class is NoCoverage && prior.amount_basis is Absent && !recover
+            &&& (prior.coverage_class is NoCoverage && prior.amount_basis is Absent
+                && !(recover || recover_absence)
                 && (new.coverage_class is NoCoverage ==> new.amount_basis is Absent))
                 ==> selected.amount_basis is Absent
             &&& provisional == (Evidence { context: provisional.context, ..observed })
@@ -944,6 +955,18 @@ pub(crate) fn merge_finding_evidence(
     let new = &incoming.envelope().0;
     if tie.position.is_some() && tie.unchanged_context {
         return Merge::Duplicate;
+    }
+    let recover_absence = matches!(prior.coverage_class, CoverageClass::NoCoverage)
+        && estimate_is_absent(prior.amount_basis)
+        && matches!(prior.reason_code, ReasonCode::FieldAbsent)
+        && new.observed_at_ms > prior.observed_at_ms
+        && tie.position.is_none()
+        && ordinary_fresh(new)
+        && matches!(new.amount_basis, AmountBasis::KnownZero | AmountBasis::Gross { .. })
+        && can_assess_context(&context)
+        && supersedes_retained(stored.provenance(), new.observed_at_ms);
+    if recover_absence {
+        return select_evidence(prior, new, true, context);
     }
     if let Some(through) = stored.revoked_through {
         let competing = competing_recovery(prior, new);
