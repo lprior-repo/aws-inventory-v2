@@ -1,0 +1,321 @@
+#[path = "pdf/decision.rs"]
+mod decision;
+
+use super::graph::CanonicalGraph;
+use super::layout::{LayoutError, layout_graph};
+use crate::maps::svg::identity::node_identity_id;
+use crate::report::pdf::{
+    PdfError as EncoderError,
+    encode::{PdfVector, StyledPdfLine, encode_document_with_page_size},
+};
+use std::fmt::Write as FmtWrite;
+
+pub const MAX_MAP_PDF_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_MAP_PDF_LINES: usize = 48;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PdfLimits {
+    max_bytes: usize,
+    max_lines: usize,
+}
+
+impl PdfLimits {
+    pub fn new(max_bytes: usize, max_lines: usize) -> Result<Self, PdfError> {
+        if !decision::limits_valid(max_bytes, max_lines) {
+            return Err(PdfError::InvalidLimits);
+        }
+        Ok(Self {
+            max_bytes,
+            max_lines,
+        })
+    }
+
+    pub const fn maximum() -> Self {
+        Self {
+            max_bytes: MAX_MAP_PDF_BYTES,
+            max_lines: MAX_MAP_PDF_LINES,
+        }
+    }
+}
+
+impl Default for PdfLimits {
+    fn default() -> Self {
+        Self::maximum()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PdfError {
+    #[error("map PDF limits are outside supported bounds")]
+    InvalidLimits,
+    #[error("map PDF page requires {actual} lines; limit is {limit}")]
+    PageLimitExceeded { actual: usize, limit: usize },
+    #[error("map PDF scene exceeds its node, edge, or evidence bound")]
+    SceneLimitExceeded,
+    #[error("map PDF output exceeds {limit} bytes")]
+    OutputLimitExceeded { limit: usize },
+    #[error("map PDF allocation failed")]
+    Allocation,
+    #[error("map PDF size arithmetic overflowed")]
+    SizeOverflow,
+    #[error(transparent)]
+    Layout(#[from] LayoutError),
+    #[error(transparent)]
+    Identity(#[from] crate::maps::svg::RenderError),
+    #[error(transparent)]
+    Encoder(#[from] EncoderError),
+}
+
+/// Render the bounded canonical map as one PDF page. Resource lines carry the
+/// same stable digest IDs as SVG, while route labels retain resolution status.
+pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
+    let layout = layout_graph(graph)?;
+    let line_count =         layout.positions().len()
+        .checked_add(graph.edges().len())
+        .and_then(|count| count.checked_add(graph.evidence().len()))
+        .ok_or(PdfError::SizeOverflow)?
+        .max(1);
+    if !decision::page_admitted(line_count, limits.max_lines) {
+        return Err(PdfError::PageLimitExceeded {
+            actual: line_count,
+            limit: limits.max_lines,
+        });
+    }
+    if !decision::scene_counts_admitted(
+        layout.positions().len(),
+        graph.edges().len(),
+        graph.evidence().len(),
+    ) {
+        return Err(PdfError::SceneLimitExceeded);
+    }
+
+    let mut lines: Vec<StyledPdfLine> = Vec::new();
+    lines
+        .try_reserve_exact(line_count)
+        .map_err(|_| PdfError::Allocation)?;
+    for position in layout.positions() {
+        let key = position.node();
+        let id = node_identity_id(key)?;
+        let capacity = id
+            .len()
+            .checked_add(key.account.as_str().len())
+            .and_then(|n| n.checked_add(key.region.as_str().len()))
+            .and_then(|n| n.checked_add(key.kind.as_str().len()))
+            .and_then(|n| n.checked_add(key.id.as_str().len()))
+            .and_then(|n| n.checked_add(40))
+            .ok_or(PdfError::SizeOverflow)?;
+        let mut line = String::new();
+        line.try_reserve_exact(capacity)
+            .map_err(|_| PdfError::Allocation)?;
+        write!(
+            &mut line,
+            "NODE {id} {} / {} / {} / {} at {},{}",
+            key.account,
+            key.region.as_str(),
+            key.kind,
+            key.id,
+            position.x(),
+            position.y()
+        )
+        .map_err(|_| PdfError::Allocation)?;
+        let grid_column = position.x().checked_rem(8).ok_or(PdfError::SizeOverflow)?;
+        let grid_row = position
+            .x()
+            .checked_div(8)
+            .and_then(|row| position.y().checked_mul(8)?.checked_add(row))
+            .ok_or(PdfError::SizeOverflow)?;
+        let x = grid_column
+            .checked_mul(100)
+            .and_then(|value| value.checked_add(24))
+            .ok_or(PdfError::SizeOverflow)?;
+        let y = grid_row
+            .checked_mul(20)
+            .and_then(|value| 560usize.checked_sub(value))
+            .ok_or(PdfError::SizeOverflow)?;
+        let vector = PdfVector::Node { x, y, width: 80, height: 16 };
+        lines.push(StyledPdfLine::regular(line).with_vector(vector));
+    }
+    for (index, edge) in graph.edges().iter().enumerate() {
+        let status = match edge.resolution() {
+            crate::snapshot::s05::ResolutionStatus::VerifiedResolved => "verified-resolved",
+            crate::snapshot::s05::ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
+            crate::snapshot::s05::ResolutionStatus::Unresolved => "unresolved",
+            crate::snapshot::s05::ResolutionStatus::UnverifiedClaim => "unverified-claim",
+        };
+        let capacity = edge
+            .relation()
+            .len()
+            .checked_add(status.len())
+            .and_then(|n| n.checked_add(48))
+            .ok_or(PdfError::SizeOverflow)?;
+        let mut line = String::new();
+        line.try_reserve_exact(capacity)
+            .map_err(|_| PdfError::Allocation)?;
+        write!(&mut line, "EDGE {index} {status} {}", edge.relation())
+            .map_err(|_| PdfError::Allocation)?;
+        let vector = layout.routes().get(index).and_then(|route| {
+            let source = layout.positions().get(route.source_index())?;
+            let point = |position: &super::layout::Position<'_>| {
+                let column = position.x().checked_rem(8)?;
+                let row = position.x().checked_div(8)?.checked_add(position.y().checked_mul(8)?)?;
+                let x = column.checked_mul(100)?.checked_add(64)?;
+                let y = row.checked_mul(20).and_then(|value| 568usize.checked_sub(value))?;
+                Some((x, y))
+            };
+            let (x1, y1) = point(source)?;
+            match route.target_index() {
+                Some(target_index) => {
+                    let target = layout.positions().get(target_index)?;
+                    let (x2, y2) = point(target)?;
+                    Some(PdfVector::Edge { x1, y1, x2, y2 })
+                }
+                None => x1.checked_add(18).map(|x2| PdfVector::Edge { x1, y1, x2, y2: y1 }),
+            }
+        });
+        let vector = vector.ok_or(PdfError::SceneLimitExceeded)?;
+        lines.push(StyledPdfLine::regular(line).with_vector(vector));
+    }
+    for (index, finding) in graph.evidence().iter().enumerate() {
+        let id = finding.stable_id();
+        let capacity = id
+            .as_bytes()
+            .len()
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(96))
+            .ok_or(PdfError::SizeOverflow)?;
+        let mut line = String::new();
+        line.try_reserve_exact(capacity)
+            .map_err(|_| PdfError::Allocation)?;
+        write!(
+            &mut line,
+            "EVIDENCE {index} period={} stable-id=",
+            finding.period()
+        )
+        .map_err(|_| PdfError::Allocation)?;
+        for byte in id.as_bytes() {
+            write!(&mut line, "{byte:02x}").map_err(|_| PdfError::Allocation)?;
+        }
+        lines.push(StyledPdfLine::evidence(line));
+    }
+    if lines.is_empty() {
+        let mut empty = String::new();
+        empty
+            .try_reserve_exact("EMPTY INVENTORY MAP".len())
+            .map_err(|_| PdfError::Allocation)?;
+        empty.push_str("EMPTY INVENTORY MAP");
+        lines.push(StyledPdfLine::regular(empty));
+    }
+    let pages: [&[StyledPdfLine]; 1] = [lines.as_slice()];
+    match encode_document_with_page_size(&pages, limits.max_bytes, (842, 595)) {
+        Ok(bytes) if decision::output_admitted(bytes.len(), limits.max_bytes) => Ok(bytes),
+        Ok(_) | Err(EncoderError::TooManyBytes) => Err(PdfError::OutputLimitExceeded {
+            limit: limits.max_bytes,
+        }),
+        Err(EncoderError::Allocation) => Err(PdfError::Allocation),
+        Err(error) => Err(PdfError::Encoder(error)),
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct PdfPublication {
+    bytes: Option<Vec<u8>>,
+}
+
+impl PdfPublication {
+    /// Replace the current document; any failure clears the previous output.
+    pub fn replace(
+        &mut self,
+        graph: &CanonicalGraph<'_>,
+        limits: PdfLimits,
+    ) -> Result<(), PdfError> {
+        self.bytes = None;
+        self.bytes = Some(render_pdf(graph, limits)?);
+        Ok(())
+    }
+
+    pub fn bytes(&self) -> Option<&[u8]> {
+        self.bytes.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::maps::graph::{SnapshotCoverage, SnapshotEvidence};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    fn empty_graph() -> CanonicalGraph<'static> {
+        CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Complete,
+            nodes: &[],
+            edges: &[],
+            evidence: &[],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn public_pdf_is_one_page_and_failed_replace_clears_publication() {
+        assert!(PdfLimits::new(1024, 1).is_ok());
+        assert!(matches!(
+            PdfLimits::new(1023, 1),
+            Err(PdfError::InvalidLimits)
+        ));
+        assert!(matches!(
+            PdfLimits::new(1024, 49),
+            Err(PdfError::InvalidLimits)
+        ));
+        assert!(decision::page_admitted(48, 48));
+        assert!(!decision::page_admitted(49, 48));
+        assert!(decision::output_admitted(1024, 1024));
+        assert!(!decision::output_admitted(1025, 1024));
+
+        let graph = empty_graph();
+        let mut publication = PdfPublication::default();
+        publication.replace(&graph, PdfLimits::maximum()).unwrap();
+        let bytes = publication.bytes().unwrap();
+        assert!(bytes.starts_with(b"%PDF-1.4\n"));
+        assert!(String::from_utf8_lossy(bytes).contains("EMPTY INVENTORY MAP"));
+
+        let nodes = [
+            ResourceKey {
+                account: AccountId::parse("123456789012").unwrap(),
+                region: Region::parse("us-east-1").unwrap(),
+                kind: Kind::parse("aws::ec2::Instance").unwrap(),
+                id: ResourceId::parse("i-12345678").unwrap(),
+            },
+            ResourceKey {
+                account: AccountId::parse("123456789012").unwrap(),
+                region: Region::parse("us-east-1").unwrap(),
+                kind: Kind::parse("aws::ec2::Instance").unwrap(),
+                id: ResourceId::parse(&"x".repeat(1024)).unwrap(),
+            },
+        ];
+        let oversized = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Complete,
+            nodes: &nodes,
+            edges: &[],
+            evidence: &[],
+        })
+        .unwrap();
+        assert!(matches!(
+            publication.replace(&oversized, PdfLimits::new(1024, 1).unwrap()),
+            Err(PdfError::PageLimitExceeded {
+                actual: 2,
+                limit: 1
+            })
+        ));
+        assert!(publication.bytes().is_none());
+        publication
+            .replace(&oversized, PdfLimits::maximum())
+            .unwrap();
+        assert!(publication.bytes().is_some_and(|bytes| bytes.len() > 1024));
+        assert!(matches!(
+            publication.replace(&oversized, PdfLimits::new(1024, 2).unwrap()),
+            Err(PdfError::OutputLimitExceeded { limit: 1024 })
+        ));
+        assert!(publication.bytes().is_none());
+        publication.replace(&graph, PdfLimits::maximum()).unwrap();
+        assert!(publication.bytes().is_some());
+    }
+}
