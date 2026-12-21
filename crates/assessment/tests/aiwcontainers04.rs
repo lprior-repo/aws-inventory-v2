@@ -1,19 +1,3 @@
-//! Integration test for wcontainers04: EKS extended support premium and idle
-//! Fargate profile hygiene checks projected through the existing evidence and
-//! report boundary. The policy output (typed [`Classification`] savings) is
-//! linked to a real `Finding` / `AssessmentView` / share-safe report and encoded
-//! through the existing savings CSV API. The scenario is valid → rejected →
-//! recovered, on actually computed results — never an echo of the input amount.
-//!
-//! Coverage rules enforced here:
-//! - A priced recommendation requires both subject proof (known eligible
-//!   evidence context bound to a `ResourceKey`) and a resolved currency; the
-//!   unknown case must never recast absent price evidence as zero.
-//! - Only the current section carries savings; historical findings are never
-//!   priced.
-//! - Account redaction without cost consent hides the amount but keeps the
-//!   coverage/period provenance exact.
-
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
@@ -395,9 +379,6 @@ fn resource_key(item: &AssessmentItem) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-/// Project the production item's own check ID, subject ID, classification and
-/// computed savings into the report boundary. Hygiene and unresolved evidence
-/// preserve absent amounts; no fixture supplies a finding ID or savings claim.
 fn current_finding(
     item: &AssessmentItem,
     index: &PriceIndex,
@@ -546,9 +527,6 @@ fn current_view<'a>(
     Ok(builder.finish())
 }
 
-/// The same finding materialised as a historical section: the finding is
-/// superseded by an empty current section of the same id, so it lands in the
-/// view's historical record — outside the current period, never priced again.
 fn historical_view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
@@ -650,9 +628,6 @@ fn recommendation_for<'a>(
     )?)
 }
 
-/// Link to the production report projection and serialize its result through
-/// the savings CSV consumer; finding and amount are generated from the current
-/// evidence, PriceIndex, and check-specific query.
 fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<dyn Error>> {
     let key = resource_key(item)?;
     let (finding, _) = current_finding(item, index)?;
@@ -676,8 +651,6 @@ fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<
     Ok(encode_savings_csv(&view, &safe, &inputs)?)
 }
 
-/// The typed policy result for the valid cluster observation: 100 proven hours
-/// at a resolved premium of 2 per hour = 200 (>= 100 threshold).
 fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
     Observation {
         check: CheckId::ExtendedSupportPremium,
@@ -1594,8 +1567,7 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
         },
     );
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    // The row still carries exact provenance but its coverage is the historical
-    // (unknown) class: the superseded finding is outside the current period.
+
     ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")

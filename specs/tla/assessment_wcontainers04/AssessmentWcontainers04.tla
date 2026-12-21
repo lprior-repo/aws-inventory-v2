@@ -18,8 +18,8 @@ Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible",
 PriceItems == {"eks-premium"}
 MissingRate == -1
 RateDomain == {MissingRate, 2}
-\* Missing quantity is a distinct state from a known zero quantity (TLC cannot
-\* put None in an integer record); it affects only EKS premium pricing.
+
+
 MissingQty == -1
 
 Threshold == 100
@@ -46,8 +46,8 @@ Input(check, evid, rates, account, subject) ==
 
 ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                       "123456789012", 1)
-\* Observation absent: distinct from a known zero quantity, which prices as
-\* BelowThreshold(0) rather than NotAssessed.
+
+
 NoQtyInput == Input("extended-support-premium", ClusterEvid(45, MissingQty, 0), FullRates,
                     "123456789012", 1)
 NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), PriceIndex(MissingRate),
@@ -79,8 +79,8 @@ AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfi
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
               InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, InvalidFractionInput}
 
-\* Missing quantity is its own state, never folded into 0; a known zero
-\* quantity stays 0 and can only ever reach BelowThreshold.
+
+
 Quantity(input) ==
     IF input.check = "extended-support-premium" THEN input.evid.hours ELSE MissingQty
 
@@ -119,8 +119,8 @@ SignalReady(input) ==
 
 Delta(input) == Quantity(input) * Rate(input)
 
-\* Mirrors the Rust gates exactly: eligibility, lifecycle/activity signal,
-\* then quantity presence, rate presence, threshold.
+
+
 Classify(input) ==
     IF ~Eligible(input)
     THEN "not-eligible"
@@ -286,8 +286,8 @@ ProfileActiveNotEligible ==
     /\ PricedSavings(ActiveProfileInput) = 0
     /\ ActiveProfileInput.evid.tasks > 0
 
-\* With the lifecycle signal ready and both evidence legs present, the
-\* threshold decision is exact on either side, matching the Rust gate order.
+
+
 ThresholdEitherSide ==
     \A input \in AllInputs :
         (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid /\ input.wholeDollar =>
@@ -297,8 +297,8 @@ ThresholdEitherSide ==
     /\ Delta(BoundaryInput) = 100
     /\ Classify(BoundaryInput) = "priced"
 
-\* A missing quantity observation is NotAssessed with no savings — it is
-\* never recast as a known zero that would fall through to BelowThreshold.
+
+
 PriceMisalignedRatesNeverEarnSavings ==
     /\ ~InvalidUnitInput.unitValid
     /\ ~InvalidCurrencyInput.currencyValid
@@ -385,7 +385,7 @@ FailureWitness ==
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ QuantityMissing(history[2].input)
-    \* The missing-quantity rejection never recasts as a zero-cost row.
+
     /\ history[2].classification # "below-threshold"
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
@@ -538,6 +538,6 @@ NotReachedPremiumWrongTier == ~PremiumWrongTierWitness
 NotReachedPremiumFraction == ~PremiumFractionWitness
 
 ====
-\* Local Variables:
-\* mode: tla
-\* End:
+
+
+

@@ -48,9 +48,6 @@ exec fn profile_evidence(
     }
 }
 
-/// Deployed cluster example: 45 days past standard support, 100 proven hours
-/// at a resolved premium of 2 per hour => cost 200 >= 100 threshold =>
-/// Priced(200), the extended-support ID only.
 exec fn witness_cluster_priced() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
@@ -61,8 +58,6 @@ exec fn witness_cluster_priced() {
     assert(result == Classification::Priced { monthly_savings: 200 });
 }
 
-/// Deployed idle Fargate profile: last task 200 days ago (> 30 lookback),
-/// zero running tasks and complete dependent scope => hygiene only, no billing claim.
 exec fn witness_profile_hygiene_only() {
     let result = classify(
         CheckId::IdleFargateProfile,
@@ -73,8 +68,6 @@ exec fn witness_profile_hygiene_only() {
     assert(result == Classification::HygieneOnly);
 }
 
-/// Missing extended-support rate makes the billing check NotAssessed;
-/// profile hygiene is independent of any billing rate.
 exec fn witness_missing_rate_not_assessed() {
     let rates = ContainerRates { extended_support_premium_per_hour: None };
     let result = classify(
@@ -86,7 +79,6 @@ exec fn witness_missing_rate_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
-/// Missing quantity observation is NotAssessed, never recast as zero.
 exec fn witness_missing_quantity_not_assessed() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
@@ -97,8 +89,6 @@ exec fn witness_missing_quantity_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
 }
 
-/// Active counterexample: a Fargate profile run through the extended-support
-/// check is NotEligible, so no savings is fabricated for the wrong kind.
 exec fn witness_wrong_kind_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
@@ -109,8 +99,6 @@ exec fn witness_wrong_kind_not_eligible() {
     assert(result == Classification::NotEligible);
 }
 
-/// Incomplete dependent-resource discovery suppresses guidance and savings;
-/// a successful complete-scope retry recovers hygiene guidance only.
 exec fn witness_profile_scope_missing_then_recovered() {
     let missing = profile_evidence(Some(200), Some(0), false, false, 0);
     let recovered = profile_evidence(Some(200), Some(0), true, false, 0);
@@ -124,8 +112,6 @@ exec fn witness_profile_scope_missing_then_recovered() {
     assert(recovered_result == Classification::HygieneOnly);
 }
 
-/// Observed active tasks make the profile ineligible even when the profile
-/// would otherwise satisfy the hygiene signal, regardless of rates.
 exec fn witness_active_profile_not_eligible() {
     let result = classify(
         CheckId::IdleFargateProfile,
@@ -136,7 +122,6 @@ exec fn witness_active_profile_not_eligible() {
     assert(result == Classification::NotEligible);
 }
 
-/// Rates do not participate in a validated hygiene signal.
 exec fn witness_profile_hygiene_needs_no_billing_inputs() {
     let result = classify(
         CheckId::IdleFargateProfile,
@@ -147,8 +132,6 @@ exec fn witness_profile_hygiene_needs_no_billing_inputs() {
     assert(result == Classification::HygieneOnly);
 }
 
-/// Boundary exactness on the real executable gate: == flags, one below
-/// does not.
 exec fn witness_threshold_boundary() {
     let at_threshold = threshold_classification(100i128, 100i128);
     let below_threshold = threshold_classification(99i128, 100i128);
@@ -168,10 +151,6 @@ exec fn witness_low_cost_uses_below_threshold_outcome() {
     assert(result == Classification::BelowThreshold { monthly_cost: 40 });
 }
 
-/// Core either-side invariant, proven symbolically through the real
-/// executable gate's contract: a Priced result always has positive
-/// savings >= threshold and equals the cost; a BelowThreshold result
-/// always has cost < threshold or a non-positive cost.
 exec fn witness_threshold_either_side_symbolic(cost: i128, threshold: i128) {
     let result = threshold_classification(cost, threshold);
     assert(match result {
@@ -183,8 +162,6 @@ exec fn witness_threshold_either_side_symbolic(cost: i128, threshold: i128) {
     });
 }
 
-/// Deletion protection or a positive retention hold blocks the priced path
-/// with CleanupBlocked — guidance suppressed, savings suppressed.
 exec fn witness_protection_blocks_pricing() {
     let cluster = classify(
         CheckId::ExtendedSupportPremium,
@@ -202,8 +179,6 @@ exec fn witness_protection_blocks_pricing() {
     assert(profile == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
 }
 
-/// A cluster still inside standard support (ended 0 days ago) is
-/// NotEligible — no premium is claimed before it exists.
 exec fn witness_inside_standard_support_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
@@ -214,8 +189,6 @@ exec fn witness_inside_standard_support_not_eligible() {
     assert(result == Classification::NotEligible);
 }
 
-/// Negative support age means standard support has not ended yet; this
-/// lifecycle gate takes precedence over otherwise invalid billing quantity.
 exec fn witness_future_support_not_eligible_before_quantity_validation() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
@@ -235,7 +208,6 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
     ));
 }
 
-/// A negative threshold never turns a zero or negative cost into a claim.
 exec fn witness_non_positive_threshold_no_claim() {
     let result = threshold_classification(0i128, -10i128);
     assert(result == Classification::BelowThreshold { monthly_cost: 0 });
@@ -246,4 +218,4 @@ exec fn witness_non_positive_threshold_no_claim() {
 exec fn main() {
 }
 
-} // verus!
+}

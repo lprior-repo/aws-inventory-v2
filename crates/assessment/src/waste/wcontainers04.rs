@@ -1,16 +1,3 @@
-//! wcontainers04 — Containers waste checks: EKS extended support premium and
-//! idle Fargate profile hygiene.
-//!
-//! Pure, deterministic, table-driven; no I/O. EKS premium pricing is joined
-//! only on proven billed hours and a resolved per-unit rate. Missing required
-//! evidence yields [`Classification::NotAssessed`], never fabricated savings.
-//! Idle-profile cleanup is a hygiene finding only, with no billing claim.
-//!
-//! Each check ID is isolated: an EKS cluster only matches the extended support
-//! check and a Fargate profile only matches the idle hygiene check. Deletion
-//! protection or a
-//! positive retention hold blocks cleanup guidance and suppresses savings.
-
 #[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::fact::AmountBasis;
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -32,21 +19,18 @@ use vstd::prelude::*;
 #[cfg(flux)]
 extern crate flux_core;
 
-/// Stable check IDs — one per Containers waste signal; never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// EKS cluster running beyond standard support (extended support premium).
     #[cfg_attr(flux, flux::variant(CheckId[0]))]
     ExtendedSupportPremium,
-    /// Fargate profile idle beyond the lookback with zero running tasks.
+
     #[cfg_attr(flux, flux::variant(CheckId[1]))]
     IdleFargateProfile,
 }
 
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExtendedSupportPremium => "wcontainers04.extended_support_premium",
@@ -55,7 +39,6 @@ impl CheckId {
     }
 }
 
-/// Container resource kinds; only the check's eligible kind can match.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +51,6 @@ pub enum ResourceKind {
     EcsService,
 }
 
-/// Proven per-resource evidence. Absent means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(
     kind: int,
@@ -84,34 +66,32 @@ pub enum ResourceKind {
 pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(ResourceKind[kind]))]
     pub resource_kind: ResourceKind,
-    /// Twelve ASCII digits identifying the AWS account that owns the subject.
+
     pub account_id: [u8; 12],
     pub subject_id: u64,
-    /// Days since standard support ended; `None` = observation unavailable.
+
     #[cfg_attr(flux, flux::field(Option<i128>[support_observed]))]
     pub standard_support_ended_days_ago: Option<i128>,
-    /// Proven billed hours under extended support in the period.
+
     #[cfg_attr(flux, flux::field(Option<i128>[hours_observed]))]
     pub extended_support_hours: Option<i128>,
-    /// Days since the last task was scheduled on the profile.
+
     #[cfg_attr(flux, flux::field(Option<i128>[last_task_observed]))]
     pub last_task_days_ago: Option<i128>,
-    /// Currently running tasks on the profile.
+
     #[cfg_attr(flux, flux::field(Option<i128>[tasks_observed]))]
     pub running_tasks: Option<i128>,
-    /// Whether the dependent services / namespaces for this profile were fully observed.
-    /// False means scope is incomplete, not that the profile has no dependents.
+
     #[cfg_attr(flux, flux::field(bool[scope_complete]))]
     pub dependency_scope_complete: bool,
-    /// Cluster/profile deletion protection flag.
+
     #[cfg_attr(flux, flux::field(bool[protected]))]
     pub deletion_protected: bool,
-    /// Retention hold in days; negative is invalid, positive blocks cleanup.
+
     #[cfg_attr(flux, flux::field(i128[retention_days]))]
     pub retention_days: i128,
 }
 
-/// Policy knobs: the EKS monthly cost gate and Fargate idle lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(threshold: int, lookback: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +103,6 @@ pub struct ContainerPolicy {
 }
 
 impl ContainerPolicy {
-    /// Conservative starting policy: a $100/month premium gate and a 30-day idle lookback.
     #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100, 30]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default_policy() -> Self {
@@ -134,7 +113,6 @@ impl ContainerPolicy {
     }
 }
 
-/// Resolved EKS per-hour rate; `None` means unresolved (not-assessed).
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(has_rate: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,10 +123,6 @@ pub struct ContainerRates {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ContainerRates {
-    /// Resolve the regional EKS premium price from an AWS PriceIndex. Idle
-    /// profile hygiene is not a billing estimate and never resolves a rate.
-    /// Only an exact USD, whole-dollar, non-tiered hourly rate survives; absent,
-    /// ambiguous, wrong-currency, or wrong-unit offers stay unresolved.
     pub fn from_price_index(index: &PriceIndex, extended_support: ItemRateQuery<'_>) -> Self {
         Self {
             extended_support_premium_per_hour: indexed_rate_units(index, extended_support),
@@ -275,7 +249,6 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
     Some(whole_usd)
 }
 impl ContainerRates {
-    /// Resolved rate fixture; test and proof builds only.
     #[cfg_attr(flux, flux::sig(fn(premium_per_hour: i128) -> ContainerRates[true]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn resolved(premium_per_hour: i128) -> Self {
@@ -293,7 +266,6 @@ impl ContainerRates {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -308,31 +280,26 @@ pub enum NotAssessedReason {
     ArithmeticOverflow,
 }
 
-/// The outcome for one (check, resource) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int, amount: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly savings from the check's remediation.
     #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[0, amount]))]
     Priced { monthly_savings: i128 },
-    /// Cost computed but strictly below the check's flag threshold.
+
     #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[1, amount]))]
     BelowThreshold { monthly_cost: i128 },
-    /// Idle-profile lifecycle and dependency evidence supports hygiene guidance only.
-    /// This outcome is never monetized or published as savings.
+
     #[cfg_attr(flux, flux::variant(Classification[2, 0]))]
     HygieneOnly,
-    /// Evidence insufficient or cleanup blocked — no savings claim is made.
+
     #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[3, 0]))]
     NotAssessed(NotAssessedReason),
-    /// Resource kind or signal does not match this check.
+
     #[cfg_attr(flux, flux::variant(Classification[4, 0]))]
     NotEligible,
 }
 
-/// Table-driven policy row: eligible kind, AWS source, units, evidenced
-/// signal, threshold, lookback, exclusions and remediation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyRow {
     pub check: CheckId,
@@ -371,7 +338,6 @@ pub const POLICY_TABLE: [PolicyRow; 2] = [
     },
 ];
 
-/// Protection or retention blocks cleanup guidance and suppresses savings.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -392,8 +358,6 @@ fn protection_gate(ev: ContainerEvidence) -> Option<NotAssessedReason> {
     }
 }
 
-/// Shared priced path for checks that actually estimate a billed cost; quantity
-/// and rate are validated before checked multiplication and thresholding.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match quantity {
@@ -431,7 +395,6 @@ fn priced_gate(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> C
     }
 }
 
-/// Classify one resource against one check.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub fn classify(
     check: CheckId,
@@ -553,9 +516,6 @@ fn classify_idle_fargate(ev: ContainerEvidence, policy: ContainerPolicy) -> Clas
     hygiene_only()
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else does not, so a non-positive threshold
-/// can never turn a zero cost or a loss into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -593,7 +553,6 @@ pub fn remediation(check: CheckId, ev: ContainerEvidence) -> &'static str {
     }
 }
 
-/// One observation fed to the batch consumer boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub check: CheckId,
@@ -602,26 +561,23 @@ pub struct Observation {
     pub rates: ContainerRates,
 }
 
-/// One emitted result: exactly one item per (check, account_id, subject_id).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AssessmentItem {
     pub check: CheckId,
     pub account_id: [u8; 12],
     pub subject_id: u64,
-    /// Exact evidence used to classify and price this emitted finding.
+
     pub evidence: ContainerEvidence,
     pub classification: Classification,
     pub remediation: &'static str,
 }
 
-/// Consumer report: deduplicated items plus the checked total of priced savings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssessmentReport {
     pub items: Vec<AssessmentItem>,
     pub total_savings: i128,
 }
 
-/// A real current-view finding bound to the observation it represents.
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug)]
 pub struct BoundObservation<'view> {
@@ -629,7 +585,6 @@ pub struct BoundObservation<'view> {
     pub finding: FindingView<'view>,
 }
 
-/// Failure to safely connect a priced observation to its current report finding.
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Debug, thiserror::Error)]
 pub enum ReportProjectionError {
@@ -647,7 +602,6 @@ pub enum ReportProjectionError {
     SavingsInput(#[from] SavingsInputError),
 }
 
-/// An assessment connected to exact findings in the authoritative current view.
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Debug)]
 pub struct ReportProjection<'view> {
@@ -657,8 +611,6 @@ pub struct ReportProjection<'view> {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl<'view> ReportProjection<'view> {
-    /// Build inputs for the existing savings CSV consumer. The finding and any
-    /// amount originate from this projection, not caller-supplied claims.
     pub fn savings_inputs<'projection>(
         &'projection self,
         billing_period: BillingPeriod,
@@ -685,17 +637,10 @@ impl<'view> ReportProjection<'view> {
     }
 }
 
-/// Batch consumer boundary: deduplicates repeated evidence by (check, account,
-/// subject_id), drops NotEligible rows so only a matching ID is emitted, and
-/// sums priced savings with checked arithmetic.
 pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAssessedReason> {
     assess_with_rate_source(observations, |observation| observation.rates)
 }
 
-/// Resolve EKS premium rates, assess evidence, and bind every emitted row to
-/// exactly one current finding in the supplied complete view. Priced savings
-/// publish only when identity, provenance and amount basis all agree; profile
-/// hygiene rows are linked with no billing amount.
 #[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess_to_report<'view>(
     view: &AssessmentView<'view>,
@@ -925,10 +870,6 @@ fn finding_is_current_admissible(
         })
 }
 
-/// Resolve the EKS extended-support USD rate from the supplied regional AWS
-/// index, then assess observations. Idle-profile hygiene does not consume a
-/// rate. Failed or unsafe EKS price resolution remains unresolved and cannot
-/// publish savings.
 #[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess_with_price_index(
     observations: &[Observation],
@@ -1073,7 +1014,6 @@ mod tests {
 
     #[test]
     fn extended_support_priced_when_cost_meets_threshold() {
-        // 100 hours @2 = 200 >= 100.
         let c = classify(
             CheckId::ExtendedSupportPremium,
             cluster(1, Some(45), Some(100)),
@@ -1103,7 +1043,6 @@ mod tests {
 
     #[test]
     fn idle_fargate_hygiene_when_idle_beyond_lookback() {
-        // 200 days > 30 lookback and zero running tasks is hygiene, never savings.
         let c = classify(
             CheckId::IdleFargateProfile,
             profile(2, Some(200), Some(0)),
@@ -1115,7 +1054,6 @@ mod tests {
 
     #[test]
     fn threshold_exact_either_side_for_extended_support_only() {
-        // 50 * 2 = 100 == threshold flags.
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
@@ -1328,7 +1266,6 @@ mod tests {
 
     #[test]
     fn active_counterexamples_do_not_match() {
-        // Cluster still inside standard support (boundary 0 and negative).
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
@@ -1347,7 +1284,7 @@ mod tests {
             ),
             Classification::NotEligible
         );
-        // Profile active at lookback boundary or with running tasks.
+
         assert_eq!(
             classify(
                 CheckId::IdleFargateProfile,
@@ -1447,8 +1384,6 @@ mod tests {
 
     #[test]
     fn invalid_quantities_rates_and_policy_fail_closed() {
-        // Negative support age remains inside the pre-support period; negative
-        // billed quantity is the invalid-value case guarded below.
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
@@ -1531,14 +1466,12 @@ mod tests {
                 policy: policy(),
                 rates: rates(),
             },
-            // Duplicate evidence for the same subject and ID.
             Observation {
                 check: CheckId::ExtendedSupportPremium,
                 evidence: cluster(1, Some(45), Some(100)),
                 policy: policy(),
                 rates: rates(),
             },
-            // Same cluster under the other ID is NotEligible and dropped.
             Observation {
                 check: CheckId::IdleFargateProfile,
                 evidence: cluster(1, Some(45), Some(100)),
