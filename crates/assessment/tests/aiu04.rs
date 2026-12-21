@@ -179,9 +179,26 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
         accepted.repository_ownership_for(&resource, Some("app:tag"), Some("alice")),
     );
 
+    let unverified_mapping = ApprovedMapping::new(
+        "mapping:view-unverified".to_owned(),
+        ApplicationId::parse("app:payments")?,
+        ServiceId::parse("payments")?,
+        None,
+        SourceRef::parse("doc://mapping/view-unverified")?,
+        false,
+    )?;
+    let adverse_input = ApplicationMembershipInput::new(
+        resource.clone(),
+        "payments-api".to_owned(),
+        vec![],
+        vec![unverified_mapping],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
     let adverse = ApplicationView::from_inputs(
         &graph,
-        &[],
+        &[adverse_input],
         SnapshotCoverage::Partial,
         &catalog,
         &[],
