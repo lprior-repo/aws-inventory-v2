@@ -2,7 +2,9 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "unknown"}
+Scenarios == {"happy", "failure", "edge", "recovery", "unknown",
+              "unverified-rate", "wrong-currency", "wrong-unit", "stale-rate",
+              "wrong-region", "wrong-sku", "wrong-price-dimension"}
 ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiwcloudwatch04"
 \* Refinement map: each Calls[call] is one production classify(check, evidence,
@@ -165,6 +167,13 @@ Calls ==
       [] Scenario = "edge" -> <<StreamEqualInput, StreamBelowInput>>
       [] Scenario = "recovery" -> <<StreamInput, ActiveStreamInput, StreamInput>>
       [] Scenario = "unknown" -> <<MissingRecordsInput>>
+      [] Scenario = "unverified-rate" -> <<UnverifiedRateInput>>
+      [] Scenario = "wrong-currency" -> <<WrongCurrencyInput>>
+      [] Scenario = "wrong-unit" -> <<WrongUnitInput>>
+      [] Scenario = "stale-rate" -> <<StaleRateInput>>
+      [] Scenario = "wrong-region" -> <<WrongRegionInput>>
+      [] Scenario = "wrong-sku" -> <<WrongSkuInput>>
+      [] Scenario = "wrong-price-dimension" -> <<WrongPriceDimensionInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 
@@ -382,4 +391,32 @@ NotReachedRecovery == ~RecoveryWitness
 NotReachedRecoveryActiveNoSavings == ~RecoveryActiveNoSavingsWitness
 
 NotReachedMissingRecords == ~MissingRecordsWitness
+
+SingleUnpricedWitness(scenario, input) ==
+    /\ Scenario = scenario
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(input)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ publicResult = history[1]
+    /\ consumerResult = history[1]
+    /\ publication = <<>>
+
+UnverifiedRateWitness == SingleUnpricedWitness("unverified-rate", UnverifiedRateInput)
+WrongCurrencyWitness == SingleUnpricedWitness("wrong-currency", WrongCurrencyInput)
+WrongUnitWitness == SingleUnpricedWitness("wrong-unit", WrongUnitInput)
+StaleRateWitness == SingleUnpricedWitness("stale-rate", StaleRateInput)
+WrongRegionWitness == SingleUnpricedWitness("wrong-region", WrongRegionInput)
+WrongSkuWitness == SingleUnpricedWitness("wrong-sku", WrongSkuInput)
+WrongPriceDimensionWitness == SingleUnpricedWitness("wrong-price-dimension", WrongPriceDimensionInput)
+
+NotReachedUnverifiedRate == ~UnverifiedRateWitness
+NotReachedWrongCurrency == ~WrongCurrencyWitness
+NotReachedWrongUnit == ~WrongUnitWitness
+NotReachedStaleRate == ~StaleRateWitness
+NotReachedWrongRegion == ~WrongRegionWitness
+NotReachedWrongSku == ~WrongSkuWitness
+NotReachedWrongPriceDimension == ~WrongPriceDimensionWitness
 ====
