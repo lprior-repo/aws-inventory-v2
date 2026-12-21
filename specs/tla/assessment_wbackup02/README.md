@@ -6,7 +6,7 @@ classification → history append → priced-only publication.
 
 - Spec: `AssessmentWbackup02.tla` (`AssessmentID == "aws-inventory-v2-wbackup02"`).
 - Scenarios (`CONSTANT Scenario`): `happy`, `failure`, `edge`, `recovery`, and
-  `scope-recovery`, selected per cfg.
+  `projection-recovery`, selected per cfg.
 - Configs: `<scenario>.safety.cfg` (all invariants hold, deadlock-free) and
   `<scenario>.expect-violation.cfg` (adds the `NotReached*` witness invariant,
   whose violation proves the witness state is reachable).
@@ -19,13 +19,10 @@ classification → history append → priced-only publication.
 | `TypeOK` | Variables stay in bounded domains. |
 | `EvidenceWellFormed` | Evidence domains are finite and bounded. |
 | `OnlyPricedPublication` | Only priced results publish, at or above the threshold (`wbackup02.rs:threshold_classification`). |
+| `ProjectionIdentityContract` | A recommendation requires the current priced result and exact rule, period, and full resource identity; an unbound projection is not published. |
 | `ConsumerClassificationAndFactReasonStayDistinct` | The policy consumer retains typed exclusions/missing-signal classification while the shared fact schema continues to express unpriced results as `FieldAbsent`. |
 | `OverflowNeverPrices` | `bytes*rate` overflow → `not-assessed-overflow`, amount absent (`wbackup02.rs:checked_product` → `NotAssessedReason::ArithmeticOverflow`). |
 | `MissingPriceIsAbsent` | Missing storage-rate evidence is not assessed and emits no savings amount. |
-| `MissingScopeCannotPrice` | Missing or unknown resource scope blocks a source-priced result from becoming a savings claim. |
-| `KnownIneligibleScopeCannotPrice` | Known-ineligible scope is not eligible for savings publication. |
-| `MissingOrUnknownScopeNeverPublishes` | Returned results with absent or unknown scope never carry a priced class, gross basis, or savings amount. |
-| `KnownIneligibleScopeNeverPublishes` | Returned results with known-ineligible scope never carry a priced class, gross basis, or savings amount. |
 | `ThresholdBoundaryExact` | Cost exactly at 100 prices; below-threshold cost has no published amount (`min_priced_monthly_cost`). |
 | `DayThresholdExact` | 31 days past expiry flags, 30 does not (`expiry_threshold_days == 31`). |
 | `OverflowGateExact` | Overflow rejected, boundary-product still prices — gate is exact, not conservative. TLC's finite integer range requires a scaled bounded proxy (`I128Limit == 100,000,000`); `OverflowModelBytes` is the first `bytes` value where the model's checked product exceeds this bound. The production-linked Verus contract on `checked_product` proves the actual i128 fit condition. |
@@ -46,13 +43,16 @@ intake, history append, priced-only publication.
 ## TLC result
 
 The recovery scenario models both checks transitioning priced → missing price
-(absent, no recommendation) → priced again. The scope-recovery scenario models
-both checks transitioning priced → missing or unknown scope (no recommendation),
-and known-ineligible scope (not eligible), → priced again after eligible scope
-returns. Its witness trace explicitly checks that rejected scope cannot publish
-gross savings before recovery.
+(absent, no recommendation) → priced again. The projection-recovery scenario
+models same-batch duplicate calls independently from distinct-period calls,
+then rejects projections with a nonmatching rule, period, or full resource
+identity. These calls do not change the classifier result or emitted finding.
 
-Run all ten configs using
+Scope absence and ineligibility are not modeled: production
+`record_classified` has no caller-provided scope state and constructs an
+eligible evidence context, so the model makes no claim about these states.
+
+Run all twelve configs using
 `scripts/verify-tla.sh specs/tla/assessment_wbackup02` (JDK 21+, tla2tools).
 Overflow uses a scaled proxy, as described above; exact i128 behavior is linked
 to the Rust `checked_product` implementation by the Verus contract and
