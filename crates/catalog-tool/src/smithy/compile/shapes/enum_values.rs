@@ -18,16 +18,12 @@ pub(super) fn field(shape: &Shape) -> Result<Option<(CatalogKey, Value)>, Compil
             }
             let integer = matches!(&shape.kind, ShapeKind::IntEnum { .. });
             members
-                .values()
-                .map(|member| {
-                    modern(
-                        member
-                            .traits
-                            .get("smithy.api#enumValue")
-                            .ok_or_else(invalid)?,
-                        integer,
-                        &mut bytes,
-                    )
+                .iter()
+                .map(|(name, member)| match member.traits.get("smithy.api#enumValue") {
+                    Some(value) => modern(value, integer, &mut bytes),
+                    // Smithy 2.0: an enum member's value defaults to its name; intEnum requires one.
+                    None if !integer => text(name, &mut bytes),
+                    None => Err(invalid()),
                 })
                 .collect::<Result<Vec<_>, _>>()?
         }
@@ -84,4 +80,42 @@ fn text(value: &str, bytes: &mut usize) -> Result<Value, CompileError> {
 }
 fn invalid() -> CompileError {
     CompileError::Trait("smithy.api#enumValue or smithy.api#enum".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shape(value: serde_json::Value) -> Result<Shape, serde_json::Error> {
+        serde_json::from_value(value)
+    }
+
+    #[test]
+    fn enum_member_without_enum_value_defaults_to_its_name() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let shape = shape(serde_json::json!({
+            "type": "enum",
+            "members": {
+                "ACTIVE": {"target": "smithy.api#Unit"},
+                "PAUSED": {"target": "smithy.api#Unit", "traits": {"smithy.api#enumValue": "paused"}}
+            }
+        }))?;
+        let field = field(&shape)?;
+        assert!(matches!(
+            field,
+            Some((CatalogKey::EnumValues, Value::List(values)))
+                if values == vec![Value::Text("ACTIVE".into()), Value::Text("paused".into())]
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn int_enum_member_still_requires_enum_value() -> Result<(), Box<dyn std::error::Error>> {
+        let shape = shape(serde_json::json!({
+            "type": "intEnum",
+            "members": {"ONE": {"target": "smithy.api#Unit"}}
+        }))?;
+        assert!(field(&shape).is_err());
+        Ok(())
+    }
 }
