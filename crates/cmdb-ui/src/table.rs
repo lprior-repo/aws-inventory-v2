@@ -330,7 +330,8 @@ impl ResourceTable {
 
     /// Recomputes the display order for the current rows, window and sort, and
     /// keeps the selection's position in step with it. When the display empties
-    /// the selection clears, and when rows return the first one is selected.
+    /// the selection clears, and when rows return, or the selected row is hidden,
+    /// the first shown row is selected.
     fn rebuild_order(&mut self) {
         let was_empty = self.order.is_empty();
         let rows = self.data.loaded_rows();
@@ -351,6 +352,16 @@ impl ResourceTable {
                 }
             }
             DisplayChange::Keep => {}
+        }
+        // A selection the window hides moves to the first shown row, so the
+        // inspector never describes a row the table does not show.
+        let hidden = self.data.selected_row().is_some_and(|selected| {
+            !self
+                .display_rows()
+                .any(|row| row.key == selected.key)
+        });
+        if hidden && let Some(row) = self.display_row(0).cloned() {
+            self.data.select_row(row);
         }
         self.selected_index = self.selected_position();
     }
