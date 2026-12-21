@@ -18,6 +18,9 @@ macro_rules! balancing_core {
 }
 
 #[cfg(not(inventory_verus))]
+mod flux_core;
+
+#[cfg(not(inventory_verus))]
 mod batch;
 #[cfg(not(inventory_verus))]
 mod consumer;
@@ -366,12 +369,64 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     let Some(interval) = observation.interval else {
         return Classification::Unknown(UnknownReason::MissingInterval);
     };
-    if observation.observed_at_ms != interval.end_ms
-        || !interval_matches(interval.start_ms, interval.end_ms, policy.lookback_ms)
-    {
+    let complete_window = match id {
+        CheckId::ZeroRequests => {
+            #[cfg(inventory_verus)]
+            {
+                interval_matches(interval.start_ms, interval.end_ms, policy.lookback_ms)
+                    && observation.observed_at_ms == interval.end_ms
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                flux_core::zero_requests_window_matches(
+                    interval.start_ms,
+                    interval.end_ms,
+                    observation.observed_at_ms,
+                )
+            }
+        }
+        CheckId::ZeroConnections => {
+            #[cfg(inventory_verus)]
+            {
+                interval_matches(interval.start_ms, interval.end_ms, policy.lookback_ms)
+                    && observation.observed_at_ms == interval.end_ms
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                flux_core::zero_connections_window_matches(
+                    interval.start_ms,
+                    interval.end_ms,
+                    observation.observed_at_ms,
+                )
+            }
+        }
+    };
+    if !complete_window {
         return Classification::Unknown(UnknownReason::InvalidInterval);
     }
-    if !threshold_matches(value, policy.threshold) {
+    let threshold_matches = match id {
+        CheckId::ZeroRequests => {
+            #[cfg(inventory_verus)]
+            {
+                threshold_matches(value, policy.threshold)
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                flux_core::zero_requests_threshold_matches(value)
+            }
+        }
+        CheckId::ZeroConnections => {
+            #[cfg(inventory_verus)]
+            {
+                threshold_matches(value, policy.threshold)
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                flux_core::zero_connections_threshold_matches(value)
+            }
+        }
+    };
+    if !threshold_matches {
         return Classification::NotMatched;
     }
     if observation.protection == Protection::Protected {
@@ -393,22 +448,22 @@ verus! {
             CheckId::ZeroRequests => Policy {
                 id: CheckId::ZeroRequests,
                 eligible_kind: BalancerKind::Application,
-                signal: Signal::Requests,
-                source: AwsSource::CloudWatch,
-                unit: Unit::Count,
-                threshold: 0,
-                lookback_ms: LOOKBACK_MS,
+            signal: Signal::Requests,
+            source: AwsSource::CloudWatch,
+            unit: Unit::Count,
+            threshold: 0,
+            lookback_ms: LOOKBACK_MS,
                 exclusions: PolicyExclusions::ProtectionAndRetention,
                 remediation: Remediation::ReviewDependenciesThenRemove,
             },
             CheckId::ZeroConnections => Policy {
                 id: CheckId::ZeroConnections,
                 eligible_kind: BalancerKind::Network,
-                signal: Signal::Connections,
-                source: AwsSource::CloudWatch,
-                unit: Unit::Count,
-                threshold: 0,
-                lookback_ms: LOOKBACK_MS,
+            signal: Signal::Connections,
+            source: AwsSource::CloudWatch,
+            unit: Unit::Count,
+            threshold: 0,
+            lookback_ms: LOOKBACK_MS,
                 exclusions: PolicyExclusions::ProtectionAndRetention,
                 remediation: Remediation::ReviewDependenciesThenRemove,
             },
