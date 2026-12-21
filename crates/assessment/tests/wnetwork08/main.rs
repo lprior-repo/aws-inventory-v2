@@ -6,7 +6,8 @@ mod fixture;
 use std::collections::BTreeMap;
 
 use existing::{
-    FixtureResult, Fixtures, Kind, PriceIndex, ResourceId, ResourceKey, ensure, ensure_eq,
+    FixtureResult, Fixtures, Kind, PriceIndex, PriceInstant, ResourceId, ResourceKey, ensure,
+    ensure_eq,
 };
 use fixture::{ABOVE_THRESHOLD, NatInput};
 use inventory_assessment::ops::networking_cost::NetworkingEvidence;
@@ -54,6 +55,7 @@ impl RealFixture {
         NetworkingObservation {
             evidence,
             resource: &self.resource,
+            at: self.fixtures.instant(),
         }
     }
 }
@@ -67,12 +69,13 @@ fn observation(subject: u64, bytes: Option<i128>) -> SubjectEvidence {
         subject,
         kind: Some(ResourceKind::NatGateway),
         interval: Some(ObservationInterval {
-            start_unix_ms: 1_000,
-            end_unix_ms: 61_000,
+            start_unix_ms: 1_748_735_940_000,
+            end_unix_ms: 1_748_736_000_000,
         }),
         source: Some(EvidenceSource::AwsVpcFlowLogs),
         scope: Some(DependencyScope::CrossZoneNat),
         cross_zone_nat_bytes: bytes,
+        assessment_at_unix_ms: 1_748_736_000_000,
         active_counterexample: false,
         cleanup_protected: false,
     }
@@ -220,6 +223,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
     let observation = NetworkingObservation {
         evidence: observation(14, Some(ABOVE_THRESHOLD)),
         resource: &non_nat_resource,
+        at: fixture.fixtures.instant(),
     };
     let result = assess_networking(observation, &fixture.index, Some(non_nat_input));
     ensure_eq(
@@ -387,6 +391,99 @@ fn evidence_removal_counterexample_and_recovery_leave_no_stale_publication() -> 
             }
         ),
         "recovery restores evidence, not an unsupported quote",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn stale_and_future_intervals_are_unknown_at_the_real_consumer() -> FixtureResult<()> {
+    let fixture = RealFixture::new()?;
+    let current_input = fixture.input(Some(ABOVE_THRESHOLD))?;
+    let stale = {
+        let mut evidence = observation(8, Some(ABOVE_THRESHOLD));
+        evidence.interval = Some(ObservationInterval {
+            start_unix_ms: 1_000,
+            end_unix_ms: 61_000,
+        });
+        evidence
+    };
+    let stale_report = assess_report(
+        &[fixture.bound(stale)],
+        &fixture.index,
+        &BTreeMap::from([(fixture.resource.clone(), current_input)]),
+    );
+    ensure_eq(
+        stale_report.assessment_for(8),
+        Some(Assessment::NotAssessed {
+            subject: 8,
+            reason: NotAssessedReason::InvalidInterval,
+        }),
+        "report consumer rejects stale short interval",
+    )?;
+    ensure(
+        stale_report.published_amounts().is_empty(),
+        "stale report has no published amount",
+    )?;
+    for evidence in [
+        stale,
+        {
+            let mut future = observation(9, Some(ABOVE_THRESHOLD));
+            future.interval = Some(ObservationInterval {
+                start_unix_ms: 1_748_736_000_001,
+                end_unix_ms: 1_748_736_060_001,
+            });
+            future
+        },
+        {
+            let mut mismatched_as_of = observation(12, Some(ABOVE_THRESHOLD));
+            mismatched_as_of.assessment_at_unix_ms = 1_748_822_400_000;
+            mismatched_as_of
+        },
+    ] {
+        ensure_eq(
+            assess_networking(fixture.bound(evidence), &fixture.index, Some(current_input)),
+            Assessment::NotAssessed {
+                subject: evidence.subject,
+                reason: NotAssessedReason::InvalidInterval,
+            },
+            "stale or future window cannot produce a finding",
+        )?;
+    }
+    let next_day = PriceInstant::parse("2025-06-02T00:00:00Z")?;
+    let mismatched_time =
+        fixture
+            .resolver
+            .evidence(&fixture.resource, &fixture.fixtures, Some(ABOVE_THRESHOLD))?;
+    let mut next_day_evidence = observation(10, Some(ABOVE_THRESHOLD));
+    next_day_evidence.assessment_at_unix_ms = 1_748_822_400_000;
+    next_day_evidence.interval = Some(ObservationInterval {
+        start_unix_ms: 1_748_822_340_000,
+        end_unix_ms: 1_748_822_400_000,
+    });
+    let different_instant = NetworkingObservation {
+        evidence: next_day_evidence,
+        resource: &fixture.resource,
+        at: next_day,
+    };
+    ensure_eq(
+        assess_networking(different_instant, &fixture.index, Some(mismatched_time)),
+        Assessment::Unpriced {
+            finding: Finding {
+                id: PolicyId::UnnecessaryCrossZoneNatBytes,
+                subject: 10,
+                interval: ObservationInterval {
+                    start_unix_ms: 1_748_822_340_000,
+                    end_unix_ms: 1_748_822_400_000,
+                },
+                source: EvidenceSource::AwsVpcFlowLogs,
+                scope: DependencyScope::CrossZoneNat,
+                unit: Unit::Bytes,
+                bytes: ABOVE_THRESHOLD,
+                remediation: Some(Remediation::ReviewCrossZoneRouting),
+            },
+            reason: UnpricedReason::PriceUnavailable,
+        },
+        "a resolver input at another instant cannot provide pricing",
     )?;
     Ok(())
 }
@@ -636,6 +733,7 @@ fn duplicates_conflicts_and_reordering_are_deterministic() -> FixtureResult<()> 
     let second = NetworkingObservation {
         evidence: observation(62, Some(ABOVE_THRESHOLD * 2)),
         resource: &second_resource,
+        at: fixture.fixtures.instant(),
     };
     let first_input = fixture.input(Some(ABOVE_THRESHOLD))?;
     let second_input = fixture.input_for(&second_resource, Some(ABOVE_THRESHOLD * 2))?;
@@ -696,8 +794,8 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
     let fixture = RealFixture::new()?;
     let mut valid_evidence = observation(101, Some(ABOVE_THRESHOLD));
     valid_evidence.interval = Some(ObservationInterval {
-        start_unix_ms: 1_000,
-        end_unix_ms: 61_000,
+        start_unix_ms: 1_748_735_940_000,
+        end_unix_ms: 1_748_736_000_000,
     });
     let valid = fixture.bound(valid_evidence);
     let valid_input = fixture.input(Some(ABOVE_THRESHOLD))?;
@@ -725,27 +823,42 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
         "report stable ID",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.subject),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.subject),
         Some(101),
         "report finding subject binding",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.bytes),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.bytes),
         Some(ABOVE_THRESHOLD),
         "report finding quantity binding",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.unit),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.unit),
         Some(Unit::Bytes),
         "report finding unit binding",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.source),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.source),
         Some(EvidenceSource::AwsVpcFlowLogs),
         "report finding source binding",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.scope),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.scope),
         Some(DependencyScope::CrossZoneNat),
         "report finding dependency scope binding",
     )?;
@@ -755,7 +868,10 @@ fn report_boundary_retains_identity_and_clears_stale_results() -> FixtureResult<
         "report has no invented price",
     )?;
     ensure_eq(
-        valid_item.assessment().finding().map(|finding| finding.remediation),
+        valid_item
+            .assessment()
+            .finding()
+            .map(|finding| finding.remediation),
         Some(Some(Remediation::ReviewCrossZoneRouting)),
         "report retains remediation",
     )?;

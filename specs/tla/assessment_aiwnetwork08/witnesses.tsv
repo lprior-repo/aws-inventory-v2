@@ -9,6 +9,8 @@ AssessmentAiwnetwork08.threshold-above.expect-violation.cfg	12	Invariant NotReac
 AssessmentAiwnetwork08.interval-missing.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 AssessmentAiwnetwork08.interval-mismatch.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 AssessmentAiwnetwork08.interval-reversed.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
+AssessmentAiwnetwork08.interval-stale.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
+AssessmentAiwnetwork08.interval-future.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 AssessmentAiwnetwork08.scope-missing.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 AssessmentAiwnetwork08.scope-mismatch.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 AssessmentAiwnetwork08.kind-missing.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.

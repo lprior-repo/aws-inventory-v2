@@ -4,13 +4,16 @@ EXTENDS Naturals, FiniteSets
 CONSTANT Scenario
 
 StableId == "unnecessary_cross_zone_nat_bytes"
+AssessmentAt == 10000000
+Lookback == 3600000
 Scenarios == {"happy", "failure", "recovery", "protection", "immediate",
               "threshold-below", "threshold-exact", "threshold-above",
               "kind-missing", "kind-mismatch", "interval-missing",
-              "interval-mismatch", "interval-reversed", "source-missing", "source-mismatch",
+              "interval-mismatch", "interval-reversed", "interval-stale", "interval-future",
+              "source-missing", "source-mismatch",
               "scope-missing", "scope-mismatch", "bytes-missing"}
 Kinds == {"nat", "other", "missing"}
-Intervals == {"valid", "too-long", "reversed", "missing"}
+Intervals == {"valid", "too-long", "reversed", "stale", "future", "missing"}
 Sources == {"flow-logs", "other", "missing"}
 Scopes == {"cross-zone-nat", "other", "missing"}
 ByteValues == {0, 999999, 1000000, 1000001, 2000000000}
@@ -32,7 +35,9 @@ ScenarioKind == IF Scenario = "kind-missing" THEN "missing"
                 ELSE IF Scenario = "kind-mismatch" THEN "other" ELSE "nat"
 ScenarioInterval == IF Scenario = "interval-missing" THEN "missing"
                     ELSE IF Scenario = "interval-mismatch" THEN "too-long"
-                    ELSE IF Scenario = "interval-reversed" THEN "reversed" ELSE "valid"
+                    ELSE IF Scenario = "interval-reversed" THEN "reversed"
+                    ELSE IF Scenario = "interval-stale" THEN "stale"
+                    ELSE IF Scenario = "interval-future" THEN "future" ELSE "valid"
 ScenarioSource == IF Scenario = "source-missing" THEN "missing"
                   ELSE IF Scenario = "source-mismatch" THEN "other" ELSE "flow-logs"
 ScenarioScope == IF Scenario = "scope-missing" THEN "missing"
@@ -42,10 +47,18 @@ ScenarioBytes == CASE Scenario = "threshold-below" -> Threshold - 1
                      [] Scenario = "threshold-above" -> Threshold + 1
                      [] OTHER -> 2000000000
 ScenarioHasBytes == Scenario # "bytes-missing"
+ScenarioWindowStart == IF Scenario = "interval-stale" THEN 1000
+                     ELSE IF Scenario = "interval-future" THEN AssessmentAt
+                     ELSE AssessmentAt - 60000
+ScenarioWindowEnd == IF Scenario = "interval-stale" THEN 61000
+                    ELSE IF Scenario = "interval-future" THEN AssessmentAt + 1
+                    ELSE AssessmentAt
 
 CompleteEvidence ==
   /\ kind = "nat"
   /\ interval = "valid"
+  /\ ScenarioWindowStart >= AssessmentAt - Lookback
+  /\ ScenarioWindowEnd <= AssessmentAt
   /\ source = "flow-logs"
   /\ scope = "cross-zone-nat"
   /\ bytesPresent
@@ -127,7 +140,8 @@ ObserveBelowThreshold ==
 
 AssessMismatch ==
   /\ Scenario \in {"kind-missing", "kind-mismatch", "interval-missing",
-                    "interval-mismatch", "interval-reversed", "source-missing", "source-mismatch",
+                    "interval-mismatch", "interval-reversed", "interval-stale", "interval-future",
+                    "source-missing", "source-mismatch",
                     "scope-missing", "scope-mismatch", "bytes-missing"}
   /\ phase = "ready"
   /\ phase' = IF Scenario = "kind-mismatch" THEN "no-match" ELSE "unknown"
@@ -427,6 +441,8 @@ MismatchWitness ==
        [] Scenario = "interval-missing" -> phase = "unknown" /\ decision = "unknown" /\ interval = "missing"
        [] Scenario = "interval-mismatch" -> phase = "unknown" /\ decision = "unknown" /\ interval = "too-long"
        [] Scenario = "interval-reversed" -> phase = "unknown" /\ decision = "unknown" /\ interval = "reversed"
+       [] Scenario = "interval-stale" -> phase = "unknown" /\ decision = "unknown" /\ interval = "stale" /\ ScenarioWindowStart = 1000 /\ ScenarioWindowEnd = 61000 /\ ScenarioWindowEnd - ScenarioWindowStart <= Lookback
+       [] Scenario = "interval-future" -> phase = "unknown" /\ decision = "unknown" /\ interval = "future" /\ ScenarioWindowStart = AssessmentAt - 60000 /\ ScenarioWindowEnd = AssessmentAt + 1
        [] Scenario = "source-missing" -> phase = "unknown" /\ decision = "unknown" /\ source = "missing"
        [] Scenario = "source-mismatch" -> phase = "unknown" /\ decision = "unknown" /\ source = "other"
        [] Scenario = "scope-missing" -> phase = "unknown" /\ decision = "unknown" /\ scope = "missing"

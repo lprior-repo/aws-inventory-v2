@@ -87,6 +87,8 @@ pub struct Policy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubjectEvidence {
     pub subject: u64,
+    /// Assessment instant in Unix milliseconds; intervals must lie inside its lookback window.
+    pub assessment_at_unix_ms: i128,
     pub kind: Option<ResourceKind>,
     pub interval: Option<ObservationInterval>,
     pub source: Option<EvidenceSource>,
@@ -271,11 +273,17 @@ verus! {
         0 < threshold_bytes && threshold_bytes <= bytes
     }
 
-    pub open spec fn interval_valid_spec(interval: ObservationInterval, lookback_ms: i128) -> bool {
+    pub open spec fn interval_valid_spec(
+        interval: ObservationInterval,
+        assessment_at_unix_ms: i128,
+        lookback_ms: i128,
+    ) -> bool {
         lookback_ms > 0
+            && assessment_at_unix_ms as int - lookback_ms as int >= i128::MIN as int
             && interval.end_unix_ms as int > interval.start_unix_ms as int
-            && interval.end_unix_ms as int - interval.start_unix_ms as int <= i128::MAX as int
             && interval.end_unix_ms as int - interval.start_unix_ms as int <= lookback_ms as int
+            && interval.end_unix_ms as int <= assessment_at_unix_ms as int
+            && interval.start_unix_ms as int >= assessment_at_unix_ms as int - lookback_ms as int
     }
 
     pub open spec fn price_valid_spec(price: NetworkPricing, policy: Policy) -> bool {
@@ -325,7 +333,7 @@ verus! {
                 Some(kind) => match evidence.interval {
                     None => Assessment::NotAssessed { subject: evidence.subject, reason: NotAssessedReason::MissingInterval },
                     Some(interval) => {
-                        if !interval_valid_spec(interval, policy.lookback_ms) {
+                        if !interval_valid_spec(interval, evidence.assessment_at_unix_ms, policy.lookback_ms) {
                             Assessment::NotAssessed { subject: evidence.subject, reason: NotAssessedReason::InvalidInterval }
                         } else {
                             match evidence.source {
@@ -397,7 +405,12 @@ pub fn assess(
                     },
                     Some(interval) => {
                         let duration = interval.end_unix_ms.checked_sub(interval.start_unix_ms);
+                        let lookback_start = evidence
+                            .assessment_at_unix_ms
+                            .checked_sub(policy.lookback_ms);
                         if !matches!(duration, Some(value) if value > 0 && value <= policy.lookback_ms)
+                            || interval.end_unix_ms > evidence.assessment_at_unix_ms
+                            || !matches!(lookback_start, Some(start) if interval.start_unix_ms >= start)
                         {
                             Assessment::NotAssessed {
                                 subject: evidence.subject,

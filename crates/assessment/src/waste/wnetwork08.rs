@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::ops::networking_cost::{NetworkingEvidence, resolve_networking_price};
 use crate::prices::p01::{Currency as PriceCurrency, Unit as PriceUnit};
-use crate::prices::p02::PriceIndex;
+use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p06::{NetworkingFixedPrice, VariableTraffic};
 use inventory_core::inventory::ResourceKey;
 
@@ -51,10 +51,13 @@ pub const POLICY_SPECIFICATION: PolicySpecification = PolicySpecification {
 };
 
 /// The resource identity is bound at the consuming boundary, not inferred from a price output.
+/// Evidence's Unix-millisecond assessment instant must equal this instant exactly.
 #[derive(Clone, Copy, Debug)]
 pub struct NetworkingObservation<'a> {
     pub evidence: SubjectEvidence,
     pub resource: &'a ResourceKey,
+    /// The UTC instant at which this observation is assessed and pricing is resolved.
+    pub at: PriceInstant,
 }
 
 /// Convert only a real p06 variable-byte result into waste pricing evidence.
@@ -91,6 +94,9 @@ fn proven_price(
     input: Option<NetworkingEvidence<'_>>,
 ) -> Option<NetworkPricing> {
     let input = input?;
+    if input.at != observation.at {
+        return None;
+    }
     let resource_is_nat = observation.resource.kind.as_str() == "AWS::EC2::NatGateway";
     let evidence_is_nat = observation.evidence.kind == Some(ResourceKind::NatGateway);
     if input.resource != observation.resource || !resource_is_nat || !evidence_is_nat {
@@ -102,6 +108,10 @@ fn proven_price(
 
 /// The inventory key is authoritative for eligibility: a different known kind
 /// cannot produce even an unpriced NAT hygiene finding.
+fn assessment_time_matches(observation: NetworkingObservation<'_>) -> bool {
+    observation.evidence.assessment_at_unix_ms == instant_unix_millis(observation.at)
+}
+
 fn assess_observation(
     observation: NetworkingObservation<'_>,
     price: Option<NetworkPricing>,
@@ -109,7 +119,30 @@ fn assess_observation(
     if observation.resource.kind.as_str() != "AWS::EC2::NatGateway" {
         return Assessment::NoMatch;
     }
+    // Keep policy evidence and the resolver on one explicit assessment instant.
+    if !assessment_time_matches(observation) {
+        return Assessment::NotAssessed {
+            subject: observation.evidence.subject,
+            reason: NotAssessedReason::InvalidInterval,
+        };
+    }
     core::assess(POLICY, observation.evidence, price)
+}
+
+/// Convert a validated Gregorian price instant to Unix milliseconds.
+fn instant_unix_millis(at: PriceInstant) -> i128 {
+    let date = at.date();
+    let year = i128::from(date.year());
+    let month = i128::from(date.month());
+    let day = i128::from(date.day());
+    let adjusted_year = year - if month <= 2 { 1 } else { 0 };
+    let era = adjusted_year / 400;
+    let year_of_era = adjusted_year - era * 400;
+    let adjusted_month = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days_since_epoch = era * 146_097 + day_of_era - 719_468;
+    days_since_epoch * 86_400_000 + i128::from(at.second_of_day()) * 1_000
 }
 
 /// Single-subject consuming boundary used with the production p06 resolver input.
@@ -118,6 +151,14 @@ pub fn assess_networking(
     index: &PriceIndex,
     input: Option<NetworkingEvidence<'_>>,
 ) -> Assessment {
+    if observation.resource.kind.as_str() == "AWS::EC2::NatGateway"
+        && !assessment_time_matches(observation)
+    {
+        return Assessment::NotAssessed {
+            subject: observation.evidence.subject,
+            reason: NotAssessedReason::InvalidInterval,
+        };
+    }
     let proven = proven_price(observation, index, input);
     assess_observation(observation, proven)
 }
@@ -147,6 +188,7 @@ fn canonicalize<'a>(
                 if current.is_some_and(|previous| {
                     previous.evidence != observation.evidence
                         || previous.resource != observation.resource
+                        || previous.at != observation.at
                 }) {
                     *current = None;
                 }
@@ -221,11 +263,15 @@ fn assess_batch_item<'a>(
 ) -> NetworkWasteReportItem<'a> {
     match observation {
         Some(observation) => {
-            let proven = proven_price(
-                observation,
-                index,
-                inputs.get(observation.resource).copied(),
-            );
+            let proven = if assessment_time_matches(observation) {
+                proven_price(
+                    observation,
+                    index,
+                    inputs.get(observation.resource).copied(),
+                )
+            } else {
+                None
+            };
             NetworkWasteReportItem {
                 subject,
                 resource: Some(observation.resource),

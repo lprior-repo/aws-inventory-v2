@@ -37,8 +37,14 @@ use production_core::{
 fn evidence(subject: u64, bytes: Option<i128>) -> SubjectEvidence {
     SubjectEvidence {
         subject,
+        assessment_at_unix_ms: 1_748_736_000_000,
         kind: Some(ResourceKind::NatGateway),
-        interval: Some(ObservationInterval { start_unix_ms: 1_000, end_unix_ms: 61_000 }),
+        interval: Some(
+            ObservationInterval {
+                start_unix_ms: 1_748_735_940_000,
+                end_unix_ms: 1_748_736_000_000,
+            },
+        ),
         source: Some(EvidenceSource::AwsVpcFlowLogs),
         scope: Some(DependencyScope::CrossZoneNat),
         cross_zone_nat_bytes: bytes,
@@ -51,7 +57,10 @@ fn expected_finding(subject: u64, bytes: i128) -> Finding {
     Finding {
         id: PolicyId::UnnecessaryCrossZoneNatBytes,
         subject,
-        interval: ObservationInterval { start_unix_ms: 1_000, end_unix_ms: 61_000 },
+        interval: ObservationInterval {
+            start_unix_ms: 1_748_735_940_000,
+            end_unix_ms: 1_748_736_000_000,
+        },
         source: EvidenceSource::AwsVpcFlowLogs,
         scope: DependencyScope::CrossZoneNat,
         unit: Unit::Bytes,
@@ -104,6 +113,21 @@ fn required_evidence_removal_is_not_assessed() {
         ..evidence(4, Some(2_000_000_000))
     };
     let missing_bytes = SubjectEvidence { active_counterexample: true, ..evidence(5, None) };
+    let stale_interval = SubjectEvidence {
+        interval: Some(ObservationInterval { start_unix_ms: 1_000, end_unix_ms: 61_000 }),
+        active_counterexample: true,
+        ..evidence(8, Some(2_000_000_000))
+    };
+    let future_interval = SubjectEvidence {
+        interval: Some(
+            ObservationInterval {
+                start_unix_ms: 1_748_736_000_001,
+                end_unix_ms: 1_748_736_060_001,
+            },
+        ),
+        active_counterexample: true,
+        ..evidence(9, Some(2_000_000_000))
+    };
     let missing_bytes_wrong_source = SubjectEvidence {
         source: Some(EvidenceSource::Other),
         active_counterexample: true,
@@ -132,6 +156,14 @@ fn required_evidence_removal_is_not_assessed() {
     assert(assess(POLICY, missing_bytes_wrong_source, None) == Assessment::NotAssessed {
         subject: 6,
         reason: NotAssessedReason::MissingBytes,
+    });
+    assert(assess(POLICY, stale_interval, None) == Assessment::NotAssessed {
+        subject: 8,
+        reason: NotAssessedReason::InvalidInterval,
+    });
+    assert(assess(POLICY, future_interval, None) == Assessment::NotAssessed {
+        subject: 9,
+        reason: NotAssessedReason::InvalidInterval,
     });
 }
 
