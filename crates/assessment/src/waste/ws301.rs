@@ -602,7 +602,10 @@ pub fn cleanup_guidance(protection: Option<bool>) -> CleanupGuidance {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyInput<'a> {
+    /// Stable resource identity including partition, account, and bucket name.
+    /// The display subject alone is not globally unique across AWS scopes.
     pub subject: &'a str,
+    pub resource_scope: &'a str,
     pub evidence: &'a str,
     pub period: &'a str,
     pub observation: MultipartEvidence,
@@ -616,6 +619,7 @@ pub struct PolicyInput<'a> {
 pub struct PolicyOutput<'a> {
     pub check_id: CheckId,
     pub subject: &'a str,
+    pub resource_scope: &'a str,
     pub evidence: &'a str,
     pub period: &'a str,
     pub classification: Classification,
@@ -646,6 +650,7 @@ fn policy_output<'a>(
     PolicyOutput {
         check_id: spec.check_id,
         subject: input.subject,
+        resource_scope: input.resource_scope,
         evidence: input.evidence,
         period: input.period,
         classification,
@@ -671,6 +676,7 @@ pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
 
 fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<(), IntakeError> {
     if input.subject.is_empty()
+        || input.resource_scope.is_empty()
         || input.evidence.is_empty()
         || input.period.is_empty()
         || current_period.is_empty()
@@ -1125,7 +1131,8 @@ fn push_output<'a>(
     output: PolicyOutput<'a>,
 ) -> Result<(), IntakeError> {
     if let Some(existing) = outputs.iter().find(|existing| {
-        existing.subject == output.subject
+        existing.resource_scope == output.resource_scope
+            && existing.subject == output.subject
             && existing.check_id == output.check_id
             && existing.period == output.period
     }) {
@@ -1225,6 +1232,7 @@ mod tests {
         .unwrap();
         let input = PolicyInput {
             subject: "bucket-a",
+            resource_scope: "aws:123456789012:us-east-1:bucket-a",
             evidence: "evidence-a",
             period: "2026-12",
             observation: abandoned_ev(),
@@ -1267,6 +1275,7 @@ mod tests {
                 .unwrap();
         let input = PolicyInput {
             subject: "bucket-a",
+            resource_scope: "aws:123456789012:us-east-1:bucket-a",
             evidence: "evidence-a",
             period: "2026-12",
             observation: abandoned_ev(),
@@ -1286,6 +1295,7 @@ mod tests {
         context.at = PriceInstant::parse("2027-01-01T00:00:00Z").unwrap();
         let input = PolicyInput {
             subject: "bucket-a",
+            resource_scope: "aws:123456789012:us-east-1:bucket-a",
             evidence: "evidence-a",
             period: "2026-12",
             observation: abandoned_ev(),
@@ -1308,6 +1318,7 @@ mod tests {
                 .unwrap();
         let input = PolicyInput {
             subject: "bucket-a",
+            resource_scope: "aws:123456789012:us-east-1:bucket-a",
             evidence: "evidence-a",
             period: "2026-12",
             observation: abandoned_ev(),
