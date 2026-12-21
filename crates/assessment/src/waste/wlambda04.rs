@@ -408,7 +408,10 @@ pub fn assess_lambda_savings_csv(
     };
 
     if inputs.len() > MAX_SAVINGS_RECOMMENDATIONS {
-        return Err(SavingsProjectionError::TooManyRows);
+        return Err(SavingsProjectionError::TooManyRecommendations {
+            actual: inputs.len(),
+            max: MAX_SAVINGS_RECOMMENDATIONS,
+        });
     }
     let assessment = assess_lambda_bound(view, inputs, policy, rates);
     let recommendations = lambda_recommendations(view, &assessment);
@@ -417,12 +420,12 @@ pub fn assess_lambda_savings_csv(
         .filter(|recommendation| recommendation.priced_monthly_savings_micros().is_some())
         .count();
     if priced_count != assessment.publication().len() {
-        return Err(SavingsProjectionError::BatchRowNotPriced);
+        return Err(SavingsProjectionError::UnboundEvidence);
     }
 
     let mut csv = String::new();
     csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+        .map_err(|_| SavingsProjectionError::Allocation)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for recommendation in &recommendations {
         let Some(amount) = recommendation.monthly_amount_text() else {
@@ -436,20 +439,19 @@ pub fn assess_lambda_savings_csv(
             "USD",
             BillingPeriod::Monthly,
         )
-        .map_err(|_| SavingsProjectionError::BatchRowNotPriced)?
-        .ok_or(SavingsProjectionError::BatchRowNotPriced)?;
-        let row = encode_savings_csv(view, safe_report, &[input])
-            .map_err(SavingsProjectionError::Projection)?;
+        .map_err(|_| SavingsProjectionError::UnboundEvidence)?
+        .ok_or(SavingsProjectionError::UnboundEvidence)?;
+        let row = encode_savings_csv(view, safe_report, &[input])?;
         let body = row
             .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(SavingsProjectionError::BatchRowNotPriced)?;
+            .ok_or(SavingsProjectionError::UnboundEvidence)?;
         let next_len = csv
             .len()
             .checked_add(body.len())
             .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
             .ok_or(SavingsProjectionError::OutputTooLarge)?;
         csv.try_reserve(next_len - csv.len())
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+            .map_err(|_| SavingsProjectionError::Allocation)?;
         csv.push_str(body);
     }
     Ok(csv)
