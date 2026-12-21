@@ -1,0 +1,483 @@
+use std::collections::BTreeMap;
+
+use inventory_core::inventory::ResourceKey;
+use thiserror::Error;
+
+use super::consumer::{Conflict, Consumer};
+use super::{
+    Decision, EvidenceSource, NetworkKind, POLICIES, PolicyId, Protection, Publication, Request,
+    Savings, Unit, rule_for,
+};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, FindingLog, ReasonCode, StableId,
+};
+use crate::evidence::view::{
+    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    SectionInput, SectionStatus, ViewBuilder, ViewError,
+};
+use crate::report::csv::savings::{
+    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv,
+};
+use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+
+const SCALED_TO_MICROS: i128 = 10_000;
+
+#[derive(Debug, Error)]
+pub enum ReportError {
+    #[error(transparent)]
+    Fact(#[from] FactError),
+    #[error(transparent)]
+    View(#[from] ViewError),
+    #[error(transparent)]
+    Redaction(#[from] RedactionError),
+    #[error(transparent)]
+    SavingsInput(#[from] SavingsInputError),
+    #[error(transparent)]
+    SavingsProjection(#[from] SavingsProjectionError),
+    #[error("conflicting request for the same policy and subject: {0:?}")]
+    Conflict(#[from] Conflict),
+    #[error("report resource is not registered for this publication")]
+    MissingResource,
+    #[error("report resource kind does not match the policy")]
+    KindMismatch,
+    #[error("request subject or evidence scope does not match the report resource")]
+    ScopeMismatch,
+    #[error("derived price cannot be represented exactly as USD micros")]
+    InvalidPrice,
+    #[error("price currency is not valid UTF-8")]
+    InvalidCurrency,
+    #[error("too many findings for the report denominator")]
+    TooManyFindings,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReportRequest {
+    pub request: Request,
+    pub resource: ResourceKey,
+}
+impl ReportRequest {
+    pub fn new(request: Request, resource: ResourceKey) -> Result<Self, ReportError> {
+        if !request_matches_resource(&request, &resource) {
+            return Err(ReportError::ScopeMismatch);
+        }
+        Ok(Self { request, resource })
+    }
+}
+
+#[derive(Default)]
+pub struct ReportConsumer {
+    consumer: Consumer,
+    resources: BTreeMap<(PolicyId, Option<u64>), ResourceKey>,
+}
+impl ReportConsumer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn apply(&mut self, requests: &[ReportRequest]) -> Result<Vec<Publication>, ReportError> {
+        let mut staged = self.resources.clone();
+        let mut batch = BTreeMap::new();
+        let mut core_requests = Vec::with_capacity(requests.len());
+        for item in requests {
+            let policy = item.request.observation.policy;
+            let details = POLICIES
+                .iter()
+                .find(|details| details.id == policy.as_str());
+            if details.is_none_or(|details| details.eligible_kind != item.resource.kind.as_str()) {
+                return Err(ReportError::KindMismatch);
+            }
+            if !request_matches_resource(&item.request, &item.resource) {
+                return Err(ReportError::ScopeMismatch);
+            }
+            let key = (policy, item.request.observation.subject);
+            if staged
+                .get(&key)
+                .is_some_and(|prior| prior != &item.resource)
+                || batch
+                    .get(&key)
+                    .is_some_and(|prior: &&ResourceKey| *prior != &item.resource)
+            {
+                return Err(Conflict {
+                    policy,
+                    subject: key.1,
+                }
+                .into());
+            }
+            batch.insert(key, &item.resource);
+            staged.insert(key, item.resource.clone());
+            core_requests.push(item.request);
+        }
+        let output = self.consumer.apply(&core_requests)?;
+        self.resources = staged;
+        Ok(output)
+    }
+
+    pub fn findings(&self) -> impl Iterator<Item = &Publication> {
+        self.consumer.findings()
+    }
+
+    pub fn finding_ids(&self) -> Result<Vec<(PolicyId, StableId)>, ReportError> {
+        let findings = self.finding_records()?;
+        Ok(self
+            .consumer
+            .requests()
+            .zip(findings.iter())
+            .map(|((request, _), finding)| (request.observation.policy, finding.stable_id()))
+            .collect())
+    }
+
+    pub fn savings_csv(&self, cost_consent: bool) -> Result<String, ReportError> {
+        let findings = self.finding_records()?;
+        let entries = findings.as_slice();
+        let mut finding_refs = Vec::with_capacity(entries.len());
+        let mut finding_resources = Vec::with_capacity(entries.len());
+        let mut coverage = Vec::with_capacity(entries.len());
+        let mut source_links = Vec::with_capacity(entries.len());
+        let mut amounts = Vec::with_capacity(entries.len());
+        let mut currencies = Vec::with_capacity(entries.len());
+        let mut observed_at_ms = 0u64;
+        let mut observed_resources = 0usize;
+        let mut all_priced = !entries.is_empty();
+        for ((request, publication), finding) in self.consumer.requests().zip(entries.iter()) {
+            let key = (request.observation.policy, request.observation.subject);
+            let resource = self
+                .resources
+                .get(&key)
+                .ok_or(ReportError::MissingResource)?;
+            let source = rule_for(request.observation.policy).source;
+            let source = source.as_str().as_bytes();
+            let observed = !matches!(publication.decision, Decision::Unknown(_));
+            if observed {
+                observed_resources += 1;
+            }
+            finding_refs.push(finding);
+            finding_resources.push(FindingResourceBinding::new(finding, resource));
+            coverage.push(ResourceCoverageEvidence::new(
+                resource,
+                Eligibility::Eligible,
+                observed,
+                source,
+            ));
+            source_links.push((resource, source));
+            let price = priced_micros(publication)?;
+            amounts.push(price.map(|(micros, _)| format_micros(micros)));
+            currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
+            observed_at_ms = observed_at_ms.max(finding_period(request));
+            all_priced &= matches!(publication.savings, Savings::Priced(_));
+        }
+        let count = u32::try_from(entries.len()).map_err(|_| ReportError::TooManyFindings)?;
+        let observed_count =
+            u32::try_from(observed_resources).map_err(|_| ReportError::TooManyFindings)?;
+        let status = if all_priced {
+            SectionStatus::Complete
+        } else {
+            SectionStatus::Partial
+        };
+        let mut builder = ViewBuilder::new();
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "savings",
+                status,
+                findings: &finding_refs,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: count,
+                    observed: observed_count,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms,
+            },
+            &finding_resources,
+        )?;
+        let view = builder.finish();
+        let amounts_by_finding: BTreeMap<(StableId, &ResourceKey), &Option<String>> = entries
+            .iter()
+            .zip(source_links.iter())
+            .zip(amounts.iter())
+            .map(|((finding, (resource, _)), amount)| ((finding.stable_id(), *resource), amount))
+            .collect();
+        let currencies_by_finding: BTreeMap<(StableId, &ResourceKey), &[u8; 3]> = entries
+            .iter()
+            .zip(source_links.iter())
+            .zip(currencies.iter())
+            .map(|((finding, (resource, _)), currency)| {
+                ((finding.stable_id(), *resource), currency)
+            })
+            .collect();
+        let accounts = [];
+        let resources = [];
+        let contacts = [];
+        let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+        let policy = if cost_consent {
+            policy.with_cost_consent()
+        } else {
+            policy
+        };
+        let safe = share_view(&view, &policy)?;
+        let mut recommendations = Vec::with_capacity(amounts.len());
+        for finding in view.findings() {
+            let key = (finding.stable_id(), finding.resource());
+            let amount = amounts_by_finding[&key];
+            let currency = std::str::from_utf8(currencies_by_finding[&key])
+                .map_err(|_| ReportError::InvalidCurrency)?;
+            recommendations.push(SavingsRecommendationInput::new(
+                finding,
+                amount.as_deref(),
+                currency,
+                BillingPeriod::Hourly,
+            )?);
+        }
+        Ok(encode_savings_csv(&view, &safe, &recommendations)?)
+    }
+
+    fn finding_records(&self) -> Result<Vec<Finding>, ReportError> {
+        let mut logs: BTreeMap<(PolicyId, u64), FindingLog> = BTreeMap::new();
+        let mut findings = Vec::with_capacity(self.resources.len());
+        for (request, publication) in self.consumer.requests() {
+            let key = (request.observation.policy, request.observation.subject);
+            let resource = self
+                .resources
+                .get(&key)
+                .ok_or(ReportError::MissingResource)?;
+            let finding = build_finding(request, publication, resource)?;
+            logs.entry((request.observation.policy, subject_for(resource)))
+                .or_default()
+                .record(&finding)?;
+            findings.push(finding);
+        }
+        Ok(findings)
+    }
+}
+
+pub(super) fn scope_for(resource: &ResourceKey) -> super::DependencyScope {
+    let digest = blake3::hash(resource.region.as_str().as_bytes());
+    let mut region = [0u8; 4];
+    region.copy_from_slice(&digest.as_bytes()[..4]);
+    super::DependencyScope {
+        account: resource
+            .account
+            .as_str()
+            .parse::<u64>()
+            .expect("AccountId validation guarantees twelve decimal digits"),
+        region: u32::from_be_bytes(region),
+    }
+}
+
+fn request_matches_resource(request: &Request, resource: &ResourceKey) -> bool {
+    let scope = scope_for(resource);
+    request.observation.subject == Some(subject_for(resource))
+        && request
+            .observation
+            .subject_scope
+            .is_none_or(|observed| observed == scope)
+        && request
+            .observation
+            .dependency_scope
+            .is_none_or(|observed| observed == scope)
+        && request.observation.quantity.is_none_or(|quantity| {
+            quantity.scope == scope
+                && quantity.partition.policy == request.observation.policy
+                && Some(quantity.partition.subject) == request.observation.subject
+                && request
+                    .observation
+                    .interval
+                    .is_none_or(|interval| quantity.partition.interval == interval)
+                && quantity.partition.scope == scope
+        })
+        && request.rate.is_none_or(|rate| rate.scope() == scope)
+}
+
+pub(super) fn subject_for(resource: &ResourceKey) -> u64 {
+    let digest = resource.digest();
+    let mut bytes = [0u8; 8];
+    for (target, source) in bytes.iter_mut().zip(digest.as_bytes().iter()) {
+        *target = *source;
+    }
+    u64::from_be_bytes(bytes)
+}
+
+fn build_finding(
+    request: &Request,
+    publication: &Publication,
+    resource: &ResourceKey,
+) -> Result<Finding, ReportError> {
+    let observed_at_ms = finding_period(request);
+    let scope = resource.digest();
+    let context = EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?;
+    let (coverage, reason, basis) = match publication.decision {
+        Decision::Unknown(_) => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+        Decision::NoMatch => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
+        ),
+        Decision::Match => match priced_micros(publication)? {
+            Some((usd_micros, currency)) if currency == *b"USD" => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Gross { usd_micros },
+            ),
+            Some(_) => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            ),
+            None => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            ),
+        },
+    };
+    let envelope = Envelope::new(context, coverage, reason, observed_at_ms, 1000, basis)?;
+    let source = rule_for(publication.policy).source;
+    Ok(Finding::new(
+        publication.policy.as_str().as_bytes(),
+        b"1",
+        resource.id.as_str().as_bytes(),
+        source.as_str().as_bytes(),
+        evidence_reference(request),
+        observed_at_ms,
+        envelope,
+    )?)
+}
+
+fn finding_period(request: &Request) -> u64 {
+    request
+        .observation
+        .interval
+        .map_or(0, |interval| u64::try_from(interval.end_ms).unwrap_or(0))
+}
+
+fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, ReportError> {
+    let Savings::Priced(amount) = publication.savings else {
+        return Ok(None);
+    };
+    let minor = amount.minor();
+    if minor < 0 || minor % SCALED_TO_MICROS != 0 {
+        return Err(ReportError::InvalidPrice);
+    }
+    let micros = minor / SCALED_TO_MICROS;
+    let micros = u64::try_from(micros).map_err(|_| ReportError::InvalidPrice)?;
+    Ok(Some((micros, amount.currency())))
+}
+
+fn format_micros(micros: u64) -> String {
+    let whole = micros / 1_000_000;
+    let fraction = micros % 1_000_000;
+    if fraction == 0 {
+        return whole.to_string();
+    }
+    format!("{whole}.{fraction:06}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn evidence_reference(request: &Request) -> EvidenceReference {
+    let observation = &request.observation;
+    let mut hash = blake3::Hasher::new();
+    hash.update(observation.policy.as_str().as_bytes());
+    hash.update(&observation.subject.unwrap_or(u64::MAX).to_be_bytes());
+    hash.update(&[kind_code(observation.kind)]);
+    hash.update(&[source_code(observation.source)]);
+    hash.update(&[unit_code(observation.unit)]);
+    hash.update(&[provenance_code(observation.provenance)]);
+    hash.update(&[protection_code(observation.protection)]);
+    if let Some(interval) = observation.interval {
+        hash.update(&interval.start_ms.to_be_bytes());
+        hash.update(&interval.end_ms.to_be_bytes());
+    }
+    if let Some(scope) = observation.dependency_scope {
+        hash.update(&scope.account.to_be_bytes());
+        hash.update(&scope.region.to_be_bytes());
+    }
+    hash.update(&observation.attachments.unwrap_or(u32::MAX).to_be_bytes());
+    if let Some(series) = observation.series {
+        for (sample, present) in series.samples.iter().zip(series.present.iter()) {
+            hash.update(&[*present as u8]);
+            hash.update(&sample.day_offset.to_be_bytes());
+            hash.update(&sample.tunnels_up.to_be_bytes());
+            hash.update(&sample.traffic_bytes.to_be_bytes());
+        }
+    }
+    if let Some(quantity) = observation.quantity {
+        hash.update(&quantity.amount_scaled.to_be_bytes());
+        hash.update(&[unit_code(Some(quantity.unit))]);
+        hash.update(&[source_code(Some(quantity.source))]);
+        hash.update(&[provenance_code(Some(quantity.provenance))]);
+        hash.update(&quantity.scope.account.to_be_bytes());
+        hash.update(&quantity.scope.region.to_be_bytes());
+        hash.update(quantity.partition.policy.as_str().as_bytes());
+        hash.update(&quantity.partition.subject.to_be_bytes());
+        hash.update(&quantity.partition.interval.start_ms.to_be_bytes());
+        hash.update(&quantity.partition.interval.end_ms.to_be_bytes());
+        hash.update(&quantity.partition.scope.account.to_be_bytes());
+        hash.update(&quantity.partition.scope.region.to_be_bytes());
+    }
+    if let Some(rate) = request.rate {
+        hash.update(&rate.amount_scaled().to_be_bytes());
+        hash.update(&rate.rate_year().to_be_bytes());
+        hash.update(&[rate.rate_month(), rate.rate_day()]);
+        hash.update(&[unit_code(Some(rate.unit()))]);
+        hash.update(&[source_code(Some(rate.source()))]);
+        hash.update(&[provenance_code(Some(rate.provenance()))]);
+        hash.update(&rate.scope().account.to_be_bytes());
+        hash.update(&rate.scope().region.to_be_bytes());
+    }
+    EvidenceReference::from_bytes(*hash.finalize().as_bytes())
+}
+
+fn kind_code(kind: Option<NetworkKind>) -> u8 {
+    match kind {
+        None => 0,
+        Some(NetworkKind::TransitGateway) => 1,
+        Some(NetworkKind::VpnConnection) => 2,
+        Some(NetworkKind::Other) => 3,
+    }
+}
+fn source_code(source: Option<EvidenceSource>) -> u8 {
+    match source {
+        None => 0,
+        Some(EvidenceSource::Ec2TransitGatewayAttachments) => 1,
+        Some(EvidenceSource::CloudWatchVpnTunnelMetrics) => 2,
+        Some(EvidenceSource::BillingHoursLedger) => 3,
+    }
+}
+fn unit_code(unit: Option<Unit>) -> u8 {
+    match unit {
+        None => 0,
+        Some(Unit::Attachments) => 1,
+        Some(Unit::Bytes) => 2,
+        Some(Unit::Hours) => 3,
+    }
+}
+fn provenance_code(provenance: Option<super::Provenance>) -> u8 {
+    match provenance {
+        None => 0,
+        Some(super::Provenance::AwsEc2Api) => 1,
+        Some(super::Provenance::AwsCloudWatch) => 2,
+        Some(super::Provenance::AwsBilling) => 3,
+    }
+}
+fn protection_code(protection: Option<Protection>) -> u8 {
+    match protection {
+        None => 0,
+        Some(Protection::Unprotected) => 1,
+        Some(Protection::Protected) => 2,
+        Some(Protection::RetentionLocked) => 3,
+    }
+}

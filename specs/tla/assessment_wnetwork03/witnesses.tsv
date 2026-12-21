@@ -1,0 +1,3 @@
+AssessmentWnetwork03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWnetwork03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWnetwork03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

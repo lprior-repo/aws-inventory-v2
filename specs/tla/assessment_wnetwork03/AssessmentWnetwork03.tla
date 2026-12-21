@@ -1,0 +1,451 @@
+---- MODULE AssessmentWnetwork03 ----
+EXTENDS Integers, Sequences
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwnetwork03"
+ConsumerID == "aws-inventory-v2-aitsavings"
+TgwID == "wnetwork03.empty_transit_gateway"
+VpnID == "wnetwork03.vpn_sustained_idle"
+IDs == {TgwID, VpnID}
+Missing == -1
+NoValue == "missing"
+NoScope == [account |-> -1, region |-> -1]
+NoSeries == [i \in 1..14 |-> [day |-> i - 1, tunnels_up |-> -1, traffic_bytes |-> -1, present |-> FALSE]]
+Day == 86400000
+VpnThreshold == 1000000
+Scope == [account |-> 42, region |-> 7]
+OtherScope == [account |-> 42, region |-> 8]
+BillingSource == "Billing-Hours-Ledger"
+BillingProvenance == "AWS-Billing"
+Usd == "USD"
+Eur == "EUR"
+
+Lookback(id) == IF id = TgwID THEN 7 * Day ELSE 14 * Day
+Threshold(id) == IF id = TgwID THEN 0 ELSE VpnThreshold
+ExpectedKind(id) == IF id = TgwID THEN "AWS::EC2::TransitGateway" ELSE "AWS::EC2::VPNConnection"
+ExpectedSource(id) == IF id = TgwID THEN "EC2-attachments" ELSE "CloudWatch-VPN"
+ExpectedUnit(id) == IF id = TgwID THEN "attachments" ELSE "bytes"
+ExpectedProvenance(id) == IF id = TgwID THEN "AWS-EC2-API" ELSE "AWS-CloudWatch"
+
+VpnSeries(total) ==
+    [i \in 1..14 |->
+        [day |-> i - 1, tunnels_up |-> 0,
+         traffic_bytes |-> IF i = 1 THEN total ELSE 0, present |-> TRUE]]
+ActiveSeries == [VpnSeries(0) EXCEPT ![14].tunnels_up = 1]
+MissingSeries == [VpnSeries(0) EXCEPT ![7].present = FALSE]
+ReorderedSeries == [VpnSeries(0) EXCEPT ![7].day = 8]
+NegativeSeries == [VpnSeries(0) EXCEPT ![1].traffic_bytes = -1]
+SeriesDomain == {
+    NoSeries, VpnSeries(VpnThreshold - 1), VpnSeries(VpnThreshold),
+    VpnSeries(VpnThreshold + 1), VpnSeries(0), ActiveSeries,
+    MissingSeries, ReorderedSeries, NegativeSeries
+}
+
+RECURSIVE SeriesTotal(_)
+SeriesTotal(series) ==
+    IF Len(series) = 0 THEN 0
+    ELSE SeriesTotal(Tail(series)) + Head(series).traffic_bytes
+CompleteSeries(series) ==
+    /\ DOMAIN series = 1..14
+    /\ \A i \in 1..14 : series[i].present /\ series[i].day = i - 1
+SeriesValuesValid(series) ==
+    \A i \in 1..14 : series[i].traffic_bytes >= 0
+SeriesAnyUp(series) ==
+    \E i \in 1..14 : series[i].tunnels_up > 0
+
+TgwInput ==
+    [id |-> TgwID, subject |-> 101, kind |-> "AWS::EC2::TransitGateway",
+     source |-> "EC2-attachments", unit |-> "attachments",
+     start_ms |-> 1000, end_ms |-> 604801000,
+     subject_scope |-> Scope, dependency_scope |-> Scope,
+     provenance |-> "AWS-EC2-API", attachments |-> 0, series |-> NoSeries,
+     protection |-> "unprotected", quantity |-> 10, quantity_scope |-> Scope,
+     quantity_policy |-> TgwID, quantity_subject |-> 101,
+     quantity_start_ms |-> 1000, quantity_end_ms |-> 604801000,
+     quantity_source |-> BillingSource, quantity_provenance |-> BillingProvenance,
+     rate |-> 5, currency |-> Usd, rate_scope |-> Scope, rate_source |-> BillingSource,
+     rate_provenance |-> BillingProvenance]
+
+VpnInput ==
+    [id |-> VpnID, subject |-> 202, kind |-> "AWS::EC2::VPNConnection",
+     source |-> "CloudWatch-VPN", unit |-> "bytes",
+     start_ms |-> 1000, end_ms |-> 1209601000,
+     subject_scope |-> Scope, dependency_scope |-> Scope,
+     provenance |-> "AWS-CloudWatch", attachments |-> Missing,
+     series |-> VpnSeries(VpnThreshold), protection |-> "unprotected",
+     quantity |-> 5, quantity_scope |-> Scope,
+     quantity_policy |-> VpnID, quantity_subject |-> 202,
+     quantity_start_ms |-> 1000, quantity_end_ms |-> 1209601000,
+     quantity_source |-> BillingSource, quantity_provenance |-> BillingProvenance,
+     rate |-> 5, currency |-> Usd, rate_scope |-> Scope, rate_source |-> BillingSource,
+     rate_provenance |-> BillingProvenance]
+
+TgwNoInterval == [TgwInput EXCEPT !.end_ms = Missing]
+TgwNoScope == [TgwInput EXCEPT !.dependency_scope = NoScope]
+TgwActive == [TgwInput EXCEPT !.attachments = 1]
+TgwNoRate == [TgwInput EXCEPT !.rate = Missing]
+TgwProtected == [TgwInput EXCEPT !.protection = "protected"]
+TgwRetention == [TgwInput EXCEPT !.protection = "retention-locked"]
+TgwZero == [TgwInput EXCEPT !.rate = 0]
+TgwWrongScope == [TgwInput EXCEPT !.dependency_scope = OtherScope]
+TgwWrongQuantitySubject == [TgwInput EXCEPT !.quantity_subject = 999]
+TgwWrongQuantityPeriod == [TgwInput EXCEPT !.quantity_end_ms = 604800999]
+TgwWrongQuantityPolicy == [TgwInput EXCEPT !.quantity_policy = VpnID]
+VpnNoInterval == [VpnInput EXCEPT !.end_ms = Missing]
+VpnLongInterval == [VpnInput EXCEPT !.end_ms = 1296001000]
+VpnAbove == [VpnInput EXCEPT !.series = VpnSeries(VpnThreshold + 1)]
+VpnBelow == [VpnInput EXCEPT !.series = VpnSeries(VpnThreshold - 1)]
+VpnActive == [VpnInput EXCEPT !.series = ActiveSeries]
+VpnIncomplete == [VpnInput EXCEPT !.series = MissingSeries]
+VpnReordered == [VpnInput EXCEPT !.series = ReorderedSeries]
+VpnNegative == [VpnInput EXCEPT !.series = NegativeSeries]
+VpnNoRate == [VpnInput EXCEPT !.rate = Missing]
+VpnWrongRateProvenance == [VpnInput EXCEPT !.rate_provenance = "AWS-CloudWatch"]
+TgwWrongCurrency == [TgwInput EXCEPT !.currency = Eur]
+TgwInexactRate == [TgwInput EXCEPT !.rate = 1, !.quantity = 1]
+
+AllInputs == {
+    TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwNoRate, TgwProtected,
+    TgwRetention, TgwZero, TgwWrongScope, TgwWrongQuantitySubject, TgwWrongQuantityPeriod, TgwWrongQuantityPolicy,
+    VpnInput, VpnNoInterval, VpnLongInterval,
+    VpnAbove, VpnBelow, VpnActive, VpnIncomplete, VpnReordered, VpnNegative,
+    VpnNoRate, VpnWrongRateProvenance, TgwWrongCurrency, TgwInexactRate
+}
+
+Complete(input) ==
+    /\ input.subject # Missing
+    /\ input.kind # NoValue
+    /\ input.source # NoValue
+    /\ input.unit # NoValue
+    /\ input.start_ms # Missing
+    /\ input.end_ms # Missing
+    /\ input.subject_scope # NoScope
+    /\ input.dependency_scope # NoScope
+    /\ input.provenance # NoValue
+    /\ input.protection # NoValue
+    /\ IF input.id = TgwID
+       THEN input.attachments # Missing
+       ELSE input.series # NoSeries
+
+Decision(input) ==
+    IF ~Complete(input) THEN "unknown"
+    ELSE IF input.kind # ExpectedKind(input.id) THEN "no-match"
+    ELSE IF input.source # ExpectedSource(input.id)
+              \/ input.unit # ExpectedUnit(input.id)
+              \/ input.subject_scope # input.dependency_scope
+              \/ input.provenance # ExpectedProvenance(input.id)
+         THEN "unknown"
+    ELSE IF input.end_ms - input.start_ms <= 0
+              \/ input.end_ms - input.start_ms < Lookback(input.id)
+         THEN "unknown"
+    ELSE IF input.id = VpnID /\ input.end_ms - input.start_ms # Lookback(input.id)
+         THEN "unknown"
+    ELSE IF input.id = VpnID /\ ~CompleteSeries(input.series)
+         THEN "unknown"
+    ELSE IF input.id = TgwID
+         THEN IF input.attachments > 0 THEN "no-match" ELSE "match"
+         ELSE IF ~SeriesValuesValid(input.series) THEN "unknown"
+              ELSE IF SeriesAnyUp(input.series) THEN "no-match"
+              ELSE IF SeriesTotal(input.series) > Threshold(input.id)
+                   THEN "no-match"
+                   ELSE "match"
+
+NoEvidence ==
+    [source |-> NoValue, unit |-> NoValue, start_ms |-> Missing,
+     end_ms |-> Missing, scope |-> NoValue, provenance |-> NoValue,
+     protection |-> NoValue, attachments |-> Missing, series |-> NoSeries]
+
+Evidence(input) ==
+    IF Decision(input) # "match" THEN NoEvidence
+    ELSE [source |-> input.source, unit |-> input.unit,
+          start_ms |-> input.start_ms, end_ms |-> input.end_ms,
+          scope |-> input.dependency_scope, provenance |-> input.provenance,
+          protection |-> input.protection, attachments |-> input.attachments,
+          series |-> input.series]
+
+PriceScale == 10
+DerivedAmount(input) == input.rate * input.quantity
+QuantityProven(input) ==
+    /\ input.quantity >= 0
+    /\ input.quantity_policy = input.id
+    /\ input.quantity_subject = input.subject
+    /\ input.quantity_start_ms = input.start_ms
+    /\ input.quantity_end_ms = input.end_ms
+    /\ input.quantity_scope = input.dependency_scope
+    /\ input.quantity_source = BillingSource
+    /\ input.quantity_provenance = BillingProvenance
+RateProven(input) ==
+    /\ input.rate >= 0
+    /\ input.rate_scope = input.quantity_scope
+    /\ input.rate_source = BillingSource
+    /\ input.rate_provenance = BillingProvenance
+PriceArithmeticValid(input) ==
+    /\ DerivedAmount(input) >= 0
+    /\ (input.rate * input.quantity) % PriceScale = 0
+ValidPrice(input) ==
+    /\ QuantityProven(input)
+    /\ RateProven(input)
+    /\ PriceArithmeticValid(input)
+
+PriceReason(input) ==
+    IF Decision(input) # "match"
+        \/ input.protection # "unprotected" THEN NoValue
+    ELSE IF input.quantity = Missing THEN "quantity-unavailable"
+    ELSE IF input.rate = Missing THEN "rate-unavailable"
+    ELSE IF ~QuantityProven(input) THEN "quantity-not-proven"
+    ELSE IF ~RateProven(input) THEN "rate-not-proven"
+    ELSE IF ~PriceArithmeticValid(input) THEN "pricing-rejected"
+    ELSE NoValue
+
+Savings(input) ==
+    IF Decision(input) = "unknown" THEN [status |-> "not-assessed", amount |-> Missing, currency |-> NoValue]
+    ELSE IF Decision(input) = "no-match" THEN [status |-> "no-match", amount |-> Missing, currency |-> NoValue]
+    ELSE IF input.protection = "protected" THEN [status |-> "blocked-protected", amount |-> Missing, currency |-> NoValue]
+    ELSE IF input.protection = "retention-locked" THEN [status |-> "blocked-retention", amount |-> Missing, currency |-> NoValue]
+    ELSE IF input.rate = Missing \/ input.quantity = Missing THEN [status |-> "unpriced", reason |-> PriceReason(input), amount |-> Missing, currency |-> NoValue]
+    ELSE IF ValidPrice(input) THEN [status |-> "priced", amount |-> DerivedAmount(input), currency |-> input.currency]
+    ELSE [status |-> "unpriced", reason |-> PriceReason(input), amount |-> Missing, currency |-> NoValue]
+
+Remediation(input) ==
+    IF Decision(input) = "unknown" THEN "not-assessed"
+    ELSE IF Decision(input) = "no-match" THEN "no-match"
+    ELSE IF input.protection = "protected" THEN "blocked-protected"
+    ELSE IF input.protection = "retention-locked" THEN "blocked-retention"
+    ELSE "review-cleanup"
+
+Result(input) ==
+    [id |-> input.id, subject |-> input.subject, decision |-> Decision(input),
+     evidence |-> Evidence(input), savings |-> Savings(input),
+     pricing_reason |-> PriceReason(input), remediation |-> Remediation(input), input |-> input]
+
+NoResult ==
+    [id |-> NoValue, subject |-> Missing, decision |-> "none",
+     evidence |-> NoEvidence, savings |-> [status |-> "none", amount |-> Missing, currency |-> NoValue],
+     pricing_reason |-> NoValue, remediation |-> "none", input |-> TgwInput]"}},{
+
+Calls ==
+    CASE Scenario = "happy" -> <<TgwInput, TgwInput, VpnInput>>
+      [] Scenario = "failure" -> <<TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwInput, VpnInput, VpnNoInterval, VpnActive, VpnInput>>
+      [] Scenario = "edge" -> <<VpnAbove, VpnInput, TgwNoRate, TgwProtected, TgwZero,
+                                  TgwWrongCurrency, TgwInexactRate, TgwInput>>
+
+VpnExact == VpnInput
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
+
+RECURSIVE Upsert(_, _)
+Upsert(items, result) ==
+    IF Len(items) = 0 THEN <<result>>
+    ELSE IF items[1].id = result.id /\ items[1].subject = result.subject
+         THEN <<result>> \o Tail(items)
+         ELSE <<items[1]>> \o Upsert(Tail(items), result)
+
+VARIABLES phase, call, public_result, consumer_result, history, consumer_items, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_items, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ consumer_items = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ consumer_items' = Upsert(consumer_items, result)
+          /\ publication' = IF result.savings.status = "priced"
+                            THEN <<DerivedAmount(result.input)>> ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal == /\ phase = "done" /\ UNCHANGED vars
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ consumer_items \in Seq(ResultDomain)
+    /\ Len(consumer_items) <= Len(history)
+    /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
+
+EvidenceTypes ==
+    /\ \A input \in AllInputs :
+         /\ input.id \in IDs
+         /\ input.subject \in {Missing, 101, 202}
+         /\ input.start_ms \in {Missing, 1000}
+         /\ input.end_ms \in {Missing, 604801000, 1209601000, 1296001000}
+         /\ input.quantity \in {Missing, 1, 5, 10}
+         /\ input.rate \in {Missing, 0, 1, 5}
+         /\ input.currency \in {Usd, Eur}
+         /\ input.attachments \in {Missing, 0, 1}
+         /\ input.series \in SeriesDomain
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(history) > 0 => \E i \in 1..Len(consumer_items) : consumer_items[i] = public_result)
+
+OneItemPerSubjectAndID ==
+    \A i, j \in 1..Len(consumer_items) :
+        i # j => consumer_items[i].id # consumer_items[j].id
+                  \/ consumer_items[i].subject # consumer_items[j].subject
+
+NoUnverifiedPublication ==
+    /\ Len(publication) <= 1
+    /\ (public_result.savings.status = "unpriced"
+          => public_result.savings.reason = public_result.pricing_reason)
+    /\ (public_result.savings.status = "unpriced" /\ public_result.input.rate = Missing
+          => public_result.savings.reason = "rate-unavailable")
+    /\ (public_result.savings.status = "unpriced" /\ public_result.input.rate # Missing
+          /\ public_result.input.quantity # Missing /\ public_result.decision = "match"
+          /\ public_result.input.protection = "unprotected"
+          => public_result.savings.reason \in {"quantity-not-proven", "rate-not-proven", "pricing-rejected"})
+    /\ (public_result.savings.status = "priced" => public_result.savings.currency = public_result.input.currency)
+    /\ public_result.savings.status = "priced"
+       => publication = <<DerivedAmount(public_result.input)>>
+    /\ public_result.savings.status # "priced" => publication = <<>>
+    /\ public_result.decision = "unknown" => public_result.savings.amount = Missing
+    /\ public_result.decision = "no-match" => public_result.savings.amount = Missing
+    /\ phase = "ready" /\ call = 1 => publication = <<>>
+
+IsolationAndAdverseControls ==
+    /\ Result(TgwInput).id = TgwID
+    /\ Result(VpnInput).id = VpnID
+    /\ Result(TgwInput).decision = "match"
+    /\ Result(VpnInput).decision = "match"
+    /\ Result(TgwInput).evidence.source = "EC2-attachments"
+    /\ Result(VpnInput).evidence.source = "CloudWatch-VPN"
+    /\ Result(TgwNoInterval).decision = "unknown"
+    /\ Result(TgwNoInterval).savings.status = "not-assessed"
+    /\ Result(TgwNoScope).decision = "unknown"
+    /\ Result(TgwNoScope).savings.status = "not-assessed"
+    /\ Result(TgwWrongScope).decision = "unknown"
+    /\ Result(TgwActive).decision = "no-match"
+    /\ Result(TgwWrongQuantityPolicy).savings.status = "unpriced"
+    /\ Result(TgwWrongQuantityPolicy).pricing_reason = "quantity-not-proven"
+    /\ Result(TgwWrongQuantitySubject).savings.status = "unpriced"
+    /\ Result(TgwWrongQuantityPeriod).savings.status = "unpriced"
+    /\ Result(TgwWrongQuantitySubject).pricing_reason = "quantity-not-proven"
+    /\ Result(TgwWrongQuantityPeriod).pricing_reason = "quantity-not-proven"
+    /\ Result(VpnNoInterval).decision = "unknown"
+    /\ Result(VpnNoInterval).savings.status = "not-assessed"
+    /\ Result(VpnLongInterval).decision = "unknown"
+    /\ Result(VpnIncomplete).decision = "unknown"
+    /\ Result(VpnIncomplete).savings.status = "not-assessed"
+    /\ Result(VpnReordered).decision = "unknown"
+    /\ Result(VpnNegative).decision = "unknown"
+    /\ Result(VpnActive).decision = "no-match"
+    /\ Result(VpnAbove).decision = "no-match"
+
+
+CurrencyAndArithmeticControls ==
+    /\ Result(TgwWrongCurrency).savings = [status |-> "priced", amount |-> 50, currency |-> Eur]
+    /\ Result(TgwWrongCurrency).pricing_reason = NoValue
+    /\ Result(TgwInexactRate).savings = [status |-> "unpriced", reason |-> "pricing-rejected", amount |-> Missing, currency |-> NoValue]
+    /\ Result(TgwInexactRate).pricing_reason = "pricing-rejected"
+
+ThresholdProtectionAndPriceControls ==
+    /\ Result(VpnBelow).decision = "match"
+    /\ Result(VpnExact).decision = "match"
+    /\ Result(VpnAbove).decision = "no-match"
+    /\ Result(TgwProtected).savings.status = "blocked-protected"
+    /\ Result(TgwProtected).remediation = "blocked-protected"
+    /\ Result(TgwRetention).savings.status = "blocked-retention"
+    /\ Result(TgwNoRate).decision = "match"
+    /\ Result(TgwNoRate).savings = [status |-> "unpriced", reason |-> "rate-unavailable", amount |-> Missing, currency |-> NoValue]
+    /\ Result(TgwNoRate).pricing_reason = "rate-unavailable"
+    /\ Result(VpnNoRate).savings = [status |-> "unpriced", reason |-> "rate-unavailable", amount |-> Missing, currency |-> NoValue]
+    /\ Result(VpnNoRate).pricing_reason = "rate-unavailable"
+    /\ Result(VpnWrongRateProvenance).decision = "match"
+    /\ Result(VpnWrongRateProvenance).savings = [status |-> "unpriced", reason |-> "rate-not-proven", amount |-> Missing, currency |-> NoValue]
+    /\ Result(VpnWrongRateProvenance).pricing_reason = "rate-not-proven"
+    /\ Result(TgwZero).savings = [status |-> "priced", amount |-> 0, currency |-> Usd]
+    /\ Result(TgwInput).savings = [status |-> "priced", amount |-> 50, currency |-> Usd]
+    /\ Result(VpnInput).savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ Len(history) = 3
+    /\ history[1] = history[2]
+    /\ history[1].savings = [status |-> "priced", amount |-> 50, currency |-> Usd]
+    /\ history[3].id = VpnID
+    /\ history[3].savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
+    /\ Len(consumer_items) = 2
+    /\ consumer_result = history[3]
+    /\ publication = <<25>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ Len(history) = 9
+    /\ history[1].savings.status = "priced"
+    /\ history[2].decision = "unknown"
+    /\ history[2].savings.status = "not-assessed"
+    /\ history[3].decision = "unknown"
+    /\ history[3].savings.status = "not-assessed"
+    /\ history[4].decision = "no-match"
+    /\ history[4].savings.status = "no-match"
+    /\ history[5].decision = "match"
+    /\ history[5].savings = [status |-> "priced", amount |-> 50, currency |-> Usd]
+    /\ history[6].id = VpnID
+    /\ history[6].savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
+    /\ history[7].decision = "unknown"
+    /\ history[7].savings.status = "not-assessed"
+    /\ history[8].decision = "no-match"
+    /\ history[8].savings.status = "no-match"
+    /\ history[9].decision = "match"
+    /\ history[9].savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
+    /\ consumer_result = history[9]
+    /\ publication = <<25>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ Len(history) = 8
+    /\ history[1].decision = "no-match"
+    /\ history[2].decision = "match"
+    /\ history[2].input.series = VpnSeries(VpnThreshold)
+    /\ history[3].savings.status = "unpriced"
+    /\ history[3].pricing_reason = "rate-unavailable"
+    /\ history[4].savings.status = "blocked-protected"
+    /\ history[5].savings = [status |-> "priced", amount |-> 0, currency |-> Usd]
+    /\ history[6].savings = [status |-> "priced", amount |-> 50, currency |-> Eur]
+    /\ history[7].savings.status = "unpriced"
+    /\ history[7].pricing_reason = "pricing-rejected"
+    /\ history[8].savings = [status |-> "priced", amount |-> 50, currency |-> Usd]
+    /\ history[8].pricing_reason = NoValue
+    /\ consumer_result = history[8]
+    /\ publication = <<50>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+====
