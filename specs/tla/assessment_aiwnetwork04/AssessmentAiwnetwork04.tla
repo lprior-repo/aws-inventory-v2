@@ -522,12 +522,13 @@ EdgeWitness ==
     /\ history[1].class = "below-threshold"
     /\ history[1].savings = "unknown"
     /\ history[2].savings = 100
+    /\ history[3].class = "priced"
     /\ history[3].savings = 101
     /\ history[4].guidance = "blocked"
     /\ history[5].class = "credible-zero"
     /\ history[5].savings = "unknown"
     /\ history[5].component
-    /\ publication = {ConsumerResult(Result(Above))}
+    /\ publication = {}
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

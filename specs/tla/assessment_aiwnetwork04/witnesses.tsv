@@ -1,3 +1,5 @@
+# Each probe adds its scenario's terminal reachability negation; paired safety configs omit that probe.
+# TLC invariant failures use exit status 12 and the exact invariant diagnostic below.
 AssessmentAiwnetwork04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentAiwnetwork04.failure.expect-violation.cfg	28	Invariant NotReachedFailure is violated.
+AssessmentAiwnetwork04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentAiwnetwork04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
