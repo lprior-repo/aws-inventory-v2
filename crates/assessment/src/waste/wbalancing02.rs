@@ -11,16 +11,6 @@ macro_rules! balancing_core {
     ($($item:item)*) => { $($item)* };
 }
 
-#[cfg(inventory_verus)]
-macro_rules! balancing_proof {
-    ($($item:tt)*) => { proof! { $($item)* } };
-}
-
-#[cfg(not(inventory_verus))]
-macro_rules! balancing_proof {
-    ($($item:tt)*) => {};
-}
-
 #[path = "wbalancing02/flux_core.rs"]
 mod flux_core;
 
@@ -262,7 +252,8 @@ balancing_core! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
 pub fn policy(id: CheckId) -> Policy {
-    balancing_proof! {
+    #[cfg(inventory_verus)]
+    proof! {
         reveal(policy_spec);
     }
     match id {
@@ -333,6 +324,7 @@ fn price_amount(id: CheckId, price: PriceEvidence) -> Amount {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(id, observation, price)))]
 pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> Classification {
     let policy = policy(id);
+    #[cfg(inventory_verus)]
     proof! {
         assert(policy == policy_spec(id));
         assert(policy.eligible_kind == policy_spec(id).eligible_kind);
@@ -346,6 +338,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
         (CheckId::ZeroRequests, BalancerKind::Application, Signal::Requests)
         | (CheckId::ZeroConnections, BalancerKind::Network, Signal::NewFlows) => {}
         (CheckId::ZeroRequests, _, _) => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -354,6 +347,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
             return Classification::NotMatched;
         }
         (CheckId::ZeroConnections, _, _) => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -365,6 +359,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     match observation.source {
         AwsSource::CloudWatch => {}
         AwsSource::Other => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -376,6 +371,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     match observation.unit {
         Unit::Count => {}
         Unit::Other => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -388,6 +384,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
         (CheckId::ZeroRequests, Provenance::VerifiedRequests)
         | (CheckId::ZeroConnections, Provenance::VerifiedNewFlows) => {}
         _ => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -399,6 +396,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     match observation.scope {
         Scope::Known => {}
         Scope::Unknown => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -452,6 +450,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     }
     match observation.protection {
         Protection::Protected => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -463,6 +462,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
     }
     match observation.retention {
         Retention::Required => {
+            #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
                 reveal(policy_spec);
@@ -473,6 +473,7 @@ pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> 
         Retention::None => {}
     }
     let amount = price_amount(id, price);
+    #[cfg(inventory_verus)]
     proof! {
         reveal(classify_spec);
         reveal(policy_spec);
