@@ -1,6 +1,8 @@
 use super::*;
 use crate::prices::p01::{Currency, DecimalScaled};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 fn fixture() -> (ResourceKey, UsageQuantity) {
     let resource = ResourceKey {
@@ -1032,6 +1034,111 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         assert_eq!(fields[7], "known_zero");
         assert_eq!(fields[10], "below_threshold");
         assert_eq!(log.len(), 1);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 32, rng_seed: RngSeed::Fixed(20816), ..ProptestConfig::default() })]
+    #[test]
+    fn public_batch_preserves_bounded_hour_cost_and_replaces_adverse_state(
+        hours in 1_u16..1001_u16,
+        coverage in 949_i128..952_i128,
+    ) {
+        let (resource, _) = fixture();
+        let hours_value = i128::from(hours);
+        let billed_hours = UsageQuantity::new(
+            Unit::Hours,
+            DecimalScaled::from_scaled(hours_value * 10_000_000_000),
+        ).unwrap();
+        let index = price_index();
+        let price = priced(&index, billed_hours);
+
+        for (id, plan_kind) in [
+            (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+            (CheckId::Ec2InstancePlanUnscopedCoverage, PlanKind::Ec2Instance),
+        ] {
+            let mut evidence = evidence(&resource, billed_hours, Some(price), plan_kind);
+            evidence.coverage_permille = Some(coverage);
+            let mut log = FindingLog::new();
+            let published = |evidence: &Evidence<'_>, tag, observed_at_ms, log: &mut FindingLog| {
+                publish_batch(&[PublicationRequest {
+                    id,
+                    evidence,
+                    observation: publication(tag, observed_at_ms),
+                }], log)
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap()
+            };
+            let cost_micros = u64::from(hours) * 200_000;
+            let expected_cost_micros = cost_micros.to_string();
+            let accepted = published(&evidence, 1, 1, &mut log);
+            let fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
+            prop_assert_eq!(fields[0], id.as_str());
+            prop_assert_eq!(fields[2], resource.id.as_str());
+            if coverage < 950 {
+                prop_assert_eq!(fields[7], "gross");
+                prop_assert_eq!(fields[8], expected_cost_micros.as_str());
+                prop_assert_eq!(fields[9], "observed_on_demand_cost");
+                prop_assert_eq!(fields[10], "flagged_priced");
+                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Gross {
+                    usd_micros: cost_micros,
+                });
+            } else {
+                prop_assert_eq!(fields[7], "known_zero");
+                prop_assert_eq!(fields[8], "0");
+                prop_assert_eq!(fields[10], "below_threshold");
+                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
+            }
+            prop_assert_eq!(log.len(), 1);
+
+            evidence.lookback_hours = None;
+            let adverse = published(&evidence, 2, 2, &mut log);
+            let fields: Vec<&str> = adverse.lines().nth(1).unwrap().split(',').collect();
+            prop_assert_eq!(fields[0], id.as_str());
+            prop_assert_eq!(fields[2], resource.id.as_str());
+            prop_assert_eq!(fields[7], "absent");
+            prop_assert_eq!(fields[10], "not_assessed");
+            prop_assert_eq!(fields[11], "missing_lookback");
+            prop_assert_eq!(fields[15], "collect_missing");
+            prop_assert_eq!(log.len(), 1);
+            prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
+            prop_assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+
+            evidence.lookback_hours = Some(REQUIRED_LOOKBACK_HOURS);
+            let recovered = published(&evidence, 3, 3, &mut log);
+            let fields: Vec<&str> = recovered.lines().nth(1).unwrap().split(',').collect();
+            prop_assert_eq!(fields[0], id.as_str());
+            prop_assert_eq!(fields[2], resource.id.as_str());
+            if coverage < 950 {
+                prop_assert_eq!(fields[8], expected_cost_micros.as_str());
+                prop_assert_eq!(fields[10], "flagged_priced");
+                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Gross {
+                    usd_micros: cost_micros,
+                });
+            } else {
+                prop_assert_eq!(fields[8], "0");
+                prop_assert_eq!(fields[10], "below_threshold");
+                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
+            }
+
+            evidence.coverage_scope = CoverageScope::SubjectScoped;
+            let scoped = published(&evidence, 4, 4, &mut log);
+            let fields: Vec<&str> = scoped.lines().nth(1).unwrap().split(',').collect();
+            prop_assert_eq!(fields[0], id.as_str());
+            prop_assert_eq!(fields[2], resource.id.as_str());
+            prop_assert_eq!(fields[7], "uncertain");
+            prop_assert_eq!(fields[10], "not_eligible");
+            prop_assert_eq!(fields[15], "review_eligibility");
+            prop_assert!(!scoped.contains("flagged_priced"));
+            prop_assert_eq!(log.len(), 1);
+            prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Uncertain {
+                usd_micros: 0,
+            });
+            prop_assert_eq!(log.entries()[0].envelope().observed_at_ms(), 4);
+        }
     }
 }
 
