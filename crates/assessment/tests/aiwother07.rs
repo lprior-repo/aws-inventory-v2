@@ -315,6 +315,22 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
             prepared[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
+        let valid_subject = prepared.first().ok_or("valid batch omitted its subject")?;
+        let valid_view = assessment_view(valid_subject)?;
+        let valid_recommendation = recommendation_input(&valid_view, valid_subject, "USD")?;
+        let valid_safe = safe_report(&valid_view)?;
+        let valid_csv = encode_savings_csv(&valid_view, &valid_safe, &[valid_recommendation])?;
+        assert_eq!(
+            valid_csv,
+            format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+        let accepted = consume_batch(case.check, &[case.evidence.clone()])?;
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(
+            accepted[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+        );
+
         let adverse = OtherEvidence {
             dependency_scope: None,
             ..case.evidence.clone()
@@ -322,19 +338,68 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         assert_eq!(
             batch_recommendation_inputs(
                 case.check,
-                &[(adverse, case.key.clone(), case.provenance)],
+                &[(adverse.clone(), case.key.clone(), case.provenance)],
             ),
             Err(RecommendationError::Unpriced(
                 NotAssessedReason::MissingDependencyScope
             ))
         );
-        let recovered =
-            batch_recommendation_inputs(case.check, &[(case.evidence, case.key, case.provenance)])?;
+        assert_eq!(
+            prepare_subject(case.check, &adverse, &case.key, case.provenance),
+            Err(RecommendationError::Unpriced(
+                NotAssessedReason::MissingDependencyScope
+            ))
+        );
+        let rejected = OtherEvidence {
+            inventory_key: Some(case.key.clone()),
+            ..adverse.clone()
+        };
+        let rejected_batch = batch_recommendation_inputs(
+            case.check,
+            &[(rejected, case.key.clone(), case.provenance)],
+        );
+        assert!(matches!(
+            rejected_batch,
+            Err(RecommendationError::Unpriced(
+                NotAssessedReason::MissingDependencyScope
+            ))
+        ));
+        let adverse_results = consume_batch(case.check, &[adverse.clone()])?;
+        assert_eq!(adverse_results.len(), 1);
+        assert_eq!(
+            adverse_results[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_eq!(adverse_results[0].monthly_savings_cents(), 0);
+        assert_eq!(adverse_results[0].cleanup_guidance(), None);
+        let conflicting_results =
+            consume_batch(case.check, &[case.evidence.clone(), adverse.clone()])?;
+        assert_eq!(conflicting_results.len(), 1);
+        assert_eq!(
+            conflicting_results[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(conflicting_results[0].monthly_savings_cents(), 0);
+        assert_eq!(conflicting_results[0].cleanup_guidance(), None);
+
+        let recovered = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence.clone(), case.key.clone(), case.provenance)],
+        )?;
         assert_eq!(recovered.len(), 1);
         assert_eq!(
             recovered[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
         );
+        let recovered_view = assessment_view(&recovered[0])?;
+        let recovered_recommendation = recommendation_input(&recovered_view, &recovered[0], "USD")?;
+        let recovered_safe = safe_report(&recovered_view)?;
+        let recovered_csv = encode_savings_csv(
+            &recovered_view,
+            &recovered_safe,
+            &[recovered_recommendation],
+        )?;
+        assert_eq!(recovered_csv, valid_csv);
     }
     Ok(())
 }
