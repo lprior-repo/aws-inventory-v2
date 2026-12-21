@@ -623,12 +623,13 @@ where
             && finding.evidence_source() == binding.source
             && finding.stable_id() == binding.finding_id
             // Rule ID and subject are bound separately: the rule identifies
-            // this exact check, the subject is the resource ID the view's
-            // coverage binding matches (evidence/view.rs requires
-            // subject_key == resource id). A finding produced for the other
-            // check on the same resource is rejected here, never projected.
+            // this exact check, and the subject uses the canonical scoped
+            // resource digest so equal local IDs in distinct scopes do not
+            // alias. The view validates this exact scoped binding. A finding
+            // for the other check on this resource is rejected here.
             && finding.rule_id() == check.rule_id()
-            && finding.subject_key() == binding.resource.id.as_str().as_bytes()
+            && finding.subject_key()
+                == crate::evidence::view::scoped_resource_subject_key(binding.resource).as_slice()
         {
             if let Some(previous) = matched {
                 if previous.finding() != candidate.finding()

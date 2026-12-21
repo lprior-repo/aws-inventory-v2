@@ -5,8 +5,8 @@ use inventory_assessment::evidence::fact::{
     EvidenceReference, Finding, FindingLog, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, scoped_resource_subject_key,
 };
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE,
@@ -37,9 +37,9 @@ fn finding(
     amount_basis: AmountBasis,
 ) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
-    scope.try_reserve_exact(4usize.saturating_add(ARN.len()))?;
+    scope.try_reserve_exact(16)?;
     scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(ARN.as_bytes());
+    scope.extend_from_slice("123456789012".as_bytes());
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
         if amount_basis == AmountBasis::Absent {
@@ -56,12 +56,14 @@ fn finding(
         1000,
         amount_basis,
     )?;
-    // subject_key is the resource ID the view's coverage binding matches;
-    // the rule ID carries this exact check's identity.
+    let resource = resource_key()?;
+    let subject_key = scoped_resource_subject_key(&resource);
+    // The subject key is the canonical scoped resource digest; the rule ID
+    // carries this exact check's identity.
     Ok(Finding::new(
         check.rule_id(),
         b"2",
-        ARN.as_bytes(),
+        &subject_key,
         source,
         EvidenceReference::from_bytes([29; 32]),
         17,
@@ -81,26 +83,33 @@ fn view_for<'a>(
         true,
         source,
     )];
+    let bindings: Vec<_> = findings
+        .iter()
+        .map(|finding| FindingResourceBinding::new_scoped(finding, key))
+        .collect();
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "ws306",
-        status,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "ws306",
+            status,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, source)],
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &[(key, source)],
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    })?;
+        &bindings,
+    )?;
     Ok(builder.finish())
 }
 
@@ -1108,6 +1117,271 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     assert_eq!(
         row,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn scoped_identity_separates_same_local_id_and_preserves_replay_recovery()
+-> Result<(), Box<dyn Error>> {
+    let first = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::S3::Object")?,
+        id: ResourceId::parse("bucket/key")?,
+    };
+    let second = ResourceKey {
+        account: AccountId::parse("210987654321")?,
+        ..first.clone()
+    };
+    let resources = [first.clone(), second.clone()];
+    let source = b"inventory://s3-object";
+    let adverse = export(10_000, None);
+    let observation = S3ObjectObservation {
+        resource: &resources[0],
+        source,
+        evidence_reference: EvidenceReference::from_bytes([71; 32]),
+        report_period: 717,
+        observed_at_ms: 1_735_689_600_000,
+        evidence: adverse,
+        check: CheckId::TemporaryExportExpiry,
+    };
+    let other_scope = S3ObjectObservation {
+        resource: &resources[1],
+        source,
+        evidence_reference: observation.evidence_reference,
+        report_period: observation.report_period,
+        observed_at_ms: observation.observed_at_ms,
+        evidence: adverse,
+        check: observation.check,
+    };
+    let mut log = FindingLog::new();
+    assert_eq!(
+        assess_object(&mut log, &observation, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(
+        assess_object(&mut log, &other_scope, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(log.len(), 2);
+    assert!(matches!(
+        assess_object(&mut log, &observation, rates(), 100)?.finding,
+        Some(DedupOutcome::Duplicate { .. })
+    ));
+
+    let mut reversed = FindingLog::new();
+    assert_eq!(
+        assess_object(&mut reversed, &other_scope, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(
+        assess_object(&mut reversed, &observation, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(reversed.len(), 2);
+
+    let conflicting_other_scope = S3ObjectObservation {
+        resource: other_scope.resource,
+        source: other_scope.source,
+        evidence_reference: EvidenceReference::from_bytes([72; 32]),
+        report_period: other_scope.report_period,
+        observed_at_ms: other_scope.observed_at_ms,
+        evidence: adverse,
+        check: other_scope.check,
+    };
+    let mut conflicts_first = FindingLog::new();
+    assert_eq!(
+        assess_object(&mut conflicts_first, &observation, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(
+        assess_object(&mut conflicts_first, &conflicting_other_scope, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    let mut conflicts_second = FindingLog::new();
+    assert_eq!(
+        assess_object(
+            &mut conflicts_second,
+            &conflicting_other_scope,
+            rates(),
+            100
+        )?
+        .finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(
+        assess_object(&mut conflicts_second, &observation, rates(), 100)?.finding,
+        Some(DedupOutcome::Added)
+    );
+    assert_eq!(conflicts_first.len(), 2);
+    assert_eq!(conflicts_second.len(), 2);
+
+    let recovered = S3ObjectObservation {
+        resource: observation.resource,
+        source: observation.source,
+        evidence_reference: observation.evidence_reference,
+        report_period: observation.report_period,
+        observed_at_ms: 1_735_689_600_001,
+        evidence: export(10_001, Some(5_000)),
+        check: observation.check,
+    };
+    assert!(matches!(
+        assess_object(&mut log, &recovered, rates(), 100)?.finding,
+        Some(DedupOutcome::Replaced { .. })
+    ));
+    assert_eq!(log.len(), 2);
+
+    let findings = log.entries();
+    let bindings: Vec<_> = findings
+        .iter()
+        .map(|finding| {
+            let resource = resources
+                .iter()
+                .find(|resource| {
+                    scoped_resource_subject_key(resource).as_slice() == finding.subject_key()
+                })
+                .ok_or("finding has no scoped resource")?;
+            Ok(FindingResourceBinding::new_scoped(finding, resource))
+        })
+        .collect::<Result<_, Box<dyn Error>>>()?;
+    let coverage: Vec<_> = resources
+        .iter()
+        .map(|resource| {
+            ResourceCoverageEvidence::new(resource, Eligibility::Eligible, true, source)
+        })
+        .collect();
+    let links: Vec<_> = resources
+        .iter()
+        .map(|resource| (resource, source as &[u8]))
+        .collect();
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "ws306-scoped",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 2,
+                observed: 2,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_002,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+    assert_eq!(view.findings().count(), 2);
+    assert_eq!(
+        view.findings()
+            .filter(|finding| finding.resource() == &first)
+            .count(),
+        1
+    );
+    assert_eq!(
+        view.findings()
+            .filter(|finding| finding.resource() == &second)
+            .count(),
+        1
+    );
+    let safe = safe_report(&view, true)?;
+    for candidate in view.findings() {
+        let row = encode_savings_csv_for_check(
+            &view,
+            &safe,
+            SavingsBinding {
+                resource: candidate.resource(),
+                report_period: candidate.finding().period(),
+                source: candidate.finding().evidence_source(),
+                finding_id: candidate.stable_id(),
+            },
+            CheckId::TemporaryExportExpiry,
+            adverse,
+            rates(),
+            100,
+            BillingPeriod::Monthly,
+        )?;
+        assert!(row.contains(candidate.resource().account.as_str()));
+    }
+
+    let correct_resource = resources
+        .iter()
+        .find(|resource| {
+            scoped_resource_subject_key(resource).as_slice() == findings[0].subject_key()
+        })
+        .ok_or("finding has no scoped resource")?;
+    let wrong_scope = resources
+        .iter()
+        .find(|resource| {
+            scoped_resource_subject_key(resource).as_slice() != findings[0].subject_key()
+        })
+        .ok_or("second scoped resource is missing")?;
+    let wrong_binding = [FindingResourceBinding::new_scoped(
+        &findings[0],
+        wrong_scope,
+    )];
+    let mut rejected = ViewBuilder::new();
+    assert!(
+        rejected
+            .add_section_with_finding_resources(
+                SectionInput {
+                    id: "ws306-wrong-binding",
+                    status: SectionStatus::Complete,
+                    findings: &findings[..1],
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: 1,
+                        observed: 1
+                    },
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0
+                    },
+                    resource_coverage: &coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &links,
+                    scope_explanations: &[],
+                    observed_at_ms: 1_735_689_600_002,
+                },
+                &wrong_binding
+            )
+            .is_err()
+    );
+    let wrong_subject_binding = [FindingResourceBinding::new(&findings[0], correct_resource)];
+    let mut rejected_subject = ViewBuilder::new();
+    assert!(
+        rejected_subject
+            .add_section_with_finding_resources(
+                SectionInput {
+                    id: "ws306-wrong-subject",
+                    status: SectionStatus::Complete,
+                    findings: &findings[..1],
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: 1,
+                        observed: 1
+                    },
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0
+                    },
+                    resource_coverage: &coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &links,
+                    scope_explanations: &[],
+                    observed_at_ms: 1_735_689_600_002,
+                },
+                &wrong_subject_binding
+            )
+            .is_err()
     );
     Ok(())
 }

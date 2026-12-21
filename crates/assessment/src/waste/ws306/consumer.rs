@@ -3,6 +3,7 @@ use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
     FactError, FindingLog, ObservationInput, ReasonCode,
 };
+use crate::evidence::view::scoped_resource_subject_key;
 use inventory_core::inventory::ResourceKey;
 
 /// One object-level observation from an upstream S3 inventory adapter.
@@ -54,12 +55,13 @@ fn record_classification(
     {
         return Ok(None);
     }
+    let subject_key = scoped_resource_subject_key(observation.resource);
     let mut scope = Vec::new();
     scope
-        .try_reserve_exact(4usize.saturating_add(observation.resource.id.as_str().len()))
+        .try_reserve_exact(16)
         .map_err(|_| FactError::AllocationFailed)?;
     scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(observation.resource.id.as_str().as_bytes());
+    scope.extend_from_slice(observation.resource.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
     let (coverage_class, reason_code, amount_basis) = match classification {
         Classification::NotAssessed(_) => (
@@ -84,7 +86,7 @@ fn record_classification(
     log.record_observation(ObservationInput {
         rule_id: observation.check.rule_id(),
         rule_version: b"2",
-        subject_key: observation.resource.id.as_str().as_bytes(),
+        subject_key: &subject_key,
         evidence_source: observation.source,
         evidence_reference: observation.evidence_reference,
         period: observation.report_period,
