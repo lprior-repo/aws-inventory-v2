@@ -347,7 +347,7 @@ fn build_finding(
     Ok(Finding::new(
         publication.policy.as_str().as_bytes(),
         b"1",
-        resource.id.as_str().as_bytes(),
+        scope.as_bytes(),
         source.as_str().as_bytes(),
         evidence_reference(request),
         observed_at_ms,

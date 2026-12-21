@@ -90,13 +90,23 @@ fn rate(provenance: Provenance) -> (result: ProvenRate)
 pub open spec fn sample_spec(day: u32) -> VpnSample {
     VpnSample { day_offset: day, tunnels_up: 0, traffic_bytes: 0 }
 }
+
 pub open spec fn negative_tunnel_series_spec() -> VpnSeries {
     VpnSeries {
         samples: [
             VpnSample { day_offset: 0, tunnels_up: -1, traffic_bytes: 0 },
-            sample_spec(1), sample_spec(2), sample_spec(3), sample_spec(4),
-            sample_spec(5), sample_spec(6), sample_spec(7), sample_spec(8),
-            sample_spec(9), sample_spec(10), sample_spec(11), sample_spec(12),
+            sample_spec(1),
+            sample_spec(2),
+            sample_spec(3),
+            sample_spec(4),
+            sample_spec(5),
+            sample_spec(6),
+            sample_spec(7),
+            sample_spec(8),
+            sample_spec(9),
+            sample_spec(10),
+            sample_spec(11),
+            sample_spec(12),
             sample_spec(13),
         ],
         present: [true;production::VPN_SERIES_DAYS],
@@ -171,7 +181,7 @@ fn negative_tunnel_series() -> (result: VpnSeries)
             VpnSample { day_offset: 12, tunnels_up: 0, traffic_bytes: 0 },
             VpnSample { day_offset: 13, tunnels_up: 0, traffic_bytes: 0 },
         ],
-        present: [true; production::VPN_SERIES_DAYS],
+        present: [true;production::VPN_SERIES_DAYS],
     }
 }
 
@@ -354,14 +364,8 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
 }
 
 fn negative_tunnel_count_fails_closed_through_real_assess() {
-    let observation = production::Observation {
-        series: Some(negative_tunnel_series()),
-        ..vpn()
-    };
-    let request = Request {
-        observation,
-        rate: Some(rate(Provenance::AwsBilling)),
-    };
+    let observation = production::Observation { series: Some(negative_tunnel_series()), ..vpn() };
+    let request = Request { observation, rate: Some(rate(Provenance::AwsBilling)) };
     let publication = consumer::assess(request);
     proof {
         reveal(vpn_spec);
@@ -379,6 +383,7 @@ fn negative_tunnel_count_fails_closed_through_real_assess() {
         assert(publication.savings == Savings::NotAssessed);
     }
 }
+
 fn incomplete_vpn_series_fails_closed_through_real_assess() {
     let incomplete = VpnSeries { present: [false;production::VPN_SERIES_DAYS], ..idle_series() };
     let observation = production::Observation { series: Some(incomplete), ..vpn() };

@@ -219,6 +219,43 @@ fn billing_price_provenance_is_independent_of_hygiene_evidence() {
 }
 
 #[test]
+fn consumer_keeps_two_policy_findings_with_the_same_subject() {
+    let shared_subject = 99;
+    let requests = [
+        Request::new(
+            Observation {
+                subject: Some(shared_subject),
+                ..observation(PolicyId::EmptyTransitGateway)
+            },
+            Some(rate()),
+        ),
+        Request::new(
+            Observation {
+                subject: Some(shared_subject),
+                ..observation(PolicyId::VpnSustainedIdle)
+            },
+            Some(rate()),
+        ),
+    ];
+    let mut consumer = Consumer::new();
+    let publications = consumer.apply(&requests).unwrap();
+    assert_eq!(publications.len(), 2);
+    assert_eq!(consumer.findings().count(), 2);
+    let finding_ids = consumer.finding_ids().unwrap();
+    assert_eq!(finding_ids.len(), 2);
+    assert_eq!(finding_ids[0].0, PolicyId::EmptyTransitGateway);
+    assert_eq!(finding_ids[1].0, PolicyId::VpnSustainedIdle);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
+    for policy in [PolicyId::EmptyTransitGateway, PolicyId::VpnSustainedIdle] {
+        let publication = publications
+            .iter()
+            .find(|item| item.policy == policy)
+            .unwrap();
+        assert_priced(*publication, policy);
+    }
+}
+
+#[test]
 fn vpn_requires_exact_complete_fourteen_day_series() {
     let mut exact = observation(PolicyId::VpnSustainedIdle);
     exact.series = Some(series(VPN_IDLE_BYTE_THRESHOLD));
@@ -605,7 +642,10 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let submitted_series = valid.request.observation.series;
         let publication = apply_one(&mut consumer, valid.clone());
         if policy == PolicyId::VpnSustainedIdle {
-            assert_eq!(publication.evidence.as_ref().unwrap().series, submitted_series);
+            assert_eq!(
+                publication.evidence.as_ref().unwrap().series,
+                submitted_series
+            );
         }
         assert_priced(publication, policy);
         let ids = consumer.finding_ids().unwrap();
@@ -617,11 +657,9 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         if policy == PolicyId::VpnSustainedIdle {
             let (mut observation, rate) = report_evidence(policy, &resource);
             observation.series.as_mut().unwrap().samples[7].tunnels_up = -1;
-            let adverse = ReportRequest::new(
-                Request::new(observation, Some(rate)),
-                resource.clone(),
-            )
-            .unwrap();
+            let adverse =
+                ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())
+                    .unwrap();
             let rejected = apply_one(&mut consumer, adverse);
             assert_eq!(
                 rejected.decision,
@@ -810,6 +848,10 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
         sorted_amounts(&consumer.savings_csv(true).unwrap()),
         ["50", "60", "70"],
     );
+    let finding_ids = consumer.finding_ids().unwrap();
+    assert_eq!(finding_ids.len(), 3);
+    assert_ne!(finding_ids[0].1, finding_ids[1].1);
+    assert_ne!(finding_ids[1].1, finding_ids[2].1);
 
     let (mut observation, rate) = report_evidence(policy, &account_peer);
     observation.protection = Some(Protection::Protected);
