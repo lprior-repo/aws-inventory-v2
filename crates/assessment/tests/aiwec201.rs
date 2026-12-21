@@ -1,7 +1,6 @@
 use inventory_assessment::waste::wec201::{
-    CheckId, Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity,
-    InstanceState, NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds,
-    run_slice,
+    Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity, InstanceState,
+    NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds, run_slice,
 };
 use std::error::Error;
 
@@ -213,16 +212,17 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
     };
     let stopped_subject = subject(identity("i-stopped"), "stop-evidence", stopped_evidence);
     let running_subject = subject(identity("i-running"), "run-evidence", running_evidence);
-    let items = run_slice(&[stopped_subject, running_subject], &THRESHOLDS);
+    let mut consumer = Ec2AssessmentConsumer::new();
+    let items = consumer.consume(&[stopped_subject, running_subject], &THRESHOLDS);
     assert_eq!(items.len(), 2);
+    assert_eq!(consumer.current(), items);
 
     let stopped_item = items
         .iter()
         .find(|item| item.identity.resource_id == "i-stopped")
         .ok_or("missing stopped assessment")?;
-    assert_eq!(stopped_item.check, CheckId::StoppedWithAttachedCharges);
     assert_eq!(
-        stopped_item.check.as_str(),
+        stopped_item.check_id,
         "wec201.stopped_with_attached_charges"
     );
     assert_eq!(stopped_item.identity, identity("i-stopped"));
@@ -248,11 +248,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
         .iter()
         .find(|item| item.identity.resource_id == "i-running")
         .ok_or("missing running assessment")?;
-    assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
-    assert_eq!(
-        running_item.check.as_str(),
-        "wec201.low_peak_cpu_memory_headroom"
-    );
+    assert_eq!(running_item.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(running_item.identity, identity("i-running"));
     assert_eq!(
         running_item.reason,

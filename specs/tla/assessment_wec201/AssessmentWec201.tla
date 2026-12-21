@@ -292,23 +292,23 @@ Result(input) ==
 ConsumerProjection(input) ==
     LET classification == ConsumerClassify(input)
         savings == IF classification = "not-assessed" THEN Missing
-                   ELSE IF classification = "not-matched" \/ classification = "not-eligible"
-                        THEN NoSavings
-                        ELSE PricedSavings(input)
+                   ELSE PricedSavings(input)
         guidance == IF classification = "priced" /\ input.prot = "unprotected"
                     THEN "clean-up" ELSE ""
-    IN [check_id |-> CheckID(input),
-        account |-> input.account,
-        region |-> input.region,
-        resource_kind |-> input.resource_kind,
-        resource_id |-> input.resource_id,
-        evidence_id |-> input.evidence_id,
-        billing_period |-> input.billing_period,
-        classification |-> classification,
-        reason |-> ConsumerReason(input, classification),
-        savings |-> savings,
-        guidance |-> guidance,
-        input |-> input]
+    IN IF classification = "not-matched" \/ classification = "not-eligible"
+       THEN NoConsumerResult
+       ELSE [check_id |-> CheckID(input),
+             account |-> input.account,
+             region |-> input.region,
+             resource_kind |-> input.resource_kind,
+             resource_id |-> input.resource_id,
+             evidence_id |-> input.evidence_id,
+             billing_period |-> input.billing_period,
+             classification |-> classification,
+             reason |-> ConsumerReason(input, classification),
+             savings |-> savings,
+             guidance |-> guidance,
+             input |-> input]
 
 PublicScalarInputsAreUnpriced ==
     \A input \in AllInputs :
@@ -364,10 +364,15 @@ Init ==
     /\ history = <<>>
     /\ publication = <<>>
 
+ExpectedResult(input) ==
+    IF Classify(input) = "not-matched" \/ Classify(input) = "not-eligible"
+    THEN NoResult
+    ELSE Result(input)
+
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET result == ExpectedResult(Calls[call])
        IN /\ public_result' = result
           /\ consumer_result' = ConsumerProjection(Calls[call])
           /\ history' = Append(history, result)
@@ -544,7 +549,7 @@ ProtectionBlocksGuidance ==
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = ExpectedResult(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
@@ -569,9 +574,10 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) > 0 =>
         consumer_result = ConsumerProjection(history[Len(history)].input))
     /\ \A input \in AllInputs :
-        ConsumerProjection(input).check_id = CheckID(input)
-            /\ (ConsumerProjection(input).classification = "not-assessed"
-                => ConsumerProjection(input).reason # "")
+        (Classify(input) \notin {"not-matched", "not-eligible"} =>
+            ConsumerProjection(input).check_id = CheckID(input)
+                /\ (ConsumerProjection(input).classification = "not-assessed"
+                    => ConsumerProjection(input).reason # ""))
 
 NoUnverifiedPublication ==
     /\ (public_result.savings \in {Missing, NoSavings} => publication = <<>>)
@@ -581,10 +587,12 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "not-matched" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => public_result.savings = NoSavings)
+    /\ (public_result # NoResult /\ public_result.classification = "not-eligible" =>
+        public_result.savings = NoSavings)
     /\ (public_result.classification = "below-threshold" => public_result.savings = NoSavings)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
+    /\ (public_result = NoResult => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==
@@ -733,15 +741,11 @@ EdgeWitness ==
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = Missing
     /\ history[3].guidance = ""
-    /\ history[4] = Result(CpuAboveBoundary)
-    /\ history[4].classification = "not-matched"
-    /\ history[4].savings = NoSavings
-    /\ public_result = history[4]
-    /\ consumer_result = ConsumerProjection(CpuAboveBoundary)
-    /\ consumer_result.check_id = "wec201.low_peak_cpu_memory_headroom"
-    /\ consumer_result.classification = "not-matched"
-    /\ consumer_result.reason = ""
-    /\ consumer_result.savings = NoSavings
+    /\ Classify(CpuAboveBoundary) = "not-matched"
+    /\ history[4] = NoResult
+    /\ public_result = NoResult
+    /\ consumer_result = NoConsumerResult
+    /\ ConsumerProjection(CpuAboveBoundary) = NoConsumerResult
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
