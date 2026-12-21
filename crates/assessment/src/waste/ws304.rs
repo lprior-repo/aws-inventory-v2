@@ -756,8 +756,9 @@ pub mod consumer;
 
 #[cfg(not(inventory_verus))]
 pub use consumer::{
-    EvaluationError, SavingsLine, SavingsPublication, Ws304Item, classify, evaluate_ws304,
-    publish_ws304_savings,
+    EvaluationError, PricingEvidenceStatus, PricingUnavailableReason, SavingsLine,
+    SavingsPublication, Ws304Item, Ws304ReportProjection, classify, evaluate_ws304,
+    project_ws304_report, project_ws304_savings, publish_ws304_savings, record_ws304_findings,
 };
 
 #[cfg(all(test, not(inventory_verus)))]

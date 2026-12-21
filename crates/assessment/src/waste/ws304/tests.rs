@@ -2,7 +2,8 @@
 //! FindingLog intake and the existing savings CSV projection.
 
 use super::consumer::{
-    WS304_OBSERVED_AT_MS, WS304_RULE_VERSION, project_ws304_savings, record_ws304_findings,
+    WS304_OBSERVED_AT_MS, WS304_RULE_VERSION, project_ws304_report, project_ws304_savings,
+    record_ws304_findings,
 };
 use super::{
     CheckId, Classification, NotAssessedReason, ObjectEvidence, PricingEvidenceStatus,
@@ -524,14 +525,30 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
         FindingDisposition::Unspecified,
     );
     assert_eq!(
+        unpriced_finding.envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        items[0].pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+    assert_eq!(
         unpriced_finding.envelope().amount_basis(),
         AmountBasis::Absent,
     );
     let ia_key = resource_key()?;
     let archive_key = archive_resource_key()?;
     let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
-    let csv = project_ws304_savings(&view, &safe, &items, 9)?;
-    assert_eq!(csv, SAVINGS_CSV_HEADER);
+    let report = project_ws304_report(&view, &safe, &items, 9)?;
+    assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+    assert_eq!(report.items.len(), items.len());
+    assert_eq!(report.items[0].check, CheckId::ColdIaObjects);
+    assert_eq!(report.items[0].subject_id, items[0].subject_id);
+    assert_eq!(
+        report.items[0].pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+    assert_eq!(report.items[0].classification, items[0].classification);
     Ok(())
 }
 
@@ -641,6 +658,26 @@ fn no_catalog_quote_cannot_be_promoted_and_remains_unpriced() -> Result<(), Box<
     assert_eq!(
         project_ws304_savings(&view, &safe, &archive, 7)?,
         SAVINGS_CSV_HEADER
+    );
+    let ia_report = project_ws304_report(&view, &safe, &accepted, 7)?;
+    let ia_evidence = ia_report
+        .items
+        .iter()
+        .find(|item| item.check == CheckId::ColdIaObjects)
+        .ok_or("cold IA report evidence missing")?;
+    assert_eq!(
+        ia_evidence.pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+    let archive_report = project_ws304_report(&view, &safe, &archive, 7)?;
+    let archive_evidence = archive_report
+        .items
+        .iter()
+        .find(|item| item.check == CheckId::ArchiveRetrievalBreakeven)
+        .ok_or("archive report evidence missing")?;
+    assert_eq!(
+        archive_evidence.pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     drop((view, safe));
 
@@ -759,8 +796,16 @@ fn duplicate_records_collapse_but_conflicts_fail_in_either_order() -> Result<(),
     let ia = ia_object(100);
     let duplicate_items = evaluate_ws304(&[ia, ia], &policy, &rates)?;
     assert_eq!(duplicate_items.len(), 2);
-    assert_eq!(duplicate_items[0].check, CheckId::ColdIaObjects);
-    assert_eq!(duplicate_items[1].check, CheckId::ArchiveRetrievalBreakeven);
+    for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
+        assert_eq!(
+            duplicate_items
+                .iter()
+                .filter(|item| item.subject_id == ia.subject_id && item.check == check)
+                .count(),
+            1,
+            "duplicate observations must yield exactly one result per check and subject"
+        );
+    }
     assert!(publish_ws304_savings(&duplicate_items).lines.is_empty());
     let mut log = FindingLog::new();
     record_ws304_findings(&mut log, &duplicate_items, 7, b"123456789012")?;
@@ -805,14 +850,19 @@ fn conflicting_batch_after_valid_batch_publishes_no_partial_result() -> Result<(
     let mut log = FindingLog::new();
     record_ws304_findings(&mut log, &accepted, 7, b"123456789012")?;
     assert_eq!(log.entries().len(), 2);
-    assert_eq!(
-        log.entries()
-            .iter()
-            .filter(|finding| finding.subject_key() == b"s3-obj-42")
-            .count(),
-        2,
-        "one finding per check ID must bind to the deployed S3 object fixture"
-    );
+    for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
+        assert_eq!(
+            log.entries()
+                .iter()
+                .filter(|finding| {
+                    finding.subject_key() == b"s3-obj-42"
+                        && finding.rule_id() == check.as_str().as_bytes()
+                })
+                .count(),
+            1,
+            "the accepted batch records exactly one finding per check and subject"
+        );
+    }
     let ia_key = resource_key()?;
     let archive_key = archive_resource_key()?;
     let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;

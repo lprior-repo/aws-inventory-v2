@@ -38,7 +38,6 @@ pub fn classify(
     ws304_classification_from_core(classify_ws304_core(input))
 }
 
-/// One evaluated item: subject, check ID and its isolated disposition.
 /// Why no authoritative price could be recorded for an eligible candidate.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,8 +354,26 @@ fn ws304_envelope_parts(
     }
 }
 
-/// Project the current-period savings CSV. The current classifier cannot
-/// authoritatively price either signal, so no recommendation is published.
+/// Report-facing result retains typed pricing unavailability alongside the
+/// unchanged savings CSV, which must not encode an unavailable price as zero.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ws304ReportProjection<'a> {
+    pub savings_csv: String,
+    pub items: &'a [Ws304Item],
+}
+
+#[cfg(not(inventory_verus))]
+pub fn project_ws304_report<'items>(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    items: &'items [Ws304Item],
+    period: u64,
+) -> Result<Ws304ReportProjection<'items>, Ws304IntakeError> {
+    let savings_csv = project_ws304_savings(view, safe_report, items, period)?;
+    Ok(Ws304ReportProjection { savings_csv, items })
+}
+
 #[cfg(not(inventory_verus))]
 pub fn project_ws304_savings(
     _view: &AssessmentView<'_>,

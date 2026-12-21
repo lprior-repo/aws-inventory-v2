@@ -154,9 +154,38 @@ EvidenceReason(input) ==
                                   THEN "missing-retrieval-cost"
                                   ELSE NoQuoteReason
 
+OutputRecordDomain ==
+    [subjectId : 1..23, checkId : Checks, classification : Classifications]
+OutputItems(input) ==
+    IF HasConflictingDuplicate(input)
+    THEN <<>>
+    ELSE <<[subjectId |-> input.obj.subject, checkId |-> "cold-ia",
+            classification |-> Classify(Input("cold-ia", input.obj))],
+          [subjectId |-> input.obj.subject, checkId |-> "archive-breakeven",
+            classification |-> Classify(Input("archive-breakeven", input.obj))]>>
+BatchFindingItems(input) ==
+    IF HasConflictingDuplicate(input)
+    THEN <<>>
+    ELSE OutputItems(input)
+HasExactlyOneOutputPerCheck(input) ==
+    LET outputs == OutputItems(input)
+    IN  /\ Len(outputs) = 2
+        /\ \A check \in Checks :
+             Cardinality({output \in Range(outputs) : output.checkId = check
+                          /\ output.subjectId = input.obj.subject}) = 1
+Records == {record \in OutputRecordDomain : TRUE}
+RecordKey(record) == <<record.subjectId, record.checkId>>
+UniqueFindingKeys(records) ==
+    \A i, j \in 1..Len(records) : i # j => RecordKey(records[i]) # RecordKey(records[j])
+UpsertFindings(existing, incoming) ==
+    LET retained == SelectSeq(existing,
+                      LAMBDA prior : ~\E next \in Range(incoming) : RecordKey(prior) = RecordKey(next))
+    IN retained \o incoming
 Result(input) ==
     [classification |-> Classify(input), savings |-> 0,
-     itemCount |-> IF HasConflictingDuplicate(input) THEN 0 ELSE 1,
+     outputItems |-> OutputItems(input),
+     findingItems |-> BatchFindingItems(input),
+     itemCount |-> Len(OutputItems(input)),
      pricing |-> IF Classify(input) = "not-assessed-unpriced"
                  THEN NoQuoteReason ELSE "not-required",
      evaluationError |-> HasConflictingDuplicate(input),
@@ -187,8 +216,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, findings, publication
+vars == <<phase, call, public_result, consumer_result, history, findings, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -197,6 +226,7 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
+    /\ findings = <<>>
     /\ publication = <<>>
 
 Evaluate ==
@@ -206,6 +236,9 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
+          /\ findings' = IF result.evaluationError
+                         THEN findings
+                         ELSE UpsertFindings(findings, result.findingItems)
           /\ publication' = <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -223,10 +256,12 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
+     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ findings \in Seq(Records)
+    /\ UniqueFindingKeys(findings)
     /\ publication = <<>>
 
 EvidenceTypes ==
@@ -247,6 +282,8 @@ EligibilityIsolatesCheck ==
     /\ ThresholdPolicyValidityCoverage
     /\ LookbackBoundaryCoverage
     /\ \A input \in AllInputs :
+         SameDuplicate(input) => HasExactlyOneOutputPerCheck(input)
+    /\ \A input \in AllInputs :
         ((~ObjectKindEligible(input) \/ ~EligibleClass(input))
             /\ ~HasConflictingDuplicate(input))
             => Classify(input) = "not-eligible"
@@ -257,7 +294,12 @@ EligibilityIsolatesCheck ==
     /\ ~HasConflictingDuplicate(IaInput)
     /\ HasConflictingDuplicate(ConflictDuplicateIaInput)
     /\ SameDuplicate(IdenticalDuplicateIaInput)
-    /\ Result(IdenticalDuplicateIaInput).itemCount = 1
+    /\ HasExactlyOneOutputPerCheck(IdenticalDuplicateIaInput)
+    /\ Result(IdenticalDuplicateIaInput).itemCount = 2
+    /\ Result(IdenticalDuplicateIaInput).outputItems[1].checkId = "cold-ia"
+    /\ Result(IdenticalDuplicateIaInput).outputItems[1].subjectId = 1
+    /\ Result(IdenticalDuplicateIaInput).outputItems[2].checkId = "archive-breakeven"
+    /\ Result(IdenticalDuplicateIaInput).outputItems[2].subjectId = 1
     /\ Result(IdenticalDuplicateIaInput).savings = 0
     /\ ~Result(IdenticalDuplicateIaInput).evaluationError
     /\ Result(ConflictDuplicateIaInput).evaluationError = TRUE
@@ -265,7 +307,10 @@ EligibilityIsolatesCheck ==
     /\ ConflictDuplicateIaInput.obj.subject = ConflictDuplicateIaInput.obj.duplicateSubject
     /\ ConflictDuplicateIaInput.obj.class = "standard-ia"
     /\ ConflictDuplicateIaInput.obj.duplicateClass = "standard"
-    /\ Result(ConflictDuplicateIaInput).savings = 0
+     /\ Result(ConflictDuplicateIaInput).savings = 0
+     /\ Result(ConflictDuplicateIaInput).itemCount = 0
+     /\ Len(Result(ConflictDuplicateIaInput).outputItems) = 0
+     /\ Len(Result(ConflictDuplicateIaInput).findingItems) = 0
     /\ Classify(ArchiveInput) = "not-assessed-unpriced"
 
 NoQuoteMeansNoSavings ==
@@ -498,9 +543,15 @@ DuplicateWitness ==
     /\ history[2] = Result(IdenticalDuplicateIaInput)
     /\ history[2].classification = "not-assessed-unpriced"
     /\ ~history[2].evaluationError
-    /\ history[2].itemCount = 1
-    /\ history[2].subjectId = history[1].subjectId
-    /\ history[2].checkId = history[1].checkId
+    /\ history[2].itemCount = 2
+    /\ history[2].outputItems[1].subjectId = history[1].subjectId
+    /\ history[2].outputItems[1].checkId = "cold-ia"
+    /\ history[2].outputItems[2].subjectId = history[1].subjectId
+    /\ history[2].outputItems[2].checkId = "archive-breakeven"
+    /\ HasExactlyOneOutputPerCheck(IdenticalDuplicateIaInput)
+    /\ findings = <<history[1].findingItems[1], history[1].findingItems[2]>>
+    /\ UniqueFindingKeys(findings)
+    /\ Len(findings) = 2
     /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
@@ -547,15 +598,23 @@ RecoveryWitness ==
     /\ Len(history) = 3
     /\ history[1] = Result(IaInput)
     /\ history[1].classification = "not-assessed-unpriced"
+    /\ history[1].itemCount = 2
     /\ history[2] = Result(ConflictDuplicateIaInput)
     /\ history[2].evaluationError = TRUE
     /\ history[2].itemCount = 0
+    /\ Len(history[2].findingItems) = 0
     /\ history[2].savings = 0
+    /\ findings = history[1].findingItems
+    /\ UniqueFindingKeys(findings)
+    /\ Len(findings) = 2
     /\ history[3] = Result(IaInput)
     /\ history[3].classification = "not-assessed-unpriced"
-    /\ history[3].itemCount = 1
+    /\ history[3].itemCount = 2
     /\ history[3].pricing = NoQuoteReason
     /\ history[3].savings = 0
+    /\ findings = UpsertFindings(findings, history[3].findingItems)
+    /\ UniqueFindingKeys(findings)
+    /\ Len(findings) = 2
     /\ public_result = history[3]
     /\ consumer_result = history[3]
     /\ publication = <<>>
