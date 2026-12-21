@@ -91,9 +91,24 @@ struct DecodedPng {
     data: Vec<u8>,
 }
 
-fn decode_png(bytes: &[u8]) -> Result<DecodedPng, &'static str> {
+const TEST_DECODE_ALLOCATION_BUDGET: usize = MAX_PNG_MEMORY_BYTES;
+
+fn try_reserve_within_budget(buffer: &mut Vec<u8>, additional: usize) -> Result<(), &'static str> {
+    let required = buffer
+        .len()
+        .checked_add(additional)
+        .ok_or("allocation size")?;
+    if required > TEST_DECODE_ALLOCATION_BUDGET {
+        return Err("test decoder allocation budget");
+    }
+    buffer
+        .try_reserve_exact(additional)
+        .map_err(|_| "test decoder allocation")
+}
+
+fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
     if bytes.get(..8) != Some(&b"\x89PNG\r\n\x1a\n"[..]) {
-        return Err("PNG signature");
+        return Err("PNG signature".into());
     }
     let mut cursor = 8usize;
     let mut dimensions = None;
@@ -129,21 +144,21 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, &'static str> {
         );
         let expected_crc = png_crc32(bytes.get(length_end..data_end).ok_or("chunk CRC data")?);
         if actual_crc != expected_crc {
-            return Err("chunk CRC mismatch");
+            return Err("chunk CRC mismatch".into());
         }
         match &kind {
             b"IHDR" if dimensions.is_none() && data.len() == 13 => {
                 let width = u32::from_be_bytes(data[..4].try_into().map_err(|_| "width")?);
                 let height = u32::from_be_bytes(data[4..8].try_into().map_err(|_| "height")?);
                 if data[8..] != [8, 6, 0, 0, 0] {
-                    return Err("unsupported PNG format");
+                    return Err("unsupported PNG format".into());
                 }
-                dimensions = Some((width, height));
+                let width_usize = usize::try_from(width).map_err(|_| "width")?;
+                let height_usize = usize::try_from(height).map_err(|_| "height")?;
+                dimensions = Some(PngDimensions::new(width_usize, height_usize)?);
             }
             b"IDAT" if dimensions.is_some() => {
-                compressed
-                    .try_reserve(data.len())
-                    .map_err(|_| "test decoder allocation")?;
+                try_reserve_within_budget(&mut compressed, data.len())?;
                 compressed.extend_from_slice(data);
             }
             b"IEND" if data.is_empty() => {
@@ -151,44 +166,44 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, &'static str> {
                 ended = true;
                 break;
             }
-            _ => return Err("unexpected PNG chunk"),
+            _ => return Err("unexpected PNG chunk".into()),
         }
         cursor = crc_end;
     }
     if !ended || cursor != bytes.len() {
-        return Err("PNG end marker or trailing bytes");
+        return Err("PNG end marker or trailing bytes".into());
     }
-    let (width, height) = dimensions.ok_or("missing IHDR")?;
-    let data = inflate_stored_zlib(&compressed)?;
-    let row_bytes = usize::try_from(width)
-        .map_err(|_| "width")?
+    let dimensions = dimensions.ok_or("missing IHDR")?;
+    let width = dimensions.width();
+    let height = dimensions.height();
+    let row_bytes = width
         .checked_mul(4)
         .and_then(|value| value.checked_add(1))
         .ok_or("row bytes")?;
-    let expected_len = row_bytes
-        .checked_mul(usize::try_from(height).map_err(|_| "height")?)
-        .ok_or("decoded size")?;
+    let expected_len = row_bytes.checked_mul(height).ok_or("decoded size")?;
+    let data = inflate_stored_zlib(&compressed, expected_len)?;
     if data.len() != expected_len {
-        return Err("decoded scanline length mismatch");
+        return Err("decoded scanline length mismatch".into());
     }
-    for row in 0..usize::try_from(height).map_err(|_| "height")? {
+    for row in 0..height {
         if data.get(row.checked_mul(row_bytes).ok_or("row offset")?) != Some(&0) {
-            return Err("unsupported row filter");
+            return Err("unsupported row filter".into());
         }
     }
     Ok(DecodedPng {
-        width,
-        height,
+        width: u32::try_from(width).map_err(|_| "width")?,
+        height: u32::try_from(height).map_err(|_| "height")?,
         data,
     })
 }
 
-fn inflate_stored_zlib(input: &[u8]) -> Result<Vec<u8>, &'static str> {
+fn inflate_stored_zlib(input: &[u8], expected_len: usize) -> Result<Vec<u8>, &'static str> {
     if input.get(..2) != Some(&[0x78, 0x01][..]) || input.len() < 6 {
         return Err("invalid zlib header");
     }
     let mut cursor = 2usize;
     let mut output = Vec::new();
+    try_reserve_within_budget(&mut output, expected_len)?;
     let mut final_block = false;
     while !final_block {
         let header = *input.get(cursor).ok_or("truncated deflate block")?;
@@ -219,9 +234,7 @@ fn inflate_stored_zlib(input: &[u8]) -> Result<Vec<u8>, &'static str> {
         let data_end = inverse_end
             .checked_add(usize::from(length))
             .ok_or("deflate block size")?;
-        output
-            .try_reserve(usize::from(length))
-            .map_err(|_| "test decoder allocation")?;
+        try_reserve_within_budget(&mut output, usize::from(length))?;
         output.extend_from_slice(input.get(inverse_end..data_end).ok_or("truncated block")?);
         cursor = data_end;
     }
@@ -262,6 +275,24 @@ fn png_adler32(bytes: &[u8]) -> u32 {
         b = (b + a) % MODULUS;
     }
     (b << 16) | a
+}
+
+fn png_with_dimensions(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>, &'static str> {
+    let mut updated = bytes.to_vec();
+    updated
+        .get_mut(16..20)
+        .ok_or("IHDR width")?
+        .copy_from_slice(&width.to_be_bytes());
+    updated
+        .get_mut(20..24)
+        .ok_or("IHDR height")?
+        .copy_from_slice(&height.to_be_bytes());
+    let crc = png_crc32(updated.get(12..29).ok_or("IHDR CRC")?);
+    updated
+        .get_mut(29..33)
+        .ok_or("IHDR CRC")?
+        .copy_from_slice(&crc.to_be_bytes());
+    Ok(updated)
 }
 
 fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> Result<[u8; 4], &'static str> {
@@ -417,6 +448,35 @@ fn oversized_valid_raster_is_rejected_without_output_buffer_construction() {
         PngDimensions::new(1, MAX_PNG_HEIGHT),
         Ok(dimensions) if dimensions.height() == MAX_PNG_HEIGHT
     ));
+}
+
+#[test]
+fn oversized_decode_rejects_before_allocation_and_valid_decode_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let input = snapshot_evidence(&[], &[], SnapshotCoverage::Complete);
+    let valid = render_snapshot_png(&input)?;
+    let oversized = png_with_dimensions(
+        &valid,
+        u32::try_from(MAX_PNG_WIDTH)?,
+        u32::try_from(MAX_PNG_HEIGHT)?,
+    )?;
+
+    let error = decode_png(&oversized)
+        .err()
+        .ok_or("oversized PNG decoded")?;
+    let png_error = error
+        .downcast_ref::<PngError>()
+        .ok_or("wrong decode error")?;
+    assert!(matches!(
+        png_error,
+        PngError::DimensionsExceeded { width, height, .. }
+            if *width == MAX_PNG_WIDTH && *height == MAX_PNG_HEIGHT
+    ));
+
+    let decoded = decode_png(&valid)?;
+    assert_eq!((decoded.width, decoded.height), (40, 28));
+    assert_eq!(decoded.data.len(), (40 * 4 + 1) * 28);
+    Ok(())
 }
 
 #[test]
