@@ -130,6 +130,16 @@ pub struct Ec2RemediationTarget<'a> {
     pub instance_type: &'a str,
 }
 
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ec2AssessmentContext<'a> {
+    pub identity: crate::snapshot::s03::ResourceIdentity<'a>,
+    pub index: &'a crate::prices::p02::PriceIndex,
+    pub source_query: crate::prices::p04::Ec2Query<'a>,
+    pub target_query: crate::prices::p04::Ec2Query<'a>,
+    pub remediation_target: Ec2RemediationTarget<'a>,
+}
+
 impl Wec202Config {
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default() -> Self {
@@ -398,25 +408,21 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
         },
         CheckId::UnderusedAccelerator => match inst.kind {
             InstanceKind::AcceleratedComputing => {
-                if inst.accelerator_count > 0 {
-                    #[cfg(inventory_verus)]
-                    verus_exec_expr! { proof {
-                        reveal(eligible_spec);
+                let has_accelerators = inst.accelerator_count > 0;
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
+                    reveal(eligible_spec);
+                    if has_accelerators {
                         assert(inst.kind == InstanceKind::AcceleratedComputing
-                            && inst.accelerator_count > 0);
+                            && has_accelerators);
                         assert(eligible_spec(check, inst));
-                    } };
-                    true
-                } else {
-                    #[cfg(inventory_verus)]
-                    verus_exec_expr! { proof {
-                        reveal(eligible_spec);
+                    } else {
                         assert(inst.kind == InstanceKind::AcceleratedComputing
-                            && !(inst.accelerator_count > 0));
+                            && !has_accelerators);
                         assert(!eligible_spec(check, inst));
-                    } };
-                    false
-                }
+                    }
+                } };
+                has_accelerators
             }
             InstanceKind::GeneralPurpose
             | InstanceKind::MemoryOptimized
@@ -436,35 +442,31 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
 
 #[cfg(not(inventory_verus))]
 pub fn classify_with_ec2_prices<'a>(
-    identity: crate::snapshot::s03::ResourceIdentity<'a>,
+    context: Ec2AssessmentContext<'a>,
     check: CheckId,
     inst: InstanceEvidence,
-    index: &crate::prices::p02::PriceIndex,
-    source_query: crate::prices::p04::Ec2Query<'_>,
-    target_query: crate::prices::p04::Ec2Query<'_>,
-    remediation_target: Ec2RemediationTarget<'_>,
     cfg: Wec202Config,
 ) -> PriceBoundAssessment<'a> {
     let classification = if inst.resource_identity_digest
-        == Some(resource_identity_digest(&identity))
-        && identity.kind() == "aws::ec2::instance"
-        && identity.region() == source_query.region.as_str()
+        == Some(resource_identity_digest(&context.identity))
+        && context.identity.kind() == "aws::ec2::instance"
+        && context.identity.region() == context.source_query.region.as_str()
     {
         classify_with_ec2_prices_inner(
             check,
             inst,
-            index,
-            source_query,
-            target_query,
-            remediation_target,
+            context.index,
+            context.source_query,
+            context.target_query,
+            context.remediation_target,
             cfg,
         )
     } else {
         Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
     };
     PriceBoundAssessment {
-        identity,
-        resource_identity_digest: resource_identity_digest(&identity),
+        identity: context.identity,
+        resource_identity_digest: resource_identity_digest(&context.identity),
         check,
         classification,
     }
@@ -680,7 +682,6 @@ fn exact_usd_cents(amount: crate::prices::p01::Money) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, inst, cfg),))]
-
 pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Classification {
     let eligible = is_eligible(check, inst);
     if !eligible {
@@ -853,22 +854,20 @@ fn cfg_valid(cfg: Wec202Config) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == memory_signal_ok_spec(inst, cfg),))]
 fn memory_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-    let result = flux_core::memory_signal_ok(
+    flux_core::memory_signal_ok(
         inst.observed_peak_memory_gib,
         inst.provisioned_memory_gib,
         cfg.memory_max_peak_pct,
-    );
-    result
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == accelerator_signal_ok_spec(inst, cfg),))]
 fn accelerator_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
-    let result = flux_core::accelerator_signal_ok(
+    flux_core::accelerator_signal_ok(
         inst.observed_peak_accelerator_pct,
         cfg.accelerator_max_peak_pct,
-    );
-    result
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

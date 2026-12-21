@@ -160,7 +160,8 @@ fn csv_field(value: &str) -> String {
         .bytes()
         .any(|byte| matches!(byte, b',' | b'"' | b'\r' | b'\n'))
     {
-        let mut field = String::with_capacity(value.len() + 2);
+        let mut field = String::with_capacity(value.len().saturating_add(2));
+
         field.push('"');
         for character in value.chars() {
             if character == '"' {
