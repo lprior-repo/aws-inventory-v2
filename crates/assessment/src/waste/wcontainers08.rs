@@ -178,7 +178,7 @@ impl PolicyDefinition {
         units: "timestamps in epoch milliseconds, monthly cost in USD cents",
         signal: "proven preview namespace expiry timestamp and observed Expired state; absent or unscoped state remains unknown",
         threshold_ms: 7 * 86_400_000,
-        lookback_days: LOOKBACK_DAYS as u32,
+        lookback_days: 30,
         exclusions: "protection or retention flag blocks cleanup guidance",
         remediation: "delete the expired preview namespace and its workload",
     };
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(
             c,
             Classification::BelowThreshold {
-                expired_ms: (THRESHOLD_MS - 1) as i128
+                expired_ms: i128::from(THRESHOLD_MS - 1)
             }
         );
     }
@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(policy.key, "wcontainers08.expired_preview_environment");
         assert_eq!(policy.eligible_kind, PreviewKind::PreviewNamespace);
         assert_eq!(policy.threshold_ms, THRESHOLD_MS);
-        assert_eq!(policy.lookback_days, LOOKBACK_DAYS as u32);
+        assert_eq!(policy.lookback_days, 30);
         assert!(policy.aws_source.contains("EKS"));
         assert!(policy.units.contains("USD cents"));
         assert!(policy.signal.contains("expiry timestamp"));

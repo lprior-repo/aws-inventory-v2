@@ -6,9 +6,8 @@ use inventory_assessment::waste::wcontainers08::{
     },
 };
 use proptest::prelude::*;
-use std::error::Error;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult = proptest::test_runner::TestCaseResult;
 
 const DAY_MS: i64 = 86_400_000;
 const THRESHOLD_MS: i64 = 7 * DAY_MS;
@@ -30,25 +29,32 @@ proptest! {
             "preview-a", "preview-b", "preview-c", "preview-d",
             "preview-e", "preview-f", "preview-g", "preview-h",
         ];
-        let mut observations = Vec::with_capacity(rows.len() * 2);
-        for (index, (elapsed_ms, protected, cost)) in rows.iter().copied().enumerate() {
+        let mut observations = Vec::new();
+        for (subject, (elapsed_ms, protected, cost)) in
+            SUBJECTS.iter().zip(rows.iter().copied())
+        {
             let evidence = PreviewEvidence {
                 protected: Some(protected),
                 monthly_cost: Some(cost),
                 price_observed_at_ms: Some(1_000),
                 ..expired(elapsed_ms, Some(cost))
             };
-            let item = observation(SUBJECTS[index], evidence);
+            let item = observation(subject, evidence);
             observations.push(item);
             observations.push(item);
         }
 
-        let publication = publish(&observations).expect("bounded valid observations publish");
+        let publication = match publish(&observations) {
+            Ok(publication) => publication,
+            Err(_) => return Err(proptest::test_runner::TestCaseError::fail("bounded valid observations publish")),
+        };
         prop_assert_eq!(publication.items().len(), rows.len());
-        for (index, (elapsed_ms, protected, cost)) in rows.iter().copied().enumerate() {
-            let item = publication.items().iter()
-                .find(|item| item.subject == SUBJECTS[index])
-                .expect("each unique subject is published once");
+        for ((subject, (elapsed_ms, protected, cost)), item) in SUBJECTS
+            .iter()
+            .zip(rows.iter().copied())
+            .zip(publication.items())
+        {
+            prop_assert_eq!(item.subject, *subject);
             prop_assert_eq!(item.check_id, CheckId::ExpiredPreviewEnvironment);
             prop_assert_eq!(item.check_key(), CHECK_KEY);
             prop_assert_eq!(item.evidence, PreviewEvidence {
@@ -92,16 +98,31 @@ fn observation(subject: &'static str, evidence: PreviewEvidence) -> Observation<
     }
 }
 
-fn published(observation: Observation<'static>) -> Result<Publication<'static>, Box<dyn Error>> {
-    Ok(publish(std::slice::from_ref(&observation))?)
+fn published(
+    observation: Observation<'static>,
+) -> Result<Publication<'static>, proptest::test_runner::TestCaseError> {
+    published_batch(std::slice::from_ref(&observation))
 }
 
-fn only_item(publication: &Publication<'static>) -> Result<&Item<'static>, Box<dyn Error>> {
-    assert_eq!(publication.items().len(), 1);
+fn published_batch(
+    observations: &[Observation<'static>],
+) -> Result<Publication<'static>, proptest::test_runner::TestCaseError> {
+    publish(observations)
+        .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+}
+
+fn only_item(
+    publication: &Publication<'static>,
+) -> Result<&Item<'static>, proptest::test_runner::TestCaseError> {
+    if publication.items().len() != 1 {
+        return Err(proptest::test_runner::TestCaseError::fail(
+            "expected exactly one published item",
+        ));
+    }
     publication
         .items()
         .first()
-        .ok_or_else(|| "missing published item".into())
+        .ok_or_else(|| proptest::test_runner::TestCaseError::fail("missing published item"))
 }
 
 #[test]
@@ -109,15 +130,15 @@ fn public_consumer_projects_unpriced_caller_cost_evidence() -> TestResult {
     let evidence = expired(8 * DAY_MS, Some(4_500));
     let publication = published(observation("preview-a", evidence))?;
     let item = only_item(&publication)?;
-    assert_eq!(item.check_id, CheckId::ExpiredPreviewEnvironment);
-    assert_eq!(item.check_key(), CHECK_KEY);
-    assert_eq!(item.subject, "preview-a");
-    assert_eq!(item.evidence, evidence);
-    assert_eq!(
+    prop_assert_eq!(item.check_id, CheckId::ExpiredPreviewEnvironment);
+    prop_assert_eq!(item.check_key(), CHECK_KEY);
+    prop_assert_eq!(item.subject, "preview-a");
+    prop_assert_eq!(item.evidence, evidence);
+    prop_assert_eq!(
         item.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
-    assert_eq!(item.remediation, None);
+    prop_assert_eq!(item.remediation, None);
     Ok(())
 }
 
@@ -125,7 +146,7 @@ fn public_consumer_projects_unpriced_caller_cost_evidence() -> TestResult {
 fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
     let evidence = expired(8 * DAY_MS, Some(4_500));
     let plain = published(observation("preview-a", evidence))?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&plain)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -142,7 +163,7 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
         monthly_quote: Some(quote),
         ..base
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&accepted_metadata)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -151,7 +172,7 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
         monthly_quote: Some(quote),
         ..base
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&mismatched_scope)?.outcome,
         Outcome::NotAssessed(UnknownReason::WrongQuoteScope)
     );
@@ -202,16 +223,16 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
             ..base
         })?;
         let item = only_item(&publication)?;
-        assert_eq!(item.outcome, Outcome::NotAssessed(reason));
-        assert_eq!(item.remediation, None);
-        assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+        prop_assert_eq!(item.outcome, Outcome::NotAssessed(reason));
+        prop_assert_eq!(item.remediation, None);
+        prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     }
 
     let recovered = published(Observation {
         monthly_quote: None,
         ..base
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&recovered)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -233,7 +254,7 @@ fn public_consumer_rejects_quote_after_success_and_recovers() -> TestResult {
         monthly_quote: Some(claim),
         ..valid
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&accepted)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -246,28 +267,28 @@ fn public_consumer_rejects_quote_after_success_and_recovers() -> TestResult {
         ..valid
     })?;
     let rejected_item = only_item(&rejected)?;
-    assert_eq!(
+    prop_assert_eq!(
         rejected_item.outcome,
         Outcome::NotAssessed(UnknownReason::WrongQuoteScope)
     );
-    assert_eq!(rejected_item.remediation, None);
+    prop_assert_eq!(rejected_item.remediation, None);
 
     let rejected_without_scope = published(Observation {
         dependency_scope: None,
         monthly_quote: Some(claim),
         ..valid
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&rejected_without_scope)?.outcome,
         Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
     );
-    assert_eq!(only_item(&rejected_without_scope)?.remediation, None);
+    prop_assert_eq!(only_item(&rejected_without_scope)?.remediation, None);
 
     let recovered = published(Observation {
         monthly_quote: Some(claim),
         ..valid
     })?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&recovered)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -278,7 +299,7 @@ fn public_consumer_rejects_quote_after_success_and_recovers() -> TestResult {
 fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
     let valid = observation("preview-a", expired(8 * DAY_MS, Some(4_500)));
     let accepted = published(valid)?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&accepted)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -298,12 +319,12 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
         } else {
             NotAssessedReason::InvalidPriceDate
         };
-        assert_eq!(
+        prop_assert_eq!(
             item.outcome,
             Outcome::NotAssessed(UnknownReason::Evidence(expected))
         );
-        assert_eq!(item.remediation, None);
-        assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+        prop_assert_eq!(item.remediation, None);
+        prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     }
 
     let stale_evidence = PreviewEvidence {
@@ -317,14 +338,14 @@ fn public_consumer_requires_dated_price_and_recovers() -> TestResult {
         ..valid
     })?;
     let stale_item = only_item(&stale)?;
-    assert_eq!(
+    prop_assert_eq!(
         stale_item.outcome,
         Outcome::NotAssessed(UnknownReason::Evidence(NotAssessedReason::StalePriceDate,))
     );
-    assert_eq!(stale_item.remediation, None);
+    prop_assert_eq!(stale_item.remediation, None);
 
     let recovered = published(valid)?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&recovered)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -336,7 +357,7 @@ fn public_consumer_rejects_outside_lookback_and_accepts_boundary() -> TestResult
     let complete = observation("preview-a", expired(LOOKBACK_MS, Some(4_500)));
     let publication = published(complete)?;
     let item = only_item(&publication)?;
-    assert_eq!(
+    prop_assert_eq!(
         item.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -350,11 +371,11 @@ fn public_consumer_rejects_outside_lookback_and_accepts_boundary() -> TestResult
     };
     let rejected = published(short_lookback)?;
     let item = only_item(&rejected)?;
-    assert_eq!(
+    prop_assert_eq!(
         item.outcome,
         Outcome::NotAssessed(UnknownReason::Evidence(NotAssessedReason::OutsideLookback,))
     );
-    assert_eq!(item.remediation, None);
+    prop_assert_eq!(item.remediation, None);
     Ok(())
 }
 
@@ -373,11 +394,11 @@ fn public_consumer_withholds_deletion_advice_for_unbound_callers() -> TestResult
         ..fabricated
     })?;
     let item = only_item(&publication)?;
-    assert_eq!(
+    prop_assert_eq!(
         item.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
-    assert_eq!(item.remediation, None);
+    prop_assert_eq!(item.remediation, None);
     Ok(())
 }
 
@@ -385,12 +406,12 @@ fn public_consumer_withholds_deletion_advice_for_unbound_callers() -> TestResult
 fn public_consumer_marks_missing_cost_explicitly_unpriced() -> TestResult {
     let publication = published(observation("preview-a", expired(8 * DAY_MS, None)))?;
     let item = only_item(&publication)?;
-    assert_eq!(
+    prop_assert_eq!(
         item.outcome,
         Outcome::Unpriced(UnpricedReason::MissingProvenMonthlyCost)
     );
-    assert_eq!(item.remediation, None);
-    assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert_eq!(item.remediation, None);
+    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     Ok(())
 }
 
@@ -423,11 +444,11 @@ fn public_consumer_marks_missing_required_evidence_not_assessed() -> TestResult 
     for (evidence, reason) in cases {
         let publication = published(observation("preview-a", evidence))?;
         let item = only_item(&publication)?;
-        assert_eq!(
+        prop_assert_eq!(
             item.outcome,
             Outcome::NotAssessed(UnknownReason::Evidence(reason))
         );
-        assert_eq!(item.remediation, None);
+        prop_assert_eq!(item.remediation, None);
     }
     Ok(())
 }
@@ -436,7 +457,7 @@ fn public_consumer_marks_missing_required_evidence_not_assessed() -> TestResult 
 fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
     let valid = observation("preview-a", expired(8 * DAY_MS, Some(4_500)));
     let accepted = published(valid)?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&accepted)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -446,12 +467,12 @@ fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
     };
     let publication = published(rejected)?;
     let item = only_item(&publication)?;
-    assert_eq!(
+    prop_assert_eq!(
         item.outcome,
         Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
     );
-    assert_eq!(item.remediation, None);
-    assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert_eq!(item.remediation, None);
+    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     Ok(())
 }
 
@@ -459,7 +480,7 @@ fn public_consumer_marks_missing_dependency_scope_not_assessed() -> TestResult {
 fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> TestResult {
     let valid = observation("preview-a", expired(8 * DAY_MS, Some(4_500)));
     let accepted = published(valid)?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&accepted)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -473,11 +494,11 @@ fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> T
     };
     let rejected_publication = published(rejected)?;
     let rejected_item = only_item(&rejected_publication)?;
-    assert_eq!(
+    prop_assert_eq!(
         rejected_item.outcome,
         Outcome::NotAssessed(UnknownReason::Evidence(NotAssessedReason::MissingExpiry,))
     );
-    assert!(!matches!(rejected_item.outcome, Outcome::Priced { .. }));
+    prop_assert!(!matches!(rejected_item.outcome, Outcome::Priced { .. }));
 
     let active = Observation {
         evidence: PreviewEvidence {
@@ -486,12 +507,12 @@ fn public_consumer_valid_then_rejected_active_then_recovered_never_stales() -> T
         },
         ..valid
     };
-    assert!(published(active)?.items().is_empty());
+    prop_assert!(published(active)?.items().is_empty());
 
     let recovered = published(valid)?;
     let recovered_item = only_item(&recovered)?;
-    assert_eq!(recovered_item.evidence, valid.evidence);
-    assert_eq!(
+    prop_assert_eq!(recovered_item.evidence, valid.evidence);
+    prop_assert_eq!(
         recovered_item.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -511,10 +532,14 @@ fn public_consumer_rejects_conflicting_duplicates_without_partial_publication() 
     let other = observation("preview-b", expired(8 * DAY_MS, Some(2_000)));
     let result = publish(&[other, valid, conflicting]);
     let error = match result {
-        Ok(_) => return Err("conflicting evidence unexpectedly published".into()),
+        Ok(_) => {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "conflicting evidence unexpectedly published",
+            ));
+        }
         Err(error) => error,
     };
-    assert_eq!(
+    prop_assert_eq!(
         error,
         PublishError::ConflictingEvidence {
             check_id: CheckId::ExpiredPreviewEnvironment,
@@ -523,7 +548,7 @@ fn public_consumer_rejects_conflicting_duplicates_without_partial_publication() 
     );
 
     let recovered = published(valid)?;
-    assert_eq!(
+    prop_assert_eq!(
         only_item(&recovered)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
@@ -535,9 +560,9 @@ fn public_consumer_deduplicates_identical_evidence_per_subject_and_id() -> TestR
     let evidence = expired(8 * DAY_MS, Some(4_500));
     let first = observation("preview-a", evidence);
     let second = observation("preview-b", evidence);
-    let publication = publish(&[first, first, second, second])?;
-    assert_eq!(publication.items().len(), 2);
-    assert_eq!(
+    let publication = published_batch(&[first, first, second, second])?;
+    prop_assert_eq!(publication.items().len(), 2);
+    prop_assert_eq!(
         publication
             .items()
             .iter()
@@ -545,7 +570,7 @@ fn public_consumer_deduplicates_identical_evidence_per_subject_and_id() -> TestR
             .count(),
         1
     );
-    assert_eq!(
+    prop_assert_eq!(
         publication
             .items()
             .iter()
@@ -554,9 +579,9 @@ fn public_consumer_deduplicates_identical_evidence_per_subject_and_id() -> TestR
         1
     );
     for item in publication.items() {
-        assert_eq!(item.check_key(), CHECK_KEY);
-        assert_eq!(item.evidence, evidence);
-        assert_eq!(
+        prop_assert_eq!(item.check_key(), CHECK_KEY);
+        prop_assert_eq!(item.evidence, evidence);
+        prop_assert_eq!(
             item.outcome,
             Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
         );
@@ -588,8 +613,8 @@ fn public_consumer_threshold_table_is_exact_on_either_side() -> TestResult {
     for (elapsed_ms, expected_outcome, expected_remediation) in cases {
         let publication = published(observation("preview-a", expired(elapsed_ms, Some(4_500))))?;
         let item = only_item(&publication)?;
-        assert_eq!(item.outcome, expected_outcome);
-        assert_eq!(item.remediation, expected_remediation);
+        prop_assert_eq!(item.outcome, expected_outcome);
+        prop_assert_eq!(item.remediation, expected_remediation);
     }
     Ok(())
 }
@@ -602,8 +627,8 @@ fn public_consumer_protection_blocks_cleanup_guidance_even_with_cost() -> TestRe
     };
     let publication = published(observation("preview-a", evidence))?;
     let item = only_item(&publication)?;
-    assert_eq!(item.outcome, Outcome::Excluded);
-    assert_eq!(item.remediation, None);
-    assert!(!matches!(item.outcome, Outcome::Priced { .. }));
+    prop_assert_eq!(item.outcome, Outcome::Excluded);
+    prop_assert_eq!(item.remediation, None);
+    prop_assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     Ok(())
 }
