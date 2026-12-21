@@ -589,7 +589,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         })
     );
     assert_eq!(log.len(), 1);
-    let invalidated = checked(log.entries(), 0);
+    let invalidated = *log.entries().get(0).test_value();
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
     assert_eq!(
@@ -668,7 +668,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
             coverage_period: 202612,
         })
     );
-    let invalidated = checked(log.entries(), 0);
+    let invalidated = *log.entries().get(0).test_value();
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
     assert_eq!(
@@ -724,7 +724,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         }
     ));
 
-    let stale_baseline = checked(log.entries(), 0);
+    let stale_baseline = *log.entries().get(0).test_value();
     let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
     let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
     publish(instance_id, &instance, publication(10, 10), &mut log).test_value();
@@ -745,7 +745,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     assert_eq!(log.len(), 2);
     assert!(log.entries().contains(&stale_baseline));
     assert!(log.entries().contains(&unrelated_baseline));
-    let still_selected = log
+    let still_selected = *log
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == id.finding_rule_id())
@@ -865,7 +865,7 @@ fn stale_mislabeled_observation_is_rejected_without_replacing_newer_findings() {
     assert_eq!(log.len(), 2);
     assert!(log.entries().contains(&before));
     assert!(log.entries().contains(&unrelated));
-    let retained = log
+    let retained = *log
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == compute_id.finding_rule_id())

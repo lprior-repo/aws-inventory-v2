@@ -1,7 +1,7 @@
 #[path = "flux_core.rs"]
 mod flux_core;
 
-pub use flux_core::{CheckId, CoverageDecision, CoverageScope, PlanKind};
+pub use flux_core::{CheckId, CoverageDecision, CoverageFailure, CoverageScope, PlanKind};
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -89,17 +89,6 @@ pub fn is_below_threshold(coverage: i128, threshold: i128) -> bool {
 }
 
 #[cfg_attr(flux, flux::refined_by(kind: int))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoverageFailure {
-    #[cfg_attr(flux, flux::variant(CoverageFailure[0]))]
-    MissingCoverageObservation,
-    #[cfg_attr(flux, flux::variant(CoverageFailure[1]))]
-    MissingLookback,
-    #[cfg_attr(flux, flux::variant(CoverageFailure[2]))]
-    InvalidQuantity,
-    #[cfg_attr(flux, flux::variant(CoverageFailure[3]))]
-    IncompleteLookback,
-}
 
 
 #[cfg(inventory_verus)]

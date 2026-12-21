@@ -34,6 +34,19 @@ pub enum CoverageScope {
     Unknown,
 }
 
+#[cfg_attr(flux, flux::refined_by(kind: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoverageFailure {
+    #[cfg_attr(flux, flux::variant(CoverageFailure[0]))]
+    MissingCoverageObservation,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[1]))]
+    MissingLookback,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[2]))]
+    InvalidQuantity,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[3]))]
+    IncompleteLookback,
+}
+
 #[cfg_attr(flux, flux::refined_by(kind: int, failure: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageDecision {
@@ -41,8 +54,8 @@ pub enum CoverageDecision {
     Flagged,
     #[cfg_attr(flux, flux::variant(CoverageDecision[1, 0]))]
     BelowThreshold,
-    #[cfg_attr(flux, flux::variant(CoverageDecision[2, 0]))]
-    NotAssessed,
+    #[cfg_attr(flux, flux::variant((CoverageFailure[@failure]) -> CoverageDecision[2, failure]))]
+    NotAssessed(CoverageFailure),
     #[cfg_attr(flux, flux::variant(CoverageDecision[3, 0]))]
     NotEligible,
 }
@@ -55,8 +68,12 @@ pub fn is_below_threshold(coverage: i128, threshold: i128) -> bool { coverage >=
 
 #[cfg_attr(flux, flux::sig(fn(id: CheckId[@check], plan: PlanKind[@plan], scope: CoverageScope[@scope], coverage: Option<i128>, lookback: Option<i128>, required_lookback: i128, threshold: i128) -> CoverageDecision[if check != plan || scope != 0 || coverage is None || lookback is None || coverage->Some_0 < 0 || coverage->Some_0 > 1000 || lookback->Some_0 < required_lookback { 3 } else if coverage->Some_0 < threshold { 0 } else { 1 }]))]
 pub fn classify_plan_coverage(id: CheckId, plan: PlanKind, scope: CoverageScope, coverage: Option<i128>, lookback: Option<i128>, required_lookback: i128, threshold: i128) -> CoverageDecision {
-    if !plan_kind_matches(id, plan) || !matches!(scope, CoverageScope::Unscoped) { return CoverageDecision::NotEligible; }
-    let (Some(observed), Some(interval)) = (coverage, lookback) else { return CoverageDecision::NotAssessed; };
-    if !coverage_is_admissible(observed) || interval < required_lookback { return CoverageDecision::NotAssessed; }
+    if !plan_kind_matches(id, plan) { return CoverageDecision::NotEligible; }
+    if matches!(scope, CoverageScope::SubjectScoped) { return CoverageDecision::NotEligible; }
+    if matches!(scope, CoverageScope::Unknown) { return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation); }
+    let Some(observed) = coverage else { return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation); };
+    let Some(interval) = lookback else { return CoverageDecision::NotAssessed(CoverageFailure::MissingLookback); };
+    if !coverage_is_admissible(observed) || interval < 0 { return CoverageDecision::NotAssessed(CoverageFailure::InvalidQuantity); }
+    if interval < required_lookback { return CoverageDecision::NotAssessed(CoverageFailure::IncompleteLookback); }
     if is_below_threshold(observed, threshold) { CoverageDecision::Flagged } else { CoverageDecision::BelowThreshold }
 }
