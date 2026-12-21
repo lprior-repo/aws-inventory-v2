@@ -336,7 +336,7 @@ fn legacy_window() -> ObservationWindow {
 }
 
 fn full_legacy<'a>(
-    case: &'a Case<'_>,
+    case: &Case<'a>,
     resource: &'a ResourceKey,
 ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
     case.evidence(
@@ -351,7 +351,7 @@ fn full_legacy<'a>(
 }
 
 fn full_burstable<'a>(
-    case: &'a Case<'_>,
+    case: &Case<'a>,
     resource: &'a ResourceKey,
 ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
     case.evidence(
