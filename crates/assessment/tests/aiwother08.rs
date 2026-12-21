@@ -6,6 +6,7 @@ use inventory_assessment::waste::wother08::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use serde_json::{Map, json};
 
 const REGION: &str = "us-east-1";
@@ -482,6 +483,85 @@ fn public_assessment_collapses_retained_duplicates_and_recovers_cleanup_at_thres
             classification: Classification::Retained,
         }]
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0xA1_0B_08),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_policy_expiry_retention_no_charge_and_duplicate_order_laws(
+        age_case in 0u8..3,
+        protected in any::<bool>(),
+        monthly_cents in 0u16..=1100,
+    ) {
+        let (index, region) = price_evidence(
+            "2026-12-01T00:00:00Z",
+            "2026-12-01T00:00:00Z",
+            "USD",
+        );
+        let age_days = match age_case {
+            0 => 89,
+            1 => 90,
+            _ => 91,
+        };
+        let mut evidence = stack_evidence(Some(protected));
+        evidence.age_days = Some(age_days);
+        let mut priced = quote(&index, &region, Currency::USD);
+        let quantity = i128::from(monthly_cents) * 10_000;
+        priced.monthly_usage = Some(monthly_usage(
+            UsageQuantity::new(
+                Unit::Requests,
+                DecimalScaled::parse(&quantity.to_string()).expect("bounded quantity is valid"),
+            )
+            .expect("fixture quantity is nonnegative"),
+        ));
+        let first = record(50, evidence, Some(priced));
+        let second = record(51, evidence, Some(priced));
+
+        let mut expected = Vec::new();
+        for subject in [50, 51] {
+            if age_days >= 90 {
+                if protected {
+                    expected.push(Assessment {
+                        subject,
+                        stack_id: STACK_ID,
+                        resource_id: RESOURCE_ID,
+                        check: CheckId::SandboxStackExpiredRetained,
+                        classification: Classification::Retained,
+                    });
+                } else {
+                    let classification = match monthly_cents {
+                        0 => Classification::NotAssessed(NotAssessedReason::InvalidQuote),
+                        1..=999 => Classification::BelowThreshold {
+                            monthly_cost: i128::from(monthly_cents),
+                        },
+                        savings => Classification::Priced {
+                            monthly_savings: i128::from(savings),
+                        },
+                    };
+                    expected.push(Assessment {
+                        subject,
+                        stack_id: STACK_ID,
+                        resource_id: RESOURCE_ID,
+                        check: CheckId::SandboxStackExpiredCleanup,
+                        classification,
+                    });
+                }
+            }
+        }
+        expected.sort_by_key(|item| (item.subject, item.check.as_str()));
+
+        let mut forward = consume(&[first, second, first, second]);
+        forward.sort_by_key(|item| (item.subject, item.check.as_str()));
+        prop_assert_eq!(&forward, &expected);
+        let mut reverse = consume(&[second, first, second, first]);
+        reverse.sort_by_key(|item| (item.subject, item.check.as_str()));
+        prop_assert_eq!(reverse, expected);
+    }
 }
 
 #[test]
