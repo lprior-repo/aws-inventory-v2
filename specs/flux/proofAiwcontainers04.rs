@@ -1,0 +1,93 @@
+#![forbid(unsafe_code)]
+
+#[path = "../../crates/assessment/src/waste/wcontainers04.rs"]
+mod wcontainers04;
+
+use wcontainers04::{
+    Classification, profile_idle_beyond_lookback, savings_threshold, standard_support_expired,
+    threshold_classification, valid_extended_support_offer,
+};
+
+#[flux::sig(fn(cost: i128, threshold: i128) -> bool[ cost > 0 && cost >= threshold ])]
+pub fn production_savings_threshold(cost: i128, threshold: i128) -> bool {
+    savings_threshold(cost, threshold)
+}
+
+#[flux::sig(fn(cost: i128, threshold: i128) -> Classification[if cost > 0 && cost >= threshold { 0 } else { 1 }, cost])]
+pub fn production_threshold_classification(cost: i128, threshold: i128) -> Classification {
+    threshold_classification(cost, threshold)
+}
+
+#[flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, whole_dollar: bool) -> bool[hour_unit && full_range && usd && whole_dollar])]
+pub fn valid_usd_hourly_offer_requires_every_price_dimension(
+    hour_unit: bool,
+    full_range: bool,
+    usd: bool,
+    whole_dollar: bool,
+) -> bool {
+    valid_extended_support_offer(hour_unit, full_range, usd, whole_dollar)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn wrong_unit_offer_rejected() -> bool {
+    valid_extended_support_offer(false, true, true, true)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn tiered_offer_rejected() -> bool {
+    valid_extended_support_offer(true, false, true, true)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn non_usd_offer_rejected() -> bool {
+    valid_extended_support_offer(true, true, false, true)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn fractional_dollar_offer_rejected() -> bool {
+    valid_extended_support_offer(true, true, true, false)
+}
+
+#[flux::sig(fn(days: i128) -> bool[days > 0])]
+pub fn only_positive_support_age_is_expired(days: i128) -> bool {
+    standard_support_expired(days)
+}
+
+#[flux::sig(fn(idle_days: i128, lookback_days: i128) -> bool[lookback_days > 0 && idle_days > lookback_days])]
+pub fn idle_requires_exceeding_a_valid_lookback(idle_days: i128, lookback_days: i128) -> bool {
+    profile_idle_beyond_lookback(idle_days, lookback_days)
+}
+
+#[flux::sig(fn() -> Classification[0, 100])]
+pub fn exact_positive_threshold_is_priced() -> Classification {
+    threshold_classification(100, 100)
+}
+
+#[flux::sig(fn() -> Classification[1, 99])]
+pub fn below_positive_threshold_is_unpriced() -> Classification {
+    threshold_classification(99, 100)
+}
+
+#[flux::sig(fn() -> Classification[1, 0])]
+pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
+    threshold_classification(0, 0)
+}
+
+#[flux::sig(fn() -> Classification[2, 0])]
+pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 2,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
