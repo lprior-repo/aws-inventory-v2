@@ -1255,17 +1255,25 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         &valid_f,
         &valid_view,
         Wec206Check::StaleLaunchTemplate,
-        evidence(Some(200)),
+        evidence(Some(181)),
         Some(500),
     )?;
     check_eq!(
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
+    let repeated_csv = public_intake_csv(
+        &valid_f,
+        &valid_view,
+        Wec206Check::StaleLaunchTemplate,
+        evidence(Some(181)),
+        Some(500),
+    )?;
+    check_eq!(repeated_csv, valid_csv);
     let valid_observation = scoped_inputs(
         &valid_f,
         Wec206Check::StaleLaunchTemplate,
-        evidence(Some(200)),
+        evidence(Some(181)),
     )
     .0;
     let valid_safe = safe_report(&valid_view, true)?;
@@ -1320,7 +1328,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,200,,,,unpriced,missing-rate,,USD,monthly"
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -2138,8 +2146,8 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     use inventory_assessment::waste::wec206::build_report;
 
     let key = resource_key("i-0wec206is")?;
-    let evidence = |windows| Wec206Evidence::InstanceStorage {
-        peak_utilization_milli: 50,
+    let evidence = |peak, windows| Wec206Evidence::InstanceStorage {
+        peak_utilization_milli: peak,
         proven_windows: windows,
         protected: false,
     };
@@ -2150,17 +2158,25 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &valid_f,
         &valid_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(Some(6)),
+        evidence(199, Some(6)),
         Some(1200),
     )?;
     check_eq!(
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
+    let repeated_csv = public_intake_csv(
+        &valid_f,
+        &valid_view,
+        Wec206Check::UnderusedInstanceStorage,
+        evidence(199, Some(6)),
+        Some(1200),
+    )?;
+    check_eq!(repeated_csv, valid_csv);
     let valid_observation = scoped_inputs(
         &valid_f,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(Some(6)),
+        evidence(199, Some(6)),
     )
     .0;
     let valid_safe = safe_report(&valid_view, true)?;
@@ -2225,7 +2241,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -2238,7 +2254,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &rejected_f,
         &rejected_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(None),
+        evidence(199, None),
         Some(1200),
     )?;
     check_eq!(
@@ -2249,7 +2265,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     let rejected_observation = scoped_inputs(
         &rejected_f,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(None),
+        evidence(199, None),
     )
     .0;
     let rejected_safe = safe_report(&rejected_view, true)?;
@@ -2312,7 +2328,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,missing,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -2323,7 +2339,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &recovered_f,
         &recovered_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(Some(6)),
+        evidence(199, Some(6)),
         Some(1200),
     )?;
     check_eq!(
@@ -2333,7 +2349,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     let recovered_observation = scoped_inputs(
         &recovered_f,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(Some(6)),
+        evidence(199, Some(6)),
     )
     .0;
     let recovered_safe = safe_report(&recovered_view, true)?;
@@ -2398,7 +2414,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,,unpriced,missing-rate,,USD,monthly"
         ),
     );
     Ok(())
