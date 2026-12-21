@@ -7,8 +7,9 @@ use inventory_assessment::prices::p06::{
 };
 use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::waste::wnetwork02::{
-    BatchReportError, FixedAssessmentError, FixedAssessmentInput, PriceProvenance, UnpricedReason,
-    assess_fixed, project_fixed_savings, project_fixed_savings_batch,
+    BatchReportError, FixedAssessmentError, FixedAssessmentInput, PriceDecision, PriceProvenance,
+    UnpricedReason, assess_fixed, project_fixed_savings, project_fixed_savings_batch,
+    project_fixed_savings_with_assessment,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -242,16 +243,32 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
         (NAT, 151_200_000_000, "1.08"),
         (ENDPOINT, 16_800_000_000, "0.24"),
     ] {
+        let subject = if id == ENDPOINT {
+            Subject {
+                resource_id: "vpce-0123456789abcdef0",
+                ..SUBJECT
+            }
+        } else {
+            SUBJECT
+        };
         let input = FixedAssessmentInput {
             id,
-            subject: SUBJECT,
-            observation: observation(id),
+            subject,
+            observation: observation_for_subject(id, subject),
             index: &index,
             query,
         };
         let assessment = assess_fixed(input).expect("indexed charge binds to the observation");
         assert_eq!(assessment.savings_minor(), Some(expected));
-        let key = key(id);
+        let key = if id == ENDPOINT {
+            ResourceKey {
+                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                ..key(id)
+            }
+        } else {
+            key(id)
+        };
+        assert_eq!(key.id.as_str(), subject.resource_id);
         assert_eq!(project(input, &key), Some(expected_row(daily, "known")));
 
         let mut missing = observation(id);
@@ -375,10 +392,25 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
         assert_eq!(recovered.savings_minor(), Some(expected));
         let recovered_csv = project(input, &key).expect("recovered price has a report row");
         assert_eq!(recovered_csv, expected_row(daily, "known"));
-        assert_eq!(
-            project(unpriced_input, &key),
-            Some(expected_row("", "unknown"))
-        );
+        let unpriced_report = project_fixed_savings_with_assessment(
+            unpriced_input,
+            &key,
+            EvidenceReference::from_bytes([7; 32]),
+            1_735_689_600_000,
+            true,
+        )
+        .expect("report preserves the typed policy decision beside shared facts");
+        assert!(matches!(
+            unpriced_report.assessment,
+            Assessment::Match {
+                matched: Match {
+                    decision: PriceDecision::Unpriced(UnpricedReason::PriceSkuAbsent),
+                    ..
+                },
+                ..
+            }
+        ));
+        assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
     }
 }
 
@@ -701,10 +733,25 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
             ..
         }
     ));
-    assert_eq!(
-        project(unpriced, &key(NAT)),
-        Some(expected_row("", "unknown"))
-    );
+    let unpriced_report = project_fixed_savings_with_assessment(
+        unpriced,
+        &key(NAT),
+        EvidenceReference::from_bytes([7; 32]),
+        1_735_689_600_000,
+        true,
+    )
+    .expect("typed policy assessment accompanies the canonical report");
+    assert!(matches!(
+        unpriced_report.assessment,
+        Assessment::Match {
+            matched: Match {
+                decision: PriceDecision::Unpriced(UnpricedReason::PriceSkuAbsent),
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
     let recovered = assess_fixed(good_nat).expect("valid NAT evidence recovers after rejection");
     assert_eq!(recovered.savings_minor(), Some(151_200_000_000));
     assert_eq!(

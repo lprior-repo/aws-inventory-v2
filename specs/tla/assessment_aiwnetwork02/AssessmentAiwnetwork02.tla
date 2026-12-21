@@ -450,8 +450,8 @@ RecoveryEndpointSkuAbsentWitness ==
 RecoveryEndpointAfterAdverseWitness ==
     /\ Scenario = "recovery"
     /\ phase = "ready"
-    /\ call = 11
-    /\ Calls[call - 1] = EndpointActive
+    /\ call = 12
+    /\ Calls[call - 2] = EndpointActive
     /\ result = Evaluate(EndpointZeroPriced)
     /\ result.id = EndpointID
     /\ result.status = "match"

@@ -120,9 +120,43 @@ fn evidence_source(
     ))
 }
 
+/// A canonical savings report paired with the exact policy assessment that
+/// produced it. The assessment retains typed unpriced reasons not represented
+/// by the shared report envelope's canonical coverage reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixedSavingsReport<'a> {
+    pub assessment: Assessment<'a>,
+    pub csv: Option<String>,
+}
+
 /// Projects the real fixed-price assessment through the production finding,
-/// view, redaction and savings APIs. `None` means the resource did not match;
-/// unknown or unpriced matches produce an explicit unknown-coverage row.
+/// view, redaction and savings APIs while preserving its exact typed decision.
+/// `None` CSV means the resource did not match; unknown or unpriced matches
+/// produce an explicit unknown-coverage row.
+pub fn project_fixed_savings_with_assessment<'a>(
+    input: FixedAssessmentInput<'a, '_, '_>,
+    resource: &ResourceKey,
+    evidence_reference: EvidenceReference,
+    observed_at_ms: u64,
+    cost_consent: bool,
+) -> Result<FixedSavingsReport<'a>, ReportError> {
+    if !subject_matches(input.subject, resource, input.id) {
+        return Err(ReportError::SubjectMismatch);
+    }
+    let assessment = assess_fixed(input)?;
+    let csv = project_assessment(
+        input,
+        assessment,
+        resource,
+        evidence_reference,
+        observed_at_ms,
+        cost_consent,
+    )?;
+    Ok(FixedSavingsReport { assessment, csv })
+}
+
+/// Projects the canonical savings CSV. Use `project_fixed_savings_with_assessment`
+/// when the typed policy reason must accompany the shared report facts.
 pub fn project_fixed_savings<'a>(
     input: FixedAssessmentInput<'a, '_, '_>,
     resource: &ResourceKey,
@@ -130,18 +164,14 @@ pub fn project_fixed_savings<'a>(
     observed_at_ms: u64,
     cost_consent: bool,
 ) -> Result<Option<String>, ReportError> {
-    if !subject_matches(input.subject, resource, input.id) {
-        return Err(ReportError::SubjectMismatch);
-    }
-    let assessment = assess_fixed(input)?;
-    project_assessment(
+    Ok(project_fixed_savings_with_assessment(
         input,
-        assessment,
         resource,
         evidence_reference,
         observed_at_ms,
         cost_consent,
-    )
+    )?
+    .csv)
 }
 
 fn project_assessment<'a>(

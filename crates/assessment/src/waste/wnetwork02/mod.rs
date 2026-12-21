@@ -36,7 +36,8 @@ pub use spec::{
 
 #[cfg(not(any(inventory_verus, flux)))]
 pub use report::{
-    BatchReportError, ReportError, project_fixed_savings, project_fixed_savings_batch,
+    BatchReportError, FixedSavingsReport, ReportError, project_fixed_savings,
+    project_fixed_savings_batch, project_fixed_savings_with_assessment,
 };
 
 #[cfg(inventory_verus)]
