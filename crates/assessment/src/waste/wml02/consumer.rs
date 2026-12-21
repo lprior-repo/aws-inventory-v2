@@ -177,7 +177,7 @@ pub open spec fn finding_period_matches_spec(finding_period: u64, year: u16, mon
         && year <= 9999
         && month > 0
         && month <= 12
-        && finding_period == u64::from(year) * 100 + u64::from(month)
+        && finding_period as int == year as int * 100 + month as int
 }
 
 pub open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
