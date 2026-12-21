@@ -12,8 +12,8 @@ use crate::evidence::fact::{
     FactError, Finding, FindingLog, MAX_LOG_ENTRIES, NextAction, ObservationInput, ReasonCode,
 };
 use crate::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
@@ -83,11 +83,11 @@ fn legacy_cold_ia_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
 fn legacy_archive_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
     let policy = Ws304Policy::default_policy();
     let rates = Ws304Rates::resolved(1, 1);
-    let items = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
+    let items = evaluate_ws304(&[archive_object(500, 90)], &policy, &rates)?;
     assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
         checked(&items, 0)?.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
+        Classification::NotEligible
     );
     assert_eq!(
         checked(&items, 1)?.check,
@@ -98,6 +98,11 @@ fn legacy_archive_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(checked(&items, 1)?.subject_id, 7);
+    let outside_lookback = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
+    assert_eq!(
+        checked(&outside_lookback, 1)?.classification,
+        Classification::NotEligible
+    );
     Ok(())
 }
 
@@ -450,6 +455,21 @@ fn publish_fails_closed_on_total_overflow() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn bind_test_findings<'a>(
+    findings: &[&'a Finding],
+    resources: [&'a ResourceKey; 2],
+) -> Result<Vec<FindingResourceBinding<'a>>, Box<dyn Error>> {
+    let mut bindings = Vec::with_capacity(findings.len());
+    for finding in findings {
+        let resource = resources
+            .iter()
+            .find(|resource| resource.id.as_str().as_bytes() == finding.subject_key())
+            .ok_or_else(|| std::io::Error::other("finding has no matching test resource"))?;
+        bindings.push(FindingResourceBinding::new(finding, resource));
+    }
+    Ok(bindings)
+}
+
 fn ws304_view<'a>(
     log: &'a FindingLog,
     ia_key: &'a ResourceKey,
@@ -480,36 +500,48 @@ fn ws304_view<'a>(
         ResourceCoverageEvidence::new(archive_key, Eligibility::Eligible, true, archive_source),
     ];
 
+    let cold_bindings = bind_test_findings(&cold_findings, [ia_key, archive_key])?;
+    let archive_bindings = bind_test_findings(&archive_findings, [ia_key, archive_key])?;
     let mut builder = ViewBuilder::new();
-    for (id, findings, coverage, evidence_source) in [
-        ("savings-cold-ia", &cold_findings, &cold_coverage, source),
+    for (id, findings, coverage, evidence_source, bindings) in [
+        (
+            "savings-cold-ia",
+            &cold_findings,
+            &cold_coverage,
+            source,
+            &cold_bindings,
+        ),
         (
             "savings-archive-retrieval",
             &archive_findings,
             &archive_coverage,
             archive_source,
+            &archive_bindings,
         ),
     ] {
         let source_links = [(ia_key, evidence_source), (archive_key, evidence_source)];
-        builder.add_section(SectionInput {
-            id,
-            status: SectionStatus::Partial,
-            findings,
-            eligible_resources: ResourceDenominator::Known {
-                eligible: 2,
-                observed: 2,
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id,
+                status: SectionStatus::Partial,
+                findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 2,
+                    observed: 2,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: WS304_OBSERVED_AT_MS,
             },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
-            resource_coverage: coverage,
-            expected_scopes: ScopeDenominator::Known { expected: 0 },
-            scope_outcomes: &[],
-            source_links: &source_links,
-            scope_explanations: &[],
-            observed_at_ms: WS304_OBSERVED_AT_MS,
-        })?;
+            bindings,
+        )?;
     }
     let view = builder.finish();
     let accounts: [AccountId; 0] = [];
@@ -706,7 +738,7 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
         )];
         let mut other_log = FindingLog::new();
         record_ws304_findings(&mut other_log, &other_items, 9, b"123456789012")?;
-        let (other_view, other_safe) = ws304_view(&other_log, &ia_key, &archive_key)?;
+        let (_, other_safe) = ws304_view(&other_log, &ia_key, &archive_key)?;
         project_ws304_report(&view, &other_safe, &items, 9).is_err()
     };
     assert!(wrong_report);
@@ -909,7 +941,7 @@ fn no_catalog_quote_cannot_be_promoted_and_remains_unpriced() -> Result<(), Box<
                 && finding.finding().period() == 8
         })
         .ok_or("public unknown finding missing")?;
-    assert_eq!(public.next_action(), NextAction::ReviewEligibility);
+    assert_eq!(public.next_action(), NextAction::CollectMissing);
     let forged = [super::consumer::Ws304Item::test_item(
         42,
         CheckId::ColdIaObjects,
@@ -1201,10 +1233,7 @@ fn rejected_current_observation_cannot_reuse_prior_savings() -> Result<(), Box<d
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(publish_ws304_savings(&recovered), Default::default());
-    assert_eq!(
-        project_ws304_savings(&view, &safe, &recovered, 8)?,
-        SAVINGS_CSV_HEADER
-    );
+    assert!(project_ws304_savings(&view, &safe, &recovered, 8).is_err());
     drop((view, safe));
     record_ws304_findings(&mut log, &recovered, 9, b"123456789012")?;
     let (view, safe) = ws304_view(&log, &key, &archive_key)?;

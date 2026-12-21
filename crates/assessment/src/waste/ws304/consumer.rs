@@ -194,7 +194,11 @@ pub fn publish_ws304_savings(_items: &[Ws304Item]) -> SavingsPublication {
 pub const WS304_RULE_VERSION: &[u8] = b"1";
 
 #[cfg(not(inventory_verus))]
-fn ws304_evidence_reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceReference {
+fn ws304_evidence_reference(
+    check: CheckId,
+    evidence: ObjectEvidence,
+    period: u64,
+) -> EvidenceReference {
     let mut hasher = Sha256::new();
     hasher.update(b"aws-inventory-v2/ws304-observation/v2\0");
     hasher.update(check.as_str().as_bytes());
