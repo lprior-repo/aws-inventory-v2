@@ -53,7 +53,9 @@ pub mod waste {
     pub mod wcontainers03;
     pub mod wcontainers04;
     pub mod webs02;
+    pub mod wec203;
     pub mod wec207;
+
     pub mod wml03;
     pub mod wml04;
 }

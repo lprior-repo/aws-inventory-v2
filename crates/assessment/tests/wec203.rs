@@ -1,0 +1,1666 @@
+//! Per-ID tests for wec203 EC2 waste checks: `legacy_generation_price_gap` and
+//! `burstable_credit_premium`. Public API only, deterministic fixtures built
+//! from a real price index; scaled amounts (one currency unit at scale 1e10).
+
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::status::SectionStatus;
+use inventory_assessment::evidence::view::{
+    ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, ViewBuilder,
+};
+use inventory_assessment::prices::p01::{
+    Currency, DecimalScaled, Money, PriceDate, Rate, Unit, UsageQuantity, price_quantity,
+};
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p04::{
+    EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
+};
+use inventory_assessment::report::csv::savings::BillingPeriod;
+use inventory_assessment::waste::wec203::core::{
+    Classification, NotAssessedReason, ObservationWindow, PolicyConfig, SizeCode,
+};
+use inventory_assessment::waste::wec203::{
+    self, BillingPeriod as Wec203BillingPeriod, CheckId, CreditCharge, Ec2Evidence, Exclusion,
+    Unpriced,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use serde_json::{Value, json};
+
+mod recovery;
+
+const PUBLICATION: &str = "2026-03-01T00:00:00Z";
+const AT: &str = "2026-02-15T00:00:00Z";
+const LEGACY_SKU: &str = "SYNLEGACY";
+const CURRENT_SKU: &str = "SYNCURRENT";
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+/// One currency unit at the money scale.
+const UNIT_SCALED: i128 = 10_000_000_000;
+/// Public us-east-1 Linux On-Demand reference offers: m3.large $0.133/hr,
+/// m5.large $0.096/hr. The fixture matches the region, tenancy, OS and
+/// license dimensions and prices exactly 500 observed hours.
+/// Sources: https://aws.amazon.com/ec2/pricing/on-demand/ and
+/// https://instances.aunomay.com/aws/ec2/m3.large
+const LEGACY_RATE: &str = "0.1330000000";
+const CURRENT_RATE: &str = "0.0960000000";
+/// AWS T3 Unlimited Linux surplus credit rate is $0.05 per vCPU-hour. AWS
+/// defines one CPU credit as one vCPU-minute, or 60 credits per vCPU-hour.
+/// Sources: https://aws.amazon.com/ec2/pricing/on-demand/ and
+/// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-credits-baseline-concepts.html
+const CPU_CREDITS_PER_VCPU_HOUR: i128 = 60;
+const SURPLUS_CREDIT_RATE_SCALED: i128 = 500_000_000;
+const BILLED_SURPLUS_CREDITS: i128 = 2_400;
+
+fn stage<T, E: std::fmt::Display>(result: Result<T, E>, label: &str) -> Result<T, Box<dyn Error>> {
+    result.map_err(|error| std::io::Error::other(format!("{label}: {error}")).into())
+}
+
+fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Instance")?,
+        id: ResourceId::parse("i-0abc1234")?,
+    })
+}
+
+fn finding(source: &[u8], subject: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
+    let mut scope = Vec::new();
+    scope.try_reserve_exact(b"aws/123456789012".len())?;
+    scope.extend_from_slice(b"aws/123456789012");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros: 10 },
+    )?;
+    Ok(Finding::new(
+        b"aws.ec2.cost",
+        b"2",
+        subject,
+        source,
+        EvidenceReference::from_bytes([17; 32]),
+        period,
+        envelope,
+    )?)
+}
+
+fn view_of<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+    source: &'a [u8],
+) -> Result<
+    (
+        inventory_assessment::evidence::view::AssessmentView<'a>,
+        inventory_assessment::evidence::view::FindingView<'a>,
+    ),
+    Box<dyn Error>,
+> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "savings",
+        status: SectionStatus::Complete,
+        findings: &[finding],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(key, source)],
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
+    })?;
+    let view = builder.finish();
+    let bound = view
+        .findings()
+        .next()
+        .ok_or("expected one finding in the section view")?;
+    Ok((view, bound))
+}
+
+fn safe_report_of(
+    view: &inventory_assessment::evidence::view::AssessmentView<'_>,
+) -> Result<inventory_assessment::report::redaction::ShareSafeReport, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = inventory_assessment::report::redaction::RedactionPolicy::new(
+        &accounts, &resources, &contacts,
+    )
+    .with_cost_consent();
+    Ok(inventory_assessment::report::redaction::share_view(
+        view, &policy,
+    )?)
+}
+
+fn hours(quantity: i128) -> Result<UsageQuantity, Box<dyn Error>> {
+    let scaled = quantity
+        .checked_mul(UNIT_SCALED)
+        .ok_or("hour quantity overflows the scaled unit bound")?;
+    Ok(UsageQuantity::new(
+        Unit::Hours,
+        DecimalScaled::from_scaled(scaled),
+    )?)
+}
+
+fn credit_charge(
+    hours: UsageQuantity,
+    hourly_rate_scaled: i128,
+    currency: Currency,
+    cost_unit: Unit,
+) -> Result<CreditCharge, Box<dyn Error>> {
+    let cost_quantity = UsageQuantity::new(cost_unit, hours.amount())?;
+    let rate = Rate::new(
+        Money::new(hourly_rate_scaled, currency),
+        cost_unit,
+        PriceDate::parse("2026-02-15")?,
+    );
+    Ok(CreditCharge {
+        hours,
+        amount: price_quantity(rate, cost_quantity)?,
+    })
+}
+
+// ---------------------------------------------------------------------
+// Price index fixture: two products, same scope, different hourly rates.
+// ---------------------------------------------------------------------
+
+fn product(sku: &str, instance_type: &str) -> Value {
+    json!({
+        "sku": sku,
+        "productFamily": EC2_FAMILY,
+        "attributes": {
+            "instanceType": instance_type,
+            "operatingSystem": "Linux",
+            "platform": "NA",
+            "regionCode": "us-east-1",
+            "tenancy": "Shared",
+            "licenseModel": "No License required",
+            "servicecode": "AmazonEC2"
+        }
+    })
+}
+
+fn term(sku: &str, price: &str) -> Value {
+    let code = format!("{sku}.HOURLY");
+    let dimension = format!("{code}.hourly");
+    json!({
+        "sku": sku, "offerTermCode": code, "effectiveDate": "2026-01-01T00:00:00Z",
+        "termAttributes": {}, "priceDimensions": {(dimension.clone()): {
+            "rateCode": dimension, "description": "EC2 on demand",
+            "unit": "Hrs", "beginRange": "0", "endRange": "Inf",
+            "appliesTo": [], "pricePerUnit": {"USD": price}
+        }}
+    })
+}
+
+fn index_for<const N: usize>(
+    region: &Region,
+    types: [(&str, &str, &str); N],
+) -> Result<PriceIndex, Box<dyn Error>> {
+    let mut products = serde_json::Map::new();
+    let mut terms = serde_json::Map::new();
+    for (sku, instance_type, price) in types {
+        products.insert(sku.to_string(), product(sku, instance_type));
+        terms.insert(
+            sku.to_string(),
+            json!({ format!("{sku}.HOURLY"): term(sku, price) }),
+        );
+    }
+    let document = json!({
+        "formatVersion": "v1.0",
+        "publicationDate": PUBLICATION,
+        "products": products,
+        "terms": {"OnDemand": terms},
+    });
+    let bytes = stage(serde_json::to_vec(&document), "serialize offer")?;
+    stage(
+        ingest_offer_file(Partition::Aws, region.clone(), &bytes),
+        "ingest offer file",
+    )
+}
+
+// ---------------------------------------------------------------------
+// Evidence fixtures.
+// ---------------------------------------------------------------------
+
+const LEGACY_TYPE: &str = "m3.large";
+const CURRENT_TYPE: &str = "m5.large";
+const BURSTABLE_TYPE: &str = "t3.small";
+/// Published us-east-1 Linux On-Demand T3 small rate ($0.0208/hour).
+/// Source: https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20East%20(N.%20Virginia)/Linux/index.json
+const BURSTABLE_RATE: &str = "0.0208000000";
+
+fn legacy_pricing<'a>(
+    index: &'a PriceIndex,
+    region: &'a Region,
+) -> Result<wec203::LegacyPricing<'a>, Box<dyn Error>> {
+    Ok(wec203::LegacyPricing {
+        index,
+        region,
+        partition: Partition::Aws,
+        platform: Platform::Linux,
+        operating_system: OperatingSystem::Linux,
+        tenancy: Tenancy::Shared,
+        license_model: LicenseModel::NoLicenseRequired,
+        currency: Currency::USD,
+        at: stage(PriceInstant::parse(AT), "parse price instant")?,
+    })
+}
+
+struct Case<'a> {
+    index: &'a PriceIndex,
+    region: &'a Region,
+}
+
+impl<'a> Case<'a> {
+    fn evidence(
+        &self,
+        resource: &'a ResourceKey,
+        deployed: &'a str,
+        target: Option<&'a str>,
+        window: Option<ObservationWindow>,
+        billed: Option<UsageQuantity>,
+        credit: Option<CreditCharge>,
+        exclusion: Option<Exclusion>,
+    ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
+        Ok(Ec2Evidence {
+            resource,
+            subject_key: "i-0abc1234",
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            evidence_period: 17,
+            deployed_instance_type: deployed,
+            target_instance_type: target,
+            observation: window,
+            billed_hours: billed,
+            legacy_pricing: Some(legacy_pricing(self.index, self.region)?),
+            credit,
+            exclusion,
+        })
+    }
+}
+
+fn legacy_window() -> ObservationWindow {
+    ObservationWindow {
+        start_ms: 0,
+        end_ms: 2_592_000_000,
+    }
+}
+
+fn full_legacy<'a>(
+    case: &'a Case<'_>,
+    resource: &'a ResourceKey,
+) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
+    case.evidence(
+        resource,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+    )
+}
+
+fn full_burstable<'a>(
+    case: &'a Case<'_>,
+    resource: &'a ResourceKey,
+) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
+    case.evidence(
+        resource,
+        BURSTABLE_TYPE,
+        None,
+        Some(legacy_window()),
+        None,
+        // 2,400 billed surplus credits / 60 = 40 vCPU-hours at $0.05/hour.
+        Some(credit_charge(
+            hours(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR)?,
+            SURPLUS_CREDIT_RATE_SCALED,
+            Currency::USD,
+            Unit::Hours,
+        )?),
+        None,
+    )
+}
+
+const CONFIG: PolicyConfig = PolicyConfig {
+    required_lookback_hours: 720,
+    savings_threshold_scaled: UNIT_SCALED,
+};
+
+// ---------------------------------------------------------------------
+// Helpers over the public adapter surface.
+// ---------------------------------------------------------------------
+
+fn savings_of(outcome: &wec203::AssessmentOutcome<'_>) -> Option<i128> {
+    outcome.savings_scaled()
+}
+
+fn total(outcomes: &[wec203::AssessmentOutcome<'_>]) -> Option<i128> {
+    wec203::total_savings_scaled(outcomes)
+}
+
+fn any_priced(outcomes: &[wec203::AssessmentOutcome<'_>]) -> bool {
+    outcomes
+        .iter()
+        .any(|outcome| outcome.savings_scaled().is_some())
+}
+
+fn cleanup_guidance(outcomes: &[wec203::AssessmentOutcome<'_>]) -> Option<&'static str> {
+    outcomes.iter().find_map(|outcome| outcome.remediation)
+}
+
+// ---------------------------------------------------------------------
+// Happy path: one ID, evidence, priced component.
+// ---------------------------------------------------------------------
+
+#[test]
+fn legacy_gap_prices_only_the_price_gap_id() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let priced = stage(
+        wec203::priced_component(CheckId::LegacyGenerationPriceGap, &evidence)
+            .ok_or("priced legacy gap should resolve"),
+        "resolve priced component",
+    )?;
+    // 500 instance-hours * ($0.133 - $0.096) = $18.50 in AWS pricing scope.
+    assert_eq!(priced.amount().scaled_units(), 185_000_000_000);
+    assert_eq!(priced.currency(), Currency::USD);
+    assert_eq!(priced.unit(), "hourly-cost");
+    assert_eq!(priced.source(), "inventory+price-index");
+    let other = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
+    assert_eq!(other.classification, Classification::NotEligible);
+    Ok(())
+}
+
+#[test]
+fn burstable_premium_prices_only_the_premium_id() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_burstable(&case, &key)?;
+    // AWS defines 2,400 CPU credits as 40 vCPU-hours; at the Linux T3
+    // surplus rate of $0.05/vCPU-hour this CUR line item is $2.00.
+    assert_eq!(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR, 40);
+    assert_eq!(40 * SURPLUS_CREDIT_RATE_SCALED, 2 * UNIT_SCALED);
+    let priced = stage(
+        wec203::priced_component(CheckId::BurstableCreditPremium, &evidence)
+            .ok_or("priced premium should resolve"),
+        "resolve priced component",
+    )?;
+    assert_eq!(priced.amount().scaled_units(), 2 * UNIT_SCALED);
+    assert_eq!(priced.currency(), Currency::USD);
+    assert_eq!(priced.unit(), "credit-charge");
+    assert_eq!(priced.source(), "billing-ledger");
+    let other = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    assert_eq!(other.classification, Classification::NotEligible);
+    Ok(())
+}
+
+#[test]
+fn burstable_credit_rejects_non_hour_cost_units() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        BURSTABLE_TYPE,
+        None,
+        Some(legacy_window()),
+        None,
+        Some(credit_charge(
+            hours(40)?,
+            SURPLUS_CREDIT_RATE_SCALED,
+            Currency::USD,
+            Unit::Requests,
+        )?),
+        None,
+    )?;
+    let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
+    assert_eq!(
+        outcome.classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidUnit),
+    );
+    assert_eq!(outcome.currency, Some(Currency::USD));
+    assert_eq!(
+        wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
+        None,
+    );
+    Ok(())
+}
+
+#[test]
+fn assess_one_carries_id_evidence_and_priced_component() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    assert_eq!(outcome.check_id, CheckId::LegacyGenerationPriceGap);
+    assert_eq!(outcome.lookback_hours, Some(720));
+    assert_eq!(savings_of(&outcome), Some(185_000_000_000));
+    assert_eq!(outcome.currency, Some(Currency::USD));
+    assert_eq!(outcome.unpriced(), None);
+    Ok(())
+}
+
+#[test]
+fn assess_all_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcomes = wec203::assess_all(&evidence);
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].check_id, CheckId::LegacyGenerationPriceGap);
+    assert_eq!(savings_of(&outcomes[0]), Some(185_000_000_000));
+    assert_eq!(outcomes[1].check_id, CheckId::BurstableCreditPremium);
+    assert_eq!(savings_of(&outcomes[1]), None);
+    assert_eq!(outcomes[1].unpriced(), Some(Unpriced::NotEligible));
+    let again = wec203::assess_all(&evidence);
+    assert_eq!(
+        outcomes
+            .iter()
+            .map(|outcome| outcome.check_id)
+            .collect::<Vec<_>>(),
+        again
+            .iter()
+            .map(|outcome| outcome.check_id)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(total(&outcomes), Some(185_000_000_000));
+    assert!(any_priced(&outcomes));
+    Ok(())
+}
+
+#[test]
+fn check_table_and_registration_are_stable() {
+    assert_eq!(wec203::registration_entries().len(), 2);
+    let legacy = wec203::spec_for(CheckId::LegacyGenerationPriceGap);
+    assert_eq!(legacy.check_id.as_str(), "legacy-generation-price-gap");
+    assert_eq!(legacy.source, "inventory+price-index");
+    assert_eq!(legacy.unit, "hourly-cost");
+    assert_eq!(
+        legacy.signal,
+        "legacy-generation hourly rate above the same-size current-generation rate",
+    );
+    assert_eq!(legacy.default_threshold_scaled, UNIT_SCALED);
+    assert_eq!(legacy.default_lookback_hours, 720);
+    assert_eq!(legacy.exclusions_blocked, "protection|retention");
+    assert!(!legacy.remediation.is_empty());
+    let burstable = wec203::spec_for(CheckId::BurstableCreditPremium);
+    assert_eq!(burstable.check_id.as_str(), "burstable-credit-premium");
+    assert_eq!(burstable.source, "billing-ledger");
+    assert_eq!(burstable.unit, "credit-charge");
+    assert_eq!(
+        burstable.signal,
+        "billed surplus (unbanked) CPU credits over the proven window",
+    );
+    assert_eq!(burstable.default_threshold_scaled, UNIT_SCALED);
+    assert_eq!(burstable.default_lookback_hours, 720);
+    assert_eq!(burstable.exclusions_blocked, "protection|retention");
+    assert!(!burstable.remediation.is_empty());
+}
+
+// ---------------------------------------------------------------------
+// Threshold boundary: exact either side.
+// ---------------------------------------------------------------------
+
+fn priced_legacy_gap(
+    index: &PriceIndex,
+    region: &Region,
+    key: &ResourceKey,
+    deployed: &str,
+    target: &str,
+) -> Result<Classification, Box<dyn Error>> {
+    let case = Case { index, region };
+    let evidence = case.evidence(
+        key,
+        deployed,
+        Some(target),
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification)
+}
+
+fn legacy_gap_classification(
+    index: &PriceIndex,
+    region: &Region,
+    key: &ResourceKey,
+    billed_hours: i128,
+) -> Result<Classification, Box<dyn Error>> {
+    let case = Case { index, region };
+    let evidence = case.evidence(
+        key,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        Some(legacy_window()),
+        Some(hours(billed_hours)?),
+        None,
+        None,
+    )?;
+    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification)
+}
+
+#[test]
+fn instance_size_parser_preserves_full_token_for_target_matching() -> Result<(), Box<dyn Error>> {
+    let micro = wec203::profile_for("m3.micro").ok_or("known legacy type was rejected")?;
+    let medium = wec203::profile_for("m5.medium").ok_or("known current type was rejected")?;
+    assert_eq!(micro.size_code, SizeCode::Micro);
+    assert_eq!(medium.size_code, SizeCode::Medium);
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, "m3.micro", "0.0222"),
+            (CURRENT_SKU, "m5.medium", "0.0464"),
+        ],
+    )?;
+    let key = resource_key()?;
+    let classification = priced_legacy_gap(&index, &region, &key, "m3.micro", "m5.medium")?;
+    assert_eq!(
+        classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidTarget),
+    );
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        "m3.micro",
+        Some("m5.medium"),
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    assert_eq!(
+        wec203::priced_component(CheckId::LegacyGenerationPriceGap, &evidence),
+        None,
+    );
+    assert_eq!(wec203::profile_for("m3.weirdsize"), None);
+    assert_eq!(wec203::profile_for("m3.large.extra"), None);
+    Ok(())
+}
+
+#[test]
+fn threshold_exact_equality_flags() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, "0.0040000000"),
+            (CURRENT_SKU, CURRENT_TYPE, "0.0000000000"),
+        ],
+    )?;
+    let key = resource_key()?;
+    // 250 observed hours * ($0.004 - $0.000) = $1.00 exactly.
+    let classification = legacy_gap_classification(&index, &region, &key, 250)?;
+    assert_eq!(
+        classification,
+        Classification::Priced {
+            savings_scaled: UNIT_SCALED,
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn threshold_one_below_does_not_flag() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, "0.0040000000"),
+            (CURRENT_SKU, CURRENT_TYPE, "0.0000000000"),
+        ],
+    )?;
+    let key = resource_key()?;
+    // 249h * ($0.004 - $0.000) = $0.996, strictly below $1.
+    let classification = legacy_gap_classification(&index, &region, &key, 249)?;
+    assert!(matches!(
+        classification,
+        Classification::BelowThreshold { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn threshold_one_above_flags() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, "0.0040000000"),
+            (CURRENT_SKU, CURRENT_TYPE, "0.0000000000"),
+        ],
+    )?;
+    let key = resource_key()?;
+    // 251h * ($0.004 - $0.000) = $1.004, above the threshold.
+    let classification = legacy_gap_classification(&index, &region, &key, 251)?;
+    assert!(matches!(classification, Classification::Priced { .. }));
+    Ok(())
+}
+
+#[test]
+fn zero_and_negative_delta_never_flag() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, LEGACY_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let same = legacy_gap_classification(&index, &region, &key, 720)?;
+    assert!(matches!(same, Classification::BelowThreshold { .. }));
+    let pricier = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, "0.2000000000"),
+        ],
+    )?;
+    let loss = legacy_gap_classification(&pricier, &region, &key, 720)?;
+    assert!(matches!(loss, Classification::BelowThreshold { .. }));
+    Ok(())
+}
+
+#[test]
+fn zero_surplus_hours_are_below_threshold_not_priced() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        BURSTABLE_TYPE,
+        None,
+        Some(legacy_window()),
+        None,
+        Some(credit_charge(
+            hours(0)?,
+            SURPLUS_CREDIT_RATE_SCALED,
+            Currency::USD,
+            Unit::Hours,
+        )?),
+        None,
+    )?;
+    let classification =
+        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification;
+    assert!(matches!(
+        classification,
+        Classification::BelowThreshold { .. }
+    ));
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Insufficient evidence: unknown, partial, window.
+// ---------------------------------------------------------------------
+
+#[test]
+fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let legacy = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        None,
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    assert_eq!(
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    let burstable = case.evidence(
+        &key,
+        BURSTABLE_TYPE,
+        None,
+        None,
+        None,
+        Some(credit_charge(
+            hours(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR)?,
+            SURPLUS_CREDIT_RATE_SCALED,
+            Currency::USD,
+            Unit::Hours,
+        )?),
+        None,
+    )?;
+    assert_eq!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &burstable).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    Ok(())
+}
+
+#[test]
+fn short_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let short_window = ObservationWindow {
+        start_ms: 0,
+        end_ms: 2_588_400_000,
+    };
+    let evidence = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        Some(short_window),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    assert_eq!(
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification,
+        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let no_target = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        None,
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    assert!(matches!(
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_target).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingTargetPrice)
+            | Classification::NotAssessed(NotAssessedReason::MissingTargetType)
+    ));
+    let no_hours = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        Some(legacy_window()),
+        None,
+        None,
+        None,
+    )?;
+    assert!(matches!(
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_hours).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingBilledHours)
+            | Classification::NotAssessed(NotAssessedReason::MissingSourcePrice)
+            | Classification::NotAssessed(NotAssessedReason::MissingTargetPrice)
+    ));
+    let no_cost = case.evidence(
+        &key,
+        BURSTABLE_TYPE,
+        None,
+        Some(legacy_window()),
+        None,
+        Some(credit_charge(hours(720)?, 0, Currency::USD, Unit::Hours)?),
+        None,
+    )?;
+    // A zero charge with proven hours is a below-threshold outcome, not
+    // unknown: the charge was metered, it just costs nothing.
+    assert!(matches!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &no_cost).classification,
+        Classification::BelowThreshold { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn not_assessed_item_has_no_savings_and_explicit_reason() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        None,
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    assert_eq!(savings_of(&outcome), None);
+    assert_eq!(
+        outcome.unpriced(),
+        Some(Unpriced::NotAssessed(NotAssessedReason::MissingTargetType)).or(Some(
+            Unpriced::NotAssessed(NotAssessedReason::MissingTargetPrice)
+        ))
+    );
+    let outcomes = wec203::assess_all(&evidence);
+    assert!(total(&outcomes).is_some());
+    assert!(!any_priced(&outcomes));
+    assert_eq!(cleanup_guidance(&outcomes), None);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Exclusions: protection and retention block remediation guidance.
+// ---------------------------------------------------------------------
+
+fn exclusion_case(
+    index: &PriceIndex,
+    region: &Region,
+    key: &ResourceKey,
+    exclusion: Exclusion,
+    burstable: bool,
+) -> Result<Vec<wec203::AssessmentOutcome<'_>>, Box<dyn Error>> {
+    let case = Case { index, region };
+    let evidence = if burstable {
+        full_burstable(&case, key)?
+    } else {
+        full_legacy(&case, key)?
+    };
+    let evidence = Ec2Evidence {
+        exclusion: Some(exclusion),
+        ..evidence
+    };
+    Ok(wec203::assess_all(&evidence))
+}
+
+#[test]
+fn protection_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let outcomes = exclusion_case(&index, &region, &key, Exclusion::Protection, false)?;
+    assert!(!any_priced(&outcomes));
+    assert_eq!(cleanup_guidance(&outcomes), None);
+    assert_eq!(outcomes[0].unpriced(), Some(Unpriced::Excluded));
+    Ok(())
+}
+
+#[test]
+fn retention_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let outcomes = exclusion_case(&index, &region, &key, Exclusion::Retention, true)?;
+    assert!(!any_priced(&outcomes));
+    assert_eq!(cleanup_guidance(&outcomes), None);
+    assert_eq!(outcomes[1].unpriced(), Some(Unpriced::Excluded));
+    Ok(())
+}
+
+#[test]
+fn priced_subject_without_exclusion_gets_guidance() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let legacy = full_legacy(&case, &key)?;
+    let outcomes = wec203::assess_all(&legacy);
+    assert_eq!(
+        cleanup_guidance(&outcomes),
+        Some(
+            "Compare the legacy instance with the same-size current generation; review the price delta before changing capacity."
+        )
+    );
+    let burstable = full_burstable(&case, &key)?;
+    let burstable_outcomes = wec203::assess_all(&burstable);
+    assert_eq!(
+        cleanup_guidance(&burstable_outcomes),
+        Some(
+            "Review unused burstable credit charges and reclaim or right-size the instance after confirming billed credit hours."
+        )
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Invalid values fail closed.
+// ---------------------------------------------------------------------
+
+#[test]
+fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        BURSTABLE_TYPE,
+        None,
+        Some(legacy_window()),
+        None,
+        Some(credit_charge(
+            hours(1)?,
+            -5 * UNIT_SCALED,
+            Currency::USD,
+            Unit::Hours,
+        )?),
+        None,
+    )?;
+    assert_eq!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    Ok(())
+}
+
+#[test]
+fn negative_config_is_invalid_config_not_savings() {
+    let bad_threshold = PolicyConfig {
+        required_lookback_hours: 720,
+        savings_threshold_scaled: -1,
+    };
+    assert_eq!(
+        wec203::core::classify(
+            CheckId::LegacyGenerationPriceGap,
+            wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known"),
+            wec203::profile_for(CURRENT_TYPE),
+            wec203::core::EvidenceFacts {
+                observation: Some(legacy_window()),
+                billed_hours_scaled: Some(500 * UNIT_SCALED),
+                legacy_cost_scaled: Some(12 * UNIT_SCALED),
+                target_cost_scaled: Some(8 * UNIT_SCALED),
+                credit_hours_scaled: None,
+                credit_cost_scaled: None,
+                exclusion: None,
+            },
+            bad_threshold,
+        )
+        .classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidConfig)
+    );
+}
+
+#[test]
+fn overflow_is_not_assessed_not_panicked() {
+    let legacy = wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known");
+    let target = wec203::profile_for(CURRENT_TYPE);
+    let facts = wec203::core::EvidenceFacts {
+        observation: Some(legacy_window()),
+        billed_hours_scaled: Some(i128::MAX),
+        legacy_cost_scaled: Some(i128::MAX),
+        target_cost_scaled: Some(0),
+        credit_hours_scaled: None,
+        credit_cost_scaled: None,
+        exclusion: None,
+    };
+    let classification = wec203::core::classify(
+        CheckId::LegacyGenerationPriceGap,
+        legacy,
+        target,
+        facts,
+        CONFIG,
+    )
+    .classification;
+    assert!(matches!(
+        classification,
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+            | Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    ));
+}
+
+// ---------------------------------------------------------------------
+// Cross-eligibility and duplicate evidence.
+// ---------------------------------------------------------------------
+
+#[test]
+fn family_and_generation_gate_each_id() {
+    // Current-generation general-purpose is not legacy: not eligible for gap.
+    let current = wec203::profile_for(CURRENT_TYPE).expect("current profile is known");
+    let facts = wec203::core::EvidenceFacts::default();
+    assert_eq!(
+        wec203::core::classify(
+            CheckId::LegacyGenerationPriceGap,
+            current,
+            Some(current),
+            facts,
+            CONFIG
+        )
+        .classification,
+        Classification::NotEligible
+    );
+    // Burstable is not general-purpose legacy: not eligible for the gap.
+    let burstable = wec203::profile_for(BURSTABLE_TYPE).expect("burstable profile is known");
+    assert_eq!(
+        wec203::core::classify(
+            CheckId::LegacyGenerationPriceGap,
+            burstable,
+            Some(current),
+            facts,
+            CONFIG,
+        )
+        .classification,
+        Classification::NotEligible
+    );
+    // Legacy general-purpose is not burstable: not eligible for the premium.
+    let legacy = wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known");
+    assert_eq!(
+        wec203::core::classify(CheckId::BurstableCreditPremium, legacy, None, facts, CONFIG)
+            .classification,
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+            ("SYNBURSTABLE", BURSTABLE_TYPE, BURSTABLE_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+
+    let legacy = full_legacy(&case, &key)?;
+    let legacy_outcomes = wec203::assess_many(&[legacy, legacy])?;
+    assert_eq!(legacy_outcomes.len(), 2);
+    for check in [
+        CheckId::LegacyGenerationPriceGap,
+        CheckId::BurstableCreditPremium,
+    ] {
+        assert_eq!(
+            legacy_outcomes
+                .iter()
+                .filter(|outcome| outcome.check_id == check)
+                .count(),
+            1,
+        );
+    }
+    assert_eq!(total(&legacy_outcomes), Some(185_000_000_000));
+
+    let burstable = full_burstable(&case, &key)?;
+    let burstable_outcomes = wec203::assess_many(&[burstable, burstable])?;
+    assert_eq!(burstable_outcomes.len(), 2);
+    for check in [
+        CheckId::LegacyGenerationPriceGap,
+        CheckId::BurstableCreditPremium,
+    ] {
+        assert_eq!(
+            burstable_outcomes
+                .iter()
+                .filter(|outcome| outcome.check_id == check)
+                .count(),
+            1,
+        );
+    }
+    assert_eq!(total(&burstable_outcomes), Some(2 * UNIT_SCALED));
+    Ok(())
+}
+
+#[test]
+fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let valid = full_legacy(&case, &key)?;
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let safe = safe_report_of(&view)?;
+    let accepted = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &valid);
+    assert_eq!(accepted.savings_scaled(), Some(185_000_000_000));
+    let accepted_projection =
+        wec203::recommendation_projection(&accepted, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    assert_eq!(accepted_projection.amount.as_deref(), Some("18.5000000000"));
+    let accepted_csv = wec203::encode_savings_projection(&view, &safe, &accepted_projection)?;
+    assert!(accepted_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
+
+    // Same subject, finding binding and consumer, but its required observation
+    // interval is gone. The immediately following publication must be unknown.
+    let rejected = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        Some(CURRENT_TYPE),
+        None,
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &rejected);
+    assert_eq!(outcome.savings_scaled(), None);
+    assert_eq!(
+        outcome.unpriced(),
+        Some(Unpriced::NotAssessed(NotAssessedReason::MissingObservation))
+    );
+    assert_eq!(cleanup_guidance(&wec203::assess_all(&rejected)), None);
+    let rejected_projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    assert!(rejected_projection.amount.is_none());
+    let rejected_csv = wec203::encode_savings_projection(&view, &safe, &rejected_projection)?;
+    assert!(
+        rejected_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
+        "rejected result after accepted publication must not reuse savings: {rejected_csv}"
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Consumer boundary: exact finding binding through the report CSV.
+// ---------------------------------------------------------------------
+
+#[test]
+fn burstable_consumer_projects_billed_credit_conversion_and_provenance()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_burstable(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.cur.line-item";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    assert_eq!(bound.finding().selected_provenance().source(), source);
+    assert_eq!(
+        bound.finding().selected_provenance().evidence_reference(),
+        outcome.evidence_reference,
+    );
+    let projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    assert_eq!(projection.check_id, CheckId::BurstableCreditPremium);
+    assert_eq!(projection.amount.as_deref(), Some("2.0000000000"));
+    assert_eq!(projection.evidence_reference, outcome.evidence_reference);
+    let safe = safe_report_of(&view)?;
+    let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    assert!(
+        csv.ends_with("123456789012,2.0000000000,USD,monthly,known\r\n"),
+        "CSV must preserve the billed credit charge: {csv}"
+    );
+    Ok(())
+}
+
+#[test]
+fn recommendation_projection_binds_finding_and_projects_csv() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    assert_eq!(bound.finding().selected_provenance().source(), source);
+    assert_eq!(
+        bound.finding().selected_provenance().evidence_reference(),
+        outcome.evidence_reference,
+    );
+    let projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    assert_eq!(projection.evidence_period, 17);
+    assert_eq!(projection.amount.as_deref(), Some("18.5000000000"));
+    let safe = safe_report_of(&view)?;
+    let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    assert!(
+        csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"),
+        "csv should contain the exact priced amount, got {csv}"
+    );
+    Ok(())
+}
+
+#[test]
+fn recommendation_projection_rejects_period_not_supported_by_measured_window()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+            ("SYNBURSTABLE", BURSTABLE_TYPE, BURSTABLE_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let source = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+
+    let legacy = full_legacy(&case, &key)?;
+    let legacy_outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy);
+    assert_eq!(legacy_outcome.lookback_hours, Some(720));
+    assert!(matches!(
+        wec203::recommendation_projection(
+            &legacy_outcome,
+            bound,
+            "USD",
+            Wec203BillingPeriod::Annual,
+        ),
+        Err(wec203::ProjectionError::BillingPeriodMismatch),
+    ));
+    let legacy_projection = wec203::recommendation_projection(
+        &legacy_outcome,
+        bound,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    )?;
+    assert_eq!(legacy_projection.amount.as_deref(), Some("18.5000000000"));
+
+    let burstable = full_burstable(&case, &key)?;
+    let burstable_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burstable);
+    assert_eq!(burstable_outcome.lookback_hours, Some(720));
+    assert!(matches!(
+        wec203::recommendation_projection(
+            &burstable_outcome,
+            bound,
+            "USD",
+            Wec203BillingPeriod::Annual,
+        ),
+        Err(wec203::ProjectionError::BillingPeriodMismatch),
+    ));
+    let burstable_projection = wec203::recommendation_projection(
+        &burstable_outcome,
+        bound,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    )?;
+    assert_eq!(burstable_projection.amount.as_deref(), Some("2.0000000000"));
+
+    let safe = safe_report_of(&view)?;
+    let legacy_csv = wec203::encode_savings_projection(&view, &safe, &legacy_projection)?;
+    assert!(legacy_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
+    let burstable_csv = wec203::encode_savings_projection(&view, &safe, &burstable_projection)?;
+    assert!(burstable_csv.ends_with("123456789012,2.0000000000,USD,monthly,known\r\n"));
+    Ok(())
+}
+
+#[test]
+fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-other-subject", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let bound =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
+    assert!(
+        matches!(bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
+        "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn recommendation_input_rejects_mismatched_period_and_reference() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 99)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let bound =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
+    assert!(
+        matches!(bound, Err(wec203::ProjectionError::EvidencePeriodMismatch)),
+        "period mismatch should be EvidencePeriodMismatch, got {bound:?}"
+    );
+    let other_reference = finding_other_reference(source, b"i-0abc1234", 17)?;
+    let (_other_view, other_bound) = view_of(&other_reference, &key, source)?;
+    let bound = wec203::recommendation_projection(
+        &outcome,
+        other_bound,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    );
+    assert!(
+        matches!(
+            bound,
+            Err(wec203::ProjectionError::EvidenceReferenceMismatch)
+        ),
+        "reference mismatch should be EvidenceReferenceMismatch, got {bound:?}"
+    );
+    Ok(())
+}
+
+fn finding_other_reference(
+    source: &[u8],
+    subject: &[u8],
+    period: u64,
+) -> Result<Finding, Box<dyn Error>> {
+    let mut scope = Vec::new();
+    scope.try_reserve_exact(b"aws/123456789012".len())?;
+    scope.extend_from_slice(b"aws/123456789012");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros: 10 },
+    )?;
+    Ok(Finding::new(
+        b"aws.ec2.cost",
+        b"2",
+        subject,
+        source,
+        EvidenceReference::from_bytes([18; 32]),
+        period,
+        envelope,
+    )?)
+}
+
+#[test]
+fn unpriced_outcome_binds_without_amount() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        &key,
+        LEGACY_TYPE,
+        None,
+        Some(legacy_window()),
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    assert_eq!(bound.finding().selected_provenance().source(), source);
+    assert_eq!(
+        bound.finding().selected_provenance().evidence_reference(),
+        outcome.evidence_reference,
+    );
+    let projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    assert!(
+        projection.amount.is_none(),
+        "unpriced outcome must not invent an amount"
+    );
+    let safe = safe_report_of(&view)?;
+    let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    assert!(
+        csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
+        "consumer must publish the explicit unknown coverage without a stale amount: {csv}"
+    );
+    Ok(())
+}
+
+#[test]
+fn post_validation_amount_and_identity_tampering_are_rejected() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let safe = safe_report_of(&view)?;
+
+    let mut amount_tampered =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    amount_tampered.amount = Some("1.0000000000".to_string());
+    let encoded = wec203::encode_savings_projection(&view, &safe, &amount_tampered);
+    assert!(
+        matches!(encoded, Err(wec203::ProjectionError::TamperedProjection)),
+        "consumer amount substitution must be rejected: {encoded:?}"
+    );
+
+    let mut identity_tampered =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    identity_tampered.subject_key = "i-other-subject";
+    let encoded = wec203::encode_savings_projection(&view, &safe, &identity_tampered);
+    assert!(
+        matches!(encoded, Err(wec203::ProjectionError::TamperedProjection)),
+        "consumer identity substitution must be rejected: {encoded:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_currency_is_rejected_not_silently_accepted() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = full_legacy(&case, &key)?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let mismatched =
+        wec203::recommendation_projection(&outcome, bound, "EUR", Wec203BillingPeriod::Monthly);
+    assert!(
+        matches!(mismatched, Err(wec203::ProjectionError::CurrencyMismatch)),
+        "USD evidence cannot be relabeled EUR: {mismatched:?}"
+    );
+    let mut relabeled =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    relabeled.currency = "EUR";
+    let safe = safe_report_of(&view)?;
+    let encoded = wec203::encode_savings_projection(&view, &safe, &relabeled);
+    assert!(
+        matches!(encoded, Err(wec203::ProjectionError::CurrencyMismatch)),
+        "encoding must reject post-validation currency relabeling: {encoded:?}"
+    );
+    let bound =
+        wec203::recommendation_projection(&outcome, bound, "us", Wec203BillingPeriod::Monthly);
+    assert!(
+        matches!(bound, Err(wec203::ProjectionError::InvalidCurrency)),
+        "lowercase currency should be InvalidCurrency, got {bound:?}"
+    );
+    Ok(())
+}
