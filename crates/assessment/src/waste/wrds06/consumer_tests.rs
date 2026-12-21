@@ -121,6 +121,7 @@ pub(super) fn fixture_with_peer(
     let source = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"BASE":{"sku":"BASE","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREMIUM":{"sku":"PREMIUM","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREVIOUS":{"sku":"PREVIOUS","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"CURRENT":{"sku":"CURRENT","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}}},"terms":{"OnDemand":{"BASE":{"BASE.TERM":{"sku":"BASE","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"BASE.RATE":{"rateCode":"BASE.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0002400000"}}}},"PREMIUM":{"PREMIUM.TERM":{"sku":"PREMIUM","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREMIUM.RATE":{"rateCode":"PREMIUM.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000600000"}}}},"PREVIOUS":{"PREVIOUS.TERM":{"sku":"PREVIOUS","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREVIOUS.RATE":{"rateCode":"PREVIOUS.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0003000000"}}}},"CURRENT":{"CURRENT.TERM":{"sku":"CURRENT","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"CURRENT.RATE":{"rateCode":"CURRENT.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001200000"}}}}}}}}}"#;
     let index = ingest_offer_file(Partition::Aws, region.clone(), source)?;
     let start = 1_733_011_200;
+    let at = PriceInstant::parse("2024-12-01T00:00:00Z")?;
     let make_query = |sku: &'static str, code: &'static str| ManagedDbQuery {
         engine: DatabaseEngine::MySql,
         deployment: Deployment::Instance,
@@ -129,9 +130,9 @@ pub(super) fn fixture_with_peer(
         dimension_code: code,
         cores: 2,
         support_start_seconds: start,
-        support_end_seconds: start + 720 * 3_600,
+        support_end_seconds: 1_735_603_200,
         currency: Currency::USD,
-        at: PriceInstant::parse("2024-12-01T00:00:00Z").expect("fixed fixture instant"),
+        at,
     };
     let queries = [
         make_query("BASE", "BASE.RATE"),
@@ -162,14 +163,15 @@ pub(super) fn price_queries(
     check: CheckId,
     queries: [ManagedDbQuery<'_>; 4],
 ) -> CheckPriceQueries<'_> {
+    let [base, premium, previous, current] = queries;
     let adverse = match check {
-        CheckId::ExtendedSupportPremium => queries[1],
-        CheckId::PreviousGenerationDelta => queries[2],
+        CheckId::ExtendedSupportPremium => premium,
+        CheckId::PreviousGenerationDelta => previous,
     };
     CheckPriceQueries {
-        base: queries[0],
+        base,
         adverse,
-        current: queries[3],
+        current,
     }
 }
 

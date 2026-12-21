@@ -146,7 +146,7 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers()
             assert_eq!(valid, expected);
 
             for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
-                let conflicting = (check, finding, bound, price, threshold + 1);
+                let conflicting = (check, finding, bound, price, 101);
                 let rejected = project_savings_batch(
                     view,
                     safe,
@@ -390,7 +390,9 @@ fn public_projection_matches_bounded_independent_rds_pricing_oracle()
                         CheckId::ExtendedSupportPremium => 60,
                         CheckId::PreviousGenerationDelta => 300 - 120,
                     };
-                    let expected_delta = running * delta_per_hour;
+                    let expected_delta = running.checked_mul(delta_per_hour).ok_or_else(|| {
+                        TestCaseError::fail("bounded RDS oracle multiplication overflowed")
+                    })?;
                     let result = project_savings_row(
                         check, view, safe, finding, observed, index, price, threshold,
                     );
@@ -426,7 +428,15 @@ fn exact_threshold_both_sides_and_duplicate_evidence() -> Result<(), Box<dyn std
         fixture(check, |view, safe, finding, index, queries| {
             let bound = evidence(check, finding);
             let price = price_queries(check, queries);
-            for (threshold, expected) in [(delta - 1, true), (delta, true), (delta + 1, false)] {
+            let thresholds = match check {
+                CheckId::ExtendedSupportPremium => {
+                    [(43_199, true), (43_200, true), (43_201, false)]
+                }
+                CheckId::PreviousGenerationDelta => {
+                    [(129_599, true), (129_600, true), (129_601, false)]
+                }
+            };
+            for (threshold, expected) in thresholds {
                 let result =
                     project_savings_row(check, view, safe, finding, bound, index, price, threshold);
                 if expected {
