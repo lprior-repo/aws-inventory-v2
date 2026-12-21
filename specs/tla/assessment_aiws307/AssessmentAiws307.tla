@@ -213,12 +213,14 @@ MultipleFindingConflictHasNoPublication ==
 
 
 InventoryWitness ==
+    /\ ~recovered_after_conflict
     /\ phase = "published"
     /\ previous = {}
     /\ published = {Result("inventory", DefaultEvidence("inventory"), 1, DefaultProvenance)}
     /\ classification = NotAssessed("missing_dependency_scope")
 
 AnalyticsWitness ==
+    /\ ~recovered_after_conflict
     /\ phase = "published"
     /\ previous = {}
     /\ published = {Result("analytics", DefaultEvidence("analytics"), 1, DefaultProvenance)}
@@ -282,24 +284,30 @@ NotReachedInventoryGroupedConflict == ~InventoryGroupedConflictWitness
 NotReachedInventoryGroupedDuplicate == ~InventoryGroupedDuplicateWitness
 NotReachedInventoryGroupedAdverseRecovery == ~InventoryGroupedAdverseRecoveryWitness
 NotReachedInventoryGroupedEnvelopeConflict == ~InventoryGroupedEnvelopeConflictWitness
+NotReachedInventoryExactDuplicate == ~InventoryExactDuplicateWitness
 
 InventoryRecoveryWitness ==
+    /\ recovered_after_conflict
     /\ phase = "published"
+    /\ period = 2
     /\ check = "inventory"
     /\ previous = {}
-    /\ published = {Result("inventory", DefaultEvidence("inventory"), 1, DefaultProvenance)}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 2, DefaultProvenance)}
     /\ classification = NotAssessed("missing_dependency_scope")
 
 AnalyticsRecoveryWitness ==
+    /\ recovered_after_conflict
     /\ phase = "published"
+    /\ period = 2
     /\ check = "analytics"
     /\ previous = {}
-    /\ published = {Result("analytics", DefaultEvidence("analytics"), 1, DefaultProvenance)}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 2, DefaultProvenance)}
     /\ classification = NotAssessed("missing_dependency_scope")
 
 InventoryAdverseRecoveryWitness ==
     /\ recovered_after_conflict
     /\ phase = "published"
+    /\ period = 1
     /\ previous = {}
     /\ published = {Result("inventory", DefaultEvidence("inventory"), 1, DefaultProvenance)}
     /\ check = "inventory"
@@ -309,6 +317,7 @@ InventoryAdverseRecoveryWitness ==
 AnalyticsAdverseRecoveryWitness ==
     /\ recovered_after_conflict
     /\ phase = "published"
+    /\ period = 1
     /\ previous = {}
     /\ published = {Result("analytics", DefaultEvidence("analytics"), 1, DefaultProvenance)}
     /\ check = "analytics"
@@ -316,6 +325,7 @@ AnalyticsAdverseRecoveryWitness ==
     /\ classification = NotAssessed("missing_dependency_scope")
 
 InventoryDistinctProvenanceConflictWitness ==
+    /\ ~recovered_after_conflict
     /\ phase = "conflict"
     /\ previous = {}
     /\ published = {}
@@ -333,7 +343,7 @@ InventoryAdverseRecoveryConflictWitness ==
     /\ previous = {}
     /\ published = {}
     /\ check = "inventory"
-    /\ period = 1
+    /\ period = 2
     /\ provenance = {
         [rule_version |-> "1", source |-> "aws-config://s3-bucket", evidence_reference |-> "reference-a"],
         [rule_version |-> "2", source |-> "aws-config://s3-bucket", evidence_reference |-> "reference-b"]
@@ -347,6 +357,7 @@ InventoryExactDuplicateWitness ==
     /\ period = 1
     /\ provenance = {[rule_version |-> "1", source |-> "aws-config://s3-bucket",
                       evidence_reference |-> "reference-a"]}
+    /\ previous = {Result("inventory", DefaultEvidence("inventory"), 1, provenance)}
     /\ published = {Result("inventory", DefaultEvidence("inventory"), 1, provenance)}
     /\ classification = NotAssessed("missing_dependency_scope")
 

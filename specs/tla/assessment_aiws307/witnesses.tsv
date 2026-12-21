@@ -1,12 +1,19 @@
+# Each witness config checks exactly one negated, named scenario predicate.
+# TLC status 12 denotes an invariant violation, for transition traces and grouped-input witnesses alike.
 InventoryWitness.cfg	12	Invariant NotReachedInventory is violated.
 AnalyticsWitness.cfg	12	Invariant NotReachedAnalytics is violated.
-InventoryWitness.cfg	12	Invariant NotReachedInventoryRecovery is violated.
-AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsRecovery is violated.
-InventoryWitness.cfg	12	Invariant NotReachedInventoryAdverseRecovery is violated.
-AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsAdverseRecovery is violated.
-InventoryWitness.cfg	12	Invariant NotReachedInventoryActiveAfterSuccess is violated.
-AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsActiveAfterSuccess is violated.
+InventoryRecoveryWitness.cfg	12	Invariant NotReachedInventoryRecovery is violated.
+AnalyticsRecoveryWitness.cfg	12	Invariant NotReachedAnalyticsRecovery is violated.
+InventoryAdverseRecoveryWitness.cfg	12	Invariant NotReachedInventoryAdverseRecovery is violated.
+AnalyticsAdverseRecoveryWitness.cfg	12	Invariant NotReachedAnalyticsAdverseRecovery is violated.
+InventoryActiveAfterSuccessWitness.cfg	12	Invariant NotReachedInventoryActiveAfterSuccess is violated.
+AnalyticsActiveAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsActiveAfterSuccess is violated.
 AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAdverseAfterSuccess is violated.
-AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsAdverseAfterSuccess is violated.
-AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedInventoryActiveAfterSuccess is violated.
-AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsActiveAfterSuccess is violated.
+AnalyticsAdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsAdverseAfterSuccess is violated.
+InventoryDistinctProvenanceConflictWitness.cfg	12	Invariant NotReachedInventoryDistinctProvenanceConflict is violated.
+InventoryAdverseRecoveryConflictWitness.cfg	12	Invariant NotReachedInventoryAdverseRecoveryConflict is violated.
+InventoryGroupedConflictWitness.cfg	12	Invariant NotReachedInventoryGroupedConflict is violated.
+InventoryGroupedDuplicateWitness.cfg	12	Invariant NotReachedInventoryGroupedDuplicate is violated.
+InventoryGroupedAdverseRecoveryWitness.cfg	12	Invariant NotReachedInventoryGroupedAdverseRecovery is violated.
+InventoryGroupedEnvelopeConflictWitness.cfg	12	Invariant NotReachedInventoryGroupedEnvelopeConflict is violated.
+InventoryExactDuplicateWitness.cfg	12	Invariant NotReachedInventoryExactDuplicate is violated.
