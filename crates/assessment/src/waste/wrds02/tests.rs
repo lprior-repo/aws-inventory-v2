@@ -70,6 +70,8 @@ fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
         price_identity_digest: super::consumer::request_price_identity_digest(&[
             ("databaseEngine", "MySQL"),
             ("instanceType", "db.t3.micro"),
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AmazonRDS"),
         ]),
         proxy_class_digest: None,
     }
@@ -121,9 +123,7 @@ fn unused_proxy_matches_only_unused_proxy_id() {
     let e = proxy(Some(0), Some(744));
     assert_eq!(
         classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
-        Classification::Priced {
-            monthly_savings: RATE
-        }
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
     );
     assert_eq!(
         classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
@@ -299,6 +299,7 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
         }
     );
     assert!(second.monthly_savings().is_none());
+    assert_eq!(project_row_public(&good), first);
 }
 
 #[test]
@@ -504,6 +505,14 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
         evidence,
         MonthlyRate::unbound(Some(i128::MAX)),
     );
+    let proxy_no_savings = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    assert_eq!(
+        project_row_public(&proxy_no_savings),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
     assert_eq!(
         project_row_public(&recovered),
         BoundaryOutcome::Priced {
@@ -583,9 +592,20 @@ fn duplicate_binding_fails_closed_but_distinct_checks_project() {
     );
     let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
     let outcomes = project_batch(&[reader_row, proxy_row]).expect("distinct checks project");
-    assert_eq!(outcomes.len(), 2);
-    assert!(outcomes[0].monthly_savings().is_some());
-    assert!(outcomes[1].monthly_savings().is_some());
+    assert_eq!(
+        outcomes,
+        vec![
+            BoundaryOutcome::Priced {
+                check: CheckId::IdleReader,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            },
+            BoundaryOutcome::NotPriced {
+                check: CheckId::UnusedProxy,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            },
+        ]
+    );
 }
 
 #[test]
@@ -616,8 +636,20 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
             }]
         );
         let recovered = project_batch(&[valid]).expect("repeated key is allowed across calls");
+        let expected = if check == CheckId::IdleReader {
+            vec![BoundaryOutcome::Priced {
+                check,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            }]
+        } else {
+            vec![BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            }]
+        };
+        assert_eq!(recovered, expected);
         assert_eq!(recovered, first);
-        assert_eq!(recovered[0].monthly_savings(), if check == CheckId::IdleReader { Some(RATE) } else { None });
     }
 }
 

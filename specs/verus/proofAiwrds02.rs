@@ -128,8 +128,9 @@ proof fn witness_idle_reader_priced()
     assert(!decision::eligible_kind_spec(CheckId::UnusedProxy, ResourceKind::ReaderInstance));
 }
 
-/// Witness: a deployed unused proxy isolates to the UnusedProxy ID only.
-proof fn witness_unused_proxy_priced()
+/// A deployed proxy remains unpriced: this policy has no proven request count
+/// or authoritative proxy quote to value its idle-state signal.
+proof fn witness_unused_proxy_not_priced()
     ensures
         decision::classify(
             CheckId::UnusedProxy,
@@ -137,7 +138,7 @@ proof fn witness_unused_proxy_priced()
             spec_resolved_rate(RATE),
             CEILING,
             THRESHOLD,
-        ) == (Classification::Priced { monthly_savings: RATE }),
+        ) == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         decision::classify(
             CheckId::IdleReader,
             spec_proxy_evidence(0, [11u8; 32]),
@@ -167,7 +168,7 @@ proof fn witness_unused_proxy_priced()
         spec_resolved_rate(RATE),
         CEILING,
         THRESHOLD,
-    ) == (Classification::Priced { monthly_savings: RATE }));
+    ) == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable));
     assert(!decision::eligible_kind_spec(CheckId::IdleReader, ResourceKind::Proxy));
 }
 
@@ -413,9 +414,9 @@ fn exec_witness_idle_reader_priced() -> (result: Classification)
     )
 }
 
-fn exec_witness_unused_proxy_priced() -> (result: Classification)
+fn exec_witness_unused_proxy_not_priced() -> (result: Classification)
     ensures
-        result == (Classification::Priced { monthly_savings: RATE }),
+        result == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
 {
     decision::classify(
         CheckId::UnusedProxy,
@@ -629,10 +630,9 @@ fn exec_witness_consumer_both_ids() -> (result: (BoundaryOutcome, BoundaryOutcom
             deployed_resource_digest: [7u8; 32],
             monthly_savings: RATE,
         }),
-        result.1 == (BoundaryOutcome::Priced {
+        result.1 == (BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
-            deployed_resource_digest: [11u8; 32],
-            monthly_savings: RATE,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         }),
 {
     let reader_row = BoundaryRow {
@@ -654,10 +654,9 @@ fn exec_witness_consumer_both_ids() -> (result: (BoundaryOutcome, BoundaryOutcom
         deployed_resource_digest: [7u8; 32],
         monthly_savings: RATE,
     }));
-    assert(consumer::project_row_spec(proxy_row) == (BoundaryOutcome::Priced {
+    assert(consumer::project_row_spec(proxy_row) == (BoundaryOutcome::NotPriced {
         check: CheckId::UnusedProxy,
-        deployed_resource_digest: [11u8; 32],
-        monthly_savings: RATE,
+        reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
     }));
     (
         consumer::project_row_public(&reader_row),

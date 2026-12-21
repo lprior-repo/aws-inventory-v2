@@ -100,7 +100,11 @@ pub open spec fn project_row_spec(row: BoundaryRow) -> BoundaryOutcome {
     let classification = classify_spec(
         row.check,
         row.evidence,
-        row.rate,
+        if row.check == CheckId::UnusedProxy {
+            MonthlyRate::unbound(None)
+        } else {
+            row.rate
+        },
         row.idle_connection_ceiling,
         row.savings_threshold,
     );
@@ -156,7 +160,11 @@ fn project_row(row: &BoundaryRow) -> BoundaryOutcome {
     let classification = classify(
         row.check,
         row.evidence,
-        row.rate,
+        if row.check == CheckId::UnusedProxy {
+            MonthlyRate::unbound(None)
+        } else {
+            row.rate
+        },
         row.idle_connection_ceiling,
         row.savings_threshold,
     );

@@ -3,9 +3,9 @@
 //! Pure, deterministic, table-driven; no I/O. Each check ID is isolated: a
 //! deployed database resource only ever matches the check whose eligible kind
 //! it actually is, and only its own evidence and priced component are emitted.
-//! Pricing is joined only on proven quantities (the resolved monthly run-rate
-//! for the exact resource); a hygiene flag alone never produces a billing
-//! claim. Missing required evidence yields [`Classification::NotAssessed`],
+//! Reader-instance pricing is joined only on a resolved monthly run-rate for
+//! the exact resource. Proxy charges are request-based and remain explicitly
+//! unpriced without proven request counts and authoritative quote support. Missing required evidence yields [`Classification::NotAssessed`],
 //! never a zero, a negative, or a savings claim. An active resource is a
 //! counterexample that does not match.
 
@@ -240,6 +240,9 @@ pub open spec fn classify_spec(
         Classification::BelowThreshold { delta: 0 }
     } else if e.protection.is_some() {
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+    } else if check == CheckId::UnusedProxy {
+        // Proxy request counts have no authoritative price component here.
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
     } else {
         match rate.usd_micros_per_month {
             None => Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),
@@ -311,6 +314,9 @@ pub(crate) fn classify(
     }
     if e.protection.is_some() {
         return Classification::NotAssessed(NotAssessedReason::RetentionProtected);
+    }
+    if check == CheckId::UnusedProxy {
+        return Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable);
     }
     match rate.usd_micros_per_month {
         None => Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),

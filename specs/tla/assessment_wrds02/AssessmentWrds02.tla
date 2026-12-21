@@ -26,6 +26,8 @@ ProxyRes(connections, lookback, digest) ==
     [kind |-> "proxy", connections |-> connections, lookback |-> lookback,
      protection |-> "none", digest |-> digest]
 
+ProxyRate(input) == Missing
+
 Input(check, res, rate) ==
     [check |-> check, res |-> res, rate |-> rate, term |-> "OnDemand",
      quoteDigest |-> res.digest, quoteAmount |-> rate,
@@ -115,7 +117,9 @@ Classify(input) ==
                              THEN "below-threshold"
                              ELSE IF input.res.protection # "none"
                                   THEN "not-assessed"
-                                  ELSE IF input.quoteDigest # input.res.digest
+                                  ELSE IF input.res.kind = "proxy"
+                                       THEN "not-assessed"
+                                       ELSE IF input.quoteDigest # input.res.digest
                                             \/ input.currency # "USD"
                                             \/ ~input.effective
                                             \/ input.source # "aws"
@@ -254,7 +258,8 @@ EligibilityIsolatesCheck ==
          (Eligible(input) <=> Classify(input) # "not-eligible")
     /\ Classify(ForeignInput) = "not-eligible"
     /\ Classify(ReaderInput) = "priced"
-    /\ Classify(ProxyInput) = "priced"
+    /\ Classify(ProxyInput) = "not-assessed"
+    /\ PricedSavings(ProxyInput) = 0
     /\ Classify(ActiveInput) = "below-threshold"
 
 ThresholdEitherSide ==
@@ -330,14 +335,20 @@ TemporalRecoveryAcrossCalls ==
          /\ DuplicateBinding(<<Calls[5], Calls[7]>>)
          /\ history[5] = Result(Calls[5])
          /\ history[7] = Result(Calls[7])
-         /\ history[5].classification = "priced"
-         /\ history[7].classification = "priced")
+         /\ history[5].classification = "not-assessed"
+         /\ history[7].classification = "not-assessed")
 
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
     /\ (public_result.classification = "priced" =>
          publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+HappyWitnessIsReaderThenUnpricedProxy ==
+    /\ Scenario = "happy" =>
+        /\ Result(ReaderInput).classification = "priced"
+        /\ Result(ProxyInput).classification = "not-assessed"
+        /\ Result(ProxyInput).savings = 0
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -348,11 +359,11 @@ HappyWitness ==
     /\ history[1].classification = "priced"
     /\ history[1].savings = Rate
     /\ history[2] = Result(ProxyInput)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = Rate
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<Rate>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -373,7 +384,8 @@ FailureWitness ==
     /\ history[4].classification = "not-assessed"
     /\ history[4].savings = 0
     /\ history[5] = Result(ProxyInput)
-    /\ history[5].classification = "priced"
+    /\ history[5].classification = "not-assessed"
+    /\ history[5].savings = 0
     /\ history[6] = Result(NoIntervalInput)
     /\ history[6].classification = "not-assessed"
     /\ history[6].savings = 0
@@ -381,8 +393,8 @@ FailureWitness ==
     /\ Calls[5] = Calls[7]
     /\ DuplicateBinding(<<Calls[5], Calls[7]>>)
     /\ history[7] = Result(ProxyInput)
-    /\ history[7].classification = "priced"
-    /\ history[7].savings = Rate
+    /\ history[7].classification = "not-assessed"
+    /\ history[7].savings = 0
     /\ history[8] = Result(UnboundRateInput)
     /\ history[8].classification = "not-assessed"
     /\ history[8].savings = 0
