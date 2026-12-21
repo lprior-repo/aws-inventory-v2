@@ -554,14 +554,19 @@ fn public_policy_ids_case(
         ],
     )?;
     let key = resource_key()?;
-    let case = Case { index: &index, region: &region };
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
     let legacy = full_legacy(&case, &key).and_then(|mut evidence| {
         evidence.billed_hours = Some(hours(billed_hours)?);
         Ok(evidence)
     })?;
 
     let legacy_outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy);
-    let expected_gap = billed_hours.checked_mul(370_000_000).ok_or("oracle savings overflow")?;
+    let expected_gap = billed_hours
+        .checked_mul(370_000_000)
+        .ok_or("oracle savings overflow")?;
     ensure_eq!(legacy_outcome.savings_scaled(), Some(expected_gap));
     let legacy_component = wec203::priced_component(CheckId::LegacyGenerationPriceGap, &legacy)
         .ok_or("legacy gap lacks priced component")?;
@@ -575,13 +580,17 @@ fn public_policy_ids_case(
         &key,
         b"aws.ec2.instance-description+aws.pricing.offer-file",
     )?;
-    let expected_whole = expected_gap.checked_div(UNIT_SCALED).ok_or("oracle whole-unit division failed")?;
+    let expected_whole = expected_gap
+        .checked_div(UNIT_SCALED)
+        .ok_or("oracle whole-unit division failed")?;
     let expected_fraction = expected_gap
         .checked_rem(UNIT_SCALED)
         .ok_or("oracle fractional remainder failed")?;
     let expected_amount = format!("{expected_whole}.{expected_fraction:010}");
     ensure!(
-        legacy_csv.ends_with(&format!("123456789012,{expected_amount},USD,monthly,known\r\n")),
+        legacy_csv.ends_with(&format!(
+            "123456789012,{expected_amount},USD,monthly,known\r\n"
+        )),
         "legacy CSV did not carry the independently calculated amount: {legacy_csv}"
     );
     ensure_eq!(
@@ -589,7 +598,11 @@ fn public_policy_ids_case(
         Classification::NotEligible,
     );
 
-    let cost_unit = if requests_unit { Unit::Requests } else { Unit::Hours };
+    let cost_unit = if requests_unit {
+        Unit::Requests
+    } else {
+        Unit::Hours
+    };
     let caller_currency = if caller_eur {
         Currency::parse("EUR")?
     } else {
@@ -616,7 +629,10 @@ fn public_policy_ids_case(
     );
     ensure_eq!(burst_outcome.savings_scaled(), None);
     ensure_eq!(burst_outcome.currency, None);
-    ensure_eq!(wec203::priced_component(CheckId::BurstableCreditPremium, &burst), None);
+    ensure_eq!(
+        wec203::priced_component(CheckId::BurstableCreditPremium, &burst),
+        None
+    );
     let burst_csv = csv_for_check(
         CheckId::BurstableCreditPremium,
         &burst,
@@ -629,8 +645,16 @@ fn public_policy_ids_case(
     );
     let all_outcomes = wec203::assess_all(&burst);
     ensure_eq!(all_outcomes.len(), 2);
-    ensure!(all_outcomes.iter().any(|outcome| outcome.check_id == CheckId::LegacyGenerationPriceGap));
-    ensure!(all_outcomes.iter().any(|outcome| outcome.check_id == CheckId::BurstableCreditPremium));
+    ensure!(
+        all_outcomes
+            .iter()
+            .any(|outcome| outcome.check_id == CheckId::LegacyGenerationPriceGap)
+    );
+    ensure!(
+        all_outcomes
+            .iter()
+            .any(|outcome| outcome.check_id == CheckId::BurstableCreditPremium)
+    );
     ensure_eq!(
         wec203::assess_one(CheckId::LegacyGenerationPriceGap, &burst).classification,
         Classification::NotEligible,
@@ -639,7 +663,8 @@ fn public_policy_ids_case(
 }
 
 #[test]
-fn public_policy_ids_minimized_regression_case_is_rejected_by_the_oracle() -> Result<(), Box<dyn Error>> {
+fn public_policy_ids_minimized_regression_case_is_rejected_by_the_oracle()
+-> Result<(), Box<dyn Error>> {
     public_policy_ids_case(28, 100, 100_000_000, false, false)
 }
 
@@ -734,8 +759,10 @@ fn check_table_and_registration_are_stable() -> Result<(), Box<dyn Error>> {
     ensure_eq!(wec203::registration_entries().len(), 2);
     let legacy = wec203::spec_for(CheckId::LegacyGenerationPriceGap);
     ensure_eq!(legacy.check_id.as_str(), "legacy-generation-price-gap");
+    let legacy_finding =
+        finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)?;
     ensure_eq!(
-        finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)?.rule_id(),
+        legacy_finding.rule_id(),
         b"aws.ec2.legacy_generation_price_gap",
     );
     ensure_eq!(legacy.source, "inventory+price-index");
@@ -750,8 +777,10 @@ fn check_table_and_registration_are_stable() -> Result<(), Box<dyn Error>> {
     ensure!(!legacy.remediation.is_empty());
     let burstable = wec203::spec_for(CheckId::BurstableCreditPremium);
     ensure_eq!(burstable.check_id.as_str(), "burstable-credit-premium");
+    let burstable_finding =
+        finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)?;
     ensure_eq!(
-        finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)?.rule_id(),
+        burstable_finding.rule_id(),
         b"aws.ec2.burstable_credit_premium",
     );
     ensure_eq!(burstable.source, "billing-ledger");
