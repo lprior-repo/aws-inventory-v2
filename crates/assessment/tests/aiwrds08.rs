@@ -84,7 +84,7 @@ fn offer_index(region: Region) -> PriceIndex {
                 "RDS-STORAGE-SKU": {
                     "RDS-STORAGE-SKU.ONDEMAND": {
                         "sku": "RDS-STORAGE-SKU",
-                        "offerTermCode": "ondemand",
+                        "offerTermCode": "ONDEMAND",
                         "effectiveDate": "2026-01-01",
                         "termAttributes": {},
                         "priceDimensions": {
