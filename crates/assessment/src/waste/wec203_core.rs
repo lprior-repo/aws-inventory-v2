@@ -135,12 +135,18 @@ wec203_core! {
         ArithmeticOverflow,
     }
 
+    #[cfg_attr(flux, flux::refined_by(kind: int, amount: int))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Classification {
+        #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[0, amount]))]
         Priced { savings_scaled: i128 },
+        #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[1, amount]))]
         BelowThreshold { delta_scaled: i128 },
+        #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[2, 0]))]
         NotAssessed(NotAssessedReason),
+        #[cfg_attr(flux, flux::variant(Classification[3, 0]))]
         NotEligible,
+        #[cfg_attr(flux, flux::variant(Classification[4, 0]))]
         Excluded,
     }
 
@@ -277,17 +283,19 @@ wec203_core! {
         }
     }
 
+    #[cfg_attr(flux, flux::sig(fn(hours: i128, lookback_scaled: i128) -> bool{v: v == (hours >= 0 && hours <= lookback_scaled)}))]
+    pub fn quantity_within_scaled_lookback(hours: i128, lookback_scaled: i128) -> bool {
+        hours >= 0 && hours <= lookback_scaled
+    }
+
     fn valid_quantities(
         hours: i128,
         lookback: i128,
     ) -> Result<i128, NotAssessedReason> {
-        if hours < 0 {
-            return Err(NotAssessedReason::InvalidQuantity);
-        }
         let lookback_scaled = lookback
             .checked_mul(MONEY_SCALE)
             .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-        if hours > lookback_scaled {
+        if !quantity_within_scaled_lookback(hours, lookback_scaled) {
             return Err(NotAssessedReason::InvalidQuantity);
         }
         Ok(lookback_scaled)
@@ -309,7 +317,10 @@ wec203_core! {
         Ok(target)
     }
 
-    fn delta_classification(delta: i128, threshold: i128) -> Classification {
+    #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification[
+        if delta > 0 && delta >= threshold { 0, delta } else { 1, delta }
+    ]))]
+    pub fn delta_classification(delta: i128, threshold: i128) -> Classification {
         if delta > 0 && delta >= threshold {
             Classification::Priced {
                 savings_scaled: delta,
@@ -320,6 +331,7 @@ wec203_core! {
             }
         }
     }
+
 
     fn legacy_classification(
         deployed: InstanceProfile,
@@ -356,11 +368,10 @@ wec203_core! {
         delta_classification(delta, config.savings_threshold_scaled)
     }
 
-    // The public evidence contract carries an unbound caller amount and hours,
-    // not a CUR record tied to this deployed subject and observed period.
-    // Until that authority is represented in EvidenceFacts, neither value may
-    // authorize a billing premium.
-    fn burstable_classification(
+    // No EvidenceFacts shape carries an authoritative surplus-credit record
+    // bound to the deployed subject and window, so every input remains unpriced.
+    #[cfg_attr(flux, flux::sig(fn(facts: EvidenceFacts, config: PolicyConfig, lookback: i128) -> Classification[2, 0]))]
+    pub fn burstable_classification(
         _facts: EvidenceFacts,
         _config: PolicyConfig,
         _lookback: i128,
