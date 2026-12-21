@@ -6,6 +6,9 @@
 
 #[path = "ws308/core.rs"]
 mod core;
+#[cfg(not(inventory_verus))]
+#[path = "ws308/flux_core.rs"]
+mod flux_core;
 pub use core::{
     CheckId, Decision, DecisionReason, DeleteEvidence, DeleteObservation, Eligibility, StorageKind,
     classify,
@@ -459,31 +462,21 @@ pub fn assess<'a>(
     let Some(rate) = rate else {
         return Assessment::NotAssessed(NotAssessedReason::MissingRate);
     };
-    if rate.check_id != id {
-        return Assessment::NotAssessed(NotAssessedReason::RateMismatch);
-    }
-    if rate.period_day != deleted_at {
-        return Assessment::NotAssessed(NotAssessedReason::StaleRate);
+    if !flux_core::rate_is_compatible(
+        rate.check_id == id,
+        rate.period_day == deleted_at,
+        rate.rate.unit() == Unit::GBMonth,
+        rate.rate.amount().currency() == currency,
+    ) {
+        return Assessment::NotAssessed(if rate.period_day != deleted_at {
+            NotAssessedReason::StaleRate
+        } else {
+            NotAssessedReason::RateMismatch
+        });
     }
     let rate = rate.rate;
-    if rate.unit() != Unit::GBMonth || rate.amount().currency() != currency {
-        return Assessment::NotAssessed(NotAssessedReason::RateMismatch);
-    }
-    let denominator = (1_u128 << 30) * 30;
-    let Ok(days_short_u128) = u128::try_from(days_short) else {
-        return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
-    };
-    let numerator = u128::from(evidence.object_size_bytes)
-        .checked_mul(days_short_u128)
-        .and_then(|value| value.checked_mul(10_u128.pow(10)));
-    let Some(numerator) = numerator else {
-        return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
-    };
-    if numerator % denominator != 0 {
-        return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
-    }
-    let quantity_scaled = numerator / denominator;
-    let Ok(quantity_scaled) = i128::try_from(quantity_scaled) else {
+    let Some(quantity_scaled) = flux_core::scaled_gb_month(evidence.object_size_bytes, days_short)
+    else {
         return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
     };
     let quantity =
@@ -524,7 +517,11 @@ mod tests {
         Rate::new(
             crate::prices::p01::Money::new(100, currency()),
             Unit::GBMonth,
-            PriceDate { year: 2026, month: 1, day: 1 },
+            PriceDate {
+                year: 2026,
+                month: 1,
+                day: 1,
+            },
         )
     }
 
@@ -607,12 +604,7 @@ mod tests {
             "terms": {"OnDemand": sku_terms}
         }))
         .ok()?;
-        ingest_offer_file(
-            Partition::Aws,
-            Region::parse("us-east-1").ok()?,
-            &source,
-        )
-        .ok()
+        ingest_offer_file(Partition::Aws, Region::parse("us-east-1").ok()?, &source).ok()
     }
 
     #[test]
@@ -786,14 +778,18 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_evidence_is_not_double_counted_and_result_is_subject_bound() -> Result<(), BatchError> {
+    fn duplicate_evidence_is_not_double_counted_and_result_is_subject_bound()
+    -> Result<(), BatchError> {
         let item = evidence(StorageKind::StandardIa);
         let items = assess_batch(&[item, item], [Some(rate()); 5], currency())?;
         assert_eq!(items.len(), 1);
-        assert!(matches!(items.first(), Some(BatchItem {
-            check_id: Some(CheckId::StandardIaEarlyDelete),
-            result: Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence),
-        })));
+        assert!(matches!(
+            items.first(),
+            Some(BatchItem {
+                check_id: Some(CheckId::StandardIaEarlyDelete),
+                result: Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence),
+            })
+        ));
         let one = assess_batch(&[item], [Some(rate()); 5], currency())?;
         assert!(matches!(
             one.first().map(|item| item.result),

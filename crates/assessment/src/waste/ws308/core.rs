@@ -20,6 +20,7 @@ impl CheckId {
         Self::GlacierDeepArchiveEarlyDelete,
     ];
 
+    #[cfg_attr(flux, flux::sig(fn(self: CheckId) -> i64{v: 0 < v && v <= 180}))]
     pub const fn minimum_days(self) -> i64 {
         match self {
             Self::StandardIaEarlyDelete | Self::OneZoneIaEarlyDelete => 30,
@@ -56,14 +57,27 @@ impl StorageKind {
             Self::Other => None,
         }
     }
-}
 
+    /// Whether this storage class is covered by the selected billing check.
+    #[cfg_attr(flux, flux::sig(fn(self: StorageKind, id: CheckId) -> bool[v: v == (self.check_id() == Some(id))]))]
+    pub const fn matches_check(self, id: CheckId) -> bool {
+        self.check_id() == Some(id)
+    }
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteObservation {
     Missing,
     Observed,
     NotObserved,
+}
+
+impl DeleteObservation {
+    /// Whether an affirmative delete event was actually observed.
+    #[cfg_attr(flux, flux::sig(fn(self: DeleteObservation) -> bool[v: v == (self == DeleteObservation::Observed)]))]
+    pub const fn is_observed(self) -> bool {
+        matches!(self, Self::Observed)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -112,21 +126,36 @@ pub enum DecisionReason {
     ProtectedOrRetained,
 }
 
+/// Whether the observed duration falls strictly before the policy minimum.
+#[cfg_attr(flux, flux::sig(fn(minimum_days: i64, stored_days: i64) -> bool[v: v == (stored_days < minimum_days)]))]
+pub fn before_minimum(minimum_days: i64, stored_days: i64) -> bool {
+    stored_days < minimum_days
+}
+
+/// Positive shortfall after interval validation by `classify`.
+#[cfg_attr(flux, flux::sig(fn(minimum_days: i64, stored_days: i64{0 <= stored_days && stored_days < minimum_days}) -> i64[minimum_days - stored_days]))]
+pub fn shortfall_days(minimum_days: i64, stored_days: i64) -> i64 {
+    minimum_days - stored_days
+}
+
 /// Shared executable policy gate: pricing follows only a subject-bound Eligible result.
+#[cfg_attr(flux, flux::sig(fn(id: CheckId, evidence: DeleteEvidence<'a>) -> Decision<'a>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub fn classify<'a>(id: CheckId, evidence: DeleteEvidence<'a>) -> Decision<'a> {
-    if evidence.storage_kind.check_id() != Some(id) {
+    if !evidence.storage_kind.matches_check(id) {
         return Decision::NoMatch;
     }
     if !evidence.dependency_scope_complete {
         return Decision::NotAssessed(DecisionReason::MissingDependencyScope);
     }
-    match evidence.delete_observation {
-        DeleteObservation::Missing => {
-            return Decision::NotAssessed(DecisionReason::MissingDeleteObservation);
+    if !evidence.delete_observation.is_observed() {
+        match evidence.delete_observation {
+            DeleteObservation::Missing => {
+                return Decision::NotAssessed(DecisionReason::MissingDeleteObservation);
+            }
+            DeleteObservation::NotObserved => return Decision::NoMatch,
+            DeleteObservation::Observed => {}
         }
-        DeleteObservation::NotObserved => return Decision::NoMatch,
-        DeleteObservation::Observed => {}
     }
     if evidence.subject.is_empty() {
         return Decision::NotAssessed(DecisionReason::MissingSubject);
@@ -156,7 +185,7 @@ pub fn classify<'a>(id: CheckId, evidence: DeleteEvidence<'a>) -> Decision<'a> {
     if evidence.protected_or_retained {
         return Decision::NotAssessed(DecisionReason::ProtectedOrRetained);
     }
-    if stored_days >= id.minimum_days() {
+    if !before_minimum(id.minimum_days(), stored_days) {
         return Decision::NoMatch;
     }
     Decision::Eligible(Eligibility {
@@ -164,6 +193,6 @@ pub fn classify<'a>(id: CheckId, evidence: DeleteEvidence<'a>) -> Decision<'a> {
         subject: evidence.subject,
         evidence_reference: evidence.evidence_reference,
         period_day: deleted_at,
-        days_short: id.minimum_days() - stored_days,
+        days_short: shortfall_days(id.minimum_days(), stored_days),
     })
 }
