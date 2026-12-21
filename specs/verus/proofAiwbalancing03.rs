@@ -80,7 +80,7 @@ pub open spec fn target_request(hours: i128, attachments: u64) -> Request {
     }
 }
 
-pub open spec fn capacity_request(hours: i128, available: u16) -> Request {
+pub open spec fn capacity_request_with_total(hours: i128, total: u16, available: u16) -> Request {
     Request {
         check: CheckId::UnusedCapacityReservation,
         evidence: Evidence {
@@ -93,7 +93,7 @@ pub open spec fn capacity_request(hours: i128, available: u16) -> Request {
             dependency_scope: Some(DependencyScope { scope: 77, complete: true }),
             signal: Some(
                 Signal::CapacityReservation {
-                    total_instances: Some(4),
+                    total_instances: Some(total),
                     max_available_instances: Some(available),
                     unused_instance_hours: Some(hours),
                     instance_type: Some(M5_LARGE_INSTANCE_TYPE),
@@ -104,6 +104,10 @@ pub open spec fn capacity_request(hours: i128, available: u16) -> Request {
             protection: Protection::None,
         },
     }
+}
+
+pub open spec fn capacity_request(hours: i128, available: u16) -> Request {
+    capacity_request_with_total(hours, 4, available)
 }
 
 pub open spec fn witness_date() -> PriceDate {
@@ -321,6 +325,14 @@ fn witness_threshold_and_price_boundaries() {
         LOOKBACK_SCALED_HOURS,
         1,
     ));
+
+    let zero_available_positive = capacity_request_with_total(SCALE as i128, 1, 0);
+    let zero_available_positive_result = evaluate(zero_available_positive, None);
+    assert(zero_available_positive_result == evaluate_spec(zero_available_positive, None));
+    assert(zero_available_positive_result.decision == Decision::Unknown(
+        UnknownReason::ConflictingEvidence,
+    ));
+
     let excessive_available_hours = capacity_request(4 * LOOKBACK_SCALED_HOURS, 1);
     assert(evaluate(excessive_available_hours, None) == evaluate_spec(
         excessive_available_hours,

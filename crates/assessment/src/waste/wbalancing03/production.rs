@@ -8,18 +8,18 @@ use crate::evidence::view::{
     ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::prices::p01::{
-    Currency, DecimalScaled, PriceDate as ProductionPriceDate, Rate, Unit as ProductionUnit,
-    UsageQuantity, price_quantity,
+    price_quantity, Currency, DecimalScaled, PriceDate as ProductionPriceDate, Rate,
+    Unit as ProductionUnit, UsageQuantity,
 };
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p04::{
-    EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, price_ec2_hours,
+    price_ec2_hours, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, EC2_FAMILY,
 };
 use crate::report::csv::savings::{
-    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
-    encode_savings_csv,
+    encode_savings_csv, BillingPeriod, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput,
 };
-use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+use crate::report::redaction::{share_view, RedactionError, RedactionPolicy};
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region as InventoryRegion, ResourceId, ResourceKey, ScopeKey,
     ScopeOutcome, ServiceId,

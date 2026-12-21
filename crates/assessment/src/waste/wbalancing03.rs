@@ -13,9 +13,9 @@ use vstd::prelude::*;
 #[path = "wbalancing03/flux_core.rs"]
 mod balancing_kernel;
 use balancing_kernel::{
-    CAPACITY_RESERVATION_THRESHOLD, TARGET_GROUP_THRESHOLD, capacity_quantity_within,
-    capacity_reservation_threshold_reached, interval_matches, scope_matches,
-    target_group_quantity_within, target_group_threshold_reached,
+    capacity_quantity_within, capacity_reservation_threshold_reached, interval_matches,
+    scope_matches, target_group_quantity_within, target_group_threshold_reached,
+    CAPACITY_RESERVATION_THRESHOLD, TARGET_GROUP_THRESHOLD,
 };
 pub use balancing_kernel::{LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE};
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -599,10 +599,12 @@ verus! {
                         }
                         (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) => {
                             let maximum = (available as i128) * LOOKBACK_SCALED_HOURS;
-                            if total == 0 || available > total || hours < 0 || hours > maximum {
+                            if total == 0 || available > total || hours < 0 {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if (available == 0) != (hours == 0) {
                                 Err(unknown_spec(request, UnknownReason::ConflictingEvidence))
+                            } else if hours > maximum {
+                                Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if available == 0 {
                                 Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
                             } else if hours <= 0 || hours < policy.threshold {
@@ -873,13 +875,14 @@ fn validate_complete(
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            if !balancing_kernel::capacity_reservation_counts_valid(total, available)
-                || !capacity_quantity_within(hours, available)
-            {
+            if !balancing_kernel::capacity_reservation_counts_valid(total, available) || hours < 0 {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
             if !balancing_kernel::capacity_reservation_counts_agree(available, hours) {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
+            }
+            if !capacity_quantity_within(hours, available) {
+                return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
             if !balancing_kernel::capacity_reservation_is_idle(available, hours) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));

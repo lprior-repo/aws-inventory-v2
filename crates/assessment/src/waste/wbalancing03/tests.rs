@@ -1,7 +1,7 @@
 use super::*;
 use crate::evidence::fact::EvidenceReference;
 use crate::prices::p01::PriceDate as ProductionPriceDate;
-use crate::prices::p02::{PriceIndex, ingest_offer_file};
+use crate::prices::p02::{ingest_offer_file, PriceIndex};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use std::error::Error;
@@ -513,8 +513,8 @@ fn deployed_examples_price_only_their_own_id_and_evidence() -> Result<(), Box<dy
 }
 
 #[test]
-fn real_public_consumer_uses_production_pricing_and_repeats_without_double_counting()
--> Result<(), Box<dyn Error>> {
+fn real_public_consumer_uses_production_pricing_and_repeats_without_double_counting(
+) -> Result<(), Box<dyn Error>> {
     let target_request = target(LOOKBACK_SCALED_HOURS);
     let target_price = price(target_request, SCALE)?;
     let target_result = consume(target_request, Some(target_price));
@@ -565,6 +565,34 @@ fn capacity_maximum_uses_available_instances_not_total_instances() -> Result<(),
 }
 
 #[test]
+fn zero_available_positive_hours_conflict_survives_public_consume() -> Result<(), Box<dyn Error>> {
+    let mut request = capacity(SCALE);
+    let signal = request
+        .evidence
+        .signal
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("capacity fixture lacks signal evidence"))?;
+    let Signal::CapacityReservation {
+        total_instances,
+        max_available_instances,
+        ..
+    } = signal
+    else {
+        return Err(std::io::Error::other("capacity fixture has the wrong signal").into());
+    };
+    *total_instances = Some(1);
+    *max_available_instances = Some(0);
+
+    let result = consume(request, None);
+    assert_eq!(
+        result.decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    assert_eq!(amount(result), None);
+    Ok(())
+}
+
+#[test]
 fn batch_deduplicates_identical_subjects_across_identity_sort_keys() -> Result<(), Box<dyn Error>> {
     let east = target(24 * SCALE);
     let mut west = east;
@@ -601,8 +629,8 @@ fn batch_deduplicates_identical_subjects_across_identity_sort_keys() -> Result<(
 }
 
 #[test]
-fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches()
--> Result<(), Box<dyn Error>> {
+fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches(
+) -> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
     let evidence = evidence_reference();
     assert_eq!(
@@ -693,8 +721,8 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches()
 }
 
 #[test]
-fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows()
--> Result<(), Box<dyn Error>> {
+fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
+) -> Result<(), Box<dyn Error>> {
     let target_request = target(24 * SCALE);
     let capacity_request = capacity(24 * SCALE);
     let requests = [
@@ -834,12 +862,10 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
             "123456789012,12.00,USD,weekly,known\r\n"
         )
     );
-    assert!(
-        result
-            .publications
-            .iter()
-            .all(|publication| { publication.csv.contains(",USD,weekly,known\r\n") })
-    );
+    assert!(result
+        .publications
+        .iter()
+        .all(|publication| { publication.csv.contains(",USD,weekly,known\r\n") }));
 
     let missing = Request {
         evidence: Evidence {
@@ -934,11 +960,9 @@ fn production_consumer_preserves_fractional_p02_prices() -> Result<(), Box<dyn E
         evidence_reference(),
     )?;
     assert_eq!(published.usd_micros, 2_304_000);
-    assert!(
-        published
-            .csv
-            .contains("123456789012,2.304,USD,weekly,known\r\n")
-    );
+    assert!(published
+        .csv
+        .contains("123456789012,2.304,USD,weekly,known\r\n"));
     Ok(())
 }
 
@@ -1088,16 +1112,16 @@ fn assert_insufficient_controls(request: Request) -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
-fn removed_fields_intervals_and_dependency_scopes_are_unknown_for_both_ids()
--> Result<(), Box<dyn Error>> {
+fn removed_fields_intervals_and_dependency_scopes_are_unknown_for_both_ids(
+) -> Result<(), Box<dyn Error>> {
     assert_insufficient_controls(target(LOOKBACK_SCALED_HOURS))?;
     assert_insufficient_controls(capacity(24 * SCALE))?;
     Ok(())
 }
 
 #[test]
-fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_exact()
--> Result<(), Box<dyn Error>> {
+fn rejected_case_immediately_after_success_has_no_stale_result_and_recovery_is_exact(
+) -> Result<(), Box<dyn Error>> {
     let valid = target(LOOKBACK_SCALED_HOURS);
     let valid_price = price(valid, SCALE)?;
     let accepted = consume(valid, Some(valid_price));
@@ -1151,8 +1175,8 @@ fn exact_threshold_either_side_is_deterministic_for_both_ids() -> Result<(), Box
 }
 
 #[test]
-fn duplicates_collapse_reordering_is_canonical_and_conflicts_publish_no_prefix()
--> Result<(), Box<dyn Error>> {
+fn duplicates_collapse_reordering_is_canonical_and_conflicts_publish_no_prefix(
+) -> Result<(), Box<dyn Error>> {
     let mut first = target(24 * SCALE);
     let Some(subject) = first.evidence.subject.as_mut() else {
         return Err(std::io::Error::other("target fixture lacks subject evidence").into());
@@ -1278,8 +1302,8 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() -> Result<(), B
 }
 
 #[test]
-fn production_price_resolution_rejects_sku_region_currency_and_date_then_recovers()
--> Result<(), Box<dyn Error>> {
+fn production_price_resolution_rejects_sku_region_currency_and_date_then_recovers(
+) -> Result<(), Box<dyn Error>> {
     let request = target(24 * SCALE);
     let date = ProductionPriceDate::new(2026, 12, 19)
         .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
@@ -1417,8 +1441,8 @@ fn capacity_without_any_required_quote_dimension_stays_unknown() -> Result<(), B
 }
 
 #[test]
-fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary()
--> Result<(), Box<dyn Error>> {
+fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary(
+) -> Result<(), Box<dyn Error>> {
     let request = capacity(24 * SCALE);
     let resolved = price(request, SCALE / 2)?;
     let context = PublicationContext {
@@ -1536,8 +1560,8 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
 }
 
 #[test]
-fn capacity_missing_signal_after_success_rejects_without_publication_and_recovers()
--> Result<(), Box<dyn Error>> {
+fn capacity_missing_signal_after_success_rejects_without_publication_and_recovers(
+) -> Result<(), Box<dyn Error>> {
     let request = capacity(24 * SCALE);
     let resolved = price(request, SCALE / 2)?;
     let context = PublicationContext {

@@ -106,6 +106,8 @@ ActiveTarget == Input(TargetID, 0, 1, LookbackQuantity)
 ActiveCapacity == Input(CapacityID, 0, 0, 12 * Scale)
 ZeroTarget == Input(TargetID, 0, 0, 0)
 ConflictCapacity == Input(CapacityID, 0, 1, 1)
+ZeroAvailablePositiveHours == [CapacityInput EXCEPT
+    !.total_instances = 1, !.peak = 0, !.quantity = Scale, !.price_quantity = Scale]
 ProtectedTarget == [TargetAt EXCEPT !.protection = "retention"]
 WrongKind == [TargetAt EXCEPT !.subject_kind = "capacity"]
 MissingPrice == [TargetAt EXCEPT !.price_present = FALSE]
@@ -138,7 +140,7 @@ ZeroAmount == [TargetAt EXCEPT !.amount = 0]
 AllInputs == {TargetInput, CapacityInput, TargetBelow, TargetAt, TargetAbove,
     CapacityBelow, CapacityAt, CapacityAbove, CapacityAtAvailableMaximum, ExcessiveCapacity,
     NoInterval, NoSubject, NoScope, ActiveTarget, ActiveCapacity, ZeroTarget, ConflictCapacity,
-    ProtectedTarget, WrongKind, MissingPrice, BadQuote, BadAccount, BadResource,
+    ZeroAvailablePositiveHours, ProtectedTarget, WrongKind, MissingPrice, BadQuote, BadAccount, BadResource,
     BadPriceQuantity, BadInstanceType, BadPlatform, BadTenancy,
     NoInstanceType, NoPlatform, NoTenancy,
     BadObservationInterval, BadApiProvenance, BadSourceEvidenceReference,
@@ -204,14 +206,16 @@ Decision(input) ==
     ELSE IF ~IntervalValid(input) THEN [classification |-> "unknown", reason |-> "interval"]
     ELSE IF ~CapacityCountsValid(input)
          THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
-    ELSE IF input.quantity < 0 \/ input.quantity > MaximumQuantity(input)
+    ELSE IF input.quantity < 0
+         THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
+    ELSE IF input.check = CapacityID /\ ((input.peak = 0) # (input.quantity = 0))
+         THEN [classification |-> "unknown", reason |-> "conflict"]
+    ELSE IF input.quantity > MaximumQuantity(input)
          THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
     ELSE IF input.check = TargetID /\ input.peak > 0
          THEN [classification |-> "no-match", reason |-> "active"]
     ELSE IF input.check = TargetID /\ input.quantity = 0
          THEN [classification |-> "no-match", reason |-> "credible-zero"]
-    ELSE IF input.check = CapacityID /\ ((input.peak = 0) # (input.quantity = 0))
-         THEN [classification |-> "unknown", reason |-> "conflict"]
     ELSE IF input.check = CapacityID /\ input.peak = 0
          THEN [classification |-> "no-match", reason |-> "active"]
     ELSE IF input.quantity < Threshold(input.check)
@@ -407,6 +411,7 @@ NotAssessedHasNoSavings ==
     /\ Result(ActiveCapacity).classification = "no-match"
     /\ Result(ZeroTarget).reason = "credible-zero"
     /\ Result(ConflictCapacity).reason = "conflict"
+    /\ Result(ZeroAvailablePositiveHours).reason = "conflict"
 
 PricedSavingsEqualsQuote ==
     /\ \A input \in AllInputs :
