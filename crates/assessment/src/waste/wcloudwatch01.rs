@@ -2,8 +2,8 @@
 //! stale billed log storage.
 //!
 //! Pure, deterministic, table-driven; no I/O. Pricing is joined only on proven
-//! quantities: the resolved per-GiB monthly storage rate and the proven billed
-//! storage are supplied as evidence. Missing required evidence yields
+//! quantities: the resolved per-GiB monthly storage rate comes from an exact
+//! CloudWatch price quote, and proven billed storage is supplied as evidence. Missing required evidence yields
 //! [`Classification::NotAssessed`], never a zero, a negative, or a savings
 //! claim. A hygiene flag alone (indefinite retention with no proven billed
 //! bytes or resolved rate) never produces a billing claim — the priced
@@ -439,26 +439,93 @@ impl CloudWatchPolicy {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogRates {
-    pub storage_per_gib_month: Option<i128>,
+    storage_per_gib_month: Option<i128>,
     /// Observation period this rate was proven for.
-    pub storage_rate_period: u64,
+    storage_rate_period: u64,
+    currency: Option<Currency>,
+    unit: Option<Unit>,
+    rate_date: Option<crate::prices::p01::PriceDate>,
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogRateResolutionError {
+    InvalidQuoteAuthority,
+    InvalidRateAmount,
+}
+
+#[cfg(not(inventory_verus))]
 impl LogRates {
-    /// Resolved rate fixture at the shared fixture period; test and proof
-    /// builds only.
-    pub const fn resolved(storage_per_gib_month: i128) -> Self {
-        Self::resolved_for_period(storage_per_gib_month, FIXTURE_PERIOD)
+    /// Unresolved pricing is an explicit absence, never a scalar zero-rate
+    /// fallback. It remains useful when AWS pricing could not be resolved.
+    pub const fn unresolved(storage_rate_period: u64) -> Self {
+        Self {
+            storage_per_gib_month: None,
+            storage_rate_period,
+            currency: None,
+            unit: None,
+            rate_date: None,
+        }
     }
 
-    /// Resolved rate fixture pinned to an explicit period; test and proof
-    /// builds only.
-    pub const fn resolved_for_period(storage_per_gib_month: i128, storage_rate_period: u64) -> Self {
-        Self {
-            storage_per_gib_month: Some(storage_per_gib_month),
-            storage_rate_period,
+    /// Build billing authority only from an exact one-GiB-month CloudWatch
+    /// quote in the expected partition and region. The internal scalar is
+    /// normalized to major currency units after checking the typed quote.
+    pub fn from_quote(
+        quote: crate::prices::quote::PricedItemRate<'_, '_>,
+        quantity: UsageQuantity,
+        expected_region: &Region,
+        storage_rate_period: u64,
+    ) -> Result<Self, LogRateResolutionError> {
+        let selected = quote.selected();
+        let priced = quote.priced();
+        let money = priced.amount();
+        let canonical_rate = selected
+            .rate()
+            .as_rate()
+            .ok_or(LogRateResolutionError::InvalidQuoteAuthority)?;
+        let recomputed = crate::prices::p01::price_quantity(canonical_rate, quantity)
+            .map_err(|_| LogRateResolutionError::InvalidQuoteAuthority)?;
+        let exact_cloudwatch_dimensions = selected.offer().dimensions().len() == 2
+            && selected.offer().dimensions().iter().any(
+            |(key, value)| key == "servicecode" && value == "AmazonCloudWatch",
+        ) && selected.offer().dimensions().iter().any(
+            |(key, value)| key == "regionCode" && value == expected_region.as_str(),
+        );
+        let exact_quote = selected.source().partition() == Partition::Aws
+            && selected.source().region() == expected_region
+            && selected.offer().sku() == "CW-LOG-STORAGE"
+            && selected.candidate().sku == "CW-LOG-STORAGE"
+            && selected.candidate().dimension_code == "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+            && exact_cloudwatch_dimensions
+            && selected.rate().unit() == "GB-Mo"
+            && selected.rate().term_type() == "OnDemand"
+            && priced.unit() == Unit::GBMonth
+            && quantity.unit() == Unit::GBMonth
+            && quantity.amount().scaled_units() == 10_i128.pow(crate::prices::p01::MONEY_SCALE)
+            && money.amount().currency() == Currency::USD
+            && selected.rate().amount().currency() == Currency::USD
+            && money.rate_date() == selected.rate().rate_date()
+            && recomputed == money;
+        if !exact_quote {
+            return Err(LogRateResolutionError::InvalidQuoteAuthority);
         }
+        let scaled_rate = money.amount().scaled_units();
+        let currency_scale = 10_i128.pow(crate::prices::p01::MONEY_SCALE);
+        let rate = scaled_rate
+            .checked_div(currency_scale)
+            .filter(|_| scaled_rate % currency_scale == 0)
+            .ok_or(LogRateResolutionError::InvalidRateAmount)?;
+        if rate < 0 {
+            return Err(LogRateResolutionError::InvalidRateAmount);
+        }
+        Ok(Self {
+            storage_per_gib_month: Some(rate),
+            storage_rate_period,
+            currency: Some(money.amount().currency()),
+            unit: Some(money.unit()),
+            rate_date: Some(money.rate_date()),
+        })
     }
 }
 
@@ -534,7 +601,11 @@ pub(crate) fn checked_monthly_cost(
         Some(rate) => rate,
         None => return Err(NotAssessedReason::MissingRate),
     };
-    if rate < 0 {
+    if rate < 0
+        || rates.currency != Some(Currency::USD)
+        || rates.unit != Some(Unit::GBMonth)
+        || rates.rate_date.is_none()
+    {
         return Err(NotAssessedReason::InvalidRate);
     }
     match ev.storage_gib.checked_mul(rate) {

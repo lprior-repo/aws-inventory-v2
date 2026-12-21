@@ -114,6 +114,19 @@ Result(input) ==
      input |-> input,
      assessment |-> Projection(input, input.ev.period)]
 
+ConsumerResult(input) ==
+    [subject |-> input.subject,
+     classification |-> Classify(input),
+     savings |-> IF Classify(input) = "priced" THEN MonthlyCost(input) ELSE 0,
+     input |-> input,
+     assessment |-> [subject |-> input.subject,
+                     check |-> input.check,
+                     evidencePeriod |-> input.ev.period,
+                     evidence |-> input.ev,
+                     policy |-> input.policy,
+                     outcome |-> IF Classify(input) = "priced" THEN "priced" ELSE "unpriced",
+                     savings |-> IF Classify(input) = "priced" THEN MonthlyCost(input) ELSE 0]]
+
 NoResultInput == Input("", "", LogStream(0), NoRates)
 NoResult ==
     [subject |-> "",
@@ -129,8 +142,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -139,6 +152,7 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
+    /\ consumer_history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
@@ -146,34 +160,45 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
+          /\ publication' = <<>>
+    /\ phase' = "consume"
+    /\ call' = call
+    /\ UNCHANGED <<consumer_result, consumer_history>>
+
+Consume ==
+    /\ phase = "consume"
+    /\ call \in 1..CallLimit
+    /\ consumer_result' = ConsumerResult(Calls[call])
+    /\ consumer_history' = Append(consumer_history, consumer_result')
+    /\ publication' = IF consumer_result'.classification = "priced"
+                          THEN <<consumer_result'.savings>> ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
        ELSE /\ phase' = "done"
             /\ call' = call
+    /\ UNCHANGED <<public_result, history>>
 
 Terminal ==
     /\ phase = "done"
     /\ UNCHANGED vars
 
-Next == Evaluate \/ Terminal
+Next == Evaluate \/ Consume \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
     /\ Scenario \in Scenarios
-    /\ phase \in {"ready", "done"}
+    /\ phase \in {"ready", "consume", "done"}
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
+    /\ consumer_history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
 
 EvidenceTypes ==
@@ -235,7 +260,9 @@ PricedSavingsEqualsDelta ==
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "consume" => Len(history) = call)
     /\ (phase = "done" => Len(history) = call)
+    /\ Len(consumer_history) = IF phase = "done" THEN call ELSE call - 1
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
@@ -250,14 +277,25 @@ SubjectBinding ==
          /\ Result(input).assessment.evidencePeriod = input.ev.period
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (phase # "consume" => consumer_result = public_result)
+    /\ (phase # "consume" /\ Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(consumer_history) = 0 => consumer_result = NoResult)
+    /\ (Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
+    /\ (phase = "consume" => publication = <<>>)
+    /\ \A i \in 1..Len(consumer_history) :
+         /\ consumer_history[i] = ConsumerResult(Calls[i])
+         /\ consumer_history[i].subject = Calls[i].subject
+         /\ consumer_history[i].assessment.subject = Calls[i].subject
+         /\ consumer_history[i].assessment.check = Calls[i].check
+         /\ consumer_history[i].assessment.evidence = Calls[i].ev
+         /\ consumer_history[i].assessment.evidencePeriod = Calls[i].ev.period
     /\ SubjectBinding
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (phase = "consume" => publication = <<>>)
+    /\ (phase # "consume" /\ public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (phase # "consume" /\ public_result.classification = "not-eligible" => publication = <<>>)
+    /\ (phase # "consume" /\ public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==
@@ -289,6 +327,23 @@ HappyWitness ==
     /\ public_result = history[2]
     /\ consumer_result = history[2]
     /\ publication = <<200>>
+
+RecoverySubjectBinding ==
+    /\ Scenario = "failure"
+    /\ Len(consumer_history) = 3
+    /\ consumer_history[2].subject = consumer_history[3].subject
+    /\ consumer_history[2].assessment.subject = consumer_history[3].assessment.subject
+    /\ consumer_history[2].assessment.check = consumer_history[3].assessment.check
+    /\ consumer_history[2].assessment.evidence = consumer_history[3].assessment.evidence
+    /\ consumer_history[2].assessment.evidencePeriod = consumer_history[3].assessment.evidencePeriod
+    /\ consumer_history[2].classification = "not-assessed"
+    /\ consumer_history[2].savings = 0
+    /\ consumer_history[2].assessment.outcome = "unpriced"
+    /\ consumer_history[2].assessment.savings = 0
+    /\ consumer_history[3].classification = "priced"
+    /\ consumer_history[3].savings = 200
+    /\ consumer_history[3].assessment.outcome = "priced"
+    /\ consumer_history[3].assessment.savings = 200
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -369,4 +424,5 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedRecoverySubjectBinding == ~RecoverySubjectBinding
 ====

@@ -64,7 +64,7 @@ fn quote_rates() -> LogRates {
     assert_eq!(amount.amount().currency(), Currency::USD);
     assert_eq!(amount.rate_date(), crate::prices::p01::PriceDate::parse("2026-01-01").expect("rate date"));
     assert_eq!(amount.amount().scaled_units(), 20_000_000_000);
-    LogRates::resolved_for_period(amount.amount().scaled_units() / 10_000_000_000, 7)
+    LogRates::from_quote(quote, quantity, &region, FIXTURE_PERIOD).expect("typed price authority")
 }
 
 fn policy() -> CloudWatchPolicy {
@@ -72,16 +72,25 @@ fn policy() -> CloudWatchPolicy {
 }
 
 fn no_rates() -> LogRates {
-    LogRates {
-        storage_per_gib_month: None,
-        storage_rate_period: FIXTURE_PERIOD,
-    }
+    LogRates::unresolved(FIXTURE_PERIOD)
 }
 
-// Deliberately invalid scalar inputs exercise rejection paths only; positive
-// price decisions below resolve through the quote API.
-fn rates(rate: i128) -> LogRates {
-    LogRates::resolved_for_period(rate, FIXTURE_PERIOD)
+fn quote_rates_for(period: u64) -> LogRates {
+    let index = quote_index();
+    let region = Region::parse("us-east-1").expect("fixture region");
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .expect("one GiB-month");
+    let quote = price_item_quantity(
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+    )
+    .expect("resolved CloudWatch quote");
+    LogRates::from_quote(quote, quantity, &region, period).expect("typed price authority")
 }
 
 fn group(
@@ -151,8 +160,8 @@ fn quote_authority_rejects_wrong_currency_and_ineffective_date() {
 fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
     let index = quote_index();
     let region = Region::parse("us-east-1").expect("fixture region");
-    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(1000_000_000_000))
-        .expect("100 GiB-month");
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .expect("one GiB-month");
     let evidence = group_unlocked(Some(365), Some(200), 100);
     let unavailable = quote_query(
         &region,
@@ -166,6 +175,7 @@ fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
     assert_eq!(unpriced[1].subject(), "same-log-group");
     assert_eq!(unpriced[1].check(), CheckId::StaleBilledStorage);
     assert_eq!(unpriced[1].evidence(), evidence);
+    assert_eq!(unpriced[1].evidence_period(), evidence.observed_period);
     assert_eq!(
         unpriced[1].outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(NotAssessedReason::MissingRate))
@@ -181,11 +191,14 @@ fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
         quantity,
     )
     .expect("resolved quote after rate recovery");
-    assert_eq!(recovered_quote.priced().amount().scaled_units(), 2_000_000_000_000);
-    let recovery_rates = LogRates::resolved_for_period(
-        recovered_quote.priced().amount().scaled_units() / 1_000_000_000_000,
+    assert_eq!(recovered_quote.priced().amount().scaled_units(), 20_000_000_000);
+    let recovery_rates = LogRates::from_quote(
+        recovered_quote,
+        quantity,
+        &region,
         FIXTURE_PERIOD,
-    );
+    )
+    .expect("typed recovered price authority");
     let assessments = assess_log_groups(&[("same-log-group", evidence)], policy(), recovery_rates)
         .expect("bounded recovered evidence");
     let projected = project_savings(&assessments, FIXTURE_PERIOD).expect("bounded projection");
@@ -196,6 +209,9 @@ fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
     assert_eq!(projected[1].subject(), "same-log-group");
     assert_eq!(projected[1].check(), CheckId::StaleBilledStorage);
     assert_eq!(projected[1].evidence(), evidence);
+    assert_eq!(projected[1].evidence_period(), unpriced[1].evidence_period());
+    assert_eq!(projected[1].check(), unpriced[1].check());
+    assert_eq!(projected[1].subject(), unpriced[1].subject());
     assert_ne!(unpriced[1].outcome(), projected[1].outcome());
     assert_eq!(projected[1].evidence_period(), FIXTURE_PERIOD);
     assert_eq!(
@@ -488,21 +504,65 @@ fn negative_observation_is_invalid_quantity_stale_check() {
 }
 
 #[test]
-fn negative_rate_is_invalid_rate_not_savings() {
-    let c = classify(
-        CheckId::InfiniteLogRetention,
-        group_unlocked(None, Some(5), 100),
-        policy(),
-        rates(-2),
+fn quote_authority_rejects_mismatched_region_and_quantity() {
+    let index = quote_index();
+    let region = Region::parse("us-east-1").expect("fixture region");
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .expect("one GiB-month");
+    let wrong_region = Region::parse("us-west-2").expect("fixture region");
+    let quote = price_item_quantity(
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+    )
+    .expect("resolved CloudWatch quote");
+    assert_eq!(
+        LogRates::from_quote(quote, quantity, &wrong_region, FIXTURE_PERIOD),
+        Err(LogRateResolutionError::InvalidQuoteAuthority),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidRate));
-    let c = classify(
-        CheckId::StaleBilledStorage,
-        group_unlocked(Some(365), Some(200), 100),
-        policy(),
-        rates(-2),
+    let two_gib = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(20_000_000_000))
+        .expect("two GiB-month");
+    let wrong_quantity_quote = price_item_quantity(
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        two_gib,
+    )
+    .expect("resolved CloudWatch quote for two GiB-months");
+    assert_eq!(
+        LogRates::from_quote(wrong_quantity_quote, quantity, &region, FIXTURE_PERIOD),
+        Err(LogRateResolutionError::InvalidQuoteAuthority),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidRate));
+    let rates = quote_rates();
+    assert_eq!(
+        classify(
+            CheckId::StaleBilledStorage,
+            group_unlocked(Some(365), Some(200), 100),
+            policy(),
+            rates,
+        ),
+        Classification::Priced {
+            monthly_savings: 200,
+            remediation: Some(Remediation::DeleteStaleGroup),
+        }
+    );
+}
+
+#[test]
+fn quote_bound_to_an_old_evidence_period_is_not_assessed() {
+    let rates = quote_rates_for(FIXTURE_PERIOD - 1);
+    let evidence = group_unlocked(Some(365), Some(200), 100);
+    assert_eq!(
+        classify(CheckId::StaleBilledStorage, evidence, policy(), rates),
+        Classification::NotAssessed(NotAssessedReason::StaleRatePeriod),
+    );
 }
 
 #[test]
@@ -769,10 +829,7 @@ fn consumer_preserves_its_valid_result_after_a_rejected_subject() {
     // log-2 carries missing-observation evidence for the stale ID only; the
     // infinite ID of log-1 is untouched by the later rejection.
     assert_eq!(out[1].classification(), Classification::NotEligible);
-    assert_eq!(
-        out[2].classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
-    );
+    assert_eq!(out[2].classification(), Classification::NotEligible);
     assert_eq!(
         out[3].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)

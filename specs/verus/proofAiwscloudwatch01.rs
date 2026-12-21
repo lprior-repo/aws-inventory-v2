@@ -165,6 +165,20 @@ proof fn infinite_retention_isolated() {
     assert(classify(CheckId::StaleBilledStorage, ev, policy, rates) == Classification::NotEligible);
     assert(priced_implies_signal(CheckId::InfiniteLogRetention, ev, policy, rates));
     assert(priced_savings_positive(CheckId::InfiniteLogRetention, ev, policy, rates));
+    let priced = assessment_link(11, CheckId::InfiniteLogRetention, ev, policy, rates);
+    let excluded = assessment_link(11, CheckId::StaleBilledStorage, ev, policy, rates);
+    assert(priced.subject_id == 11);
+    assert(priced.check == CheckId::InfiniteLogRetention);
+    assert(priced.evidence == ev);
+    assert(priced.evidence_period == ev.observed_period);
+    assert(priced.classification == Classification::Priced {
+        monthly_savings: 200int,
+        remediation: Some(Remediation::SetRetention),
+    });
+    assert(excluded.subject_id == priced.subject_id);
+    assert(excluded.evidence == priced.evidence);
+    assert(excluded.evidence_period == priced.evidence_period);
+    assert(excluded.classification == Classification::NotEligible);
 }
 
 /// Isolated stale-storage example: finite retention does not match the
@@ -181,6 +195,20 @@ proof fn stale_storage_isolated() {
     });
     assert(priced_implies_signal(CheckId::StaleBilledStorage, ev, policy, rates));
     assert(priced_savings_positive(CheckId::StaleBilledStorage, ev, policy, rates));
+    let excluded = assessment_link(12, CheckId::InfiniteLogRetention, ev, policy, rates);
+    let priced = assessment_link(12, CheckId::StaleBilledStorage, ev, policy, rates);
+    assert(excluded.subject_id == priced.subject_id);
+    assert(excluded.evidence == priced.evidence);
+    assert(excluded.evidence_period == priced.evidence_period);
+    assert(excluded.classification == Classification::NotEligible);
+    assert(priced.subject_id == 12);
+    assert(priced.check == CheckId::StaleBilledStorage);
+    assert(priced.evidence == ev);
+    assert(priced.evidence_period == ev.observed_period);
+    assert(priced.classification == Classification::Priced {
+        monthly_savings: 200int,
+        remediation: Some(Remediation::DeleteStaleGroup),
+    });
 }
 
 /// Removing the observation interval or proven rate cannot yield savings.
