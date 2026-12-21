@@ -60,7 +60,8 @@ impl RdsRates {
         let dimension_names_unique = dimensions.iter().enumerate().all(|(index, (key, _))| {
             dimensions
                 .iter()
-                .skip(index + 1)
+                .skip(index)
+                .skip(1)
                 .all(|(other_key, _)| key != other_key)
         });
         if !dimension_names_unique {

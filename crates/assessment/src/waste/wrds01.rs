@@ -379,14 +379,7 @@ fn classify_impl(
     result == classify_zero_connection_spec(ev, policy, rates),
 ))]
 fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Classification {
-    if policy.retention_days < 0 {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_zero_connection_spec(ev, policy, rates));
-        }
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if policy.lookback_days <= 0 {
+    if policy.retention_days < 0 || policy.lookback_days <= 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -432,14 +425,7 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
     result == classify_low_cpu_spec(ev, policy, rates),
 ))]
 fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Classification {
-    if policy.retention_days < 0 {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_low_cpu_spec(ev, policy, rates));
-        }
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if policy.lookback_days <= 0 {
+    if policy.retention_days < 0 || policy.lookback_days <= 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)

@@ -23,6 +23,13 @@ const MONTHLY_MICROS: i128 = 70_080_000;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+fn panic_result<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("{error:?}"),
+    }
+}
+
 fn resource(subject: &str) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -120,14 +127,16 @@ fn resolved_rates(resource: &ResourceKey) -> TestResult<RdsRates> {
     let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, bytes)?;
     let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
     let dimensions = [("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")];
-    Ok(RdsRates::from_price_index(
+    RdsRates::from_price_index(
         &index,
         resource,
         "SKU-RDS",
         &dimensions,
         "SKU-RDS.term.hourly",
         at,
-    )?)
+    )
+    .map_err(|error| std::io::Error::other(format!("{error:?}")))
+    .map_err(Into::into)
 }
 
 fn zero_evidence(connections: i128, quantity: i128) -> RdsEvidence {
@@ -163,7 +172,7 @@ fn consume(
     assessment: &RdsAssessment,
     expected: Classification,
     expected_recommendations: usize,
-) -> TestResult<String> {
+) -> String {
     assert_eq!(assessment.items().len(), 1);
     let result = &assessment.items()[0];
     assert_eq!(result.classification, expected);
@@ -202,14 +211,14 @@ fn consume(
     let mut inputs = Vec::with_capacity(recommendations.len());
     let amount_texts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
     for (recommendation, amount_text) in recommendations.iter().zip(&amount_texts) {
-        if let Some(input) = savings_input(
+        if let Some(input) = panic_result(savings_input(
             view,
             assessment,
             recommendation,
             amount_text.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )? {
+        )) {
             inputs.push(input);
         }
     }
@@ -217,8 +226,8 @@ fn consume(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(view, &policy)?;
-    Ok(encode_savings_csv(view, &safe, &inputs)?)
+    let safe = panic_result(share_view(view, &policy));
+    panic_result(encode_savings_csv(view, &safe, &inputs))
 }
 
 fn exercise_public_consumer(
@@ -227,14 +236,14 @@ fn exercise_public_consumer(
     evidence_byte: u8,
     period: u64,
     expected_amount: &str,
-) -> TestResult<()> {
-    let key = resource(subject)?;
-    let finding = finding(check, subject, evidence_byte, period)?;
+) {
+    let key = panic_result(resource(subject));
+    let finding = panic_result(finding(check, subject, evidence_byte, period));
     let keys = [key.clone()];
     let findings = [&finding];
-    let view = view_for(&findings, &keys)?;
-    let rates = resolved_rates(&key)?;
-    let authority = rates.authority().expect("production price authority");
+    let view = panic_result(view_for(&findings, &keys));
+    let rates = panic_result(resolved_rates(&key));
+    let authority = panic_result(rates.authority().ok_or("missing production price authority"));
     assert_eq!(authority.resource(), &key);
     assert_eq!(authority.monthly_usd_micros(), MONTHLY_MICROS);
     assert!(rates.applies_to(&key));
@@ -274,14 +283,13 @@ fn exercise_public_consumer(
             monthly_savings: expected_cost,
         },
         1,
-    )?;
+    );
     assert_eq!(
         accepted_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
     );
-
-    let other_key = resource("db-wrong-rate-scope")?;
-    let wrong_scope_rates = resolved_rates(&other_key)?;
+    let other_key = panic_result(resource("db-wrong-rate-scope"));
+    let wrong_scope_rates = panic_result(resolved_rates(&other_key));
     assert!(!wrong_scope_rates.applies_to(&key));
     let wrong_scope = assess_rds(
         &view,
@@ -305,7 +313,7 @@ fn exercise_public_consumer(
             &wrong_scope,
             Classification::NotAssessed(NotAssessedReason::InvalidBinding),
             1,
-        )?,
+        ),
         SAVINGS_CSV_HEADER
     );
     let recovered_scope = assess(vec![valid_input.clone()]);
@@ -321,7 +329,7 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        )?,
+        ),
         accepted_csv
     );
 
@@ -329,7 +337,7 @@ fn exercise_public_consumer(
     retained.age_days = policy.retention_days - 1;
     let retained_assessment = assess(vec![input(check, &key, &finding, retained)]);
     assert_eq!(
-        consume(&view, &retained_assessment, Classification::NotEligible, 0,)?,
+        consume(&view, &retained_assessment, Classification::NotEligible, 0),
         SAVINGS_CSV_HEADER
     );
 
@@ -344,7 +352,7 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        )?,
+        ),
         accepted_csv
     );
 
@@ -366,7 +374,7 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            )?,
+            ),
             accepted_csv
         );
     }
@@ -384,7 +392,7 @@ fn exercise_public_consumer(
                 monthly_savings: multiple_cost,
             },
             1,
-        )?,
+        ),
         format!("{SAVINGS_CSV_HEADER}123456789012,140.16,USD,monthly,known\r\n")
     );
     for quantity in [0, -1] {
@@ -403,7 +411,7 @@ fn exercise_public_consumer(
                 &invalid,
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 1,
-            )?,
+            ),
             SAVINGS_CSV_HEADER
         );
     }
@@ -431,7 +439,7 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            )?,
+            ),
             accepted_csv
         );
 
@@ -446,7 +454,7 @@ fn exercise_public_consumer(
                 &high_memory_assessment,
                 Classification::NotEligible,
                 0
-            )?,
+            ),
             SAVINGS_CSV_HEADER
         );
         let recovered = assess(vec![valid_input.clone()]);
@@ -459,12 +467,12 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost
                 },
                 1
-            )?,
+            ),
             accepted_csv
         );
     }
     assert_eq!(
-        consume(&view, &active_assessment, Classification::NotEligible, 0)?,
+        consume(&view, &active_assessment, Classification::NotEligible, 0),
         SAVINGS_CSV_HEADER
     );
 
@@ -480,7 +488,7 @@ fn exercise_public_consumer(
             &missing_assessment,
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
             1,
-        )?,
+        ),
         SAVINGS_CSV_HEADER
     );
 
@@ -505,7 +513,7 @@ fn exercise_public_consumer(
                 monthly_cost: expected_cost,
             },
             1,
-        )?,
+        ),
         SAVINGS_CSV_HEADER
     );
 
@@ -518,30 +526,29 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        )?,
+        ),
         accepted_csv
     );
-    Ok(())
 }
 
 #[test]
-fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
+fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() {
     exercise_public_consumer(
         CheckId::ZeroConnectionInstance,
         "db-zero-public",
         23,
         17,
         "70.080000",
-    )
+    );
 }
 
 #[test]
-fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
+fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() {
     exercise_public_consumer(
         CheckId::LowCpuMemoryHeadroom,
         "db-low-public",
         24,
         18,
         "70.080000",
-    )
+    );
 }

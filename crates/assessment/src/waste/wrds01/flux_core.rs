@@ -30,7 +30,16 @@ pub(crate) fn connections_nonzero(connections: i128) -> bool {
 #[cfg_attr(flux, flux::sig(fn(cpu_pct: i128, memory_pct: i128) -> bool[0 <= cpu_pct && cpu_pct <= 100 && 0 <= memory_pct && memory_pct <= 100]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (0 <= cpu_pct && cpu_pct <= 100 && 0 <= memory_pct && memory_pct <= 100),))]
 pub(crate) fn cpu_memory_percentages_valid(cpu_pct: i128, memory_pct: i128) -> bool {
-    cpu_pct >= 0 && cpu_pct <= 100 && memory_pct >= 0 && memory_pct <= 100
+    if cpu_pct < 0 {
+        return false;
+    }
+    if cpu_pct > 100 {
+        return false;
+    }
+    if memory_pct < 0 {
+        return false;
+    }
+    memory_pct <= 100
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu_pct: i128, memory_pct: i128, cpu_limit: i128, memory_limit: i128) -> bool[cpu_pct >= cpu_limit || memory_pct > memory_limit]))]
