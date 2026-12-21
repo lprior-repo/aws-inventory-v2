@@ -16,7 +16,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_assessment::waste::wcloudwatch02::{
     CheckId, Classification, CleanupSafety, CloudWatchEvidence, CloudWatchSavingsError,
     CloudWatchSavingsInput, DebugLogEvidence, DestinationIngestion, DuplicateIngestionEvidence,
-    EnvironmentTag, LinkCoverage, NotAssessedReason, SavingsCandidate,
+    EnvironmentTag, LinkCoverage, NotAssessedReason, ReplicationStatus, SavingsCandidate,
     classify_with_prices as quote_with_prices, encode_savings_candidates, publish_savings_batch,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -331,6 +331,7 @@ fn ingestion(groups: &[(i128, i128)]) -> DuplicateIngestionEvidence {
     DuplicateIngestionEvidence {
         primary_fingerprint: 7,
         link_coverage: LinkCoverage::Complete,
+        replication_status: ReplicationStatus::ConfirmedNotReplicated,
         observation_period_day: Some(100),
         destinations: groups
             .iter()

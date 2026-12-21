@@ -8,7 +8,8 @@
 //! period. Thresholds are strict versioned policy constants: debug retention
 //! flags only when the last event is strictly older than 30 days; duplicate
 //! ingestion flags only when at least two billed destinations share one source
-//! fingerprint inside one observation period.
+//! fingerprint inside one observation period and evidence confirms the
+//! destinations are not intentionally replicating logs.
 //!
 //! Pricing joins only proven quantities: a resolved per-GB-month CloudWatch
 //! quote bound to the regional SKU, rate dimension, currency and effective date.
@@ -22,7 +23,8 @@
 //! `OldDebugRetention`, ingestion evidence only under `DuplicateIngestion`,
 //! and only its own evidence and priced component are emitted. Exclusions:
 //! security/audit logs, intentionally replicated logs, and active retention
-//! exemptions are out of scope for these two IDs; remediation is owner-reviewed
+//! exemptions are out of scope for these two IDs; duplicate ingestion requires
+//! explicit replication status, and unknown status is not assessed. Remediation is owner-reviewed
 //! (shorten retention only after approval; verify sink parity and remove
 //! duplicate routing only by approved change), never executed here.
 
@@ -83,6 +85,15 @@ pub enum LinkCoverage {
     Partial,
 }
 
+/// Evidence-backed exclusion state for log-group replication.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplicationStatus {
+    ConfirmedNotReplicated,
+    IntentionallyReplicated,
+    Unknown,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -100,6 +111,8 @@ pub enum NotAssessedReason {
     ProtectionStateUnknown,
     ProtectedOrExempt,
     DuplicateDestination,
+    IntentionalReplicationExcluded,
+    MissingReplicationEvidence,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -137,6 +150,9 @@ pub struct DestinationIngestion {
 pub struct DuplicateIngestionEvidence {
     pub primary_fingerprint: i128,
     pub link_coverage: LinkCoverage,
+    /// Explicit evidence that this duplicate-ingestion candidate is not
+    /// excluded because the destinations intentionally replicate logs.
+    pub replication_status: ReplicationStatus,
     pub observation_period_day: Option<i128>,
     pub destinations: Vec<DestinationIngestion>,
 }
@@ -386,7 +402,12 @@ verus! {
         evidence: &DuplicateIngestionEvidence,
         rate: Option<i128>,
     ) -> Classification {
-        match evidence.observation_period_day {
+        if evidence.replication_status == ReplicationStatus::IntentionallyReplicated {
+            Classification::NotAssessed(NotAssessedReason::IntentionalReplicationExcluded)
+        } else if evidence.replication_status == ReplicationStatus::Unknown {
+            Classification::NotAssessed(NotAssessedReason::MissingReplicationEvidence)
+        } else {
+            match evidence.observation_period_day {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservationPeriod),
             Some(period) if period < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
             Some(period) => {
@@ -440,6 +461,7 @@ verus! {
                     }
                 }
             }
+        }
         }
     }
 
@@ -786,6 +808,15 @@ fn debug_classify(evidence: DebugLogEvidence, rate: Option<i128>) -> Classificat
     result == duplicate_classify_spec(evidence, rate),
 ))]
 fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>) -> Classification {
+    match evidence.replication_status {
+        ReplicationStatus::IntentionallyReplicated => {
+            return Classification::NotAssessed(NotAssessedReason::IntentionalReplicationExcluded);
+        }
+        ReplicationStatus::Unknown => {
+            return Classification::NotAssessed(NotAssessedReason::MissingReplicationEvidence);
+        }
+        ReplicationStatus::ConfirmedNotReplicated => {}
+    }
     let Some(period) = evidence.observation_period_day else {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationPeriod);
     };

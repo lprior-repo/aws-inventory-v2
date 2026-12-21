@@ -1,3 +1,5 @@
+use super::*;
+
 const RATE: i128 = 3;
 fn classify(check: CheckId, evidence: CloudWatchEvidence, rate: i128) -> Classification {
     classify_with_rate(check, evidence, Some(rate))
@@ -33,6 +35,7 @@ fn dup_ev(destinations: Vec<DestinationIngestion>) -> DuplicateIngestionEvidence
     DuplicateIngestionEvidence {
         primary_fingerprint: 7,
         link_coverage: LinkCoverage::Complete,
+        replication_status: ReplicationStatus::ConfirmedNotReplicated,
         observation_period_day: Some(100),
         destinations,
     }
@@ -311,6 +314,40 @@ fn duplicate_single_destination_is_below_threshold() {
             observed: 1,
             threshold: 2
         }
+    );
+}
+
+#[test]
+fn intentionally_replicated_ingestion_is_excluded_before_billing() {
+    let mut ev = dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 100, Some(1)),
+    ]);
+    ev.replication_status = ReplicationStatus::IntentionallyReplicated;
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            5,
+        ),
+        Classification::NotAssessed(NotAssessedReason::IntentionalReplicationExcluded)
+    );
+}
+
+#[test]
+fn unknown_replication_status_cannot_be_priced() {
+    let mut ev = dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 100, Some(1)),
+    ]);
+    ev.replication_status = ReplicationStatus::Unknown;
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            5,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingReplicationEvidence)
     );
 }
 

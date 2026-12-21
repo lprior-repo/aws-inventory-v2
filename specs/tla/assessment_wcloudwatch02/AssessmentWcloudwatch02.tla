@@ -14,6 +14,7 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 Checks == {"cloudwatch.old_debug_retention", "cloudwatch.duplicate_ingestion"}
 Tags == {"debug", "production", "staging", "missing"}
 Coverages == {"complete", "partial", "missing"}
+ReplicationStates == {"confirmed-not-replicated", "intentional", "unknown"}
 MissingRate == -1
 MissingObservation == -1
 PriceQuotes == {"missing", "USD", "EUR", "wrong-unit", "wrong-sku", "wrong-dimension", "stale", "unpublished", "future"}
@@ -26,8 +27,12 @@ DebugEv(tag, age, bytes, gb) ==
     [kind |-> "debug", tag |-> tag, age |-> age, bytes |-> bytes, gb |-> gb]
 Dest(id, fp, billed, period, gb) ==
     [id |-> id, fp |-> fp, billed |-> billed, period |-> period, gb |-> gb]
-DupEv(period, coverage, dests) ==
-    [kind |-> "dup", period |-> period, coverage |-> coverage, dests |-> dests]
+DupConfirmedEv(period, coverage, dests) ==
+    [kind |-> "dup", period |-> period, coverage |-> coverage,
+     replication |-> "confirmed-not-replicated", dests |-> dests]
+DupRepEv(period, coverage, dests, replication) ==
+    [kind |-> "dup", period |-> period, coverage |-> coverage,
+     replication |-> replication, dests |-> dests]
 MissingEv ==
     [kind |-> "missing"]
 
@@ -82,60 +87,70 @@ DebugInvalidAgeInput ==
      ev |-> DebugEv("debug", -1, 500, 2), rate |-> 3, quote |-> "USD"]
 DupInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupSingleInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete", <<Dest(1, 7, TRUE, 100, 2)>>),
+     ev |-> DupConfirmedEv(100, "complete", <<Dest(1, 7, TRUE, 100, 2)>>),
      rate |-> 4, quote |-> "USD"]
 DupDistinctFpInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 8, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupDifferentPeriodInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 99, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupUnbilledInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, FALSE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupMissingPeriodInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(MissingObservation, "complete",
+     ev |-> DupConfirmedEv(MissingObservation, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupPartialCoverageInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "partial",
+     ev |-> DupConfirmedEv(100, "partial",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 DupMissingRateInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> MissingRate, quote |-> "USD"]
+DupIntentionalReplicationInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupRepEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>, "intentional"),
+     rate |-> 4, quote |-> "USD"]
+DupUnknownReplicationInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupRepEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>, "unknown"),
+     rate |-> 4, quote |-> "USD"]
 DupThreeCopiesInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2),
                Dest(2, 7, TRUE, 100, 3),
                Dest(3, 7, TRUE, 100, 1)>>),
      rate |-> 5, quote |-> "USD"]
 DupDuplicateGroupInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2),
                Dest(2, 7, TRUE, 100, 1),
                Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 5, quote |-> "USD"]
 DupCrossMatchInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2),
                Dest(2, 7, TRUE, 99, 1),
                Dest(2, 8, TRUE, 100, 1)>>),
@@ -146,7 +161,7 @@ CrossDebugUnderDupInput ==
 CrossMatchedBatchInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      findingCheck |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2),
                Dest(2, 7, TRUE, 99, 1),
                Dest(3, 7, TRUE, 100, 1)>>),
@@ -155,7 +170,7 @@ CrossMatchedBatchInput ==
 CrossStaleBatchInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      findingCheck |-> "cloudwatch.duplicate_ingestion",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2),
                Dest(2, 7, TRUE, 100, 1),
                Dest(2, 7, TRUE, 100, 4)>>),
@@ -164,13 +179,13 @@ CrossStaleBatchInput ==
 CrossBoundFindingInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      findingCheck |-> "cloudwatch.old_debug_retention",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 
 CrossDupUnderDebugInput ==
     [check |-> "cloudwatch.old_debug_retention",
-     ev |-> DupEv(100, "complete",
+     ev |-> DupConfirmedEv(100, "complete",
              <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
      rate |-> 4, quote |-> "USD"]
 
@@ -179,7 +194,8 @@ AllInputs ==
      DebugProductionInput, DebugMissingRateInput, DebugInvalidAgeInput,
      DupInput, DupSingleInput, DupDistinctFpInput, DupDifferentPeriodInput,
      DupUnbilledInput, DupMissingPeriodInput, DupPartialCoverageInput,
-     DupMissingRateInput, DupThreeCopiesInput, DupDuplicateGroupInput,
+     DupMissingRateInput, DupIntentionalReplicationInput,
+     DupUnknownReplicationInput, DupThreeCopiesInput, DupDuplicateGroupInput,
      DupCrossMatchInput, DebugUnpricedInput, DebugEurInput,
      DebugUsdOutputEurQuoteInput, DebugWrongUnitInput,
      DebugWrongSkuInput, DebugWrongDimensionInput, DebugStaleInput, DebugUnpublishedInput,
@@ -230,6 +246,10 @@ IncrementalGb(ev) == MatchingGb(ev) - PrimaryGb(ev)
 Classify(input) ==
     IF ("findingCheck" \in DOMAIN input /\ input.findingCheck # input.check)
     THEN "unbound"
+    ELSE IF (input.check \notin Checks
+             \/ (input.check = "cloudwatch.old_debug_retention" /\ input.ev.kind = "dup")
+             \/ (input.check = "cloudwatch.duplicate_ingestion" /\ input.ev.kind = "debug"))
+    THEN "not-eligible"
     ELSE CASE input.ev.kind = "debug" ->
             IF input.ev.tag = "missing" THEN "not-assessed"
             ELSE IF input.ev.tag # "debug" THEN "not-eligible"
@@ -248,7 +268,9 @@ Classify(input) ==
             ELSE IF input.quote # "USD" THEN "not-assessed"
              ELSE "priced"
       [] input.ev.kind = "dup" ->
-            IF input.ev.period = MissingObservation THEN "not-assessed"
+            IF input.ev.replication = "intentional" THEN "not-assessed"
+            ELSE IF input.ev.replication = "unknown" THEN "not-assessed"
+            ELSE IF input.ev.period = MissingObservation THEN "not-assessed"
             ELSE IF input.ev.coverage # "complete" THEN "not-assessed"
             ELSE IF MatchingCount(input.ev) < DuplicateMinDestinations THEN "below-threshold"
             ELSE IF DuplicateGroupIds(input.ev) THEN "not-assessed"
@@ -355,7 +377,8 @@ EvidenceTypes ==
                /\ input.ev.gb \in {MissingObservation} \cup 0..1000)
          /\ (input.ev.kind = "dup" =>
                /\ input.ev.period \in {MissingObservation} \cup 0..1000
-               /\ input.ev.coverage \in Coverages)
+               /\ input.ev.coverage \in Coverages
+               /\ input.ev.replication \in ReplicationStates)
 
 DebugThresholdEitherSide ==
     \A age \in 0..1000 :
@@ -398,6 +421,10 @@ DuplicateThresholdEitherSide ==
     /\ DuplicateGroupIds(DupDuplicateGroupInput.ev)
     /\ Classify(DupDuplicateGroupInput) = "not-assessed"
     /\ PricedComponent(DupDuplicateGroupInput).quantity = 0
+    /\ Classify(DupIntentionalReplicationInput) = "not-assessed"
+    /\ PricedComponent(DupIntentionalReplicationInput).quantity = 0
+    /\ Classify(DupUnknownReplicationInput) = "not-assessed"
+    /\ PricedComponent(DupUnknownReplicationInput).quantity = 0
     /\ Classify(CrossStaleBatchInput) = "not-assessed"
     /\ PricedComponent(CrossStaleBatchInput).quantity = 0
     /\ DuplicateGroupIds(DupCrossMatchInput.ev) = FALSE

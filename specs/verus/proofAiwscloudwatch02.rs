@@ -16,12 +16,14 @@ pub open spec fn debug_ev(
     bytes: Option<i128>,
     gb: Option<i128>,
 ) -> CloudWatchEvidence {
-    CloudWatchEvidence::DebugLog(DebugLogEvidence {
-        environment_tag: tag,
-        last_event_age_days: age,
-        retained_bytes: bytes,
-        billed_gb_month: gb,
-    })
+    CloudWatchEvidence::DebugLog(
+        DebugLogEvidence {
+            environment_tag: tag,
+            last_event_age_days: age,
+            retained_bytes: bytes,
+            billed_gb_month: gb,
+        },
+    )
 }
 
 pub open spec fn dest(
@@ -42,17 +44,34 @@ pub open spec fn dest(
     }
 }
 
+pub open spec fn dup_ev_with_replication(
+    period: Option<i128>,
+    coverage: LinkCoverage,
+    replication_status: ReplicationStatus,
+    destinations: Vec<DestinationIngestion>,
+) -> DuplicateIngestionEvidence {
+    DuplicateIngestionEvidence {
+        primary_fingerprint: 7,
+        link_coverage: coverage,
+        replication_status,
+        observation_period_day: period,
+        destinations,
+    }
+}
+
 pub open spec fn dup_ev(
     period: Option<i128>,
     coverage: LinkCoverage,
     destinations: Vec<DestinationIngestion>,
 ) -> CloudWatchEvidence {
-    CloudWatchEvidence::Ingestion(DuplicateIngestionEvidence {
-        primary_fingerprint: 7,
-        link_coverage: coverage,
-        observation_period_day: period,
-        destinations,
-    })
+    CloudWatchEvidence::Ingestion(
+        dup_ev_with_replication(
+            period,
+            coverage,
+            ReplicationStatus::ConfirmedNotReplicated,
+            destinations,
+        ),
+    )
 }
 
 /// Debug evidence with tag Debug, age 31 (> 30), 500 bytes, 2 GB-month,
@@ -97,8 +116,8 @@ pub open spec fn debug_either_side(age: i128) -> bool {
 
 /// For every valid age, only the non-negative threshold side is below.
 proof fn witness_debug_either_side_symbolic() {
-    assert(forall|age: i128| debug_either_side(age)
-        == (0 <= age && age <= DEBUG_RETENTION_THRESHOLD_DAYS));
+    assert(forall|age: i128|
+        debug_either_side(age) == (0 <= age && age <= DEBUG_RETENTION_THRESHOLD_DAYS));
 }
 
 /// Production tag never prices: not eligible, no savings fabricated.
@@ -132,12 +151,7 @@ fn witness_negative_age_invalid() {
 fn witness_negative_retained_bytes_invalid() {
     assert(classify(
         CheckId::OldDebugRetention,
-        debug_ev(
-            Some(EnvironmentTag::Debug),
-            Some(31),
-            Some(-500),
-            Some(2),
-        ),
+        debug_ev(Some(EnvironmentTag::Debug), Some(31), Some(-500), Some(2)),
         Some(3),
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
@@ -155,12 +169,7 @@ fn witness_zero_retained_bytes_below_threshold() {
 fn witness_debug_overflow_not_assessed() {
     assert(classify(
         CheckId::OldDebugRetention,
-        debug_ev(
-            Some(EnvironmentTag::Debug),
-            Some(31),
-            Some(500),
-            Some(i128::MAX),
-        ),
+        debug_ev(Some(EnvironmentTag::Debug), Some(31), Some(500), Some(i128::MAX)),
         Some(i128::MAX),
     ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
 }
@@ -187,11 +196,7 @@ fn witness_duplicate_priced_incremental_once() {
 fn witness_duplicate_threshold_either_side() {
     assert(classify(
         CheckId::DuplicateIngestion,
-        dup_ev(
-            Some(100),
-            LinkCoverage::Complete,
-            vec![dest(1, 7, true, 100, 1000, Some(2))],
-        ),
+        dup_ev(Some(100), LinkCoverage::Complete, vec![dest(1, 7, true, 100, 1000, Some(2))]),
         Some(4),
     ) == Classification::BelowThreshold { observed: 1, threshold: 2 });
     assert(classify(
@@ -224,6 +229,36 @@ fn witness_repeated_destination_rejected() {
         ),
         Some(5),
     ) == Classification::NotAssessed(NotAssessedReason::DuplicateDestination));
+}
+
+/// Confirmed intentional replication is excluded before any quantity can be priced.
+fn witness_intentional_replication_excluded() {
+    let evidence = dup_ev_with_replication(
+        Some(100),
+        LinkCoverage::Complete,
+        ReplicationStatus::IntentionallyReplicated,
+        vec![
+            dest(1, 7, true, 100, 1000, Some(2)),
+            dest(2, 7, true, 100, 1000, Some(1)),
+        ],
+    );
+    assert(classify(CheckId::DuplicateIngestion, CloudWatchEvidence::Ingestion(evidence), Some(5))
+        == Classification::NotAssessed(NotAssessedReason::IntentionalReplicationExcluded));
+}
+
+/// Missing replication evidence cannot support a duplicate-ingestion claim.
+fn witness_unknown_replication_not_assessed() {
+    let evidence = dup_ev_with_replication(
+        Some(100),
+        LinkCoverage::Complete,
+        ReplicationStatus::Unknown,
+        vec![
+            dest(1, 7, true, 100, 1000, Some(2)),
+            dest(2, 7, true, 100, 1000, Some(1)),
+        ],
+    );
+    assert(classify(CheckId::DuplicateIngestion, CloudWatchEvidence::Ingestion(evidence), Some(5))
+        == Classification::NotAssessed(NotAssessedReason::MissingReplicationEvidence));
 }
 
 /// A different fingerprint never matches: below threshold, no pricing.
