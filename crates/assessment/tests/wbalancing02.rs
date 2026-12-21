@@ -361,6 +361,27 @@ fn table_ids_and_deployed_examples_are_isolated() {
         ),
         Classification::NotMatched
     );
+
+    for check in CheckId::ALL {
+        let (kind_only, signal_only) = match check {
+            CheckId::ZeroRequests => (
+                observation(BalancerKind::Network, Signal::Requests),
+                observation(BalancerKind::Application, Signal::Connections),
+            ),
+            CheckId::ZeroConnections => (
+                observation(BalancerKind::Application, Signal::Connections),
+                observation(BalancerKind::Network, Signal::Requests),
+            ),
+        };
+        assert_eq!(
+            classify(check, kind_only, pure_price(check)),
+            Classification::NotMatched
+        );
+        assert_eq!(
+            classify(check, signal_only, pure_price(check)),
+            Classification::NotMatched
+        );
+    }
 }
 
 #[test]
