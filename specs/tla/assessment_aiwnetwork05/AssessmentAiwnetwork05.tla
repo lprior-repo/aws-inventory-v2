@@ -111,8 +111,8 @@ IpamMissingSubject == [IpamValid EXCEPT !.subject = Missing]
 IpamMissingInterval == [IpamValid EXCEPT !.interval = Missing]
 IpamMissingScope == [IpamValid EXCEPT !.scope = Missing]
 EndpointMissingSubject == [EndpointValid EXCEPT !.subject = Missing]
-EndpointMissingInterval == [EndpointValid EXCEPT !.interval = Missing]
-EndpointMissingScope == [EndpointValid EXCEPT !.scope = Missing]
+EndpointMissingInterval == [EndpointValid EXCEPT !.subject = "endpoint-missing-interval", !.quantitySubject = "endpoint-missing-interval", !.interval = Missing]
+EndpointMissingScope == [EndpointValid EXCEPT !.subject = "endpoint-missing-scope", !.quantitySubject = "endpoint-missing-scope", !.scope = Missing]
 IpamInvalidInterval == [IpamValid EXCEPT !.interval = [start |-> 0, end |-> 0, asOf |-> 0]]
 EndpointStaleInterval == [EndpointValid EXCEPT !.interval = [start |-> 0, end |-> Hour, asOf |-> Hour + Lookback + 1]]
 IpamActive == [IpamValid EXCEPT !.signal = "associated"]
@@ -123,8 +123,9 @@ EndpointBelow == [EndpointValid EXCEPT !.price = 999999, !.subject = "endpoint-b
 EndpointAbove == [EndpointValid EXCEPT !.price = 1000001, !.subject = "endpoint-above", !.quantitySubject = "endpoint-above"]
 EndpointForeignPrice == [EndpointValid EXCEPT !.priceRegion = "us-west-2"]
 IpamConflict == [IpamValid EXCEPT !.scope = FALSE]
-IpamUnpriced == [IpamValid EXCEPT !.quantity = 2000]
+IpamQuantityDifferent == [IpamValid EXCEPT !.quantity = 2000]
 EndpointActiveSameKey == [EndpointValid EXCEPT !.signal = "one-eni"]
+EndpointRecovered == [EndpointValid EXCEPT !.subject = "endpoint-recovered", !.quantitySubject = "endpoint-recovered"]
 EndpointZero == [EndpointValid EXCEPT !.price = 0, !.subject = "endpoint-zero", !.quantitySubject = "endpoint-zero"]
 IpamProtected == [IpamValid EXCEPT !.protected = TRUE, !.subject = "ipam-protected", !.quantitySubject = "ipam-protected"]
 EndpointRetention == [EndpointValid EXCEPT !.retention = TRUE, !.subject = "endpoint-retention", !.quantitySubject = "endpoint-retention"]
@@ -137,12 +138,12 @@ EndpointQuantityZero == [EndpointValid EXCEPT !.quantity = 0]
 EndpointQuantityTwo == [EndpointValid EXCEPT !.quantity = 2]
 
 AllInputs == {
-    IpamValid, EndpointValid,
+    IpamValid, EndpointValid, EndpointRecovered,
     IpamMissingSubject, IpamMissingInterval, IpamMissingScope,
     EndpointMissingSubject, EndpointMissingInterval, EndpointMissingScope,
     IpamInvalidInterval, EndpointStaleInterval,     IpamActive, EndpointActive, EndpointActiveSameKey,
     IpamExact, EndpointExact, EndpointBelow, EndpointAbove,
-    IpamConflict, IpamUnpriced, EndpointZero, EndpointForeignPrice, IpamProtected,
+    IpamConflict, IpamQuantityDifferent, EndpointZero, EndpointForeignPrice, IpamProtected,
     EndpointRetention, EndpointWrongPriceUnit, EndpointFuturePrice, EndpointExpiringPrice,
     EndpointWrongQuantitySubject, IpamQuantityZero, EndpointQuantityZero, EndpointQuantityTwo
 }
@@ -233,11 +234,13 @@ Classification(input) ==
                                                               \/ ~ValidPriceInterval(input)
                                                               \/ ~ValidPriceScope(input)
                                                            THEN "unknown"
-                                                           ELSE IF Amount(input) = 0
-                                                                THEN "zero"
-                                                                ELSE IF Amount(input) >= Threshold
-                                                                     THEN "priced"
-                                                                     ELSE "no-match"
+                                                           ELSE IF input.id = IpamID
+                                                                THEN "unknown"
+                                                                ELSE IF Amount(input) = 0
+                                                                     THEN "zero"
+                                                                     ELSE IF Amount(input) >= Threshold
+                                                                          THEN "priced"
+                                                                          ELSE "no-match"
 
 EvidenceAvailable(input) == Classification(input) \in {"priced", "unpriced", "zero", "excluded"}
 NoEvidence == [subject |-> Missing, interval |-> Missing, unit |-> Missing, source |-> Missing, provenance |-> Missing, quantity |-> Missing, price |-> Missing, amount |-> Missing]
@@ -275,8 +278,8 @@ ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 
 Calls ==
     CASE Scenario = "happy" -> <<IpamValid, IpamValid, EndpointValid>>
-      [] Scenario = "failure" -> <<IpamValid, IpamMissingInterval>>
-      [] Scenario = "edge" -> <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected>>
+      [] Scenario = "failure" -> <<IpamValid, IpamMissingInterval, IpamMissingScope, IpamValid, EndpointValid, EndpointMissingInterval, EndpointRecovered, EndpointActiveSameKey>>
+      [] Scenario = "edge" -> <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected, EndpointValid, EndpointMissingInterval, EndpointMissingScope, EndpointRecovered, EndpointActiveSameKey>>
 CallLimit == Len(Calls)
 
 CallSet(sequence) == {sequence[index] : index \in 1..Len(sequence)}
@@ -446,17 +449,17 @@ PositiveIsolation ==
 UnknownZeroAndUnpricedAreDistinct ==
     /\ Classification(IpamMissingInterval) = "unknown"
     /\ Classification(EndpointZero) = "zero"
-    /\ Classification(IpamUnpriced) = "unpriced"
+    /\ Classification(IpamQuantityDifferent) = "unpriced"
     /\ Classification(IpamValid) = "unpriced"
     /\ Result(IpamValid).amount = Missing
     /\ Result(IpamValid).remediation = "review-release-ipam-allocation"
     /\ Result(IpamMissingInterval).savings = 0
     /\ Result(EndpointZero).savings = 0
-    /\ Result(IpamUnpriced).savings = 0
+    /\ Result(IpamQuantityDifferent).savings = 0
     /\ Result(IpamMissingInterval).amount = Missing
     /\ Result(EndpointZero).amount = 0
-    /\ Result(IpamUnpriced).amount = Missing
-    /\ Result(IpamUnpriced).remediation # "none"
+    /\ Result(IpamQuantityDifferent).amount = Missing
+    /\ Result(IpamQuantityDifferent).remediation # "none"
 
 ThresholdEitherSide ==
     /\ Amount(EndpointBelow) = 999999
@@ -471,7 +474,7 @@ ThresholdEitherSide ==
 
 QuantityThresholdEitherSide ==
     /\ Classification(IpamQuantityZero) = "no-match"
-    /\ Classification(IpamUnpriced) = "unpriced"
+    /\ Classification(IpamQuantityDifferent) = "unpriced"
     /\ Classification(EndpointQuantityZero) = "no-match"
     /\ Classification(EndpointQuantityTwo) = "no-match"
     /\ Classification(EndpointExact) = "priced"
@@ -556,11 +559,18 @@ RecoveryAndConflictWitness ==
     /\ BatchPublication(<<IpamValid>>) = {Item(IpamValid)}
     /\ BatchPublication(<<IpamValid, IpamConflict>>) = {ConflictItem(IpamValid)}
     /\ BatchPublication(<<IpamConflict, IpamValid>>) = {ConflictItem(IpamConflict)}
-    /\ BatchPublication(<<IpamUnpriced, IpamValid>>) = {ConflictItem(IpamUnpriced)}
-    /\ BatchPublication(<<IpamValid, IpamUnpriced>>) = {ConflictItem(IpamValid)}
+    /\ BatchPublication(<<IpamQuantityDifferent, IpamValid>>) = {ConflictItem(IpamQuantityDifferent)}
+    /\ BatchPublication(<<IpamValid, IpamQuantityDifferent>>) = {ConflictItem(IpamValid)}
     /\ BatchPublication(<<IpamValid, IpamMissingSubject>>) = {Item(IpamMissingSubject)}
     /\ BatchPublication(<<IpamMissingSubject, IpamValid>>) = {Item(IpamMissingSubject)}
     /\ BatchPublication(<<IpamValid, IpamValid>>) = {Item(IpamValid)}
+    /\ BatchPublication(<<EndpointMissingInterval>>) = {Item(EndpointMissingInterval)}
+    /\ BatchPublication(<<EndpointValid>>) = {Item(EndpointValid)}
+    /\ BatchPublication(<<EndpointValid, EndpointMissingInterval>>) = {ConflictItem(EndpointValid)}
+    /\ BatchPublication(<<EndpointMissingInterval, EndpointValid>>) = {ConflictItem(EndpointMissingInterval)}
+    /\ BatchPublication(<<EndpointActiveSameKey>>) = {Item(EndpointActiveSameKey)}
+    /\ BatchPublication(<<EndpointValid, EndpointActiveSameKey>>) = {NoMatchConflictItem(EndpointValid)}
+    /\ BatchPublication(<<EndpointActiveSameKey, EndpointValid>>) = {NoMatchConflictItem(EndpointActiveSameKey)}
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -578,21 +588,28 @@ HappyWitness ==
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ history = <<IpamValid, IpamMissingInterval>>
+    /\ history = <<IpamValid, IpamMissingInterval, IpamMissingScope, IpamValid, EndpointValid, EndpointMissingInterval, EndpointRecovered, EndpointActiveSameKey>>
     /\ Result(history[1]).classification = "unpriced"
-    /\ public_result = Result(IpamMissingInterval)
-    /\ public_result.classification = "unknown"
+    /\ Result(history[4]).classification = "unpriced"
+    /\ Result(history[5]).classification = "priced"
+    /\ Result(history[2]).classification = "unknown"
+    /\ Result(history[3]).classification = "unknown"
+    /\ Result(history[6]).classification = "unknown"
+    /\ Result(history[8]).classification = "no-match"
+    /\ public_result = Result(EndpointActiveSameKey)
+    /\ public_result.classification = "no-match"
     /\ public_result.savings = 0
-    /\ consumer_result = {ConflictItem(IpamValid)}
-    /\ \A item \in consumer_result : item.decision # "priced" /\ item.savings = 0
+    /\ consumer_result = {ConflictItem(IpamValid), NoMatchConflictItem(EndpointValid), Item(EndpointRecovered), Item(EndpointMissingInterval), Item(EndpointMissingScope)}
+    /\ consumer_result = BatchPublication(history)
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
-    /\ history = <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected>>
-    /\ consumer_result = {Item(EndpointExact), Item(EndpointBelow), Item(EndpointActive), Item(IpamProtected)}
-    /\ public_result = Result(IpamProtected)
-    /\ public_result.classification = "excluded"
+    /\ history = <<EndpointExact, EndpointBelow, EndpointActive, IpamProtected, EndpointValid, EndpointMissingInterval, EndpointMissingScope, EndpointRecovered, EndpointActiveSameKey>>
+    /\ consumer_result = {NoMatchConflictItem(EndpointExact), Item(EndpointBelow), Item(EndpointActive), Item(IpamProtected), Item(EndpointRecovered), Item(EndpointMissingInterval), Item(EndpointMissingScope)}
+    /\ public_result = Result(EndpointActiveSameKey)
+    /\ public_result.classification = "no-match"
+    /\ public_result.savings = 0
     /\ public_result.remediation = "none"
     /\ ThresholdEitherSide
     /\ QuantityThresholdEitherSide

@@ -108,7 +108,7 @@ pub open spec fn ipam() -> NetworkObservation<'static> {
         Some(true),
         Some(Signal::IpamAllocation { resource_id: Some(None) }),
         Some(ipam_quantity(1000)),
-        Some(aws_price(Unit::Address, 1000)),
+        None,
         false,
         false,
         false,
@@ -125,7 +125,7 @@ pub open spec fn ipam_missing_kind() -> NetworkObservation<'static> {
         Some(true),
         Some(Signal::IpamAllocation { resource_id: Some(None) }),
         Some(ipam_quantity(1000)),
-        Some(aws_price(Unit::Address, 1000)),
+        None,
         false,
         false,
         false,
@@ -139,10 +139,10 @@ pub open spec fn ipam_conflict() -> NetworkObservation<'static> {
         Some(NetworkKind::IpamPoolAllocation),
         Some(AwsSource::Ec2DescribeIpamPoolAllocations),
         Some(interval()),
-        Some(true),
+        Some(false),
         Some(Signal::IpamAllocation { resource_id: Some(None) }),
         Some(ipam_quantity(1000)),
-        Some(aws_price(Unit::Address, 2000)),
+        None,
         false,
         false,
         false,
@@ -222,19 +222,7 @@ fn exec_ipam() -> (result: NetworkObservation<'static>)
                 provenance: Provenance::AllocationCidr,
             },
         ),
-        price: Some(
-            PriceQuote {
-                unit: Unit::Address,
-                micro_usd_per_unit_hour: 1000,
-                source: PriceSource::AwsPricing,
-                queried_at_ms: 0,
-                effective_start_ms: 0,
-                effective_end_ms: None,
-                partition_code: 0,
-                region_bytes: [0;64],
-                region_len: 9,
-            },
-        ),
+        price: None,
         protected: false,
         retention_blocks_cleanup: false,
         active_counterexample: false,
@@ -270,19 +258,7 @@ fn exec_ipam_conflict() -> (result: NetworkObservation<'static>)
         result == ipam_conflict(),
 {
     let mut result = exec_ipam();
-    result.price = Some(
-        PriceQuote {
-            unit: Unit::Address,
-            micro_usd_per_unit_hour: 2000,
-            source: PriceSource::AwsPricing,
-            queried_at_ms: 0,
-            effective_start_ms: 0,
-            effective_end_ms: None,
-            partition_code: 0,
-            region_bytes: [0;64],
-            region_len: 9,
-        },
-    );
+    result.dependency_scope_complete = Some(false);
     proof {
         reveal(ipam_conflict);
         reveal(ipam);
@@ -381,7 +357,7 @@ pub open spec fn expected_match(
 pub open spec fn expected_ipam() -> Assessment<'static> {
     expected_match(
         ipam(),
-        CostDecision::Priced { amount_micro_usd: 1_000_000 },
+        CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
         Some(Remediation::ReviewAndReleaseIpamAllocation),
     )
 }
@@ -422,17 +398,15 @@ proof fn deployed_ipam_spec()
 
 proof fn deployed_ipam_conflict_spec()
     ensures
-        assess_spec(ipam_conflict()) == expected_match(
-            ipam_conflict(),
-            CostDecision::Priced { amount_micro_usd: 2_000_000 },
-            Some(Remediation::ReviewAndReleaseIpamAllocation),
-        ),
+        assess_spec(ipam_conflict()) == Assessment::Unknown {
+            id: PolicyId::UnassociatedIpamAllocationCost,
+            reason: UnknownReason::IncompleteDependencyScope,
+        },
 {
-    reveal(ipam_conflict);
-    reveal(observation);
-    reveal(interval);
-    reveal(ipam_quantity);
-    reveal(aws_price);
+        reveal(ipam_conflict);
+        reveal(observation);
+        reveal(interval);
+        reveal(ipam_quantity);
     reveal(expected_match);
     reveal(assess_spec);
     reveal(assess_interval_spec);
@@ -497,7 +471,7 @@ fn production_ipam_witness() {
         reveal(expected_match);
         assert(result == expected_ipam());
         assert(result->Match_id == PolicyId::UnassociatedIpamAllocationCost);
-        assert(result->Match_decision == CostDecision::Priced { amount_micro_usd: 1_000_000 });
+        assert(result->Match_decision == CostDecision::Unpriced { reason: UnpricedReason::MissingPrice });
     }
 }
 
@@ -584,6 +558,117 @@ fn production_consume_ipam_witness() {
     }
 }
 
+fn production_consume_endpoint_adverse_recovery_witness() {
+    let valid = exec_endpoint();
+    let missing = {
+        let mut observation = exec_endpoint();
+        observation.interval = None;
+        observation
+    };
+    let accepted = consume(&[valid]);
+    let rejected_after_success = consume(&[valid, missing]);
+    let recovered = consume(&[valid]);
+    proof {
+        reveal(assess_spec);
+        reveal(assess_interval_spec);
+        reveal(assess_proven_spec);
+        reveal(assess_signal_spec);
+        reveal(assess_quantity_spec);
+        reveal(assess_pricing_spec);
+        reveal(price_covers_interval_spec);
+        reveal(interval_hours_detailed_spec);
+        reveal(interval_hours_spec);
+        reveal(interval_failure_spec);
+        reveal(policy_spec_spec);
+        reveal(priced_amount_spec);
+        reveal(threshold_met_spec);
+        assert(accepted@ == seq![assess_spec(valid)]);
+        assert(rejected_after_success@ == consume_spec(seq![valid, missing]));
+        assert(recovered@ == accepted@);
+        assert(rejected_after_success@ == seq![Assessment::Unknown {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: UnknownReason::ConflictingEvidence,
+        }]);
+        assert(accepted@[0] == assess_spec(valid));
+        assert(rejected_after_success@[0] == Assessment::Unknown {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: UnknownReason::ConflictingEvidence,
+        });
+    }
+}
+
+fn production_consume_endpoint_threshold_boundary() {
+    let exact = exec_endpoint();
+    let mut below = exact;
+    below.subject = Some("a-below");
+    below.quantity = Some(ProvenQuantity {
+        subject: "a-below",
+        value: 1,
+        unit: Unit::Endpoint,
+        source: AwsSource::Ec2DescribeVpcEndpoints,
+        provenance: Provenance::EndpointInventory,
+    });
+    below.price = Some(aws_price(Unit::Endpoint, 999_999));
+    let mut above = exact;
+    above.subject = Some("c-above");
+    above.quantity = Some(ProvenQuantity {
+        subject: "c-above",
+        value: 1,
+        unit: Unit::Endpoint,
+        source: AwsSource::Ec2DescribeVpcEndpoints,
+        provenance: Provenance::EndpointInventory,
+    });
+    above.price = Some(aws_price(Unit::Endpoint, 1_000_001));
+    let duplicated = consume(&[exact, exact]);
+    let results = consume(&[below, exact, above, exact]);
+    proof {
+        reveal(assess_spec);
+        reveal(assess_interval_spec);
+        reveal(assess_proven_spec);
+        reveal(assess_signal_spec);
+        reveal(assess_quantity_spec);
+        reveal(assess_pricing_spec);
+        reveal(price_covers_interval_spec);
+        reveal(interval_hours_detailed_spec);
+        reveal(interval_hours_spec);
+        reveal(interval_failure_spec);
+        reveal(policy_spec_spec);
+        reveal(priced_amount_spec);
+        reveal(threshold_met_spec);
+        assert(duplicated@.len() == 1);
+        assert(results@.len() == 3);
+        assert(results@ == consume_spec(seq![below, exact, above, exact]));
+        assert(assess_spec(below) == Assessment::NoMatch {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: NoMatchReason::BelowSavingsThreshold,
+        });
+        assert(assess_spec(exact) == expected_endpoint());
+        assert(assess_spec(above) == Assessment::Match {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            evidence: Evidence {
+                subject: "c-above",
+                kind: NetworkKind::VpcEndpoint,
+                source: AwsSource::Ec2DescribeVpcEndpoints,
+                interval: interval(),
+                hours: 1,
+                quantity: endpoint_quantity(1),
+                price: Some(aws_price(Unit::Endpoint, 1_000_001)),
+                signal: Signal::InterfaceEndpoint {
+                    endpoint_type: Some(EndpointType::Interface),
+                    state: Some(EndpointState::Available),
+                    network_interface_count: Some(0),
+                },
+            },
+            decision: CostDecision::Priced { amount_micro_usd: 1_000_001 },
+            remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
+        });
+        reveal(consume_spec);
+        reveal(publish_subjects_spec);
+        reveal(insertion_sort_spec);
+        assert(results@ == seq![assess_spec(below), assess_spec(exact), assess_spec(above)]);
+    }
+}
+
 fn production_consume_endpoint_witness() {
     let observed = exec_endpoint();
     let single = consume(&[observed]);
@@ -658,7 +743,7 @@ fn production_consume_conflict_witness() {
     }
 }
 
-fn production_consume_priced_conflict_witness() {
+fn production_consume_scope_conflict_witness() {
     let first = exec_ipam();
     let second = exec_ipam_conflict();
     let result = consume(&[first, second]);
@@ -669,7 +754,6 @@ fn production_consume_priced_conflict_witness() {
         reveal(observation);
         reveal(interval);
         reveal(ipam_quantity);
-        reveal(aws_price);
         reveal(same_key_spec);
         reveal(missing_subject_spec);
         reveal(non_active_assessment_spec);
@@ -890,7 +974,7 @@ proof fn active_ipam_is_no_match()
                 Some(true),
                 Some(Signal::IpamAllocation { resource_id: Some(Some("eni-attached")) }),
                 Some(ipam_quantity(1000)),
-                Some(aws_price(Unit::Address, 1000)),
+                None,
                 false,
                 false,
                 false,

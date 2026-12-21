@@ -629,6 +629,9 @@ impl<'a> NetworkObservation<'a> {
             return Err(EvidenceError::WrongInventoryKind);
         }
         let interval = native_interval(resource, snapshot)?;
+        if id == PolicyId::UnassociatedIpamAllocationCost && price.is_some() {
+            return Err(EvidenceError::UnsupportedComponent);
+        }
         if price.is_some_and(|quote| {
             !price_scope_matches(quote, snapshot.identity.partition, &resource.key.region)
         }) {
@@ -1208,6 +1211,13 @@ verus! {
                 decision: CostDecision::Excluded { reason: ExclusionReason::Retention },
                 remediation: None,
             }
+        } else if observation.id == PolicyId::UnassociatedIpamAllocationCost {
+            Assessment::Match {
+                id,
+                evidence,
+                decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
+                remediation: Some(spec.remediation),
+            }
         } else {
             match observation.price {
                 None => Assessment::Match {
@@ -1520,6 +1530,16 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: Some(spec.remediation),
         };
     };
+    if id == PolicyId::UnassociatedIpamAllocationCost {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::Unpriced {
+                reason: UnpricedReason::MissingPrice,
+            },
+            remediation: Some(spec.remediation),
+        };
+    }
     if price.unit != quantity.unit {
         return Assessment::Unknown {
             id,
@@ -1571,7 +1591,11 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
 #[cfg(not(flux))]
 mod consumer;
 #[cfg(not(flux))]
-pub use consumer::consume;
+pub use consumer::{assess_report, consume, NetworkReport, NetworkReportError};
+#[cfg(all(not(flux), not(inventory_verus)))]
+pub use consumer::{
+    assess_inventory_report, NetworkInventoryInput, NetworkInventoryReportError,
+};
 #[cfg(all(inventory_verus, not(flux)))]
 pub use consumer::{
     consume_conflict_nonactive_spec, consume_spec, insertion_sort_spec, missing_subject_spec,

@@ -15,6 +15,119 @@ use super::assess_spec;
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 use super::{Assessment, NetworkObservation, NoMatchReason, PolicyId, UnknownReason, assess};
+#[cfg(not(any(inventory_verus, flux)))]
+use super::{EvidenceError, NetworkEvidenceFields};
+#[cfg(not(any(inventory_verus, flux)))]
+use crate::snapshot::snap::SnapshotManifest;
+#[cfg(not(any(inventory_verus, flux)))]
+use inventory_read::StoredResource;
+
+/// A complete, deduplicated report for one Network observation batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NetworkReport<'a> {
+    items: Vec<Assessment<'a>>,
+    priced_total_micro_usd: u128,
+}
+
+impl<'a> NetworkReport<'a> {
+    /// All outcomes, preserving unknown and explicitly unpriced evidence.
+    pub fn items(&self) -> &[Assessment<'a>] {
+        &self.items
+    }
+
+    /// Total of priced components only.
+    pub const fn priced_total_micro_usd(&self) -> u128 {
+        self.priced_total_micro_usd
+    }
+
+    /// The only outcomes eligible for priced publication.
+    pub fn priced_items(&self) -> impl Iterator<Item = &Assessment<'a>> {
+        self.items.iter().filter(|item| item.is_priced())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NetworkReportError {
+    #[error("priced Network components exceed the report total range")]
+    SavingsOverflow,
+}
+
+/// Build one report after whole-batch conflict resolution and deduplication.
+/// Missing prices remain explicit outcomes and never contribute savings.
+pub fn assess_report<'a>(
+    observations: &[NetworkObservation<'a>],
+) -> Result<NetworkReport<'a>, NetworkReportError> {
+    let items = consume(observations);
+    let priced_total_micro_usd = items.iter().try_fold(0_u128, |total, item| {
+        match item {
+            Assessment::Match {
+                decision: super::CostDecision::Priced { amount_micro_usd },
+                ..
+            } => total
+                .checked_add(u128::from(*amount_micro_usd))
+                .ok_or(NetworkReportError::SavingsOverflow),
+            _ => Ok(total),
+        }
+    })?;
+    Ok(NetworkReport {
+        items,
+        priced_total_micro_usd,
+    })
+}
+
+/// One native stored-resource input to the production inventory report boundary.
+#[cfg(not(any(inventory_verus, flux)))]
+#[derive(Clone, Copy)]
+pub struct NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames> {
+    pub id: PolicyId,
+    pub resource: &'resource StoredResource,
+    pub snapshot: &'snapshot SnapshotManifest<'manifest, 'frames>,
+    pub fields: NetworkEvidenceFields,
+    pub dependency_scope_complete: bool,
+    pub price: Option<super::PriceQuote>,
+    pub protected: bool,
+    pub retention_blocks_cleanup: bool,
+    pub active_counterexample: bool,
+}
+
+/// Convert every deployed inventory input and publish one conflict-resolved report.
+/// Construction fails atomically on invalid native evidence; callers never receive a
+/// partially published report.
+#[cfg(not(any(inventory_verus, flux)))]
+pub fn assess_inventory_report<'resource, 'snapshot, 'manifest, 'frames>(
+    inputs: &[NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames>],
+) -> Result<NetworkReport<'resource>, NetworkInventoryReportError> {
+    let mut observations = Vec::new();
+    observations
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| NetworkInventoryReportError::Allocation)?;
+    for input in inputs {
+        observations.push(NetworkObservation::from_inventory(
+            input.id,
+            input.resource,
+            input.snapshot,
+            input.fields,
+            input.dependency_scope_complete,
+            input.price,
+            input.protected,
+            input.retention_blocks_cleanup,
+            input.active_counterexample,
+        )?);
+    }
+    Ok(assess_report(&observations)?)
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+#[derive(Debug, thiserror::Error)]
+pub enum NetworkInventoryReportError {
+    #[error("could not allocate native Network report observations")]
+    Allocation,
+    #[error(transparent)]
+    Evidence(#[from] EvidenceError),
+    #[error(transparent)]
+    Report(#[from] NetworkReportError),
+}
+
 
 #[cfg(inventory_verus)]
 verus! {

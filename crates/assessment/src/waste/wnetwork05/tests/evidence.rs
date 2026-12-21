@@ -647,6 +647,176 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
 }
 
 #[test]
+fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge() {
+    let resource_id = FieldId::new(4).unwrap();
+    let cidr = FieldId::new(5).unwrap();
+    let ipam = stored(
+        "AWS::EC2::IPAMAllocation",
+        "ipam-allocation-1",
+        BTreeMap::from([
+            (Key::Field(resource_id), Value::Null),
+            (Key::Field(cidr), Value::Text("10.0.0.0/24".to_owned())),
+        ]),
+        0,
+        TEST_END_MS - 2 * HOUR_MS as i64,
+    );
+    let endpoint = endpoint_resource(
+        "available",
+        &[],
+        TEST_END_MS - 2 * HOUR_MS as i64,
+    );
+    let snapshot = manifest(TEST_END_MS);
+    let inputs = [
+        NetworkInventoryInput {
+            id: PolicyId::UnassociatedIpamAllocationCost,
+            resource: &ipam,
+            snapshot: &snapshot,
+            fields: NetworkEvidenceFields::IpamAllocation { resource_id, cidr },
+            dependency_scope_complete: true,
+            price: None,
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
+        NetworkInventoryInput {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            resource: &endpoint,
+            snapshot: &snapshot,
+            fields: endpoint_fields(),
+            dependency_scope_complete: true,
+            price: Some(endpoint_quote()),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
+    ];
+
+    let priced_ipam = NetworkInventoryInput {
+        price: Some(endpoint_quote()),
+        ..inputs[0]
+    };
+    assert!(matches!(
+        assess_inventory_report(&[priced_ipam]),
+        Err(NetworkInventoryReportError::Evidence(
+            EvidenceError::UnsupportedComponent
+        ))
+    ));
+
+    let report = assess_inventory_report(&inputs).unwrap();
+    assert_eq!(assess_inventory_report(&inputs).unwrap(), report);
+    assert_eq!(report.items().len(), 2);
+    assert_eq!(report.priced_total_micro_usd(), 2_000_000);
+    assert_eq!(report.priced_items().count(), 1);
+
+    let active_endpoint = endpoint_resource(
+        "available",
+        &["eni-attached"],
+        TEST_END_MS - 2 * HOUR_MS as i64,
+    );
+    let rejected_after_success = assess_inventory_report(&[
+        inputs[1],
+        NetworkInventoryInput {
+            resource: &active_endpoint,
+            ..inputs[1]
+        },
+    ])
+    .unwrap();
+    assert_eq!(rejected_after_success.items().len(), 1);
+    assert_eq!(rejected_after_success.priced_total_micro_usd(), 0);
+    assert!(matches!(
+        rejected_after_success.items(),
+        [Assessment::NoMatch {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: NoMatchReason::ActiveCounterexample,
+        }]
+    ));
+    assert!(matches!(
+        report.items(),
+        [
+            Assessment::Match {
+                id: PolicyId::UnassociatedIpamAllocationCost,
+                evidence: Evidence { quantity, .. },
+                decision: CostDecision::Unpriced {
+                    reason: UnpricedReason::MissingPrice
+                },
+                ..
+            },
+            Assessment::Match {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                decision: CostDecision::Priced {
+                    amount_micro_usd: 2_000_000
+                },
+                ..
+            }
+        ] if quantity.value() == 256
+    ));
+
+    let rejected_inputs = [
+        inputs[1],
+        NetworkInventoryInput {
+            dependency_scope_complete: false,
+            ..inputs[1]
+        },
+    ];
+    let rejected = assess_inventory_report(&rejected_inputs).unwrap();
+    assert_eq!(rejected.items().len(), 1);
+
+    let duplicate_endpoint = assess_inventory_report(&[inputs[1], inputs[1]]).unwrap();
+    let duplicate_ipam = assess_inventory_report(&[inputs[0], inputs[0]]).unwrap();
+    assert_eq!(duplicate_ipam.items().len(), 1);
+    assert_eq!(duplicate_ipam.priced_total_micro_usd(), 0);
+    assert!(matches!(
+        duplicate_ipam.items(),
+        [Assessment::Match {
+            id: PolicyId::UnassociatedIpamAllocationCost,
+            decision: CostDecision::Unpriced {
+                reason: UnpricedReason::MissingPrice
+            },
+            ..
+        }]
+    ));
+    assert_eq!(duplicate_endpoint.items().len(), 1);
+    assert_eq!(duplicate_endpoint.priced_total_micro_usd(), 2_000_000);
+    assert!(matches!(
+        &duplicate_endpoint.items()[0],
+        Assessment::Match {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            decision: CostDecision::Priced {
+                amount_micro_usd: 2_000_000
+            },
+            ..
+        }
+    ));
+
+    let malformed = stored(
+        "AWS::EC2::IPAMAllocation",
+        "ipam-malformed",
+        BTreeMap::new(),
+        0,
+        TEST_END_MS - 2 * HOUR_MS as i64,
+    );
+    let incomplete = [
+        inputs[1],
+        NetworkInventoryInput {
+            resource: &malformed,
+            ..inputs[0]
+        },
+    ];
+    assert!(matches!(
+        assess_inventory_report(&incomplete),
+        Err(NetworkInventoryReportError::Evidence(EvidenceError::MissingCidrField))
+    ));
+    assert_eq!(rejected.priced_total_micro_usd(), 0);
+    assert!(matches!(
+        &rejected.items()[0],
+        Assessment::Unknown {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: UnknownReason::ConflictingEvidence,
+        }
+    ));
+}
+
+#[test]
 fn allocation_cidrs_are_canonical_and_bounded() {
     assert_eq!(allocation_addresses("10.0.0.0/24").unwrap(), 256);
     assert_eq!(allocation_addresses("10.0.0.1/32").unwrap(), 1);
