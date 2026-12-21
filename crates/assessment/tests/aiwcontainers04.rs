@@ -825,8 +825,19 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
         if expected == Classification::NotEligible {
             assert!(report.items.is_empty());
             assert_eq!(report.total_savings, 0);
-            let projection =
-                assess_to_report(&seed_safe, &[], &index, queries.extended_support_query(at))?;
+            let bound = BoundObservation {
+                observation,
+                finding: seed_safe
+                    .findings()
+                    .next()
+                    .ok_or("seed hygiene finding missing")?,
+            };
+            let projection = assess_to_report(
+                &seed_safe,
+                &[bound],
+                &index,
+                queries.extended_support_query(at),
+            )?;
             assert!(projection.assessment.items.is_empty());
             let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
             assert!(inputs.is_empty());
