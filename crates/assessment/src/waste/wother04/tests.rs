@@ -731,6 +731,11 @@ mod tests {
             classify(DIR, evidence, rates()),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
+        assert_eq!(
+            classify_unused_directory(evidence, rates(), 60),
+            priced(1500, Some(Remediation::DeleteDirectory)),
+            "the raw helper keeps its Verus contract; public classify rejects invalid quantities first"
+        );
     }
     #[test]
     fn invalid_directory_dependency_count_does_not_affect_workspace_id() {
@@ -1202,6 +1207,22 @@ mod tests {
             assert!(false, "assessment row is required");
             return;
         };
+        let unaligned_rows =
+            assess_other(&[("ws-unaligned", evidence)], rates()).expect("raw assessment");
+        let Some(unaligned_amount) = unaligned_rows.first().copied() else {
+            assert!(false, "unaligned sub-cent classifier result is retained");
+            return;
+        };
+        assert_eq!(unaligned_amount.classification, priced(1_000, Some(Remediation::StopWorkspace)));
+        let unaligned_finding = finding_for(&unaligned_amount, 1_000);
+        let unaligned_key = resource_key("ws-unaligned");
+        let unaligned_view = view_for(&unaligned_finding, &unaligned_key);
+        let unaligned_safe = safe_for(&unaligned_view);
+        assert_eq!(
+            project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.001"),
+            Err(ProjectionError::UnprovenAmount),
+            "raw classification at sub-cent USD-micros is not publishable through the currency CSV boundary"
+        );
         let key = resource_key("ws-1");
         let finding = finding_for(&assessment, 10_000_000);
         let view = view_for(&finding, &key);

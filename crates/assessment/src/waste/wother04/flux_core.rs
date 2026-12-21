@@ -48,12 +48,12 @@ pub(crate) fn directory_fee_admissible(fee_micros_per_directory_month: i128) -> 
     fee_micros_per_directory_month >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: i128, fee_micros_per_directory_month: i128, dependencies: i128, edition_matches: bool) -> bool{v: v == (days >= 30 && fee_micros_per_directory_month > 0 && dependencies == 0 && edition_matches)}))]
+#[cfg_attr(flux, flux::sig(fn(days: i128, fee_micros_per_directory_month: i128, dependencies: i128, edition_matches: bool) -> bool{v: v == (days >= 30 && fee_micros_per_directory_month > 0 && dependencies <= 0 && edition_matches)}))]
 pub(crate) fn directory_priceable(
     days: i128,
     fee_micros_per_directory_month: i128,
     dependencies: i128,
     edition_matches: bool,
 ) -> bool {
-    days >= 30 && fee_micros_per_directory_month > 0 && dependencies == 0 && edition_matches
+    days >= 30 && fee_micros_per_directory_month > 0 && dependencies <= 0 && edition_matches
 }

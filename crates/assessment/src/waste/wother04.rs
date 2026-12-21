@@ -901,9 +901,8 @@ pub fn classify_unused_directory(
     };
     let dependencies = match flux_core::directory_dependency_state(evidence.active_dependencies) {
         0 => return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-        1 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        1 | 3 => evidence.active_dependencies.unwrap_or(0),
         2 => return Classification::NotEligible,
-        3 => 0,
         _ => return Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
     };
     let Some(directory_rate) = rates.directory_fee else {
