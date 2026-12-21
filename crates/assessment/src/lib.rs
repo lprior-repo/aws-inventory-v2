@@ -56,6 +56,7 @@ pub mod waste {
     pub mod wec207;
     pub mod wml03;
     pub mod wml04;
+    pub mod wother03;
 }
 pub mod experience {
     pub mod x05;
@@ -157,8 +158,8 @@ pub mod prices {
     pub mod p03;
     pub mod p04;
     pub mod p05;
-    pub mod p07;
     pub mod p06;
+    pub mod p07;
     pub mod p08;
     pub mod quote;
     pub mod rate;

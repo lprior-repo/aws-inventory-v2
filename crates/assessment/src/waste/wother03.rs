@@ -1,0 +1,882 @@
+//! wother03 — isolated FSx capacity hygiene and empty Kinesis stream policy.
+//!
+//! Evidence is bound to the exact current finding, subject, source, reference and
+//! period. Missing interval/scope evidence is unknown; a positive hygiene signal
+//! alone never implies a billing reduction. Kinesis cost remains explicitly
+//! unpriced until the catalog exposes an exact shard-hour usage mapping.
+//! The current assessment price index has no exact evidenced Kinesis shard-hour
+//! quote key, so observed provisioned streams remain MissingPrice.
+
+use crate::evidence::fact::EvidenceReference;
+use crate::evidence::view::{
+    AssessmentView, FindingResourceBinding, FindingView, SectionInput, ViewBuilder, ViewError,
+};
+use crate::report::csv::savings::{
+    BillingPeriod, CurrencyCode, MAX_SAVINGS_RECOMMENDATIONS, SavingsInputError,
+    SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv as encode_savings_report_csv,
+};
+use crate::report::redaction::ShareSafeReport;
+
+pub const FSX_STALE_CAPACITY_ID: &str = "wother03.fsx_stale_capacity";
+pub const KINESIS_EMPTY_STREAM_ID: &str = "wother03.kinesis_empty_stream";
+pub const LOOKBACK_MS: u64 = 30 * 24 * 60 * 60 * 1_000;
+
+const FSX_KIND: &str = "AWS::FSx::FileSystem";
+const KINESIS_KIND: &str = "AWS::Kinesis::Stream";
+pub const FSX_SOURCE: &[u8] = b"cloudwatch:AWS/FSx/FreeStorageCapacity";
+pub const KINESIS_SOURCE: &[u8] = b"cloudwatch:AWS/Kinesis/IncomingBytes+IncomingRecords";
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CheckId {
+    FsxStaleCapacity,
+    KinesisEmptyStream,
+}
+
+impl CheckId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FsxStaleCapacity => FSX_STALE_CAPACITY_ID,
+            Self::KinesisEmptyStream => KINESIS_EMPTY_STREAM_ID,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicySpec {
+    pub id: CheckId,
+    pub eligible_kind: &'static str,
+    pub aws_source: &'static [u8],
+    pub unit: &'static str,
+    pub signal: &'static str,
+    pub threshold: &'static str,
+    pub lookback_ms: u64,
+    pub exclusions: &'static str,
+    pub remediation: &'static str,
+}
+
+pub const POLICIES: [PolicySpec; 2] = [
+    PolicySpec {
+        id: CheckId::FsxStaleCapacity,
+        eligible_kind: FSX_KIND,
+        aws_source: FSX_SOURCE,
+        unit: "FreeStorageCapacity: bytes; StorageCapacity: GiB",
+        signal: "minimum FreeStorageCapacity across the interval is at least 90% of deployed StorageCapacity",
+        threshold: "at least 90% free for a complete 30-day observation interval",
+        lookback_ms: LOOKBACK_MS,
+        exclusions: "unknown resource kind or source, unknown capacity, incomplete metric interval or dependency scope, protected filesystem",
+        remediation: "review capacity and workload fit; do not claim or guide a capacity reduction",
+    },
+    PolicySpec {
+        id: CheckId::KinesisEmptyStream,
+        eligible_kind: KINESIS_KIND,
+        aws_source: KINESIS_SOURCE,
+        unit: "IncomingBytes: bytes; IncomingRecords: records accumulated over the interval; OpenShardCount: shards",
+        signal: "IncomingBytes and IncomingRecords totals are both zero for the complete interval; no active consumers, not protected, retention at most 24 hours",
+        threshold: "zero observed ingress over a complete 30-day observation interval",
+        lookback_ms: LOOKBACK_MS,
+        exclusions: "unknown resource kind or source, unknown required metric, interval or dependency scope; active consumers, deletion protection, or retention over 24 hours",
+        remediation: "review stream ownership and dependencies before considering deletion",
+    },
+];
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnknownReason {
+    WrongResourceKind,
+    FindingEvidenceMismatch,
+    WrongSource,
+    MissingRequiredField,
+    InvalidQuantity,
+    IncompleteObservationInterval,
+    IncompleteDependencyScope,
+    ArithmeticOverflow,
+    MissingPrice,
+    UnsupportedPricingDimension,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    NotMatched,
+    Unknown(UnknownReason),
+    Observed { id: CheckId, signal: Signal },
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    FsxCapacityUnderused {
+        free_bytes: u64,
+        capacity_bytes: u64,
+    },
+    KinesisEmpty {
+        shard_count: u64,
+        mode: StreamMode,
+    },
+}
+
+mod capture;
+pub(crate) use capture::prepare_captures;
+pub use capture::{
+    AssessedCapture, CaptureError, CapturedAssessment, CapturedMetric, CapturedResource,
+    MAX_CAPTURED_ASSESSMENTS, MAX_CAPTURED_METRICS, MAX_METRIC_DIMENSIONS, MeterCapture,
+    MeterCaptureError, MeterMetricBinding, MetricDimension, MetricIdentity, MetricProvenance,
+    MetricValue, assess_meter_wother03_batch,
+};
+
+include!("wother03/core.rs");
+
+/// One immutable assessment view and its capture results, created atomically
+/// from a single input batch. Re-running the function cannot retain old results.
+pub struct AssessmentBatch<'a> {
+    view: AssessmentView<'a>,
+    captures: Vec<AssessedCapture<'a>>,
+}
+
+impl<'a> AssessmentBatch<'a> {
+    pub fn view(&self) -> &AssessmentView<'a> {
+        &self.view
+    }
+
+    pub fn captures(&self) -> &[AssessedCapture<'a>] {
+        &self.captures
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AssessmentBatchError {
+    #[error(transparent)]
+    Capture(#[from] CaptureError),
+    #[error(transparent)]
+    View(#[from] ViewError),
+    #[error("assessment result allocation failed")]
+    Allocation,
+    #[error("prepared capture has no finding in the published view")]
+    FindingNotPublished,
+    #[error("conflicting captures for one current resource and policy")]
+    ConflictingCapture,
+}
+
+/// Builds the current view and binds each prepared capture to its published
+/// finding rank before returning any assessment to report consumers.
+pub fn assess_capture_batch<'a>(
+    input: SectionInput<'a, '_>,
+    finding_resources: &[FindingResourceBinding<'a>],
+    captures: &[CapturedAssessment<'a, '_>],
+) -> Result<AssessmentBatch<'a>, AssessmentBatchError> {
+    let prepared = prepare_captures(finding_resources, captures)?;
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(input, finding_resources)?;
+    let view = builder.finish();
+    let mut assessed = Vec::new();
+    assessed
+        .try_reserve_exact(prepared.len())
+        .map_err(|_| AssessmentBatchError::Allocation)?;
+    for capture in &prepared {
+        let finding = view
+            .findings()
+            .find(|finding| {
+                finding.finding() == capture.finding() && finding.resource() == capture.resource()
+            })
+            .ok_or(AssessmentBatchError::FindingNotPublished)?;
+        let bound = capture.bind(finding);
+        if let Some(prior) = assessed.iter().find(|prior: &&AssessedCapture<'a>| {
+            prior.assessment().check_id() == bound.assessment().check_id()
+                && prior.observation().finding.resource() == bound.observation().finding.resource()
+        }) {
+            if !same_capture(prior, &bound) {
+                return Err(AssessmentBatchError::ConflictingCapture);
+            }
+            continue;
+        }
+        assessed.push(bound);
+    }
+    Ok(AssessmentBatch {
+        view,
+        captures: assessed,
+    })
+}
+
+fn same_capture(left: &AssessedCapture<'_>, right: &AssessedCapture<'_>) -> bool {
+    let left_observation = left.observation();
+    let right_observation = right.observation();
+    left.assessment() == right.assessment()
+        && left_observation.finding.stable_id() == right_observation.finding.stable_id()
+        && left_observation.evidence_source == right_observation.evidence_source
+        && left_observation.evidence_reference == right_observation.evidence_reference
+        && left_observation.period == right_observation.period
+        && left_observation.interval_start_ms == right_observation.interval_start_ms
+        && left_observation.interval_end_ms == right_observation.interval_end_ms
+        && left_observation.evidence == right_observation.evidence
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Evidence {
+    Fsx {
+        capacity_gib: Option<u64>,
+        minimum_free_bytes: Option<u64>,
+        interval_complete: bool,
+        dependency_scope_complete: bool,
+        protected: Option<bool>,
+    },
+    Kinesis {
+        incoming_bytes: Option<u64>,
+        incoming_records: Option<u64>,
+        shard_count: Option<u64>,
+        mode: Option<StreamMode>,
+        interval_complete: bool,
+        dependency_scope_complete: bool,
+        active_consumers: Option<u32>,
+        deletion_protected: Option<bool>,
+        retention_hours: Option<u64>,
+    },
+}
+
+/// All identity and interval fields are explicit so a hygiene result cannot be
+/// detached from its deployed subject or its exact finding provenance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Observation<'a> {
+    pub finding: FindingView<'a>,
+    pub evidence_source: &'a [u8],
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+    pub interval_start_ms: u64,
+    pub interval_end_ms: u64,
+    pub evidence: Evidence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Assessment {
+    outcome: Outcome,
+    check_id: CheckId,
+}
+
+impl Assessment {
+    pub const fn outcome(&self) -> Outcome {
+        self.outcome
+    }
+
+    pub const fn check_id(&self) -> CheckId {
+        self.check_id
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceComponent {
+    NotApplicable,
+    Unpriced(UnknownReason),
+}
+
+impl Assessment {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub const fn price_component(&self) -> PriceComponent {
+        match self.check_id {
+            CheckId::FsxStaleCapacity => match self.outcome {
+                Outcome::Unknown(reason) => PriceComponent::Unpriced(reason),
+                Outcome::Observed { .. } | Outcome::NotMatched => PriceComponent::NotApplicable,
+            },
+            CheckId::KinesisEmptyStream => match self.outcome {
+                Outcome::Unknown(reason) => PriceComponent::Unpriced(reason),
+                Outcome::Observed {
+                    signal:
+                        Signal::KinesisEmpty {
+                            mode: StreamMode::Provisioned,
+                            ..
+                        },
+                    ..
+                } => PriceComponent::Unpriced(UnknownReason::MissingPrice),
+                Outcome::Observed {
+                    signal:
+                        Signal::KinesisEmpty {
+                            mode: StreamMode::OnDemand,
+                            ..
+                        },
+                    ..
+                } => PriceComponent::Unpriced(UnknownReason::UnsupportedPricingDimension),
+                Outcome::Observed { .. } | Outcome::NotMatched => PriceComponent::NotApplicable,
+            },
+        }
+    }
+}
+
+/// Result of classification bound to the exact finding that can enter the CSV
+/// savings consumer. It has no amount input; absence is structural, not zero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SavingsProjection<'a> {
+    finding: FindingView<'a>,
+    assessment: Assessment,
+    finding_bound: bool,
+    unpriced_reason: Option<UnknownReason>,
+}
+
+impl<'a> SavingsProjection<'a> {
+    pub const fn assessment(&self) -> Assessment {
+        self.assessment
+    }
+
+    pub const fn check_id(&self) -> CheckId {
+        self.assessment.check_id()
+    }
+
+    pub fn evidence_reference(&self) -> EvidenceReference {
+        self.finding
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
+    }
+
+    pub fn resource_key(&self) -> &'a inventory_core::inventory::ResourceKey {
+        self.finding.resource()
+    }
+
+    pub fn stable_id(&self) -> crate::evidence::fact::StableId {
+        self.finding.stable_id()
+    }
+
+    pub fn period(&self) -> u64 {
+        self.finding.finding().period()
+    }
+
+    pub const fn unpriced_reason(&self) -> Option<UnknownReason> {
+        self.unpriced_reason
+    }
+
+    pub fn csv_recommendation(
+        &self,
+        currency: CurrencyCode<'a>,
+        billing_period: BillingPeriod,
+    ) -> Result<SavingsRecommendationInput<'a>, ProjectionError> {
+        if !self.finding_bound {
+            return Err(ProjectionError::FindingEvidenceMismatch);
+        }
+        if !matches!(
+            self.assessment.check_id(),
+            CheckId::FsxStaleCapacity | CheckId::KinesisEmptyStream,
+        ) {
+            return Err(ProjectionError::FindingEvidenceMismatch);
+        }
+        if self.assessment.outcome() == Outcome::NotMatched {
+            return Err(ProjectionError::NotObserved);
+        }
+        if matches!(
+            self.assessment.outcome(),
+            Outcome::Unknown(UnknownReason::WrongResourceKind)
+                | Outcome::Unknown(UnknownReason::WrongSource)
+                | Outcome::Unknown(UnknownReason::FindingEvidenceMismatch)
+        ) {
+            return Err(ProjectionError::FindingEvidenceMismatch);
+        }
+        SavingsRecommendationInput::new(self.finding, None, currency.as_str(), billing_period)
+            .map_err(ProjectionError::InvalidCurrency)
+    }
+}
+
+#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionError {
+    #[cfg_attr(
+        not(inventory_verus),
+        error("assessment is not bound to the supplied finding evidence")
+    )]
+    FindingEvidenceMismatch,
+    #[cfg_attr(not(inventory_verus), error("hygiene signal did not match"))]
+    NotObserved,
+    #[cfg_attr(not(inventory_verus), error("invalid currency for output: {0}"))]
+    InvalidCurrency(#[cfg_attr(not(inventory_verus), source)] SavingsInputError),
+}
+
+#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurrentSavingsError {
+    #[cfg_attr(
+        not(inventory_verus),
+        error("too many current savings assessments: {0}")
+    )]
+    TooManyAssessments(usize),
+    #[cfg_attr(
+        not(inventory_verus),
+        error("current assessment projection failed: {0}")
+    )]
+    Projection(#[cfg_attr(not(inventory_verus), source)] ProjectionError),
+    #[cfg_attr(
+        not(inventory_verus),
+        error("conflicting assessments for one current resource and policy")
+    )]
+    ConflictingAssessment,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("current savings projection allocation failed")
+    )]
+    Allocation,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("current savings CSV encoding failed: {0}")
+    )]
+    Csv(#[cfg_attr(not(inventory_verus), source)] SavingsProjectionError),
+}
+
+/// Publishes one current savings row per deployed resource and policy ID.
+/// Duplicate ranked findings cannot produce duplicate monetary claims.
+pub fn encode_current_savings_csv<'view, 'data>(
+    current_view: &'view AssessmentView<'data>,
+    safe_report: &ShareSafeReport,
+    projections: &[SavingsProjection<'data>],
+    currency: CurrencyCode<'data>,
+    billing_period: BillingPeriod,
+) -> Result<String, CurrentSavingsError> {
+    if projections.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(CurrentSavingsError::TooManyAssessments(projections.len()));
+    }
+    let mut unique: Vec<(
+        &inventory_core::inventory::ResourceKey,
+        CheckId,
+        EvidenceReference,
+        u64,
+        crate::evidence::fact::StableId,
+        Assessment,
+        SavingsRecommendationInput<'data>,
+    )> = Vec::new();
+    let mut recommendations = Vec::new();
+    unique
+        .try_reserve_exact(projections.len())
+        .map_err(|_| CurrentSavingsError::Allocation)?;
+    recommendations
+        .try_reserve_exact(projections.len())
+        .map_err(|_| CurrentSavingsError::Allocation)?;
+    for projection in projections {
+        let current = current_view.findings().any(|finding| {
+            finding.stable_id() == projection.finding.stable_id()
+                && finding.rank() == projection.finding.rank()
+                && finding.finding() == projection.finding.finding()
+                && finding.resource() == projection.finding.resource()
+        });
+        if !current {
+            return Err(CurrentSavingsError::Projection(
+                ProjectionError::FindingEvidenceMismatch,
+            ));
+        }
+        let recommendation = projection
+            .csv_recommendation(currency, billing_period)
+            .map_err(CurrentSavingsError::Projection)?;
+        let resource = projection.resource_key();
+        let id = projection.check_id();
+        let reference = projection.evidence_reference();
+        let period = projection.period();
+        let stable_id = projection.stable_id();
+        let assessment = projection.assessment();
+        if let Some((_, _, prior_reference, prior_period, prior_stable_id, prior_assessment, _)) =
+            unique
+                .iter()
+                .find(|(prior_resource, prior_id, _, _, _, _, _)| {
+                    *prior_resource == resource && *prior_id == id
+                })
+        {
+            if *prior_reference != reference
+                || *prior_period != period
+                || *prior_stable_id != stable_id
+                || *prior_assessment != assessment
+            {
+                return Err(CurrentSavingsError::ConflictingAssessment);
+            }
+            continue;
+        }
+        unique.push((
+            resource,
+            id,
+            reference,
+            period,
+            stable_id,
+            assessment,
+            recommendation,
+        ));
+        recommendations.push(recommendation);
+    }
+    encode_savings_report_csv(current_view, safe_report, &recommendations)
+        .map_err(CurrentSavingsError::Csv)
+}
+
+pub fn savings_projection<'data>(
+    current_view: &AssessmentView<'data>,
+    observation: Observation<'data>,
+) -> SavingsProjection<'data> {
+    let assessment = assess(observation);
+    let finding_bound = current_view.findings().any(|current| {
+        current.stable_id() == observation.finding.stable_id()
+            && current.rank() == observation.finding.rank()
+            && current.finding() == observation.finding.finding()
+            && current.resource() == observation.finding.resource()
+    }) && finding_binding_matches(observation);
+    let unpriced_reason = match assessment.price_component() {
+        PriceComponent::NotApplicable => None,
+        PriceComponent::Unpriced(reason) => Some(reason),
+    };
+    SavingsProjection {
+        finding: observation.finding,
+        assessment,
+        finding_bound,
+        unpriced_reason,
+    }
+}
+
+/// Evaluates one observation. The function has no I/O, ambient clock, or
+/// retained state; rejected input cannot leave a previous success behind.
+pub fn assess(observation: Observation<'_>) -> Assessment {
+    let resource = observation.finding.resource();
+    let mut result = Assessment {
+        outcome: Outcome::Unknown(UnknownReason::FindingEvidenceMismatch),
+        check_id: match observation.evidence {
+            Evidence::Fsx { .. } => CheckId::FsxStaleCapacity,
+            Evidence::Kinesis { .. } => CheckId::KinesisEmptyStream,
+        },
+    };
+    if !finding_binding_matches(observation) {
+        result.outcome = Outcome::Unknown(UnknownReason::FindingEvidenceMismatch);
+        return result;
+    }
+    let expected_kind = match observation.evidence {
+        Evidence::Fsx { .. } => FSX_KIND,
+        Evidence::Kinesis { .. } => KINESIS_KIND,
+    };
+    if observation.finding.resource().kind.as_str() != expected_kind {
+        result.outcome = Outcome::Unknown(UnknownReason::WrongResourceKind);
+        return result;
+    }
+    if observation
+        .interval_end_ms
+        .checked_sub(observation.interval_start_ms)
+        != Some(LOOKBACK_MS)
+    {
+        result.outcome = Outcome::Unknown(UnknownReason::IncompleteObservationInterval);
+        return result;
+    }
+    match observation.evidence {
+        Evidence::Fsx {
+            capacity_gib,
+            minimum_free_bytes,
+            interval_complete,
+            dependency_scope_complete,
+            protected,
+        } => {
+            result.outcome = classify_fsx(
+                resource.kind.as_str(),
+                observation.evidence_source,
+                capacity_gib,
+                minimum_free_bytes,
+                interval_complete,
+                dependency_scope_complete,
+                protected,
+            );
+        }
+        Evidence::Kinesis {
+            incoming_bytes,
+            incoming_records,
+            shard_count,
+            mode,
+            interval_complete,
+            dependency_scope_complete,
+            active_consumers,
+            deletion_protected,
+            retention_hours,
+        } => {
+            result.outcome = classify_kinesis(
+                resource.kind.as_str(),
+                observation.evidence_source,
+                incoming_bytes,
+                incoming_records,
+                shard_count,
+                mode,
+                interval_complete,
+                dependency_scope_complete,
+                active_consumers,
+                deletion_protected,
+                retention_hours,
+            );
+        }
+    }
+    result
+}
+
+fn finding_binding_matches(observation: Observation<'_>) -> bool {
+    let finding = observation.finding.finding();
+    let expected_rule = match observation.evidence {
+        Evidence::Fsx { .. } => FSX_STALE_CAPACITY_ID,
+        Evidence::Kinesis { .. } => KINESIS_EMPTY_STREAM_ID,
+    };
+    finding.rule_id() == expected_rule.as_bytes()
+        && finding.period() == observation.period
+        && finding.evidence_source() == observation.evidence_source
+        && finding.selected_provenance().evidence_reference() == observation.evidence_reference
+        && finding.subject_key() == observation.finding.resource().id.as_str().as_bytes()
+        && finding.selected_provenance().context().eligibility()
+            == crate::evidence::fact::Eligibility::Eligible
+        && finding.selected_provenance().observation().observed_at_ms()
+            == observation.interval_end_ms
+        && matches!(
+            finding.selected_provenance().context().scope(),
+            crate::evidence::fact::ResourceScope::Known(_),
+        )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn classify_fsx(
+    kind: &str,
+    source: &[u8],
+    capacity_gib: Option<u64>,
+    minimum_free_bytes: Option<u64>,
+    interval_complete: bool,
+    dependency_scope_complete: bool,
+    protected: Option<bool>,
+) -> Outcome {
+    if kind != FSX_KIND {
+        return Outcome::NotMatched;
+    }
+    if source != FSX_SOURCE {
+        return Outcome::Unknown(UnknownReason::WrongSource);
+    }
+    if !interval_complete {
+        return Outcome::Unknown(UnknownReason::IncompleteObservationInterval);
+    }
+    if !dependency_scope_complete {
+        return Outcome::Unknown(UnknownReason::IncompleteDependencyScope);
+    }
+    let Some(protected) = protected else {
+        return Outcome::Unknown(UnknownReason::MissingRequiredField);
+    };
+    if protected {
+        return Outcome::NotMatched;
+    }
+    let (Some(capacity_gib), Some(free_bytes)) = (capacity_gib, minimum_free_bytes) else {
+        return Outcome::Unknown(UnknownReason::MissingRequiredField);
+    };
+    let Some(capacity_bytes) = capacity_gib.checked_mul(1_073_741_824) else {
+        return Outcome::Unknown(UnknownReason::ArithmeticOverflow);
+    };
+    if capacity_bytes == 0 || free_bytes > capacity_bytes {
+        return Outcome::Unknown(UnknownReason::InvalidQuantity);
+    }
+    if free_capacity_at_least_ninety_percent(free_bytes, capacity_bytes) {
+        Outcome::Observed {
+            id: CheckId::FsxStaleCapacity,
+            signal: Signal::FsxCapacityUnderused {
+                free_bytes,
+                capacity_bytes,
+            },
+        }
+    } else {
+        Outcome::NotMatched
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(inventory_verus, verus_verify)]
+fn classify_kinesis(
+    kind: &str,
+    source: &[u8],
+    incoming_bytes: Option<u64>,
+    incoming_records: Option<u64>,
+    shard_count: Option<u64>,
+    mode: Option<StreamMode>,
+    interval_complete: bool,
+    dependency_scope_complete: bool,
+    active_consumers: Option<u32>,
+    deletion_protected: Option<bool>,
+    retention_hours: Option<u64>,
+) -> Outcome {
+    if kind != KINESIS_KIND {
+        return Outcome::NotMatched;
+    }
+    if source != KINESIS_SOURCE {
+        return Outcome::Unknown(UnknownReason::WrongSource);
+    }
+    if !interval_complete {
+        return Outcome::Unknown(UnknownReason::IncompleteObservationInterval);
+    }
+    if !dependency_scope_complete {
+        return Outcome::Unknown(UnknownReason::IncompleteDependencyScope);
+    }
+    let (Some(bytes), Some(records), Some(mode), Some(consumers), Some(protected), Some(retention)) = (
+        incoming_bytes,
+        incoming_records,
+        mode,
+        active_consumers,
+        deletion_protected,
+        retention_hours,
+    ) else {
+        return Outcome::Unknown(UnknownReason::MissingRequiredField);
+    };
+    let shards = match (mode, shard_count) {
+        (StreamMode::Provisioned, Some(shards)) => shards,
+        (StreamMode::Provisioned, None) => {
+            return Outcome::Unknown(UnknownReason::MissingRequiredField);
+        }
+        (StreamMode::OnDemand, _) => 0,
+    };
+    if !kinesis_empty_signal(
+        bytes, records, shards, mode, consumers, protected, retention,
+    ) {
+        return Outcome::NotMatched;
+    }
+    Outcome::Observed {
+        id: CheckId::KinesisEmptyStream,
+        signal: Signal::KinesisEmpty {
+            shard_count: shards,
+            mode,
+        },
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    proof fn fsx_boundary_witness() {
+        assert(Assessment {
+            outcome: Outcome::Observed {
+                id: CheckId::FsxStaleCapacity,
+                signal: Signal::FsxCapacityUnderused { free_bytes: 90, capacity_bytes: 100 },
+            },
+            check_id: CheckId::FsxStaleCapacity,
+        }.price_component() == PriceComponent::NotApplicable);
+        assert(free_capacity_at_least_ninety_percent(90, 100));
+        assert(!free_capacity_at_least_ninety_percent(89, 100));
+    }
+
+    proof fn fsx_classifier_witnesses() {
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(90 * 1_073_741_824), true, true, Some(false))
+            == Outcome::Observed {
+                id: CheckId::FsxStaleCapacity,
+                signal: Signal::FsxCapacityUnderused { free_bytes: 90 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
+            });
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(89 * 1_073_741_824), true, true, Some(false))
+            == Outcome::NotMatched);
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96 * 1_073_741_824), true, true, Some(false))
+            == Outcome::Observed {
+                id: CheckId::FsxStaleCapacity,
+                signal: Signal::FsxCapacityUnderused { free_bytes: 96 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
+            });
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, None, Some(96), true, true, Some(false))
+            == Outcome::Unknown(UnknownReason::MissingRequiredField));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(0), Some(0), true, true, Some(false))
+            == Outcome::Unknown(UnknownReason::InvalidQuantity));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(1), Some(1_073_741_825), true, true, Some(false))
+            == Outcome::Unknown(UnknownReason::InvalidQuantity));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(u64::MAX), Some(0), true, true, Some(false))
+            == Outcome::Unknown(UnknownReason::ArithmeticOverflow));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), false, true, Some(false))
+            == Outcome::Unknown(UnknownReason::IncompleteObservationInterval));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, false, Some(false))
+            == Outcome::Unknown(UnknownReason::IncompleteDependencyScope));
+        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(true))
+            == Outcome::NotMatched);
+        assert(classify_fsx(KINESIS_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false))
+            == Outcome::NotMatched);
+        assert(classify_fsx(FSX_KIND, KINESIS_SOURCE, Some(100), Some(96), true, true, Some(false))
+            == Outcome::Unknown(UnknownReason::WrongSource));
+    }
+
+    proof fn kinesis_happy_witness() {
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::Observed {
+                id: CheckId::KinesisEmptyStream,
+                signal: Signal::KinesisEmpty { shard_count: 3, mode: StreamMode::Provisioned },
+            });
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, None, Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::Unknown(UnknownReason::MissingRequiredField));
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), false, true, Some(0), Some(false), Some(24))
+            == Outcome::Unknown(UnknownReason::IncompleteObservationInterval));
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, false, Some(0), Some(false), Some(24))
+            == Outcome::Unknown(UnknownReason::IncompleteDependencyScope));
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(true), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(1), Some(false), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(25))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(1), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(1), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(0), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(FSX_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::NotMatched);
+        assert(classify_kinesis(KINESIS_KIND, FSX_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24))
+            == Outcome::Unknown(UnknownReason::WrongSource));
+    }
+
+    proof fn kinesis_failure_witnesses() {
+        assert(!kinesis_empty_signal(0, 0, 3, StreamMode::Provisioned, 1, false, 24));
+        assert(!kinesis_empty_signal(0, 0, 3, StreamMode::Provisioned, 0, true, 24));
+        assert(!kinesis_empty_signal(0, 0, 3, StreamMode::Provisioned, 0, false, 25));
+        assert(!kinesis_empty_signal(0, 0, 0, StreamMode::Provisioned, 0, false, 24));
+    }
+
+    proof fn kinesis_ondemand_witness() {
+        assert(kinesis_empty_signal(0, 0, 0, StreamMode::OnDemand, 0, false, 24));
+        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), None, Some(StreamMode::OnDemand), true, true, Some(0), Some(false), Some(24))
+            == Outcome::Observed {
+                id: CheckId::KinesisEmptyStream,
+                signal: Signal::KinesisEmpty { shard_count: 0, mode: StreamMode::OnDemand },
+            });
+        assert(Assessment { outcome: Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            signal: Signal::KinesisEmpty { shard_count: 0, mode: StreamMode::OnDemand },
+        }, check_id: CheckId::KinesisEmptyStream }.price_component()
+            == PriceComponent::Unpriced(UnknownReason::UnsupportedPricingDimension));
+        assert(Assessment { outcome: Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            signal: Signal::KinesisEmpty { shard_count: 3, mode: StreamMode::Provisioned },
+        }, check_id: CheckId::KinesisEmptyStream }.price_component()
+            == PriceComponent::Unpriced(UnknownReason::MissingPrice));
+    }
+
+    proof fn kinesis_unknown_pricing_is_explicit() {
+        assert(Assessment {
+            outcome: Outcome::Unknown(UnknownReason::IncompleteObservationInterval),
+            check_id: CheckId::KinesisEmptyStream,
+        }.price_component() == PriceComponent::Unpriced(UnknownReason::IncompleteObservationInterval));
+        assert(Assessment {
+            outcome: Outcome::Unknown(UnknownReason::IncompleteDependencyScope),
+            check_id: CheckId::KinesisEmptyStream,
+        }.price_component() == PriceComponent::Unpriced(UnknownReason::IncompleteDependencyScope));
+        assert(Assessment {
+            outcome: Outcome::Unknown(UnknownReason::MissingRequiredField),
+            check_id: CheckId::KinesisEmptyStream,
+        }.price_component() == PriceComponent::Unpriced(UnknownReason::MissingRequiredField));
+    }
+
+    proof fn policy_rows_bind_distinct_ids_and_sources() {
+        assert(POLICIES[0].id == CheckId::FsxStaleCapacity);
+        assert(POLICIES[0].aws_source == FSX_SOURCE);
+        assert(POLICIES[1].id == CheckId::KinesisEmptyStream);
+        assert(POLICIES[1].aws_source == KINESIS_SOURCE);
+        assert(POLICIES[0].id != POLICIES[1].id);
+    }
+
+    pub exec fn invoke_wother03_proof_witnesses() {
+        policy_rows_bind_distinct_ids_and_sources();
+        fsx_boundary_witness();
+        fsx_classifier_witnesses();
+        kinesis_happy_witness();
+        kinesis_failure_witnesses();
+        kinesis_ondemand_witness();
+        kinesis_unknown_pricing_is_explicit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_capacity_threshold_includes_exact_boundary_without_overflow() {
+        assert!(free_capacity_at_least_ninety_percent(90, 100));
+        assert!(!free_capacity_at_least_ninety_percent(89, 100));
+        assert!(free_capacity_at_least_ninety_percent(
+            u64::MAX - u64::MAX / 10,
+            u64::MAX
+        ));
+        assert!(!free_capacity_at_least_ninety_percent(101, 100));
+    }
+}
