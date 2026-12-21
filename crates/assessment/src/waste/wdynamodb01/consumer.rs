@@ -30,12 +30,10 @@ impl DynamoDbRates {
         input: &DynamoDbInput,
         finding: FindingView<'_>,
     ) -> Result<Self, crate::prices::quote::ItemPricingError> {
+        use super::{QuoteCurrency, QuoteUnit, RateAuthority};
         use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
         use crate::prices::p02::PriceInstant;
-        use crate::prices::quote::{
-            ItemRateQuery, RateCandidate, price_item_quantity,
-        };
-        use super::{QuoteCurrency, QuoteUnit, RateAuthority};
+        use crate::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
 
         let region = &finding.resource().region;
         if index.region() != region {
@@ -49,10 +47,12 @@ impl DynamoDbRates {
             ),
         )?;
         if capacity_unit_hours < 0
-            || input.evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes())
+            || input.evidence.deployed_resource_digest
+                != Some(*finding.resource().digest().as_bytes())
             || input.binding.resource != *finding.resource()
             || input.binding.stable_id != finding.stable_id()
-            || input.binding.evidence_reference != finding.finding().selected_provenance().evidence_reference()
+            || input.binding.evidence_reference
+                != finding.finding().selected_provenance().evidence_reference()
             || input.binding.period != finding.finding().period()
             || finding.finding().rule_id() != input.check.as_str().as_bytes()
             || DynamoDbInput::from_finding(input.check, input.evidence, finding)
@@ -62,31 +62,44 @@ impl DynamoDbRates {
         }
         let expected_unit_count = capacity_unit_hours;
         let offer = index.products().iter().find(|offer| offer.sku() == sku);
-        let dimensions = offer.map(|offer| {
-            offer.dimensions().iter().map(|(name, value)| {
-                (name.as_str(), value.as_str())
-            }).collect::<Vec<_>>()
-        }).unwrap_or_default();
+        let dimensions = offer
+            .map(|offer| {
+                offer
+                    .dimensions()
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let timestamp = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
-            .map_err(|_| crate::prices::quote::ItemPricingError::Calculation(
+            .map_err(|_| {
+                crate::prices::quote::ItemPricingError::Calculation(
+                    crate::prices::p01::PriceError::InvalidDate,
+                )
+            })?;
+        let observed = time::OffsetDateTime::from_unix_timestamp(timestamp).map_err(|_| {
+            crate::prices::quote::ItemPricingError::Calculation(
                 crate::prices::p01::PriceError::InvalidDate,
-            ))?;
-        let observed = time::OffsetDateTime::from_unix_timestamp(timestamp)
-            .map_err(|_| crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::InvalidDate,
-            ))?;
+            )
+        })?;
         let date = crate::prices::p01::PriceDate::new(
-            u16::try_from(observed.year()).map_err(|_| crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::InvalidDate,
-            ))?,
+            u16::try_from(observed.year()).map_err(|_| {
+                crate::prices::quote::ItemPricingError::Calculation(
+                    crate::prices::p01::PriceError::InvalidDate,
+                )
+            })?,
             u8::from(observed.month()),
-            u8::try_from(observed.day()).map_err(|_| crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::InvalidDate,
-            ))?,
-        ).map_err(crate::prices::quote::ItemPricingError::Calculation)?;
+            u8::try_from(observed.day()).map_err(|_| {
+                crate::prices::quote::ItemPricingError::Calculation(
+                    crate::prices::p01::PriceError::InvalidDate,
+                )
+            })?,
+        )
+        .map_err(crate::prices::quote::ItemPricingError::Calculation)?;
         let at = PriceInstant::midnight(date);
         let rate_is_valid = offer.is_some_and(|offer| {
-            let mut matching = offer.rates_at(date)
+            let mut matching = offer
+                .rates_at(date)
                 .filter(|rate| rate.dimension_code() == dimension_code);
             matching.next().is_some_and(|rate| {
                 rate.unit() == "DatabaseThroughput"
@@ -98,15 +111,20 @@ impl DynamoDbRates {
         if !rate_is_valid {
             return Err(crate::prices::quote::ItemPricingError::UnsupportedRate);
         }
-        let quantity_scaled = expected_unit_count.checked_mul(10_000_000_000)
-            .ok_or(crate::prices::quote::ItemPricingError::Calculation(
+        let quantity_scaled = expected_unit_count.checked_mul(10_000_000_000).ok_or(
+            crate::prices::quote::ItemPricingError::Calculation(
                 crate::prices::p01::PriceError::AmountOverflow,
-            ))?;
+            ),
+        )?;
         let quantity = UsageQuantity::new(
             Unit::DatabaseThroughputUnits,
             DecimalScaled::from_scaled(quantity_scaled),
-        ).map_err(crate::prices::quote::ItemPricingError::Calculation)?;
-        let candidates = [RateCandidate { sku, dimension_code }];
+        )
+        .map_err(crate::prices::quote::ItemPricingError::Calculation)?;
+        let candidates = [RateCandidate {
+            sku,
+            dimension_code,
+        }];
         let query = ItemRateQuery {
             partition: index.partition(),
             region,
@@ -121,7 +139,10 @@ impl DynamoDbRates {
             tier: 0,
         };
         let priced = price_item_quantity(index, query, quantity)?;
-        let rate = priced.selected().rate().as_rate()
+        let rate = priced
+            .selected()
+            .rate()
+            .as_rate()
             .ok_or(crate::prices::quote::ItemPricingError::UnsupportedRate)?;
         if rate.unit() != Unit::DatabaseThroughputUnits
             || rate.amount().currency() != Currency::USD
@@ -152,8 +173,11 @@ impl DynamoDbRates {
                 source_sha256: *source.source_sha256(),
                 resource_digest: *finding.resource().digest().as_bytes(),
                 stable_id: *finding.stable_id().as_bytes(),
-                evidence_reference: *finding.finding().selected_provenance()
-                    .evidence_reference().as_bytes(),
+                evidence_reference: *finding
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
+                    .as_bytes(),
                 period: finding.finding().period(),
                 check: input.check,
             },
@@ -203,14 +227,14 @@ impl DynamoDbInput {
         {
             return None;
         }
-        let evidence_reference =
-            evidence_reference(&evidence, &resource, scope.as_bytes(), source.as_bytes(), period)?;
-        if evidence_reference
-            != finding
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-        {
+        let evidence_reference = evidence_reference(
+            &evidence,
+            &resource,
+            scope.as_bytes(),
+            source.as_bytes(),
+            period,
+        )?;
+        if evidence_reference != finding.finding().selected_provenance().evidence_reference() {
             return None;
         }
         Some(Self {
@@ -228,7 +252,6 @@ impl DynamoDbInput {
     }
 }
 
-
 impl DynamoDbBinding {
     fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
         &self.resource == finding.resource()
@@ -237,11 +260,7 @@ impl DynamoDbBinding {
             && self.stable_id == finding.stable_id()
     }
 
-    fn matches_observation(
-        &self,
-        finding: &FindingView<'_>,
-        evidence: DynamoDbEvidence,
-    ) -> bool {
+    fn matches_observation(&self, finding: &FindingView<'_>, evidence: DynamoDbEvidence) -> bool {
         self.period == finding.finding().period()
             && finding_scope(finding).is_some_and(|scope| scope.as_bytes() == self.scope)
             && evidence_reference(
@@ -252,10 +271,7 @@ impl DynamoDbBinding {
                 self.period,
             ) == Some(self.evidence_reference)
             && self.evidence_reference
-                == finding
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
+                == finding.finding().selected_provenance().evidence_reference()
     }
 }
 
@@ -307,7 +323,9 @@ fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
             hasher.update(&[1]);
             hasher.update(&value.to_le_bytes());
         }
-        None => { hasher.update(&[0]); }
+        None => {
+            hasher.update(&[0]);
+        }
     }
 }
 
@@ -329,7 +347,7 @@ pub struct DynamoDbResult {
 }
 
 /// Policy plus rates for a DynamoDB assessment run.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct DynamoDbRequest {
     pub inputs: Vec<DynamoDbInput>,
     pub rates: DynamoDbRates,
@@ -375,6 +393,15 @@ pub fn classify_batch(
     policy: DynamoDbPolicy,
     rates: DynamoDbRates,
 ) -> Vec<DynamoDbResult> {
+    classify_batch_with_resolver(view, inputs, policy, |_, _| rates)
+}
+
+fn classify_batch_with_resolver<'view>(
+    view: &AssessmentView<'view>,
+    inputs: &[DynamoDbInput],
+    policy: DynamoDbPolicy,
+    mut resolve_rates: impl FnMut(&DynamoDbInput, Option<FindingView<'view>>) -> DynamoDbRates,
+) -> Vec<DynamoDbResult> {
     let mut results: Vec<DynamoDbResult> = Vec::new();
     let mut binding_validity: Vec<bool> = Vec::new();
     for input in inputs {
@@ -382,9 +409,11 @@ pub fn classify_batch(
             binding: input.binding.clone(),
             check: input.check,
             evidence: input.evidence,
-            classification: super::classify(input.check, input.evidence, policy, rates),
+            classification: Classification::NotAssessed(NotAssessedReason::MissingRate),
         };
         let finding = finding_for_result(view, &result);
+        let rates = resolve_rates(input, finding);
+        result.classification = super::classify(input.check, input.evidence, policy, rates);
         let quote_bound = match (finding, rates.authority) {
             (Some(finding), Some(authority)) => authority.matches(input, &finding),
             _ => false,
@@ -418,13 +447,60 @@ pub fn classify_batch(
     results
 }
 
-/// Consuming boundary: validates every input against the current view before
-/// evaluating publication and publishes only authentic priced items.
-pub fn assess_dynamodb(
+/// Resolve each input against the supplied AWS price index and the exact
+/// finding selected from the current view. Only a matching check/stable-ID
+/// selector and a quote passing the full quote-authority checks can price an
+/// item. Missing, ambiguous or invalid selectors remain explicit unpriced
+/// outcomes; the request's scalar rate is not used as pricing authority.
+pub fn assess_dynamodb_with_quotes(
     view: &AssessmentView<'_>,
     request: &DynamoDbRequest,
+    index: &crate::prices::p02::PriceIndex,
+    selectors: &[DynamoDbQuoteSelector],
 ) -> DynamoDbAssessment {
+    let items =
+        classify_batch_with_resolver(view, &request.inputs, request.policy, |input, finding| {
+            let Some(finding) = finding else {
+                return DynamoDbRates::unpriced();
+            };
+            let mut matching = selectors.iter().filter(|selector| {
+                selector.check == input.check && selector.stable_id == input.binding.stable_id
+            });
+            let Some(selector) = matching.next() else {
+                return DynamoDbRates::unpriced();
+            };
+            if matching.next().is_some() {
+                return DynamoDbRates::unpriced();
+            }
+            DynamoDbRates::from_quote(
+                index,
+                &selector.sku,
+                &selector.dimension_code,
+                input,
+                finding,
+            )
+            .unwrap_or_else(|_| DynamoDbRates::unpriced())
+        });
+    assessment_from_items(items)
+}
+
+/// Exact price-index entry selector for a single DynamoDB check/evidence pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynamoDbQuoteSelector {
+    pub check: CheckId,
+    pub stable_id: StableId,
+    pub sku: String,
+    pub dimension_code: String,
+}
+
+/// Consuming boundary: validates every input against the current view before
+/// evaluating publication and publishes only authentic priced items.
+pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates);
+    assessment_from_items(items)
+}
+
+fn assessment_from_items(items: Vec<DynamoDbResult>) -> DynamoDbAssessment {
     let mut priced_total_monthly_savings: i128 = 0;
     let mut publication: Vec<DynamoDbResult> = Vec::new();
     for item in &items {
@@ -538,8 +614,7 @@ fn result_identity_matches(result: &DynamoDbResult, finding: &FindingView<'_>) -
 #[cfg(not(inventory_verus))]
 fn result_evidence_matches(result: &DynamoDbResult, finding: &FindingView<'_>) -> bool {
     scope_matches_resource(&result.binding.scope, &result.binding.resource)
-        && finding_scope(finding)
-            .is_some_and(|scope| scope.as_bytes() == result.binding.scope)
+        && finding_scope(finding).is_some_and(|scope| scope.as_bytes() == result.binding.scope)
         && finding_source_matches_check(result.check, &result.binding.source)
         && result.binding.matches_observation(finding, result.evidence)
         && result_identity_matches(result, finding)
