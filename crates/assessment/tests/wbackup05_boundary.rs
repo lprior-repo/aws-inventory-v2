@@ -840,6 +840,32 @@ fn rejects_backup_evidence_attached_to_a_different_report_resource() -> Result<(
 }
 
 #[test]
+fn priced_recommendation_rejects_mismatched_report_resource() -> Result<(), Box<dyn Error>> {
+    let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
+    let mut mismatched_key = key();
+    mismatched_key.id = ResourceId::parse("other-recovery-point")?;
+    let view = view_for(&finding, &mismatched_key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let mut amount_out = String::from("stale");
+    let result = priced_recommendation(
+        CheckId::OrphanedClusterSnapshot,
+        priced_orphan(),
+        THRESHOLD,
+        LOOKBACK,
+        finding_view,
+        "USD",
+        BillingPeriod::Monthly,
+        &mut amount_out,
+    );
+    assert!(matches!(
+        result,
+        Err(RecommendationError::EvidenceLinkMismatch)
+    ));
+    assert!(amount_out.is_empty());
+    Ok(())
+}
+
+#[test]
 fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Error>> {
     let key = key();
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;

@@ -832,7 +832,10 @@ fn evidence_link_matches(
         return false;
     };
     let finding = finding_view.finding();
-    if finding.rule_id() != check.as_str().as_bytes()
+    if finding_view.resource().id.as_str().as_bytes() != recovery_point_id.as_bytes()
+        || finding_view.resource().kind.as_str() != "AWS::Backup::RecoveryPoint"
+        || evidence.kind != Some(check.eligible_kind())
+        || finding.rule_id() != check.as_str().as_bytes()
         || finding.evidence_source() != dependency_scope.as_bytes()
     {
         return false;

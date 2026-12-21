@@ -63,7 +63,6 @@ CommonPresent(ev) ==
     /\ ev.id # NoText /\ ev.id # ""
     /\ ev.scope # NoText /\ ev.scope # ""
     /\ ev.kind \in Kinds
-    /\ ev.storageClass \in StorageClasses
     /\ ev.start # Missing /\ ev.end # Missing
     /\ ev.status # "missing"
     /\ ev.protection \in {"none", "enforced"}
@@ -135,7 +134,7 @@ Classify(check, ev, rate) ==
                                   ELSE IF ev.locked # "disabled"
                                           \/ ev.protection # "none" \/ ev.retention # "none"
                                        THEN "excluded"
-                                  ELSE IF ev.storageClass = Missing
+                                  ELSE IF ev.storageClass \notin StorageClasses
                                   THEN "not-assessed-missing"
                                   ELSE IF ev.gib = Missing
                                   THEN "not-assessed-missing"
