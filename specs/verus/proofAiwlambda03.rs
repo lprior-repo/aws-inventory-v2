@@ -49,8 +49,8 @@ fn witness_memory_delta() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: 150 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(CheckId::LowMeasuredMemory, evidence(4, 1, 8, 2, 200, 600), resolved_rate(), 100)
 }
@@ -60,8 +60,8 @@ fn witness_non_divisible_delta() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: 999 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(
         CheckId::LowMeasuredMemory,
@@ -76,8 +76,8 @@ fn witness_storage_delta() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: 180 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(
         CheckId::OverallocatedEphemeralStorage,
@@ -89,8 +89,8 @@ fn witness_storage_delta() -> (result: Classification)
 
 fn witness_check_dimension_isolated() {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     let memory_a = classify(
         CheckId::LowMeasuredMemory,
@@ -120,8 +120,8 @@ fn witness_exact_threshold() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: 100 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(CheckId::LowMeasuredMemory, evidence(2, 1, 8, 2, 200, 600), resolved_rate(), 100)
 }
@@ -131,8 +131,8 @@ fn witness_below_threshold() -> (result: Classification)
         result == (Classification::BelowThreshold { monthly_cost: 99 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(CheckId::LowMeasuredMemory, evidence(2, 1, 8, 2, 198, 600), resolved_rate(), 100)
 }
@@ -142,8 +142,8 @@ fn witness_above_threshold() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: 101 }),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(CheckId::LowMeasuredMemory, evidence(2, 1, 8, 2, 202, 600), resolved_rate(), 100)
 }
@@ -210,8 +210,8 @@ fn witness_scaled_numerator_overflow() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
 {
     proof! {
-            reveal(checked_waste_numerator_spec);
-            reveal(checked_scaled_numerator_spec);
+            reveal(wlambda03::checked_waste_numerator_spec);
+            reveal(wlambda03::checked_scaled_numerator_spec);
         }
     classify(
         CheckId::LowMeasuredMemory,

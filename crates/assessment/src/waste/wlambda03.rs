@@ -37,6 +37,9 @@ use vstd::prelude::*;
 #[path = "wlambda03/flux_core.rs"]
 mod flux_core;
 
+#[cfg(inventory_verus)]
+pub(super) use flux_core::{checked_scaled_numerator_spec, checked_waste_numerator_spec};
+
 /// Stable check IDs — one per Lambda waste signal. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
