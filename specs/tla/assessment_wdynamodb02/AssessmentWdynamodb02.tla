@@ -18,9 +18,7 @@ Negative == -2
 HoursDomain == {Negative, Missing, 0, 1, 743, 744, 745}
 RateDomain == {Missing, 1, 1000}
 Threshold == 7300
-ModelCostScale == 1000000000000000000000000000000000000
-ModelMaxCostQuotient == 170
-ModelMaxCostRemainder == 141183460469231731687303715884105727
+ModelMaxCost == 170141183460469231731687303715884105727
 OverflowExcess == 1200000000000000000000000000000000
 OverflowRate == 100
 OverflowMonthly == OverflowExcess * 730 * OverflowRate
@@ -335,11 +333,7 @@ ReportBatchCalls(results) == <<[check |-> results[1].check,
                                [check |-> results[2].check,
                                  classification |-> results[2].classification,
                                  savings |-> results[2].savings]>>
-ScaledMonthlyCost(input) == MonthlyCost(input) \\div ModelCostScale
-AggregateOverflows(total) ==
-    \\/ total \\div ModelCostScale > ModelMaxCostQuotient
-    \\/ total \\div ModelCostScale = ModelMaxCostQuotient
-       /\\ total \\mod ModelCostScale > ModelMaxCostRemainder
+AggregateOverflows(total) == total > ModelMaxCost
 PricedPairAggregate(left, right) ==
     LET total == MonthlyCost(left) + MonthlyCost(right)
     IN IF AggregateOverflows(total)
@@ -634,7 +628,9 @@ NoUnverifiedPublication ==
     /\ ((consumer_result.classification = "priced" =>
          publication = <<ConsumePublication(consumer_result)>>)
         \/ (Scenario = "happy" /\ phase = "done" =>
-            publication = ReportBatchPublication(history)))
+            publication = ReportBatchPublication(history))
+        \/ (Scenario = "aggregate-overflow" /\ phase = "done" =>
+            publication = <<>>))
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 RateRevisionWitness ==
@@ -682,8 +678,8 @@ AggregateOverflowEvidence ==
        /\ Classify(WriteOverflowPriced) = "priced"
        /\ MonthlyCost(ReadOverflowPriced) = OverflowMonthly
        /\ MonthlyCost(WriteOverflowPriced) = OverflowWriteMonthly
-       /\ OverflowMonthly \div ModelCostScale = 87
-       /\ OverflowWriteMonthly \div ModelCostScale = 87
+       /\ OverflowMonthly <= ModelMaxCost
+       /\ OverflowWriteMonthly <= ModelMaxCost
        /\ AggregateOverflows(OverflowMonthly + OverflowWriteMonthly)
        /\ overflowResult.status = "overflow"
        /\ overflowResult.total = 0

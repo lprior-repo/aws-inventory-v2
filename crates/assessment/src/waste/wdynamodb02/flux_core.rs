@@ -1,4 +1,3 @@
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -69,16 +68,9 @@ pub fn rate_is_nonnegative(rate: i128) -> bool {
         == (provisioned as int - consumed as int) * 730 * rate as int,
 ))]
 pub fn checked_monthly_cost(provisioned: i128, consumed: i128, rate: i128) -> Option<i128> {
-    match checked_excess_units(provisioned, consumed) {
-        Some(excess_units) => match checked_monthly_unit_hours(excess_units) {
-            Some(unit_hours) => match checked_price(unit_hours, rate) {
-                Some(monthly_cost) => Some(monthly_cost),
-                None => None,
-            },
-            None => None,
-        },
-        None => None,
-    }
+    let excess_units = checked_excess_units(provisioned, consumed)?;
+    let unit_hours = checked_monthly_unit_hours(excess_units)?;
+    checked_price(unit_hours, rate)
 }
 
 #[cfg(inventory_verus)]

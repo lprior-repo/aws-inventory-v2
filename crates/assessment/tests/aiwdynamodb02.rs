@@ -457,7 +457,7 @@ fn replacement_keeps_same_current_finding_assessable() -> Result<(), Box<dyn Err
             SOURCE,
         )];
         let source_links = [(&fixture.resource, SOURCE)];
-        let input = SectionInput {
+        let section_input = |observed_at_ms| SectionInput {
             id: "dynamodb-public-integration",
             status: SectionStatus::Partial,
             findings: &findings,
@@ -474,15 +474,11 @@ fn replacement_keeps_same_current_finding_assessable() -> Result<(), Box<dyn Err
             scope_outcomes: &[],
             source_links: &source_links,
             scope_explanations: &[],
-            observed_at_ms: OBSERVED_AT_MS,
+            observed_at_ms,
         };
         let mut builder = ViewBuilder::new();
-        builder.add_section(input)?;
-        let replacement_input = SectionInput {
-            observed_at_ms: OBSERVED_AT_MS + 1,
-            ..input
-        };
-        builder.replace_section(replacement_input)?;
+        builder.add_section(section_input(OBSERVED_AT_MS))?;
+        builder.replace_section(section_input(OBSERVED_AT_MS + 1))?;
         let view = builder.finish();
         assert_eq!(view.historical_sections().len(), 1);
 
