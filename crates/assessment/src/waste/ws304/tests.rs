@@ -52,12 +52,10 @@ const fn archive_object(gib: i128, retrieval: i128) -> ObjectEvidence {
     }
 }
 
-#[allow(clippy::panic)]
-fn checked<T>(values: &[T], index: usize) -> &T {
-    match values.get(index) {
-        Some(value) => value,
-        None => panic!("test fixture missing expected element at index {index}"),
-    }
+fn checked<T>(values: &[T], index: usize) -> Result<&T, std::io::Error> {
+    values
+        .get(index)
+        .ok_or_else(|| std::io::Error::other("expected test fixture element"))
 }
 
 #[test]
@@ -66,18 +64,21 @@ fn legacy_cold_ia_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
     let rates = Ws304Rates::resolved(1, 1);
     let items = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(items.len(), 2);
-    assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&items, 0).classification(),
+        checked(&items, 0)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&items, 0).pricing_evidence(),
+        checked(&items, 0)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
-    assert_eq!(checked(&items, 1).check, CheckId::ArchiveRetrievalBreakeven);
     assert_eq!(
-        checked(&items, 1).classification,
+        checked(&items, 1)?.check,
+        CheckId::ArchiveRetrievalBreakeven
+    );
+    assert_eq!(
+        checked(&items, 1)?.classification,
         Classification::NotEligible
     );
     Ok(())
@@ -88,17 +89,20 @@ fn legacy_archive_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
     let policy = Ws304Policy::default_policy();
     let rates = Ws304Rates::resolved(1, 1);
     let items = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
-    assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&items, 0).classification(),
+        checked(&items, 0)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(checked(&items, 1).check, CheckId::ArchiveRetrievalBreakeven);
     assert_eq!(
-        checked(&items, 1).classification,
+        checked(&items, 1)?.check,
+        CheckId::ArchiveRetrievalBreakeven
+    );
+    assert_eq!(
+        checked(&items, 1)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(checked(&items, 1).subject_id, 7);
+    assert_eq!(checked(&items, 1)?.subject_id, 7);
     Ok(())
 }
 
@@ -126,13 +130,13 @@ fn lookback_boundaries_and_policy_validity_are_isolated_per_check() -> Result<()
         &policy,
         &rates,
     )?;
-    assert_eq!(checked(&ia, 0).classification, Classification::NotEligible);
+    assert_eq!(checked(&ia, 0)?.classification, Classification::NotEligible);
     assert_eq!(
-        checked(&ia, 2).classification,
+        checked(&ia, 2)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&ia, 4).classification,
+        checked(&ia, 4)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
 
@@ -158,15 +162,15 @@ fn lookback_boundaries_and_policy_validity_are_isolated_per_check() -> Result<()
         &rates,
     )?;
     assert_eq!(
-        checked(&archive, 1).classification,
+        checked(&archive, 1)?.classification,
         Classification::NotEligible
     );
     assert_eq!(
-        checked(&archive, 3).classification,
+        checked(&archive, 3)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&archive, 5).classification,
+        checked(&archive, 5)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
 
@@ -188,8 +192,8 @@ fn lookback_boundaries_and_policy_validity_are_isolated_per_check() -> Result<()
         } else {
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         };
-        assert_eq!(checked(&ia_result, 0).classification, expected);
-        assert_eq!(checked(&archive_result, 1).classification, expected);
+        assert_eq!(checked(&ia_result, 0)?.classification, expected);
+        assert_eq!(checked(&archive_result, 1)?.classification, expected);
         assert!(publish_ws304_savings(&ia_result).lines.is_empty());
         assert!(publish_ws304_savings(&archive_result).lines.is_empty());
     }
@@ -205,9 +209,9 @@ fn missing_quantity_is_unknown_and_has_no_savings() -> Result<(), Box<dyn Error>
         ..ia_object(100)
     };
     let items = evaluate_ws304(&[evidence], &policy, &rates)?;
-    assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&items, 0).classification(),
+        checked(&items, 0)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
     );
     assert_eq!(publish_ws304_savings(&items), Default::default());
@@ -228,11 +232,11 @@ fn missing_observation_and_scope_are_unknown_without_savings() -> Result<(), Box
     };
     let items = evaluate_ws304(&[missing_observation, incomplete_scope], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification(),
+        checked(&items, 0)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     assert_eq!(
-        checked(&items, 3).classification,
+        checked(&items, 3)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
     assert!(publish_ws304_savings(&items).lines.is_empty());
@@ -259,15 +263,15 @@ fn lookback_boundary_and_wrong_resource_kind_fail_closed() -> Result<(), Box<dyn
     };
     let items = evaluate_ws304(&[ia_at, ia_before, bucket], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&items, 2).classification,
+        checked(&items, 2)?.classification,
         Classification::NotEligible
     );
     assert_eq!(
-        checked(&items, 4).classification,
+        checked(&items, 4)?.classification,
         Classification::NotEligible
     );
     Ok(())
@@ -283,10 +287,10 @@ fn locked_archive_remains_unpriced_without_authoritative_rate() -> Result<(), Bo
     };
     let items = evaluate_ws304(&[locked], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 1).classification,
+        checked(&items, 1)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(checked(&items, 1).subject_id, 7);
+    assert_eq!(checked(&items, 1)?.subject_id, 7);
     assert!(items.iter().all(|item| item.remediation().is_none()));
     Ok(())
 }
@@ -315,7 +319,7 @@ fn missing_rate_is_not_assessed_and_never_priced() -> Result<(), Box<dyn Error>>
     };
     let items = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     let publication = publish_ws304_savings(&items);
@@ -330,7 +334,7 @@ fn negative_stored_size_is_rejected_not_priced() -> Result<(), Box<dyn Error>> {
     let rates = Ws304Rates::resolved(1, 1);
     let items = evaluate_ws304(&[ia_object(-5)], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     Ok(())
@@ -343,8 +347,11 @@ fn exact_duplicate_subject_collapses_to_one_item_per_check() -> Result<(), Box<d
     let evidence = ia_object(100);
     let items = evaluate_ws304(&[evidence, evidence], &policy, &rates)?;
     assert_eq!(items.len(), 2);
-    assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
-    assert_eq!(checked(&items, 1).check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
+    assert_eq!(
+        checked(&items, 1)?.check,
+        CheckId::ArchiveRetrievalBreakeven
+    );
     Ok(())
 }
 
@@ -376,7 +383,7 @@ fn retention_lock_does_not_supply_an_authoritative_rate() -> Result<(), Box<dyn 
     locked.retention_locked = true;
     let items = evaluate_ws304(&[locked], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
@@ -391,7 +398,7 @@ fn scalar_rate_cannot_assess_a_threshold_component() -> Result<(), Box<dyn Error
     let rates = Ws304Rates::resolved(1, 1);
     let items = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert!(publish_ws304_savings(&items).lines.is_empty());
@@ -549,7 +556,7 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
         ReasonCode::FieldAbsent
     );
     assert_eq!(
-        checked(&items, 0).pricing_evidence(),
+        checked(&items, 0)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     assert_eq!(
@@ -562,25 +569,25 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
     let report = project_ws304_report(&view, &safe, &items, 9)?;
     assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
     assert_eq!(report.items.len(), items.len());
-    assert_eq!(checked(&report.items, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&report.items, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&report.items, 0).subject_id,
-        checked(&items, 0).subject_id
+        checked(&report.items, 0)?.subject_id,
+        checked(&items, 0)?.subject_id
     );
     assert_eq!(
-        checked(&report.items, 0).pricing_evidence(),
+        checked(&report.items, 0)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     assert_eq!(
-        checked(&report.items, 0).classification,
-        checked(&items, 0).classification
+        checked(&report.items, 0)?.classification,
+        checked(&items, 0)?.classification
     );
     assert!(project_ws304_report(&view, &safe, &items, 8).is_err());
     let wrong_report = {
         let other_items = [super::consumer::Ws304Item::test_item(
             42,
             CheckId::ColdIaObjects,
-            checked(&items, 0).classification,
+            checked(&items, 0)?.classification,
         )];
         let mut other_log = FindingLog::new();
         record_ws304_findings(&mut other_log, &other_items, 9, b"123456789012")?;
@@ -602,10 +609,10 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
     let wrong_subject = [super::consumer::Ws304Item::test_item(
         43,
         CheckId::ColdIaObjects,
-        checked(&items, 0).classification,
+        checked(&items, 0)?.classification,
     )];
     assert!(project_ws304_report(&view, &safe, &wrong_subject, 9).is_err());
-    let duplicate_items = [checked(&items, 0).clone(), checked(&items, 0).clone()];
+    let duplicate_items = [checked(&items, 0)?.clone(), checked(&items, 0)?.clone()];
     assert!(project_ws304_report(&view, &safe, &duplicate_items, 9).is_err());
     Ok(())
 }
@@ -687,24 +694,24 @@ fn no_catalog_quote_cannot_be_promoted_and_remains_unpriced() -> Result<(), Box<
 
     let accepted = evaluate_ws304(&[ia_object(600)], &policy, &rates)?;
     assert_eq!(
-        checked(&accepted, 0).classification,
+        checked(&accepted, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&accepted, 0).pricing_evidence(),
+        checked(&accepted, 0)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     let archive = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
     assert_eq!(
-        checked(&archive, 1).check,
+        checked(&archive, 1)?.check,
         CheckId::ArchiveRetrievalBreakeven
     );
     assert_eq!(
-        checked(&archive, 1).classification,
+        checked(&archive, 1)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
-        checked(&archive, 1).pricing_evidence(),
+        checked(&archive, 1)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     assert_eq!(publish_ws304_savings(&accepted), Default::default());
@@ -744,7 +751,7 @@ fn no_catalog_quote_cannot_be_promoted_and_remains_unpriced() -> Result<(), Box<
 
     let below = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(
-        checked(&below, 0).classification,
+        checked(&below, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     record_ws304_findings(&mut log, &below, 8, b"123456789012")?;
@@ -803,7 +810,7 @@ fn no_catalog_quote_cannot_be_promoted_and_remains_unpriced() -> Result<(), Box<
 
     let recovered = evaluate_ws304(&[ia_object(600)], &policy, &rates)?;
     assert_eq!(
-        checked(&recovered, 0).classification,
+        checked(&recovered, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(publish_ws304_savings(&recovered), Default::default());
@@ -897,14 +904,14 @@ fn conflicting_batch_after_valid_batch_publishes_no_partial_result() -> Result<(
     let accepted = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(accepted.len(), 2);
     assert_eq!(
-        checked(&accepted, 0).classification,
+        checked(&accepted, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(publish_ws304_savings(&accepted), Default::default());
-    assert_eq!(checked(&accepted, 0).subject_id, 42);
-    assert_eq!(checked(&accepted, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&accepted, 0)?.subject_id, 42);
+    assert_eq!(checked(&accepted, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&accepted, 0).pricing_evidence(),
+        checked(&accepted, 0)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
 
@@ -965,11 +972,11 @@ fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), 
     let rates = Ws304Rates::resolved(1, 1);
     let accepted = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
     assert_eq!(
-        checked(&accepted, 1).check,
+        checked(&accepted, 1)?.check,
         CheckId::ArchiveRetrievalBreakeven
     );
     assert_eq!(
-        checked(&accepted, 1).classification,
+        checked(&accepted, 1)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(publish_ws304_savings(&accepted), Default::default());
@@ -982,11 +989,11 @@ fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), 
     let accepted_report = project_ws304_report(&view, &safe, &accepted, 7)?;
     assert_eq!(accepted_report.savings_csv, SAVINGS_CSV_HEADER);
     assert_eq!(
-        checked(&accepted_report.items, 1).check,
+        checked(&accepted_report.items, 1)?.check,
         CheckId::ArchiveRetrievalBreakeven
     );
     assert_eq!(
-        checked(&accepted_report.items, 1).pricing_evidence(),
+        checked(&accepted_report.items, 1)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
 
@@ -1013,11 +1020,11 @@ fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), 
 
     let recovered = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
     assert_eq!(
-        checked(&recovered, 1).check,
+        checked(&recovered, 1)?.check,
         CheckId::ArchiveRetrievalBreakeven
     );
     assert_eq!(
-        checked(&recovered, 1).classification,
+        checked(&recovered, 1)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     record_ws304_findings(&mut log, &recovered, 8, b"123456789012")?;
@@ -1028,7 +1035,7 @@ fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), 
     assert_eq!(recovered_report.savings_csv, SAVINGS_CSV_HEADER);
     assert_eq!(recovered_report.items.len(), 2);
     assert_eq!(
-        checked(&recovered_report.items, 1).pricing_evidence(),
+        checked(&recovered_report.items, 1)?.pricing_evidence(),
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     Ok(())
@@ -1044,9 +1051,9 @@ fn rejected_current_observation_cannot_reuse_prior_savings() -> Result<(), Box<d
         ..ia_object(100)
     };
     let rejected = evaluate_ws304(&[missing], &policy, &rates)?;
-    assert_eq!(checked(&rejected, 0).check, CheckId::ColdIaObjects);
+    assert_eq!(checked(&rejected, 0)?.check, CheckId::ColdIaObjects);
     assert_eq!(
-        checked(&rejected, 0).classification,
+        checked(&rejected, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     assert_eq!(publish_ws304_savings(&rejected), Default::default());
@@ -1060,7 +1067,7 @@ fn rejected_current_observation_cannot_reuse_prior_savings() -> Result<(), Box<d
     assert_eq!(csv, SAVINGS_CSV_HEADER);
     let recovered = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
     assert_eq!(
-        checked(&recovered, 0).classification,
+        checked(&recovered, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(publish_ws304_savings(&recovered), Default::default());
@@ -1088,10 +1095,10 @@ proptest! {
         let policy = Ws304Policy::default_policy();
         let rates = Ws304Rates::resolved(rate, rate);
         let items = evaluate_ws304(&[ia_object(gib)], &policy, &rates)?;
-        prop_assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
-        prop_assert_eq!(checked(&items, 0).classification(),
+        prop_assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
+        prop_assert_eq!(checked(&items, 0)?.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingRate));
-        prop_assert_eq!(checked(&items, 0).pricing_evidence(),
+        prop_assert_eq!(checked(&items, 0)?.pricing_evidence(),
             PricingEvidenceStatus::Unavailable(
                 PricingUnavailableReason::NoAuthoritativeCatalogQuote));
         prop_assert!(publish_ws304_savings(&items).lines.is_empty());
@@ -1102,10 +1109,10 @@ proptest! {
         let policy = Ws304Policy::default_policy();
         let rates = Ws304Rates::resolved(rate, rate);
         let items = evaluate_ws304(&[archive_object(gib, retrieval)], &policy, &rates)?;
-        prop_assert_eq!(checked(&items, 1).check, CheckId::ArchiveRetrievalBreakeven);
-        prop_assert_eq!(checked(&items, 1).classification(),
+        prop_assert_eq!(checked(&items, 1)?.check, CheckId::ArchiveRetrievalBreakeven);
+        prop_assert_eq!(checked(&items, 1)?.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingRate));
-        prop_assert_eq!(checked(&items, 1).pricing_evidence(),
+        prop_assert_eq!(checked(&items, 1)?.pricing_evidence(),
             PricingEvidenceStatus::Unavailable(
                 PricingUnavailableReason::NoAuthoritativeCatalogQuote));
         prop_assert!(publish_ws304_savings(&items).lines.is_empty());
@@ -1121,12 +1128,12 @@ proptest! {
         rate_index in 0u8..5,
     ) {
         const EXTREMES: [i128; 5] = [i128::MIN, -1, 0, 1, i128::MAX];
-        let quantity = *checked(&EXTREMES, usize::from(quantity_index));
-        let access = *checked(&EXTREMES, usize::from(access_index));
-        let retrieval = *checked(&EXTREMES, usize::from(retrieval_index));
-        let threshold = *checked(&EXTREMES, usize::from(threshold_index));
-        let lookback = *checked(&EXTREMES, usize::from(lookback_index));
-        let rate = *checked(&EXTREMES, usize::from(rate_index));
+        let quantity = *checked(&EXTREMES, usize::from(quantity_index))?;
+        let access = *checked(&EXTREMES, usize::from(access_index))?;
+        let retrieval = *checked(&EXTREMES, usize::from(retrieval_index))?;
+        let threshold = *checked(&EXTREMES, usize::from(threshold_index))?;
+        let lookback = *checked(&EXTREMES, usize::from(lookback_index))?;
+        let rate = *checked(&EXTREMES, usize::from(rate_index))?;
         let policy = Ws304Policy {
             cold_ia_threshold: threshold,
             archive_break_even_threshold: threshold,
@@ -1147,10 +1154,10 @@ proptest! {
         };
         let items = evaluate_ws304(&[ia, archive], &policy, &rates)?;
         prop_assert_eq!(items.len(), 4);
-        prop_assert_eq!(checked(&items, 0).check, CheckId::ColdIaObjects);
-        prop_assert_eq!(checked(&items, 1).check, CheckId::ArchiveRetrievalBreakeven);
-        prop_assert_eq!(checked(&items, 2).check, CheckId::ColdIaObjects);
-        prop_assert_eq!(checked(&items, 3).check, CheckId::ArchiveRetrievalBreakeven);
+        prop_assert_eq!(checked(&items, 0)?.check, CheckId::ColdIaObjects);
+        prop_assert_eq!(checked(&items, 1)?.check, CheckId::ArchiveRetrievalBreakeven);
+        prop_assert_eq!(checked(&items, 2)?.check, CheckId::ColdIaObjects);
+        prop_assert_eq!(checked(&items, 3)?.check, CheckId::ArchiveRetrievalBreakeven);
         for (index, item) in items.iter().enumerate() {
             let (expected_check, expected_subject, class, days, gate, lookback) = match index {
                 0 => (CheckId::ColdIaObjects, 42, StorageClass::StandardIa, access, threshold, lookback),
