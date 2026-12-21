@@ -108,6 +108,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         (CheckId::TemporaryMigrationBackup, migration(24)),
         (CheckId::ExpiredAmiArchive, archive(22)),
     ] {
+        let expected_id = evidence.recovery_point_id.ok_or("fixture recovery point")?;
         let assessments = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
         assert_eq!(assessments.len(), 1);
         let finding = match check {
@@ -121,12 +122,53 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         assert!(matches!(other_finding, Finding::NoMatch { .. }));
         assert!(matches!(finding, Finding::Unknown {
             check_id,
-            recovery_point_id: Some(_),
+            recovery_point_id: Some(id),
             scope_id: Some(7),
             reason: NotAssessedReason::MissingPrice,
-        } if check_id == check.as_str()));
+        } if check_id == check.as_str() && id == expected_id));
         assert_eq!(priced_component(&finding), None);
         let (report_finding, key) = backup_report_finding(check, evidence)?;
+        let age_threshold = match check {
+            CheckId::TemporaryMigrationBackup => 30,
+            CheckId::ExpiredAmiArchive => 90,
+        };
+        let mut below_threshold = evidence;
+        below_threshold.age_days = Some(age_threshold - 1);
+        let below_assessment = consume_subjects(&[below_threshold], THRESHOLD, LOOKBACK);
+        let below_finding = match check {
+            CheckId::TemporaryMigrationBackup => below_assessment[0].temporary_migration_backup,
+            CheckId::ExpiredAmiArchive => below_assessment[0].expired_ami_archive,
+        };
+        assert!(
+            matches!(below_finding, Finding::NoMatch { recovery_point_id, .. } if recovery_point_id == expected_id)
+        );
+        assert_eq!(priced_component(&below_finding), None);
+        assert_eq!(
+            consume_savings_csv(&[below_threshold], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
+            SAVINGS_CSV_HEADER,
+        );
+        let mut at_threshold = evidence;
+        at_threshold.age_days = Some(age_threshold);
+        let at_assessment = consume_subjects(&[at_threshold], THRESHOLD, LOOKBACK);
+        let at_finding = match check {
+            CheckId::TemporaryMigrationBackup => at_assessment[0].temporary_migration_backup,
+            CheckId::ExpiredAmiArchive => at_assessment[0].expired_ami_archive,
+        };
+        assert!(
+            matches!(at_finding, Finding::Unknown { recovery_point_id: Some(id), reason: NotAssessedReason::MissingPrice, .. } if id == expected_id)
+        );
+        assert_eq!(priced_component(&at_finding), None);
+        assert_eq!(
+            consume_savings_csv(
+                &[at_threshold],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+        );
         let coverage = [ResourceCoverageEvidence::new(
             &key,
             inventory_assessment::evidence::fact::Eligibility::Eligible,
@@ -303,10 +345,10 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             duplicate_finding,
             Finding::Unknown {
                 check_id,
-                recovery_point_id: Some(_),
+                recovery_point_id: Some(id),
                 scope_id: Some(7),
                 reason: NotAssessedReason::MissingPrice,
-            } if check_id == check.as_str()
+            } if check_id == check.as_str() && id == expected_id
         ));
 
         let mut adverse = evidence;
@@ -345,6 +387,60 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             SAVINGS_CSV_HEADER,
             "{} duplicate valid evidence after rejection remains unpriced",
             check.as_str(),
+        );
+        let protected = [
+            BackupEvidence {
+                protection_or_retention_active: Some(true),
+                ..evidence
+            },
+            BackupEvidence {
+                protection_or_retention_active: Some(true),
+                ..evidence
+            },
+        ];
+        let protected_assessments = consume_subjects(&protected, THRESHOLD, LOOKBACK);
+        assert_eq!(protected_assessments.len(), 1);
+        let protected_finding = match check {
+            CheckId::TemporaryMigrationBackup => {
+                protected_assessments[0].temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => protected_assessments[0].expired_ami_archive,
+        };
+        assert!(matches!(
+            protected_finding,
+            Finding::Match {
+                recovery_point_id: id,
+                scope_id: 7,
+                outcome: Classification::Excluded(
+                    inventory_assessment::waste::wbackup06::ExclusionReason::ProtectionOrRetentionActive
+                ),
+                ..
+            } if id == evidence.recovery_point_id.unwrap_or_default()
+        ));
+        assert_eq!(priced_component(&protected_finding), None);
+        assert_eq!(
+            consume_savings_csv(
+                &protected,
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+            "protected or retained resources must not produce savings",
+        );
+        assert_eq!(
+            consume_savings_csv(
+                &[evidence],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+            "a valid ID after protection rejection must not inherit a stale result",
         );
     }
     Ok(())
