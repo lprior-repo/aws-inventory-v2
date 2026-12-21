@@ -228,8 +228,28 @@ impl CheckId {
     #[cfg(not(inventory_verus))]
     pub const fn policy(self) -> Policy {
         match self {
-            Self::LoadBalancerNoTargets => POLICIES[0],
-            Self::LoadBalancerEmptyListeners => POLICIES[1],
+            Self::LoadBalancerNoTargets => Policy {
+                core: self.core(),
+                eligible_kind: "AWS::ElasticLoadBalancingV2::LoadBalancer",
+                aws_service: "Elastic Load Balancing v2",
+                sources: [AwsSource::DescribeTargetGroups, AwsSource::DescribeTargetHealth],
+                units: "registered targets",
+                evidenced_signal: "zero registered targets in the complete target-group scope",
+                exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+                remediation: Remediation::ReviewAndRemoveIdleLoadBalancer,
+                remediation_guidance: "Review dependencies, then remove or repurpose the idle load balancer.",
+            },
+            Self::LoadBalancerEmptyListeners => Policy {
+                core: self.core(),
+                eligible_kind: "AWS::ElasticLoadBalancingV2::LoadBalancer",
+                aws_service: "Elastic Load Balancing v2",
+                sources: [AwsSource::DescribeLoadBalancers, AwsSource::DescribeListeners],
+                units: "listeners",
+                evidenced_signal: "zero listeners in the complete listener-set scope",
+                exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+                remediation: Remediation::ReviewAndRemoveOrConfigureLoadBalancer,
+                remediation_guidance: "Review dependencies, then remove the idle load balancer or add intended listeners.",
+            },
         }
     }
 
@@ -345,24 +365,24 @@ fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssesse
         Some(NotAssessedReason::MissingDependencySource)
     } else if observation.provenance.is_none() {
         Some(NotAssessedReason::MissingProvenance)
-    } else if observation.interval.is_none() {
-        Some(NotAssessedReason::MissingInterval)
     } else {
-        let interval = observation.interval.unwrap();
-        if !interval.complete {
-            Some(NotAssessedReason::IncompleteInterval)
-        } else if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
-            Some(NotAssessedReason::InvalidInterval)
-        } else if interval.end_ms - interval.start_ms < policy.lookback_ms {
-            Some(NotAssessedReason::InsufficientLookback)
-        } else if observation.scope != EvidenceScope::Complete {
-            Some(NotAssessedReason::IncompleteScope)
-        } else if observation.signal.is_none() {
-            Some(NotAssessedReason::MissingSignal)
-        } else if observation.signal.unwrap().count < 0 {
-            Some(NotAssessedReason::InvalidSignal)
-        } else {
-            None
+        match observation.interval {
+            None => Some(NotAssessedReason::MissingInterval),
+            Some(interval) if !interval.complete => Some(NotAssessedReason::IncompleteInterval),
+            Some(interval) if interval.start_ms < 0 || interval.end_ms <= interval.start_ms => {
+                Some(NotAssessedReason::InvalidInterval)
+            }
+            Some(interval) if interval.end_ms - interval.start_ms < policy.lookback_ms => {
+                Some(NotAssessedReason::InsufficientLookback)
+            }
+            Some(_) if observation.scope != EvidenceScope::Complete => {
+                Some(NotAssessedReason::IncompleteScope)
+            }
+            Some(_) => match observation.signal {
+                None => Some(NotAssessedReason::MissingSignal),
+                Some(signal) if signal.count < 0 => Some(NotAssessedReason::InvalidSignal),
+                Some(_) => None,
+            },
         }
     };
     #[cfg(inventory_verus)]
@@ -407,7 +427,7 @@ fn price_fault<S: Copy + PartialEq>(
         Some(UnpricedReason::SubjectMismatch)
     } else if price.id != observation.id {
         Some(UnpricedReason::CheckMismatch)
-    } else if observation.interval.is_none() || price.interval != observation.interval.unwrap() {
+    } else if !matches!(observation.interval, Some(interval) if price.interval == interval) {
         Some(UnpricedReason::IntervalMismatch)
     } else if price.unit != PriceUnit::LoadBalancerHours {
         Some(UnpricedReason::UnitMismatch)
@@ -633,8 +653,9 @@ pub fn assess_batch<S: Copy + Ord>(
     }
     let mut items = Vec::new();
     for (index, observation) in observations.iter().enumerate() {
-        if observations[..index]
+        if observations
             .iter()
+            .take(index)
             .any(|prior| same_key(prior, observation))
         {
             continue;

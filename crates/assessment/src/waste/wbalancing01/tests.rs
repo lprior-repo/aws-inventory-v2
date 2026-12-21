@@ -203,6 +203,19 @@ fn interval() -> Interval {
     }
 }
 
+fn required_interval(observation: &Observation<u64>) -> Interval {
+    let interval = observation.interval;
+    assert!(interval.is_some(), "price fixture requires an observed interval");
+    match interval {
+        Some(interval) => interval,
+        None => Interval {
+            start_ms: 0,
+            end_ms: 0,
+            complete: false,
+        },
+    }
+}
+
 fn provenance(value: u64) -> Provenance {
     Provenance {
         evidence_id: value,
@@ -263,10 +276,11 @@ fn deployed_observation(
 }
 
 fn price(observation: &Observation<u64>) -> Price<u64> {
+    let interval = required_interval(observation);
     Price {
         id: observation.id,
         subject: observation.subject,
-        interval: observation.interval.unwrap(),
+        interval,
         unit: PriceUnit::LoadBalancerHours,
         source: PriceSource::AwsPriceList,
         provenance: observation.provenance,
@@ -276,14 +290,15 @@ fn price(observation: &Observation<u64>) -> Price<u64> {
     }
 }
 
-fn assessment<S: Copy + PartialEq>(
-    observation: Observation<S>,
-    price: Option<Price<S>>,
-) -> Assessment<S> {
-    match classify(observation, price) {
-        Classification::Match(assessment) => assessment,
-        _ => panic!("expected match"),
-    }
+macro_rules! expected_assessment {
+    ($observation:expr, $price:expr) => {
+        let result = classify($observation, $price);
+        assert!(matches!(result, Classification::Match(_)), "expected match: {result:?}");
+        match result {
+            Classification::Match(assessment) => assessment,
+            Classification::NoMatch | Classification::Unknown(_) => return,
+        }
+    };
 }
 
 fn assert_unknown(observation: Observation<u64>, expected: NotAssessedReason) {
@@ -293,10 +308,13 @@ fn assert_unknown(observation: Observation<u64>, expected: NotAssessedReason) {
     );
     let batch = assess_batch(&[observation], &[]).unwrap();
     assert_eq!(batch.items.len(), 1);
-    assert_eq!(batch.items[0].id(), observation.id);
-    assert_eq!(batch.items[0].amount_minor(), None);
+    let Some(item) = batch.items.first() else {
+        return;
+    };
+    assert_eq!(item.id(), observation.id);
+    assert_eq!(item.amount_minor(), None);
     assert_eq!(
-        batch.items[0],
+        item,
         Item::Unknown {
             id: observation.id,
             subject: observation.subject,
@@ -306,18 +324,25 @@ fn assert_unknown(observation: Observation<u64>, expected: NotAssessedReason) {
 }
 
 fn assert_unpriced(observation: Observation<u64>, price: Price<u64>, expected: UnpricedReason) {
-    let result = assessment(observation, Some(price));
+    let result = expected_assessment!(observation, Some(price));
     assert_eq!(result.id, observation.id);
     assert_eq!(result.pricing, Pricing::Unpriced(expected));
     assert_eq!(result.decision, Decision::NotAssessed);
     let batch = assess_batch(&[observation], &[price]).unwrap();
     assert_eq!(batch.items.len(), 1);
-    assert_eq!(batch.items[0].amount_minor(), None);
+    let Some(item) = batch.items.first() else {
+        return;
+    };
+    assert_eq!(item.amount_minor(), None);
 }
 
 #[test]
 fn table_driven_policies_have_distinct_stable_contracts() {
-    assert_ne!(CheckId::ALL[0].as_str(), CheckId::ALL[1].as_str());
+    assert_ne!(CheckId::LoadBalancerNoTargets.as_str(), CheckId::LoadBalancerEmptyListeners.as_str());
+    let first = CheckId::ALL.first().copied();
+    let second = CheckId::ALL.get(1).copied();
+    assert_eq!(first, Some(CheckId::LoadBalancerNoTargets));
+    assert_eq!(second, Some(CheckId::LoadBalancerEmptyListeners));
     for id in CheckId::ALL {
         let policy = id.policy();
         assert_eq!(policy.core, id.core());
@@ -355,13 +380,13 @@ fn table_driven_policies_have_distinct_stable_contracts() {
         assert!(!policy.remediation_guidance.is_empty());
     }
     assert_eq!(
-        CheckId::ALL[0].policy().core.unit,
+        CheckId::LoadBalancerNoTargets.policy().core.unit,
         SignalUnit::RegisteredTargets
     );
-    assert_eq!(CheckId::ALL[1].policy().core.unit, SignalUnit::Listeners);
+    assert_eq!(CheckId::LoadBalancerEmptyListeners.policy().core.unit, SignalUnit::Listeners);
     assert_ne!(
-        CheckId::ALL[0].policy().remediation,
-        CheckId::ALL[1].policy().remediation
+        CheckId::LoadBalancerNoTargets.policy().remediation,
+        CheckId::LoadBalancerEmptyListeners.policy().remediation
     );
 }
 
@@ -855,7 +880,7 @@ fn deployed_examples_isolate_id_evidence_and_production_price() {
             3 * core::MONEY_SCALE
         );
         assert_eq!(scoped.currency().code(), *b"USD");
-        let result = assessment(observed, Some(priced));
+        let result = expected_assessment!(observed, Some(priced));
         assert_eq!(result.id, id);
         assert_eq!(result.subject, finding.observation_key());
         assert_eq!(result.evidence, observed);
@@ -882,12 +907,12 @@ fn deployed_examples_isolate_id_evidence_and_production_price() {
         assert_eq!(batch.items, vec![Item::Assessed(result)]);
         assert_eq!(batch.items[0].amount_minor(), Some(6 * core::MONEY_SCALE));
 
-        let wrong_id = if id == CheckId::ALL[0] {
-            CheckId::ALL[1]
+        let wrong_id = if id == CheckId::LoadBalancerNoTargets {
+            CheckId::LoadBalancerEmptyListeners
         } else {
-            CheckId::ALL[0]
+            CheckId::LoadBalancerNoTargets
         };
-        let cross_id = assessment(
+        let cross_id = expected_assessment!(
             observation(wrong_id, finding.observation_key()),
             Some(priced),
         );
@@ -1096,7 +1121,7 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
 fn missing_price_is_explicitly_unpriced_not_a_billing_claim() {
     for id in CheckId::ALL {
         let observed = observation(id, SUBJECT);
-        let result = assessment(observed, None);
+        let result = expected_assessment!(observed, None);
         assert_eq!(
             result.pricing,
             Pricing::Unpriced(UnpricedReason::MissingPrice)
@@ -1188,7 +1213,7 @@ fn active_counterexamples_never_match_or_publish() {
         changed.dependency_source = valid.source;
         cases.push(changed);
         let mut changed = valid;
-        changed.signal.as_mut().unwrap().unit = if id == CheckId::ALL[0] {
+        changed.signal.as_mut().unwrap().unit = if id == CheckId::LoadBalancerNoTargets {
             SignalUnit::Listeners
         } else {
             SignalUnit::RegisteredTargets
@@ -1247,10 +1272,10 @@ fn price_join_rejects_every_unproven_binding() {
         changed.subject = OTHER_SUBJECT;
         cases.push((changed, UnpricedReason::SubjectMismatch));
         let mut changed = valid;
-        changed.id = if id == CheckId::ALL[0] {
-            CheckId::ALL[1]
+        changed.id = if id == CheckId::LoadBalancerNoTargets {
+            CheckId::LoadBalancerEmptyListeners
         } else {
-            CheckId::ALL[0]
+            CheckId::LoadBalancerNoTargets
         };
         cases.push((changed, UnpricedReason::CheckMismatch));
         let mut changed = valid;
@@ -1302,10 +1327,10 @@ fn credible_zero_is_distinct_from_unknown_and_no_match() {
         let mut zero = price(&observed);
         zero.quantity_scaled = 0;
         zero.amount_minor = 0;
-        let result = assessment(observed, Some(zero));
+        let result = expected_assessment!(observed, Some(zero));
         assert_eq!(result.decision, Decision::NoSavings);
         assert_eq!(result.pricing, Pricing::Priced(zero));
-        assert_eq!(assessment(observed, None).decision, Decision::NotAssessed);
+        assert_eq!(expected_assessment!(observed, None).decision, Decision::NotAssessed);
     }
 }
 
@@ -1318,7 +1343,7 @@ fn protection_and_retention_block_cleanup_recommendation() {
         ] {
             let mut observed = observation(id, SUBJECT);
             observed.protection = protection;
-            let result = assessment(observed, Some(price(&observed)));
+            let result = expected_assessment!(observed, Some(price(&observed)));
             assert_eq!(result.decision, expected);
             assert_ne!(result.decision, Decision::RemediationRecommended);
         }
@@ -1382,8 +1407,8 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result() {
 
 #[test]
 fn two_ids_for_one_subject_do_not_share_price_or_double_count() {
-    let targets = observation(CheckId::ALL[0], SUBJECT);
-    let listeners = observation(CheckId::ALL[1], SUBJECT);
+    let targets = observation(CheckId::LoadBalancerNoTargets, SUBJECT);
+    let listeners = observation(CheckId::LoadBalancerEmptyListeners, SUBJECT);
     let targets_price = price(&targets);
     let listeners_price = price(&listeners);
     let batch = assess_batch(
@@ -1397,8 +1422,8 @@ fn two_ids_for_one_subject_do_not_share_price_or_double_count() {
     )
     .unwrap();
     assert_eq!(batch.items.len(), 2);
-    assert_eq!(batch.items[0].id(), CheckId::ALL[0]);
-    assert_eq!(batch.items[1].id(), CheckId::ALL[1]);
+    assert_eq!(batch.items[0].id(), CheckId::LoadBalancerNoTargets);
+    assert_eq!(batch.items[1].id(), CheckId::LoadBalancerEmptyListeners);
     assert_eq!(
         batch.items[0].amount_minor(),
         Some(targets_price.amount_minor)
@@ -1412,10 +1437,10 @@ fn two_ids_for_one_subject_do_not_share_price_or_double_count() {
 #[test]
 fn production_adapter_rejects_non_hour_units() {
     let fixture = PricingFixture::with_offer(REQUEST_OFFER);
-    let finding = report_finding(CheckId::ALL[0], &fixture.resource);
+    let finding = report_finding(CheckId::LoadBalancerNoTargets, &fixture.resource);
     let view = report_view(&finding, &fixture.resource);
     let log = finding_log(&finding);
-    let observed = observation(CheckId::ALL[0], finding.observation_key());
+    let observed = observation(CheckId::LoadBalancerNoTargets, finding.observation_key());
     assert!(matches!(
         fixture.try_price(&observed, &finding, &view, &log),
         Err(PricingAdapterError::Networking(NetworkingCostError::Price(
@@ -1427,10 +1452,10 @@ fn production_adapter_rejects_non_hour_units() {
 #[test]
 fn production_adapter_rejects_wrong_scope_index_and_quantity() {
     let fixture = PricingFixture::new();
-    let finding = report_finding(CheckId::ALL[0], &fixture.resource);
+    let finding = report_finding(CheckId::LoadBalancerNoTargets, &fixture.resource);
     let view = report_view(&finding, &fixture.resource);
     let log = finding_log(&finding);
-    let observed = observation(CheckId::ALL[0], finding.observation_key());
+    let observed = observation(CheckId::LoadBalancerNoTargets, finding.observation_key());
 
     let mut wrong_service = PricingFixture::new();
     let spec = wrong_service
@@ -1976,7 +2001,7 @@ proptest! {
                     deployed.listeners = Some(&ACTIVE_LISTENERS);
                 }
                 (_, 5) => {}
-                _ => unreachable!(),
+                _ => return Err(TestCaseError::fail("generated scenario is outside its bounds")),
             }
             let result = encode_deployed_scoped_savings(
                 DeployedPolicyInput {
@@ -1992,7 +2017,7 @@ proptest! {
                 &safe_report,
                 BillingPeriod::Hourly,
             )
-            .unwrap();
+            .map_err(|error| TestCaseError::fail(format!("savings encoding failed: {error:?}")))?;
 
             let expected = if scenario == 5 {
                 Some("account,amount,currency,period,coverage\r\n123456789012,2,USD,hourly,known\r\n")
@@ -2419,7 +2444,7 @@ fn duplicate_resource_orderings_are_ambiguous_at_price_and_report_gates() {
 
 #[test]
 fn consumer_input_bounds_are_enforced() {
-    let observed = observation(CheckId::ALL[0], SUBJECT);
+    let observed = observation(CheckId::LoadBalancerNoTargets, SUBJECT);
     let observations = vec![observed; core::MAX_OBSERVATIONS + 1];
     assert_eq!(
         assess_batch(&observations, &[]),

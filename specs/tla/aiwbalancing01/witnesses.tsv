@@ -1,3 +1,4 @@
+# Each expected violation is a distinct terminal-state reachability marker; the config also checks its safety invariants.
 AiwBalancing01.no_targets.expect-violation.cfg	12	Invariant NotReachedAdverseNoTargets is violated.
 AiwBalancing01.empty_listeners.expect-violation.cfg	12	Invariant NotReachedAdverseEmptyListeners is violated.
 AiwBalancing01.adverse.expect-violation.cfg	12	Invariant NotReachedHappyEmptyListeners is violated.
