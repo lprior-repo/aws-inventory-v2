@@ -450,6 +450,8 @@ fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings()
     );
 }
 
+// Fixed-seed exploration broadens input pairing; the deterministic test below
+// guarantees every policy ID and cleanup-block combination.
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 8,
@@ -533,6 +535,103 @@ proptest! {
         ));
         prop_assert_eq!(blocked.assessment.savings_minor(), None);
         prop_assert_eq!(blocked.csv.as_deref(), Some(expected_row("", "unknown").as_str()));
+    }
+}
+
+#[test]
+fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let query = query(&region, specs());
+    for (id, expected_savings, daily) in [
+        (NAT, 151_200_000_000, "1.08"),
+        (ENDPOINT, 16_800_000_000, "0.24"),
+    ] {
+        let subject = if id == ENDPOINT {
+            Subject {
+                resource_id: "vpce-0123456789abcdef0",
+                ..SUBJECT
+            }
+        } else {
+            SUBJECT
+        };
+        let resource = if id == ENDPOINT {
+            ResourceKey {
+                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                ..key(id)
+            }
+        } else {
+            key(id)
+        };
+        let input = FixedAssessmentInput {
+            id,
+            subject,
+            observation: observation_for_subject(id, subject),
+            index: &index,
+            query,
+        };
+        let clear = project_fixed_savings_with_assessment(
+            input,
+            &resource,
+            EvidenceReference::from_bytes([7; 32]),
+            1_735_689_600_000,
+            true,
+        )
+        .expect("valid fixed rate reaches report boundary");
+        assert!(matches!(
+            clear.assessment,
+            Assessment::Match {
+                matched: Match {
+                    decision: PriceDecision::Priced(_),
+                    ..
+                },
+                ..
+            }
+        ));
+        assert_eq!(clear.assessment.savings_minor(), Some(expected_savings));
+        assert_eq!(clear.csv, Some(expected_row(daily, "known")));
+
+        for (protection, retention, expected_block) in [
+            (
+                Protection::Protected,
+                Retention::None,
+                CleanupBlock::Protected,
+            ),
+            (
+                Protection::None,
+                Retention::Retained,
+                CleanupBlock::Retained,
+            ),
+        ] {
+            let blocked_input = FixedAssessmentInput {
+                observation: Observation {
+                    protection: Some(protection),
+                    retention: Some(retention),
+                    ..observation_for_subject(id, subject)
+                },
+                ..input
+            };
+            let blocked = project_fixed_savings_with_assessment(
+                blocked_input,
+                &resource,
+                EvidenceReference::from_bytes([7; 32]),
+                1_735_689_600_000,
+                true,
+            )
+            .expect("protected or retained fixed rate reaches report boundary");
+            assert!(matches!(
+                blocked.assessment,
+                Assessment::Match {
+                    matched: Match {
+                        decision: PriceDecision::CleanupBlocked(block),
+                        ..
+                    },
+                    ..
+                } if block == expected_block
+            ));
+            assert_eq!(blocked.assessment.savings_minor(), None);
+            assert_eq!(blocked.csv, Some(expected_row("", "unknown")));
+        }
     }
 }
 
