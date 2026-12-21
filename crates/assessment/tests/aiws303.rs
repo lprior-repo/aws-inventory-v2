@@ -58,7 +58,7 @@ fn ws303_observation(
 ) -> Result<ObservationInput<'_>, Box<dyn Error>> {
     let amount_basis = assessment.amount_basis();
     let (coverage_class, reason_code) = match assessment.classification() {
-        Classification::NotAssessed(NotAssessedReason::MissingSignal) => {
+        Classification::NotAssessed(NotAssessedReason::MissingRate) => {
             (CoverageClass::Partial, ReasonCode::PartialCoverage)
         }
         Classification::NotAssessed(_) => (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
@@ -89,35 +89,8 @@ fn ws303_finding(
     source: &[u8],
     assessment: Assessment,
 ) -> Result<Finding, Box<dyn Error>> {
-    // AmountBasis::usd_micros and monthly_savings have identical units.
-    let amount_basis = assessment.amount_basis();
-    let mut scope = Vec::new();
-    scope.try_reserve_exact(4usize.saturating_add(BUCKET_ACCOUNT.len()))?;
-    scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(BUCKET_ACCOUNT.as_bytes());
     let mut log = FindingLog::new();
-    let observation = ObservationInput {
-        rule_id: check.as_str().as_bytes(),
-        rule_version: b"2",
-        subject_key: subject,
-        evidence_source: source,
-        evidence_reference: EvidenceReference::from_bytes([19; 32]),
-        period: 19,
-        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        coverage_class: if amount_basis == AmountBasis::Absent {
-            CoverageClass::NoCoverage
-        } else {
-            CoverageClass::Fresh
-        },
-        reason_code: if amount_basis == AmountBasis::Absent {
-            ReasonCode::FieldAbsent
-        } else {
-            ReasonCode::None
-        },
-        observed_at_ms: 1_735_689_600_000,
-        confidence_permille: 1000,
-        amount_basis,
-    };
+    let observation = ws303_observation(check, subject, source, assessment, 1_735_689_600_000)?;
     assert_eq!(log.record_observation(observation)?, DedupOutcome::Added);
     assert!(matches!(
         log.record_observation(observation)?,
@@ -293,6 +266,8 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
             CheckId::S3VersionAccumulation, subject, source, assessment, 1_735_689_600_000,
         )?
     };
+    assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
+    assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
     assert_eq!(log.record_observation(valid_observation)?, DedupOutcome::Added);
     let rejected_observation = ws303_observation(
         CheckId::S3VersionAccumulation,
@@ -301,12 +276,23 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         rejected,
         1_735_689_601_000,
     )?;
+    assert_eq!(rejected_observation.coverage_class, CoverageClass::NoCoverage);
+    assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
     assert!(matches!(
         log.record_observation(rejected_observation)?,
         DedupOutcome::Replaced { .. }
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        log.entries()[0].envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
     let recovered_observation = ws303_observation(
         CheckId::S3VersionAccumulation,
         subject,
@@ -314,13 +300,24 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         assessment,
         1_735_689_602_000,
     )?;
+    assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
+    assert_eq!(recovered_observation.reason_code, ReasonCode::PartialCoverage);
     assert!(matches!(
         log.record_observation(recovered_observation)?,
-        DedupOutcome::Duplicate { .. }
+        DedupOutcome::Replaced { .. }
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, rejected)?;
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        log.entries()[0].envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
+    let finding = log.entries().first().ok_or("selected version finding missing")?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -540,35 +537,62 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
     assert_eq!(rejected.amount_basis(), AmountBasis::Absent);
-    let mut log = FindingLog::new();
-    assert_eq!(
-        log.record_observation(ObservationInput {
-            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            ..ws303_observation(
-                CheckId::S3ColdStandardObjects,
-                subject,
-                source,
-                assessment,
-                1_735_689_600_000,
-            )?
-        })?,
-        DedupOutcome::Added
+    let recovered = production_assessment(
+        CheckId::S3ColdStandardObjects,
+        evidence,
+        resolved_rates(),
+        subject,
     );
+    assert_eq!(
+        recovered.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    let mut log = FindingLog::new();
+    let valid_observation = ObservationInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        ..ws303_observation(
+            CheckId::S3ColdStandardObjects,
+            subject,
+            source,
+            assessment,
+            1_735_689_600_000,
+        )?
+    };
+    assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
+    assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
+    assert_eq!(log.record_observation(valid_observation)?, DedupOutcome::Added);
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::Partial
+    );
+    assert_eq!(log.entries()[0].envelope().reason_code(), ReasonCode::PartialCoverage);
+    let rejected_observation = ObservationInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        ..ws303_observation(
+            CheckId::S3ColdStandardObjects,
+            subject,
+            source,
+            rejected,
+            1_735_689_601_000,
+        )?
+    };
+    assert_eq!(rejected_observation.coverage_class, CoverageClass::NoCoverage);
+    assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
     assert!(matches!(
-        log.record_observation(ObservationInput {
-            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            ..ws303_observation(
-                CheckId::S3ColdStandardObjects,
-                subject,
-                source,
-                rejected,
-                1_735_689_601_000,
-            )?
-        })?,
+        log.record_observation(rejected_observation)?,
         DedupOutcome::Replaced { .. }
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        log.entries()[0].envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
     let recovered_observation = ObservationInput {
         context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         ..ws303_observation(
@@ -579,13 +603,27 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
             1_735_689_602_000,
         )?
     };
+    assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
+    assert_eq!(recovered_observation.reason_code, ReasonCode::PartialCoverage);
     assert!(matches!(
         log.record_observation(recovered_observation)?,
-        DedupOutcome::Duplicate { .. } | DedupOutcome::Replaced { .. }
+        DedupOutcome::Replaced { .. }
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
-    let finding = ws303_finding(CheckId::S3ColdStandardObjects, subject, source, rejected)?;
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        log.entries()[0].envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
+    let finding = log.entries().first().ok_or("selected cold finding missing")?;
+    assert_eq!(finding.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
+    assert_eq!(finding.envelope().observed_at_ms(), 1_735_689_601_000);
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -598,19 +636,6 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
     assert!(row.amount().is_none());
     assert_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
 
-    let recovered = production_assessment(
-        CheckId::S3ColdStandardObjects,
-        evidence,
-        resolved_rates(),
-        subject,
-    );
-    assert_eq!(
-        recovered.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
-    );
-    let finding = ws303_finding(CheckId::S3ColdStandardObjects, subject, source, recovered)?;
-    let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
-    let safe = safe_report(&view, true)?;
     let row = recommendation(
         &view,
         recovered,
