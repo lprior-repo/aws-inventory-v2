@@ -461,21 +461,27 @@ fn oversized_decode_rejects_before_allocation_and_valid_decode_recovers()
         u32::try_from(MAX_PNG_HEIGHT)?,
     )?;
 
-    let error = decode_png(&oversized)
-        .err()
-        .ok_or("oversized PNG decoded")?;
-    let png_error = error
-        .downcast_ref::<PngError>()
-        .ok_or("wrong decode error")?;
-    assert!(matches!(
-        png_error,
-        PngError::DimensionsExceeded { width, height, .. }
-            if *width == MAX_PNG_WIDTH && *height == MAX_PNG_HEIGHT
-    ));
+    match decode_png(&oversized) {
+        Err(error) => match error.downcast_ref::<PngError>() {
+            Some(PngError::DimensionsExceeded { width, height, .. })
+                if *width == MAX_PNG_WIDTH && *height == MAX_PNG_HEIGHT => {}
+            Some(error) => return Err(format!("unexpected PNG error: {error:?}").into()),
+            None => return Err("wrong decode error".into()),
+        },
+        Ok(_) => return Err("oversized PNG decoded".into()),
+    }
 
     let decoded = decode_png(&valid)?;
-    assert_eq!((decoded.width, decoded.height), (40, 28));
-    assert_eq!(decoded.data.len(), (40 * 4 + 1) * 28);
+    if (decoded.width, decoded.height) != (40, 28) {
+        return Err(format!(
+            "recovered PNG dimensions were {} by {}",
+            decoded.width, decoded.height
+        )
+        .into());
+    }
+    if decoded.data.len() != (40 * 4 + 1) * 28 {
+        return Err("recovered PNG data length mismatch".into());
+    }
     Ok(())
 }
 
