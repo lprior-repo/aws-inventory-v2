@@ -131,7 +131,7 @@ fn evidence(
     observed_days: i128,
     window_days: i128,
 ) -> Result<Evidence, Box<dyn Error>> {
-    Evidence {
+    Ok(Evidence {
         resource_kind: ResourceKind::EbsVolume,
         volume_api_name: Some(VolumeApiName::Gp3),
         instance_state,
@@ -192,7 +192,10 @@ fn observation(case: &Case, check: CheckId, evidence: Evidence) -> Observation<'
 
 fn one(case: &Case, evidence: Evidence) -> Result<Assessment<'static>, Box<dyn Error>> {
     let assessments = assess_observations(&[observation(case, case.check, evidence)])?;
-    assessments.into_iter().next().ok_or_else(|| "assessment missing".into())
+    assessments
+        .into_iter()
+        .next()
+        .ok_or_else(|| "assessment missing".into())
 }
 
 fn volume_key(subject: &[u8]) -> Result<ResourceKey, Box<dyn Error>> {
@@ -552,7 +555,8 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
 }
 
 #[test]
-fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment() -> Result<(), Box<dyn Error>> {
+fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
+-> Result<(), Box<dyn Error>> {
     let subject = b"vol-0web05mispriced";
     let mut stopped = try_case!(evidence(
         Some(InstanceState::Stopped),
@@ -564,8 +568,16 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
     stopped.priced_gib = Some(40);
     let unclaimed = stopped;
     let observations = [
-        Observation { subject_key: subject, check: STOPPED, evidence: stopped },
-        Observation { subject_key: subject, check: UNCLAIMED, evidence: unclaimed },
+        Observation {
+            subject_key: subject,
+            check: STOPPED,
+            evidence: stopped,
+        },
+        Observation {
+            subject_key: subject,
+            check: UNCLAIMED,
+            evidence: unclaimed,
+        },
     ];
     let assessments = assess_observations(&observations)?;
     assert_eq!(assessments.len(), 2);
@@ -607,7 +619,10 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(standalone_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+    assert_eq!(
+        standalone_csv,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+    );
     Ok(())
 }
 
@@ -639,6 +654,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         },
     ];
     let expected_row = "123456789012,0.320000,USD,monthly,known\r\n";
+    let expected_unclaimed_row = "123456789012,0.640000,USD,monthly,known\r\n";
 
     let [first_observation, second_observation] = observations;
     for ordered in [
@@ -678,6 +694,12 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         )?;
         assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
 
+        // Standalone calls receive one assessment each, not the paired source
+        // observations. The unclaimed assessment's 80-GiB evidence implies a
+        // 640,000-micro stopped candidate, which does not match the current
+        // stopped finding's 320,000-micro basis; do not suppress this genuine
+        // mismatch. Only the paired batch can use the actual 40-GiB stopped
+        // observation to deduplicate the unclaimed claim.
         for assessment in &assessments {
             let csv = savings::project_assessment_csv(
                 assessment,
@@ -692,7 +714,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
             if assessment.check == STOPPED {
                 assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
             } else {
-                assert_eq!(csv, SAVINGS_CSV_HEADER);
+                assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_unclaimed_row}"));
             }
         }
     }
@@ -1153,7 +1175,10 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
     let micros = EXPECTED_MICROS_U64;
     let first_finding = finding_for(first, micros)?;
     let second_finding = finding_for(second, micros)?;
-    let keys = [volume_key(first.subject_key)?, volume_key(second.subject_key)?];
+    let keys = [
+        volume_key(first.subject_key)?,
+        volume_key(second.subject_key)?,
+    ];
     let findings = [&first_finding, &second_finding];
     let view = view_for_batch(&findings, &keys)?;
     let safe = safe_report(&view)?;

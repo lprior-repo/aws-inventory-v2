@@ -146,6 +146,24 @@ pub open spec fn checked_product_fits(quantity: i128, rate: i128) -> bool {
     i128::MIN as int <= quantity as int * rate as int <= i128::MAX as int
 }
 
+/// Verus-executable mirror of the Cargo checked multiplication boundary.
+/// Returns `None` precisely when the signed product is not representable.
+pub fn checked_monthly_micros(
+    quantity: i128,
+    rate: i128,
+) -> (result: Option<i128>)
+    ensures
+        checked_product_fits(quantity, rate)
+            ==> result == Some((quantity as int * rate as int) as i128),
+        !checked_product_fits(quantity, rate) ==> result == None,
+{
+    if checked_product_fits(quantity, rate) {
+        Some(quantity * rate)
+    } else {
+        None
+    }
+}
+
 /// Mirrors cargo `Rule::threshold_days` for both registered IDs.
 pub open spec fn threshold_days(check: CheckId) -> int {
     match check {
