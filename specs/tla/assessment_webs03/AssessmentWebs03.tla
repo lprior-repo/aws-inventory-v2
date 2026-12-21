@@ -10,21 +10,22 @@
 (* complete scope, price-storage provenance, exact priced quantity/amount, *)
 (* and one effective interval shared by capacity, IOPS and throughput.     *)
 (*                                                                         *)
-(* The interval rule is start-inclusive and end-exclusive at observedAt,   *)
-(* which this projection uses as the StorageQuery.at witness instant.      *)
-(* Native rate resolution checks query.at; the bound consumer does not yet *)
-(* prove query.at = observed_at_ms, so that integration equality is not    *)
-(* claimed here. Invalid priced bindings and inconsistent component        *)
-(* intervals are rejected with no publication.                             *)
+(* Query and observation instants are independent inputs.  Production       *)
+(* requires query.at <= observed_at_ms and the selected price interval to  *)
+(* contain both instants. A quote later than the observation is rejected.  *)
+(* Invalid priced bindings, timing, or component intervals publish nothing. *)
 (* An expired common interval instead supplies the canonical unpriced/     *)
 (* no-proven-rate outcome.  Canonical unknown and unpriced outcomes remain *)
 (* explicit absent-amount findings; below, excluded, and rejected outcomes *)
 (* publish nothing, so an adverse observation cannot inherit a prior amount.*)
 (*                                                                         *)
-(* The old expect-violation configs are retained.  NotReached* and Safety  *)
-(* are reachability goals, not claims that the canonical classifier is     *)
-(* duplicated here.  DeployedSafety is the actual projection invariant;    *)
-(* observation/price-query timestamp equality remains an integration gap.  *)
+(* Runtime refinement: queryAt models `query.at` passed to `price_storage`; *)
+(* observedAt models `observed_at_ms` converted to epoch milliseconds.     *)
+(* EffectiveIntervalValid matches validate_price_timing's check that query *)
+(* and observation instants share the price's start-inclusive/end-exclusive *)
+(* effective interval. The old expect-violation configs remain unchanged.  *)
+(* NotReached* and Safety are reachability goals, not claims that the      *)
+(* canonical classifier is duplicated here.                                *)
 (***************************************************************************)
 EXTENDS Naturals, Integers, FiniteSets
 
@@ -45,24 +46,24 @@ CanonicalConfiguration ==
 \* from provisioned/observed values in this projection.
 Witness(label, id, canonicalStatus, canonicalReason, excess, savings,
         subject, scope, priceSubject, priceScope, priceSource,
-        pricedQuantity, monthlyMicros, observedAt, intervalStart, intervalEnd) ==
+        pricedQuantity, monthlyMicros, queryAt, observedAt, intervalStart, intervalEnd) ==
   [label |-> label, id |-> id,
    canonicalStatus |-> canonicalStatus, canonicalReason |-> canonicalReason,
    excess |-> excess, savings |-> savings,
    subject |-> subject, scope |-> scope,
    priceSubject |-> priceSubject, priceScope |-> priceScope,
    priceSource |-> priceSource, pricedQuantity |-> pricedQuantity,
-   monthlyMicros |-> monthlyMicros, observedAt |-> observedAt,
+   monthlyMicros |-> monthlyMicros, queryAt |-> queryAt, observedAt |-> observedAt,
    capacityStart |-> intervalStart, capacityEnd |-> intervalEnd,
    iopsStart |-> intervalStart, iopsEnd |-> intervalEnd,
    throughputStart |-> intervalStart, throughputEnd |-> intervalEnd]
 
 ValidT == Witness("throughput", ThroughputId, "priced", "exact-component",
   375, 7500000, "vol-t", "scope-t", "vol-t", "scope-t", "price-storage",
-  375, 7500000, 100, 0, NULL)
+  375, 7500000, 90, 100, 0, NULL)
 ValidI == Witness("iops", IopsId, "priced", "exact-component",
   2000, 10000000, "vol-i", "scope-i", "vol-i", "scope-i", "price-storage",
-  2000, 10000000, 100, 0, NULL)
+  2000, 10000000, 90, 100, 0, NULL)
 
 MissingObservationT == [ValidT EXCEPT
   !.label = "missing-observation", !.canonicalStatus = "unknown",
@@ -97,8 +98,12 @@ BadScopeI == [ValidI EXCEPT
   !.label = "bad-scope", !.priceScope = "other-scope"]
 BadSourceT == [ValidT EXCEPT
   !.label = "bad-source", !.priceSource = "quantity-only"]
-BadIntervalT == [ValidT EXCEPT
-  !.label = "bad-interval", !.iopsStart = 1]
+BadIntervalT == [ValidT EXCEPT !.label = "bad-interval", !.iopsStart = 1]
+QueryAfterObservationT == [ValidT EXCEPT
+  !.label = "query-after-observation", !.queryAt = 101]
+PriceAfterObservationT == [ValidT EXCEPT
+  !.label = "price-after-observation",
+  !.capacityStart = 101, !.iopsStart = 101, !.throughputStart = 101]
 ExpiredIntervalT == [ValidT EXCEPT
   !.label = "expired-interval", !.canonicalStatus = "unpriced",
   !.canonicalReason = "no-proven-rate", !.savings = NULL,
@@ -108,7 +113,7 @@ ExpiredIntervalT == [ValidT EXCEPT
 Inputs == {ValidT, ValidI, MissingObservationT, ActiveT, AtProvisionedT,
   AboveObservedT, AtObservedT, AtObservedI, AboveProvisionedT, MissingPriceT,
   MismatchedPriceI, BadSubjectT, BadScopeI, BadSourceT, BadIntervalT,
-  ExpiredIntervalT}
+  QueryAfterObservationT, PriceAfterObservationT, ExpiredIntervalT}
 Labels == {e.label : e \in Inputs}
 
 Outcome(id, status, excess, savings, reason) ==
@@ -138,7 +143,9 @@ IntervalContains(start, end, at) ==
 
 EffectiveIntervalValid(e) ==
   /\ SameEffectiveInterval(e)
-  /\ e.observedAt >= 0
+  /\ e.queryAt >= 0
+  /\ e.queryAt <= e.observedAt
+  /\ IntervalContains(e.capacityStart, e.capacityEnd, e.queryAt)
   /\ IntervalContains(e.capacityStart, e.capacityEnd, e.observedAt)
 
 DeploymentValid(e) ==
@@ -149,6 +156,8 @@ DeploymentValid(e) ==
 ProjectionReason(e) ==
   IF ~ProvenanceBound(e) \/ ~QuantityBound(e)
   THEN "invalid-price-binding"
+  ELSE IF e.queryAt > e.observedAt
+  THEN "invalid-price-instant"
   ELSE "invalid-price-interval"
 
 \* Only the deployed outcome is projected.  In particular, no threshold or
@@ -193,7 +202,7 @@ Spec == Init /\ [][Next]_vars
 ProjectionStatuses == {"priced", "unpriced", "unknown", "not-published"}
 ProjectionReasons == {"exact-component", "missing-observation", "below",
   "no-proven-rate", "quantity-mismatch", "invalid-price-binding",
-  "invalid-price-interval"}
+  "invalid-price-instant", "invalid-price-interval"}
 
 TypeOK ==
   /\ CanonicalConfiguration
@@ -227,6 +236,10 @@ NoStaleSuccess ==
 
 PriceEvidenceBound ==
   /\ (current.status = "priced" => ProvenanceBound(input) /\ EffectiveIntervalValid(input))
+  /\ (input.queryAt > input.observedAt =>
+       current.status = "not-published" /\ current.savings = NULL)
+  /\ (input.capacityStart > input.observedAt =>
+       current.status = "not-published" /\ current.savings = NULL)
   /\ (input.label = "bad-subject" =>
        current.status = "not-published" /\ current.reason = "invalid-price-binding"
        /\ Publication(current) = {})
@@ -237,6 +250,12 @@ PriceEvidenceBound ==
        current.status = "not-published" /\ current.reason = "invalid-price-binding"
        /\ Publication(current) = {})
   /\ (input.label = "bad-interval" =>
+       current.status = "not-published" /\ current.reason = "invalid-price-interval"
+       /\ Publication(current) = {})
+  /\ (input.label = "query-after-observation" =>
+       current.status = "not-published" /\ current.reason = "invalid-price-instant"
+       /\ Publication(current) = {})
+  /\ (input.label = "price-after-observation" =>
        current.status = "not-published" /\ current.reason = "invalid-price-interval"
        /\ Publication(current) = {})
   /\ (input.label = "expired-interval" =>
@@ -285,7 +304,8 @@ NotReachedEdge ==
     /\ current.status = "priced" /\ current.excess = 1 /\ current.savings = 7)
 
 ReachedControlAdversaries ==
-  {"bad-subject", "bad-scope", "bad-source", "bad-interval", "expired-interval"}
+  {"bad-subject", "bad-scope", "bad-source", "bad-interval",
+   "query-after-observation", "price-after-observation", "expired-interval"}
     \subseteq seen
 \* Legacy Safety config name: its expected violation witnesses that all
 \* adverse deployed-control cases are reachable.  DeployedSafety is the real
