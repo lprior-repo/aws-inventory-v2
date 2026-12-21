@@ -4,6 +4,8 @@ use vstd::prelude::*;
 pub const ORPHAN_LOOKBACK_SECONDS: u64 = 24 * 60 * 60;
 pub const CPU_LOOKBACK_SECONDS: u64 = 14 * 24 * 60 * 60;
 pub const CPU_UTILIZATION_THRESHOLD_PERCENT: u8 = 20;
+#[path = "wcontainers05/flux_core.rs"]
+mod flux_core;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +27,32 @@ pub enum SignalClassification {
     },
 }
 
+#[cfg_attr(flux, flux::sig(fn(age: u64, vcpu: u32, memory: u32) -> bool[age >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0]))]
+pub(super) fn orphan_task_quantity_is_eligible(age: u64, vcpu: u32, memory: u32) -> bool {
+    flux_core::orphan_quantity_is_eligible(age, ORPHAN_LOOKBACK_SECONDS, vcpu, memory)
+}
+
+#[cfg_attr(flux, flux::sig(fn(cpu: u8, window: u64, allocated: u32, target: u32, minimum: u32) -> bool[cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum]))]
+pub(super) fn service_capacity_is_eligible(
+    cpu: u8,
+    window: u64,
+    allocated: u32,
+    target: u32,
+    minimum: u32,
+) -> bool {
+    flux_core::service_capacity_is_eligible(
+        cpu,
+        CPU_UTILIZATION_THRESHOLD_PERCENT,
+        window,
+        CPU_LOOKBACK_SECONDS,
+        allocated,
+        target,
+        minimum,
+    )
+}
+
 /// Shared lower-level task predicate used by production assessment and Verus.
+#[cfg_attr(flux, flux::sig(fn(scope: Option<ScopeEvidence>, running: Option<bool>, fargate: Option<bool>, service_attached: Option<bool>, started_at: Option<u64>, allocated_vcpu_milli: Option<u32>, allocated_memory_milli_mib: Option<u32>, protected: Option<bool>, observed_at: u64, now: u64) -> SignalClassification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     running == Some(true) && fargate == Some(true) && service_attached == Some(false)
@@ -95,10 +122,10 @@ pub fn classify_orphan_task_signal(
     else {
         return SignalClassification::NoMatch;
     };
-    let Some(age) = now.checked_sub(started_at) else {
+    let Some(age) = flux_core::elapsed_since(started_at, now) else {
         return SignalClassification::InvalidInterval;
     };
-    if age < ORPHAN_LOOKBACK_SECONDS || vcpu_milli == 0 || memory_milli_mib == 0 {
+    if !orphan_task_quantity_is_eligible(age, vcpu_milli, memory_milli_mib) {
         return SignalClassification::NoMatch;
     }
     SignalClassification::Eligible {
@@ -108,6 +135,7 @@ pub fn classify_orphan_task_signal(
 }
 
 /// Shared lower-level service predicate used by production assessment and Verus.
+#[cfg_attr(flux, flux::sig(fn(scope: Option<ScopeEvidence>, fargate: Option<bool>, active_deployment: Option<bool>, protected: Option<bool>, guardrails_clear: Option<bool>, mean_cpu_percent: Option<u8>, metric_window_seconds: Option<u64>, allocated_vcpu_milli: Option<u32>, target_vcpu_milli: Option<u32>, minimum_safe_vcpu_milli: Option<u32>, observed_at: u64, now: u64) -> SignalClassification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     fargate == Some(true) && active_deployment == Some(false)
@@ -192,17 +220,11 @@ pub fn classify_underutilized_service_signal(
     if cpu > 100 || window == 0 {
         return SignalClassification::InvalidInterval;
     }
-    if window < CPU_LOOKBACK_SECONDS
-        || cpu >= CPU_UTILIZATION_THRESHOLD_PERCENT
-        || allocated == 0
-        || target == 0
-        || target >= allocated
-        || target < minimum_safe
-    {
+    if !service_capacity_is_eligible(cpu, window, allocated, target, minimum_safe) {
         return SignalClassification::NoMatch;
     }
     SignalClassification::Eligible {
-        vcpu_milli: allocated - target,
+        vcpu_milli: production_service_reduction_amount(allocated, target),
         memory_milli_mib: None,
     }
 }

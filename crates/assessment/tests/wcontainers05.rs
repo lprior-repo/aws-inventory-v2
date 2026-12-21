@@ -69,17 +69,27 @@ fn service() -> Observation {
     })
 }
 
-fn one(result: &[Assessment]) -> &Assessment {
-    assert_eq!(result.len(), 1);
-    result.first().expect("one result was asserted")
+fn checked_one(result: &[Assessment]) -> Result<&Assessment, String> {
+    if result.len() != 1 {
+        return Err(format!("expected one assessment, got {}", result.len()));
+    }
+    result.first().ok_or_else(|| "assessment missing after length check".to_owned())
 }
 
-fn report_item(items: &[Assessment], index: usize) -> &Assessment {
-    items.get(index).expect("expected report item")
+macro_rules! one {
+    ($result:expr) => {
+        checked_one($result)?
+    };
+}
+
+macro_rules! report_item {
+    ($items:expr, $index:expr) => {
+        $items.get($index).ok_or_else(|| format!("expected report item at index {}, got {} items", $index, $items.len()))?
+    };
 }
 
 #[test]
-fn production_assessors_share_executable_policy_classifier_results() {
+fn production_assessors_share_executable_policy_classifier_results() -> Result<(), String> {
     use inventory_assessment::waste::wcontainers05::{
         SignalClassification, classify_orphan_task_signal, classify_underutilized_service_signal,
     };
@@ -87,9 +97,9 @@ fn production_assessors_share_executable_policy_classifier_results() {
     let Assessment {
         decision: task_decision,
         ..
-    } = *one(
+    } = *one!(
         &assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-            .expect("valid assessment fixture"),
+            .map_err(|error| format!("{error:?}"))?,
     );
     assert!(matches!(task_decision, Decision::Projected { .. }));
     assert_eq!(
@@ -145,7 +155,7 @@ fn production_assessors_share_executable_policy_classifier_results() {
     let Assessment {
         decision: service_decision,
         ..
-    } = *one(&assess_current(&[service()], &[PRICE], NOW).expect("valid assessment fixture"));
+    } = *one!(&assess_current(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?);
     assert!(matches!(service_decision, Decision::Projected { .. }));
     assert_eq!(
         classify_underutilized_service_signal(
@@ -184,13 +194,14 @@ fn production_assessors_share_executable_policy_classifier_results() {
         ),
         SignalClassification::NoMatch
     );
+    Ok(())
 }
 
 #[test]
-fn deployed_orphan_isolated_and_currently_priced() {
+fn deployed_orphan_isolated_and_currently_priced() -> Result<(), String> {
     let result = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
-    let assessment = one(&result);
+        .map_err(|error| format!("{error:?}"))?;
+    let assessment = one!(&result);
     assert_eq!(assessment.policy_id, "wcontainers05.orphaned_fargate_task");
     assert_eq!(assessment.subject, "task/one");
     assert_eq!(assessment.observed_at, NOW);
@@ -210,12 +221,13 @@ fn deployed_orphan_isolated_and_currently_priced() {
             remediation: "review ownership and stop the standalone task",
         }
     );
+    Ok(())
 }
 
 #[test]
-fn deployed_underutilized_service_isolated_and_priced_on_reducible_cpu_only() {
-    let result = assess_current(&[service()], &[PRICE], NOW).expect("valid assessment fixture");
-    let assessment = one(&result);
+fn deployed_underutilized_service_isolated_and_priced_on_reducible_cpu_only() -> Result<(), String> {
+    let result = assess_current(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
+    let assessment = one!(&result);
     assert_eq!(assessment.policy_id, "wcontainers05.underutilized_ecs_cpu");
     assert_eq!(assessment.subject, "service/api");
     assert_eq!(assessment.observed_at, NOW);
@@ -231,14 +243,15 @@ fn deployed_underutilized_service_isolated_and_priced_on_reducible_cpu_only() {
             remediation: "review and deploy the evidenced lower service CPU allocation",
         }
     );
+    Ok(())
 }
 
 #[test]
-fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers() {
+fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers() -> Result<(), String> {
     let accepted = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert!(matches!(
-        one(&accepted).decision,
+        one!(&accepted).decision,
         Decision::Projected { .. }
     ));
 
@@ -247,9 +260,9 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
     };
     rejected.scope = None;
     let rejected = assess_current(&[Observation::FargateTask(rejected)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&rejected).decision,
+        one!(&rejected).decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
@@ -259,9 +272,9 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
     missing_interval.started_at = None;
     let missing_interval =
         assess_current(&[Observation::FargateTask(missing_interval)], &[PRICE], NOW)
-            .expect("valid assessment fixture");
+            .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&missing_interval).decision,
+        one!(&missing_interval).decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
@@ -270,12 +283,12 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
     };
     protected_task.protected = Some(true);
     assert_eq!(
-        one(&assess_current(
+        one!(&assess_current(
             &[Observation::FargateTask(protected_task)],
             &[PRICE, MEMORY_PRICE],
             NOW,
         )
-        .expect("valid assessment fixture"))
+        .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NoMatch
     );
@@ -285,22 +298,23 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
     missing_window.metric_window_seconds = None;
     let missing_window =
         assess_current(&[Observation::EcsServiceCpu(missing_window)], &[PRICE], NOW)
-            .expect("valid assessment fixture");
+            .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&missing_window).decision,
+        one!(&missing_window).decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
     let recovered = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
-    assert_eq!(one(&recovered).decision, one(&accepted).decision);
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(one!(&recovered).decision, one!(&accepted).decision);
+    Ok(())
 }
 
 #[test]
-fn service_rejection_after_success_has_no_stale_result_and_recovers_at_public_boundary() {
-    let accepted = assess_current(&[service()], &[PRICE], NOW).expect("valid assessment fixture");
+fn service_rejection_after_success_has_no_stale_result_and_recovers_at_public_boundary() -> Result<(), String> {
+    let accepted = assess_current(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
     assert!(matches!(
-        one(&accepted).decision,
+        one!(&accepted).decision,
         Decision::Projected { .. }
     ));
 
@@ -309,49 +323,50 @@ fn service_rejection_after_success_has_no_stale_result_and_recovers_at_public_bo
     };
     missing_window.metric_window_seconds = None;
     let rejected = assess_current(&[Observation::EcsServiceCpu(missing_window)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(rejected.len(), 1);
     assert_eq!(
-        one(&rejected).policy_id,
+        one!(&rejected).policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
     assert_eq!(
-        one(&rejected).decision,
+        one!(&rejected).decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
-    let recovered = assess_current(&[service()], &[PRICE], NOW).expect("valid assessment fixture");
+    let recovered = assess_current(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(recovered, accepted);
+    Ok(())
 }
 
 #[test]
-fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence() {
+fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence() -> Result<(), String> {
     let report = assess_report(&[orphan_task(), service()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
 
     assert_eq!(report.items.len(), 2);
     assert_eq!(
         report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .observation,
         orphan_task()
     );
     assert_eq!(
-        report.items.get(0).expect("expected report item").policy_id,
+        report.items.get(0).ok_or_else(|| "expected report item".to_owned())?.policy_id,
         "wcontainers05.orphaned_fargate_task"
     );
     assert_eq!(
         report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .evidence_source,
         "ecs:ListTasks+DescribeTasks+complete-service-scope"
     );
     assert_eq!(
-        report.items.get(0).expect("expected report item").decision,
+        report.items.get(0).ok_or_else(|| "expected report item".to_owned())?.decision,
         Decision::Projected {
             monthly_savings_micro_usd: 1_440_000_000,
             vcpu_monthly_micro_usd: 720_000_000,
@@ -366,24 +381,24 @@ fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence()
         report
             .items
             .get(1)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .observation,
         service()
     );
     assert_eq!(
-        report.items.get(1).expect("expected report item").policy_id,
+        report.items.get(1).ok_or_else(|| "expected report item".to_owned())?.policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
     assert_eq!(
         report
             .items
             .get(1)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .evidence_source,
         "ecs:DescribeServices+cloudwatch:CPUUtilization"
     );
     assert_eq!(
-        report.items.get(1).expect("expected report item").decision,
+        report.items.get(1).ok_or_else(|| "expected report item".to_owned())?.decision,
         Decision::Projected {
             monthly_savings_micro_usd: 720_000_000,
             vcpu_monthly_micro_usd: 720_000_000,
@@ -394,18 +409,19 @@ fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence()
         }
     );
     assert_eq!(report.total_projected_savings_micro_usd, 2_160_000_000);
+    Ok(())
 }
 
 #[test]
-fn isolated_report_results_keep_each_policy_id_and_priced_components() {
+fn isolated_report_results_keep_each_policy_id_and_priced_components() -> Result<(), String> {
     let task_report = assess_report(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(task_report.items.len(), 1);
     assert_eq!(
         task_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .policy_id,
         "wcontainers05.orphaned_fargate_task"
     );
@@ -413,7 +429,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         task_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .observation,
         orphan_task()
     );
@@ -421,7 +437,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         task_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .evidence_source,
         "ecs:ListTasks+DescribeTasks+complete-service-scope"
     );
@@ -429,7 +445,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         task_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::Projected {
             monthly_savings_micro_usd: 1_440_000_000,
@@ -442,13 +458,13 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
     );
 
     let service_report =
-        assess_report(&[service()], &[PRICE], NOW).expect("valid assessment fixture");
+        assess_report(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(service_report.items.len(), 1);
     assert_eq!(
         service_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
@@ -456,7 +472,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         service_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .observation,
         service()
     );
@@ -464,7 +480,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         service_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .evidence_source,
         "ecs:DescribeServices+cloudwatch:CPUUtilization"
     );
@@ -472,7 +488,7 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
         service_report
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::Projected {
             monthly_savings_micro_usd: 720_000_000,
@@ -483,18 +499,19 @@ fn isolated_report_results_keep_each_policy_id_and_priced_components() {
             remediation: "review and deploy the evidenced lower service CPU allocation",
         }
     );
+    Ok(())
 }
 
 #[test]
-fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
+fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() -> Result<(), String> {
     let duplicate =
-        assess_report(&[service(), service()], &[PRICE], NOW).expect("valid assessment fixture");
+        assess_report(&[service(), service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(duplicate.items.len(), 1);
     assert_eq!(
         duplicate
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
@@ -502,7 +519,7 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
         duplicate
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .observation,
         service()
     );
@@ -510,7 +527,7 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
         duplicate
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::Projected { .. }
     ));
@@ -523,13 +540,13 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
     let changed_service = Observation::EcsServiceCpu(changed_service);
     for observations in [[service(), changed_service], [changed_service, service()]] {
         let conflict =
-            assess_report(&observations, &[PRICE], NOW).expect("valid assessment fixture");
+            assess_report(&observations, &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
         assert_eq!(conflict.items.len(), 1);
         assert_eq!(
             conflict
                 .items
                 .get(0)
-                .expect("expected report item")
+                .ok_or_else(|| "expected report item".to_owned())?
                 .policy_id,
             "wcontainers05.underutilized_ecs_cpu"
         );
@@ -537,7 +554,7 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
             conflict
                 .items
                 .get(0)
-                .expect("expected report item")
+                .ok_or_else(|| "expected report item".to_owned())?
                 .evidence_source,
             "ecs:DescribeServices+cloudwatch:CPUUtilization"
         );
@@ -545,29 +562,30 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
             conflict
                 .items
                 .get(0)
-                .expect("expected report item")
+                .ok_or_else(|| "expected report item".to_owned())?
                 .decision,
             Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
         );
         assert_eq!(conflict.total_projected_savings_micro_usd, 0);
     }
+    Ok(())
 }
 
 #[test]
-fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
+fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() -> Result<(), String> {
     let task_ok =
-        assess_report(&[orphan_task(), orphan_task()], &[], NOW).expect("valid assessment fixture");
+        assess_report(&[orphan_task(), orphan_task()], &[], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(task_ok.items.len(), 1);
     assert_eq!(
         task_ok
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .policy_id,
         "wcontainers05.orphaned_fargate_task"
     );
     assert_eq!(
-        task_ok.items.get(0).expect("expected report item").decision,
+        task_ok.items.get(0).ok_or_else(|| "expected report item".to_owned())?.decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
     assert_eq!(task_ok.total_projected_savings_micro_usd, 0);
@@ -577,29 +595,29 @@ fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
     };
     task_missing_scope.scope = None;
     let task_rejected = assess_report(&[Observation::FargateTask(task_missing_scope)], &[], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(task_rejected.items.len(), 1);
     assert_eq!(
         task_rejected
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
     assert_eq!(task_rejected.total_projected_savings_micro_usd, 0);
     assert_eq!(
-        assess_report(&[orphan_task()], &[], NOW).expect("valid assessment fixture"),
+        assess_report(&[orphan_task()], &[], NOW).map_err(|error| format!("{error:?}"))?,
         task_ok
     );
 
-    let service_ok = assess_report(&[service()], &[], NOW).expect("valid assessment fixture");
+    let service_ok = assess_report(&[service()], &[], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(service_ok.items.len(), 1);
     assert_eq!(
         service_ok
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
@@ -607,7 +625,7 @@ fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
         service_ok
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
@@ -622,19 +640,19 @@ fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
         &[],
         NOW,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(service_rejected.items.len(), 1);
     assert_eq!(
         service_rejected
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
     assert_eq!(service_rejected.total_projected_savings_micro_usd, 0);
     assert_eq!(
-        assess_report(&[service()], &[], NOW).expect("valid assessment fixture"),
+        assess_report(&[service()], &[], NOW).map_err(|error| format!("{error:?}"))?,
         service_ok
     );
 
@@ -643,56 +661,58 @@ fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
     };
     active_service.active_deployment = Some(true);
     let excluded = assess_report(&[Observation::EcsServiceCpu(active_service)], &[], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(excluded.items.len(), 1);
     assert_eq!(
         excluded
             .items
             .get(0)
-            .expect("expected report item")
+            .ok_or_else(|| "expected report item".to_owned())?
             .decision,
         Decision::NoMatch
     );
     assert_eq!(excluded.total_projected_savings_micro_usd, 0);
+    Ok(())
 }
 
 #[test]
-fn eligible_observations_without_authoritative_price_records_remain_unpriced() {
+fn eligible_observations_without_authoritative_price_records_remain_unpriced() -> Result<(), String> {
     assert_eq!(
-        one(&assess_current(&[orphan_task()], &[], NOW).expect("valid assessment fixture"))
+        one!(&assess_current(&[orphan_task()], &[], NOW).map_err(|error| format!("{error:?}"))?)
             .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
     assert_eq!(
-        one(&assess_current(&[service()], &[], NOW).expect("valid assessment fixture")).decision,
+        one!(&assess_current(&[service()], &[], NOW).map_err(|error| format!("{error:?}"))?).decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
+    Ok(())
 }
 
 #[test]
-fn stale_and_future_observations_are_unknown_at_the_public_boundary() {
+fn stale_and_future_observations_are_unknown_at_the_public_boundary() -> Result<(), String> {
     let Observation::FargateTask(mut stale_task) = orphan_task() else {
         unreachable!()
     };
     stale_task.observed_at = NOW - 1;
     assert_eq!(
-        one(&assess_current(
+        one!(&assess_current(
             &[Observation::FargateTask(stale_task)],
             &[PRICE, MEMORY_PRICE],
             NOW
         )
-        .expect("valid assessment fixture"))
+        .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
     );
     stale_task.observed_at = NOW + 1;
     assert_eq!(
-        one(&assess_current(
+        one!(&assess_current(
             &[Observation::FargateTask(stale_task)],
             &[PRICE, MEMORY_PRICE],
             NOW
         )
-        .expect("valid assessment fixture"))
+        .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
     );
@@ -702,40 +722,42 @@ fn stale_and_future_observations_are_unknown_at_the_public_boundary() {
     };
     stale_service.observed_at = NOW - 1;
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[Observation::EcsServiceCpu(stale_service)], &[PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
     );
     stale_service.observed_at = NOW + 1;
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[Observation::EcsServiceCpu(stale_service)], &[PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
     );
+    Ok(())
 }
 
 #[test]
-fn incomplete_dependency_scope_never_matches_or_prices() {
+fn incomplete_dependency_scope_never_matches_or_prices() -> Result<(), String> {
     let Observation::FargateTask(mut task) = orphan_task() else {
         unreachable!()
     };
     task.scope = Some(ScopeEvidence::Incomplete);
     let result = assess_current(&[Observation::FargateTask(task)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&result).decision,
+        one!(&result).decision,
         Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
     );
+    Ok(())
 }
 
 #[test]
-fn active_deployment_and_protection_are_counterexamples_not_successes() {
+fn active_deployment_and_protection_are_counterexamples_not_successes() -> Result<(), String> {
     let Observation::EcsServiceCpu(mut active) = service() else {
         unreachable!()
     };
@@ -749,12 +771,12 @@ fn active_deployment_and_protection_are_counterexamples_not_successes() {
     };
     attached.service_attached = Some(true);
     assert_eq!(
-        one(&assess_current(
+        one!(&assess_current(
             &[Observation::FargateTask(attached)],
             &[PRICE, MEMORY_PRICE],
             NOW,
         )
-        .expect("valid assessment fixture"))
+        .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NoMatch
     );
@@ -763,60 +785,62 @@ fn active_deployment_and_protection_are_counterexamples_not_successes() {
         Observation::EcsServiceCpu(protected),
     ] {
         let result =
-            assess_current(&[observation], &[PRICE], NOW).expect("valid assessment fixture");
-        assert_eq!(one(&result).decision, Decision::NoMatch);
+            assess_current(&[observation], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(one!(&result).decision, Decision::NoMatch);
     }
+    Ok(())
 }
 
 #[test]
-fn exact_policy_thresholds_and_adjacent_values_are_deterministic() {
+fn exact_policy_thresholds_and_adjacent_values_are_deterministic() -> Result<(), String> {
     let Observation::FargateTask(mut task) = orphan_task() else {
         unreachable!()
     };
     task.started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS + 1);
     let just_short = assess_current(&[Observation::FargateTask(task)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
-    assert_eq!(one(&just_short).decision, Decision::NoMatch);
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(one!(&just_short).decision, Decision::NoMatch);
     task.started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS);
     let exact = assess_current(
         &[Observation::FargateTask(task)],
         &[PRICE, MEMORY_PRICE],
         NOW,
     )
-    .expect("valid assessment fixture");
-    assert!(matches!(one(&exact).decision, Decision::Projected { .. }));
+    .map_err(|error| format!("{error:?}"))?;
+    assert!(matches!(one!(&exact).decision, Decision::Projected { .. }));
 
     let Observation::EcsServiceCpu(mut cpu) = service() else {
         unreachable!()
     };
     cpu.mean_cpu_percent = Some(20);
     let at_threshold = assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&at_threshold).policy_id,
+        one!(&at_threshold).policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
-    assert_eq!(one(&at_threshold).decision, Decision::NoMatch);
+    assert_eq!(one!(&at_threshold).decision, Decision::NoMatch);
     cpu.mean_cpu_percent = Some(19);
     let below_threshold = assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&below_threshold).policy_id,
+        one!(&below_threshold).policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
     assert!(matches!(
-        one(&below_threshold).decision,
+        one!(&below_threshold).decision,
         Decision::Projected { .. }
     ));
+    Ok(())
 }
 
 #[test]
-fn duplicates_collapse_and_conflicts_reject_without_first_wins() {
+fn duplicates_collapse_and_conflicts_reject_without_first_wins() -> Result<(), String> {
     let duplicate = orphan_task();
     let same = assess_current(&[duplicate, duplicate], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(same.len(), 1);
-    assert!(matches!(one(&same).decision, Decision::Projected { .. }));
+    assert!(matches!(one!(&same).decision, Decision::Projected { .. }));
 
     let Observation::FargateTask(mut changed) = duplicate else {
         unreachable!()
@@ -824,23 +848,24 @@ fn duplicates_collapse_and_conflicts_reject_without_first_wins() {
     changed.allocated_vcpu_milli = Some(2000);
     let changed = Observation::FargateTask(changed);
     let conflict = assess_current(&[duplicate, changed], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     let reverse = assess_current(&[changed, duplicate], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     for result in [&conflict, &reverse] {
         assert_eq!(result.len(), 1);
         assert_eq!(
-            one(result).decision,
+            one!(result).decision,
             Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
         );
     }
+    Ok(())
 }
 
 #[test]
-fn price_join_requires_current_unique_exact_price_and_exact_projection() {
+fn price_join_requires_current_unique_exact_price_and_exact_projection() -> Result<(), String> {
     assert_eq!(
-        one(&assess_current(&[orphan_task()], &[MEMORY_PRICE], NOW)
-            .expect("valid assessment fixture"))
+        one!(&assess_current(&[orphan_task()], &[MEMORY_PRICE], NOW)
+            .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
@@ -854,24 +879,24 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert_eq!(
-        one(&assess_current(&[service()], &[unrelated_cpu_usage], NOW)
-            .expect("valid assessment fixture"))
+        one!(&assess_current(&[service()], &[unrelated_cpu_usage], NOW)
+            .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
     assert!(matches!(
-        one(
+        one!(
             &assess_current(&[service()], &[unrelated_cpu_usage, PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::Projected { .. }
     ));
 
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[wrong_cpu_region, MEMORY_PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
@@ -885,17 +910,17 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..MEMORY_PRICE
     };
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[PRICE, unrelated_memory_usage], NOW,)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[PRICE, wrong_memory_region], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
@@ -907,14 +932,14 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[historical, MEMORY_PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision
     );
@@ -923,9 +948,9 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[PRICE, conflicting, MEMORY_PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::AmbiguousPrice)
@@ -935,8 +960,8 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert_eq!(
-        one(&assess_current(&[service()], &[PRICE, distinct_offer], NOW)
-            .expect("valid assessment fixture"))
+        one!(&assess_current(&[service()], &[PRICE, distinct_offer], NOW)
+            .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::NotAssessed(NotAssessedReason::AmbiguousPrice)
     );
@@ -945,8 +970,8 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert!(matches!(
-        one(&assess_current(&[service()], &[short_hour_label], NOW)
-            .expect("valid assessment fixture"))
+        one!(&assess_current(&[service()], &[short_hour_label], NOW)
+            .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::Projected { .. }
     ));
@@ -956,33 +981,35 @@ fn price_join_requires_current_unique_exact_price_and_exact_projection() {
         ..PRICE
     };
     assert_eq!(
-        one(
+        one!(
             &assess_current(&[orphan_task()], &[inexact, MEMORY_PRICE], NOW)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::NotAssessed(NotAssessedReason::InexactProjection)
     );
+    Ok(())
 }
 
 #[test]
-fn mixed_slice_keeps_each_policy_id_and_observation_period_separate() {
+fn mixed_slice_keeps_each_policy_id_and_observation_period_separate() -> Result<(), String> {
     let result = assess_current(&[service(), orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(result.len(), 2);
     assert_eq!(
-        result.get(0).expect("service result is present").policy_id,
+        result.get(0).ok_or_else(|| "service result is present".to_owned())?.policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
     assert_eq!(
-        result.get(1).expect("task result is present").policy_id,
+        result.get(1).ok_or_else(|| "task result is present".to_owned())?.policy_id,
         "wcontainers05.orphaned_fargate_task"
     );
     assert!(result.iter().all(|item| item.observed_at == NOW));
+    Ok(())
 }
 
 #[test]
-fn zero_reducible_cpu_is_no_match_for_each_policy_id() {
+fn zero_reducible_cpu_is_no_match_for_each_policy_id() -> Result<(), String> {
     let Observation::FargateTask(mut task) = orphan_task() else {
         unreachable!()
     };
@@ -992,12 +1019,12 @@ fn zero_reducible_cpu_is_no_match_for_each_policy_id() {
         &[PRICE, MEMORY_PRICE],
         NOW,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&task_result).policy_id,
+        one!(&task_result).policy_id,
         "wcontainers05.orphaned_fargate_task"
     );
-    assert_eq!(one(&task_result).decision, Decision::NoMatch);
+    assert_eq!(one!(&task_result).decision, Decision::NoMatch);
 
     let Observation::EcsServiceCpu(mut service_evidence) = service() else {
         unreachable!()
@@ -1008,16 +1035,17 @@ fn zero_reducible_cpu_is_no_match_for_each_policy_id() {
         &[PRICE],
         NOW,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&service_result).policy_id,
+        one!(&service_result).policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
-    assert_eq!(one(&service_result).decision, Decision::NoMatch);
+    assert_eq!(one!(&service_result).decision, Decision::NoMatch);
+    Ok(())
 }
 
 #[test]
-fn zero_target_cpu_is_rejected_even_with_valid_price_and_zero_minimum() {
+fn zero_target_cpu_is_rejected_even_with_valid_price_and_zero_minimum() -> Result<(), String> {
     let Observation::EcsServiceCpu(mut service_evidence) = service() else {
         unreachable!()
     };
@@ -1029,20 +1057,21 @@ fn zero_target_cpu_is_rejected_even_with_valid_price_and_zero_minimum() {
         &[PRICE],
         NOW,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&result).policy_id,
+        one!(&result).policy_id,
         "wcontainers05.underutilized_ecs_cpu"
     );
-    assert_eq!(one(&result).decision, Decision::NoMatch);
+    assert_eq!(one!(&result).decision, Decision::NoMatch);
+    Ok(())
 }
 
 #[test]
-fn price_and_evidence_are_distinct_gates_and_valid_evidence_recovers() {
+fn price_and_evidence_are_distinct_gates_and_valid_evidence_recovers() -> Result<(), String> {
     let price_missing =
-        assess_current(&[orphan_task()], &[], NOW).expect("valid assessment fixture");
+        assess_current(&[orphan_task()], &[], NOW).map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&price_missing).decision,
+        one!(&price_missing).decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
 
@@ -1051,28 +1080,29 @@ fn price_and_evidence_are_distinct_gates_and_valid_evidence_recovers() {
     };
     missing_age.started_at = None;
     let evidence_missing = assess_current(&[Observation::FargateTask(missing_age)], &[], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&evidence_missing).decision,
+        one!(&evidence_missing).decision,
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
     let recovered = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW)
-        .expect("valid assessment fixture");
+        .map_err(|error| format!("{error:?}"))?;
     assert!(matches!(
-        one(&recovered).decision,
+        one!(&recovered).decision,
         Decision::Projected { .. }
     ));
+    Ok(())
 }
 
 #[test]
-fn future_only_price_is_missing_until_its_effective_cutover() {
+fn future_only_price_is_missing_until_its_effective_cutover() -> Result<(), String> {
     let future = VcpuHourPrice {
         effective_at: NOW + 1,
         ..PRICE
     };
     assert_eq!(
-        one(&assess_current(&[service()], &[future], NOW).expect("valid assessment fixture"))
+        one!(&assess_current(&[service()], &[future], NOW).map_err(|error| format!("{error:?}"))?)
             .decision,
         Decision::NotAssessed(NotAssessedReason::MissingPrice)
     );
@@ -1081,17 +1111,18 @@ fn future_only_price_is_missing_until_its_effective_cutover() {
     };
     evidence.observed_at = NOW + 1;
     assert!(matches!(
-        one(
+        one!(
             &assess_current(&[Observation::EcsServiceCpu(evidence)], &[future], NOW + 1)
-                .expect("valid assessment fixture")
+                .map_err(|error| format!("{error:?}"))?
         )
         .decision,
         Decision::Projected { .. }
     ));
+    Ok(())
 }
 
 #[test]
-fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canonical() {
+fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canonical() -> Result<(), String> {
     let Observation::EcsServiceCpu(mut evidence) = service() else {
         unreachable!()
     };
@@ -1111,12 +1142,12 @@ fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canoni
         ..earlier
     };
     assert!(matches!(
-        one(&assess_current(
+        one!(&assess_current(
             &[Observation::EcsServiceCpu(evidence)],
             &[earlier, canonical_unit_duplicate],
             NOW,
         )
-        .expect("valid assessment fixture"))
+        .map_err(|error| format!("{error:?}"))?)
         .decision,
         Decision::Projected { .. }
     ));
@@ -1125,9 +1156,9 @@ fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canoni
         &[earlier, later],
         NOW,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&before).decision,
+        one!(&before).decision,
         Decision::Projected {
             monthly_savings_micro_usd: 720_000_000,
             vcpu_monthly_micro_usd: 720_000_000,
@@ -1145,9 +1176,9 @@ fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canoni
         &[earlier, later],
         NOW + 100,
     )
-    .expect("valid assessment fixture");
+    .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
-        one(&at_cutover).decision,
+        one!(&at_cutover).decision,
         Decision::Projected {
             monthly_savings_micro_usd: 1_440_000_000,
             vcpu_monthly_micro_usd: 1_440_000_000,
@@ -1158,4 +1189,5 @@ fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canoni
             remediation: "review and deploy the evidenced lower service CPU allocation",
         }
     );
+    Ok(())
 }

@@ -13,6 +13,8 @@ use vstd::prelude::*;
 pub const ORPHANED_FARGATE_TASK: &str = "wcontainers05.orphaned_fargate_task";
 pub const UNDERUTILIZED_ECS_CPU: &str = "wcontainers05.underutilized_ecs_cpu";
 pub const CURRENT_PROJECTION_SECONDS: u64 = 30 * 24 * 60 * 60;
+#[path = "wcontainers05/flux_core.rs"]
+mod flux_core;
 #[path = "wcontainers05_signal.rs"]
 mod signal;
 pub use signal::{
@@ -371,8 +373,8 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
             memory_milli_mib,
         } => project(
             Observation::FargateTask(task),
-            u64::from(vcpu_milli),
-            memory_milli_mib.map(u64::from),
+            vcpu_milli,
+            memory_milli_mib,
             prices,
             now,
             "review ownership and stop the standalone task",
@@ -442,7 +444,7 @@ fn assess_service<'a>(
             memory_milli_mib: None,
         } => project(
             Observation::EcsServiceCpu(service),
-            u64::from(vcpu_milli),
+            vcpu_milli,
             None,
             prices,
             now,
@@ -461,8 +463,8 @@ fn assess_service<'a>(
 ))]
 fn project<'a>(
     observation: Observation<'a>,
-    reducible_vcpu_milli: u64,
-    reducible_memory_milli_mib: Option<u64>,
+    reducible_vcpu_milli: u32,
+    reducible_memory_milli_mib: Option<u32>,
     prices: &[VcpuHourPrice],
     now: u64,
     remediation: &'static str,
@@ -479,22 +481,17 @@ fn project<'a>(
         Ok(price) => price,
         Err(reason) => return result(observation, Decision::NotAssessed(reason)),
     };
-    let cpu_numerator = u128::from(reducible_vcpu_milli)
-        .checked_mul(u128::from(CURRENT_PROJECTION_SECONDS))
-        .and_then(|value| value.checked_mul(u128::from(cpu_price.micro_usd_per_unit_hour)));
-    let cpu_denominator = 1000_u128 * 3600;
-    let cpu_amount = match cpu_numerator {
-        Some(value) if value % cpu_denominator == 0 => value / cpu_denominator,
-        Some(_) => {
-            return result(
-                observation,
-                Decision::NotAssessed(NotAssessedReason::InexactProjection),
-            );
-        }
+    let cpu_numerator = flux_core::vcpu_projection_numerator(
+        reducible_vcpu_milli,
+        cpu_price.micro_usd_per_unit_hour,
+    );
+    let cpu_denominator = flux_core::VCPU_PROJECTION_DENOMINATOR;
+    let cpu_amount = match flux_core::exact_projection_amount(cpu_numerator, cpu_denominator) {
+        Some(amount) => amount,
         None => {
             return result(
                 observation,
-                Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
+                Decision::NotAssessed(NotAssessedReason::InexactProjection),
             );
         }
     };
@@ -507,52 +504,42 @@ fn project<'a>(
                 now,
             ) {
                 Ok(price) => price,
-                Err(reason) => {
-                    return result(observation, Decision::NotAssessed(reason));
-                }
+                Err(reason) => return result(observation, Decision::NotAssessed(reason)),
             };
-            let numerator = u128::from(quantity)
-                .checked_mul(u128::from(CURRENT_PROJECTION_SECONDS))
-                .and_then(|value| {
-                    value.checked_mul(u128::from(memory_price.micro_usd_per_unit_hour))
-                });
-            let denominator = 1000_u128 * 1024 * 3600;
-            match numerator {
-                Some(value) if value % denominator == 0 => value / denominator,
-                Some(_) => {
-                    return result(
-                        observation,
-                        Decision::NotAssessed(NotAssessedReason::InexactProjection),
-                    );
-                }
+            let numerator = flux_core::memory_projection_numerator(
+                quantity,
+                memory_price.micro_usd_per_unit_hour,
+            );
+            let denominator = flux_core::MEMORY_PROJECTION_DENOMINATOR;
+            match flux_core::exact_projection_amount(numerator, denominator) {
+                Some(amount) => amount,
                 None => {
                     return result(
                         observation,
-                        Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
+                        Decision::NotAssessed(NotAssessedReason::InexactProjection),
                     );
                 }
             }
         }
         None => 0,
     };
-    let Some(amount) = cpu_amount
-        .checked_add(memory_amount)
-        .and_then(|value| u64::try_from(value).ok())
+    let Some(amount) = flux_core::checked_amount_sum(cpu_amount, memory_amount)
+        .and_then(flux_core::amount_as_u64)
     else {
         return result(
             observation,
             Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
         );
     };
-    let Ok(vcpu_amount) = u64::try_from(cpu_amount) else {
+    let Some(vcpu_amount) = flux_core::amount_as_u64(cpu_amount) else {
         return result(
             observation,
             Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
         );
     };
-    let memory_amount = match u64::try_from(memory_amount) {
-        Ok(value) => value,
-        Err(_) => {
+    let memory_amount = match flux_core::amount_as_u64(memory_amount) {
+        Some(value) => value,
+        None => {
             return result(
                 observation,
                 Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
