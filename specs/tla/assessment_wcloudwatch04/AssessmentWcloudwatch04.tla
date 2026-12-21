@@ -7,7 +7,7 @@ Scenarios == {"happy", "failure", "edge", "recovery", "unknown",
               "same-day-stale-rate", "future-publication-instant", "wrong-publication",
               "wrong-effective-interval", "wrong-region", "wrong-sku", "unbound-arbitrary-sku",
               "wrong-price-dimension", "wrong-dimension-unit", "future-publication",
-              "wrong-service", "wrong-family", "wrong-resource-kind"}
+              "wrong-service", "wrong-family", "wrong-resource-kind", "unknown-sku"}
 ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiwcloudwatch04"
 \* Refinement map: each Calls[call] is one production classify(check, evidence,
@@ -57,10 +57,10 @@ DashInput == [check |-> "wcloudwatch04.dormant_dashboard",
               ev |-> Dashboard(91, "clear"), lookback |-> 90, threshold |-> 100]
 DashBoundaryInput == [check |-> "wcloudwatch04.dormant_dashboard",
                       ev |-> Dashboard(90, "clear"), lookback |-> 90, threshold |-> 100]
-\* TLC models money in thousands of USD micros per thousand updates (the
-\* production USD-micros rate divided by 1e6), so every literal stays far
-\* below TLC's 32-bit integer limit. The equality witness uses one record at
-\* a synthetic $0.1 price, bridging exactly to the default USD 100 threshold.
+\* TLC models costs in millions of USD micros. Its rate 3 represents the existing
+\* synthetic indexed $0.003 offer converted to 3,000,000 USD micros per thousand
+\* updates. 34,000 records therefore cost 102 model units; the witness derives
+\* its threshold from that indexed offer and quantity, rather than a new price.
 StreamInput == [check |-> "wcloudwatch04.unused_metric_stream",
                 ev |-> Stream(8, 1000000, 3, "clear"), lookback |-> 7, threshold |-> 100]
 WrongCurrencyInput == [check |-> "wcloudwatch04.unused_metric_stream",
@@ -95,15 +95,21 @@ StreamBoundaryInput == [check |-> "wcloudwatch04.unused_metric_stream",
 InvalidThresholdInput == [check |-> "wcloudwatch04.unused_metric_stream",
                           ev |-> Stream(7, 0, 3, "clear"), lookback |-> 7, threshold |-> 0]
 StreamEqualInput == [check |-> "wcloudwatch04.unused_metric_stream",
-                     ev |-> Stream(8, 1, 100, "clear"), lookback |-> 7, threshold |-> 100]
+                     ev |-> Stream(8, 34000, 3, "clear"), lookback |-> 7, threshold |-> 102]
 StreamBelowInput == [check |-> "wcloudwatch04.unused_metric_stream",
-                     ev |-> Stream(8, 1, 99, "clear"), lookback |-> 7, threshold |-> 100]
+                     ev |-> Stream(8, 33000, 3, "clear"), lookback |-> 7, threshold |-> 102]
+StreamAboveInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                     ev |-> Stream(8, 35000, 3, "clear"), lookback |-> 7, threshold |-> 102]
 UnboundArbitrarySkuInput == [check |-> "wcloudwatch04.unused_metric_stream",
                              ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT
                                  !.offerVerified = FALSE,
-                                 !.offerSku = "unknown",
+                                 !.offerSku = "arbitrary-unbound-symbol",
                                  !.requestedSku = "arbitrary-unbound-symbol"],
                              lookback |-> 7, threshold |-> 100]
+UnknownOfferSkuInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                         ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT
+                             !.offerSku = "unknown"],
+                         lookback |-> 7, threshold |-> 100]
 UnboundSourceInput == [check |-> "wcloudwatch04.unused_metric_stream",
                        ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.sourceBound = FALSE],
                        lookback |-> 7, threshold |-> 100]
@@ -153,7 +159,8 @@ ActiveStreamInput == [check |-> "wcloudwatch04.unused_metric_stream",
 WrongKindInput == [check |-> "wcloudwatch04.dormant_dashboard",
                    ev |-> Stream(30, 1000000, 3, "clear"), lookback |-> 90, threshold |-> 100]
 AllInputs == {DashInput, DashBoundaryInput, StreamInput, StreamBoundaryInput,
-              StreamEqualInput, StreamBelowInput, UnboundArbitrarySkuInput, UnboundSourceInput,
+              StreamEqualInput, StreamBelowInput, StreamAboveInput,
+              UnboundArbitrarySkuInput, UnknownOfferSkuInput, UnboundSourceInput,
               NoRateInput, UnverifiedRateInput,
               WrongCurrencyInput, WrongUnitInput, StaleRateInput, SameDayStaleRateInput,
               FuturePublicationInstantInput, WrongPublicationInput,
@@ -228,6 +235,7 @@ Calls ==
       [] Scenario = "wrong-service" -> <<WrongServiceInput>>
       [] Scenario = "wrong-family" -> <<WrongFamilyInput>>
       [] Scenario = "wrong-resource-kind" -> <<WrongResourceKindInput>>
+      [] Scenario = "unknown-sku" -> <<UnknownOfferSkuInput>>
       [] Scenario = "unbound-arbitrary-sku" -> <<UnboundArbitrarySkuInput>>
       [] Scenario = "unbound-source" -> <<UnboundSourceInput>>
       [] Scenario = "same-day-stale-rate" -> <<SameDayStaleRateInput>>
@@ -275,7 +283,7 @@ TypeOK ==
     /\ consumerResult \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<100>>, <<3000>>, <<>>}
+    /\ publication \in {<<102>>, <<105>>, <<3000>>, <<>>}
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -293,7 +301,7 @@ EvidenceTypes ==
          /\ (input.ev.kind = "dashboard" \/ input.ev.requestedSku \in STRING)
          /\ (input.ev.kind = "dashboard" \/ input.ev.publicationAvailable \in BOOLEAN)
          /\ input.lookback \in {7, 90}
-         /\ input.threshold = 100
+         /\ input.threshold \in {0, 100, 102}
     /\ RateDomain = {Missing, 1, 3, 99, 100}
 
 EligibilityIsolatesCheck ==
@@ -305,11 +313,13 @@ EligibilityIsolatesCheck ==
     /\ Classify(NoProtectionInput) = "not-assessed"
 
 ThresholdEitherSide ==
-    /\ Cost(StreamEqualInput) = 100
+    /\ Cost(StreamEqualInput) = 102
     /\ Classify(StreamEqualInput) = "priced"
-    /\ Savings(StreamEqualInput) = 100
+    /\ Savings(StreamEqualInput) = 102
     /\ Cost(StreamBelowInput) = 99
     /\ Classify(StreamBelowInput) = "below-threshold"
+    /\ Cost(StreamAboveInput) = 105
+    /\ Classify(StreamAboveInput) = "priced"
     /\ (Classify(StreamBoundaryInput) = "not-eligible")
 
 NotAssessedHasNoSavings ==
@@ -328,6 +338,7 @@ NotAssessedHasNoSavings ==
     /\ Classify(WrongRegionInput) = "not-assessed"
     /\ Classify(WrongSkuInput) = "not-assessed"
     /\ Classify(UnboundArbitrarySkuInput) = "not-assessed"
+    /\ Classify(UnknownOfferSkuInput) = "not-assessed"
     /\ Classify(UnboundSourceInput) = "not-assessed"
     /\ Classify(WrongServiceInput) = "not-assessed"
     /\ Classify(WrongFamilyInput) = "not-assessed"
@@ -343,6 +354,7 @@ NotAssessedHasNoSavings ==
     /\ Classify(DashInput) = "unpriced-hygiene"
     /\ Savings(NoRateInput) = 0
     /\ Savings(UnverifiedRateInput) = 0
+    /\ Savings(UnknownOfferSkuInput) = 0
     /\ Savings(WrongCurrencyInput) = 0
     /\ Savings(WrongUnitInput) = 0
     /\ Savings(StaleRateInput) = 0
@@ -492,6 +504,7 @@ StaleRateWitness == SingleUnpricedWitness("stale-rate", StaleRateInput)
 WrongRegionWitness == SingleUnpricedWitness("wrong-region", WrongRegionInput)
 WrongSkuWitness == SingleUnpricedWitness("wrong-sku", WrongSkuInput)
 UnboundArbitrarySkuWitness == SingleUnpricedWitness("unbound-arbitrary-sku", UnboundArbitrarySkuInput)
+UnknownOfferSkuWitness == SingleUnpricedWitness("unknown-sku", UnknownOfferSkuInput)
 UnboundSourceWitness == SingleUnpricedWitness("unbound-source", UnboundSourceInput)
 WrongServiceWitness == SingleUnpricedWitness("wrong-service", WrongServiceInput)
 WrongFamilyWitness == SingleUnpricedWitness("wrong-family", WrongFamilyInput)
@@ -511,6 +524,7 @@ NotReachedStaleRate == ~StaleRateWitness
 NotReachedWrongRegion == ~WrongRegionWitness
 NotReachedWrongSku == ~WrongSkuWitness
 NotReachedUnboundArbitrarySku == ~UnboundArbitrarySkuWitness
+NotReachedUnknownOfferSku == ~UnknownOfferSkuWitness
 NotReachedUnboundSource == ~UnboundSourceWitness
 NotReachedWrongService == ~WrongServiceWitness
 NotReachedWrongFamily == ~WrongFamilyWitness

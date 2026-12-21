@@ -154,17 +154,23 @@ pub fn exact_positive_threshold_is_included() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn one_record_offer_price_converts_to_default_threshold_cost() -> bool {
-    let offer_scaled_usd_per_update = 1_000_000_000i128;
+pub fn repository_offer_rate_converts_to_derived_threshold_cost() -> bool {
+    let offer_scaled_usd_per_update = 30_000_000i128;
     let admissible = flux_core::offer_amount_is_admissible(offer_scaled_usd_per_update);
     let monthly_rate_per_thousand =
         flux_core::monthly_rate_from_offer_amount(offer_scaled_usd_per_update);
-    let monthly_cost = flux_core::monthly_record_units(1) * monthly_rate_per_thousand;
+    let monthly_cost = flux_core::monthly_record_units(34_000) * monthly_rate_per_thousand;
+    let below_cost = flux_core::monthly_record_units(33_000) * monthly_rate_per_thousand;
+    let above_cost = flux_core::monthly_record_units(35_000) * monthly_rate_per_thousand;
     admissible
-        && monthly_rate_per_thousand == 100_000_000
-        && flux_core::monthly_record_units(1) == 1
-        && monthly_cost == 100_000_000
-        && flux_core::stream_threshold_met(monthly_cost, 100_000_000)
+        && monthly_rate_per_thousand == 3_000_000
+        && flux_core::monthly_record_units(34_000) == 34
+        && monthly_cost == 102_000_000
+        && below_cost == 99_000_000
+        && above_cost == 105_000_000
+        && flux_core::stream_threshold_met(monthly_cost, 102_000_000)
+        && !flux_core::stream_threshold_met(below_cost, 102_000_000)
+        && flux_core::stream_threshold_met(above_cost, 102_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]

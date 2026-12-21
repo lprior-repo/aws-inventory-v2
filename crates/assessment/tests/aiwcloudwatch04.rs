@@ -1013,12 +1013,15 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
 #[test]
 fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
     let key = stream_key()?;
-    // Synthetic indexed prices model the default $100 threshold with exact
-    // one-record costs on either side; no fixture is represented as an AWS
-    // catalog quote.
-    for (price, expected, expected_basis, amount, csv) in [
+    // Reuse the repository's indexed $0.003 synthetic offer and derive the
+    // comparison threshold from its USD-micros rate and 34 whole thousands;
+    // this tests equality without inventing a different offer price or
+    // presenting the fixture as an AWS catalog quote.
+    const REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND: i128 = 3_000_000;
+    let threshold = 34 * REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND;
+    for (records, expected, expected_basis, amount, csv) in [
         (
-            "0.099",
+            33_000,
             Classification::BelowThreshold {
                 monthly_cost: 99_000_000,
             },
@@ -1029,38 +1032,40 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
             SAVINGS_CSV_HEADER.to_string(),
         ),
         (
-            "0.1",
+            34_000,
             Classification::Priced {
-                monthly_savings: 100_000_000,
+                monthly_savings: 102_000_000,
             },
             AmountBasis::Gross {
-                usd_micros: 100_000_000,
+                usd_micros: 102_000_000,
             },
-            Some("100"),
-            expected_row(Some("100"), "known"),
+            Some("102"),
+            expected_row(Some("102"), "known"),
         ),
         (
-            "0.101",
+            35_000,
             Classification::Priced {
-                monthly_savings: 101_000_000,
+                monthly_savings: 105_000_000,
             },
             AmountBasis::Gross {
-                usd_micros: 101_000_000,
+                usd_micros: 105_000_000,
             },
-            Some("101"),
-            expected_row(Some("101"), "known"),
+            Some("105"),
+            expected_row(Some("105"), "known"),
         ),
     ] {
         let mut evidence = stream_evidence();
-        evidence.monthly_metric_records = Some(1);
+        evidence.monthly_metric_records = Some(records);
         let mut input = input(
             CheckId::UnusedMetricStream,
             &key,
             evidence,
             b"cw://stream-threshold",
         );
-        let offer = STREAM_OFFER.replace("\"0.003\"", &format!("\"{price}\""));
-        input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &offer);
+        input.policy = CloudWatchPolicy {
+            stream_flag_threshold: threshold,
+            ..CloudWatchPolicy::default_policy()
+        };
         let assessment = assess(input)?;
         assert_eq!(assessment.classification(), expected);
         assert_eq!(
@@ -1185,14 +1190,10 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         stream_evidence(),
         b"cw://stream-conflict",
     );
-    at_input.evidence.monthly_metric_records = Some(1);
-    at_input.rates = stream_rate_with_offer(
-        &key,
-        OBSERVED_AT_MS,
-        &STREAM_OFFER.replace("\"0.003\"", "\"0.1\""),
-    );
+    at_input.evidence.monthly_metric_records = Some(34_000);
+    at_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, STREAM_OFFER);
     let at = assess(at_input)?;
-    let expected_at = expected_row(Some("100"), "known");
+    let expected_at = expected_row(Some("102"), "known");
     assert_eq!(publish(&[&at])?, expected_at);
     let mut conflicting_input = at_input;
     conflicting_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);

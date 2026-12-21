@@ -25,4 +25,5 @@ AssessmentWcloudwatch04.unbound-source.expect-counterexample.cfg	12	Invariant No
 AssessmentWcloudwatch04.wrong-service.expect-counterexample.cfg	12	Invariant NotReachedWrongService is violated.
 AssessmentWcloudwatch04.wrong-family.expect-counterexample.cfg	12	Invariant NotReachedWrongFamily is violated.
 AssessmentWcloudwatch04.wrong-resource-kind.expect-counterexample.cfg	12	Invariant NotReachedWrongResourceKind is violated.
+AssessmentWcloudwatch04.unknown-sku.expect-counterexample.cfg	12	Invariant NotReachedUnknownOfferSku is violated.
 AssessmentWcloudwatch04.wrong-unit.expect-counterexample.cfg	12	Invariant NotReachedWrongUnit is violated.

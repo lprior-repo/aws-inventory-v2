@@ -60,6 +60,57 @@ fn caller_supplied_scalar_rate_is_unbound() -> Result<(), Box<dyn std::error::Er
 
 #[cfg(not(inventory_verus))]
 #[test]
+fn multiple_eligible_dimensions_are_rejected_as_ambiguous() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::prices::p01::Currency;
+    use crate::prices::p02::{PriceInstant, ingest_offer_file};
+    use crate::prices::quote::{
+        ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason, resolve_item_rate,
+    };
+    use inventory_core::inventory::Region;
+    use inventory_fleet_core::Partition;
+
+    // The quote API accepts multiple product-dimension candidates; it must
+    // reject two equally eligible choices rather than pick one by order.
+    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"SKU-A":{"sku":"SKU-A","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"SKU-A":{"SKU-A.T1":{"sku":"SKU-A","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"SKU-A.T1.UpdateA":{"rateCode":"SKU-A.T1.UpdateA","description":"metric update A","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}},"SKU-A.T1.UpdateB":{"rateCode":"SKU-A.T1.UpdateB","description":"metric update B","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+    let region = Region::parse("us-east-1")?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), offer)?;
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonCloudWatch"),
+    ];
+    let candidates = [
+        RateCandidate {
+            sku: "SKU-A",
+            dimension_code: "SKU-A.T1.UpdateA",
+        },
+        RateCandidate {
+            sku: "SKU-A",
+            dimension_code: "SKU-A.T1.UpdateB",
+        },
+    ];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: &region,
+        service_code: "AmazonCloudWatch",
+        dimensions: &dimensions,
+        candidates: &candidates,
+        term_attributes: &[],
+        applicable_to: &[],
+        term_type: "OnDemand",
+        currency: Currency::parse("USD")?,
+        at: PriceInstant::parse("2025-01-01T00:00:00Z")?,
+        tier: 0,
+    };
+    assert_eq!(
+        resolve_item_rate(&index, query).map(|_| ()),
+        Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension)),
+    );
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+#[test]
 fn stream_rate_resolver_binds_offer_instant_and_product_properties()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::prices::p02::ingest_offer_file;

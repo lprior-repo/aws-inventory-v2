@@ -129,11 +129,14 @@ pub fn witness_production_cost_boundaries() {
 }
 
 pub fn witness_production_threshold_boundaries() {
-    assert(stream_monthly_cost(1, Some(100_000_000i128)) == Ok(100_000_000i128));
-    assert(threshold_classification(100_000_000, 100_000_000) == (Classification::Priced {
-        monthly_savings: 100_000_000,
+    // The indexed test offer is $0.003 per update, or 3,000,000 USD micros
+    // per thousand. 34,000 records derive the exact 102,000,000 threshold.
+    assert(stream_monthly_cost(34_000, Some(3_000_000i128)) == Ok(102_000_000i128));
+    assert(stream_monthly_cost(33_000, Some(3_000_000i128)) == Ok(99_000_000i128));
+    assert(threshold_classification(102_000_000, 102_000_000) == (Classification::Priced {
+        monthly_savings: 102_000_000,
     }));
-    assert(threshold_classification(99_000_000, 100_000_000) == Classification::BelowThreshold {
+    assert(threshold_classification(99_000_000, 102_000_000) == Classification::BelowThreshold {
         monthly_cost: 99_000_000,
     });
 }
