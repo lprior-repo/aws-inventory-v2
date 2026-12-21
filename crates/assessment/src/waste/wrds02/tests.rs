@@ -10,10 +10,8 @@ use super::consumer::{
 use super::consumer::{
     project_batch as project_batch_bound, project_row_public as project_row_bound,
 };
-use super::{
-    CheckId, Classification, MonthlyRate, NotAssessedReason, Protection, RdsEvidence, ResourceKind,
-    classify, threshold_classification,
-};
+use super::decision::{Classification, MonthlyRate, classify, threshold_classification};
+use super::{CheckId, NotAssessedReason, Protection, RdsEvidence, ResourceKind};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode, STABLE_ID_BYTES,
