@@ -352,7 +352,14 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
             None,
             AmountBasis::Absent,
         )?;
-        assert_eq!(publication.items[0].remediation, None);
+        assert_eq!(
+            publication
+                .items
+                .first()
+                .ok_or("missing Backup item")?
+                .remediation,
+            None
+        );
     }
 
     let eligible_cleanup = legal_hold(&hold_key);
@@ -364,7 +371,14 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
         None,
         AmountBasis::Absent,
     )?;
-    assert_eq!(publication.items[0].remediation, None);
+    assert_eq!(
+        publication
+            .items
+            .first()
+            .ok_or("missing Backup item")?
+            .remediation,
+        None
+    );
 
     let mut hold_without_eligibility = eligible_cleanup;
     hold_without_eligibility.protection = Protection::LegalHold;
@@ -451,7 +465,14 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
         None,
         AmountBasis::Absent,
     )?;
-    assert_eq!(publication.items[0].remediation, None);
+    assert_eq!(
+        publication
+            .items
+            .first()
+            .ok_or("missing Backup item")?
+            .remediation,
+        None
+    );
     Ok(())
 }
 
@@ -462,15 +483,11 @@ fn duplicate_evidence_is_isolated_per_subject_and_policy_id() -> TestResult {
     let hold = legal_hold(&key);
     let publication = publish(&[warm, warm, hold, hold])?;
     assert_eq!(publication.items.len(), 2);
-    assert_eq!(publication.items[0].check, CheckId::UnneededWarmTier);
-    assert_eq!(
-        publication.items[1].check,
-        CheckId::LegalHoldExcludedCleanup
-    );
-    assert_ne!(
-        publication.items[0].stable_id,
-        publication.items[1].stable_id
-    );
+    let warm_item = publication.items.first().ok_or("missing warm-tier item")?;
+    let hold_item = publication.items.get(1).ok_or("missing legal-hold item")?;
+    assert_eq!(warm_item.check, CheckId::UnneededWarmTier);
+    assert_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
+    assert_ne!(warm_item.stable_id, hold_item.stable_id);
     assert!(publication.items.iter().all(|item| item.subject == &key));
     assert_eq!(
         publication.savings_csv,
@@ -492,19 +509,21 @@ fn cross_account_identity_collision_preserves_binding_through_recovery() -> Test
 
     let accepted = publish(&[first, second])?;
     assert_eq!(accepted.items.len(), 2);
-    assert_eq!(accepted.items[0].stable_id, accepted.items[1].stable_id);
-    assert_eq!(accepted.items[0].subject, &first_key);
-    assert_eq!(accepted.items[1].subject, &second_key);
+    let first_item = accepted.items.first().ok_or("missing first account item")?;
+    let second_item = accepted.items.get(1).ok_or("missing second account item")?;
+    assert_eq!(first_item.stable_id, second_item.stable_id);
+    assert_eq!(first_item.subject, &first_key);
+    assert_eq!(second_item.subject, &second_key);
     assert_eq!(
-        accepted.items[0].classification,
+        first_item.classification,
         Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
     );
     assert_eq!(
-        accepted.items[1].classification,
+        second_item.classification,
         Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
     );
-    assert_eq!(accepted.items[0].amount, None);
-    assert_eq!(accepted.items[1].amount, None);
+    assert_eq!(first_item.amount, None);
+    assert_eq!(second_item.amount, None);
     assert_eq!(
         accepted.savings_csv,
         format!(
@@ -555,13 +574,13 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
 }
 
 #[test]
-fn policy_table_specifies_sources_units_thresholds_and_remediation() {
+fn policy_table_specifies_sources_units_thresholds_and_remediation() -> TestResult {
     assert_eq!(POLICIES.len(), 2);
-    let warm = POLICIES[0];
+    let warm = POLICIES.first().ok_or("missing warm policy")?;
     let warm_id = CheckId::UnneededWarmTier.as_str();
     let hold_id = CheckId::LegalHoldExcludedCleanup.as_str();
     assert_ne!(warm_id, hold_id);
-    let hold = POLICIES[1];
+    let hold = POLICIES.get(1).ok_or("missing legal-hold policy")?;
     assert_eq!(warm.check, CheckId::UnneededWarmTier);
     assert_eq!(hold.check, CheckId::LegalHoldExcludedCleanup);
     assert_eq!(warm.aws_source.as_bytes(), WARM_SOURCE);
@@ -605,6 +624,7 @@ fn policy_table_specifies_sources_units_thresholds_and_remediation() {
         "not applicable; no billing quantity is inferred"
     );
     assert!(hold.remediation.contains("none"));
+    Ok(())
 }
 
 proptest! {
