@@ -200,6 +200,43 @@ fn successful_prefix_is_rejected_atomically_then_recovery_publishes_full_batch()
 }
 
 #[test]
+fn public_warm_observation_threshold_is_exact_on_both_sides() -> TestResult {
+    let key = resource_key("warm-observation-threshold")?;
+    let mut observation = warm(&key);
+
+    observation.lookback_days = WARM_TIER_AGE_DAYS - 1;
+    let below = publish(std::slice::from_ref(&observation))?;
+    assert_only(
+        &below,
+        &observation,
+        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow),
+        None,
+        AmountBasis::Absent,
+    )?;
+
+    observation.lookback_days = WARM_TIER_AGE_DAYS;
+    let at_threshold = publish(std::slice::from_ref(&observation))?;
+    assert_only(
+        &at_threshold,
+        &observation,
+        Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+        None,
+        AmountBasis::Absent,
+    )?;
+
+    observation.lookback_days = WARM_TIER_AGE_DAYS + 1;
+    let above = publish(std::slice::from_ref(&observation))?;
+    assert_only(
+        &above,
+        &observation,
+        Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+        None,
+        AmountBasis::Absent,
+    )?;
+    Ok(())
+}
+
+#[test]
 fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestResult {
     let key = resource_key("adverse-recovery-point")?;
     let valid = warm(&key);
