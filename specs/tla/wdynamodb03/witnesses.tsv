@@ -9,3 +9,6 @@ Wdynamodb03.negative-quantity.expect-violation.cfg	12	Invariant NotReachedNegati
 Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Invariant NotReachedNegativePremiumProvisionedAdverse is violated.
 Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Invariant NotReachedNegativePremiumOnDemandAdverse is violated.
 Wdynamodb03.negative-rate-delta.expect-violation.cfg	12	Invariant NotReachedNegativeRateDelta is violated.
+Wdynamodb03.duplicate-conflict.expect-violation.cfg	12	Invariant NotReachedDuplicateConflict is violated.
+Wdynamodb03.duplicate-recovery.expect-violation.cfg	12	Invariant NotReachedDuplicateRecovery is violated.
+Wdynamodb03.scoped-same-name.expect-violation.cfg	12	Invariant NotReachedScopedSameName is violated.

@@ -26,30 +26,75 @@ const PERIOD: u64 = 19;
 const OBSERVED_AT_MS: u64 = 1_700_000_000_000;
 
 fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    resource_key_for("123456789012", "us-east-1", SUBJECT)
+}
+
+fn resource_key_for(
+    account: &str,
+    region: &str,
+    name: &str,
+) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        id: ResourceId::parse(SUBJECT)?,
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        id: ResourceId::parse(name)?,
         kind: Kind::parse("AWS::DynamoDB::Table")?,
     })
 }
 
 fn finding(check: CheckId) -> Result<Finding, Box<dyn Error>> {
+    finding_for(
+        check,
+        SUBJECT,
+        SOURCE,
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        "123456789012",
+    )
+}
+
+fn finding_for(
+    check: CheckId,
+    subject: &str,
+    source: &str,
+    evidence_reference: EvidenceReference,
+    period: u64,
+    account: &str,
+) -> Result<Finding, Box<dyn Error>> {
+    let scope_id = format!("aws/{account}");
+    finding_with_scope(
+        check,
+        subject,
+        source,
+        evidence_reference,
+        period,
+        &scope_id,
+    )
+}
+
+fn finding_with_scope(
+    check: CheckId,
+    subject: &str,
+    source: &str,
+    evidence_reference: EvidenceReference,
+    period: u64,
+    scope_id: &str,
+) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        EvidenceContext::known(Eligibility::Eligible, scope_id.as_bytes())?,
         CoverageClass::Fresh,
         ReasonCode::None,
         OBSERVED_AT_MS,
         1_000,
         AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    );
     Ok(Finding::new(
         check.as_str().as_bytes(),
         b"1",
-        SUBJECT.as_bytes(),
-        SOURCE.as_bytes(),
-        EvidenceReference::from_bytes([41; 32]),
-        PERIOD,
+        subject.as_bytes(),
+        source.as_bytes(),
+        evidence_reference,
+        period,
         envelope,
     )?)
 }
@@ -58,24 +103,33 @@ fn view_for<'a>(
     findings: &'a [&'a Finding],
     key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let coverage = [ResourceCoverageEvidence::new(
-        key,
-        Eligibility::Eligible,
-        true,
-        SOURCE.as_bytes(),
-    )];
+    view_for_keys(findings, std::slice::from_ref(key))
+}
+
+fn view_for_keys<'a>(
+    findings: &'a [&'a Finding],
+    keys: &'a [ResourceKey],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE.as_bytes())
+        })
+        .collect();
     let bindings: Vec<_> = findings
         .iter()
-        .map(|finding| FindingResourceBinding::new(finding, key))
+        .zip(keys)
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
         .collect();
-    let source_links = [(key, SOURCE.as_bytes())];
+    let source_links: Vec<_> = keys.iter().map(|key| (key, SOURCE.as_bytes())).collect();
+    let resource_count = u32::try_from(keys.len())?;
     let section = SectionInput {
         id: "dynamodb-waste",
         status: SectionStatus::Complete,
         findings,
         eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
+            eligible: resource_count,
+            observed: resource_count,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
@@ -135,7 +189,14 @@ fn input_for(
     evidence: DynamoDbEvidence,
     key: &ResourceKey,
 ) -> Result<DynamoDbInput, Box<dyn Error>> {
-    let authoritative = finding(check)?;
+    let authoritative = finding_for(
+        check,
+        key.id.as_str(),
+        SOURCE,
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        key.account.as_str(),
+    )?;
     Ok(DynamoDbInput {
         binding: DynamoDbBinding {
             resource: key.clone(),
@@ -532,7 +593,8 @@ fn billing_threshold_and_cleanup_vetoes_use_public_policy() {
 }
 
 #[test]
-fn duplicate_evidence_publishes_one_authentic_subject_check() -> Result<(), Box<dyn Error>> {
+fn identical_replay_dedupes_and_conflicting_duplicate_order_is_rejected()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key()?;
     let finding = finding(CheckId::ProvisionedVsOnDemand)?;
     let findings = [&finding];
@@ -541,21 +603,167 @@ fn duplicate_evidence_publishes_one_authentic_subject_check() -> Result<(), Box<
     let mut adverse_evidence = base_evidence();
     adverse_evidence.interval_observed = false;
     let adverse = input_for(CheckId::ProvisionedVsOnDemand, adverse_evidence, &key)?;
-    let request = DynamoDbRequest {
-        inputs: vec![valid, adverse],
+    let request = |inputs| DynamoDbRequest {
+        inputs,
         rates: DynamoDbRates::unresolved(),
         policy: DynamoDbPolicy::default_policy(),
     };
-    let assessment = assess_dynamodb(&view, &request);
-    assert_eq!(assessment.items().len(), 1);
-    assert_eq!(assessment.items()[0].check, CheckId::ProvisionedVsOnDemand);
+
+    let replay = assess_dynamodb(&view, &request(vec![valid.clone(), valid.clone()]));
+    assert_eq!(replay.items().len(), 1);
+    assert_eq!(replay.items()[0].binding.resource, key);
     assert_eq!(
-        assessment.items()[0].classification,
+        replay.items()[0].classification,
         Classification::Priced {
             monthly_savings: 90
         }
     );
-    assert_eq!(assessment.publication().len(), 1);
-    assert_eq!(assessment.priced_total_monthly_savings(), 90);
+    assert_eq!(replay.publication().len(), 1);
+    assert_eq!(replay.priced_total_monthly_savings(), 90);
+
+    for inputs in [vec![valid.clone(), adverse.clone()], vec![adverse, valid]] {
+        let conflict = assess_dynamodb(&view, &request(inputs));
+        assert_eq!(conflict.items().len(), 1);
+        assert_eq!(conflict.items()[0].binding.resource, key);
+        assert_eq!(
+            conflict.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidEvidence)
+        );
+        assert!(conflict.publication().is_empty());
+        assert_eq!(conflict.priced_total_monthly_savings(), 0);
+    }
+
+    // A later independent call carrying the recovered authentic payload is
+    // assessed normally; rejection is scoped to contradictory duplicates in
+    // this batch, not the current subject's persistent identity.
+    let recovered = assess_dynamodb(&view, &request(vec![valid]));
+    assert_eq!(recovered.items().len(), 1);
+    assert_eq!(recovered.items()[0].binding.resource, key);
+    assert_eq!(
+        recovered.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 90
+        }
+    );
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 90);
+    Ok(())
+}
+
+#[test]
+fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
+-> Result<(), Box<dyn Error>> {
+    let first_key = resource_key_for("123456789012", "us-east-1", SUBJECT)?;
+    let second_key = resource_key_for("210987654321", "us-east-1", SUBJECT)?;
+    let first_finding = finding_for(
+        CheckId::ProvisionedVsOnDemand,
+        SUBJECT,
+        SOURCE,
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        first_key.account.as_str(),
+    )?;
+    let second_finding = finding_for(
+        CheckId::ProvisionedVsOnDemand,
+        SUBJECT,
+        SOURCE,
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        second_key.account.as_str(),
+    )?;
+    assert_eq!(first_finding.stable_id(), second_finding.stable_id());
+    assert_ne!(first_finding, second_finding);
+    let findings = [&first_finding, &second_finding];
+    let keys = [first_key.clone(), second_key.clone()];
+    let view = view_for_keys(&findings, &keys)?;
+    let first = input_for(CheckId::ProvisionedVsOnDemand, base_evidence(), &first_key)?;
+    let second = input_for(CheckId::ProvisionedVsOnDemand, base_evidence(), &second_key)?;
+    let request = DynamoDbRequest {
+        inputs: vec![first.clone(), second.clone(), first, second],
+        rates: DynamoDbRates::unresolved(),
+        policy: DynamoDbPolicy::default_policy(),
+    };
+    let assessment = assess_dynamodb(&view, &request);
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 180);
+    assert!(
+        assessment
+            .items()
+            .iter()
+            .any(|item| item.binding.resource == first_key)
+    );
+    assert!(
+        assessment
+            .items()
+            .iter()
+            .any(|item| item.binding.resource == second_key)
+    );
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    assert_eq!(
+        recommendations
+            .iter()
+            .map(|row| row.finding.resource().account.as_str())
+            .collect::<Vec<_>>(),
+        vec!["123456789012", "210987654321"]
+    );
+    assert!(
+        recommendations
+            .iter()
+            .all(|row| row.subject_id() == SUBJECT)
+    );
+    assert_eq!(
+        recommendations
+            .iter()
+            .map(|row| row.priced_monthly_savings_micros())
+            .collect::<Vec<_>>(),
+        vec![Some(90), Some(90)]
+    );
+    let safe = safe_report(&view)?;
+    let csv = project_savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)?;
+    assert!(csv.contains("123456789012,0.000090,USD,monthly,known\r\n"));
+    assert!(csv.contains("210987654321,0.000090,USD,monthly,known\r\n"));
+    assert_eq!(csv.lines().count(), 3);
+
+    // A second check for this resource is a separate scoped subject, not a
+    // duplicate conflict with the billing check.
+    let premium = finding_for(
+        CheckId::AutoscalingMinimumPremium,
+        SUBJECT,
+        SOURCE,
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        first_key.account.as_str(),
+    )?;
+    let two_check_findings = [&first_finding, &premium];
+    let two_check_view = view_for(&two_check_findings, &first_key)?;
+    let two_check_request = DynamoDbRequest {
+        inputs: vec![
+            input_for(CheckId::ProvisionedVsOnDemand, base_evidence(), &first_key)?,
+            input_for(
+                CheckId::AutoscalingMinimumPremium,
+                base_evidence(),
+                &first_key,
+            )?,
+        ],
+        rates: DynamoDbRates::unresolved(),
+        policy: DynamoDbPolicy::default_policy(),
+    };
+    let two_checks = assess_dynamodb(&two_check_view, &two_check_request);
+    assert_eq!(two_checks.items().len(), 2);
+    assert!(two_checks.items().iter().any(|item| {
+        item.check == CheckId::ProvisionedVsOnDemand
+            && matches!(
+                item.classification,
+                Classification::Priced {
+                    monthly_savings: 90
+                }
+            )
+    }));
+    assert!(two_checks.items().iter().any(|item| {
+        item.check == CheckId::AutoscalingMinimumPremium
+            && item.classification == Classification::NotAssessed(NotAssessedReason::MissingRate)
+    }));
     Ok(())
 }

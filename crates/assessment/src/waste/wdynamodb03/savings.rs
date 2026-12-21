@@ -100,12 +100,13 @@ impl DynamoDbAssessment {
 
 /// Evaluate a batch of inputs against the authoritative current view,
 /// validating each binding before deduplicating by full resource, check,
-/// source and stable identity. The first authentic observation wins, and an
-/// invalid duplicate cannot suppress a later authentic one. Without an
-/// authentic observation, the first invalid result is retained. A priced,
-/// below-threshold, or unresolved-evidence result whose identity or
-/// observation does not exactly match that view is invalid-binding and never
-/// reaches publication totals.
+/// source and stable identity. Identical authentic replays collapse to one
+/// result; conflicting evidence for the same authentic observation is rejected
+/// as invalid evidence regardless of input order. An invalid duplicate cannot
+/// suppress a later authentic one. Without an authentic observation, the first
+/// invalid result is retained. A priced, below-threshold, or unresolved-evidence
+/// result whose identity or observation does not exactly match that view is
+/// invalid-binding and never reaches publication totals.
 #[cfg(not(inventory_verus))]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
@@ -148,6 +149,11 @@ pub fn classify_batch(
             if binding_valid && !*existing_valid {
                 *existing = result;
                 *existing_valid = true;
+            } else if binding_valid && *existing_valid && existing.evidence != result.evidence {
+                // Contradictory payloads for the current identity are invalid
+                // even if the first row was already classified as adverse.
+                existing.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidEvidence);
             }
             continue;
         }
