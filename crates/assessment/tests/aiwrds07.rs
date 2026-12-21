@@ -19,7 +19,12 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 const SOURCE: &[u8] = b"aws/rds/instances";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 macro_rules! ensure {
-    ($condition:expr $(, $($message:tt)*)?) => {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!($($message)+)).into());
+        }
+    };
+    ($condition:expr $(,)?) => {
         if !$condition {
             return Err(std::io::Error::other(stringify!($condition)).into());
         }
@@ -27,7 +32,12 @@ macro_rules! ensure {
 }
 
 macro_rules! ensure_eq {
-    ($left:expr, $right:expr $(, $($message:tt)*)?) => {
+    ($left:expr, $right:expr, $($message:tt)+) => {
+        if $left != $right {
+            return Err(std::io::Error::other(format!($($message)+)).into());
+        }
+    };
+    ($left:expr, $right:expr $(,)?) => {
         if $left != $right {
             return Err(std::io::Error::other(concat!(
                 stringify!($left),
@@ -51,12 +61,6 @@ fn adjacent_hour(value: i128, delta: i128) -> Result<i128, Box<dyn std::error::E
     value
         .checked_add(delta)
         .ok_or_else(|| std::io::Error::other("policy threshold overflow").into())
-}
-
-macro_rules! test_value {
-    ($result:expr) => {
-        $result?
-    };
 }
 
 fn at<T>(items: &[T], index: usize) -> Result<&T, Box<dyn std::error::Error>> {
@@ -183,19 +187,14 @@ fn window(lookback_hours: i128, observed_hours: i128) -> Option<ObservationWindo
 #[test]
 fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
 -> Result<(), Box<dyn std::error::Error>> {
-    let unmatched_key = test_value!(resource("db-unmatched"));
-    let stopped_key = test_value!(resource("db-stopped"));
+    let unmatched_key = resource("db-unmatched")?;
+    let stopped_key = resource("db-stopped")?;
     let keys = [unmatched_key.clone(), stopped_key.clone()];
     let findings = [
-        test_value!(finding(&unmatched_key, CheckId::UnmatchedReservedDb, 31, 7)),
-        test_value!(finding(
-            &stopped_key,
-            CheckId::StoppedRetainedCapacity,
-            32,
-            8
-        )),
+        finding(&unmatched_key, CheckId::UnmatchedReservedDb, 31, 7)?,
+        finding(&stopped_key, CheckId::StoppedRetainedCapacity, 32, 8)?,
     ];
-    let view = test_value!(view_for(&keys, &findings));
+    let view = view_for(&keys, &findings)?;
     let unmatched_finding = view
         .findings()
         .find(|finding| {
@@ -211,22 +210,22 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
     let rows = [
         BoundDeployedDb {
             finding: unmatched_finding,
-            deployed: test_value!(deployed(&unmatched_key, Lifecycle::Available)),
+            deployed: deployed(&unmatched_key, Lifecycle::Available)?,
         },
         BoundDeployedDb {
             finding: stopped_finding,
-            deployed: test_value!(deployed(&stopped_key, Lifecycle::Stopped)),
+            deployed: deployed(&stopped_key, Lifecycle::Stopped)?,
         },
     ];
     let reservations = [reservation()];
-    let unmatched_hours = test_value!(threshold(CheckId::UnmatchedReservedDb));
-    let stopped_hours = test_value!(threshold(CheckId::StoppedRetainedCapacity));
-    let accepted = test_value!(assess_report(
+    let unmatched_hours = threshold(CheckId::UnmatchedReservedDb)?;
+    let stopped_hours = threshold(CheckId::StoppedRetainedCapacity)?;
+    let accepted = assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(accepted.items().len(), 2);
     let unmatched = accepted
         .items()
@@ -292,90 +291,90 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         active_matching_units: Some(2),
         ..reservation()
     }];
-    let fully_utilized = test_value!(assess_report(
+    let fully_utilized = assess_report(
         &view,
-        &[*test_value!(at(&rows, 0))],
+        &[*at(&rows, 0)?],
         &fully_utilized_reservation,
         window(unmatched_hours, unmatched_hours),
-    ));
+    )?;
     ensure!(
         fully_utilized.items().is_empty(),
         "an exactly utilized reservation must not publish unmatched-reservation findings"
     );
-    let after_fully_utilized = test_value!(assess_report(
+    let after_fully_utilized = assess_report(
         &view,
-        &[*test_value!(at(&rows, 0))],
+        &[*at(&rows, 0)?],
         &reservations,
         window(unmatched_hours, unmatched_hours),
-    ));
+    )?;
     ensure_eq!(after_fully_utilized.items().len(), 1);
     ensure_eq!(
-        test_value!(at(after_fully_utilized.items(), 0)).classification(),
+        at(after_fully_utilized.items(), 0)?.classification(),
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
         }
     );
 
-    let isolated_unmatched = test_value!(assess_report(
+    let isolated_unmatched = assess_report(
         &view,
-        &[*test_value!(at(&rows, 0))],
+        &[*at(&rows, 0)?],
         &reservations,
         window(unmatched_hours, unmatched_hours),
-    ));
+    )?;
     ensure_eq!(isolated_unmatched.items().len(), 1);
     ensure_eq!(
-        test_value!(at(isolated_unmatched.items(), 0)).check(),
+        at(isolated_unmatched.items(), 0)?.check(),
         CheckId::UnmatchedReservedDb
     );
     ensure_eq!(
-        test_value!(at(isolated_unmatched.items(), 0)).evidence(),
+        at(isolated_unmatched.items(), 0)?.evidence(),
         unmatched.evidence()
     );
     ensure_eq!(
-        test_value!(at(isolated_unmatched.items(), 0)).classification(),
+        at(isolated_unmatched.items(), 0)?.classification(),
         unmatched.classification()
     );
-    let isolated_stopped = test_value!(assess_report(
+    let isolated_stopped = assess_report(
         &view,
-        &[*test_value!(at(&rows, 1))],
+        &[*at(&rows, 1)?],
         &reservations,
         window(stopped_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(isolated_stopped.items().len(), 1);
     ensure_eq!(
-        test_value!(at(isolated_stopped.items(), 0)).check(),
+        at(isolated_stopped.items(), 0)?.check(),
         CheckId::StoppedRetainedCapacity
     );
     ensure_eq!(
-        test_value!(at(isolated_stopped.items(), 0)).evidence(),
+        at(isolated_stopped.items(), 0)?.evidence(),
         stopped.evidence()
     );
     ensure_eq!(
-        test_value!(at(isolated_stopped.items(), 0)).classification(),
+        at(isolated_stopped.items(), 0)?.classification(),
         stopped.classification()
     );
 
-    let repeated = test_value!(assess_report(
+    let repeated = assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(repeated.items(), accepted.items());
-    let duplicated = test_value!(assess_report(
+    let duplicated = assess_report(
         &view,
         &[
-            *test_value!(at(&rows, 0)),
-            *test_value!(at(&rows, 0)),
-            *test_value!(at(&rows, 1)),
-            *test_value!(at(&rows, 1)),
+            *at(&rows, 0)?,
+            *at(&rows, 0)?,
+            *at(&rows, 1)?,
+            *at(&rows, 1)?,
         ],
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(duplicated.items(), accepted.items());
 
-    let missing_window = test_value!(assess_report(&view, &rows, &reservations, None));
+    let missing_window = assess_report(&view, &rows, &reservations, None)?;
     ensure_eq!(missing_window.items().len(), 2);
     for check in [
         CheckId::UnmatchedReservedDb,
@@ -403,32 +402,32 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         item.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     )));
-    let recovered = test_value!(assess_report(
+    let recovered = assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(recovered.items(), accepted.items());
 
     for protected in [
         DeployedDb {
             deletion_protected: Some(true),
-            ..test_value!(at(&rows, 1)).deployed
+            ..at(&rows, 1)?.deployed
         },
         DeployedDb {
             backup_retention_blocks_deletion: Some(true),
-            ..test_value!(at(&rows, 1)).deployed
+            ..at(&rows, 1)?.deployed
         },
     ] {
         let mut guarded_rows = rows;
-        test_value!(at_mut(&mut guarded_rows, 1)).deployed = protected;
-        let guarded = test_value!(assess_report(
+        at_mut(&mut guarded_rows, 1)?.deployed = protected;
+        let guarded = assess_report(
             &view,
             &guarded_rows,
             &reservations,
             window(unmatched_hours, stopped_hours),
-        ));
+        )?;
         let guarded_stopped = guarded
             .items()
             .iter()
@@ -444,13 +443,13 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
     }
 
     let mut missing_scope = rows;
-    test_value!(at_mut(&mut missing_scope, 0)).deployed.scope = None;
-    let scope_unknown = test_value!(assess_report(
+    at_mut(&mut missing_scope, 0)?.deployed.scope = None;
+    let scope_unknown = assess_report(
         &view,
         &missing_scope,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     let affected = scope_unknown
         .items()
         .iter()
@@ -470,26 +469,20 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
         .ok_or("unaffected result missing")?;
     ensure_eq!(unaffected.classification(), stopped.classification());
-    let recovered_after_scope = test_value!(assess_report(
+    let recovered_after_scope = assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(recovered_after_scope.items(), accepted.items());
 
     let mut conflicting = rows;
-    test_value!(at_mut(&mut conflicting, 0))
-        .deployed
-        .retained_storage_gib = Some(200);
+    at_mut(&mut conflicting, 0)?.deployed.retained_storage_gib = Some(200);
     ensure_eq!(
         assess_report(
             &view,
-            &[
-                *test_value!(at(&rows, 0)),
-                *test_value!(at(&conflicting, 0)),
-                *test_value!(at(&rows, 1)),
-            ],
+            &[*at(&rows, 0)?, *at(&conflicting, 0)?, *at(&rows, 1)?,],
             &reservations,
             window(unmatched_hours, stopped_hours),
         ),
@@ -497,9 +490,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
     );
 
     let mut wrong_lifecycle = rows;
-    test_value!(at_mut(&mut wrong_lifecycle, 1))
-        .deployed
-        .lifecycle = Lifecycle::Available;
+    at_mut(&mut wrong_lifecycle, 1)?.deployed.lifecycle = Lifecycle::Available;
     ensure_eq!(
         assess_report(
             &view,
@@ -509,8 +500,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         ),
         Err(ReportAssessmentError::NotCurrentFinding)
     );
-    let historical_finding =
-        test_value!(finding(&unmatched_key, CheckId::UnmatchedReservedDb, 31, 7,));
+    let historical_finding = finding(&unmatched_key, CheckId::UnmatchedReservedDb, 31, 7)?;
     let mut historical_builder = ViewBuilder::new();
     let empty_findings: [&Finding; 0] = [];
     let coverage = [ResourceCoverageEvidence::new(
@@ -520,17 +510,17 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         SOURCE,
     )];
     let links = [(&unmatched_key, SOURCE)];
-    test_value!(historical_builder.add_section(SectionInput {
+    historical_builder.add_section(SectionInput {
         id: "rds-waste",
         status: SectionStatus::Partial,
         findings: &[&historical_finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
-            observed: 1
+            observed: 1,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
-            observed: 0
+            observed: 0,
         },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
@@ -538,18 +528,18 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         source_links: &links,
         scope_explanations: &[],
         observed_at_ms: OBSERVED_AT_MS,
-    }));
-    test_value!(historical_builder.replace_section(SectionInput {
+    })?;
+    historical_builder.replace_section(SectionInput {
         id: "rds-waste",
         status: SectionStatus::Partial,
         findings: &empty_findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
-            observed: 1
+            observed: 1,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
-            observed: 0
+            observed: 0,
         },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
@@ -557,7 +547,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         source_links: &links,
         scope_explanations: &[],
         observed_at_ms: OBSERVED_AT_MS,
-    }));
+    })?;
     let historical_view = historical_builder.finish();
     let historical_sections = historical_view.historical_sections();
     ensure_eq!(historical_sections.len(), 1);
@@ -567,7 +557,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         .ok_or_else(|| std::io::Error::other("historical finding missing"))?;
     let historical_row = BoundDeployedDb {
         finding: historical,
-        deployed: test_value!(at(&rows, 0)).deployed,
+        deployed: at(&rows, 0)?.deployed,
     };
     ensure_eq!(
         assess_report(
@@ -578,12 +568,12 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         ),
         Err(ReportAssessmentError::NotCurrentFinding)
     );
-    let recovered_after_rejection = test_value!(assess_report(
+    let recovered_after_rejection = assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
-    ));
+    )?;
     ensure_eq!(recovered_after_rejection.items(), accepted.items());
     Ok(())
 }
@@ -591,12 +581,12 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
 #[test]
 fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
 -> Result<(), Box<dyn std::error::Error>> {
-    let key = test_value!(resource("db-boundary"));
-    let available = test_value!(deployed(&key, Lifecycle::Available));
-    let stopped = test_value!(deployed(&key, Lifecycle::Stopped));
+    let key = resource("db-boundary")?;
+    let available = deployed(&key, Lifecycle::Available)?;
+    let stopped = deployed(&key, Lifecycle::Stopped)?;
     let reservations = [reservation()];
-    let unmatched_hours = test_value!(threshold(CheckId::UnmatchedReservedDb));
-    let stopped_hours = test_value!(threshold(CheckId::StoppedRetainedCapacity));
+    let unmatched_hours = threshold(CheckId::UnmatchedReservedDb)?;
+    let stopped_hours = threshold(CheckId::StoppedRetainedCapacity)?;
     let accepted_unmatched = assess_deployed(
         &[available],
         &reservations,
@@ -609,8 +599,8 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
     );
     ensure_eq!(accepted_unmatched.items.len(), 1);
     ensure_eq!(accepted_stopped.items.len(), 1);
-    let unmatched_evidence = test_value!(at(&accepted_unmatched.items, 0)).evidence;
-    let stopped_evidence = test_value!(at(&accepted_stopped.items, 0)).evidence;
+    let unmatched_evidence = at(&accepted_unmatched.items, 0)?.evidence;
+    let stopped_evidence = at(&accepted_stopped.items, 0)?.evidence;
 
     let exact_unmatched = assess(&[Input {
         check: CheckId::UnmatchedReservedDb,
@@ -618,15 +608,15 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
     }]);
     ensure_eq!(exact_unmatched.items.len(), 1);
     ensure_eq!(
-        test_value!(at(&exact_unmatched.items, 0)).classification,
+        at(&exact_unmatched.items, 0)?.classification,
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
         }
     );
-    let unmatched_below_hour = test_value!(adjacent_hour(unmatched_hours, -1));
-    let unmatched_above_hour = test_value!(adjacent_hour(unmatched_hours, 1));
-    let stopped_below_hour = test_value!(adjacent_hour(stopped_hours, -1));
-    let stopped_above_hour = test_value!(adjacent_hour(stopped_hours, 1));
+    let unmatched_below_hour = adjacent_hour(unmatched_hours, -1)?;
+    let unmatched_above_hour = adjacent_hour(unmatched_hours, 1)?;
+    let stopped_below_hour = adjacent_hour(stopped_hours, -1)?;
+    let stopped_above_hour = adjacent_hour(stopped_hours, 1)?;
     let below_unmatched = Evidence {
         lookback_hours: Some(unmatched_below_hour),
         ..unmatched_evidence
@@ -701,7 +691,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
     }]);
     ensure_eq!(exact_stopped.items.len(), 1);
     ensure_eq!(
-        test_value!(at(&exact_stopped.items, 0)).classification,
+        at(&exact_stopped.items, 0)?.classification,
         Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
         }
@@ -813,7 +803,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         evidence: missing_observation,
     }]);
     ensure_eq!(
-        test_value!(at(&missing.items, 0)).classification,
+        at(&missing.items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let missing_scope = Evidence {
@@ -826,11 +816,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         evidence: missing_scope,
     }]);
     ensure_eq!(
-        test_value!(at(&missing_scope_result.items, 0)).classification,
+        at(&missing_scope_result.items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingScope)
     );
     ensure_eq!(
-        test_value!(at(&missing_scope_result.items, 0)).cleanup_guidance,
+        at(&missing_scope_result.items, 0)?.cleanup_guidance,
         CleanupGuidance::Blocked
     );
     let missing_storage = Evidence {
@@ -842,11 +832,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         evidence: missing_storage,
     }]);
     ensure_eq!(
-        test_value!(at(&missing_storage_result.items, 0)).classification,
+        at(&missing_storage_result.items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity)
     );
     ensure_eq!(
-        test_value!(at(&missing_storage_result.items, 0)).cleanup_guidance,
+        at(&missing_storage_result.items, 0)?.cleanup_guidance,
         CleanupGuidance::Blocked
     );
     let missing_reservation = Evidence {
@@ -858,7 +848,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         evidence: missing_reservation,
     }]);
     ensure_eq!(
-        test_value!(at(&missing_reservation_result.items, 0)).classification,
+        at(&missing_reservation_result.items, 0)?.classification,
         Classification::NotAssessed(NotAssessedReason::MissingReservationQuantity)
     );
     let recovered = assess(&[Input {
@@ -881,13 +871,13 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         }]);
         ensure_eq!(guarded_result.items.len(), 1);
         ensure_eq!(
-            test_value!(at(&guarded_result.items, 0)).classification,
+            at(&guarded_result.items, 0)?.classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound,
             }
         );
         ensure_eq!(
-            test_value!(at(&guarded_result.items, 0)).cleanup_guidance,
+            at(&guarded_result.items, 0)?.cleanup_guidance,
             CleanupGuidance::Blocked
         );
     }
