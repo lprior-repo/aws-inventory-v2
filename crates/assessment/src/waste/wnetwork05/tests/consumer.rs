@@ -1,5 +1,9 @@
 use super::super::*;
 use super::fixtures::{Mutation, base, fixture};
+use proptest::{
+    prelude::*,
+    test_runner::{Config as ProptestConfig, RngSeed},
+};
 
 fn by_id<'a, 'b>(items: &'a [Assessment<'b>], id: PolicyId) -> &'a Assessment<'b> {
     items
@@ -10,6 +14,55 @@ fn by_id<'a, 'b>(items: &'a [Assessment<'b>], id: PolicyId) -> &'a Assessment<'b
 
 fn savings(item: &Assessment<'_>) -> u64 {
     item.amount_micro_usd().unwrap_or(0)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0xA1_05_0001),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_report_deduplicates_supported_policy_evidence_independent_of_order(
+        order in proptest::collection::vec(any::<bool>(), 0..16),
+    ) {
+        let ipam = base(PolicyId::UnassociatedIpamAllocationCost);
+        let endpoint = base(PolicyId::OrphanedInterfaceEndpoint);
+        let mut inputs = Vec::with_capacity(order.len() + 2);
+        inputs.extend(order.into_iter().map(|endpoint_selected| {
+            if endpoint_selected { endpoint } else { ipam }
+        }));
+        inputs.push(ipam);
+        inputs.push(endpoint);
+        let forward = assess_report(&inputs).unwrap();
+        inputs.reverse();
+        let reverse = assess_report(&inputs).unwrap();
+
+        assert_eq!(forward.items(), reverse.items());
+        assert_eq!(forward.items().len(), 2);
+        assert_eq!(forward.priced_total_micro_usd(), 1_000_000);
+        assert_eq!(forward.priced_items().count(), 1);
+        assert!(matches!(
+            by_id(forward.items(), PolicyId::UnassociatedIpamAllocationCost),
+            Assessment::Match {
+                evidence: Evidence { quantity, .. },
+                decision: CostDecision::Unpriced {
+                    reason: UnpricedReason::MissingPrice,
+                },
+                ..
+            } if quantity.value() == 1000
+        ));
+        assert!(matches!(
+            by_id(forward.items(), PolicyId::OrphanedInterfaceEndpoint),
+            Assessment::Match {
+                decision: CostDecision::Priced {
+                    amount_micro_usd: 1_000_000,
+                },
+                ..
+            }
+        ));
+    }
 }
 
 #[test]
