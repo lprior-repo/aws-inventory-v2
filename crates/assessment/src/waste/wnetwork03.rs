@@ -17,7 +17,7 @@ mod tests;
 #[cfg(not(any(inventory_verus, flux)))]
 pub use consumer::Consumer;
 #[cfg(not(any(inventory_verus, flux)))]
-pub use consumer::{ProvenRate, Request, assess};
+pub use consumer::{Request, assess};
 #[cfg(not(any(inventory_verus, flux)))]
 pub use report::{ReportConsumer, ReportError, ReportRequest};
 

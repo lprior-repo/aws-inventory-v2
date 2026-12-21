@@ -56,6 +56,9 @@ SeriesValuesValid(series) ==
     \A i \in 1..14 : series[i].traffic_bytes >= 0
 SeriesTunnelCountsValid(series) ==
     \A i \in 1..14 : series[i].tunnels_up >= 0
+InvalidSignal(input) ==
+    input.id = VpnID
+    /\ (~SeriesValuesValid(input.series) \/ ~SeriesTunnelCountsValid(input.series))
 SeriesAnyUp(series) ==
     \E i \in 1..14 : series[i].tunnels_up > 0
 
@@ -404,11 +407,17 @@ NegativeTunnelRecoveryWitness ==
     /\ Scenario = "negative-tunnel-recovery"
     /\ phase = "done"
     /\ Len(history) = 3
+    /\ history[1].id = VpnID
     /\ history[1].decision = "match"
     /\ history[1].savings.status = "priced"
+    /\ history[2].id = VpnID
     /\ history[2].decision = "unknown"
+    /\ history[2].input.series = NegativeTunnelSeries
+    /\ InvalidSignal(history[2].input)
+    /\ ~SeriesTunnelCountsValid(history[2].input.series)
     /\ history[2].evidence = NoEvidence
     /\ history[2].savings.status = "not-assessed"
+    /\ history[3].id = VpnID
     /\ history[3].decision = "match"
     /\ history[3].savings.status = "priced"
     /\ consumer_result = history[3]

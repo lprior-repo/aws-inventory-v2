@@ -9,8 +9,6 @@ mod pricing;
 #[cfg(not(any(inventory_verus, flux)))]
 use crate::prices::p01::decision as pricing;
 #[cfg(not(any(inventory_verus, flux)))]
-use crate::prices::p01::{Rate, Unit as PriceUnit};
-#[cfg(not(any(inventory_verus, flux)))]
 use std::collections::BTreeMap;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -34,7 +32,7 @@ impl ProvenRate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == proven_rate_spec(
         amount_scaled, currency, unit, rate_year, rate_month, rate_day, source, provenance, scope,
     )))]
-    pub const fn new(
+    pub(crate) const fn new(
         amount_scaled: i128,
         currency: [u8; 3],
         unit: Unit,
@@ -93,26 +91,6 @@ impl ProvenRate {
     pub const fn scope(self) -> DependencyScope {
         self.scope
     }
-
-    #[cfg(not(any(inventory_verus, flux)))]
-    pub fn from_rate(rate: Rate, scope: DependencyScope) -> Self {
-        let unit = match rate.unit() {
-            PriceUnit::Hours => Unit::Hours,
-            PriceUnit::Bytes => Unit::Bytes,
-            _ => Unit::Attachments,
-        };
-        Self::new(
-            rate.amount().scaled_units(),
-            rate.amount().currency().code(),
-            unit,
-            rate.rate_date().year(),
-            rate.rate_date().month(),
-            rate.rate_date().day(),
-            EvidenceSource::BillingHoursLedger,
-            Provenance::AwsBilling,
-            scope,
-        )
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -124,10 +102,6 @@ pub struct Request {
 impl Request {
     pub const fn new(observation: super::Observation, rate: Option<ProvenRate>) -> Self {
         Self { observation, rate }
-    }
-    #[cfg(not(any(inventory_verus, flux)))]
-    pub fn from_rate(observation: super::Observation, rate: Rate, scope: DependencyScope) -> Self {
-        Self::new(observation, Some(ProvenRate::from_rate(rate, scope)))
     }
 }
 

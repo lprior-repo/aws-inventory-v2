@@ -3,7 +3,6 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use super::consumer::{Consumer, ProvenRate, Request, assess};
 use super::report::{ReportConsumer, ReportError, ReportRequest, scope_for, subject_for};
 use super::*;
-use crate::prices::p01::{Currency, Money, PriceDate, Rate, Unit as PriceUnit};
 
 const SCOPE: DependencyScope = DependencyScope {
     account: 7,
@@ -100,18 +99,7 @@ fn real_assess_derives_minor_from_quantity_and_proven_rate() {
 }
 
 #[test]
-fn currency_and_rejected_arithmetic_are_preserved_through_public_assessment() {
-    let eur_rate = Rate::new(
-        Money::new(5 * PRICE_SCALE, Currency::parse("EUR").unwrap()),
-        PriceUnit::Hours,
-        PriceDate::new(2026, 12, 19).unwrap(),
-    );
-    let eur_request =
-        Request::from_rate(observation(PolicyId::EmptyTransitGateway), eur_rate, SCOPE);
-    let eur_amount = priced(eur_request);
-    assert_eq!(eur_amount.minor(), 500_000_000_000);
-    assert_eq!(eur_amount.currency(), *b"EUR");
-
+fn rejected_arithmetic_is_preserved_through_public_assessment() {
     let inexact = ProvenRate::new(
         1,
         *b"USD",
@@ -147,17 +135,6 @@ fn currency_and_rejected_arithmetic_are_preserved_through_public_assessment() {
     ));
     assert_eq!(recovered.minor(), 500_000_000_000);
     assert_eq!(recovered.currency(), *b"USD");
-}
-
-#[test]
-fn real_p01_rate_is_accepted_without_hand_built_price_amounts() {
-    let native = Rate::new(
-        Money::new(5 * PRICE_SCALE, Currency::parse("USD").unwrap()),
-        PriceUnit::Hours,
-        PriceDate::new(2026, 12, 19).unwrap(),
-    );
-    let request = Request::from_rate(observation(PolicyId::EmptyTransitGateway), native, SCOPE);
-    assert_eq!(priced(request).minor(), 500_000_000_000);
 }
 
 #[test]
@@ -587,47 +564,6 @@ fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) {
     assert_eq!(ids.len(), 1);
     assert_eq!(ids[0].0, policy);
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
-}
-
-#[test]
-fn report_projects_native_eur_price_without_relabeling_as_usd() {
-    let policy = PolicyId::EmptyTransitGateway;
-    let resource = resource_for(policy, "tgw-eur-report");
-    let (observation, _) = report_evidence(policy, &resource);
-    let rate = Rate::new(
-        Money::new(5 * PRICE_SCALE, Currency::parse("EUR").unwrap()),
-        PriceUnit::Hours,
-        PriceDate::new(2026, 12, 19).unwrap(),
-    );
-    let request = ReportRequest::new(
-        Request::from_rate(observation, rate, scope_for(&resource)),
-        resource,
-    )
-    .unwrap();
-    let mut consumer = ReportConsumer::new();
-    let publication = apply_one(&mut consumer, request);
-    assert!(matches!(publication.savings, Savings::Priced(amount) if amount.currency() == *b"EUR"));
-    let csv = consumer.savings_csv(true).unwrap();
-    assert_eq!(amounts(&csv), ["50"]);
-    assert_eq!(currencies(&csv), ["EUR"]);
-    let eur_finding = consumer.findings().next().unwrap();
-    let eur_reference = eur_finding.provenance()[0].evidence_reference();
-    let usd_request = report_request(policy, resource_for(policy, "tgw-eur-report"));
-    let mut usd_consumer = ReportConsumer::new();
-    let usd_publication = apply_one(&mut usd_consumer, usd_request);
-    let usd_finding = usd_consumer.findings().next().unwrap();
-    assert!(matches!(
-        usd_publication.savings,
-        Savings::Priced(amount) if amount.minor() == 500_000_000_000 && amount.currency() == *b"USD"
-    ));
-    assert!(matches!(
-        publication.savings,
-        Savings::Priced(amount) if amount.minor() == 500_000_000_000 && amount.currency() == *b"EUR"
-    ));
-    assert_ne!(
-        usd_finding.provenance()[0].evidence_reference(),
-        eur_reference
-    );
 }
 
 #[test]
