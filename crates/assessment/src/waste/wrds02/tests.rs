@@ -545,6 +545,7 @@ fn public_boundary_oracle(
     check: CheckId,
     evidence: RdsEvidence,
     reader_quote_available: bool,
+    savings_threshold: i128,
 ) -> BoundaryOutcome {
     if !matches!(
         (check, evidence.kind),
@@ -599,12 +600,16 @@ fn public_boundary_oracle(
             check,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         },
-        CheckId::IdleReader => BoundaryOutcome::Priced {
+        CheckId::IdleReader if RATE > 0 && RATE >= savings_threshold => BoundaryOutcome::Priced {
             check,
             deployed_resource_digest: evidence
                 .deployed_resource_digest
                 .expect("fixture has a deployed identity"),
             monthly_savings: RATE,
+        },
+        CheckId::IdleReader => BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::BelowThreshold,
         },
         CheckId::UnusedProxy => BoundaryOutcome::NotPriced {
             check,
@@ -621,6 +626,38 @@ proptest! {
     })]
 
     #[test]
+    fn public_boundary_pricing_threshold_oracle_is_exact_on_both_sides(
+        savings_threshold in (RATE - 1)..=(RATE + 1),
+    ) {
+        let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+        let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
+        let findings = [&reader_finding];
+        let resources = [reader_resource.clone()];
+        let view = report_view(&findings, &resources);
+        let mut evidence = reader(Some(0), Some(744));
+        evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+        let mut policy_row = row(CheckId::IdleReader, evidence, resolved());
+        policy_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
+        policy_row.savings_threshold = savings_threshold;
+        let outcome = project_row_bound(&view, &policy_row)
+            .expect("reader resource binds to its finding");
+        let expected = if RATE > 0 && RATE >= savings_threshold {
+            BoundaryOutcome::Priced {
+                check: CheckId::IdleReader,
+                deployed_resource_digest: *reader_resource.digest().as_bytes(),
+                monthly_savings: RATE,
+            }
+        } else {
+            BoundaryOutcome::NotPriced {
+                check: CheckId::IdleReader,
+                reason: UnpricedReason::BelowThreshold,
+            }
+        };
+        prop_assert_eq!(outcome.outcome(), expected);
+        prop_assert_eq!(outcome.monthly_savings(), expected.monthly_savings());
+    }
+
+    #[test]
     fn public_boundary_matches_independent_evidence_oracle(
         reader_connections in prop_oneof![Just(None), (-2_i16..=8).prop_map(|n| Some(i128::from(n)))],
         reader_hours in prop_oneof![Just(None), (-1_i16..=744).prop_map(|n| Some(i128::from(n)))],
@@ -628,6 +665,7 @@ proptest! {
         proxy_connections in prop_oneof![Just(None), (-2_i16..=8).prop_map(|n| Some(i128::from(n)))],
         proxy_hours in prop_oneof![Just(None), (-1_i16..=744).prop_map(|n| Some(i128::from(n)))],
         proxy_protected in any::<bool>(),
+        reader_threshold in 0_i64..=(RATE as i64 * 2),
     ) {
         let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
         let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
@@ -642,26 +680,43 @@ proptest! {
         reader_evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
         let mut reader_row = row(CheckId::IdleReader, reader_evidence, resolved());
         reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
-        reader_row.pricing.sku = "ABSENT-SKU";
+        reader_row.savings_threshold = i128::from(reader_threshold);
         let reader_expected = public_boundary_oracle(
             CheckId::IdleReader,
             reader_evidence,
-            false,
+            true,
+            i128::from(reader_threshold),
         );
         let reader_actual = project_row_bound(&view, &reader_row)
             .expect("reader resource binds to its finding");
-        prop_assert_eq!(reader_actual.check(), CheckId::IdleReader);
-        prop_assert_eq!(reader_actual.finding().finding().rule_id(), CheckId::IdleReader.finding_rule_id());
         prop_assert_eq!(reader_actual.outcome(), reader_expected);
-        prop_assert_eq!(reader_actual.monthly_savings(), None);
+        prop_assert_eq!(
+            reader_actual.finding().finding().rule_id(),
+            CheckId::IdleReader.finding_rule_id()
+        );
+        reader_row.pricing.sku = "ABSENT-SKU";
+        let no_quote_expected = public_boundary_oracle(
+            CheckId::IdleReader,
+            reader_evidence,
+            false,
+            i128::from(reader_threshold),
+        );
+        let no_quote_actual = project_row_bound(&view, &reader_row)
+            .expect("reader resource binds without quote evidence");
+        prop_assert_eq!(no_quote_actual.outcome(), no_quote_expected);
+        prop_assert_eq!(no_quote_actual.monthly_savings(), None);
 
         let mut proxy_evidence = proxy(proxy_connections, proxy_hours);
         proxy_evidence.protection = proxy_protected.then_some(Protection::BackupRetention);
         proxy_evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
         let mut proxy_row = row(CheckId::UnusedProxy, proxy_evidence, resolved());
         proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
-        let proxy_expected =
-            public_boundary_oracle(CheckId::UnusedProxy, proxy_evidence, false);
+        let proxy_expected = public_boundary_oracle(
+            CheckId::UnusedProxy,
+            proxy_evidence,
+            false,
+            i128::from(reader_threshold),
+        );
         let proxy_actual = project_row_bound(&view, &proxy_row)
             .expect("proxy resource binds to its finding");
         prop_assert_eq!(proxy_actual.check(), CheckId::UnusedProxy);
