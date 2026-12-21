@@ -328,7 +328,15 @@ fn each_missing_policy_fact_fails_closed_without_publication() {
 
 #[test]
 fn future_intraday_index_publication_is_rejected_at_same_date() {
-    let input = evidence_only();
+    let mut input = evidence_only();
+    input.evidence.observation.as_mut().unwrap().ended_at = 1_805_158_800; // 2027-03-16T01:00:00Z
+    input.evidence.expiry.as_mut().unwrap().observed_through = 1_805_158_800;
+    input
+        .evidence
+        .dependency_scope
+        .as_mut()
+        .unwrap()
+        .observed_through = 1_805_158_800;
     let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
     use crate::prices::p01::PriceDate;
     use crate::prices::p02::{PriceInstant, ingest_offer_file};
