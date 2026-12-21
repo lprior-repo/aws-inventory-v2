@@ -11,6 +11,8 @@ use crate::report::csv::savings::{BillingPeriod, SavingsInputError, encode_savin
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 // Every test drives the one real production classifier; the Verus proof
 // harness in specs/verus/proofAiwlambda01.rs proves the same symbols, so these
@@ -1877,6 +1879,77 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
         ),
         Err(SavingsInputError::InvalidAmount)
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 12, rng_seed: RngSeed::Fixed(0xA1_0F_01), ..ProptestConfig::default() })]
+
+    #[test]
+    fn priced_policy_ids_preserve_independent_monthly_amount_at_consumer(
+        concurrency in 1_i128..=8,
+    ) {
+        for check in [
+            CheckId::IdleProvisionedConcurrency,
+            CheckId::ExcessProvisionedConcurrency,
+        ] {
+            let subject = "fn-property-consumer";
+            let input = match check {
+                CheckId::IdleProvisionedConcurrency => idle_input(subject, concurrency, 744, 0),
+                CheckId::ExcessProvisionedConcurrency => {
+                    excess_input(subject, concurrency, 744, Some(0))
+                }
+            };
+            let finding = lambda_finding_with_reference(
+                check.finding_rule_id(),
+                b"1",
+                subject,
+                input.binding.evidence_reference,
+                input.binding.period,
+            )
+            .expect("finding matches the selected policy evidence");
+            let keys = [input.binding.resource.clone()];
+            let findings = [&finding];
+            let view = view_for(&findings, &keys).expect("valid policy view");
+            let assessment = assess_lambda(&view, &request(vec![input], resolved()));
+            let recommendations = current_recommendations(&view, &assessment);
+            let recommendation = recommendations
+                .iter()
+                .find(|recommendation| recommendation.check == check)
+                .expect("selected policy publishes its priced recommendation");
+
+            // RATE is $1.125 per concurrency-hour; at 730 hours, each saved
+            // concurrency is 82,125 cents. This oracle does not call the renderer.
+            let expected_cents = concurrency * 82_125;
+            let expected_amount = format!("{}.{:02}", expected_cents / 100, expected_cents % 100);
+            let amount = priced_amount_text(recommendation).expect("positive priced recommendation");
+            prop_assert_eq!(&amount, &expected_amount);
+
+            let projected = savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                Some(&amount),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("assessment-backed recommendation is accepted")
+            .expect("priced recommendation remains visible to consumer");
+            prop_assert_eq!(projected.amount().map(SavingsAmount::as_str), Some(expected_amount.as_str()));
+            prop_assert_eq!(projected.currency().as_str(), "USD");
+            prop_assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+            prop_assert_eq!(
+                savings_input(
+                    &view,
+                    &assessment,
+                    recommendation,
+                    Some("1.00"),
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(SavingsInputError::InvalidAmount)
+            );
+        }
+    }
 }
 
 #[test]
