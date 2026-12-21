@@ -49,17 +49,18 @@ fn assert_valid_adverse_counterexample_and_recovery(
 ) -> Result<(), Box<dyn Error>> {
     let (accepted, accepted_csv) = publish(check, valid, key, source)?;
     let (expected_classification, expected_suffix) = match (check, expected_amount) {
-        (CheckId::LegacyGenerationPriceGap, Some(amount)) => (
-            true,
-            format!("123456789012,{amount},USD,monthly,known\r\n"),
-        ),
-        (CheckId::BurstableCreditPremium, None) => (
-            false,
-            "123456789012,,USD,monthly,unknown\r\n".to_owned(),
-        ),
+        (CheckId::LegacyGenerationPriceGap, Some(amount)) => {
+            (true, format!("123456789012,{amount},USD,monthly,known\r\n"))
+        }
+        (CheckId::BurstableCreditPremium, None) => {
+            (false, "123456789012,,USD,monthly,unknown\r\n".to_owned())
+        }
         _ => return Err("expected amount contract does not match check ID".into()),
     };
-    assert_eq!(matches!(accepted, Classification::Priced { .. }), expected_classification);
+    assert_eq!(
+        matches!(accepted, Classification::Priced { .. }),
+        expected_classification
+    );
     assert!(accepted_csv.ends_with(expected_suffix.as_str()));
 
     let (rejected, rejected_csv) = publish(check, rejected, key, source)?;
