@@ -235,8 +235,6 @@ EligibilityIsolatesCheck == OnlyEligibleID
 ThresholdEitherSide == IF Scenario = "threshold" THEN ThresholdNoMatch
                       ELSE (Scenario = "happy") =>
                           \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
-OnlyEligibleID == Scenario = "happy" =>
-    \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].id = id
 PublishedIDsMatchInput == Scenario = "happy" /\ phase = "published" =>
     Len(consumerResult) = Len(IDSequence) /\
     \A i \in 1..Len(IDSequence):

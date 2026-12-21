@@ -517,11 +517,7 @@ mod tests {
         Rate::new(
             crate::prices::p01::Money::new(100, currency()),
             Unit::GBMonth,
-            PriceDate {
-                year: 2026,
-                month: 1,
-                day: 1,
-            },
+            PriceDate::new(2026, 1, 1).expect("fixed valid date"),
         )
     }
 
