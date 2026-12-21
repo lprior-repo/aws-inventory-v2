@@ -28,6 +28,7 @@ pub open spec fn svc_ev(
         tasks_observed: task_obs,
         desired_count: desired,
         observed_peak_tasks: peak_tasks,
+        period: 17,
         age_days: age,
         protected: false,
     }
@@ -42,6 +43,7 @@ pub open spec fn cluster_ev() -> ContainersEvidence {
         tasks_observed: true,
         desired_count: 10,
         observed_peak_tasks: 0,
+        period: 17,
         age_days: 45,
         protected: false,
     }

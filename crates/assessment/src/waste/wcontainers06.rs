@@ -5,9 +5,9 @@
 //! the same exec functions — there is no second, unverified implementation.
 //! Each ID matches services with a proven running-task observation interval.
 //! Service protection and the retention lookback block cleanup guidance for
-//! both IDs. Duplicate inputs for the same (subject, check) must agree on
-//! their evidence: a conflict fails closed to `NotAssessed`, never picks one
-//! side.
+//! both IDs. Duplicate inputs for the same (account, region, subject, period,
+//! check) must agree on their evidence: a conflict fails closed to
+//! `NotAssessed`, never picks one side.
 
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #[cfg(inventory_verus)]
@@ -105,6 +105,8 @@ pub struct ContainersEvidence {
     pub desired_count: i128,
     /// Observed peak running tasks (meaningful only when `tasks_observed`).
     pub observed_peak_tasks: i128,
+    /// Period of the underlying ECS and CloudWatch observations.
+    pub period: u64,
     /// Proven age in days of the underutilized/excess state.
     pub age_days: i128,
     /// Service deletion protection or retention tag; blocks cleanup guidance.
@@ -187,7 +189,7 @@ pub enum Classification {
     NotEligible,
 }
 
-/// One subject/check input row.
+/// One subject/check input whose evidence carries its observation period.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersInput {
@@ -200,13 +202,15 @@ pub struct ContainersInput {
     pub evidence: ContainersEvidence,
 }
 
-/// One subject/check result carrying its ID, evidence and outcome.
+/// One subject/check/period result carrying its evidence and outcome.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersResult {
     pub subject_id: String,
     pub account_id: String,
     pub region: String,
+    /// Period of the observations that produced this result.
+    pub period: u64,
     pub check: CheckId,
     pub evidence: ContainersEvidence,
     pub classification: Classification,
@@ -530,19 +534,25 @@ fn merge_duplicate(
 }
 
 /// Evaluate a batch of inputs, collapsing identical duplicates by
-/// `(subject_id, check)` so each subject and ID yields exactly one result;
-/// conflicting duplicates fail closed to `ConflictingEvidence`.
+/// `(account_id, region, subject_id, period, check)` so each subject, period,
+/// and ID yields exactly one result; conflicting evidence fails closed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     forall|index: int| 0 <= index < result@.len() ==>
-        classify_model(
+        &&& (classify_model(
             result@[index].check,
             result@[index].evidence,
             policy,
             rates,
             result@[index].classification,
         ) || result@[index].classification ==
-            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence))
+        &&& exists|input_index: int| 0 <= input_index < inputs@.len()
+            &&& result@[index].subject_id@ == inputs@[input_index].subject_id@
+            &&& result@[index].account_id@ == inputs@[input_index].account_id@
+            &&& result@[index].region@ == inputs@[input_index].region@
+            &&& result@[index].period == inputs@[input_index].evidence.period
+            &&& result@[index].check == inputs@[input_index].check,
 ))]
 pub fn classify_batch(
     inputs: &[ContainersInput],
@@ -555,6 +565,7 @@ pub fn classify_batch(
             existing.subject_id == input.subject_id
                 && existing.account_id == input.account_id
                 && existing.region == input.region
+                && existing.evidence.period == input.evidence.period
                 && existing.check == input.check
         });
         let position = match position {
@@ -565,6 +576,7 @@ pub fn classify_batch(
                     subject_id: input.subject_id.clone(),
                     account_id: input.account_id.clone(),
                     region: input.region.clone(),
+                    period: input.evidence.period,
                     check: input.check,
                     evidence: input.evidence,
                     classification,

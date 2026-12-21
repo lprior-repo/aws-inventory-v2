@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "precedence", "scope"}
+Scenarios == {"happy", "failure", "edge", "precedence", "scope", "period"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers06"
@@ -25,7 +25,7 @@ AgeDomain == {28, 29, 30}
 Evidence(kind, mem_obs, prov, peak_mem, task_obs, desired, peak_tasks, age, prot) ==
     [kind |-> kind, mem_obs |-> mem_obs, prov |-> prov, peak_mem |-> peak_mem,
      task_obs |-> task_obs, desired |-> desired, peak_tasks |-> peak_tasks,
-     age |-> age, prot |-> prot, scope_known |-> TRUE]
+     age |-> age, prot |-> prot, scope_known |-> TRUE, period |-> 17]
 
 Rates(mem, task) == [mem |-> mem, task |-> task]
 FullRates == Rates(1, 10)
@@ -33,7 +33,7 @@ NoRates == Rates(Missing, Missing)
 OverflowRates == Rates(I128Max, 10)
 
 Input(check, ev, rates) ==
-    [check |-> check, ev |-> ev, rates |-> rates,
+    [check |-> check, ev |-> ev, rates |-> rates, finding_period |-> 17,
      th_mem |-> ThresholdMemory, th_des |-> ThresholdDesired,
      retention |-> RetentionDays]
 
@@ -48,6 +48,7 @@ SvcProtected == Evidence("EcsService", TRUE, 100, 0, TRUE, 10, 0, 30, TRUE)
 SvcProtectedMissingObservation == Evidence("EcsService", FALSE, 100, 0, TRUE, 10, 0, 30, TRUE)
 SvcYoung == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 28, FALSE)
 SvcUnknownScope == [SvcMemPriced EXCEPT !.scope_known = FALSE]
+SvcOtherPeriod == [SvcMemPriced EXCEPT !.period = 18]
 
 Inputs ==
     {Input("memory", SvcMemPriced, FullRates),
@@ -62,7 +63,8 @@ Inputs ==
      Input("memory", SvcYoung, FullRates),
      Input("memory", SvcMemPriced, NoRates),
      Input("desired", SvcDesiredPriced, NoRates),
-     Input("memory", SvcUnknownScope, FullRates)}
+     Input("memory", SvcUnknownScope, FullRates),
+     Input("memory", SvcOtherPeriod, FullRates)}
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
@@ -114,6 +116,7 @@ PricedSavings(input) == IF Classify(input) = "priced" THEN Quantity(input) * Rat
 Result(input) ==
     [classification |-> Classify(input),
      savings |-> PricedSavings(input),
+     period |-> input.ev.period,
      input |-> input]
 
 Calls ==
@@ -126,6 +129,8 @@ Calls ==
                                         Input("memory", SvcProtectedMissingObservation, FullRates)>>
       [] Scenario = "scope" -> <<Input("memory", SvcUnknownScope, FullRates),
                                   Input("memory", SvcMemPriced, FullRates)>>
+      [] Scenario = "period" -> <<Input("memory", SvcOtherPeriod, FullRates),
+                                   Input("memory", SvcMemPriced, FullRates)>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in Inputs}
 
@@ -147,14 +152,19 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = IF result.input.ev.scope_known THEN result ELSE NoResult
+          /\ consumer_result' = IF result.input.ev.scope_known
+                                    /\ result.period = result.input.finding_period
+                                  THEN result ELSE NoResult
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced" /\ result.input.ev.scope_known
+          /\ publication' = IF result.classification = "priced"
+                                  /\ result.input.ev.scope_known
+                                  /\ result.period = result.input.finding_period
                              THEN <<result.savings>>
                              ELSE <<>>
           /\ publication_history' = Append(
                  publication_history,
                  IF result.classification = "priced" /\ result.input.ev.scope_known
+                      /\ result.period = result.input.finding_period
                  THEN <<result.savings>> ELSE <<>>)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -204,6 +214,8 @@ UnknownScopeWithheldByConsumer ==
     /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 =>
         consumer_result = IF history[Len(history)].input.ev.scope_known
+                              /\ history[Len(history)].period =
+                                  history[Len(history)].input.finding_period
                           THEN history[Len(history)] ELSE NoResult)
     /\ \A i \in 1..Len(history) :
         ~history[i].input.ev.scope_known => publication_history[i] = <<>>
@@ -268,21 +280,32 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 =>
         consumer_result = IF history[Len(history)].input.ev.scope_known
+                              /\ history[Len(history)].period =
+                                  history[Len(history)].input.finding_period
                           THEN history[Len(history)] ELSE NoResult)
 
 ScopeGatesConsumerProjection ==
     /\ Len(history) = Len(publication_history)
     /\ \A i \in 1..Len(history) :
-         (history[i].classification = "priced" /\ history[i].input.ev.scope_known
+         (history[i].classification = "priced"
+             /\ history[i].input.ev.scope_known
+             /\ history[i].period = history[i].input.finding_period
              => publication_history[i] = <<history[i].savings>>)
-         /\ (~history[i].input.ev.scope_known => publication_history[i] = <<>>)
+         /\ ((~history[i].input.ev.scope_known
+             \/ history[i].period # history[i].input.finding_period)
+             => publication_history[i] = <<>>)
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" /\ public_result.input.ev.scope_known
+    /\ (public_result.classification = "priced"
+        /\ public_result.input.ev.scope_known
+        /\ public_result.period = public_result.input.finding_period
         => publication = <<public_result.savings>>)
-    /\ (~public_result.input.ev.scope_known => publication = <<>>)
+    /\ ((~public_result.input.ev.scope_known
+        \/ public_result.period # public_result.input.finding_period
+        \/ public_result.classification # "priced")
+        => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==
@@ -352,6 +375,25 @@ ScopeWitness ==
     /\ publication = <<10>>
     /\ publication_history = << <<>>, <<10>> >>
     /\ UnknownScopeClassifiesButConsumerWithholds
+
+PeriodWitness ==
+    /\ Scenario = "period"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1].period = 18
+    /\ history[1].input.finding_period = 17
+    /\ history[1].input.ev.period = 18
+    /\ history[1].classification = "priced"
+    /\ publication_history[1] = <<>>
+    /\ history[2].period = 17
+    /\ history[2].input.finding_period = 17
+    /\ history[2].input.ev.period = 17
+    /\ history[2].classification = "priced"
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication_history = << <<>>, <<10>> >>
+    /\ publication = <<10>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

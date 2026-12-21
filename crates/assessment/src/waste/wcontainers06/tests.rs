@@ -17,6 +17,7 @@ fn service_ev(
         tasks_observed,
         desired_count: desired,
         observed_peak_tasks: peak,
+        period: 17,
         age_days,
         protected: false,
     }
@@ -32,6 +33,7 @@ fn cluster_ev() -> ContainersEvidence {
         desired_count: 10,
         observed_peak_tasks: 0,
         age_days: 45,
+        period: 17,
         protected: false,
     }
 }
@@ -1034,6 +1036,78 @@ mod bridge_tests {
     }
 
     #[test]
+    fn same_service_check_in_distinct_periods_is_not_deduplicated() {
+        let earlier = memory_input("svc-1", 10);
+        let mut later = earlier.clone();
+        later.evidence.period = 18;
+        let assessment = assess_containers(&request(
+            vec![earlier, later],
+            ContainersRates::resolved(1, 10),
+        ));
+        let ContainersAssessment::Total {
+            items, publication, ..
+        } = assessment
+        else {
+            panic!("separate observation periods do not overflow");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(publication.len(), 2);
+        assert_eq!(items[0].period, 17);
+        assert_eq!(items[1].period, 18);
+    }
+
+    #[test]
+    fn public_batch_consumer_binds_period_and_recovers_matching_evidence() {
+        let mut input = memory_input("svc-1", 10);
+        input.evidence.period = 18;
+        let assessment = assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
+        assert_eq!(only_item(&assessment).period, 18);
+        assert_eq!(only_item(&assessment).evidence.period, 18);
+        let key = resource_key();
+        let mismatched_finding = container_finding(RULE_MEMORY, 17);
+        let mismatched_view = view_for(
+            &mismatched_finding,
+            &key,
+            mismatched_finding.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let mismatched_binding = mismatched_view
+            .findings()
+            .next()
+            .expect("view binds period-mismatched finding");
+        assert!(ClassifiedSubject::from_publication(&assessment, mismatched_binding).is_none());
+        let rejected = public_batch_report(&assessment, &mismatched_view);
+        assert!(rejected.unpriced().is_empty());
+        assert!(rejected.unknown_scope().is_empty());
+        assert_eq!(rejected.csv(), SAVINGS_CSV_HEADER);
+
+        let matching_finding = container_finding(RULE_MEMORY, 18);
+        let matching_view = view_for(
+            &matching_finding,
+            &key,
+            matching_finding.evidence_source(),
+            SectionStatus::Complete,
+        );
+        let matching_binding = matching_view
+            .findings()
+            .next()
+            .expect("view binds matching finding");
+        assert_eq!(
+            ClassifiedSubject::from_publication(&assessment, matching_binding)
+                .expect("matching period is published")
+                .period,
+            18
+        );
+        let recovered = public_batch_report(&assessment, &matching_view);
+        assert_eq!(
+            recovered.csv(),
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
+        );
+        assert!(recovered.unpriced().is_empty());
+        assert!(recovered.unknown_scope().is_empty());
+    }
+
+    #[test]
     fn public_batch_consumer_does_not_use_retired_findings() {
         let assessment = assess_containers(&request(
             vec![memory_input("svc-1", 10)],
@@ -1166,6 +1240,8 @@ mod bridge_tests {
         let overflow_inputs = vec![
             ContainersInput {
                 subject_id: "svc-1".to_string(),
+                account_id: "123456789012".to_string(),
+                region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
                 evidence: service_ev(true, large_quantity, 0, true, 1, 1, 45),
             },
