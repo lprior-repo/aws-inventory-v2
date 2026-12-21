@@ -134,7 +134,7 @@ fn witness_burstable_premium_is_unassessed_without_cur_binding() {
         config(),
     );
     assert(assessed.classification == Classification::NotAssessed(
-        NotAssessedReason::MissingCreditHours,
+        NotAssessedReason::MissingCreditCharge,
     ));
     assert(assessed.lookback_hours == Some(720));
     let other = classify(

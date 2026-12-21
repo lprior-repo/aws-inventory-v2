@@ -50,9 +50,6 @@ const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
 /// https://instances.aunomay.com/aws/ec2/m3.large
 const LEGACY_RATE: &str = "0.1330000000";
 const CURRENT_RATE: &str = "0.0960000000";
-/// Arbitrary caller-supplied amounts used only to verify that an ordinary
-/// quote cannot authorize surplus-credit savings.
-const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
 
 fn stage<T, E: std::fmt::Display>(result: Result<T, E>, label: &str) -> Result<T, Box<dyn Error>> {
     result.map_err(|error| std::io::Error::other(format!("{label}: {error}")).into())
