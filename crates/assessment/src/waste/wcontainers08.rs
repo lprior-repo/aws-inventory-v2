@@ -20,9 +20,11 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-const DAY_MS: i64 = 86_400_000;
 const LOOKBACK_DAYS: i64 = 30;
-const LOOKBACK_MS: i64 = LOOKBACK_DAYS * DAY_MS;
+const LOOKBACK_MS: i64 = flux_core::days_to_milliseconds(LOOKBACK_DAYS);
+
+#[path = "wcontainers08/flux_core.rs"]
+mod flux_core;
 
 // =====================================================================
 // Shared executable policy model. Verus and Cargo compile this classifier;
@@ -177,21 +179,11 @@ impl PolicyDefinition {
         aws_source: "AWS EKS DescribeCluster + Kubernetes API ListNamespaces",
         units: "timestamps in epoch milliseconds, monthly cost in USD cents",
         signal: "proven preview namespace expiry timestamp and observed Expired state; absent or unscoped state remains unknown",
-        threshold_ms: 7 * 86_400_000,
+        threshold_ms: flux_core::days_to_milliseconds(7),
         lookback_days: 30,
         exclusions: "protection or retention flag blocks cleanup guidance",
         remediation: "delete the expired preview namespace and its workload",
     };
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (i64::MIN as int <= evaluated_ms as int - expired_at_ms as int
-        && evaluated_ms as int - expired_at_ms as int <= i64::MAX as int),
-    result.is_some() ==> result->Some_0 as int == evaluated_ms as int - expired_at_ms as int,
-))]
-fn elapsed_ms(evaluated_ms: i64, expired_at_ms: i64) -> Option<i64> {
-    evaluated_ms.checked_sub(expired_at_ms)
 }
 
 /// Classify one deployed preview environment against this check's threshold.
@@ -215,8 +207,8 @@ fn elapsed_ms(evaluated_ms: i64, expired_at_ms: i64) -> Option<i64> {
                     result == Classification::NotAssessed(NotAssessedReason::InvalidTimestamp)
                 }
                 Some(expired_at)
-                    if !(i64::MIN as int <= ev.evaluated_ms as int - expired_at as int
-                        && ev.evaluated_ms as int - expired_at as int <= i64::MAX as int) =>
+                    if ev.evaluated_ms as int - expired_at as int < i64::MIN as int
+                        || ev.evaluated_ms as int - expired_at as int > i64::MAX as int =>
                 {
                     result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                 }
@@ -277,18 +269,18 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
         None => return Classification::NotAssessed(NotAssessedReason::MissingExpiry),
         Some(expired_at) => expired_at,
     };
-    if expired_at < 0 || ev.evaluated_ms < 0 {
+    if !flux_core::expiry_timestamps_are_nonnegative(expired_at, ev.evaluated_ms) {
         return Classification::NotAssessed(NotAssessedReason::InvalidTimestamp);
     }
-    let elapsed = match elapsed_ms(ev.evaluated_ms, expired_at) {
-        Some(elapsed) => i128::from(elapsed),
-        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-    };
-    if threshold_ms < 0 {
+    let elapsed = flux_core::elapsed_difference_ms(ev.evaluated_ms, expired_at);
+    if flux_core::elapsed_outside_i64(elapsed) {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    }
+    if flux_core::threshold_is_invalid(threshold_ms) {
         return Classification::NotAssessed(NotAssessedReason::InvalidThreshold);
     }
     let threshold = i128::from(threshold_ms);
-    if elapsed < 0 || elapsed > i128::from(LOOKBACK_MS) {
+    if !flux_core::elapsed_within_lookback(elapsed, i128::from(LOOKBACK_MS)) {
         return Classification::NotAssessed(NotAssessedReason::OutsideLookback);
     }
     // Missing protection is gated before the threshold: unknown protection is
@@ -296,7 +288,7 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
     if ev.protected.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingProtection);
     }
-    if elapsed < threshold {
+    if !flux_core::threshold_reached(elapsed, threshold) {
         return Classification::BelowThreshold {
             expired_ms: elapsed,
         };
@@ -306,15 +298,17 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
     }
     match ev.monthly_cost {
         None => Classification::ExpiredUnpriced,
-        Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
+        Some(cost) if flux_core::monthly_cost_invalid(cost) => {
+            Classification::NotAssessed(NotAssessedReason::InvalidCost)
+        }
         Some(cost) => {
             let Some(observed_at) = ev.price_observed_at_ms else {
                 return Classification::NotAssessed(NotAssessedReason::MissingPriceDate);
             };
-            if observed_at < 0 || observed_at > ev.evaluated_ms {
+            if flux_core::price_timestamp_invalid(ev.evaluated_ms, observed_at) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidPriceDate);
             }
-            if ev.evaluated_ms - observed_at > LOOKBACK_MS {
+            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, LOOKBACK_MS) {
                 return Classification::NotAssessed(NotAssessedReason::StalePriceDate);
             }
             Classification::Priced {
@@ -714,7 +708,7 @@ mod tests {
 }
 
 /// Public aggregation and atomic publication boundary for this policy slice.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub mod consumer;
 
 #[cfg(kani)]
