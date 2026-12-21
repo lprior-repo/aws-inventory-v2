@@ -1,5 +1,7 @@
 use std::error::Error;
 
+use proptest::prelude::*;
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode, ResourceScope,
@@ -656,6 +658,160 @@ fn consumer_alias_exact_age_threshold_and_adjacent_controls_are_guidance_only()
         }
     }
     Ok(())
+}
+
+proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 24,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_05_4762),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn generated_public_lambda_ids_preserve_unpriced_and_hygiene_outcomes(
+            (
+                reference,
+                duration,
+                requests,
+                share,
+                alias_age,
+                arch_threshold,
+                alias_threshold,
+                retention_days,
+            ) in (
+                1_u8..=250,
+                1_i128..=1_000,
+                0_i128..=100_000,
+                0_i128..=10_000,
+                0_i128..=100,
+                0_i128..=100,
+                0_i128..=100,
+                0_i128..=100,
+            ),
+        ) {
+            let resource = resource_key().map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let arch_finding = finding(reference, 100 + u64::from(reference))
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let alias_finding = alias_finding(reference, 200 + u64::from(reference))
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let view = view_for_findings(&[&arch_finding, &alias_finding], &resource)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let policy = LambdaPolicy {
+                arch_threshold,
+                alias_threshold,
+                retention_days,
+            };
+
+            let mut arch_request = request(&arch_finding, &resource);
+            arch_request.policy = policy;
+            arch_request.inputs[0].evidence.duration_gb_seconds = Some(duration);
+            arch_request.inputs[0].evidence.requests = Some(requests);
+            arch_request.inputs[0].evidence.arch_share_scaled = Some(share);
+            let arch_assessment = assess_lambda(&view, &arch_request);
+            prop_assert_eq!(arch_assessment.items().len(), 1);
+            prop_assert_eq!(
+                arch_assessment.items()[0].check,
+                CheckId::ArchPriceDelta,
+            );
+            prop_assert_eq!(
+                arch_assessment.items()[0].evidence.duration_gb_seconds,
+                Some(duration),
+            );
+            prop_assert_eq!(
+                arch_assessment.items()[0].evidence.requests,
+                Some(requests),
+            );
+            prop_assert_eq!(
+                arch_assessment.items()[0].evidence.arch_share_scaled,
+                Some(share),
+            );
+            prop_assert_eq!(
+                arch_assessment.items()[0].classification,
+                inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+                    NotAssessedReason::MissingRate,
+                ),
+            );
+            let arch_recommendations = current_recommendations(&view, &arch_assessment);
+            prop_assert_eq!(arch_recommendations.len(), 1);
+            prop_assert_eq!(arch_recommendations[0].check_id().as_bytes(), RULE);
+            prop_assert_eq!(arch_recommendations[0].rule_id(), RULE);
+            prop_assert_eq!(
+                arch_recommendations[0].evidence_period(),
+                arch_finding.period(),
+            );
+            prop_assert_eq!(
+                arch_recommendations[0].evidence_reference(),
+                arch_finding.selected_provenance().evidence_reference(),
+            );
+            prop_assert_eq!(
+                arch_recommendations[0].outcome,
+                SavingsOutcome::NotPriced {
+                    reason: NotAssessedReason::MissingRate,
+                },
+            );
+            prop_assert_eq!(priced_amount_text(&arch_recommendations[0]), None);
+            prop_assert!(
+                savings_input(
+                    &view,
+                    &arch_assessment,
+                    &arch_recommendations[0],
+                    None,
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .map_err(|error| TestCaseError::fail(error.to_string()))?
+                .is_none()
+            );
+
+            let mut alias_request = alias_request_with_policy(&alias_finding, &resource, policy);
+            alias_request.inputs[0].evidence.alias_age_days = Some(alias_age);
+            let alias_assessment = assess_lambda(&view, &alias_request);
+            prop_assert_eq!(alias_assessment.items().len(), 1);
+            prop_assert_eq!(
+                alias_assessment.items()[0].check,
+                CheckId::ExpiredTestAlias,
+            );
+            prop_assert_eq!(
+                alias_assessment.items()[0].evidence.alias_age_days,
+                Some(alias_age),
+            );
+            let eligible_for_guidance =
+                alias_age >= alias_threshold && alias_age >= retention_days;
+            let alias_recommendations = current_recommendations(&view, &alias_assessment);
+            if eligible_for_guidance {
+                prop_assert_eq!(alias_recommendations.len(), 1);
+                prop_assert_eq!(alias_recommendations[0].check_id().as_bytes(), ALIAS_RULE);
+                prop_assert_eq!(alias_recommendations[0].rule_id(), ALIAS_RULE);
+                prop_assert_eq!(
+                    alias_recommendations[0].evidence_period(),
+                    alias_finding.period(),
+                );
+                prop_assert_eq!(
+                    alias_recommendations[0].evidence_reference(),
+                    alias_finding.selected_provenance().evidence_reference(),
+                );
+                prop_assert_eq!(alias_recommendations[0].outcome, SavingsOutcome::BelowThreshold);
+                prop_assert_eq!(priced_amount_text(&alias_recommendations[0]), None);
+                prop_assert!(
+                    savings_input(
+                        &view,
+                        &alias_assessment,
+                        &alias_recommendations[0],
+                        None,
+                        "USD",
+                        BillingPeriod::Monthly,
+                    )
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?
+                    .is_none()
+                );
+            } else {
+                prop_assert!(alias_recommendations.is_empty());
+                prop_assert_eq!(
+                    alias_assessment.items()[0].classification,
+                    inventory_assessment::waste::wlambda05::Classification::NotEligible,
+                );
+            }
+        }
 }
 
 #[test]
