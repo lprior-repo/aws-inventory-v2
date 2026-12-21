@@ -985,11 +985,7 @@ mod tests {
         ) {
             let workspace = stopped_workspace(ws_days);
             let directory = unused_directory(dir_days);
-            let second_workspace = SubjectEvidence {
-                evidence_reference: Some([8; 32]),
-                pricing_scope: Some([10; 32]),
-                ..stopped_workspace(ws_days)
-            };
+            let second_workspace = stopped_workspace(ws_days);
             let mut rows = Vec::with_capacity(duplicate_count * 3);
             for _ in 0..duplicate_count {
                 rows.push(("ws-property", workspace));
