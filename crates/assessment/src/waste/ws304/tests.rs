@@ -552,7 +552,7 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
     assert!(project_ws304_report(&view, &safe, &items, 8).is_err());
     let wrong_report = {
         let other_items = [super::consumer::Ws304Item::test_item(
-            43,
+            42,
             CheckId::ColdIaObjects,
             items[0].classification,
         )];

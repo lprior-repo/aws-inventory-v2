@@ -560,9 +560,14 @@ DuplicateWitness ==
     /\ history[2].outputItems[2].subjectId = history[1].subjectId
     /\ history[2].outputItems[2].checkId = "archive-breakeven"
     /\ HasExactlyOneOutputPerCheck(IdenticalDuplicateIaInput)
-    /\ findings = FindingRecords(history[1].findingItems, 7)
+    /\ findings = UpsertFindings(FindingRecords(history[1].findingItems, 7),
+                                FindingRecords(history[2].findingItems, 8))
     /\ UniqueFindingKeys(findings)
-    /\ Len(findings) = 2
+    /\ Len(findings) = 4
+    /\ findings[1].period = 7
+    /\ findings[2].period = 7
+    /\ findings[3].period = 8
+    /\ findings[4].period = 8
     /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
