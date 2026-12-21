@@ -503,28 +503,36 @@ fn zero_savings_is_recorded_without_a_savings_claim() {
 // ---- duplicate case ----
 
 #[test]
-fn duplicate_observation_reports_duplicate_and_stays_current() {
-    let key = key();
-    let mut log = FindingLog::new();
-    let mut builder = ViewBuilder::new();
-    let first = record_volume_observation(
-        &mut log,
-        &mut builder,
-        observation(&key, CheckId::UnattachedVolume, 1, 1_000),
-    );
-    assert_eq!(first, Ok(Webs01IntakeOutcome::Published));
-    let second = record_volume_observation(
-        &mut log,
-        &mut builder,
-        observation(&key, CheckId::UnattachedVolume, 1, 1_000),
-    );
-    assert!(second.is_ok());
-    let rec = recommendation(&builder, CheckId::UnattachedVolume, &key, 1);
-    assert!(rec.is_ok());
-    assert_eq!(
-        rec.expect("priced").amount().expect("priced").as_str(),
-        "800000000"
-    );
+fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
+    for (check, expected_amount) in [
+        (CheckId::UnattachedVolume, "800000000"),
+        (CheckId::DetachedStaleIops, "5000000000"),
+    ] {
+        let key = key();
+        let mut log = FindingLog::new();
+        let mut builder = ViewBuilder::new();
+        let accepted = observation(&key, check, 1, 1_000);
+        assert_eq!(
+            record_volume_observation(&mut log, &mut builder, accepted),
+            Ok(Webs01IntakeOutcome::Published)
+        );
+        let entry_count = log.len();
+        let replayed = record_volume_observation(&mut log, &mut builder, accepted);
+        assert_eq!(replayed, Ok(Webs01IntakeOutcome::Duplicate));
+        assert_eq!(
+            log.len(),
+            entry_count,
+            "identical evidence adds no ledger entry"
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 1)
+                .expect("the replay preserves the current priced finding")
+                .amount()
+                .expect("priced")
+                .as_str(),
+            expected_amount
+        );
+    }
 }
 
 // ---- competing amounts fail closed ----
