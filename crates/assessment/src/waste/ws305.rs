@@ -193,6 +193,9 @@ pub open spec fn either_side(amount: i128, threshold: i128) -> bool {
 // Shared production definitions (used unchanged by Rust and Verus).
 // =====================================================================
 
+#[path = "ws305/flux_core.rs"]
+mod flux_core;
+
 /// Stable check IDs — one per S3 lifecycle waste kind.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,46 +248,62 @@ pub enum ReplicationScope {
 }
 
 /// Why a check could not be assessed; always maps to "no savings claim".
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// A proven quantity (GiB, age, unused days) is negative.
-    InvalidQuantity,
-    /// A resolved per-GiB rate is negative.
-    InvalidRate,
     /// The transitioned small-object quantity was not proven.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[0]))]
     MissingSmallObjectGib,
     /// The oldest small-object age was not proven.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[1]))]
     MissingSmallObjectAge,
-    /// The destination stored quantity was not proven.
-    MissingDestinationGib,
     /// The destination unused duration was not proven.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[2]))]
     MissingUnusedDays,
+    /// The destination stored quantity was not proven.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[3]))]
+    MissingDestinationGib,
     /// Destination dependency scope was not completely observed.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[4]))]
     MissingReplicationScope,
     /// The transition overhead rate was not resolved.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[5]))]
     MissingTransitionRate,
     /// The destination storage rate was not resolved.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[6]))]
     MissingDestinationRate,
     /// A required multiply would overflow i128.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[7]))]
     ArithmeticOverflow,
+    /// A proven quantity (GiB, age, unused days) is negative.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[8]))]
+    InvalidQuantity,
+    /// A resolved per-GiB rate is negative.
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[9]))]
+    InvalidRate,
 }
 
 /// The outcome for one (check, bucket) pair.
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Priced monthly cents attributable to this check's signal.
+    #[cfg_attr(flux, flux::variant((i128) -> Classification[0]))]
     Priced { monthly_cents: i128 },
     /// Signal computed but below the flag threshold (or not yet stale/unused).
+    #[cfg_attr(flux, flux::variant((i128) -> Classification[1]))]
     BelowThreshold { delta_cents: i128 },
     /// Evidence insufficient — no savings claim is made.
+    #[cfg_attr(flux, flux::variant((NotAssessedReason[@reason]) -> Classification[2]))]
     NotAssessed(NotAssessedReason),
     /// Bucket state does not match the check's eligible kind.
+    #[cfg_attr(flux, flux::variant(Classification[3]))]
     NotEligible,
 }
 
-/// The cleanup guidance a priced classification names.
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remediation {
@@ -349,7 +368,7 @@ const TRANSITION_POLICY: CheckPolicy = CheckPolicy {
     evidenced_signal: "inventory object-size and storage-class records prove transitioned small-object GiB older than the 30-day lookback; join only to resolved net monthly overhead rate",
     signal_units: "GiB × monthly USD cents/GiB = monthly USD cents",
     lookback_days: 30,
-    threshold_cents: 100,
+    threshold_cents: flux_core::TRANSITION_THRESHOLD_CENTS,
     exclusions: "buckets without an observed transition rule are not eligible",
     remediation: "remove the transition rule for objects below 128 KiB",
 };
@@ -362,7 +381,7 @@ const REPLICATION_POLICY: CheckPolicy = CheckPolicy {
     evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
     signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
     lookback_days: 30,
-    threshold_cents: 100,
+    threshold_cents: flux_core::REPLICATION_THRESHOLD_CENTS,
     exclusions: "buckets without configured replication are not eligible",
     remediation: "remove or repurpose the unused replication destination",
 };
@@ -432,7 +451,8 @@ fn validate_quantities(ev: BucketEvidence) -> Result<(), NotAssessedReason> {
 
 /// Small-object transition overhead cents = transitioned GiB * overhead rate.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match checked_mul_spec(ev.small_object_gib, rate_per_gib_month, NotAssessedReason::MissingSmallObjectGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match checked_mul_spec(ev.small_object_gib, rate_per_gib_month, NotAssessedReason::MissingSmallObjectGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) } ))]
+#[cfg_attr(flux, flux::sig(fn(ev: BucketEvidence[@ev], rate_per_gib_month: i128) -> Result<i128{v: match ev.small_object_gib { Some(gib) => i128::MIN <= gib * rate_per_gib_month && gib * rate_per_gib_month <= i128::MAX && v == gib * rate_per_gib_month, None => false }}, NotAssessedReason>))]
 pub fn transition_overhead_cents(
     ev: BucketEvidence,
     rate_per_gib_month: i128,
@@ -441,29 +461,23 @@ pub fn transition_overhead_cents(
         Some(gib) => gib,
         None => return Err(NotAssessedReason::MissingSmallObjectGib),
     };
-    match gib.checked_mul(rate_per_gib_month) {
-        Some(amount) => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((gib as int) * (rate_per_gib_month as int) == amount as int);
-                assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
-                assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
-            }
-            Ok(amount)
-        }
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((gib as int) * (rate_per_gib_month as int) < i128::MIN as int || (gib as int) * (rate_per_gib_month as int) > i128::MAX as int);
-            }
-            Err(NotAssessedReason::ArithmeticOverflow)
-        }
+    let amount = match flux_core::monthly_charge_cents(gib, rate_per_gib_month) {
+        Some(amount) => amount,
+        None => return Err(NotAssessedReason::ArithmeticOverflow),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert((gib as int) * (rate_per_gib_month as int) == amount as int);
+        assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
+        assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
     }
+    Ok(amount)
 }
 
 /// Unused destination cents = destination GiB * storage rate.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match checked_mul_spec(ev.destination_gib, rate_per_gib_month, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match checked_mul_spec(ev.destination_gib, rate_per_gib_month, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) } ))]
+#[cfg_attr(flux, flux::sig(fn(ev: BucketEvidence[@ev], rate_per_gib_month: i128) -> Result<i128{v: match ev.destination_gib { Some(gib) => i128::MIN <= gib * rate_per_gib_month && gib * rate_per_gib_month <= i128::MAX && v == gib * rate_per_gib_month, None => false }}, NotAssessedReason>))]
 pub fn destination_waste_cents(
     ev: BucketEvidence,
     rate_per_gib_month: i128,
@@ -472,31 +486,25 @@ pub fn destination_waste_cents(
         Some(gib) => gib,
         None => return Err(NotAssessedReason::MissingDestinationGib),
     };
-    match gib.checked_mul(rate_per_gib_month) {
-        Some(amount) => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((gib as int) * (rate_per_gib_month as int) == amount as int);
-                assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
-                assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
-            }
-            Ok(amount)
-        }
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((gib as int) * (rate_per_gib_month as int) < i128::MIN as int || (gib as int) * (rate_per_gib_month as int) > i128::MAX as int);
-            }
-            Err(NotAssessedReason::ArithmeticOverflow)
-        }
+    let amount = match flux_core::monthly_charge_cents(gib, rate_per_gib_month) {
+        Some(amount) => amount,
+        None => return Err(NotAssessedReason::ArithmeticOverflow),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert((gib as int) * (rate_per_gib_month as int) == amount as int);
+        assert((gib as int) * (rate_per_gib_month as int) >= i128::MIN as int);
+        assert((gib as int) * (rate_per_gib_month as int) <= i128::MAX as int);
     }
+    Ok(amount)
 }
 
 /// The single threshold decision: strictly positive at or above threshold flags.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(amount as int, threshold as int)))]
+#[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> Classification[if amount > 0 && amount >= threshold { 0 } else { 1 }]))]
 pub fn threshold_classification(amount: i128, threshold: i128) -> Classification {
-    if amount > 0 && amount >= threshold {
+    if flux_core::amount_reaches_threshold(amount, true, threshold) {
         Classification::Priced {
             monthly_cents: amount,
         }
@@ -537,10 +545,11 @@ pub fn classify_with_policy(
             proof! {
                 assert(check == CheckId::SmallObjectTransitionOverhead);
             }
-            if ev.transition_rule != TransitionRule::Observed
-                || ev.cleanup_protected
-                || ev.retention_active
-            {
+            if !flux_core::transition_evidence_eligible(
+                ev.transition_rule == TransitionRule::Observed,
+                ev.cleanup_protected,
+                ev.retention_active,
+            ) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible) by {
@@ -561,7 +570,7 @@ pub fn classify_with_policy(
                     return Classification::NotAssessed(NotAssessedReason::MissingSmallObjectAge);
                 }
             };
-            if age < policy.lookback_days {
+            if !flux_core::lookback_elapsed(age, policy.lookback_days) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(classify_spec(check, ev, rates, policy) == Classification::BelowThreshold { delta_cents: 0
@@ -628,7 +637,14 @@ pub fn classify_with_policy(
                     }
                     return Classification::NotAssessed(NotAssessedReason::MissingReplicationScope);
                 }
-                Some(ReplicationScope::OtherDependencies) => {
+                Some(scope)
+                    if !flux_core::replication_cleanup_eligible(
+                        ev.replication == ReplicationConfig::Configured,
+                        scope == ReplicationScope::ReplicationOnly,
+                        ev.cleanup_protected,
+                        ev.retention_active,
+                    ) =>
+                {
                     #[cfg(inventory_verus)]
                     proof! {
                         assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible);
@@ -636,13 +652,6 @@ pub fn classify_with_policy(
                     return Classification::NotEligible;
                 }
                 Some(ReplicationScope::ReplicationOnly) => {}
-            }
-            if ev.cleanup_protected || ev.retention_active {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible);
-                }
-                return Classification::NotEligible;
             }
             let days = match ev.days_unused {
                 Some(days) => days,
@@ -654,7 +663,7 @@ pub fn classify_with_policy(
                     return Classification::NotAssessed(NotAssessedReason::MissingUnusedDays);
                 }
             };
-            if days < policy.lookback_days {
+            if !flux_core::lookback_elapsed(days, policy.lookback_days) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(classify_spec(check, ev, rates, policy) == Classification::BelowThreshold { delta_cents: 0
