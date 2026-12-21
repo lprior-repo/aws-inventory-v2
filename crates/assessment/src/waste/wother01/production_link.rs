@@ -184,8 +184,15 @@ pub fn record_idle_observation(
     if bound.region_id != observation.region_id {
         return Err(RecordError::RegionMismatch);
     }
-    if bound.period != Some(observation.period) {
-        return Err(RecordError::PeriodMismatch);
+    match bound.period {
+        Some(period) if period != observation.period => {
+            return Err(RecordError::PeriodMismatch);
+        }
+        Some(_) => {}
+        None if matches!(bound.classification(), Classification::Idle { .. }) => {
+            return Err(RecordError::InvalidWindow);
+        }
+        None => {}
     }
     if let Classification::Idle { finding } = &bound.classification {
         let Some(window_end) = bound.window_end_ms else {
@@ -459,9 +466,9 @@ fn record_batch_outcome(
     log: &mut crate::evidence::fact::FindingLog,
     unpriced_findings: &mut Vec<IdleUnpricedFinding>,
 ) -> Result<(), IdleAssessmentError> {
-    let period = classification
-        .period()
-        .ok_or(IdleAssessmentError::Record(RecordError::InvalidWindow))?;
+    // An invalid telemetry window has no trustworthy start period. For its unknown
+    // fact only, anchor the record to the adapter's real completed-observation time.
+    let period = classification.period().unwrap_or(evidence.observed_at_ms);
     let observation = IdleObservation {
         check,
         cluster_id: classification.resource_id(),

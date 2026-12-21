@@ -725,8 +725,32 @@ fn deployed_batch_consumer_replaces_valid_cache_with_adverse_evidence() -> Consu
         .ok_or("adverse cache finding missing")?;
     assert_eq!(cache_finding["envelope"]["coverage"], "partial");
     assert_eq!(cache_finding["envelope"]["amount_basis"]["state"], "absent");
+    assert_eq!(cache_finding["envelope"]["context"]["eligibility"], "unknown");
     assert_eq!(
-        cache_finding["envelope"]["context"]["eligibility"],
+        cache_finding["provenance"][0]["observation"]["observed_at_ms"],
+        OBSERVED + 1,
+        "the active cache observation replaces, rather than deletes, its earlier idle result",
+    );
+    let redshift_finding = findings
+        .iter()
+        .find(|finding| {
+            finding["rule_id"]
+                == serde_json::Value::Array(
+                    CheckId::IdleRedshiftCluster
+                        .as_str()
+                        .as_bytes()
+                        .iter()
+                        .copied()
+                        .map(Value::from)
+                        .collect(),
+                )
+        })
+        .ok_or("Redshift sibling finding missing")?;
+    assert_eq!(redshift_finding["resource"]["id"], REDSHIFT_ID);
+    assert_eq!(redshift_finding["envelope"]["coverage"], "partial");
+    assert_eq!(redshift_finding["envelope"]["amount_basis"]["state"], "absent");
+    assert_eq!(
+        redshift_finding["envelope"]["context"]["eligibility"],
         "unknown"
     );
     Ok(())
@@ -798,9 +822,9 @@ fn deployed_batch_consumer_replaces_valid_with_missing_window_evidence() -> Cons
         node(CACHE_NODE_A, &zeros_count()),
         node(CACHE_NODE_B, &zeros_count()),
     ]);
-    missing_cache.lookback_days = 29;
+    missing_cache.window_start_ms = -1;
     let mut missing_redshift = redshift();
-    missing_redshift.lookback_days = 29;
+    missing_redshift.window_start_ms = -1;
     let caches = [
         cache(vec![
             node(CACHE_NODE_A, &zeros_count()),
