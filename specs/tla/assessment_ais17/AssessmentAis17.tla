@@ -83,6 +83,9 @@ DedicatedEnvelope ==
      fault |-> EvidenceFault]
 
 ASSUME DedicatedTags \subseteq {"dedicated", "listing"}
+ASSUME ListingCoverage \in {"complete", "partial", "failed", "unobserved"}
+ASSUME DedicatedCoverage \in {"complete", "partial", "failed", "unobserved"}
+ASSUME FailureCoverage \in {"failed", "unobserved"}
 ASSUME DedicatedSweep \in {6, 7, 8}
 ASSUME FailedTags \subseteq {"team-retained", "failed-only-retained"}
 ASSUME ListingObservedAt \in 100..101
@@ -180,11 +183,11 @@ SameSweep(candidate, current) == candidate.sweep = current.sweep
 
 Precedes(candidate, current) ==
     /\ candidate.present
-    /\ (current.source = "none"
-        \/ (SourceRank(candidate.source) > SourceRank(current.source)
-            /\ (SameSweep(candidate, current)
-                \/ candidate.observedAt > current.observedAt)
-            /\ candidate.pageAt >= current.pageAt))
+    /\ current.source = "inline"
+    /\ candidate.source = "dedicated"
+    /\ candidate.resource = current.resource
+    /\ (SameSweep(candidate, current)
+        \/ candidate.observedAt > current.observedAt)
 
 Prefer(candidate, current) ==
     /\ Precedes(candidate, current)
@@ -559,7 +562,6 @@ DedicatedSupersedesListing ==
          /\ SourceRank(selected.source) > SourceRank(listing.source)
          /\ (selected.observedAt > listing.observedAt
              \/ SameSweep(selected, listing))
-         /\ selected.pageAt >= listing.pageAt
          /\ (selected.selectedAt >= listing.selectedAt
              \/ SameSweep(selected, listing))
          /\ selected.tags = detail.tags
@@ -977,13 +979,15 @@ EqualPageNewerEventWitness ==
 
 NotReachedEqualPageNewerEvent == ~EqualPageNewerEventWitness
 
-OlderPageNewerEventRejected ==
+OlderPageNewerEventAccepted ==
     /\ DedicatedCoverage = "complete"
     /\ DedicatedPageAt < ListingPageAt
     /\ DedicatedObservedAt > ListingObservedAt
-    /\ selected = Listing
+    /\ selected = DedicatedObservation
+    /\ published
+    /\ stored = DedicatedObservation
 
-NotReachedOlderPageNewerEvent == ~OlderPageNewerEventRejected
+NotReachedOlderPageNewerEvent == ~OlderPageNewerEventAccepted
 NotReachedEqualTags == ~(HappyWitness /\ selected.tags = listing.tags /\ stored.source = "dedicated")
 NotReachedUnobserved == ~(FailureWitness /\ selected = Dedicated /\ selected.coverage = "unobserved")
 NotReachedStale == ~(step = 9 /\ ~detailsOmitted /\ published /\ stored = Listing)

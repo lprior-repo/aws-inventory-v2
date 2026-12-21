@@ -165,7 +165,7 @@ async fn recover_durable_tags(
         store,
         resource.clone(),
         "ais17-consuming-recovery",
-        105,
+        107,
         &[("recovered-only", "yes"), ("team", "recovered")],
         &[("team", "inline-recovery")],
     )
@@ -187,7 +187,7 @@ async fn clear_durable_tags(
         store,
         resource.clone(),
         "ais17-consuming-empty",
-        106,
+        108,
         &[],
         &[("team", "inline"), ("legacy", "also-remove")],
     )
@@ -260,6 +260,16 @@ async fn consuming_page_denial_preserves_tags_then_recovers_and_clears() -> Test
         &previous,
     )
     .await?;
+    verify_adverse_preservation(
+        &store,
+        &pool,
+        &resource,
+        "ais17-consuming-partial",
+        (105, 106),
+        TagCoverage::Partial,
+        &previous,
+    )
+    .await?;
     recover_durable_tags(&store, &pool, &resource).await?;
     clear_durable_tags(&store, &pool, &resource).await?;
     reopen_and_verify_empty(&database, store, &pool, &resource, &catalog).await?;
@@ -308,6 +318,35 @@ async fn reject_foreign_region_page_scope(
     check!(matches!(
         snapshot.reconciled_page_commit(foreign_page, &[]),
         Err(TagReconcileError::ScopeContextMismatch)
+    ));
+    let foreign_sweep_page = page_commit_from_lease(
+        lease.clone(),
+        resource.clone(),
+        observed_at_ms,
+        vec![
+            tag_observation(
+                resource.clone(),
+                TagSource::Inline,
+                TagCoverage::Complete,
+                &[("team", "inline-page")],
+            )?,
+            tag_observation(
+                resource.clone(),
+                TagSource::Dedicated,
+                TagCoverage::Complete,
+                &[("team", "foreign-sweep")],
+            )?
+            .with_observed_at_ms(
+                observed_at_ms
+                    .checked_add(1)
+                    .ok_or("observed timestamp overflow")?,
+            )?
+            .with_observed_sweep(ResourceId::parse("ais17-sweep-foreign-observation")?),
+        ],
+    )?;
+    check!(matches!(
+        snapshot.reconciled_page_commit(foreign_sweep_page, &[]),
+        Err(TagReconcileError::SweepContextMismatch)
     ));
     Ok(lease)
 }
