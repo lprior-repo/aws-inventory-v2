@@ -1,7 +1,8 @@
 //! wrds05 — local consuming boundary from deployed resource and current
 //! evidence to the existing recommendations and savings output. Findings,
 //! identities, provenance and periods are supplied by the live report; this
-//! module does not synthesize report or AWS evidence. Production pricing remains
+//! module does not synthesize report or AWS evidence. A finding-bound observation
+//! can be constructed publicly without a deployed-SKU assertion, but pricing stays
 //! unavailable until trusted inventory exposes the deployed RDS SKU; accepting a
 //! caller-selected `RateSpecification.sku` as deployed identity would be unsound.
 use crate::evidence::fact::EvidenceReference;
@@ -77,24 +78,48 @@ fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
     encoded
 }
 
-/// One RDS observation committed to a resource, deployed SKU, check and
-/// finding period. Production has no constructor until trusted inventory
-/// evidence supplies the deployed SKU.
+/// One RDS observation bound to a finding's selected public evidence. A
+/// production observation has no deployed-SKU attribution until trusted
+/// inventory supplies it; quote acquisition alone cannot establish that link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DbObservation {
     evidence: DbEvidence,
     deployed_resource_digest: [u8; 32],
-    deployed_sku_sha256: [u8; 32],
+    deployed_sku_sha256: Option<[u8; 32]>,
     period: u64,
     check: CheckId,
     reference: EvidenceReference,
 }
 
+impl DbObservation {
+    /// Bind measurements to the finding's selected public evidence reference.
+    /// No SKU is inferred from a quote or caller input; without authoritative
+    /// inventory attribution this observation remains explicitly unpriced.
+    pub fn from_finding(
+        finding: FindingView<'_>,
+        evidence: DbEvidence,
+    ) -> Result<Self, SavingsProjectionError> {
+        let Some(check) = check_from_finding_rule(finding.finding().rule_id()) else {
+            return Err(SavingsProjectionError::FindingRuleMismatch);
+        };
+        if finding.finding().subject_key() != finding.resource().id.as_str().as_bytes() {
+            return Err(SavingsProjectionError::DeployedIdentityMismatch);
+        }
+        Ok(Self {
+            evidence,
+            deployed_resource_digest: *finding.resource().digest().as_bytes(),
+            deployed_sku_sha256: None,
+            period: finding.finding().period(),
+            check,
+            reference: finding.finding().selected_provenance().evidence_reference(),
+        })
+    }
+}
+
 #[cfg(test)]
 impl DbObservation {
-    /// Test fixture constructor only. Production cannot construct an RDS
-    /// observation until its deployed SKU is supplied by trusted inventory
-    /// evidence rather than an arbitrary caller assertion.
+    /// Test fixture constructor for an observation with an explicit SKU
+    /// commitment. Production callers use `from_finding` instead.
     fn new(
         resource: &ResourceKey,
         check: CheckId,
@@ -106,7 +131,7 @@ impl DbObservation {
         Self {
             evidence,
             deployed_resource_digest: *resource.digest().as_bytes(),
-            deployed_sku_sha256,
+            deployed_sku_sha256: Some(deployed_sku_sha256),
             period,
             check,
             reference: observation_reference_with_sku_hash(
@@ -426,12 +451,12 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
 
 /// Opaque measurements bound to a finding before they enter classification.
 /// Callers cannot supply or override resource, deployed SKU, or evidence-
-/// reference assertions; production construction requires trusted SKU ingress.
+/// reference assertions; absent SKU attribution remains explicitly unpriced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundDbEvidence {
     evidence: DbEvidence,
     deployed_resource_digest: [u8; 32],
-    deployed_sku_sha256: [u8; 32],
+    deployed_sku_sha256: Option<[u8; 32]>,
     evidence_reference: EvidenceReference,
 }
 
@@ -463,10 +488,7 @@ pub struct SavingsRow<'view> {
     pub cleanup_guards: CleanupGuards,
 }
 
-#[cfg(test)]
 impl<'view> SavingsRow<'view> {
-    /// Test fixture only: production observation construction is unavailable
-    /// until trusted inventory provides the deployed SKU.
     /// Create a row from one current finding and its supplied observation.
     /// The deployed resource digest and source reference cannot be provided by
     /// the caller and are taken from the current finding.
@@ -507,22 +529,25 @@ fn validate_observation_binding(
     {
         return Err(SavingsProjectionError::DeployedIdentityMismatch);
     }
-    let expected_reference = observation_reference_with_sku_hash(
-        finding.resource(),
-        check,
-        finding.finding().period(),
-        evidence.evidence,
-        evidence.deployed_sku_sha256,
-    );
-    if evidence.evidence_reference != expected_reference
-        || finding.finding().selected_provenance().evidence_reference() != expected_reference
+    let finding_reference = finding.finding().selected_provenance().evidence_reference();
+    let expected_reference = evidence.deployed_sku_sha256.map(|sku_sha256| {
+        observation_reference_with_sku_hash(
+            finding.resource(),
+            check,
+            finding.finding().period(),
+            evidence.evidence,
+            sku_sha256,
+        )
+    });
+    if evidence.evidence_reference != finding_reference
+        || expected_reference.is_some_and(|expected| expected != finding_reference)
     {
         return Err(SavingsProjectionError::ObservationReferenceMismatch);
     }
     if !evidence_binding_matches(
         *finding.resource().digest().as_bytes(),
         evidence.deployed_resource_digest,
-        *expected_reference.as_bytes(),
+        *finding_reference.as_bytes(),
         *evidence.evidence_reference.as_bytes(),
     ) {
         return Err(SavingsProjectionError::EvidenceReferenceMismatch);
@@ -542,25 +567,6 @@ fn project_one(
         return Err(SavingsProjectionError::FindingRuleMismatch);
     };
     validate_observation_binding(row.finding, check, row.evidence)?;
-    let unit = match check {
-        CheckId::ExcessThroughput => Unit::MonthlyThroughput,
-        CheckId::UnderusedStorage => Unit::GBMonth,
-    };
-    let rate_authority = row.rates.authority(check);
-    if rate_authority.is_none_or(|authority| {
-        authority.currency() != Currency::USD
-            || authority.unit() != unit
-            || authority.sku_sha256() != row.evidence.deployed_sku_sha256
-            || !authority.matches_finding(row.finding)
-    }) {
-        let reason = match check {
-            CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
-            CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
-        };
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(reason),
-        ));
-    }
     if row.finding.resource().kind.as_str() != "AWS::RDS::DBInstance"
         || !safe_report.finding_matches(
             report_local_id,
@@ -587,6 +593,25 @@ fn project_one(
     let Classification::Priced { monthly_savings } = classification else {
         return Err(SavingsProjectionError::NotPriced(classification));
     };
+    let unit = match check {
+        CheckId::ExcessThroughput => Unit::MonthlyThroughput,
+        CheckId::UnderusedStorage => Unit::GBMonth,
+    };
+    let rate_authority = row.rates.authority(check);
+    if rate_authority.is_none_or(|authority| {
+        authority.currency() != Currency::USD
+            || authority.unit() != unit
+            || Some(authority.sku_sha256()) != row.evidence.deployed_sku_sha256
+            || !authority.matches_finding(row.finding)
+    }) {
+        let reason = match check {
+            CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
+            CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
+        };
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
+    }
     let text = amount_text(monthly_savings)?;
     let recommendation = SavingsRecommendationInput::new(
         row.finding,
