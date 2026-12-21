@@ -663,6 +663,20 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
     };
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].monthly_savings, 30);
+
+    let entry = PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/dup"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: metric_evidence(40),
+    };
+    let inputs = [entry.clone(), entry.clone(), entry];
+    let PackOutcome::Published(findings) = evaluate_pack(&inputs, policy()) else {
+        panic!("expected the duplicated metric observation to be published");
+    };
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].check_id, CheckId::UnusedCustomMetrics.as_str());
+    assert_eq!(findings[0].monthly_savings, 80);
 }
 
 // ---- protection/retention block cleanup guidance ----
