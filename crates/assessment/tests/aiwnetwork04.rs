@@ -1,0 +1,612 @@
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::finance::cur2_adapter::{Cur2ExportRow, adapt_cur2_row};
+use inventory_assessment::finance::usage_estimate::{
+    BillingUsageIdentity, RateSelection, UsageRateDefinition, UsageRateMapping, estimate_cur2_usage,
+};
+use inventory_assessment::prices::p01::{Currency, Unit};
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wnetwork04::{
+    ACCELERATOR_POLICY, AcceleratorState, Assessment, AttachmentState, CheckId, CleanupGuidance,
+    CoreDecision, FIREWALL_POLICY, Interval, NetworkEvidence, NoMatchReason, NotAssessedReason,
+    ObservationEvidence, ObservationRejection, Policy, PriceEvidence, Protection, ProtectionBlock,
+    RelatedResources, Signal, Subject, assess, evaluate, evaluate_savings_batch,
+};
+use inventory_core::inventory::{
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
+    ServiceId,
+};
+use inventory_core::record::ContentHash;
+use inventory_fleet_core::Partition;
+use std::error::Error;
+
+const HOUR: i128 = 10_000_000_000;
+const HOUR_U128: u128 = 10_000_000_000;
+const START_MS: i64 = 1_767_225_600_000;
+const START: &str = "2026-01-01T00:00:00Z";
+const FIREWALL_END: &str = "2026-01-02T00:00:00Z";
+const ACCELERATOR_END: &str = "2026-01-08T00:00:00Z";
+
+fn required<T>(value: Option<T>, message: &'static str) -> Result<T, Box<dyn Error>> {
+    value.ok_or_else(|| std::io::Error::other(message).into())
+}
+
+fn at<T>(values: &[T], index: usize) -> Result<&T, Box<dyn Error>> {
+    values
+        .get(index)
+        .ok_or_else(|| std::io::Error::other("missing network assessment").into())
+}
+fn evaluated<'a>(rows: &[NetworkEvidence<'a>]) -> Result<Vec<Assessment<'a>>, Box<dyn Error>> {
+    evaluate(rows).map_err(|error| std::io::Error::other(format!("{error:?}")).into())
+}
+
+fn decimal(scaled: i128) -> String {
+    let negative = scaled < 0;
+    let magnitude = scaled.unsigned_abs();
+    format!(
+        "{}{}.{:010}",
+        if negative { "-" } else { "" },
+        magnitude / HOUR_U128,
+        magnitude % HOUR_U128
+    )
+}
+
+fn subject(policy: Policy) -> Subject<'static> {
+    Subject {
+        account: "123456789012",
+        region: "us-east-1",
+        resource_id: match policy.id {
+            CheckId::FirewallEndpoint => "fw-endpoint-1",
+            CheckId::Accelerator => "accelerator-1",
+        },
+        kind: policy.kind,
+        related: match policy.id {
+            CheckId::FirewallEndpoint => RelatedResources {
+                firewall_id: Some("firewall-1"),
+                vpc_endpoint_id: Some("vpce-1"),
+                listener_id: None,
+                endpoint_group_id: None,
+            },
+            CheckId::Accelerator => RelatedResources {
+                firewall_id: None,
+                vpc_endpoint_id: None,
+                listener_id: None,
+                endpoint_group_id: None,
+            },
+        },
+    }
+}
+
+fn interval(policy: Policy) -> Interval {
+    Interval {
+        start_ms: START_MS,
+        end_ms: START_MS + policy.lookback_ms,
+    }
+}
+
+fn interval_text(policy: Policy) -> (&'static str, &'static str) {
+    match policy.id {
+        CheckId::FirewallEndpoint => (START, FIREWALL_END),
+        CheckId::Accelerator => (START, ACCELERATOR_END),
+    }
+}
+
+fn service_code(policy: Policy) -> &'static str {
+    match policy.id {
+        CheckId::FirewallEndpoint => "AmazonNetworkFirewall",
+        CheckId::Accelerator => "AWSGlobalAccelerator",
+    }
+}
+
+fn price(
+    policy: Policy,
+    subject: Subject<'static>,
+    interval: Interval,
+    rate_scaled: i128,
+) -> Result<PriceEvidence<'static>, Box<dyn Error>> {
+    let region = Region::parse(subject.region)?;
+    let service_code = service_code(policy);
+    let rate_text = decimal(rate_scaled);
+    let quantity_text = decimal(HOUR);
+    let offer = format!(
+        "{{\"formatVersion\":\"v1.0\",\"publicationDate\":\"2026-02-01T00:00:00Z\",\"products\":{{\"S\":{{\"sku\":\"S\",\"attributes\":{{\"regionCode\":\"us-east-1\",\"servicecode\":\"{}\"}}}}}},\"terms\":{{\"OnDemand\":{{\"S\":{{\"S.T\":{{\"offerTermCode\":\"T\",\"sku\":\"S\",\"effectiveDate\":\"2025-12-31\",\"termAttributes\":{{}},\"priceDimensions\":{{\"S.T.RATE\":{{\"rateCode\":\"S.T.RATE\",\"description\":\"hourly\",\"unit\":\"Hrs\",\"beginRange\":\"0\",\"endRange\":\"Inf\",\"appliesTo\":[],\"pricePerUnit\":{{\"USD\":\"{}\"}}}}}}}}}}}}}}}}",
+        service_code, rate_text
+    );
+    let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes())?;
+    let (start, end) = interval_text(policy);
+    let row = Cur2ExportRow {
+        row_number: 1,
+        line_item_type: Some("Usage"),
+        reservation_arn: None,
+        bill_billing_period_start_date: Some(START),
+        payer_account: Some(subject.account),
+        usage_account: Some(subject.account),
+        region: Some(subject.region),
+        service: Some(service_code),
+        usage: Some("Hours"),
+        usage_start: Some(start),
+        usage_end: Some(end),
+        usage_amount: Some(quantity_text.as_str()),
+        amount: Some("0"),
+        currency: Some("USD"),
+        resource_id: Some(subject.resource_id),
+        bedrock_model: None,
+    };
+    let line = adapt_cur2_row(&row)?;
+    let dimensions = [("regionCode", "us-east-1"), ("servicecode", service_code)];
+    let candidates = [RateCandidate {
+        sku: "S",
+        dimension_code: "S.T.RATE",
+    }];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: &region,
+        service_code,
+        dimensions: &dimensions,
+        candidates: &candidates,
+        term_attributes: &[],
+        applicable_to: &[],
+        term_type: "OnDemand",
+        currency: Currency::USD,
+        at: PriceInstant::parse(start)?,
+        tier: 0,
+    };
+    let mapping = UsageRateMapping::from_billing_catalog(
+        BillingUsageIdentity {
+            partition: Partition::Aws,
+            cur_service: service_code,
+            price_service_code: service_code,
+        },
+        UsageRateDefinition {
+            usage: "Hours",
+            unit: Unit::Hours,
+            candidates: &candidates,
+        },
+        RateSelection {
+            dimensions: &dimensions,
+            term_attributes: &[],
+            applicable_to: &[],
+            term_type: "OnDemand",
+            tier: 0,
+        },
+    );
+    let estimate = estimate_cur2_usage(&line, &index, query, mapping)?;
+    Ok(PriceEvidence::from_production(
+        policy.id, subject, interval, estimate,
+    ))
+}
+
+fn observation(
+    policy: Policy,
+    subject: Subject<'static>,
+    interval: Interval,
+) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
+    let region = Region::parse(subject.region)?;
+    let account = AccountId::parse(subject.account)?;
+    let context = [7; 32];
+    let mut scopes = Vec::new();
+    for source in policy.sources() {
+        let (source_service, operation) = source
+            .split_once(':')
+            .ok_or_else(|| std::io::Error::other("policy source has no operation"))?;
+        if policy.id == CheckId::Accelerator
+            && operation == "ListEndpointGroups"
+            && subject.related.listener_id.is_none()
+        {
+            continue;
+        }
+        let (kind, id) = match (policy.id, operation) {
+            (CheckId::FirewallEndpoint, "ListFirewalls") => (
+                "AWS::NetworkFirewall::Firewall",
+                required(subject.related.firewall_id, "missing firewall parent")?,
+            ),
+            (CheckId::FirewallEndpoint, "ListVpcEndpointAssociations") => (
+                "AWS::NetworkFirewall::VpcEndpointAssociation",
+                subject.resource_id,
+            ),
+            (CheckId::FirewallEndpoint, "DescribeVpcEndpoints") => (
+                "AWS::EC2::VPCEndpoint",
+                required(
+                    subject.related.vpc_endpoint_id,
+                    "missing VPC endpoint parent",
+                )?,
+            ),
+            (
+                CheckId::Accelerator,
+                "ListAccelerators" | "DescribeAccelerator" | "ListListeners",
+            ) => ("AWS::GlobalAccelerator::Accelerator", subject.resource_id),
+            (CheckId::Accelerator, "ListEndpointGroups") => (
+                "AWS::GlobalAccelerator::Listener",
+                required(subject.related.listener_id, "missing listener parent")?,
+            ),
+            _ => return Err(std::io::Error::other("unsupported network operation").into()),
+        };
+        let parent = ResourceKey {
+            account: account.clone(),
+            region: region.clone(),
+            kind: Kind::parse(kind)?,
+            id: ResourceId::parse(id)?,
+        };
+        scopes.push(
+            ScopeKey::new(
+                account.clone(),
+                region.clone(),
+                ServiceId::parse(source_service)?,
+                OperationId::parse(operation)?,
+                Some(parent),
+            )?
+            .with_context(ContentHash::from_bytes(context)),
+        );
+    }
+    let rows: Vec<_> = scopes
+        .iter()
+        .map(|scope| ScopeOutcomeEvidence::new(scope, ScopeOutcome::Complete, &context))
+        .collect();
+    Ok(ObservationEvidence::from_scopes(
+        policy.id, subject, interval, &rows,
+    ))
+}
+
+fn evidence(policy: Policy, rate_scaled: i128) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
+    let subject = subject(policy);
+    let interval = interval(policy);
+    let signal = match policy.id {
+        CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Unattached),
+        CheckId::Accelerator => Signal::Accelerator(AcceleratorState::Unused),
+    };
+    Ok(NetworkEvidence {
+        check_id: policy.id,
+        subject: Some(subject),
+        interval: Some(interval),
+        signal: Some(signal),
+        observation: Some(observation(policy, subject, interval)?),
+        price: Some(price(policy, subject, interval, rate_scaled)?),
+        protection: Some(Protection::Unprotected),
+    })
+}
+
+fn with_rate(
+    policy: Policy,
+    input: NetworkEvidence<'static>,
+    rate_scaled: i128,
+) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
+    let subject = required(input.subject, "missing price subject")?;
+    let interval = required(input.interval, "missing price interval")?;
+    Ok(NetworkEvidence {
+        price: Some(price(policy, subject, interval, rate_scaled)?),
+        ..input
+    })
+}
+
+fn assert_no_savings(result: &inventory_assessment::waste::wnetwork04::Assessment<'_>) {
+    assert_eq!(result.savings(), None);
+    assert_eq!(result.component(), None);
+}
+
+fn finding_rule_id(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::FirewallEndpoint => b"aws.network.unattached-firewall-endpoint",
+        CheckId::Accelerator => b"aws.network.unused-global-accelerator",
+    }
+}
+
+fn report_finding(
+    check: CheckId,
+    input: &NetworkEvidence<'_>,
+    subject: Subject<'_>,
+) -> Result<Finding, Box<dyn Error>> {
+    let provenance = match input.observation {
+        Some(ObservationEvidence::Bound(observation)) => *observation.provenance(),
+        _ => return Err("network observation did not bind report provenance".into()),
+    };
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
+    let amount_micros = u64::try_from(
+        input
+            .price
+            .and_then(|price| match price {
+                PriceEvidence::Bound(price) => Some(price.amount() / 10_000),
+                _ => None,
+            })
+            .ok_or("missing bound price")?,
+    )?;
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        u64::try_from(START_MS)?,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: amount_micros,
+        },
+    )?;
+    Ok(Finding::new(
+        finding_rule_id(check),
+        b"1",
+        subject.resource_id.as_bytes(),
+        b"aws:network",
+        EvidenceReference::from_bytes(provenance),
+        u64::try_from(required(input.interval, "missing report interval")?.start_ms)?,
+        envelope,
+    )?)
+}
+
+fn live_network_report<'a>(
+    findings: &'a [&'a Finding],
+    keys: &'a [ResourceKey],
+) -> Result<(AssessmentView<'a>, ShareSafeReport<'a>), Box<dyn Error>> {
+    let coverage: Vec<_> = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"aws:network"))
+        .collect();
+    let source: &[u8] = b"aws:network";
+    let source_links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
+    let bindings: Vec<_> = findings
+        .iter()
+        .copied()
+        .zip(keys)
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect();
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "network-assessment",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(findings.len())?,
+                observed: u32::try_from(findings.len())?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: u64::try_from(START_MS)?,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+    Ok((view, safe))
+}
+
+#[test]
+fn deployed_network_examples_are_isolated_and_repeat_through_the_public_consumer()
+-> Result<(), Box<dyn Error>> {
+    let firewall = evidence(FIREWALL_POLICY, 100)?;
+    let accelerator = evidence(ACCELERATOR_POLICY, 100)?;
+    let batch = evaluated(&[firewall, accelerator])?;
+    assert_eq!(batch.len(), 2);
+    let accelerator_result = at(&batch, 0)?;
+    let firewall_result = at(&batch, 1)?;
+    assert_eq!(accelerator_result.check_id(), CheckId::Accelerator);
+    assert_eq!(firewall_result.check_id(), CheckId::FirewallEndpoint);
+    assert_eq!(
+        accelerator_result.decision(),
+        CoreDecision::Priced { amount: 100 }
+    );
+    assert_eq!(accelerator_result.savings(), Some(100));
+    assert_eq!(
+        accelerator_result
+            .component()
+            .map(|component| component.amount()),
+        Some(100)
+    );
+    assert_eq!(
+        firewall_result.decision(),
+        CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+    );
+    assert_no_savings(firewall_result);
+    assert!(!firewall_result.sources().is_empty());
+    assert!(firewall_result.provenance().is_some());
+    assert!(!accelerator_result.sources().is_empty());
+    assert!(accelerator_result.provenance().is_some());
+    assert_ne!(firewall_result.stable_id(), accelerator_result.stable_id());
+
+    for input in [firewall, accelerator] {
+        let once = evaluated(&[input])?;
+        let repeated = evaluated(&[input, input])?;
+        assert_eq!(repeated, once);
+    }
+    Ok(())
+}
+
+#[test]
+fn adverse_network_cases_publish_no_savings_and_recovery_restores_the_same_result()
+-> Result<(), Box<dyn Error>> {
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let valid = evidence(policy, 100)?;
+        let original = evaluated(&[valid])?;
+
+        let mut missing_subject = valid;
+        missing_subject.subject = None;
+        let missing = evaluated(&[missing_subject])?;
+        let result = at(&missing, 0)?;
+        assert_eq!(
+            result.decision(),
+            CoreDecision::NotAssessed(NotAssessedReason::MissingSubject)
+        );
+        assert_no_savings(result);
+        assert_eq!(evaluated(&[valid])?, original);
+
+        let mut missing_interval = valid;
+        missing_interval.interval = None;
+        missing_interval.observation = Some(ObservationEvidence::Rejected(
+            ObservationRejection::InvalidInterval,
+        ));
+        let missing = evaluated(&[missing_interval])?;
+        let result = at(&missing, 0)?;
+        assert_eq!(
+            result.decision(),
+            CoreDecision::NotAssessed(NotAssessedReason::MissingInterval)
+        );
+        assert_no_savings(result);
+        assert_eq!(evaluated(&[valid])?, original);
+
+        let mut missing_scope = valid;
+        missing_scope.observation = Some(ObservationEvidence::Rejected(
+            ObservationRejection::MissingScope,
+        ));
+        let missing = evaluated(&[missing_scope])?;
+        let result = at(&missing, 0)?;
+        assert_eq!(
+            result.decision(),
+            CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_no_savings(result);
+        assert_eq!(evaluated(&[valid])?, original);
+
+        let mut active = valid;
+        active.signal = Some(match policy.id {
+            CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Attached),
+            CheckId::Accelerator => Signal::Accelerator(AcceleratorState::Active),
+        });
+        active.observation = Some(ObservationEvidence::MissingProvenance);
+        let rejected = evaluated(&[active])?;
+        let result = at(&rejected, 0)?;
+        assert_eq!(
+            result.decision(),
+            CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+        );
+        assert_no_savings(result);
+        assert_eq!(evaluated(&[valid])?, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn network_threshold_duplicates_and_protection_control_cleanup_guidance()
+-> Result<(), Box<dyn Error>> {
+    let accelerator = evidence(ACCELERATOR_POLICY, 100)?;
+    let firewall = evidence(FIREWALL_POLICY, 100)?;
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let valid = evidence(policy, 100)?;
+        for (rate, decision, savings) in [
+            (99, CoreDecision::BelowThreshold { amount: 99 }, None),
+            (100, CoreDecision::Priced { amount: 100 }, Some(100)),
+            (101, CoreDecision::Priced { amount: 101 }, Some(101)),
+        ] {
+            let input = with_rate(policy, valid, rate)?;
+            let result = evaluated(&[input])?;
+            let assessment = at(&result, 0)?;
+            let expected = if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                decision
+            };
+            assert_eq!(assessment.decision(), expected);
+            assert_eq!(
+                assessment.savings(),
+                if policy.id == CheckId::Accelerator {
+                    savings
+                } else {
+                    None
+                }
+            );
+            assert_eq!(
+                assessment.component().map(|component| component.amount()),
+                if policy.id == CheckId::Accelerator {
+                    Some(rate)
+                } else {
+                    None
+                }
+            );
+        }
+    }
+
+    let duplicates = evaluated(&[firewall, firewall, accelerator, accelerator])?;
+    assert_eq!(duplicates.len(), 2);
+    assert_eq!(at(&duplicates, 0)?.check_id(), CheckId::Accelerator);
+    assert_eq!(at(&duplicates, 1)?.check_id(), CheckId::FirewallEndpoint);
+
+    for (protection, block) in [
+        (Protection::Protected, ProtectionBlock::Protected),
+        (Protection::Retained, ProtectionBlock::Retained),
+    ] {
+        for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+            let mut protected = evidence(policy, 100)?;
+            protected.protection = Some(protection);
+            let assessment = assess(&protected);
+            let expected = if policy.id == CheckId::FirewallEndpoint {
+                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+            } else {
+                CoreDecision::Priced { amount: 100 }
+            };
+            assert_eq!(assessment.decision(), expected);
+            assert_eq!(
+                assessment.savings(),
+                if policy.id == CheckId::Accelerator {
+                    Some(100)
+                } else {
+                    None
+                }
+            );
+            assert_eq!(
+                assessment.cleanup_guidance(),
+                if policy.id == CheckId::FirewallEndpoint {
+                    CleanupGuidance::Withheld
+                } else {
+                    CleanupGuidance::Blocked(block)
+                }
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
+-> Result<(), Box<dyn Error>> {
+    let amount = 10_000_000_000;
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let input = evidence(policy, amount)?;
+        let subject = required(input.subject, "missing report subject")?;
+        let finding = report_finding(policy.id, &input, subject)?;
+        let account = AccountId::parse(subject.account)?;
+        let key = ResourceKey {
+            account,
+            region: Region::parse(subject.region)?,
+            kind: Kind::parse(subject.kind.aws_kind())?,
+            id: ResourceId::parse(subject.resource_id)?,
+        };
+        let findings = [&finding];
+        let keys = [key];
+        let (view, safe) = live_network_report(&findings, &keys)?;
+        let projected = evaluate_savings_batch(&view, &safe, &[input, input]);
+        match policy.id {
+            CheckId::Accelerator => {
+                let csv = projected?;
+                assert_eq!(csv.lines().count(), 2);
+                assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+                assert!(!csv.contains("daily"));
+            }
+            CheckId::FirewallEndpoint => {
+                assert_eq!(
+                    projected.err(),
+                    Some(
+                        inventory_assessment::waste::wnetwork04::ReportProjectionError::NotPriced(
+                            CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+                        )
+                    )
+                );
+            }
+        }
+    }
+    Ok(())
+}
