@@ -27,7 +27,7 @@ const DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 1, Year 2"),
-    ("usageType", "ExtendedSupport:Yr1-Yr2:MySQL5.7"),
+    ("usagetype", "ExtendedSupport:Yr1-Yr2:MySQL5.7"),
     ("operation", "CreateDBInstance:0002"),
 ];
 const YEAR_THREE_DIMENSIONS: [(&str, &str); 8] = [
@@ -37,7 +37,7 @@ const YEAR_THREE_DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 3"),
-    ("usageType", "ExtendedSupport:Yr3:MySQL5.7"),
+    ("usagetype", "ExtendedSupport:Yr3:MySQL5.7"),
     ("operation", "CreateDBInstance:0002"),
 ];
 
@@ -156,7 +156,7 @@ fn assert_pricing_contract(data: &[u8]) {
                 "regionCode": REGION, "servicecode":"AmazonRDS", "engineCode":"2",
                 "databaseEngine":"MySQL", "engineMajorVersion":"5.7",
                 "extendedSupportPricingYear":"Year 3",
-                "usageType":"ExtendedSupport:Yr3:MySQL5.7", "operation":"CreateDBInstance:0002"
+                "usagetype":"ExtendedSupport:Yr3:MySQL5.7", "operation":"CreateDBInstance:0002"
             }}
         },
         "terms": {"OnDemand": {"R7MU59ZFHN93NJAJ": {"R7MU59ZFHN93NJAJ.JRTCKXETXF": {
@@ -497,7 +497,7 @@ fn codec_offer_bytes() -> Result<Vec<u8>, serde_json::Error> {
         "products": {"R7MU59ZFHN93NJAJ": {"sku":"R7MU59ZFHN93NJAJ", "attributes": {
             "regionCode": REGION, "servicecode":"AmazonRDS", "engineCode":"2",
             "databaseEngine":"MySQL", "engineMajorVersion":"5.7",
-            "extendedSupportPricingYear":"Year 3", "usageType":"ExtendedSupport:Yr3:MySQL5.7",
+            "extendedSupportPricingYear":"Year 3", "usagetype":"ExtendedSupport:Yr3:MySQL5.7",
             "operation":"CreateDBInstance:0002"
         }}},
         "terms": {"OnDemand": {"R7MU59ZFHN93NJAJ": {"R7MU59ZFHN93NJAJ.JRTCKXETXF": {
