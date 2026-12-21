@@ -1051,6 +1051,30 @@ fn public_path_selection_rejects_fabricated_negative_and_incomplete_results()
         )?;
     }
 
+    let bounded_limits = PathLimits::new(
+        MAX_PATH_DEPTH - 1,
+        MAX_PATH_NODES,
+        MAX_PATH_EDGES,
+        MAX_PATH_VISITS,
+        MAX_PATH_RESULTS,
+    )?;
+    let bounded_result = connected.explain_paths(
+        node(&nodes, 0)?,
+        node(&nodes, 2)?,
+        bounded_limits,
+    )?;
+    let bounded_selection = HtmlPathSelection::from_search_with_limits(
+        &connected,
+        node(&nodes, 0)?,
+        node(&nodes, 2)?,
+        bounded_limits,
+        bounded_result,
+    )?;
+    expect(
+        render_path_panel(&bounded_selection)?.contains("class=\"path-status known-path\""),
+        "canonical custom-limit outcome must remain publishable",
+    )?;
+
     let disconnected = graph(&nodes, &[], SnapshotCoverage::Complete)?;
     let legitimate_no_route =
         disconnected.explain_paths(node(&nodes, 0)?, node(&nodes, 2)?, PathLimits::DEFAULT)?;

@@ -68,10 +68,25 @@ impl<'a> HtmlPathSelection<'a> {
         target: &'a ResourceKey,
         result: PathSearch<'a>,
     ) -> Result<Self, PathError> {
+        Self::from_search_with_limits(
+            graph,
+            source,
+            target,
+            super::path::PathLimits::DEFAULT,
+            result,
+        )
+    }
+
+    pub fn from_search_with_limits(
+        graph: &'a CanonicalGraph<'a>,
+        source: &'a ResourceKey,
+        target: &'a ResourceKey,
+        limits: super::path::PathLimits,
+        result: PathSearch<'a>,
+    ) -> Result<Self, PathError> {
         let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
         let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
-        let authoritative =
-            graph.explain_paths(source, target, super::path::PathLimits::DEFAULT)?;
+        let authoritative = graph.explain_paths(source, target, limits)?;
         let result_matches_search = result == authoritative;
         Ok(Self {
             graph,
@@ -131,15 +146,7 @@ pub fn select_path<'a>(
             let source = source.ok_or(PathError::SourceMissing)?;
             let target = target.ok_or(PathError::TargetMissing)?;
             let result = graph.explain_paths(source, target, limits)?;
-            Ok(HtmlPathSelection {
-                graph,
-                outcome: SelectionOutcome::Explained {
-                    source,
-                    target,
-                    result,
-                },
-                result_matches_search: true,
-            })
+            HtmlPathSelection::from_search_with_limits(graph, source, target, limits, result)
         }
     }
 }
@@ -217,8 +224,6 @@ fn render_panel(
     {
         validate_result_graph(
             selection.graph(),
-            source,
-            target,
             result,
             selection.result_matches_search,
         )?;
