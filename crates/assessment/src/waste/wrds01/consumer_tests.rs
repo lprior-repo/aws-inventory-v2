@@ -15,6 +15,7 @@ mod consumer {
     };
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use proptest::prelude::*;
 
     fn rds_finding(
         rule_id: &[u8],
@@ -421,7 +422,9 @@ mod consumer {
             CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
             subject,
             b"cur://rds",
-            AmountBasis::Gross { usd_micros: 24_000_000 },
+            AmountBasis::Gross {
+                usd_micros: 24_000_000,
+            },
             24,
             18,
         )
@@ -442,8 +445,12 @@ mod consumer {
         let recommendations = current_recommendations(&view, &rejected);
         assert_eq!(recommendations.len(), 1);
         assert_eq!(recommendations[0].check, CheckId::LowCpuMemoryHeadroom);
-        assert_eq!(recommendations[0].outcome,
-            SavingsOutcome::NotPriced { reason: NotAssessedReason::MissingObservation });
+        assert_eq!(
+            recommendations[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingObservation
+            }
+        );
         assert_eq!(
             consume_assessment(&view, &rejected, true).expect("rejected consumer"),
             SAVINGS_CSV_HEADER
@@ -455,6 +462,46 @@ mod consumer {
             accepted_csv
         );
     }
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config {
+            cases: 16,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_0D_5E_01),
+            ..proptest::test_runner::Config::default()
+        })]
+
+        #[test]
+        fn generated_monthly_quantity_is_preserved_for_both_rds_ids(quantity in 10i128..100i128) {
+            for (check, expected_id) in [
+                (CheckId::ZeroConnectionInstance, "wrds01.zero_connection_instance"),
+                (CheckId::LowCpuMemoryHeadroom, "wrds01.low_cpu_memory_headroom"),
+            ] {
+                prop_assert_eq!(check.as_str(), expected_id);
+                let subject = match check {
+                    CheckId::ZeroConnectionInstance => "db-0abc1201",
+                    CheckId::LowCpuMemoryHeadroom => "db-0abc1202",
+                };
+                let csv = project_savings(
+                    check,
+                    "AWS::RDS::DBInstance",
+                    subject,
+                    quantity,
+                    Some(1),
+                    true,
+                ).map_err(proptest::test_runner::TestCaseError::fail)?;
+                let monthly_micros = quantity * 70_080_000;
+                let expected_amount = format!(
+                    "{}.{:06}",
+                    monthly_micros / 1_000_000,
+                    monthly_micros % 1_000_000
+                );
+                prop_assert_eq!(
+                    csv,
+                    format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
+                );
+            }
+        }
+    }
+
     #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
         let volume_key =
