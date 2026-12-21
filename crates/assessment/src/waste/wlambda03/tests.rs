@@ -1448,7 +1448,7 @@ mod consumer {
         assert!(csv.starts_with(SAVINGS_CSV_HEADER));
         assert!(matches!(
             savings_csv(&view, &safe, &assessment, "EUR", BillingPeriod::Monthly),
-            Err(super::LambdaReportError::Input(
+            Err(super::super::LambdaReportError::Input(
                 crate::report::csv::savings::SavingsInputError::InvalidCurrency
             ))
         ));
