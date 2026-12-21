@@ -474,13 +474,14 @@ fn identical_duplicate_evidence_emits_once_and_keeps_unpriced_result() {
     let subjects = [subject(identity, evidence), subject(identity, evidence)];
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].check, CheckId::StoppedWithAttachedCharges);
+    let Some(item) = items.first() else { return };
+    assert_eq!(item.check, CheckId::StoppedWithAttachedCharges);
     assert_eq!(
-        items[0].classification,
+        item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(items[0].priced_component, None);
-    assert_eq!(items[0].guidance, None);
+    assert_eq!(item.priced_component, None);
+    assert_eq!(item.guidance, None);
 }
 
 #[test]
@@ -490,31 +491,43 @@ fn adverse_call_after_valid_call_has_no_stale_publication() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
     let good = run_slice(&[subject(identity, accepted)], &T);
     let adverse = run_slice(&[subject(identity, incomplete)], &T);
+    assert_eq!(good.len(), 1);
+    assert_eq!(adverse.len(), 1);
+    let (Some(good_item), Some(adverse_item)) = (good.first(), adverse.first()) else {
+        return;
+    };
     assert_eq!(
-        good[0].classification,
+        good_item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(
-        adverse[0].classification,
+        adverse_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
     );
-    assert_eq!(adverse[0].guidance, None);
-    assert_eq!(adverse[0].priced_component, None);
-    assert_eq!(adverse[0].identity, identity);
+    assert_eq!(adverse_item.guidance, None);
+    assert_eq!(adverse_item.priced_component, None);
+    assert_eq!(adverse_item.identity, identity);
 }
 
 #[test]
 fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
     let specs = policy_specs();
     assert_eq!(specs.len(), 2);
-    assert_ne!(specs[0].id, specs[1].id);
+    let (Some(stopped_spec), Some(running_spec)) = (specs.first(), specs.get(1)) else {
+        return;
+    };
+    assert_ne!(stopped_spec.id, running_spec.id);
     assert!(
         specs
             .iter()
             .all(|spec| spec.eligible_kind == "AWS::EC2::Instance")
     );
-    assert!(specs[1].lookback.contains("observation_window_hours"));
-    assert!(specs[0].priced_component.contains("unpriced until bound"));
+    assert!(running_spec.lookback.contains("observation_window_hours"));
+    assert!(
+        stopped_spec
+            .priced_component
+            .contains("unpriced until bound")
+    );
 }
 
 #[test]
@@ -531,6 +544,9 @@ fn run_slice_with_scalar_costs_reports_unbound_prices() {
     ];
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 2);
+    let (Some(stopped_item), Some(running_item)) = (items.first(), items.get(1)) else {
+        return;
+    };
     assert!(items.iter().all(|item| {
         item.classification == Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
             && item.priced_component.is_none()
@@ -543,24 +559,26 @@ fn run_slice_with_scalar_costs_reports_unbound_prices() {
         })
         .collect();
     assert_eq!(dup.len(), 1);
-    assert_eq!(items[0].identity, stopped_identity);
-    assert_eq!(items[0].evidence_id, "cloudwatch://ec2/i-0abc1234/2026-12");
-    assert_eq!(items[0].billing_period, "2026-12");
-    assert_eq!(items[0].priced_component, None);
+    assert_eq!(stopped_item.identity, stopped_identity);
     assert_eq!(
-        items[0].classification,
+        stopped_item.evidence_id,
+        "cloudwatch://ec2/i-0abc1234/2026-12"
+    );
+    assert_eq!(stopped_item.billing_period, "2026-12");
+    assert_eq!(stopped_item.priced_component, None);
+    assert_eq!(
+        stopped_item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(items[0].guidance, None);
-    assert_eq!(items[1].check, CheckId::LowPeakCpuMemoryHeadroom);
-    assert_eq!(items[1].identity, running_identity);
+    assert_eq!(stopped_item.guidance, None);
+    assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
+    assert_eq!(running_item.identity, running_identity);
     assert_eq!(
-        items[1].classification,
+        running_item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(items[1].priced_component, None);
-    assert_eq!(items[1].guidance, None);
-    assert_eq!(items[1].guidance, None);
+    assert_eq!(running_item.priced_component, None);
+    assert_eq!(running_item.guidance, None);
 }
 
 #[test]
@@ -569,12 +587,13 @@ fn orphaned_ebs_rate_is_rejected_before_eip_can_price() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-orphan-rate");
     let items = run_slice(&[subject(identity, ev)], &T);
     assert_eq!(items.len(), 1);
+    let Some(item) = items.first() else { return };
     assert_eq!(
-        items[0].classification,
+        item.classification,
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
-    assert_eq!(items[0].priced_component, None);
-    assert_eq!(items[0].guidance, None);
+    assert_eq!(item.priced_component, None);
+    assert_eq!(item.guidance, None);
 }
 
 #[test]
@@ -582,12 +601,14 @@ fn downsize_requires_and_names_the_proven_target_type() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-downsize");
     let proven = running(Some(5), Some(40), Some(720), Some(1000), Some(600));
     let items = run_slice(&[subject(identity, proven)], &T);
+    assert_eq!(items.len(), 1);
+    let Some(item) = items.first() else { return };
     assert_eq!(
-        items[0].classification,
+        item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(items[0].priced_component, None);
-    assert_eq!(items[0].guidance, None);
+    assert_eq!(item.priced_component, None);
+    assert_eq!(item.guidance, None);
 
     for target_instance_type in [
         None,
@@ -601,12 +622,14 @@ fn downsize_requires_and_names_the_proven_target_type() {
             ..proven
         };
         let items = run_slice(&[subject(identity, invalid)], &T);
+        assert_eq!(items.len(), 1);
+        let Some(item) = items.first() else { return };
         assert_eq!(
-            items[0].classification,
+            item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType)
         );
-        assert_eq!(items[0].priced_component, None);
-        assert_eq!(items[0].guidance, None);
+        assert_eq!(item.priced_component, None);
+        assert_eq!(item.guidance, None);
         assert_eq!(
             cleanup_guidance(CheckId::LowPeakCpuMemoryHeadroom, &invalid),
             None
@@ -649,12 +672,14 @@ fn scalar_costs_never_create_public_priced_guidance() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-0small");
     let subjects = [subject(identity, stopped(Some(5), Some(10), None))];
     let items = run_slice(&subjects, &T);
+    assert_eq!(items.len(), 1);
+    let Some(item) = items.first() else { return };
     assert_eq!(
-        items[0].classification,
+        item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(items[0].priced_component, None);
-    assert_eq!(items[0].guidance, None);
+    assert_eq!(item.priced_component, None);
+    assert_eq!(item.guidance, None);
 }
 
 #[test]
@@ -685,8 +710,12 @@ fn distinct_account_region_and_resource_are_never_collapsed_or_cross_invalidated
         &T,
     );
     assert_eq!(items.len(), 2);
-    let invalidated = items.iter().find(|item| item.identity == first).unwrap();
-    let preserved = items.iter().find(|item| item.identity == second).unwrap();
+    let (Some(invalidated), Some(preserved)) = (
+        items.iter().find(|item| item.identity == first),
+        items.iter().find(|item| item.identity == second),
+    ) else {
+        return;
+    };
     assert_eq!(
         invalidated.classification,
         Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)

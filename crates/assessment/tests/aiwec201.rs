@@ -116,9 +116,11 @@ proptest! {
             prop_assert_eq!(items.len(), 2);
             prop_assert_eq!(consumer.current(), items);
 
-            let stopped_result = items.iter()
-                .find(|item| item.identity.resource_id == "i-stopped")
-                .expect("bounded stopped observation remains eligible");
+            let Some(stopped_result) = items.iter()
+                .find(|item| item.identity.resource_id == "i-stopped") else {
+                prop_assert!(false, "bounded stopped observation remains eligible");
+                continue;
+            };
             prop_assert_eq!(stopped_result.check_id, "wec201.stopped_with_attached_charges");
             prop_assert_eq!(stopped_result.identity, identity("i-stopped"));
             prop_assert_eq!(stopped_result.evidence_id, "stop-property");
@@ -132,9 +134,11 @@ proptest! {
             prop_assert_eq!(stopped_result.savings, None);
             prop_assert_eq!(stopped_result.guidance, None);
 
-            let running_result = items.iter()
-                .find(|item| item.identity.resource_id == "i-running")
-                .expect("bounded running observation remains eligible");
+            let Some(running_result) = items.iter()
+                .find(|item| item.identity.resource_id == "i-running") else {
+                prop_assert!(false, "bounded running observation remains eligible");
+                continue;
+            };
             prop_assert_eq!(running_result.check_id, "wec201.low_peak_cpu_memory_headroom");
             prop_assert_eq!(running_result.identity, identity("i-running"));
             prop_assert_eq!(running_result.evidence_id, "run-property");
