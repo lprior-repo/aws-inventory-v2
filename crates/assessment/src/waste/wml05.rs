@@ -330,6 +330,22 @@ impl WmlBinding {
     }
 }
 
+#[cfg(not(inventory_verus))]
+fn aws_resource_kind_matches_check(check: CheckId, kind: &str) -> bool {
+    match check {
+        CheckId::UnusedInferenceComponent => kind == "AWS::SageMaker::InferenceComponent",
+        CheckId::OverprovisionedVectorCapacity => kind == "AWS::OpenSearch::Index",
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn evidence_kind_matches_check(check: CheckId, kind: ResourceKind) -> bool {
+    match check {
+        CheckId::UnusedInferenceComponent => kind == ResourceKind::InferenceComponent,
+        CheckId::OverprovisionedVectorCapacity => kind == ResourceKind::VectorIndex,
+    }
+}
+
 /// Canonical WML-specific evidence payload digest, stored in the real finding's
 /// evidence reference by the producer and recomputed by every consuming request.
 #[cfg(not(inventory_verus))]
@@ -724,7 +740,10 @@ pub fn classify_batch(
             evidence: input.evidence,
             classification,
         };
-        let binding_valid = payload_matches && finding_for_result(view, &result).is_some();
+        let binding_valid = payload_matches
+            && aws_resource_kind_matches_check(input.check, input.binding.resource.kind.as_str())
+            && evidence_kind_matches_check(input.check, input.evidence.resource_kind)
+            && finding_for_result(view, &result).is_some();
         if !binding_valid {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
@@ -887,6 +906,7 @@ fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
 #[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &WmlResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
+        && aws_resource_kind_matches_check(result.check, finding.resource().kind.as_str())
         && result.binding.matches_identity(finding)
 }
 

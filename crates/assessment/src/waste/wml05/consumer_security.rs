@@ -394,6 +394,63 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
 }
 
 #[test]
+fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() {
+    let key =
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-foreign").expect("resource key");
+    let foreign_finding = wml_finding(
+        b"wml04.unused_inference_component",
+        "ic-foreign",
+        b"cw://sagemaker",
+        AmountBasis::Gross { usd_micros: 10_000_000 },
+        31,
+        17,
+    )
+    .expect("foreign-policy finding");
+    let keys = [key];
+    let findings = [&foreign_finding];
+    let view = view_for(&findings, &keys).expect("foreign-policy view");
+    let input = component_input("ic-foreign", 10);
+    let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
+
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert!(recommendations(&view, &assessment).is_empty());
+    assert!(current_recommendations(&view, &assessment).is_empty());
+}
+
+#[test]
+fn check_cannot_bind_to_a_different_aws_resource_kind() {
+    let key = wml_resource("AWS::EC2::Instance", "ic-foreign-kind").expect("EC2 key");
+    let input = captured_input(
+        CheckId::UnusedInferenceComponent,
+        "AWS::EC2::Instance",
+        "ic-foreign-kind",
+        "cw://sagemaker",
+        31,
+        17,
+        component_ev(true, 0, 10, 14, 45),
+    );
+    let finding = wml_finding_for_input(&input).expect("wrong-kind finding");
+    let keys = [key];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("wrong-kind view");
+    let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
+
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    assert!(assessment.publication().is_empty());
+    assert!(current_recommendations(&view, &assessment).is_empty());
+}
+
+#[test]
 fn same_id_cross_region_and_kind_cannot_transfer_finding() {
     let key =
         wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
