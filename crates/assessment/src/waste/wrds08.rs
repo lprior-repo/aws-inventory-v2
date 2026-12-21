@@ -536,29 +536,6 @@ impl PriceEvidence {
             && self.effective_date != (0, 0, 0)
             && effective_date_not_after_source(self.effective_date, self.source_date)
     }
-
-    /// Fabricated verifier-only witness. Its fields model an accepted quote for
-    /// classification proofs; this does not prove the runtime AWS resolver or its producer.
-    #[cfg(inventory_verus)]
-    pub const fn trusted_quote_witness() -> Self {
-        Self {
-            resource_digest: [7; 32],
-            region_digest: [8; 32],
-            source_digest: [9; 32],
-            source_date: (2026, 1, 1),
-            effective_date: (2026, 1, 1),
-            effective_at: 1_767_225_600,
-            effective_until: None,
-            identity_verified: true,
-            currency: *b"USD",
-            storage_type: StorageType::Gp3,
-            database_engine: DatabaseEngine::MySql,
-            deployment: Deployment::Instance,
-            scope_digest: [10; 32],
-            unit: PriceUnit::GbMonth,
-            usd_micros_per_unit: Some(1_000_000),
-        }
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -618,7 +595,8 @@ pub const POLICY: PolicySpec = PolicySpec {
     expiry_threshold_seconds: EXPIRY_THRESHOLD_SECONDS,
     lookback_seconds: LOOKBACK_SECONDS,
     exclusions: "active/not-yet-expired clone, dependent resources, protected DB, active retention",
-    remediation: "review the clone and dependencies, then remove only if unprotected and retention has ended",
+    remediation:
+        "review the clone and dependencies, then remove only if unprotected and retention has ended",
     monthly_threshold_micros: MONTHLY_THRESHOLD_MICROS,
 };
 
@@ -676,6 +654,149 @@ pub enum Classification {
 /// Pure single-subject boundary. Missing evidence is unknown, and an active
 /// counterexample or dependency is explicitly ineligible. No result is cached.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    if evidence.kind != ResourceKind::TemporaryRdsClone {
+        result == Classification::NotEligible
+    } else {
+        match evidence.resource_digest {
+            None => result == Classification::NotAssessed(NotAssessedReason::MissingResourceIdentity),
+            Some(resource) => match evidence.region_digest {
+                None => result == Classification::NotAssessed(NotAssessedReason::MissingRegion),
+                Some(region) => match evidence.state {
+                    None => result == Classification::NotAssessed(NotAssessedReason::MissingLifecycle),
+                    Some(state) => if state != DbState::Available {
+                        result == Classification::NotEligible
+                    } else {
+                        match evidence.clone_marker {
+                            None => result == Classification::NotAssessed(NotAssessedReason::MissingCloneMarker),
+                            Some(marker) => if marker.source != CloneMarkerSource::TemporaryCloneTag {
+                                result == Classification::NotAssessed(NotAssessedReason::MissingCloneMarker)
+                            } else if !marker.is_temporary_clone {
+                                result == Classification::NotEligible
+                            } else {
+                                match evidence.expiry {
+                                    None => result == Classification::NotAssessed(NotAssessedReason::MissingExpiry),
+                                    Some(expiry) => if expiry.source != ExpirySource::TemporaryCloneExpiresAtTag {
+                                        result == Classification::NotAssessed(NotAssessedReason::MissingExpiry)
+                                    } else {
+                                        match evidence.observation {
+                                            None => result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+                                            Some(interval) => if interval.started_at > interval.ended_at || !interval.complete {
+                                                result == Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+                                            } else {
+                                                match interval.ended_at as int - interval.started_at as int {
+                                                    span if span < i64::MIN as int || span > i64::MAX as int =>
+                                                        result == Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+                                                    span => if span < LOOKBACK_SECONDS as int
+                                                        || expiry.observed_at > interval.started_at
+                                                        || expiry.observed_through < interval.ended_at {
+                                                        result == Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
+                                                    } else if expiry.expires_at > interval.ended_at {
+                                                        result == Classification::NotEligible
+                                                    } else {
+                                                        match interval.ended_at as int - expiry.expires_at as int {
+                                                            age if age < i64::MIN as int || age > i64::MAX as int =>
+                                                                result == Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+                                                            age => if age < EXPIRY_THRESHOLD_SECONDS as int {
+                                                                result == Classification::NotEligible
+                                                            } else {
+                                                                match evidence.dependency_scope {
+                                                                    None => result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+                                                                    Some(scope) => if !scope.complete
+                                                                        || scope.resource_digest != resource
+                                                                        || scope.observed_through < interval.ended_at
+                                                                        || scope.scope_digest == [0; 32] {
+                                                                        result == Classification::NotAssessed(NotAssessedReason::InvalidDependencyScope)
+                                                                    } else if scope.dependent_count != 0 {
+                                                                        result == Classification::NotEligible
+                                                                    } else {
+                                                                        match evidence.allocated_storage_gib {
+                                                                            None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity),
+                                                                            Some(quantity) => match evidence.storage_type {
+                                                                                None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageType),
+                                                                                Some(storage_type) => if quantity <= 0 {
+                                                                                    result == Classification::NotAssessed(NotAssessedReason::InvalidStorageQuantity)
+                                                                                } else {
+                                                                                    match evidence.deletion_protection {
+                                                                                        None => result == Classification::NotAssessed(NotAssessedReason::MissingProtectionObservation),
+                                                                                        Some(protected) => match evidence.retention_until {
+                                                                                            None => result == Classification::NotAssessed(NotAssessedReason::MissingRetentionObservation),
+                                                                                            Some(retention_until) => match price {
+                                                                                                None => result == Classification::NotAssessed(NotAssessedReason::MissingPrice),
+                                                                                                Some(price) => if !price.identity_verified
+                                                                                                    || price.resource_digest != resource
+                                                                                                    || price.region_digest != region
+                                                                                                    || price.unit != PriceUnit::GbMonth
+                                                                                                    || price.storage_type != storage_type
+                                                                                                    || price.currency != *b"USD"
+                                                                                                    || price.source_digest == [0; 32]
+                                                                                                    || price.source_date == (0, 0, 0)
+                                                                                                    || price.effective_date == (0, 0, 0)
+                                                                                                    || !(price.effective_date.0 < price.source_date.0
+                                                                                                        || (price.effective_date.0 == price.source_date.0 && price.effective_date.1 < price.source_date.1)
+                                                                                                        || (price.effective_date.0 == price.source_date.0 && price.effective_date.1 == price.source_date.1 && price.effective_date.2 <= price.source_date.2))
+                                                                                                    || !(price.effective_at <= interval.ended_at
+                                                                                                        && match price.effective_until {
+                                                                                                            Some(end) => interval.ended_at < end,
+                                                                                                            None => true,
+                                                                                                        })
+                                                                                                    || price.scope_digest != scope.scope_digest
+                                                                                                    || evidence.database_engine != Some(price.database_engine)
+                                                                                                    || evidence.deployment != Some(price.deployment) {
+                                                                                                    result == Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
+                                                                                                } else {
+                                                                                                    match price.usd_micros_per_unit {
+                                                                                                        None => result == Classification::NotAssessed(NotAssessedReason::MissingPrice),
+                                                                                                        Some(rate) => if rate <= 0 {
+                                                                                                            result == Classification::NotAssessed(NotAssessedReason::InvalidPrice)
+                                                                                                        } else {
+                                                                                                            match quantity as int * rate as int {
+                                                                                                                product if product < i128::MIN as int || product > i128::MAX as int =>
+                                                                                                                    result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                                                                                                product if product < MONTHLY_THRESHOLD_MICROS as int =>
+                                                                                                                    result matches Classification::BelowThreshold { monthly_cost_micros }
+                                                                                                                        && monthly_cost_micros as int == product,
+                                                                                                                product => if protected {
+                                                                                                                    result matches Classification::Priced { monthly_savings_micros, guidance }
+                                                                                                                        && monthly_savings_micros as int == product
+                                                                                                                        && guidance == Guidance::BlockedByProtection
+                                                                                                                } else if retention_until > interval.ended_at {
+                                                                                                                    result matches Classification::Priced { monthly_savings_micros, guidance }
+                                                                                                                        && monthly_savings_micros as int == product
+                                                                                                                        && guidance == Guidance::BlockedByRetention
+                                                                                                                } else {
+                                                                                                                    result matches Classification::Priced { monthly_savings_micros, guidance }
+                                                                                                                        && monthly_savings_micros as int == product
+                                                                                                                        && guidance == Guidance::ReviewAndCleanupEligible
+                                                                                                                }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+))]
 pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classification {
     if evidence.kind != ResourceKind::TemporaryRdsClone {
         return Classification::NotEligible;

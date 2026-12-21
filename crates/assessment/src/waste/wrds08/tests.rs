@@ -57,8 +57,8 @@ fn resolved_consumer(
     currency: crate::prices::p01::Currency,
 ) -> ConsumerAssessment {
     use crate::prices::p01::PriceDate;
-    use crate::prices::p02::{PriceInstant, ingest_offer_file};
-    use crate::prices::rate::{RateQuery, resolve_rate};
+    use crate::prices::p02::{ingest_offer_file, PriceInstant};
+    use crate::prices::rate::{resolve_rate, RateQuery};
     use inventory_fleet_core::Partition;
     let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
     let date = test_ok(PriceDate::parse("2026-03-01"));
@@ -565,8 +565,8 @@ fn future_intraday_index_publication_is_rejected_at_same_date() {
     test_some(input.evidence.dependency_scope.as_mut()).observed_through = 1_805_158_800;
     let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
     use crate::prices::p01::PriceDate;
-    use crate::prices::p02::{PriceInstant, ingest_offer_file};
-    use crate::prices::rate::{RateQuery, resolve_rate};
+    use crate::prices::p02::{ingest_offer_file, PriceInstant};
+    use crate::prices::rate::{resolve_rate, RateQuery};
     use inventory_fleet_core::Partition;
 
     let quote = resolved_consumer(input, crate::prices::p01::Currency::USD);
