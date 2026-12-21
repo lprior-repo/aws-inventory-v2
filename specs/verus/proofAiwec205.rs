@@ -96,6 +96,20 @@ fn asg_excess_is_unit_evidence_only() {
     });
 }
 
+/// ASG scope rejection and recovery are tied to the production classifier; the
+/// recovered result carries unit evidence only and has no priced outcome variant.
+fn asg_scope_recovery_remains_unpriced() {
+    let rejected = decision::classify(asg_input(6, 2, false));
+    assert(rejected == Outcome::NotAssessed(Reason::IncompleteDependencyScope));
+    let recovered = decision::classify(asg_input(6, 2, true));
+    assert(recovered == Outcome::AsgExcess {
+        min_size: 6,
+        peak_in_service: 2,
+        lookback_days: 30,
+        excess_units: 4,
+    });
+}
+
 /// Both production decisions return unit evidence rather than a priced outcome.
 fn both_qualifying_decisions_are_unpriced_unit_only() {
     let reservation = decision::classify(reservation_input(true));

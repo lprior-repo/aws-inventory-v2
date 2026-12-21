@@ -188,6 +188,8 @@ pub struct ReportEvidence {
     pub signal: Option<SignalEvidence>,
     pub excess_units: Option<i128>,
     pub unpriced_reason: Option<UnpricedReason>,
+    pub not_assessed_reason: Option<NotAssessedReason>,
+    pub exclusion: Option<Exclusion>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -359,15 +361,20 @@ pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
 }
 
 fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
-    let (state, signal, excess_units, unpriced_reason) = match assessment.outcome {
-        Outcome::Unpriced { evidence, excess_units, reason } => {
-            (ReportState::Unpriced, Some(evidence), Some(excess_units), Some(reason))
-        }
-        Outcome::NotAssessed(_) => (ReportState::NotAssessed, None, None, None),
-        Outcome::NoMatch => (ReportState::NoMatch, None, None, None),
-        Outcome::NotEligible => (ReportState::NotEligible, None, None, None),
-        Outcome::Excluded(_) => (ReportState::Excluded, None, None, None),
-    };
+    let (state, signal, excess_units, unpriced_reason, not_assessed_reason, exclusion) =
+        match assessment.outcome {
+            Outcome::Unpriced { evidence, excess_units, reason } => (
+                ReportState::Unpriced, Some(evidence), Some(excess_units), Some(reason), None, None,
+            ),
+            Outcome::NotAssessed(reason) => (
+                ReportState::NotAssessed, None, None, None, Some(reason), None,
+            ),
+            Outcome::NoMatch => (ReportState::NoMatch, None, None, None, None, None),
+            Outcome::NotEligible => (ReportState::NotEligible, None, None, None, None, None),
+            Outcome::Excluded(reason) => (
+                ReportState::Excluded, None, None, None, None, Some(reason),
+            ),
+        };
     ReportEvidence {
         subject_id: assessment.subject_id,
         policy_id: assessment.id,
@@ -375,6 +382,8 @@ fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
         signal,
         excess_units,
         unpriced_reason,
+        not_assessed_reason,
+        exclusion,
     }
 }
 
