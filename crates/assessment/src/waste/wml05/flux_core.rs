@@ -1,3 +1,6 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
 pub(crate) fn priced_at_threshold(cost: i128, threshold: i128) -> bool {
     cost > 0 && cost >= threshold
