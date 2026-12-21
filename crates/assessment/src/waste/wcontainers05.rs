@@ -282,8 +282,9 @@ pub fn assess_current<'a>(
         .map_err(AssessError::AllocationFailed)?;
     for (index, observation) in observations.iter().copied().enumerate() {
         let identity = observation.identity();
-        if observations[..index]
+        if observations
             .iter()
+            .take(index)
             .any(|prior| prior.identity() == identity)
         {
             continue;
@@ -792,10 +793,22 @@ mod projection_tests {
                 micro_usd_per_unit_hour: 1_000_000,
             }];
 
-            let assessments = assess_current(&observations, &prices, NOW)
-                .expect("bounded generated observations must be assessed");
-            let report = assess_report(&observations, &prices, NOW)
-                .expect("bounded generated observations must produce a report");
+            let assessments = match assess_current(&observations, &prices, NOW) {
+                Ok(assessments) => assessments,
+                Err(error) => {
+                    return Err(proptest::test_runner::TestCaseError::fail(format!(
+                        "bounded generated observations were rejected: {error:?}"
+                    )));
+                }
+            };
+            let report = match assess_report(&observations, &prices, NOW) {
+                Ok(report) => report,
+                Err(error) => {
+                    return Err(proptest::test_runner::TestCaseError::fail(format!(
+                        "bounded generated observations did not produce a report: {error:?}"
+                    )));
+                }
+            };
             prop_assert_eq!(assessments.len(), kinds.len());
             prop_assert_eq!(report.items.len(), kinds.len());
             for (index, is_task) in kinds.iter().enumerate() {
@@ -805,8 +818,22 @@ mod projection_tests {
                     "wcontainers05.underutilized_ecs_cpu"
                 };
                 let expected_subject = format!("generated-subject-{index}");
-                let current = assessments.get(index).expect("one result per unique identity");
-                let reported = report.items.get(index).expect("report preserves all results");
+                let current = match assessments.get(index) {
+                    Some(current) => current,
+                    None => {
+                        return Err(proptest::test_runner::TestCaseError::fail(
+                            "assessment omitted a unique input identity",
+                        ));
+                    }
+                };
+                let reported = match report.items.get(index) {
+                    Some(reported) => reported,
+                    None => {
+                        return Err(proptest::test_runner::TestCaseError::fail(
+                            "report omitted a unique input identity",
+                        ));
+                    }
+                };
                 prop_assert_eq!(current.policy_id, expected_id);
                 prop_assert_eq!(reported.policy_id, expected_id);
                 prop_assert_eq!(current.subject, expected_subject.as_str());
