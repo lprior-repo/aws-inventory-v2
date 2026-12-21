@@ -1,5 +1,11 @@
 use super::*;
 
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
+};
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_core::inventory::{AccountId, ResourceId};
+
 #[test]
 fn deployed_ws305_batch_builds_the_public_report() -> Result<(), Box<dyn Error>> {
     let resource = resource_key(
