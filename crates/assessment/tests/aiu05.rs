@@ -2,11 +2,25 @@ use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, Snapsh
 use inventory_assessment::maps::inherited_ownership::{
     InheritedOwnershipPublication, InheritedOwnershipQuery, InheritedOwnershipStatus,
 };
-use inventory_assessment::ownership::app::ServiceId;
+use inventory_assessment::ownership::app::{
+    ApplicationId, ApplicationMembershipInput, ApprovedMapping, CatalogCoverage, CatalogEntry,
+    EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef, group_applications,
+};
 use inventory_assessment::ownership::report::{CoverageAsset, CoverageClass, OwnershipReport};
+use inventory_assessment::report::compose::compose_report_with_ownership;
+use inventory_assessment::report::filter::{ReportFilter, ResourceMetadata};
+use inventory_assessment::report::ownership_coverage::OwnershipCoverageBinding;
+use inventory_assessment::report::redaction::RedactionPolicy;
+use inventory_assessment::report::template::Template;
+use inventory_assessment::evidence::fact::Eligibility;
+use inventory_assessment::evidence::view::{
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
+};
+
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_assessment::ownership::u02::{
-    DirectOwnerQuery, OwnerId, SourceRef, TagKey, TagObservationRef,
+    DirectOwnerQuery, OwnerId, TagKey, TagObservationRef,
 };
 use inventory_assessment::ownership::u03::{
     AccountClass, AllowedRelation, DirectoryScope, InheritanceEdge, InheritanceRelation,
@@ -154,11 +168,99 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         shared_opt_in: None,
         ..good
     };
+    let unowned_query = InheritedOwnershipQuery {
+        account_class: AccountClass::Dedicated,
+        edges: &[],
+        directory_facts: &[],
+        shared_opt_in: None,
+        ..good
+    };
     let mut publication = InheritedOwnershipPublication::default();
     publication.replace(&graph, &good)?;
     let accepted = publication.get().expect("accepted view").clone();
     assert_eq!(accepted.status(), InheritedOwnershipStatus::Assigned);
     let service_id = ServiceId::parse("payments")?;
+    let app_id = ApplicationId::parse("app:payments")?;
+    let catalog_id = ServiceCatalogId::parse("catalog:payments")?;
+    let app_source = SourceRef::parse("catalog:payments")?;
+    let declaration = CatalogEntry::new(
+        catalog_id.clone(),
+        service_id.clone(),
+        app_id.clone(),
+        None,
+        app_source.clone(),
+    );
+    let mapping = ApprovedMapping::new(
+        "mapping:payments".to_owned(),
+        app_id,
+        service_id.clone(),
+        None,
+        app_source,
+        true,
+    )?;
+    let membership = ApplicationMembershipInput::new(
+        service.clone(),
+        "payments-service".to_owned(),
+        vec![declaration.clone()],
+        vec![mapping],
+        vec![],
+        EvidenceCoverage::Complete,
+        EvidenceCoverage::Complete,
+    )?;
+    let app_catalog = ServiceCatalogRef::new(
+        catalog_id,
+        vec![declaration],
+        CatalogCoverage::Complete,
+    )?;
+    let application_groups = group_applications(
+        &[membership],
+        &app_catalog,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+    let service_group = application_groups.groups().first().ok_or("missing service group")?;
+    let inventory_coverage = [ResourceCoverageEvidence::new(
+        &service,
+        Eligibility::Eligible,
+        true,
+        b"inventory://service",
+    )];
+    let mut report_builder = ViewBuilder::new();
+    report_builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
+        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        resource_coverage: &inventory_coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &[],
+        scope_explanations: &[],
+        observed_at_ms: 1,
+    })?;
+    let report_view = report_builder.finish();
+    let metadata = [ResourceMetadata::new(&service, Some(&service_id), None)];
+    let report_accounts = [service.account.clone()];
+    let report_resources = [service.id.clone()];
+    let redaction = RedactionPolicy::new(&report_accounts, &report_resources, &[]);
+    let inventory_template = Template::parse(&["inventory"])?;
+    let accepted_binding = OwnershipCoverageBinding::from_group(
+        &service,
+        service_group,
+        true,
+        publication.get(),
+    )?;
+    let composed = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &metadata,
+        &redaction,
+        &[accepted_binding],
+    )?;
+    let composed_coverage = composed.ownership_coverage().ok_or("missing ownership coverage")?;
     let accepted_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,
@@ -190,6 +292,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + accepted_report.coverage().total.not_assigned
     );
     let rendered = accepted_report.render();
+    assert_eq!(composed_coverage, rendered);
     assert!(
         rendered.contains(
             "service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"
@@ -215,6 +318,13 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         .expect("failed read has an explicit outcome");
     assert_eq!(failed.status(), InheritedOwnershipStatus::Unknown);
     assert!(failed.owner().is_none());
+    let adverse_binding = OwnershipCoverageBinding::from_group(
+        &service, service_group, true, publication.get(),
+    )?;
+    let adverse_composed = compose_report_with_ownership(
+        &report_view, &inventory_template, ReportFilter::default(), &metadata, &redaction,
+        &[adverse_binding],
+    )?;
     let adverse_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,
@@ -233,10 +343,18 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + adverse_report.coverage().total.not_assigned
     );
     let adverse_rendered = adverse_report.render();
+    assert_eq!(adverse_composed.ownership_coverage(), Some(adverse_rendered.as_str()));
     assert!(adverse_rendered.contains("service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=0/1(0.00%)\tconflicting=0/1(0.00%)\tunmapped=0/1(0.00%)\tunavailable=1/1(100.00%)"));
     assert!(!adverse_rendered.contains("\nteam\t"));
 
     publication.replace(&graph, &good)?;
+    let recovered_binding = OwnershipCoverageBinding::from_group(
+        &service, service_group, true, publication.get(),
+    )?;
+    let recovered_composed = compose_report_with_ownership(
+        &report_view, &inventory_template, ReportFilter::default(), &metadata, &redaction,
+        &[recovered_binding],
+    )?;
     let recovered_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,
@@ -244,6 +362,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         ownership: publication.get(),
     }]);
     assert_eq!(recovered_report.render(), rendered);
+    assert_eq!(recovered_composed.ownership_coverage(), Some(rendered.as_str()));
 
     publication.replace(&graph, &conflicting_query)?;
     let conflict = publication
@@ -350,6 +469,21 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             "team\t\"team-blue\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"
         )
     );
+    publication.replace(&graph, &unowned_query)?;
+    let unowned = publication.get().ok_or("unowned view missing")?;
+    assert_eq!(unowned.status(), InheritedOwnershipStatus::Unowned);
+    assert!(unowned.owner().is_none());
+    let unowned_binding = OwnershipCoverageBinding::from_group(
+        &service, service_group, true, publication.get(),
+    )?;
+    let unowned_composed = compose_report_with_ownership(
+        &report_view, &inventory_template, ReportFilter::default(), &metadata, &redaction,
+        &[unowned_binding],
+    )?;
+    let unowned_coverage = unowned_composed.ownership_coverage().ok_or("unowned report missing")?;
+    assert!(unowned_coverage.contains("unmapped=1/1(100.00%)"));
+    assert!(!unowned_coverage.contains("team\t"));
+
     publication.replace(&graph, &not_assigned_query)?;
     let not_assigned = publication
         .get()
@@ -410,9 +544,41 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     );
     let empty_report = OwnershipReport::from_assets(&[]);
     let empty = empty_report.coverage();
+    let empty_view = ViewBuilder::new().finish();
+    let empty_composed = compose_report_with_ownership(
+        &empty_view, &Template::empty(), ReportFilter::default(), &[], &redaction, &[],
+    )?;
+    let empty_rendered = empty_composed.ownership_coverage().ok_or("empty coverage missing")?;
+    assert!(empty_rendered.contains("denominator=0\tknown=N/A"));
     assert!(empty_report.render().contains("denominator=0\tknown=N/A"));
     assert_eq!(empty.services.len(), 0);
     assert_eq!(empty.teams.len(), 0);
     assert_eq!(empty.total.rate(CoverageClass::Known), None);
+    let mismatched = OwnershipCoverageBinding::from_group(
+        &owner_resource, service_group, true, Some(unowned),
+    );
+    assert!(matches!(
+        mismatched,
+        Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ResourceOutsideServiceGroup)
+    ));
+    let unrelated_query = InheritedOwnershipQuery {
+        resource: &owner_resource,
+        account_class: AccountClass::Dedicated,
+        edges: &[],
+        direct_owner_queries: &[],
+        directory_facts: &[],
+        shared_opt_in: None,
+        ..good
+    };
+    let unrelated_view = inventory_assessment::maps::inherited_ownership::InheritedOwnershipView::resolve(
+        &graph, &unrelated_query,
+    )?;
+    let mismatched_ownership = OwnershipCoverageBinding::from_group(
+        &service, service_group, true, Some(&unrelated_view),
+    );
+    assert!(matches!(
+        mismatched_ownership,
+        Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::OwnershipResourceMismatch)
+    ));
     Ok(())
 }
