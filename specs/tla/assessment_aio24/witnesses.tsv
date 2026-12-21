@@ -9,6 +9,7 @@ AssessmentAio24.happy.expect-violation.cfg	12	Invariant NotReachedHappy is viola
 AssessmentAio24.inclusive-support-end.expect-violation.cfg	12	Invariant NotReachedInclusiveSupportEnd is violated.
 AssessmentAio24.minor-support-end.expect-violation.cfg	12	Invariant NotReachedMinorSupportEnd is violated.
 AssessmentAio24.minor-upgrade-boundary.expect-violation.cfg	12	Invariant NotReachedMinorUpgradeBoundary is violated.
+AssessmentAio24.no-charge-before-boundary.expect-violation.cfg	12	Invariant NotReachedNoChargeBeforeBoundary is violated with no published price, total, or charges.
 AssessmentAio24.minor-upgrade-edge.expect-violation.cfg	12	Invariant NotReachedMinorUpgradeEdge is violated.
 AssessmentAio24.not-enrolled.expect-violation.cfg	12	Invariant NotReachedNotEnrolled is violated.
 AssessmentAio24.rate-gap.expect-violation.cfg	12	Invariant NotReachedRateGap is violated.

@@ -206,6 +206,12 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
         )?;
         assert_eq!(recovered_json["rds_extended_support"]["status"], "charged");
         assert_eq!(recovered_json["rds_extended_support"]["total"]["amount"], "0.2000000000");
+        assert_eq!(accepted_json["rds_extended_support"]["charges"].as_array().map(Vec::len), Some(1));
+        assert_eq!(recovered_json["rds_extended_support"]["charges"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            recovered_json["rds_extended_support"]["charges"][0],
+            accepted_json["rds_extended_support"]["charges"][0],
+        );
         assert_eq!(accepted.lifecycle(), recovered.lifecycle());
         Ok(())
     })

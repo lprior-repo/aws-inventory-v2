@@ -7,11 +7,11 @@ vars == <<phase, scenario, enrollmentState, boundaryPassed, supportEnd, minorSup
 Phases == {"ready", "checking", "priced", "published", "conditional", "not-eligible", "rejected"}
 EnrollmentStates == {"none", "enrolled", "not-enrolled", "unknown"}
 Scenarios == {"none", "happy", "unknown-enrollment", "not-enrolled",
-              "before-boundary", "support-end", "undercovered", "tier-gap", "rate-gap",
-              "wrong-tier", "bad-item", "recovery", "edge", "disconnected", "bounded",
+              "before-boundary", "pre-boundary-no-charge", "edge", "support-end", "undercovered", "tier-gap", "rate-gap",
+              "wrong-tier", "bad-item", "recovery", "disconnected", "bounded",
               "inclusive-support-end", "date-break", "minor-upgrade-edge", "minor-upgrade-boundary",
               "minor-support-end"}
-InitialScenarios == {"happy", "not-enrolled", "before-boundary", "support-end", "undercovered",
+InitialScenarios == {"happy", "not-enrolled", "before-boundary", "pre-boundary-no-charge", "support-end", "undercovered",
                      "tier-gap", "rate-gap", "wrong-tier", "bad-item", "edge", "disconnected", "bounded",
                      "inclusive-support-end", "date-break", "minor-upgrade-edge", "minor-upgrade-boundary",
                      "minor-support-end"}
@@ -45,9 +45,10 @@ Begin(s) ==
   /\ phase' = "checking"
   /\ scenario' = s
   /\ enrollmentState' = IF s = "not-enrolled" THEN "not-enrolled" ELSE "enrolled"
-  /\ boundaryPassed' = (s # "before-boundary")
+  /\ boundaryPassed' = (s # "before-boundary" /\ s # "pre-boundary-no-charge")
   /\ supportEnd' = 20290630
-  /\ usageEnd' = IF s = "support-end" THEN 20290701
+  /\ usageEnd' = IF s = "pre-boundary-no-charge" THEN 20271231
+                 ELSE IF s = "support-end" THEN 20290701
                  ELSE IF s = "date-break" THEN 20290702
                  ELSE IF s \in {"minor-support-end", "minor-upgrade-boundary"} THEN 20290630
                  ELSE IF s = "minor-upgrade-edge" THEN 20271231
@@ -191,7 +192,7 @@ EligiblePublicationHasRealEvidence == published => scenario \in PricableScenario
 UnknownEnrollmentDoesNotEraseHistory == scenario = "unknown-enrollment" => lastAccepted
 RecoveryClearsAdverseState == scenario = "recovery" =>
   (phase = "checking" => ~published /\ ~priced /\ ~hasTotal /\ chargeCount = 0)
-NoChargeBeforeBoundary == ~boundaryPassed => ~priced /\ ~published
+NoChargeBeforeBoundary == ~boundaryPassed => ~priced /\ ~published /\ ~hasTotal /\ chargeCount = 0
 NoChargeAfterSupportEnd == scenario = "support-end" => ~priced /\ ~published
 NoChargeOnOrAfterRateDateGap == scenario = "rate-gap" => ~priced /\ ~published
 NoChargeOnOrAfterTierGap == scenario = "tier-gap" => ~priced /\ ~published
@@ -206,6 +207,10 @@ HappyOutcome == phase = "published" /\ scenario = "happy" /\ priced /\ published
 UnknownEnrollmentOutcome == phase = "conditional" /\ scenario = "unknown-enrollment" /\ lastAccepted /\ ~priced /\ ~published /\ ~hasTotal /\ chargeCount = 0
 NotEnrolledOutcome == phase = "not-eligible" /\ scenario = "not-enrolled" /\ ~priced
 BeforeBoundaryOutcome == phase = "conditional" /\ scenario = "before-boundary" /\ ~boundaryPassed /\ ~priced /\ ~published
+  /\ ~hasTotal /\ chargeCount = 0
+NoChargeBeforeBoundaryOutcome == phase = "conditional" /\ scenario = "pre-boundary-no-charge"
+  /\ enrollmentState = "enrolled" /\ ~boundaryPassed /\ ~priced /\ ~published
+  /\ ~hasTotal /\ chargeCount = 0
 UndercoveredOutcome == phase = "conditional" /\ scenario = "undercovered" /\ ~priced /\ ~published
 WrongTierOutcome == phase = "conditional" /\ scenario = "wrong-tier" /\ ~priced /\ ~published
 BadItemOutcome == phase = "conditional" /\ scenario = "bad-item" /\ ~priced /\ ~published
@@ -228,6 +233,7 @@ NotReachedMinorSupportEnd == ~MinorSupportEndOutcome
 NotReachedHappy == ~HappyOutcome
 NotReachedNotEnrolled == ~NotEnrolledOutcome
 NotReachedBeforeBoundary == ~BeforeBoundaryOutcome
+NotReachedNoChargeBeforeBoundary == ~NoChargeBeforeBoundaryOutcome
 
 SupportEndOutcome == phase = "conditional" /\ scenario = "support-end" /\ ~priced /\ ~published
 DateBreakOutcome == phase = "conditional" /\ scenario = "date-break" /\ ~priced /\ ~published
