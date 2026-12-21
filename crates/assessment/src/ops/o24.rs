@@ -25,12 +25,7 @@ pub const MAX_SUPPORT_SEGMENTS: usize = 64;
 pub const MAX_SUPPORT_TIERS: usize = 2;
 pub const MAX_SUPPORT_EVIDENCE_ID_BYTES: usize = MAX_SOURCE_ID_BYTES;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnrollmentState {
-    Enrolled,
-    NotEnrolled,
-    Unknown,
-}
+pub use decision::EnrollmentState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SupportEnrollment<'a> {
@@ -403,15 +398,15 @@ pub fn assess_extended_support<'a>(
     {
         return Err(AssessmentInputError::TooManyItems);
     }
-    match request.enrollment.state {
-        EnrollmentState::Unknown => return Ok(ExtendedSupportAssessment::Conditional {
+    match decision::enrollment_gate(request.enrollment.state) {
+        decision::EnrollmentGate::ConditionalOnly => return Ok(ExtendedSupportAssessment::Conditional {
             reason: ConditionalReason::EnrollmentUnknown,
             source_id: request.enrollment.source_id,
         }),
-        EnrollmentState::NotEnrolled => return Ok(ExtendedSupportAssessment::NotEligible {
+        decision::EnrollmentGate::NotEligible => return Ok(ExtendedSupportAssessment::NotEligible {
             source_id: request.enrollment.source_id,
         }),
-        EnrollmentState::Enrolled => {}
+        decision::EnrollmentGate::Eligible => {}
     }
     let lifecycle_ids = match validate_support_coverage(request)? {
         Ok(ids) => ids,
@@ -768,6 +763,10 @@ fn price_segment<'a>(
     };
     let total = price.priced().amount();
     if total.currency() != item_spec.currency { return Err(AssessmentInputError::ItemMismatch); }
+    let rate_dates = decision::rate_evidence_dates(
+        price.source().source_date(),
+        price.selected().rate().effective_interval().starts_at(),
+    );
     Ok(Some(SupportCharge {
         start: segment.start,
         end: segment.end,
@@ -776,9 +775,9 @@ fn price_segment<'a>(
         sku: price.selected().candidate().sku,
         rate_code: price.selected().rate().dimension_code(),
         usage_type: segment.tier_window.usage_type,
-        rate_source_date: price.priced().rate_date(),
+        rate_source_date: rate_dates.0,
         rate_source_sha256: *price.source().source_sha256(),
-        rate_effective_start: price.selected().rate().effective_interval().starts_at(),
+        rate_effective_start: rate_dates.1,
         rate_effective_end: price.selected().rate().effective_interval().ends_at(),
         enrollment_source_id: request.enrollment.source_id,
         lifecycle_source_ids: lifecycle_ids,

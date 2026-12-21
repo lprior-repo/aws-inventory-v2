@@ -2529,7 +2529,7 @@ fn decision_rejects_malformed_key_after_accepted_key_without_publication() {
 
 #[kani::proof]
 #[kani::unwind(32)]
-fn public_parser_rejects_unsupported_kinds_after_success_before_invalid_date() {
+fn public_parser_accepts_all_lifecycle_kinds_and_rejects_invalid_followup_dates() {
     let row = RdsCalendarRow {
         engine: "mysql",
         version: "8.4",
@@ -2539,44 +2539,47 @@ fn public_parser_rejects_unsupported_kinds_after_success_before_invalid_date() {
     };
     let expected_date = (2031, Month::April, 5);
     let Ok(admitted) = parse_rds_milestone(&row) else {
-        assert!(
-            false,
-            "supported row must be admitted before the unsupported kind"
-        );
+        assert!(false, "standard support row must be admitted");
         return;
     };
     let published =
         rds_calendar_projects_exactly(&[LifecycleSignal::Rds(&admitted)], [(&row, expected_date)]);
     assert!(published);
 
-    let block: bool = kani::any();
-    let bad_date: bool = kani::any();
-    let kind = if block {
-        MilestoneKind::Block
-    } else {
-        MilestoneKind::Deprecation
+    let kind_choice: u8 = kani::any();
+    let kind = match kind_choice & 3 {
+        0 => MilestoneKind::Deprecation,
+        1 => MilestoneKind::Block,
+        2 => MilestoneKind::StandardSupportEnd,
+        _ => MilestoneKind::ExtendedSupportEnd,
     };
+    let bad_date: bool = kani::any();
     let date = if bad_date { "2031-04-31" } else { row.date };
-    let rejected = parse_rds_milestone(&RdsCalendarRow { kind, date, ..row });
-    let expected_error = Err(LifecycleInputError::UnsupportedMilestoneKind);
-    assert_eq!(rejected, expected_error);
+    let candidate_row = RdsCalendarRow { kind, date, ..row };
+    let candidate = parse_rds_milestone(&candidate_row);
+    if bad_date {
+        assert_eq!(candidate, Err(LifecycleInputError::InvalidDate));
+    } else {
+        assert!(matches!(&candidate, Ok(milestone)
+            if is_exact_rds_milestone(milestone, &candidate_row, expected_date)));
+        let candidate_calendar_matches = match &candidate {
+            Ok(milestone) => rds_calendar_projects_exactly(
+                &[LifecycleSignal::Rds(milestone)],
+                [(&candidate_row, expected_date)],
+            ),
+            Err(_) => false,
+        };
+        assert!(candidate_calendar_matches);
+    }
     assert!(is_exact_rds_milestone(&admitted, &row, expected_date));
-
-    let rejected_after_publication = published && rejected == expected_error;
-    kani::cover!(
-        block && !bad_date && rejected_after_publication,
-        "Block rejected with a valid date"
-    );
-    kani::cover!(
-        block && bad_date && rejected_after_publication,
-        "Block rejection precedes invalid date"
-    );
-    kani::cover!(
-        !block && !bad_date && rejected_after_publication,
-        "Deprecation rejected with a valid date"
-    );
-    kani::cover!(
-        !block && bad_date && rejected_after_publication,
-        "Deprecation rejection precedes invalid date"
-    );
+    kani::cover!(published && !bad_date && kind == MilestoneKind::Deprecation,
+        "deprecation accepted with published date after success");
+    kani::cover!(published && !bad_date && kind == MilestoneKind::Block,
+        "block accepted with published date after success");
+    kani::cover!(published && bad_date && kind == MilestoneKind::Deprecation
+        && candidate == Err(LifecycleInputError::InvalidDate),
+        "deprecation invalid date rejected after success");
+    kani::cover!(published && bad_date && kind == MilestoneKind::Block
+        && candidate == Err(LifecycleInputError::InvalidDate),
+        "block invalid date rejected after success");
 }

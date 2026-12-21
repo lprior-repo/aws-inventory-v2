@@ -9,11 +9,9 @@ use inventory_assessment::ownership::u02::{
 };
 use inventory_assessment::ownership::u03::{
     AccountClass, AllowedRelation, DirectoryScope, InheritanceEdge, InheritanceRelation,
-    InheritanceConflictReason, ServiceOwnerDirectoryFact, SharedAccountOptIn,
+    ServiceOwnerDirectoryFact, SharedAccountOptIn,
 };
-use inventory_assessment::ownership::u05::{
-    CoverageAsset, CoverageClass, CoverageReport,
-};
+use inventory_assessment::ownership::report::{CoverageAsset, OwnershipReport};
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey, ScopeOutcome, Tag, TagCoverage,
     TagObservation,
@@ -29,25 +27,25 @@ fn resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-fn rendered_publication(
-    publication: &InheritedOwnershipPublication,
-    service: &ServiceId,
-) -> String {
-    CoverageReport::compute(&[CoverageAsset {
-        service,
-        deployed: true,
-        eligible: true,
-        ownership: publication.get(),
-    }])
-    .render()
-}
-
 fn policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
-    let names = ["ExplicitOverride", "Directory", "Iac", "Tags", "Stack", "Application", "DedicatedAccount", "OptInNaming"];
-    let entries = names.iter().enumerate().map(|(priority, strategy)| ConfiguredStrategy {
-        strategy: (*strategy).to_owned(),
-        priority: u8::try_from(priority).expect("bounded fixture rank"),
-    }).collect::<Vec<_>>();
+    let names = [
+        "ExplicitOverride",
+        "Directory",
+        "Iac",
+        "Tags",
+        "Stack",
+        "Application",
+        "DedicatedAccount",
+        "OptInNaming",
+    ];
+    let entries = names
+        .iter()
+        .enumerate()
+        .map(|(priority, strategy)| ConfiguredStrategy {
+            strategy: (*strategy).to_owned(),
+            priority: u8::try_from(priority).expect("bounded fixture rank"),
+        })
+        .collect::<Vec<_>>();
     Ok(OwnershipPolicy::parse(&entries, "owner")?)
 }
 
@@ -126,24 +124,20 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable() ->
     let accepted = publication.get().expect("accepted view").clone();
     assert_eq!(accepted.status(), InheritedOwnershipStatus::Assigned);
     let service_id = ServiceId::parse("payments")?;
-    let rendered = rendered_publication(&publication, &service_id);
-    assert!(rendered.contains("inferred=1/1(100.00%)"));
-    publication.replace(&graph, &good)?;
-    assert_eq!(rendered_publication(&publication, &service_id), rendered);
-
-    let accepted_report = CoverageReport::compute(&[CoverageAsset {
+    let accepted_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id, deployed: true, eligible: true,
         ownership: publication.get(),
     }]);
-    assert_eq!(accepted_report.total.inferred, 1);
-    assert_eq!(accepted_report.services.len(), 1);
-    assert_eq!(accepted_report.teams.iter().map(|team| team.team.as_str()).collect::<Vec<_>>(), ["team-blue"]);
-    assert_eq!(accepted_report.services[0].service.as_str(), "payments");
-    assert_eq!(accepted_report.total.denominator, accepted_report.total.known + accepted_report.total.inferred + accepted_report.total.conflicting + accepted_report.total.unmapped + accepted_report.total.unavailable + accepted_report.total.not_assigned);
+    assert_eq!(accepted_report.coverage().total.inferred, 1);
+    assert_eq!(accepted_report.coverage().services.len(), 1);
+    assert_eq!(accepted_report.coverage().teams.iter().map(|team| team.team.as_str()).collect::<Vec<_>>(), ["team-blue"]);
+    assert_eq!(accepted_report.coverage().services[0].service.as_str(), "payments");
+    assert_eq!(accepted_report.coverage().total.denominator, accepted_report.coverage().total.known + accepted_report.coverage().total.inferred + accepted_report.coverage().total.conflicting + accepted_report.coverage().total.unmapped + accepted_report.coverage().total.unavailable + accepted_report.coverage().total.not_assigned);
     let rendered = accepted_report.render();
     assert!(rendered.contains("service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"));
+    assert!(rendered.contains("team\t\"team-blue\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"));
     publication.replace(&graph, &good)?;
-    let repeated = CoverageReport::compute(&[CoverageAsset {
+    let repeated = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id, deployed: true, eligible: true,
         ownership: publication.get(),
     }]);
@@ -153,55 +147,89 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable() ->
     let failed = publication.get().expect("failed read has an explicit outcome");
     assert_eq!(failed.status(), InheritedOwnershipStatus::Unknown);
     assert!(failed.owner().is_none());
-    let adverse_report = CoverageReport::compute(&[CoverageAsset {
+    let adverse_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id, deployed: true, eligible: true,
         ownership: publication.get(),
     }]);
-    assert_eq!(adverse_report.total.unavailable, 1);
-    assert_eq!(adverse_report.total.unmapped, 0);
-    assert_eq!(adverse_report.total.denominator, adverse_report.total.known + adverse_report.total.inferred + adverse_report.total.conflicting + adverse_report.total.unmapped + adverse_report.total.unavailable + adverse_report.total.not_assigned);
-    assert!(adverse_report.render().contains("unavailable=1/1(100.00%)"));
+    assert_eq!(adverse_report.coverage().total.unavailable, 1);
+    assert_eq!(adverse_report.coverage().total.unmapped, 0);
+    assert_eq!(adverse_report.coverage().total.denominator, adverse_report.coverage().total.known + adverse_report.coverage().total.inferred + adverse_report.coverage().total.conflicting + adverse_report.coverage().total.unmapped + adverse_report.coverage().total.unavailable + adverse_report.coverage().total.not_assigned);
+    let adverse_rendered = adverse_report.render();
+    assert!(adverse_rendered.contains("service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=0/1(0.00%)\tconflicting=0/1(0.00%)\tunmapped=0/1(0.00%)\tunavailable=1/1(100.00%)"));
+    assert!(!adverse_rendered.contains("\nteam\t"));
+
+    publication.replace(&graph, &good)?;
+    let recovered_report = OwnershipReport::from_assets(&[CoverageAsset {
+        service: &service_id, deployed: true, eligible: true,
+        ownership: publication.get(),
+    }]);
+    assert_eq!(recovered_report.render(), rendered);
 
     publication.replace(&graph, &conflicting_query)?;
     let conflict = publication.get().expect("conflict outcome is explicit").clone();
     assert_eq!(conflict.status(), InheritedOwnershipStatus::Conflicting);
     assert!(conflict.owner().is_none());
-    let conflict_report = CoverageReport::compute(&[CoverageAsset {
+    let conflict_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id, deployed: true, eligible: true, ownership: Some(&conflict),
     }]);
-    assert_eq!(conflict_report.total.denominator, 1);
-    assert_eq!(conflict_report.total.conflicting, 1);
-    assert_eq!(conflict_report.total.known + conflict_report.total.inferred + conflict_report.total.conflicting + conflict_report.total.unmapped + conflict_report.total.unavailable + conflict_report.total.not_assigned, 1);
-    assert!(conflict_report.teams.is_empty());
+    assert_eq!(conflict_report.coverage().total.denominator, 1);
+    assert_eq!(conflict_report.coverage().total.conflicting, 1);
+    assert_eq!(conflict_report.coverage().total.known + conflict_report.coverage().total.inferred + conflict_report.coverage().total.conflicting + conflict_report.coverage().total.unmapped + conflict_report.coverage().total.unavailable + conflict_report.coverage().total.not_assigned, 1);
+    assert!(conflict_report.coverage().teams.is_empty());
     publication.replace(&graph, &unavailable_query)?;
     let unknown = publication.get().expect("failed read remains explicitly unknown").clone();
     assert_eq!(unknown.status(), InheritedOwnershipStatus::Unknown);
-    let mixed = CoverageReport::compute(&[
+    let mixed_report = OwnershipReport::from_assets(&[
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&accepted) },
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&conflict) },
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&unknown) },
+        CoverageAsset { service: &service_id, deployed: false, eligible: true, ownership: Some(&accepted) },
+        CoverageAsset { service: &service_id, deployed: true, eligible: false, ownership: Some(&accepted) },
     ]);
+    let mixed = mixed_report.coverage();
     assert_eq!(mixed.total.denominator, 3);
     assert_eq!((mixed.total.inferred, mixed.total.conflicting, mixed.total.unavailable), (1, 1, 1));
+    assert_eq!(mixed.services.len(), 1);
+    assert_eq!(mixed.services[0].service.as_str(), "payments");
+    assert_eq!(mixed.services[0].counts.denominator, 3);
+    assert_eq!(
+        (mixed.services[0].counts.inferred, mixed.services[0].counts.conflicting,
+            mixed.services[0].counts.unavailable, mixed.services[0].counts.not_assigned),
+        (1, 1, 1, 0),
+    );
     assert_eq!(mixed.total.known + mixed.total.inferred + mixed.total.conflicting + mixed.total.unmapped + mixed.total.unavailable + mixed.total.not_assigned, mixed.total.denominator);
     assert_eq!(mixed.teams.len(), 1);
     assert_eq!(mixed.teams[0].team.as_str(), "team-blue");
+    let mixed_rendered = mixed_report.render();
+    assert!(mixed_rendered.contains("total\t\"all\"\tdenominator=3\tknown=0/3(0.00%)\tinferred=1/3(33.33%)\tconflicting=1/3(33.33%)\tunmapped=0/3(0.00%)\tunavailable=1/3(33.33%)\tnot_assigned=0/3(0.00%)"));
+    assert!(mixed_rendered.contains("service\t\"payments\"\tdenominator=3\tknown=0/3(0.00%)\tinferred=1/3(33.33%)\tconflicting=1/3(33.33%)\tunmapped=0/3(0.00%)\tunavailable=1/3(33.33%)\tnot_assigned=0/3(0.00%)"));
+    assert_eq!(mixed_report.coverage().services[0].counts.denominator, 3);
+    assert!(mixed_rendered.contains("team\t\"team-blue\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"));
     publication.replace(&graph, &not_assigned_query)?;
     let not_assigned = publication.get().expect("shared account remains not assigned without opt-in").clone();
     assert_eq!(not_assigned.status(), InheritedOwnershipStatus::NotAssigned);
     assert!(not_assigned.owner().is_none());
-    let with_unassigned = CoverageReport::compute(&[
+    let with_unassigned_report = OwnershipReport::from_assets(&[
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&accepted) },
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&conflict) },
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&unknown) },
         CoverageAsset { service: &service_id, deployed: true, eligible: true, ownership: Some(&not_assigned) },
     ]);
+    let with_unassigned = with_unassigned_report.coverage();
     assert_eq!(with_unassigned.total.denominator, 4);
+    assert_eq!(with_unassigned.services.len(), 1);
+    assert_eq!(with_unassigned.services[0].service.as_str(), "payments");
+    assert_eq!(with_unassigned.services[0].counts.not_assigned, 1);
+    assert_eq!(with_unassigned.services[0].counts.denominator, 4);
+    assert!(with_unassigned_report.render().contains("service\t\"payments\"\tdenominator=4\tknown=0/4(0.00%)\tinferred=1/4(25.00%)\tconflicting=1/4(25.00%)\tunmapped=0/4(0.00%)\tunavailable=1/4(25.00%)\tnot_assigned=1/4(25.00%)"));
     assert_eq!(with_unassigned.total.not_assigned, 1);
     assert_eq!((with_unassigned.total.inferred, with_unassigned.total.conflicting, with_unassigned.total.unavailable), (1, 1, 1));
     assert_eq!(with_unassigned.total.known + with_unassigned.total.inferred + with_unassigned.total.conflicting + with_unassigned.total.unmapped + with_unassigned.total.unavailable + with_unassigned.total.not_assigned, with_unassigned.total.denominator);
-    let empty = CoverageReport::compute(&[]);
-    assert!(empty.render().contains("denominator=0\tknown=N/A"));
+    let empty_report = OwnershipReport::from_assets(&[]);
+    let empty = empty_report.coverage();
+    assert!(empty_report.render().contains("denominator=0\tknown=N/A"));
+    assert_eq!(empty.services.len(), 0);
+    assert_eq!(empty.teams.len(), 0);
     assert_eq!(empty.total.rate(CoverageClass::Known), None);
     Ok(())
 }

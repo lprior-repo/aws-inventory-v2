@@ -9,6 +9,7 @@ use crate::ownership::app::{
     StackRelationship, group_applications,
 };
 use crate::ownership::u01::OwnershipPolicy;
+use crate::ownership::u04::{RepositoryOwnership, resolve_repository_ownership};
 use crate::snapshot::s05::{Endpoint, EvidenceEdge, ReferenceOutcome};
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
@@ -191,6 +192,21 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
 
     pub fn groups(&self) -> &[ApplicationGroup] {
         self.grouping.groups()
+    }
+
+    pub fn repository_ownership_for<'view>(
+        &'view self,
+        resource: &ResourceKey,
+        tag_application: Option<&'view str>,
+        author: Option<&'view str>,
+    ) -> Option<RepositoryOwnership<'view>> {
+        self.graph
+            .nodes()
+            .binary_search_by(|node| (*node).cmp(resource))
+            .ok()
+            .map(|_| {
+                resolve_repository_ownership(&self.grouping, resource, tag_application, author)
+            })
     }
 
     pub fn membership_edges(&self) -> impl Iterator<Item = ApplicationMembershipEdge<'_>> + '_ {

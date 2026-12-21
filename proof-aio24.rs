@@ -18,6 +18,39 @@ fn interval_contract(start: i64, end: i64, outer_start: i64, outer_end: i64) -> 
 }
 
 #[cfg(flux)]
+#[flux_rs::sig(fn(state: flux_production_decision::EnrollmentState[@s]) -> flux_production_decision::EnrollmentGate[s])]
+fn enrollment_gate_contract(state: flux_production_decision::EnrollmentState) -> flux_production_decision::EnrollmentGate {
+    flux_production_decision::enrollment_gate(state)
+}
+
+#[cfg(flux)]
+#[flux_rs::sig(fn<SourceDate, EffectiveStart>(
+    source_date: SourceDate[@source], rate_effective_start: EffectiveStart[@effective]
+) -> (SourceDate[source], EffectiveStart[effective]))]
+fn rate_evidence_dates_contract<SourceDate, EffectiveStart>(
+    source_date: SourceDate,
+    rate_effective_start: EffectiveStart,
+) -> (SourceDate, EffectiveStart) {
+    flux_production_decision::rate_evidence_dates(source_date, rate_effective_start)
+}
+
+#[cfg(flux)]
+fn main() {
+    let enrolled = enrollment_gate_contract(flux_production_decision::EnrollmentState::Enrolled);
+    assert(enrolled == flux_production_decision::EnrollmentGate::Eligible);
+    let excluded = enrollment_gate_contract(flux_production_decision::EnrollmentState::NotEnrolled);
+    assert(excluded == flux_production_decision::EnrollmentGate::NotEligible);
+    assert(excluded != flux_production_decision::EnrollmentGate::Eligible);
+    let unknown = enrollment_gate_contract(flux_production_decision::EnrollmentState::Unknown);
+    assert(unknown == flux_production_decision::EnrollmentGate::ConditionalOnly);
+    assert(unknown != flux_production_decision::EnrollmentGate::Eligible);
+
+    let evidence_dates = rate_evidence_dates_contract(20261217_i64, 20260301_i64);
+    assert(evidence_dates.0 == 20261217_i64);
+    assert(evidence_dates.1 == 20260301_i64);
+    assert(evidence_dates.0 != evidence_dates.1);
+}
+#[cfg(flux)]
 #[cfg_attr(flux, flux::sig(fn(
     julian_day: i64{-106_751_991_167_300 <= julian_day && julian_day <= 106_751_991_167_300},
     second_of_day: i64{-9_223_372_036_854_775_808 <= second_of_day && second_of_day <= 9_223_372_036_854_775_807}
@@ -47,5 +80,50 @@ fn instant_contract(julian_day: i64, second_of_day: i64)
     production_decision::instant_key(julian_day, second_of_day)
 }
 
-fn main() {}
+fn rate_evidence_dates_contract(source_date: i64, rate_effective_start: i64)
+    -> (dates: (i64, i64))
+    ensures dates.0 == source_date,
+        dates.1 == rate_effective_start,
+{
+    production_decision::rate_evidence_dates(source_date, rate_effective_start)
+}
+
+fn enrollment_gate_contract(state: production_decision::EnrollmentState)
+    -> (gate: production_decision::EnrollmentGate)
+    ensures gate == match state {
+        production_decision::EnrollmentState::Enrolled => production_decision::EnrollmentGate::Eligible,
+        production_decision::EnrollmentState::NotEnrolled => production_decision::EnrollmentGate::NotEligible,
+        production_decision::EnrollmentState::Unknown => production_decision::EnrollmentGate::ConditionalOnly,
+    },
+{
+    production_decision::enrollment_gate(state)
+}
+
+fn main() {
+    assert(enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
+        == production_decision::EnrollmentGate::Eligible);
+    assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
+        == production_decision::EnrollmentGate::NotEligible);
+    assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
+        != production_decision::EnrollmentGate::Eligible);
+    assert(enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
+        == production_decision::EnrollmentGate::ConditionalOnly);
+    assert(enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
+        != production_decision::EnrollmentGate::Eligible);
+
+    assert((enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
+        == production_decision::EnrollmentGate::Eligible)
+        == (production_decision::EnrollmentState::Enrolled == production_decision::EnrollmentState::Enrolled));
+    assert((enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
+        == production_decision::EnrollmentGate::Eligible)
+        == (production_decision::EnrollmentState::NotEnrolled == production_decision::EnrollmentState::Enrolled));
+    assert((enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
+        == production_decision::EnrollmentGate::Eligible)
+        == (production_decision::EnrollmentState::Unknown == production_decision::EnrollmentState::Enrolled));
+
+    let published_evidence_dates = rate_evidence_dates_contract(20261217, 20260301);
+    assert(published_evidence_dates.0 == 20261217);
+    assert(published_evidence_dates.1 == 20260301);
+    assert(published_evidence_dates.0 != published_evidence_dates.1);
+}
 }

@@ -5,3 +5,5 @@ AssessmentAiu05.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is
 AssessmentAiu05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 AssessmentAiu05.shared.expect-violation.cfg	12	Invariant NotReachedShared is violated.
 AssessmentAiu05.unassigned.expect-violation.cfg	12	Invariant NotReachedNotAssigned is violated.
+AssessmentAiu05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiu05.shared-failed.expect-violation.cfg	12	Invariant NotReachedFailedAfterSuccess is violated.

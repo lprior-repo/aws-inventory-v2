@@ -34,6 +34,7 @@ verus! {
 }
 
 #[cfg_attr(flux, flux::sig(fn(valid: bool, same_mapping: bool, verified: bool) -> bool[valid && same_mapping && verified]))]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(mapping_authorized_spec))]
 #[cfg_attr(inventory_verus, verus_spec(authorized => ensures
     authorized == (valid && same_mapping && verified),
 ))]

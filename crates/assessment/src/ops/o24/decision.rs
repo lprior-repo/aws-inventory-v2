@@ -2,6 +2,62 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg_attr(flux, flux::refined_by(state: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub enum EnrollmentState {
+    #[cfg_attr(flux, flux::variant(EnrollmentState[0]))]
+    Enrolled,
+    #[cfg_attr(flux, flux::variant(EnrollmentState[1]))]
+    NotEnrolled,
+    #[cfg_attr(flux, flux::variant(EnrollmentState[2]))]
+    Unknown,
+}
+
+#[cfg_attr(flux, flux::refined_by(state: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) enum EnrollmentGate {
+    #[cfg_attr(flux, flux::variant(EnrollmentGate[0]))]
+    Eligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentGate[1]))]
+    NotEligible,
+    #[cfg_attr(flux, flux::variant(EnrollmentGate[2]))]
+    ConditionalOnly,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn<SourceDate, EffectiveStart>(
+    source_date: SourceDate[@source], rate_effective_start: EffectiveStart[@effective]
+) -> (SourceDate[source], EffectiveStart[effective])))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (source_date, rate_effective_start),
+))]
+pub(super) fn rate_evidence_dates<SourceDate, EffectiveStart>(
+    source_date: SourceDate,
+    rate_effective_start: EffectiveStart,
+) -> (SourceDate, EffectiveStart) {
+    (source_date, rate_effective_start)
+}
+
+#[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentGate[s]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result == EnrollmentGate::Eligible) == (state == EnrollmentState::Enrolled),
+))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
+    EnrollmentState::Enrolled => EnrollmentGate::Eligible,
+    EnrollmentState::NotEnrolled => EnrollmentGate::NotEligible,
+    EnrollmentState::Unknown => EnrollmentGate::ConditionalOnly,
+},))]
+pub(super) fn enrollment_gate(state: EnrollmentState) -> EnrollmentGate {
+    match state {
+        EnrollmentState::Enrolled => EnrollmentGate::Eligible,
+        EnrollmentState::NotEnrolled => EnrollmentGate::NotEligible,
+        EnrollmentState::Unknown => EnrollmentGate::ConditionalOnly,
+    }
+}
+
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn instant_key_result(julian_day: i64, second_of_day: i64) -> Option<i64> {
@@ -32,9 +88,7 @@ pub(crate) fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end:
     result == instant_key_result(julian_day, second_of_day),
 ))]
 pub(crate) fn instant_key(julian_day: i64, second_of_day: i64) -> Option<i64> {
-    let Some(day_seconds) = julian_day.checked_mul(86_400) else {
-        return None;
-    };
+    let day_seconds = julian_day.checked_mul(86_400)?;
     day_seconds.checked_add(second_of_day)
 }
 

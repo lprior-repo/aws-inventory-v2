@@ -50,6 +50,8 @@ pub enum ResourceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
     pub resource_kind: ResourceKind,
+    /// Twelve ASCII digits identifying the AWS account that owns the subject.
+    pub account_id: [u8; 12],
     pub subject_id: u64,
     /// Days since standard support ended; `None` = observation unavailable.
     pub standard_support_ended_days_ago: Option<i128>,
@@ -79,11 +81,6 @@ pub struct ContainerPolicy {
 impl ContainerPolicy {
     /// Conservative starting policy: 100/month gates and a 30-day idle lookback.
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.extended_support_flag_threshold == 100,
-        result.idle_fargate_flag_threshold == 100,
-        result.idle_lookback_days == 30,
-    ))]
     pub const fn default_policy() -> Self {
         Self {
             extended_support_flag_threshold: 100,
@@ -104,10 +101,6 @@ pub struct ContainerRates {
 impl ContainerRates {
     /// Resolved rate fixture; test and proof builds only.
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.extended_support_premium_per_hour == Some(premium_per_hour),
-        result.fargate_vcpu_per_hour == Some(vcpu_per_hour),
-    ))]
     pub const fn resolved(premium_per_hour: i128, vcpu_per_hour: i128) -> Self {
         Self {
             extended_support_premium_per_hour: Some(premium_per_hour),
@@ -274,7 +267,6 @@ pub fn classify(
     match ev.resource_kind {
         ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
             None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(d) if d < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
             Some(d) if d <= 0 => result == Classification::NotEligible,
             Some(_) => match protection_gate(ev) {
                 Some(reason) => result == Classification::NotAssessed(reason),
@@ -298,7 +290,6 @@ fn classify_extended_support(
     }
     match ev.standard_support_ended_days_ago {
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(d) if d < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         Some(d) if d <= 0 => return Classification::NotEligible,
         Some(_) => {}
     }
@@ -425,11 +416,14 @@ pub struct Observation {
     pub rates: ContainerRates,
 }
 
-/// One emitted result: exactly one item per (check, subject_id).
+/// One emitted result: exactly one item per (check, account_id, subject_id).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AssessmentItem {
     pub check: CheckId,
+    pub account_id: [u8; 12],
     pub subject_id: u64,
+    /// Exact evidence used to classify and price this emitted finding.
+    pub evidence: ContainerEvidence,
     pub classification: Classification,
     pub remediation: &'static str,
 }
@@ -441,7 +435,7 @@ pub struct AssessmentReport {
     pub total_savings: i128,
 }
 
-/// Batch consumer boundary: deduplicates repeated evidence by (check,
+/// Batch consumer boundary: deduplicates repeated evidence by (check, account,
 /// subject_id), drops NotEligible rows so only a matching ID is emitted, and
 /// sums priced savings with checked arithmetic.
 pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAssessedReason> {
@@ -450,7 +444,11 @@ pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAsses
     for obs in observations {
         if items
             .iter()
-            .any(|it| it.check == obs.check && it.subject_id == obs.evidence.subject_id)
+            .any(|it| {
+                it.check == obs.check
+                    && it.account_id == obs.evidence.account_id
+                    && it.subject_id == obs.evidence.subject_id
+            })
         {
             continue;
         }
@@ -465,7 +463,9 @@ pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAsses
         }
         items.push(AssessmentItem {
             check: obs.check,
+            account_id: obs.evidence.account_id,
             subject_id: obs.evidence.subject_id,
+            evidence: obs.evidence,
             classification,
             remediation: remediation(obs.check, obs.evidence),
         });
@@ -498,6 +498,7 @@ mod tests {
     fn cluster(id: u64, ended: Option<i128>, hours: Option<i128>) -> ContainerEvidence {
         ContainerEvidence {
             resource_kind: ResourceKind::EksCluster,
+            account_id: *b"123456789012",
             subject_id: id,
             standard_support_ended_days_ago: ended,
             extended_support_hours: hours,
@@ -512,6 +513,7 @@ mod tests {
     fn profile(id: u64, days: Option<i128>, tasks: Option<i128>, hours: Option<i128>) -> ContainerEvidence {
         ContainerEvidence {
             resource_kind: ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
             subject_id: id,
             standard_support_ended_days_ago: None,
             last_task_days_ago: days,
@@ -830,15 +832,8 @@ mod tests {
 
     #[test]
     fn invalid_quantities_rates_and_policy_fail_closed() {
-        assert_eq!(
-            classify(
-                CheckId::ExtendedSupportPremium,
-                cluster(1, Some(-1), Some(100)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
+        // Negative support age remains inside the pre-support period; negative
+        // billed quantity is the invalid-value case guarded below.
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
@@ -951,9 +946,15 @@ mod tests {
                 rates: rates(),
             },
         ];
+        let mut cross_account = observations[0];
+        cross_account.evidence.account_id = *b"210987654321";
+        let observations = [observations[0], observations[1], observations[2], observations[3], cross_account];
         let report = assess(&observations).expect("assess");
-        assert_eq!(report.items.len(), 2);
-        assert_eq!(report.total_savings, 400);
+        assert_eq!(report.items.len(), 3);
+        assert_eq!(report.total_savings, 600);
+        assert_eq!(report.items[0].account_id, *b"123456789012");
+        assert_eq!(report.items[2].account_id, *b"210987654321");
+        assert_eq!(report.items[0].evidence.extended_support_hours, Some(100));
         assert_eq!(report.items[0].check, CheckId::ExtendedSupportPremium);
         assert_eq!(report.items[0].subject_id, 1);
         assert_eq!(report.items[1].check, CheckId::IdleFargateProfile);

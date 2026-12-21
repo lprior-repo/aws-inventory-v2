@@ -2,8 +2,11 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "profile-missing-rate"}
 ASSUME Scenario \in Scenarios
+
+Accounts == {"123456789012", "999999999999"}
+SubjectIds == {1, 2}
 
 AssessmentID == "aws-inventory-v2-aiwcontainers04"
 CurInputID == "aws-inventory-v2-aiwebs02"
@@ -12,6 +15,7 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 Checks == {"extended-support-premium", "idle-fargate-profile"}
 Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
+PriceItems == {"eks-premium", "fargate-vcpu"}
 MissingRate == -1
 RateDomain == {MissingRate, 2}
 \* Missing quantity is a distinct state from a known zero quantity (TLC cannot
@@ -30,23 +34,36 @@ ProfileEvid(days, hours, tasks, idle) ==
     [kind |-> "fargate-profile", ended |-> 0, hours |-> 0,
      lastTask |-> days, tasks |-> tasks, idleHours |-> idle, protected |-> FALSE, retention |-> 0]
 
-Rates(premium, vcpu) == [premium |-> premium, vcpu |-> vcpu]
-FullRates == Rates(2, 2)
-NoPremiumRates == Rates(MissingRate, 2)
+PriceIndex(eksPremium, fargateVcpu) ==
+    ["eks-premium" |-> eksPremium, "fargate-vcpu" |-> fargateVcpu]
+FullRates == PriceIndex(2, 2)
+NoPremiumRates == PriceIndex(MissingRate, 2)
+NoProfileRates == PriceIndex(2, MissingRate)
 
-Input(check, evid, rates) ==
-    [check |-> check, evid |-> evid, rates |-> rates, threshold |-> Threshold]
+Input(check, evid, rates, account, subject) ==
+    [check |-> check, evid |-> evid, rates |-> rates, threshold |-> Threshold,
+     account |-> account, subject |-> subject]
 
-ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates)
+ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+                      "123456789012", 1)
 \* Observation absent: distinct from a known zero quantity, which prices as
 \* BelowThreshold(0) rather than NotAssessed.
-NoQtyInput == Input("extended-support-premium", ClusterEvid(45, MissingQty, 0), FullRates)
-NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), NoPremiumRates)
-BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 50, 0), FullRates)
-InsideSupportInput == Input("extended-support-premium", ClusterEvid(0, 100, 0), FullRates)
-ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100), FullRates)
-AllInputs == {ClusterInput, NoQtyInput, NoRateInput, BoundaryInput,
-              InsideSupportInput, ProfileInput}
+NoQtyInput == Input("extended-support-premium", ClusterEvid(45, MissingQty, 0), FullRates,
+                    "123456789012", 1)
+NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), NoPremiumRates,
+                     "123456789012", 1)
+NoProfileRateInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100), NoProfileRates,
+                            "123456789012", 2)
+BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 50, 0), FullRates,
+                       "123456789012", 1)
+InsideSupportInput == Input("extended-support-premium", ClusterEvid(0, 100, 0), FullRates,
+                            "123456789012", 1)
+FutureSupportInput == Input("extended-support-premium", ClusterEvid(-3, 100, 0), FullRates,
+                            "123456789012", 1)
+ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100), FullRates,
+                      "123456789012", 2)
+AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, BoundaryInput,
+              InsideSupportInput, FutureSupportInput, ProfileInput}
 
 \* Missing quantity is its own state, never folded into 0; a known zero
 \* quantity stays 0 and can only ever reach BelowThreshold.
@@ -54,10 +71,28 @@ Quantity(input) ==
     CASE input.check = "extended-support-premium" -> input.evid.hours
       [] input.check = "idle-fargate-profile" -> input.evid.idleHours
 
-Rate(input) ==
-    IF input.check = "extended-support-premium"
-    THEN input.rates.premium
-    ELSE input.rates.vcpu
+PriceItem(check) ==
+    IF check = "extended-support-premium" THEN "eks-premium" ELSE "fargate-vcpu"
+
+Rate(input) == input.rates[PriceItem(input.check)]
+
+IndexedOfferPresent(input) ==
+    PriceItem(input.check) \in DOMAIN input.rates
+    /\ Rate(input) # MissingRate
+
+RateOracleMatchesCheck(input) ==
+    PriceItem(input.check) \in PriceItems
+    /\ IndexedOfferPresent(input)
+
+RateOracleIsPerCheck ==
+    /\ PriceItem(NoRateInput.check) = "eks-premium"
+    /\ ~IndexedOfferPresent(NoRateInput)
+    /\ NoRateInput.rates["fargate-vcpu"] = 2
+    /\ PriceItem(ProfileInput.check) = "fargate-vcpu"
+    /\ IndexedOfferPresent(ProfileInput)
+    /\ PriceItem(NoProfileRateInput.check) = "fargate-vcpu"
+    /\ ~IndexedOfferPresent(NoProfileRateInput)
+    /\ NoProfileRateInput.rates["eks-premium"] = 2
 
 QuantityMissing(input) == Quantity(input) = MissingQty
 RateMissing(input) == Rate(input) = MissingRate
@@ -100,15 +135,28 @@ Result(input) ==
      savings |-> PricedSavings(input),
      input |-> input]
 
+ResourceIdentity(input) ==
+    <<input.account, input.check, input.subject>>
+
+CrossAccountSameResourceNumber ==
+    LET otherAccount == Input("extended-support-premium", ClusterEvid(45, 100, 0),
+                              FullRates, "999999999999", 1)
+    IN /\ otherAccount.subject = ClusterInput.subject
+       /\ otherAccount.check = ClusterInput.check
+       /\ otherAccount.account # ClusterInput.account
+       /\ ResourceIdentity(otherAccount) # ResourceIdentity(ClusterInput)
+
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("", ClusterEvid(0, 0, 0), Rates(MissingRate, MissingRate))]
+     input |-> Input("extended-support-premium", ClusterEvid(0, 0, 0),
+                     PriceIndex(MissingRate, MissingRate), "123456789012", 1)]
 
 Calls ==
     CASE Scenario = "happy" -> <<ClusterInput, ClusterInput>>
       [] Scenario = "failure" -> <<ClusterInput, NoQtyInput, NoRateInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
+      [] Scenario = "profile-missing-rate" -> <<NoProfileRateInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -160,16 +208,20 @@ TypeOK ==
     /\ publication \in {<<n>> : n \in 0..400} \cup {<<>>}
 
 EvidenceTypes ==
+    /\ RateOracleIsPerCheck
+    /\ CrossAccountSameResourceNumber
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
+         /\ input.account \in Accounts
+         /\ input.subject \in SubjectIds
          /\ input.evid.kind \in Kinds
-         /\ input.evid.ended \in -1..60
+         /\ input.evid.ended \in -3..60
          /\ (input.evid.hours \in {-1} \cup 0..200)
          /\ input.evid.lastTask \in 0..300
          /\ input.evid.tasks \in 0..2
          /\ (input.evid.idleHours \in {-1} \cup 0..200)
-         /\ input.rates.premium \in RateDomain
-         /\ input.rates.vcpu \in RateDomain
+         /\ input.rates["eks-premium"] \in RateDomain
+         /\ input.rates["fargate-vcpu"] \in RateDomain
          /\ input.threshold = Threshold
 
 EligibilityIsolatesCheck ==
@@ -180,9 +232,11 @@ EligibilityIsolatesCheck ==
 
 SignalGatesEligibility ==
     \A input \in AllInputs :
-        (input.check = "extended-support-premium" =>
-            (InsideSupport(input) <=> Classify(input) = "not-eligible"))
+        (input.check = "extended-support-premium" /\ InsideSupport(input) =>
+            Classify(input) = "not-eligible")
     /\ Classify(InsideSupportInput) = "not-eligible"
+    /\ Classify(FutureSupportInput) = "not-eligible"
+    /\ Classify(FutureSupportInput) # "below-threshold"
 
 \* With the lifecycle signal ready and both evidence legs present, the
 \* threshold decision is exact on either side, matching the Rust gate order.
@@ -235,7 +289,7 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
+     /\ Len(history) = 2
     /\ history[1] = Result(ClusterInput)
     /\ history[2] = Result(ClusterInput)
     /\ history[1] = history[2]
@@ -260,8 +314,28 @@ FailureWitness ==
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
     /\ RateMissing(history[3].input)
+    /\ history[3].input.check = "extended-support-premium"
     /\ public_result = history[3]
     /\ consumer_result = history[3]
+    /\ publication = <<>>
+
+ProfileMissingRateWitness ==
+    /\ Scenario = "profile-missing-rate"
+    /\ PriceItem(NoProfileRateInput.check) = "fargate-vcpu"
+    /\ NoProfileRateInput.rates["eks-premium"] = 2
+    /\ NoProfileRateInput.rates["fargate-vcpu"] = MissingRate
+    /\ ~IndexedOfferPresent(NoProfileRateInput)
+    /\ ~RateOracleMatchesCheck(NoProfileRateInput)
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(NoProfileRateInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ RateMissing(history[1].input)
+    /\ history[1].input.check = "idle-fargate-profile"
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
     /\ publication = <<>>
 
 EdgeWitness ==
@@ -280,6 +354,7 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedProfileMissingRate == ~ProfileMissingRateWitness
 ====
 \* Local Variables:
 \* mode: tla

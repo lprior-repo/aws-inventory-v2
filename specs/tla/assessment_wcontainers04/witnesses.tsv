@@ -1,3 +1,4 @@
 AssessmentWcontainers04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWcontainers04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcontainers04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcontainers04.profile-missing-rate.expect-violation.cfg	12	Invariant NotReachedProfileMissingRate is violated.

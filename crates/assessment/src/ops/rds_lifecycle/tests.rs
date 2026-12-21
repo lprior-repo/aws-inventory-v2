@@ -75,6 +75,38 @@ fn one_milestone_leaves_other_kind_absent() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn rds_lifecycle_kinds_preserve_dates_after_success_and_reject_invalid_followup()
+-> Result<(), Box<dyn Error>> {
+    let supported = parse_rds_milestone(&row(
+        "mysql",
+        "8.4.0",
+        MilestoneKind::StandardSupportEnd,
+        "2031-04-05",
+    ))?;
+    assert_eq!(supported.kind(), MilestoneKind::StandardSupportEnd);
+    assert_eq!(supported.date(), parse_date("2031-04-05")?);
+
+    for kind in [MilestoneKind::Deprecation, MilestoneKind::Block] {
+        let valid_row = row("mysql", "8.4.0", kind, "2032-02-29");
+        let lifecycle = parse_rds_milestone(&valid_row)?;
+        assert_eq!(lifecycle.kind(), kind);
+        assert_eq!(lifecycle.date(), parse_date("2032-02-29")?);
+        assert_eq!(lifecycle.standard_support_end(), None);
+        assert_eq!(lifecycle.extended_support_end(), None);
+
+        let invalid_row = RdsCalendarRow { date: "2031-02-29", ..valid_row };
+        assert_eq!(
+            parse_rds_milestone(&invalid_row),
+            Err(LifecycleInputError::InvalidDate),
+            "invalid date remains rejected for {kind:?}"
+        );
+        assert_eq!(supported.kind(), MilestoneKind::StandardSupportEnd);
+        assert_eq!(supported.date(), parse_date("2031-04-05")?);
+    }
+    Ok(())
+}
+
+#[test]
 fn versions_are_not_merged_or_normalized() -> Result<(), Box<dyn Error>> {
     let first = parse_rds_milestone(&row(
         "postgres",

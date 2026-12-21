@@ -14,6 +14,7 @@ verus! {
     ) -> ContainerEvidence {
         ContainerEvidence {
             resource_kind: ResourceKind::EksCluster,
+            account_id: *b"123456789012",
             subject_id: 1,
             standard_support_ended_days_ago: ended_days_ago,
             extended_support_hours: hours,
@@ -34,6 +35,7 @@ verus! {
     ) -> ContainerEvidence {
         ContainerEvidence {
             resource_kind: ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
             subject_id: 2,
             standard_support_ended_days_ago: None,
             extended_support_hours: None,
@@ -163,6 +165,23 @@ verus! {
             ContainerPolicy::default_policy(),
             ContainerRates::resolved(2, 2),
         ) == Classification::NotEligible);
+    }
+
+    /// Negative support age means standard support has not ended yet; this
+    /// lifecycle gate takes precedence over otherwise invalid billing quantity.
+    fn witness_future_support_not_eligible_before_quantity_validation() {
+        assert(classify(
+            CheckId::ExtendedSupportPremium,
+            cluster_evidence(Some(-3), Some(-1), false, 0),
+            ContainerPolicy::default_policy(),
+            ContainerRates::resolved(2, 2),
+        ) == Classification::NotEligible);
+        assert(classify(
+            CheckId::ExtendedSupportPremium,
+            cluster_evidence(Some(45), Some(-1), false, 0),
+            ContainerPolicy::default_policy(),
+            ContainerRates::resolved(2, 2),
+        ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     }
 
     /// A negative threshold never turns a zero or negative cost into a claim.

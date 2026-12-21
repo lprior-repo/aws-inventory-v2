@@ -1,8 +1,8 @@
 ---- MODULE AssessmentAio24 ----
 EXTENDS Naturals, FiniteSets
 
-VARIABLES phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep
-vars == <<phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep>>
+VARIABLES phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart
+vars == <<phase, scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, priced, published, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 Phases == {"ready", "checking", "priced", "published", "conditional", "not-eligible", "rejected"}
 Scenarios == {"none", "happy", "unknown-enrollment", "not-enrolled",
@@ -30,6 +30,10 @@ Init ==
   /\ lastAccepted = FALSE
   /\ attempt = 0
   /\ substep = 0
+  /\ sourceDate = 20261217
+  /\ rateEffectiveStart = 20260301
+  /\ publishedSourceDate = 0
+  /\ publishedRateEffectiveStart = 0
 
 Begin(s) ==
   /\ phase = "ready"
@@ -49,7 +53,7 @@ Begin(s) ==
   /\ published' = FALSE
   /\ attempt' = 1
   /\ substep' = 1
-  /\ UNCHANGED lastAccepted
+  /\ UNCHANGED <<lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 BeginUnknownEnrollment ==
   /\ phase = "published"
@@ -62,7 +66,7 @@ BeginUnknownEnrollment ==
   /\ published' = FALSE
   /\ attempt' = 2
   /\ substep' = 2
-  /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted>>
+  /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 BeginRecovery ==
   /\ phase = "conditional"
@@ -73,7 +77,7 @@ BeginRecovery ==
   /\ published' = FALSE
   /\ attempt' = 3
   /\ substep' = 3
-  /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted>>
+  /\ UNCHANGED <<boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 Evaluate ==
   /\ phase = "checking"
@@ -92,7 +96,7 @@ Evaluate ==
       ELSE /\ phase' = "conditional"
            /\ priced' = FALSE
            /\ published' = FALSE
-  /\ UNCHANGED <<scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, attempt, substep>>
+  /\ UNCHANGED <<scenario, boundaryPassed, supportEnd, minorSupportEnd, usageEnd, minorUpgradeEnd, lastAccepted, attempt, substep, sourceDate, rateEffectiveStart, publishedSourceDate, publishedRateEffectiveStart>>
 
 Publish ==
   /\ phase = "priced"
@@ -101,7 +105,9 @@ Publish ==
   /\ phase' = "published"
   /\ published' = TRUE
   /\ lastAccepted' = TRUE
-  /\ UNCHANGED <<scenario, boundaryPassed, priced, minorSupportEnd, supportEnd, usageEnd, minorUpgradeEnd, attempt, substep>>
+  /\ publishedSourceDate' = sourceDate
+  /\ publishedRateEffectiveStart' = rateEffectiveStart
+  /\ UNCHANGED <<scenario, boundaryPassed, priced, minorSupportEnd, supportEnd, usageEnd, minorUpgradeEnd, attempt, substep, sourceDate, rateEffectiveStart>>
 
 Terminal ==
    /\ phase \in {"published", "conditional", "not-eligible", "rejected"}
@@ -124,8 +130,18 @@ TypeOK ==
   /\ lastAccepted \in BOOLEAN
   /\ attempt \in 0..3
   /\ substep \in 0..3
+  /\ sourceDate = 20261217
+  /\ rateEffectiveStart = 20260301
+  /\ publishedSourceDate \in {0, 20261217}
+  /\ publishedRateEffectiveStart \in {0, 20260301}
 
+PublicationDateIsNotRateEffectiveStart ==
+  published => publishedSourceDate = sourceDate
+    /\ publishedRateEffectiveStart = rateEffectiveStart
+    /\ publishedSourceDate # publishedRateEffectiveStart
 NoChargeWithoutEvidence == priced => scenario \in PricableScenarios
+UnknownEnrollmentNeverPriced == scenario = "unknown-enrollment" => ~priced /\ ~published
+NotEligibleNeverPriced == scenario = "not-enrolled" => ~priced /\ ~published
 NoChargeBeyondMajorFeeHorizon == priced => usageEnd <= supportEnd
 MinorUpgradeDoesNotEndMajorFeeHorizon ==
   /\ (priced /\ scenario \in {"minor-upgrade-edge", "minor-upgrade-boundary", "minor-support-end"}

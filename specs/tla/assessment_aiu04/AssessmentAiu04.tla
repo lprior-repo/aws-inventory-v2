@@ -4,32 +4,31 @@ EXTENDS Naturals, Sequences
 CONSTANT Scenario
 Classes == {"VerifiedMapping", "VerifiedStack", "Tag", "Author", "Missing"}
 EvidenceClass(mapping_verified, stack_verified, tag_claim, author_claim) ==
-    LET mapping_rank == 0
-        stack_rank == 1
-        tag_rank == 2
-        author_rank == 3
-        missing_rank == 4
-        selected_rank == IF mapping_verified THEN mapping_rank
-                         ELSE IF stack_verified THEN stack_rank
-                         ELSE IF tag_claim THEN tag_rank
-                         ELSE IF author_claim THEN author_rank
-                         ELSE missing_rank
-    IN CASE selected_rank = mapping_rank -> "VerifiedMapping"
-        [] selected_rank = stack_rank -> "VerifiedStack"
-        [] selected_rank = tag_rank -> "Tag"
-        [] selected_rank = author_rank -> "Author"
-        [] OTHER -> "Missing"
+    IF mapping_verified THEN "VerifiedMapping"
+    ELSE IF stack_verified THEN "VerifiedStack"
+    ELSE IF tag_claim THEN "Tag"
+    ELSE IF author_claim THEN "Author"
+    ELSE "Missing"
+EvidenceRank(class) ==
+    CASE class = "VerifiedMapping" -> 0
+      [] class = "VerifiedStack" -> 1
+      [] class = "Tag" -> 2
+      [] class = "Author" -> 3
+      [] OTHER -> 4
+AssignmentAdmitted(class) == EvidenceRank(class) <= EvidenceRank("VerifiedStack")
 Outcomes == {"Pending", "Assigned", "Unknown"}
 VARIABLES class, outcome, source, tag, author, witness, phase
 vars == <<class, outcome, source, tag, author, witness, phase>>
 
 Init ==
-    /\ class = EvidenceClass(
-         Scenario = "success", Scenario = "stack",
-         Scenario = "tag",
-         Scenario = "adverse")
+    /\ class = IF Scenario = "success" THEN EvidenceClass(TRUE, FALSE, FALSE, FALSE)
+             ELSE IF Scenario = "stack" THEN EvidenceClass(FALSE, TRUE, FALSE, FALSE)
+             ELSE IF Scenario = "tag" THEN EvidenceClass(FALSE, FALSE, TRUE, FALSE)
+             ELSE IF Scenario = "adverse" THEN EvidenceClass(FALSE, FALSE, FALSE, TRUE)
+             ELSE EvidenceClass(FALSE, FALSE, FALSE, FALSE)
     /\ outcome = "Pending"
-    /\ source = IF Scenario = "success" THEN "mapping:reviewed" ELSE ""
+    /\ source = IF Scenario = "success" THEN "mapping:reviewed"
+               ELSE IF Scenario = "stack" THEN "stack:payments" ELSE ""
     /\ tag = (Scenario = "success" \/ Scenario = "tag")
     /\ author = (Scenario = "adverse")
     /\ witness = {}
@@ -38,23 +37,24 @@ Init ==
 Normalize ==
     /\ outcome = "Pending"
     /\ phase \in {0, 2}
-    /\ outcome' = IF class = "VerifiedMapping" /\ source # "" THEN "Assigned"
-                   ELSE IF class = "VerifiedStack" THEN "Assigned" ELSE "Unknown"
+    /\ outcome' = IF AssignmentAdmitted(class) /\ source # ""
+                   THEN "Assigned" ELSE "Unknown"
     /\ witness' = witness \cup {IF class = "VerifiedMapping" /\ source # "" THEN "mapping"
-                                  ELSE IF class = "VerifiedStack" THEN "stack" ELSE "rejected"}
+                                  ELSE IF class = "VerifiedStack" /\ source # "" THEN "stack" ELSE "rejected"}
     /\ phase' = IF Scenario = "success" /\ phase = 0 THEN 1 ELSE 2
     /\ UNCHANGED <<class, source, tag, author>>
 
 RejectAfterSuccess ==
-    /\ Scenario = "success"
+    /\ Scenario \in {"success", "stack"}
     /\ phase = 1
     /\ outcome = "Assigned"
-    /\ class = "VerifiedMapping"
+    /\ AssignmentAdmitted(class)
     /\ class' = "Author"
     /\ source' = ""
     /\ outcome' = "Pending"
     /\ phase' = 2
-    /\ UNCHANGED <<tag, author, witness>>
+    /\ author' = TRUE
+    /\ UNCHANGED <<tag, witness>>
 
 Done == /\ outcome # "Pending" /\ phase = 2 /\ UNCHANGED vars
 Next == Normalize \/ RejectAfterSuccess \/ Done
@@ -65,10 +65,12 @@ TypeOK == /\ class \in Classes /\ outcome \in Outcomes /\ source \in STRING
           /\ witness \subseteq {"mapping", "stack", "rejected"}
           /\ phase \in {0, 1, 2}
 PhaseOK == /\ (phase = 0 => outcome = "Pending")
-          /\ (phase = 1 => outcome = "Assigned" /\ class = "VerifiedMapping")
+          /\ (phase = 1 => outcome = "Assigned" /\ AssignmentAdmitted(class))
+          /\ (Scenario = "stack" /\ outcome = "Assigned" => source # "")
 WitnessStateOK == "mapping" \in witness => phase \in {1, 2}
-MappingRequired == outcome = "Assigned" => class \in {"VerifiedMapping", "VerifiedStack"}
+MappingRequired == outcome = "Assigned" => AssignmentAdmitted(class)
 VerifiedMappingHasSource == class = "VerifiedMapping" /\ outcome = "Assigned" => source # ""
+VerifiedStackHasSource == class = "VerifiedStack" /\ outcome = "Assigned" => source # ""
 AuthorNeverSufficient == class = "Author" => outcome # "Assigned"
 TagNeverSufficient == class = "Tag" => outcome # "Assigned"
 EventuallyDecision == <> (outcome # "Pending")
@@ -78,8 +80,9 @@ RejectedAfterSuccess == <> ("mapping" \in witness /\ "rejected" \in witness
                             /\ outcome = "Unknown" /\ tag)
 NotReachedSuccess == ~("mapping" \in witness /\ outcome = "Assigned" /\ tag)
 NotReachedStack == ~("stack" \in witness /\ outcome = "Assigned")
-NotRejectedAfterSuccess == ~("mapping" \in witness /\ "rejected" \in witness
-                              /\ outcome = "Unknown" /\ tag)
+NotRejectedAfterSuccess ==
+    ~("mapping" \in witness /\ "rejected" \in witness
+      /\ outcome = "Unknown" /\ tag)
 ReachedAdverse == <> ("rejected" \in witness /\ outcome = "Unknown" /\ author)
 NotReachedAdverse == ~("rejected" \in witness /\ outcome = "Unknown" /\ author)
 ReachedBoundary == <> ("rejected" \in witness /\ outcome = "Unknown" /\ class = "Missing")

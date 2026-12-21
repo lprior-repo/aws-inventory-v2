@@ -145,6 +145,7 @@ pub mod ops {
 pub mod ownership {
     pub mod app;
     pub mod owner;
+    pub mod report;
     pub mod u01;
     pub mod u02;
     pub mod u03;

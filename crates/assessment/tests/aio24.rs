@@ -306,6 +306,7 @@ fn caller_prices_actual_extended_support_skus_with_provenance() -> Result<(), Bo
         assert_eq!(first.usage_type, THIRD_USAGE);
         assert_eq!(third.usage_type, THIRD_USAGE);
         assert_eq!(first.rate_source_date, PriceDate::parse("2026-12-17")?);
+        assert_eq!(second.rate_source_date, PriceDate::parse("2026-12-17")?);
         assert_eq!(third.rate_source_date, PriceDate::parse("2026-12-17")?);
         assert_eq!(third.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
         assert_eq!(first.vcpu_hours, vcpu_hours("4")?);
@@ -626,6 +627,8 @@ fn unenrolled_and_unknown_enrollment_are_distinct_outcomes() -> Result<(), Box<d
             assess_extended_support(request(&fixture, not_enrolled, fixture.segments))?,
             ExtendedSupportAssessment::NotEligible { source_id: "support:not-enrolled" },
         );
+        let accepted = assess_extended_support(request(&fixture, fixture.enrollment, fixture.segments))?;
+        assert!(matches!(accepted, ExtendedSupportAssessment::Charged(_)));
         let unknown = SupportEnrollment::new(
             fixture.deployment,
             EnrollmentState::Unknown,
