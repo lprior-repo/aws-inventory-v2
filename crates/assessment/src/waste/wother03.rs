@@ -176,6 +176,8 @@ pub enum Wother03ReportError {
     Redaction(#[from] RedactionError),
     #[error(transparent)]
     Savings(#[from] CurrentSavingsError),
+    #[error(transparent)]
+    SavingsInput(#[from] SavingsInputError),
     #[error("wother03 report projection allocation failed")]
     Allocation,
 }
@@ -218,9 +220,7 @@ fn encode_report<'a>(
         .try_reserve_exact(batch.captures().len())
         .map_err(|_| Wother03ReportError::Allocation)?;
     for capture in batch.captures() {
-        if capture.assessment().outcome() != Outcome::NotMatched {
-            projections.push(savings_projection(batch.view(), capture.observation()));
-        }
+        projections.push(savings_projection(batch.view(), capture.observation()));
     }
     let safe_report = share_view(batch.view(), redaction_policy)?;
     let savings_csv = encode_current_savings_csv(

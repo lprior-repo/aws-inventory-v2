@@ -16,13 +16,12 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother03::{
-    AssessmentBatch, AssessmentBatchError, CaptureError, CapturedAssessment, CapturedMetric,
-    CapturedResource, CheckId, Evidence, KINESIS_EMPTY_STREAM_ID, LOOKBACK_MS, MeterCapture,
-    MeterCaptureError, MeterMetricBinding, MetricDimension, MetricIdentity, MetricProvenance,
-    MetricValue, Observation, Outcome, POLICIES, ProjectionError, Signal, StreamMode,
-    UnknownReason, Wother03Report, Wother03ReportError, assess, assess_and_encode_capture_batch,
-    assess_capture_batch, assess_meter_wother03_batch, encode_current_savings_csv,
-    savings_projection,
+    AssessmentBatchError, CaptureError, CapturedAssessment, CapturedMetric, CapturedResource,
+    CheckId, Evidence, KINESIS_EMPTY_STREAM_ID, LOOKBACK_MS, MeterCapture, MeterCaptureError,
+    MeterMetricBinding, MetricDimension, MetricIdentity, MetricProvenance, MetricValue,
+    Observation, Outcome, POLICIES, ProjectionError, Signal, StreamMode, UnknownReason,
+    Wother03Report, Wother03ReportError, assess, assess_and_encode_capture_batch,
+    assess_and_encode_meter_batch, encode_current_savings_csv, savings_projection,
 };
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -1123,7 +1122,15 @@ fn add_kinesis_capture<'a>(
         scope_explanations: &[],
         observed_at_ms: START + LOOKBACK_MS,
     };
-    assess_capture_batch(input, &bindings, &captures)
+    let redaction = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    assess_and_encode_capture_batch(
+        input,
+        &bindings,
+        &captures,
+        &redaction,
+        CurrencyCode::new("USD")?,
+        BillingPeriod::Monthly,
+    )
 }
 
 #[test]
@@ -1200,8 +1207,9 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
         scope_explanations: &[],
         observed_at_ms: START + LOOKBACK_MS,
     };
+    let redaction = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let capture = |frames: &[&[u8]]| {
-        let batch = assess_meter_wother03_batch(
+        assess_and_encode_meter_batch(
             input(),
             &finding_resources,
             MeterCapture {
@@ -1215,8 +1223,10 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
                 dependency_scope_complete: true,
                 frames,
             },
-        )?;
-        Ok::<_, MeterCaptureError>(batch)
+            &redaction,
+            CurrencyCode::new("USD")?,
+            BillingPeriod::Monthly,
+        )
     };
     let busy = kinesis_frames(false, 10.0)?;
     let mut windows = busy.iter().map(Vec::as_slice).collect::<Vec<_>>();
@@ -1242,18 +1252,22 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
     windows.swap(1, 2);
     ensure!(matches!(
         capture(&windows),
-        Err(MeterCaptureError::WindowMismatch)
+        Err(Wother03ReportError::Meter(
+            MeterCaptureError::WindowMismatch
+        ))
     ));
     windows.swap(1, 2);
     let shortened = windows.get(1..).ok_or("missing windows")?;
     ensure!(matches!(
         capture(shortened),
-        Err(MeterCaptureError::WindowMismatch)
+        Err(Wother03ReportError::Meter(
+            MeterCaptureError::WindowMismatch
+        ))
     ));
     let empty_frames = capture(&[]);
     ensure!(matches!(
         empty_frames,
-        Err(MeterCaptureError::InvalidWindow)
+        Err(Wother03ReportError::Meter(MeterCaptureError::InvalidWindow))
     ));
     let partial = kinesis_frames(true, 0.0)?;
     let batch = capture(&partial.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
@@ -1274,10 +1288,14 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
         savings_projection(&view, row.observation()).unpriced_reason(),
         Some(UnknownReason::IncompleteObservationInterval)
     );
+    ensure!(batch.savings_csv().contains(UNKNOWN_SAVINGS_COVERAGE));
+    ensure!(!batch.savings_csv().contains(",0,"));
     let malformed_frames = &partial.iter().map(Vec::as_slice).collect::<Vec<_>>()[..29];
     ensure!(matches!(
         capture(malformed_frames),
-        Err(MeterCaptureError::WindowMismatch)
+        Err(Wother03ReportError::Meter(
+            MeterCaptureError::WindowMismatch
+        ))
     ));
     let idle = kinesis_frames(false, 0.0)?;
     let batch = capture(&idle.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
@@ -1296,6 +1314,8 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
         savings_projection(&view, row.observation()).unpriced_reason(),
         Some(UnknownReason::MissingPrice)
     );
+    ensure!(batch.savings_csv().contains(UNKNOWN_SAVINGS_COVERAGE));
+    ensure!(!batch.savings_csv().contains(",0,"));
     Ok(())
 }
 
@@ -1376,48 +1396,20 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
             ..
         }
     ));
-    let accepted_view = kinesis_batch.view();
-    let fsx_projection = savings_projection(fsx_batch.view(), fsx_capture.observation());
     ensure_eq!(
-        fsx_projection.assessment().outcome(),
-        fsx_capture.assessment().outcome()
-    );
-    ensure_eq!(
-        fsx_projection.assessment().price_component(),
+        fsx_capture.assessment().price_component(),
         inventory_assessment::waste::wother03::PriceComponent::NotApplicable
     );
-    let fsx_safe = share_view(
-        fsx_batch.view(),
-        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let fsx_csv = encode_current_savings_csv(
-        fsx_batch.view(),
-        &fsx_safe,
-        &[fsx_projection],
-        CurrencyCode::new("USD")?,
-        BillingPeriod::Monthly,
-    )?;
     ensure_eq!(
-        fsx_csv,
+        fsx_batch.savings_csv(),
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    let accepted_projections = [savings_projection(
-        &accepted_view,
-        kinesis_capture.observation(),
-    )];
-    let accepted_safe = share_view(
-        &accepted_view,
-        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let accepted_csv = encode_current_savings_csv(
-        &accepted_view,
-        &accepted_safe,
-        &accepted_projections,
-        CurrencyCode::new("USD")?,
-        BillingPeriod::Monthly,
-    )?;
-    ensure!(accepted_csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-    ensure!(!accepted_csv.contains(",0,"));
+    ensure!(
+        kinesis_batch
+            .savings_csv()
+            .contains(UNKNOWN_SAVINGS_COVERAGE)
+    );
+    ensure!(!kinesis_batch.savings_csv().contains(",0,"));
 
     let text_fsx = capture_text_stored(
         fsx.key.clone(),
@@ -1454,21 +1446,8 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
         adverse_capture.assessment().outcome(),
         Outcome::Unknown(UnknownReason::MissingRequiredField)
     );
-    let adverse_view = adverse_assessed.view();
-    let adverse_projection = savings_projection(adverse_view, adverse_capture.observation());
-    let adverse_safe = share_view(
-        adverse_view,
-        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let adverse_csv = encode_current_savings_csv(
-        adverse_view,
-        &adverse_safe,
-        &[adverse_projection],
-        CurrencyCode::new("USD")?,
-        BillingPeriod::Monthly,
-    )?;
     ensure_eq!(
-        adverse_csv,
+        adverse_assessed.savings_csv(),
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
@@ -1545,9 +1524,9 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     );
     ensure!(matches!(
         malformed,
-        Err(AssessmentBatchError::Capture(
+        Err(Wother03ReportError::Batch(AssessmentBatchError::Capture(
             CaptureError::InvalidMetricBinding
-        ))
+        )))
     ));
     Ok(())
 }
@@ -1568,7 +1547,9 @@ fn bad_field_id_fails_registry_lookup_not_bypass() -> Result<(), Box<dyn Error>>
     let assessed = add_fsx_capture(&fsx_finding, &unregistered, Some(catalog));
     ensure!(matches!(
         assessed,
-        Err(AssessmentBatchError::Capture(CaptureError::Catalog))
+        Err(Wother03ReportError::Batch(AssessmentBatchError::Capture(
+            CaptureError::Catalog
+        )))
     ));
     Ok(())
 }
