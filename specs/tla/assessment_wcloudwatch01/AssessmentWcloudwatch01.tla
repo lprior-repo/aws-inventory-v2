@@ -511,9 +511,7 @@ HappyWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<2_000_000_000_000>>
 
-RecoverySubjectBinding ==
-    /\ Scenario = "failure"
-    /\ Len(consumer_history) = 3
+RecoverySubjectBindingChecks ==
     /\ history[2].input.subject = history[3].input.subject
     /\ history[2].input.check = history[3].input.check
     /\ history[2].input.ev = history[3].input.ev
@@ -555,6 +553,7 @@ RecoverySubjectBinding ==
     /\ consumer_history[3].savings = 2_000_000_000_000
     /\ consumer_history[3].assessment.outcome = "priced"
     /\ consumer_history[3].assessment.savings = 2_000_000_000_000
+    )
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -634,10 +633,12 @@ EdgeWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<>>
 
+RecoverySubjectBinding ==
+    Scenario # "failure" \/ Len(history) # Len(consumer_history) \/
+    Len(history) < 3 \/ Len(consumer_history) < 3 \/ RecoverySubjectBindingChecks
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
-NotReachedRecoverySubjectBinding == ~RecoverySubjectBinding
 
 AuthorityWitness ==
     /\ Scenario = "authority"

@@ -899,7 +899,7 @@ pub fn assess_log_groups<'a>(
     }
     let mut out = Vec::new();
     for (index, &(subject, evidence)) in rows.iter().enumerate() {
-        if rows[..index].iter().any(|&(seen, _)| seen == subject) {
+        if rows.iter().take(index).any(|&(seen, _)| seen == subject) {
             continue;
         }
         let conflicting = rows
@@ -1086,8 +1086,9 @@ pub fn project_savings<'a>(
     }
     let mut out = Vec::new();
     for (index, assessment) in assessments.iter().enumerate() {
-        if assessments[..index]
+        if assessments
             .iter()
+            .take(index)
             .any(|prior| prior.subject == assessment.subject && prior.check == assessment.check)
         {
             continue;
@@ -1191,8 +1192,10 @@ pub fn assess_and_project_log_groups<'a>(
         || query.term_type != "OnDemand"
         || query.tier != 0
         || query.candidates.len() != 1
-        || query.candidates[0].sku != "CW-LOG-STORAGE"
-        || query.candidates[0].dimension_code != "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+        || query.candidates.first().is_none_or(|candidate| {
+            candidate.sku != "CW-LOG-STORAGE"
+                || candidate.dimension_code != "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+        })
         || query.dimensions.len() != 2
         || !query
             .dimensions
