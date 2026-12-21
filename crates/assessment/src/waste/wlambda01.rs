@@ -648,7 +648,17 @@ where
     if expected_amount.is_none() {
         return Ok(None);
     }
-    SavingsRecommendationInput::new(expected_finding, amount, currency, billing_period).map(Some)
+    // Lambda's published quote is USD per concurrency-hour and the classifier
+    // publishes a normalized monthly estimate. Do not let a caller relabel
+    // that authenticated amount as another currency or billing period.
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    SavingsRecommendationInput::new(expected_finding, amount, "USD", BillingPeriod::Monthly)
+        .map(Some)
 }
 
 /// Current-only recommendations for the existing report::csv::savings consumer.

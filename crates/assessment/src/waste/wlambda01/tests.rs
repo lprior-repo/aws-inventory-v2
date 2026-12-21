@@ -1606,7 +1606,30 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
         projected.amount().map(SavingsAmount::as_str),
         Some("5748.75")
     );
+    assert_eq!(projected.currency().as_str(), "USD");
     assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+    assert_eq!(
+        savings_input(
+            &view,
+            &accepted,
+            accepted_recommendation,
+            Some(&accepted_amount),
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &accepted,
+            accepted_recommendation,
+            Some(&accepted_amount),
+            "USD",
+            BillingPeriod::Quarterly,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
 
     let mut missing_interval = valid;
     missing_interval.evidence.lookback_hours = None;
@@ -1791,6 +1814,69 @@ fn priced_without_cost_consent_withholds_amount() {
     let withheld = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", false)
         .expect("projection without consent");
     assert!(withheld.contains(",,USD,monthly,"));
+}
+
+#[test]
+fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
+    let input = idle_input("fn-currency-period", 10, 744, 0);
+    let finding = lambda_finding_with_reference(
+        input.check.finding_rule_id(),
+        b"1",
+        "fn-currency-period",
+        input.binding.evidence_reference,
+        input.binding.period,
+    )
+    .expect("finding matches Lambda evidence");
+    let keys = [input.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("valid Lambda view");
+    let assessment = assess_lambda(&view, &request(vec![input], resolved()));
+    let recommendation = current_recommendations(&view, &assessment)
+        .into_iter()
+        .find(|item| item.check == CheckId::IdleProvisionedConcurrency)
+        .expect("priced idle recommendation");
+    let amount = priced_amount_text(&recommendation).expect("authenticated amount");
+    assert_eq!(amount, "8212.50");
+
+    let projected = savings_input(
+        &view,
+        &assessment,
+        &recommendation,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("canonical consumer input")
+    .expect("priced Lambda input");
+    assert_eq!(projected.currency().as_str(), "USD");
+    assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+    assert_eq!(
+        projected.amount().map(SavingsAmount::as_str),
+        Some("8212.50")
+    );
+
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            Some(&amount),
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            Some(&amount),
+            "USD",
+            BillingPeriod::Quarterly,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
 }
 
 #[test]
