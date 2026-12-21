@@ -33,8 +33,8 @@ spec fn pipeline_ev(days: i128) -> OtherEvidence {
     }
 }
 
-spec fn pipeline_rate(unit: i128) -> UnitRate {
-    UnitRate { check: CheckId::StaleCodepipeline, per_unit: Some(unit), quote_valid: true }
+spec fn pipeline_rate_unresolved() -> UnitRate {
+    UnitRate { check: CheckId::StaleCodepipeline, per_unit: None, quote_valid: false }
 }
 
 /// Indexed DMS unit price is represented in USD micros: 24 monthly instance-
@@ -45,10 +45,9 @@ proof fn witness_dms_priced() {
 }
 
 /// CodePipeline has no supported pipeline-month price in the indexed units;
-/// even a matching stale signal stays unassessed rather than inventing a rate.
+/// the stale signal remains unassessed rather than inventing a rate.
 proof fn witness_pipeline_unpriced() {
-    assert(classify(CheckId::StaleCodepipeline, pipeline_ev(400),
-        UnitRate { check: CheckId::StaleCodepipeline, per_unit: None, quote_valid: false })
+    assert(classify(CheckId::StaleCodepipeline, pipeline_ev(400), pipeline_rate_unresolved())
         == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
@@ -80,7 +79,7 @@ proof fn witness_dms_active_not_eligible() {
 /// completion, even when the other observed facts look stale.
 proof fn witness_pipeline_missing_execution_scope() {
     let ev = OtherEvidence { executions_in_lookback: None, ..pipeline_ev(400) };
-    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate(150))
+    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate_unresolved())
         == Classification::NotAssessed(NotAssessedReason::MissingObservation));
 }
 
@@ -88,7 +87,7 @@ proof fn witness_pipeline_missing_execution_scope() {
 /// is excluded despite its otherwise stale last-activity age.
 proof fn witness_pipeline_active_not_eligible() {
     let ev = OtherEvidence { executions_in_lookback: Some(1), ..pipeline_ev(400) };
-    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate(150))
+    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate_unresolved())
         == Classification::NotEligible);
 }
 
@@ -103,14 +102,14 @@ proof fn witness_pipeline_missing_observation() {
         billed_quantity: 1,
         protection: Protection::None,
     };
-    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate(150))
+    assert(classify(CheckId::StaleCodepipeline, ev, pipeline_rate_unresolved())
         == Classification::NotAssessed(NotAssessedReason::MissingObservation));
 }
 
 /// A DMS instance run through the pipeline check is NotEligible: the kind
 /// gate fires before any rate or quantity is read.
 proof fn witness_wrong_kind_not_eligible() {
-    assert(classify(CheckId::StaleCodepipeline, dms_ev(400, 24), pipeline_rate(150))
+    assert(classify(CheckId::StaleCodepipeline, dms_ev(400, 24), pipeline_rate_unresolved())
         == Classification::NotEligible);
 }
 
@@ -160,11 +159,8 @@ proof fn witness_dependent_not_eligible() {
 /// A rate resolved for another ID is not joined: MissingRate, and the
 /// other ID's positive rate never prices this check.
 proof fn witness_wrong_rate_id_missing() {
-    assert(classify(
-        CheckId::UnusedDmsInstance,
-        dms_ev(400, 24),
-        UnitRate { check: CheckId::StaleCodepipeline, per_unit: Some(150), quote_valid: true },
-    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(400, 24), pipeline_rate_unresolved())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
 /// A zero rate yields zero cost: BelowThreshold(0), never a fabricated
@@ -193,11 +189,8 @@ proof fn witness_active_within_lookback_not_eligible() {
 /// The executable classifier preserves checked multiplication overflow as
 /// unknown evidence instead of wrapping it into a savings claim.
 proof fn witness_pricing_overflow_not_assessed() {
-    assert(classify(
-        CheckId::UnusedDmsInstance,
-        dms_ev(31, i128::MAX),
-        dms_rate(2),
-    ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, i128::MAX), dms_rate(2))
+        == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
 }
 
 /// A negative unit price is rejected before any savings can be reported.

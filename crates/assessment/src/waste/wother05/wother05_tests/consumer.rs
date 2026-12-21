@@ -10,16 +10,18 @@ use crate::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
+use crate::prices::p01::{Currency, PriceInstant};
+use crate::prices::p02::{PriceIndex, ingest_offer_file};
+use crate::prices::rate::RateQuery;
 use crate::report::csv::savings::{
     SAVINGS_CSV_HEADER, SavingsProjectionError, UNKNOWN_SAVINGS_COVERAGE,
 };
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use crate::waste::wother05::{OtherProjectionError, encode_other_savings_csv};
-use crate::prices::p01::{Currency, PriceInstant};
-use crate::prices::p02::{ingest_offer_file, PriceIndex};
-use crate::prices::rate::RateQuery;
-use inventory_fleet_core::Partition;
+use crate::waste::wother05::{
+    OtherProjectionError, encode_other_savings_csv, evaluate_and_encode_other_savings_csv,
+};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 
 // =====================================================================
 // Savings-projection consumer boundary: the only join that may produce a
@@ -183,7 +185,10 @@ fn dms_quote_query(region: &Region) -> RateQuery<'_> {
     RateQuery {
         region,
         sku: "DMS-SKU",
-        dimensions: &[("regionCode", "us-east-1"), ("servicecode", "AWSDatabaseMigrationService")],
+        dimensions: &[
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AWSDatabaseMigrationService"),
+        ],
         term_type: "OnDemand",
         dimension_code: "DMS-HOUR",
         currency: Currency::USD,
@@ -208,52 +213,144 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     // Valid: the dated USD offer prices only the observed monthly instance-hours.
     let price_index = dms_price_index()?;
     let query = dms_quote_query(price_index.region());
-    let first_quoted_report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: DMS_SUBJECT,
-        check: CheckId::UnusedDmsInstance,
-        evidence: dms_evidence(0, 31, 24),
-        query,
-    }], &price_index)?;
+    let first_quoted_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query,
+        }],
+        &price_index,
+    )?;
     let quote = first_quoted_report.items()[0].rate();
     assert_eq!(quote.per_unit(), Some(100));
     let authority = quote.authority().expect("indexed quote carries authority");
     assert_eq!(authority.check, CheckId::UnusedDmsInstance);
     assert_eq!(authority.currency, Currency::USD);
     assert_eq!(authority.region, *price_index.region());
+    assert_eq!(
+        authority.source_date,
+        crate::prices::p01::PriceDate::parse("2026-12-01")?
+    );
     assert_eq!(authority.source_date, price_index.source_date());
+    assert_eq!(
+        authority.rate_date,
+        crate::prices::p01::PriceDate::parse("2026-01-01")?
+    );
     assert_eq!(authority.source_sha256, *price_index.source_sha256());
+    use sha2::{Digest as _, Sha256};
+    assert_eq!(authority.sku_sha256, Sha256::digest(b"DMS-SKU").into());
+    assert_eq!(
+        authority.dimension_sha256,
+        Sha256::digest(b"DMS-HOUR").into()
+    );
     assert_eq!(authority.unit, crate::prices::p01::Unit::Hours);
-    let quoted_report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: DMS_SUBJECT,
-        check: CheckId::UnusedDmsInstance,
-        evidence: dms_evidence(0, 31, 24),
-        query,
-    }], &price_index)?;
+    let quoted_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query,
+        }],
+        &price_index,
+    )?;
     assert_eq!(quoted_report.savings_total()?, 2_400);
     assert!(quoted_report.items()[0].classification().is_priced());
     let valid_report = quoted_report.clone();
 
     // Scope mismatch and absent quote evidence fail closed in the consumer.
     let wrong_region = Region::parse("us-west-2")?;
-    assert!(crate::waste::wother05::resolve_unit_rate(
-        CheckId::UnusedDmsInstance, &price_index, dms_quote_query(&wrong_region),
-    ).is_err());
-    let unpriced_report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: DMS_SUBJECT,
-        check: CheckId::UnusedDmsInstance,
-        evidence: dms_evidence(0, 31, 24),
-        query: dms_quote_query(&wrong_region),
-    }], &price_index)?;
+    assert!(
+        crate::waste::wother05::resolve_unit_rate(
+            CheckId::UnusedDmsInstance,
+            &price_index,
+            dms_quote_query(&wrong_region),
+        )
+        .is_err()
+    );
+    let unpriced_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query: dms_quote_query(&wrong_region),
+        }],
+        &price_index,
+    )?;
     assert!(!unpriced_report.items()[0].classification().is_priced());
     assert_eq!(unpriced_report.savings_total()?, 0);
+    assert_eq!(
+        unpriced_report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+
+    let wrong_service_query = RateQuery {
+        dimensions: &[
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AWSCodePipeline"),
+        ],
+        ..query
+    };
+    let wrong_service_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query: wrong_service_query,
+        }],
+        &price_index,
+    )?;
+    assert_eq!(
+        wrong_service_report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+
+    let before_effective_date = RateQuery {
+        at: PriceInstant::midnight(crate::prices::p01::PriceDate::parse("2025-12-31")?),
+        ..query
+    };
+    let expired_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query: before_effective_date,
+        }],
+        &price_index,
+    )?;
+    assert_eq!(
+        expired_report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+
+    let wrong_currency = RateQuery {
+        currency: Currency::EUR,
+        ..query
+    };
+    let currency_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query: wrong_currency,
+        }],
+        &price_index,
+    )?;
+    assert_eq!(
+        currency_report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 
     // Recovery: quote through the production resolver using the exact indexed identity.
-    let recovered_report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: DMS_SUBJECT,
-        check: CheckId::UnusedDmsInstance,
-        evidence: dms_evidence(0, 31, 24),
-        query: dms_quote_query(price_index.region()),
-    }], &price_index)?;
+    let recovered_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query: dms_quote_query(price_index.region()),
+        }],
+        &price_index,
+    )?;
     assert_eq!(recovered_report.savings_total()?, 2_400);
     assert!(recovered_report.items()[0].classification().is_priced());
     assert_eq!(first_quoted_report.items().len(), 1);
@@ -264,20 +361,23 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     assert_eq!(valid_item.evidence(), dms_evidence(0, 31, 24));
     assert_eq!(
         valid_item.classification(),
-        Classification::Priced { monthly_savings: 2_400 }
+        Classification::Priced {
+            monthly_savings: 2_400
+        }
     );
     // Deliberately disagree with the report: only report pricing may reach CSV,
     // including report absence for the rejected case below.
-    let valid_finding = wother_finding(
-        CheckId::UnusedDmsInstance,
-        DMS_SUBJECT,
-        [1; 32],
-        Some(1),
-    )?;
+    let valid_finding = wother_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [1; 32], Some(1))?;
     let valid_view = savings_view(&valid_finding, &key, source, SectionStatus::Complete)?;
     let valid_safe = safe_report(&valid_view)?;
-    let valid_csv = encode_other_savings_csv(
-        &valid_report,
+    let valid_csv = evaluate_and_encode_other_savings_csv(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query,
+        }],
+        &price_index,
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         &valid_view,
@@ -286,15 +386,18 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     assert_eq!(valid_csv, known_row(STALE_USD));
 
     // Rejected: unobserved dependency scope is not assessed despite an exact quote.
-    let rejected_report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: DMS_SUBJECT,
-        check: CheckId::UnusedDmsInstance,
-        evidence: OtherEvidence {
-            dependents: None,
-            ..dms_evidence(0, 31, 24)
-        },
-        query,
-    }], &price_index)?;
+    let rejected_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: OtherEvidence {
+                dependents: None,
+                ..dms_evidence(0, 31, 24)
+            },
+            query,
+        }],
+        &price_index,
+    )?;
     assert_eq!(rejected_report.savings_total()?, 0);
     assert_eq!(rejected_report.items().len(), 1);
     let rejected_item = rejected_report
@@ -305,12 +408,8 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
         rejected_item.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    let rejected_finding = wother_finding(
-        CheckId::UnusedDmsInstance,
-        DMS_SUBJECT,
-        [2; 32],
-        Some(1),
-    )?;
+    let rejected_finding =
+        wother_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [2; 32], Some(1))?;
     let rejected_view = savings_view(&rejected_finding, &key, source, SectionStatus::Partial)?;
     let rejected_safe = safe_report(&rejected_view)?;
     let rejected_csv = encode_other_savings_csv(
@@ -325,23 +424,64 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
 
     // Recovered: re-supplied proven evidence re-encodes the valid row
     // byte-for-byte through a distinct evidence reference.
-    let recovered_report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
-    let recovered_finding = wother_finding(
-        CheckId::UnusedDmsInstance,
-        DMS_SUBJECT,
-        [3; 32],
-        Some(1),
+    let recovered_report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query,
+        }],
+        &price_index,
     )?;
+    let recovered_finding =
+        wother_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [3; 32], Some(1))?;
     let recovered_view = savings_view(&recovered_finding, &key, source, SectionStatus::Complete)?;
     let recovered_safe = safe_report(&recovered_view)?;
-    let recovered_csv = encode_other_savings_csv(
-        &recovered_report,
+    let recovered_csv = evaluate_and_encode_other_savings_csv(
+        &[QuotedAssessmentInput {
+            subject: DMS_SUBJECT,
+            check: CheckId::UnusedDmsInstance,
+            evidence: dms_evidence(0, 31, 24),
+            query,
+        }],
+        &price_index,
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         &recovered_view,
         &recovered_safe,
     )?;
     assert_eq!(recovered_csv, valid_csv);
+    Ok(())
+}
+
+#[test]
+fn consumer_boundary_cross_service_arn_is_rejected() -> TestResult {
+    let foreign_subject = "arn:aws:codepipeline:us-east-1:123456789012:rep:i-stale";
+    let key = resource_key(DMS_SOURCE, foreign_subject)?;
+    let report = evaluate(&[dms_input(foreign_subject, dms_evidence(0, 31, 24))])?;
+    let finding = wother_finding(
+        CheckId::UnusedDmsInstance,
+        foreign_subject,
+        [12; 32],
+        Some(DMS_SAVINGS_MICROS),
+    )?;
+    let view = savings_view(
+        &finding,
+        &key,
+        DMS_SOURCE.as_bytes(),
+        SectionStatus::Complete,
+    )?;
+    let safe = safe_report(&view)?;
+    assert_eq!(
+        encode_other_savings_csv(
+            &report,
+            CheckId::UnusedDmsInstance,
+            foreign_subject,
+            &view,
+            &safe,
+        ),
+        Err(OtherProjectionError::ResourceIdentityMismatch),
+    );
     Ok(())
 }
 
@@ -430,10 +570,7 @@ fn consumer_boundary_foreign_view_is_unbound() -> TestResult {
 #[test]
 fn consumer_boundary_foreign_resource_identity_is_rejected() -> TestResult {
     let report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
-    for (account, region) in [
-        ("210987654321", "us-east-1"),
-        ("123456789012", "us-west-2"),
-    ] {
+    for (account, region) in [("210987654321", "us-east-1"), ("123456789012", "us-west-2")] {
         // The subject stays unchanged. Each view is independently valid for
         // its foreign key, including an envelope scoped to that key's account.
         let mut key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
@@ -446,7 +583,12 @@ fn consumer_boundary_foreign_resource_identity_is_rejected() -> TestResult {
             [11; 32],
             Some(DMS_SAVINGS_MICROS),
         )?;
-        let view = savings_view(&finding, &key, DMS_SOURCE.as_bytes(), SectionStatus::Complete)?;
+        let view = savings_view(
+            &finding,
+            &key,
+            DMS_SOURCE.as_bytes(),
+            SectionStatus::Complete,
+        )?;
         let safe = safe_report(&view)?;
         assert_eq!(
             encode_other_savings_csv(
@@ -464,22 +606,44 @@ fn consumer_boundary_foreign_resource_identity_is_rejected() -> TestResult {
 
 #[test]
 fn consumer_boundary_pipeline_without_published_unit_price_is_unknown() -> TestResult {
-    let source = definition(CheckId::StaleCodepipeline).kind.as_str().as_bytes();
+    let source = definition(CheckId::StaleCodepipeline)
+        .kind
+        .as_str()
+        .as_bytes();
     let key = resource_key("AWS::CodePipeline::Pipeline", PIPELINE_SUBJECT)?;
     let price_index = dms_price_index()?;
-    let report = evaluate_quoted(&[QuotedAssessmentInput {
-        subject: PIPELINE_SUBJECT,
-        check: CheckId::StaleCodepipeline,
-        evidence: pipeline_evidence(0, 400),
-        query: dms_quote_query(price_index.region()),
-    }], &price_index)?;
+    let report = evaluate_quoted(
+        &[QuotedAssessmentInput {
+            subject: PIPELINE_SUBJECT,
+            check: CheckId::StaleCodepipeline,
+            evidence: pipeline_evidence(0, 400),
+            query: dms_quote_query(price_index.region()),
+        }],
+        &price_index,
+    )?;
     assert_eq!(report.savings_total()?, 0);
     assert_eq!(report.unpriced_count(), 1);
-    assert_eq!(report.items()[0].classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingRate));
-    let finding = wother_finding(CheckId::StaleCodepipeline, PIPELINE_SUBJECT, [8; 32], Some(1))?;
+    assert_eq!(
+        report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    let finding = wother_finding(
+        CheckId::StaleCodepipeline,
+        PIPELINE_SUBJECT,
+        [8; 32],
+        Some(1),
+    )?;
     let view = savings_view(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view)?;
-    assert_eq!(encode_other_savings_csv(&report, CheckId::StaleCodepipeline, PIPELINE_SUBJECT, &view, &safe)?, unknown_row());
+    assert_eq!(
+        encode_other_savings_csv(
+            &report,
+            CheckId::StaleCodepipeline,
+            PIPELINE_SUBJECT,
+            &view,
+            &safe
+        )?,
+        unknown_row()
+    );
     Ok(())
 }

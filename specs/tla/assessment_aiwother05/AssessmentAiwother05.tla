@@ -9,23 +9,21 @@ Inputs == <<
     [check |-> "dms", subject |-> "S", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> 400, qty |-> 24, rateCheck |-> "dms", rateUnit |-> 0, quoteValid |-> TRUE, currency |-> "USD", unit |-> "hour", region |-> "us-east-1", sourceDate |-> "2026-12-01", protection |-> "none"],
     [check |-> "dms", subject |-> "S", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> 400, qty |-> 24, rateCheck |-> "dms", rateUnit |-> 12, protection |-> "retention"],
     [check |-> "dms", subject |-> "S", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> 400, qty |-> 8, rateCheck |-> "dms", rateUnit |-> 12, protection |-> "none"],
-    [check |-> "dms", subject |-> "S", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> 400, qty |-> 24, rateCheck |-> "pipe", rateUnit |-> 150, protection |-> "none"],
+    [check |-> "dms", subject |-> "S", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> 400, qty |-> 24, rateCheck |-> "pipe", rateUnit |-> 100, quoteValid |-> TRUE, currency |-> "USD", unit |-> "hour", region |-> "us-east-1", sourceDate |-> "2026-12-01", protection |-> "none"],
     [check |-> "pipe", subject |-> "S", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"],
-    [check |-> "pipe", subject |-> "S", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"],
-    [check |-> "pipe", subject |-> "S", kind |-> "dms", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> 150, protection |-> "none"],
+    [check |-> "pipe", subject |-> "S", kind |-> "dms", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"],
     [check |-> "pipe", subject |-> "S", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "dms", rateUnit |-> 12, protection |-> "none"],
     [check |-> "dms", subject |-> "missing-scope", kind |-> "dms", dependents |-> -9999, execs |-> -1, days |-> 400, qty |-> 24, rateCheck |-> "dms", rateUnit |-> 12, protection |-> "none"],
-    [check |-> "pipe", subject |-> "missing-history", kind |-> "pipe", dependents |-> -1, execs |-> -9999, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> 150, protection |-> "none"],
+    [check |-> "pipe", subject |-> "missing-history", kind |-> "pipe", dependents |-> -1, execs |-> -9999, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"],
     [check |-> "dms", subject |-> "missing-activity", kind |-> "dms", dependents |-> 0, execs |-> -1, days |-> -9999, qty |-> 24, rateCheck |-> "dms", rateUnit |-> 12, protection |-> "none"],
-    [check |-> "pipe", subject |-> "active", kind |-> "pipe", dependents |-> -1, execs |-> 1, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> 150, protection |-> "none"],
-    [check |-> "pipe", subject |-> "below-boundary", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> 99, protection |-> "none"],
-    [check |-> "pipe", subject |-> "exact-boundary", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> 100, protection |-> "none"]
+    [check |-> "pipe", subject |-> "active", kind |-> "pipe", dependents |-> -1, execs |-> 1, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"],
+    [check |-> "pipe", subject |-> "below-boundary", kind |-> "pipe", dependents |-> -1, execs |-> 0, days |-> 400, qty |-> 1, rateCheck |-> "pipe", rateUnit |-> -9999, quoteValid |-> FALSE, currency |-> "USD", unit |-> "pipeline-month", region |-> "us-east-1", sourceDate |-> "missing", protection |-> "none"]
 >>
 
 VARIABLES phase, cursor, current, result, outputReason, outputSavings, outputCheck, outputSubject,
-    sawValid, sawDmsPriced, sawPipelinePriced, sawMissingScope, sawMissingObservation, sawBlocked
+    sawValid, sawDmsPriced, sawMissingScope, sawMissingObservation, sawBlocked
 vars == <<phase, cursor, current, result, outputReason, outputSavings, outputCheck, outputSubject,
-    sawValid, sawDmsPriced, sawPipelinePriced, sawMissingScope, sawMissingObservation, sawBlocked>>
+    sawValid, sawDmsPriced, sawMissingScope, sawMissingObservation, sawBlocked>>
 
 Threshold == 100
 DmsLookback == 30
@@ -67,7 +65,6 @@ Init ==
     /\ outputSubject = "none"
     /\ sawValid = FALSE
     /\ sawDmsPriced = FALSE
-    /\ sawPipelinePriced = FALSE
     /\ sawMissingScope = FALSE
     /\ sawMissingObservation = FALSE
     /\ sawBlocked = FALSE
@@ -87,7 +84,6 @@ Evaluate ==
     /\ outputSubject' = SubjectOutput(current')
     /\ sawValid' = IF result' = "priced" THEN TRUE ELSE sawValid
     /\ sawDmsPriced' = IF result' = "priced" /\ Inputs[cursor].check = "dms" THEN TRUE ELSE sawDmsPriced
-    /\ sawPipelinePriced' = IF result' = "priced" /\ Inputs[cursor].check = "pipe" THEN TRUE ELSE sawPipelinePriced
     /\ sawMissingScope' = IF result' = "missing-scope" THEN TRUE ELSE sawMissingScope
     /\ sawMissingObservation' = IF result' = "missing-observation" THEN TRUE ELSE sawMissingObservation
     /\ sawBlocked' = IF result' = "blocked" THEN TRUE ELSE sawBlocked
@@ -104,18 +100,17 @@ TypeOK ==
     /\ result \in {"none", "priced", "below-threshold", "blocked", "not-eligible",
                    "invalid-quantity", "missing-rate", "missing-scope", "missing-observation"}
     /\ (outputReason = result \/ (result = "none" /\ outputReason = "none"))
-    /\ outputSavings \in {0, 2400, 288, 96, 99, 100}
+    /\ outputSavings \in {0, 2400, 288, 96}
     /\ outputCheck \in {"none", "dms", "pipe"}
     /\ outputSubject \in {"none", "S", "missing-scope", "missing-history", "missing-activity", "active", "below-boundary", "exact-boundary"}
     /\ sawValid \in BOOLEAN
     /\ sawDmsPriced \in BOOLEAN
-    /\ sawPipelinePriced \in BOOLEAN
     /\ sawMissingScope \in BOOLEAN
     /\ sawMissingObservation \in BOOLEAN
     /\ sawBlocked \in BOOLEAN
 
 NoClaimUnlessPriced == outputSavings # 0 => result = "priced"
-PricedMeetsThreshold == result = "priced" => outputSavings >= Threshold
+PricedMeetsThreshold == result = "priced" => outputSavings >= Threshold /\ current.check = "dms"
 OnlyIdAndSubjectWhenPriced == result = "priced" => outputCheck = current.check /\ outputSubject = current.subject
 NoPublishedIdentityWhenUnpriced == result # "priced" => outputCheck = "none" /\ outputSubject = "none"
 NoSavingsWhenUnknown ==
@@ -127,6 +122,7 @@ ProtectionNoSavings == result = "blocked" => outputSavings = 0
 FailureAfterSuccess == sawValid /\ result # "none" /\ result # "priced" => outputSavings = 0 /\ outputCheck = "none" /\ outputSubject = "none"
 Terminal == phase = "done" => cursor = Len(Inputs) + 1
 NotReachedHappy == ~sawDmsPriced
+NoPipelinePricingClaim == \A i \in 1..Len(Inputs): Inputs[i].check = "pipe" => Outcome(Inputs[i]) # "priced"
 NotReachedFailure == ~(sawMissingScope /\ sawMissingObservation)
 NotReachedEdge == ~sawBlocked
 

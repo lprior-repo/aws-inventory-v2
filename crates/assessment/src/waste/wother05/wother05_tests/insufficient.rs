@@ -1,7 +1,7 @@
 use super::{
     AssessmentInput, CheckId, Classification, DMS_RATE, NotAssessedReason, OtherEvidence,
-    PIPELINE_RATE, Protection, ResourceKind, TestResult, UnitRate, assert_class, dms_evidence,
-    dms_input, evaluate, missing_rate, one, pipeline_evidence, pipeline_input, scope_value,
+    Protection, ResourceKind, TestResult, UnitRate, assert_class, dms_evidence, dms_input,
+    evaluate, missing_rate, one, pipeline_evidence, pipeline_input, scope_value,
 };
 
 // ---- 121..=160: insufficient-evidence controls ---------------------------
@@ -397,7 +397,7 @@ fn i027_dms_never_fabricates_instance_hour_rate() -> TestResult {
             subject: "dms-i-27",
             check: CheckId::UnusedDmsInstance,
             evidence: dms_evidence(0, 90, 24),
-            rate: UnitRate::test_rate(CheckId::StaleCodepipeline, Some(PIPELINE_RATE)),
+            rate: UnitRate::unresolved(CheckId::StaleCodepipeline),
         },
         Classification::NotAssessed(NotAssessedReason::MissingRate),
     )

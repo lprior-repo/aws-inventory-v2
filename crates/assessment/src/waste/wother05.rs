@@ -23,18 +23,18 @@ use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
+use crate::prices::p01::{Currency, PriceDate, Unit};
+#[cfg(not(inventory_verus))]
+use crate::prices::p02::PriceIndex;
+#[cfg(not(inventory_verus))]
+use crate::prices::rate::{RateQuery, resolve_rate};
+#[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
-#[cfg(not(inventory_verus))]
-use crate::prices::p01::{Currency, PriceDate, Unit};
-#[cfg(not(inventory_verus))]
-use crate::prices::p02::PriceIndex;
-#[cfg(not(inventory_verus))]
-use crate::prices::rate::{RateQuery, resolve_rate};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
 
@@ -188,10 +188,14 @@ impl UnitRate {
     }
 
     /// The exact indexed offer evidence authorizing this resolved rate.
-    pub const fn authority(self) -> Option<PriceAuthority> { self.authority }
+    pub const fn authority(self) -> Option<PriceAuthority> {
+        self.authority
+    }
 
     /// Cost in USD micros per billed unit, if a supported exact quote exists.
-    pub const fn per_unit(self) -> Option<i128> { self.per_unit }
+    pub const fn per_unit(self) -> Option<i128> {
+        self.per_unit
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -238,7 +242,10 @@ pub fn resolve_unit_rate(
         return Err(PriceQuoteError::ScopeMismatch);
     }
     let resolved = resolve_rate(index, query).map_err(|_error| PriceQuoteError::Unresolved)?;
-    let rate = resolved.rate().as_rate().ok_or(PriceQuoteError::UnsupportedRate)?;
+    let rate = resolved
+        .rate()
+        .as_rate()
+        .ok_or(PriceQuoteError::UnsupportedRate)?;
     if rate.unit() != unit || rate.amount().currency() != Currency::USD {
         return Err(PriceQuoteError::UnitOrCurrencyMismatch);
     }
@@ -250,7 +257,8 @@ pub fn resolve_unit_rate(
     let per_unit = scaled_amount / USD_SCALE_TO_MICROS;
     use sha2::{Digest as _, Sha256};
     let sku_sha256: [u8; 32] = Sha256::digest(resolved.offer().sku().as_bytes()).into();
-    let dimension_sha256: [u8; 32] = Sha256::digest(resolved.rate().dimension_code().as_bytes()).into();
+    let dimension_sha256: [u8; 32] =
+        Sha256::digest(resolved.rate().dimension_code().as_bytes()).into();
     Ok(UnitRate {
         check,
         per_unit: Some(per_unit),
@@ -300,11 +308,14 @@ pub fn evaluate_quoted<'a>(
     for input in inputs.iter().copied() {
         let rate = match resolve_unit_rate(input.check, index, input.query) {
             Ok(rate) => rate,
-            Err(PriceQuoteError::UnsupportedCheck | PriceQuoteError::ScopeMismatch
-                | PriceQuoteError::Unresolved | PriceQuoteError::UnitOrCurrencyMismatch
-                | PriceQuoteError::InexactUsdMicros | PriceQuoteError::UnsupportedRate) => {
-                    UnitRate::unresolved(input.check)
-                }
+            Err(
+                PriceQuoteError::UnsupportedCheck
+                | PriceQuoteError::ScopeMismatch
+                | PriceQuoteError::Unresolved
+                | PriceQuoteError::UnitOrCurrencyMismatch
+                | PriceQuoteError::InexactUsdMicros
+                | PriceQuoteError::UnsupportedRate,
+            ) => UnitRate::unresolved(input.check),
         };
         resolved.push(AssessmentInput {
             subject: input.subject,
@@ -609,7 +620,6 @@ macro_rules! classify_core {
 /// guidance, `NotAssessed` when required evidence is missing, otherwise the
 /// threshold comparison decides `Priced` vs `BelowThreshold`.
 #[cfg_attr(inventory_verus, verus_verify)]
-
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, rate),))]
 pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classification {
     classify_core!(check, ev, rate)
@@ -776,8 +786,13 @@ impl OtherSavingsAmount {
         let mut text = String::new();
         text.try_reserve_exact(64)
             .map_err(|_| OtherError::Allocation)?;
-        write!(text, "{}.{:06}", usd_micros / 1_000_000, usd_micros % 1_000_000)
-            .map_err(|_| OtherError::AmountFormat)?;
+        write!(
+            text,
+            "{}.{:06}",
+            usd_micros / 1_000_000,
+            usd_micros % 1_000_000
+        )
+        .map_err(|_| OtherError::AmountFormat)?;
         Ok(Self { usd_micros, text })
     }
 
@@ -870,26 +885,48 @@ pub enum OtherProjectionError {
 
 #[cfg(not(inventory_verus))]
 fn finding_resource_identity_matches(finding: &FindingView<'_>, subject: &str) -> bool {
-    let Some(arn) = subject.strip_prefix("arn:") else { return true; };
+    let Some(arn) = subject.strip_prefix("arn:") else {
+        return true;
+    };
     let mut fields = arn.splitn(5, ':');
-    let (Some(partition), Some(service), Some(region), Some(account), Some(resource)) =
-        (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else { return false; };
-    if partition.is_empty() || service.is_empty() || region.is_empty() || account.is_empty() || resource.is_empty() {
+    let (Some(partition), Some(service), Some(region), Some(account), Some(resource)) = (
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+    ) else {
+        return false;
+    };
+    if partition.is_empty() || region.is_empty() || account.is_empty() || resource.is_empty() {
         return false;
     }
     let key = finding.resource();
-    key.account.as_str() == account && key.region.as_str() == region
+    let expected_service = match key.kind.as_str() {
+        "AWS::DMS::ReplicationInstance" => "dms",
+        "AWS::CodePipeline::Pipeline" => "codepipeline",
+        _ => return false,
+    };
+    service == expected_service && key.account.as_str() == account && key.region.as_str() == region
 }
 
 #[cfg(not(inventory_verus))]
-fn finding_matches(finding: &FindingView<'_>, check: CheckId, subject: &str) -> Result<bool, OtherProjectionError> {
+fn finding_matches(
+    finding: &FindingView<'_>,
+    check: CheckId,
+    subject: &str,
+) -> Result<bool, OtherProjectionError> {
     let fact = finding.finding();
     if fact.rule_id() != check.as_str().as_bytes()
         || fact.subject_key() != subject.as_bytes()
         || fact.evidence_source() != definition(check).source.as_bytes()
         || finding.resource().kind.as_str() != definition(check).kind.as_str()
-    { return Ok(false); }
-    if !finding_resource_identity_matches(finding, subject) { return Err(OtherProjectionError::ResourceIdentityMismatch); }
+    {
+        return Ok(false);
+    }
+    if !finding_resource_identity_matches(finding, subject) {
+        return Err(OtherProjectionError::ResourceIdentityMismatch);
+    }
     Ok(true)
 }
 
@@ -907,34 +944,60 @@ pub fn evaluate_and_encode_other_savings_csv<'data>(
 }
 
 pub fn encode_other_savings_csv<'data>(
-    report: &OtherReport<'_>, check: CheckId, subject: &str,
-    view: &AssessmentView<'data>, safe_report: &ShareSafeReport<'_>,
+    report: &OtherReport<'_>,
+    check: CheckId,
+    subject: &str,
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'_>,
 ) -> Result<String, OtherProjectionError> {
-    let candidates = view.findings().chain(view.historical_sections().iter().flat_map(|section| section.findings().iter().copied()));
+    let candidates = view.findings().chain(
+        view.historical_sections()
+            .iter()
+            .flat_map(|section| section.findings().iter().copied()),
+    );
     let mut matched = None;
     for finding in candidates {
         if finding_matches(&finding, check, subject)? {
-            if matched.is_some() { return Err(OtherProjectionError::AmbiguousFinding); }
+            if matched.is_some() {
+                return Err(OtherProjectionError::AmbiguousFinding);
+            }
             matched = Some(finding);
         }
     }
     let finding = matched.ok_or(OtherProjectionError::FindingNotFound)?;
     let amount = report.savings_amount(check, subject)?;
-    let recommendation = SavingsRecommendationInput::new(finding, amount.as_ref().map(|amount| amount.as_str()), "USD", BillingPeriod::Monthly)?;
+    let recommendation = SavingsRecommendationInput::new(
+        finding,
+        amount.as_ref().map(|amount| amount.as_str()),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
     encode_savings_csv(view, safe_report, &[recommendation]).map_err(OtherProjectionError::from)
 }
 
 #[cfg(not(inventory_verus))]
-pub fn evaluate_quoted<'a>(inputs: &[QuotedAssessmentInput<'a>], index: &PriceIndex) -> Result<OtherReport<'a>, OtherQuoteEvaluationError> {
-    if inputs.len() > MAX_ITEMS { return Err(OtherError::TooManyItems { max: MAX_ITEMS }.into()); }
+pub fn evaluate_quoted<'a>(
+    inputs: &[QuotedAssessmentInput<'a>],
+    index: &PriceIndex,
+) -> Result<OtherReport<'a>, OtherQuoteEvaluationError> {
+    if inputs.len() > MAX_ITEMS {
+        return Err(OtherError::TooManyItems { max: MAX_ITEMS }.into());
+    }
     let mut resolved = Vec::new();
-    resolved.try_reserve_exact(inputs.len()).map_err(|_| OtherError::Allocation)?;
+    resolved
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| OtherError::Allocation)?;
     for input in inputs.iter().copied() {
         let rate = match resolve_unit_rate(input.check, index, input.query) {
             Ok(rate) => rate,
             Err(_) => UnitRate::unresolved(input.check),
         };
-        resolved.push(AssessmentInput { subject: input.subject, check: input.check, evidence: input.evidence, rate });
+        resolved.push(AssessmentInput {
+            subject: input.subject,
+            check: input.check,
+            evidence: input.evidence,
+            rate,
+        });
     }
     evaluate(&resolved).map_err(OtherQuoteEvaluationError::from)
 }

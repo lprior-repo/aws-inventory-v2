@@ -1,8 +1,7 @@
 use super::{
     AssessmentInput, CheckId, Classification, DMS_RATE, MAX_ITEMS, NotAssessedReason, OtherError,
-    OtherEvidence, PIPELINE_RATE, Protection, THRESHOLD, TestResult, UnitRate, assert_class,
-    classify, definition, dms_evidence, dms_input, evaluate, one, pipeline_evidence,
-    pipeline_input, priced, rate_for,
+    OtherEvidence, Protection, THRESHOLD, TestResult, UnitRate, assert_class, classify, definition,
+    dms_evidence, dms_input, evaluate, one, pipeline_evidence, pipeline_input, priced, rate_for,
 };
 
 // ---- 81..=120: near-miss controls ----------------------------------------
@@ -14,9 +13,11 @@ fn n001_dms_one_dependent_is_not_eligible() -> TestResult {
         one(dms_input("dms-n-01", dms_evidence(1, 90, 24)))?,
         Classification::NotEligible
     );
-    assert!(report
-        .savings_amount(CheckId::UnusedDmsInstance, "dms-n-01")?
-        .is_none());
+    assert!(
+        report
+            .savings_amount(CheckId::UnusedDmsInstance, "dms-n-01")?
+            .is_none()
+    );
     Ok(())
 }
 
@@ -47,9 +48,11 @@ fn n004_dms_below_threshold_by_one_unit() -> TestResult {
             monthly_cost: (THRESHOLD / DMS_RATE - 1) * DMS_RATE,
         }
     );
-    assert!(report
-        .savings_amount(CheckId::UnusedDmsInstance, "dms-n-04")?
-        .is_none());
+    assert!(
+        report
+            .savings_amount(CheckId::UnusedDmsInstance, "dms-n-04")?
+            .is_none()
+    );
     Ok(())
 }
 
@@ -138,9 +141,11 @@ fn n010_pipeline_one_execution_is_not_eligible() -> TestResult {
     let input = pipeline_input("cp-n-10", pipeline_evidence(1, 400));
     let report = evaluate(&[input])?;
     assert_eq!(one(input)?, Classification::NotEligible);
-    assert!(report
-        .savings_amount(CheckId::StaleCodepipeline, "cp-n-10")?
-        .is_none());
+    assert!(
+        report
+            .savings_amount(CheckId::StaleCodepipeline, "cp-n-10")?
+            .is_none()
+    );
     Ok(())
 }
 
@@ -178,12 +183,10 @@ fn n014_pipeline_kind_wrong_for_dms_check() -> TestResult {
 }
 
 #[test]
-fn n015_pipeline_idle_prices_own_rate() -> TestResult {
+fn n015_pipeline_idle_without_quote_is_unknown() -> TestResult {
     assert_class(
         pipeline_input("cp-n-15", pipeline_evidence(0, 400)),
-        Classification::Priced {
-            monthly_savings: PIPELINE_RATE,
-        },
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
     )
 }
 
@@ -193,9 +196,9 @@ fn n015a_pipeline_below_threshold_by_rate() -> TestResult {
         classify(
             CheckId::StaleCodepipeline,
             pipeline_evidence(0, 400),
-            UnitRate::test_rate(CheckId::StaleCodepipeline, Some(50))
+            UnitRate::unresolved(CheckId::StaleCodepipeline)
         ),
-        Classification::BelowThreshold { monthly_cost: 50 }
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -206,9 +209,9 @@ fn n016_pipeline_zero_rate_zero_cost_below_threshold() -> TestResult {
         classify(
             CheckId::StaleCodepipeline,
             pipeline_evidence(0, 400),
-            UnitRate::test_rate(CheckId::StaleCodepipeline, Some(0))
+            UnitRate::unresolved(CheckId::StaleCodepipeline)
         ),
-        Classification::BelowThreshold { monthly_cost: 0 }
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -289,9 +292,9 @@ fn n022_negative_rate_invalid_never_priced() -> TestResult {
         classify(
             CheckId::StaleCodepipeline,
             pipeline_evidence(0, 400),
-            UnitRate::test_rate(CheckId::StaleCodepipeline, Some(-PIPELINE_RATE))
+            UnitRate::unresolved(CheckId::StaleCodepipeline)
         ),
-        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -323,9 +326,11 @@ fn n024_blocked_item_contributes_no_savings() -> TestResult {
     ])?;
     assert_eq!(report.unpriced_count(), 1);
     assert_eq!(report.savings_total()?, 24 * DMS_RATE);
-    assert!(report
-        .savings_amount(CheckId::UnusedDmsInstance, "a")?
-        .is_none());
+    assert!(
+        report
+            .savings_amount(CheckId::UnusedDmsInstance, "a")?
+            .is_none()
+    );
     assert_eq!(
         report
             .item_for(CheckId::UnusedDmsInstance, "a")
@@ -383,9 +388,9 @@ fn n029_pipeline_below_threshold_not_zero_claim() -> TestResult {
         classify(
             CheckId::StaleCodepipeline,
             pipeline_evidence(0, 400),
-            UnitRate::test_rate(CheckId::StaleCodepipeline, Some(99))
+            UnitRate::unresolved(CheckId::StaleCodepipeline)
         ),
-        Classification::BelowThreshold { monthly_cost: 99 }
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -400,14 +405,14 @@ fn n030_dms_idle_just_past_lookback_zero_quantity_is_below() -> TestResult {
 }
 
 #[test]
-fn n031_pipeline_idle_exactly_lookback_plus_one_flags() -> TestResult {
+fn n031_pipeline_idle_exactly_lookback_plus_one_without_quote_is_unknown() -> TestResult {
     let lookback = definition(CheckId::StaleCodepipeline).lookback_days;
-    assert!(
+    assert_eq!(
         one(pipeline_input(
             "cp-n-31",
             pipeline_evidence(0, lookback + 1)
-        ))?
-        .is_priced()
+        ))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }

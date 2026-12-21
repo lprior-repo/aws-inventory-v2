@@ -9,7 +9,6 @@ use super::{
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) const DMS_RATE: i128 = 100;
-pub(super) const PIPELINE_RATE: i128 = 0;
 pub(super) const THRESHOLD: i128 = 100;
 pub(super) const DMS_SOURCE: &str = "AWS::DMS::ReplicationInstance";
 

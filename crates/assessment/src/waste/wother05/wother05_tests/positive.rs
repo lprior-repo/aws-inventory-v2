@@ -1,9 +1,8 @@
 use super::{
     AssessmentInput, CheckId, Classification, DMS_RATE, DMS_SOURCE, MAX_SUBJECT_BYTES,
-    NotAssessedReason, OtherError, OtherEvidence, PIPELINE_RATE, Protection, ResourceKind,
-    THRESHOLD, TestResult, UnitRate, assert_class, classify, definition, dms_evidence, dms_input,
-    evaluate, missing_rate, one, pipeline_evidence, pipeline_input, priced, rate_for, scope_reason,
-    scope_value,
+    NotAssessedReason, OtherError, OtherEvidence, Protection, ResourceKind, THRESHOLD, TestResult,
+    UnitRate, assert_class, classify, definition, dms_evidence, dms_input, evaluate, missing_rate,
+    one, pipeline_evidence, pipeline_input, priced, rate_for, scope_reason, scope_value,
 };
 
 // ---- 1..=80: positive controls -------------------------------------------
@@ -71,7 +70,7 @@ fn p005_dms_units_are_instance_hours() -> TestResult {
 
 #[test]
 fn p006_rate_join_is_per_check() -> TestResult {
-    assert_ne!(DMS_RATE, PIPELINE_RATE);
+    assert_eq!(rate_for(CheckId::StaleCodepipeline).per_unit(), None);
     assert_class(
         dms_input("dms-pos-06", dms_evidence(0, 60, 12)),
         Classification::Priced {
@@ -127,8 +126,8 @@ fn p011_pipeline_threshold_is_its_own() -> TestResult {
 }
 
 #[test]
-fn p011a_pipeline_rate_is_its_own() -> TestResult {
-    assert_ne!(DMS_RATE, PIPELINE_RATE);
+fn p011a_pipeline_has_no_supported_unit_rate() -> TestResult {
+    assert_eq!(rate_for(CheckId::StaleCodepipeline).per_unit(), None);
     Ok(())
 }
 
@@ -155,7 +154,10 @@ fn p012_pipeline_only_its_own_id() -> TestResult {
         ),
         Classification::NotEligible
     );
-    assert!(one(pipeline_input("cp-pos-12", pipeline_evidence(0, 120)))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-12", pipeline_evidence(0, 120)))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -202,25 +204,22 @@ fn p016_pipeline_remediation_present() -> TestResult {
 }
 
 #[test]
-fn p017_pipeline_zero_executions_is_eligible() -> TestResult {
+fn p017_pipeline_zero_executions_without_price_is_unknown() -> TestResult {
     assert_class(
         pipeline_input("cp-pos-17", pipeline_evidence(0, 120)),
-        Classification::Priced {
-            monthly_savings: PIPELINE_RATE,
-        },
-    )?;
-    Ok(())
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
+    )
 }
 
 #[test]
 fn p018_pipeline_first_day_past_lookback_flags() -> TestResult {
     let lookback = definition(CheckId::StaleCodepipeline).lookback_days;
-    assert!(
+    assert_eq!(
         one(pipeline_input(
             "cp-pos-18",
             pipeline_evidence(0, lookback + 1)
-        ))?
-        .is_priced()
+        ))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -303,7 +302,10 @@ fn p026_dms_idle_days_large_prices() -> TestResult {
 
 #[test]
 fn p027_pipeline_idle_days_large_prices() -> TestResult {
-    assert!(one(pipeline_input("cp-pos-27", pipeline_evidence(0, 400)))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-27", pipeline_evidence(0, 400)))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -319,7 +321,10 @@ fn p028_dms_minimal_complete_evidence_prices() -> TestResult {
 
 #[test]
 fn p029_pipeline_minimal_complete_evidence_prices() -> TestResult {
-    assert!(one(pipeline_input("cp-pos-29", pipeline_evidence(0, 91)))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-29", pipeline_evidence(0, 91)))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -339,7 +344,10 @@ fn p031_pipeline_does_not_read_dms_scope() -> TestResult {
         dependents: Some(7),
         ..pipeline_evidence(0, 120)
     };
-    assert!(one(pipeline_input("cp-pos-31", evidence))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-31", evidence))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -450,7 +458,7 @@ fn p038_pipeline_savings_total_ignores_unpriced() -> TestResult {
 
 #[test]
 fn p039_rate_values_are_positive() -> TestResult {
-    assert!(DMS_RATE > 0 && PIPELINE_RATE > 0);
+    assert!(DMS_RATE > 0);
     Ok(())
 }
 
@@ -467,23 +475,17 @@ fn p040_dms_one_unit_over_threshold_flags() -> TestResult {
 }
 
 #[test]
-fn p041_pipeline_at_threshold_flags() -> TestResult {
-    let input = AssessmentInput {
-        rate: UnitRate::test_rate(CheckId::StaleCodepipeline, Some(THRESHOLD)),
-        ..pipeline_input("cp-pos-41", pipeline_evidence(0, 120))
-    };
+fn p041_pipeline_has_no_fabricated_threshold_quote() -> TestResult {
+    let input = pipeline_input("cp-pos-41", pipeline_evidence(0, 120));
     let report = evaluate(&[input])?;
     assert_eq!(
         one(input)?,
-        Classification::Priced {
-            monthly_savings: THRESHOLD,
-        }
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    let amount = report
-        .savings_amount(CheckId::StaleCodepipeline, "cp-pos-41")?
-        .ok_or("exact-threshold pipeline amount missing")?;
-    assert_eq!(amount.usd_micros(), THRESHOLD);
-    assert_eq!(amount.as_str(), "0.000100");
+    assert_eq!(
+        report.savings_amount(CheckId::StaleCodepipeline, "cp-pos-41")?,
+        None
+    );
     Ok(())
 }
 
@@ -584,7 +586,11 @@ fn p051_pipeline_item_preserves_rate() -> TestResult {
         .item_for(CheckId::StaleCodepipeline, "cp-pos-51")
         .ok_or("missing")?;
     assert_eq!(item.rate().check, CheckId::StaleCodepipeline);
-    assert_eq!(item.rate().per_unit, Some(PIPELINE_RATE));
+    assert_eq!(item.rate().per_unit(), None);
+    assert_eq!(
+        item.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -684,7 +690,10 @@ fn p059_dms_zero_billed_quantity_is_zero_not_savings() -> TestResult {
 
 #[test]
 fn p060_pipeline_stale_first_day_past_lookback() -> TestResult {
-    assert!(one(pipeline_input("cp-pos-60", pipeline_evidence(0, 91)))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-60", pipeline_evidence(0, 91)))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -702,7 +711,10 @@ fn p062_dms_large_billed_quantity_no_overflow() -> TestResult {
 
 #[test]
 fn p063_pipeline_large_billed_quantity_no_overflow() -> TestResult {
-    assert!(one(pipeline_input("cp-pos-63", pipeline_evidence(0, 400)))?.is_priced());
+    assert_eq!(
+        one(pipeline_input("cp-pos-63", pipeline_evidence(0, 400)))?,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     Ok(())
 }
 
@@ -789,12 +801,10 @@ fn p071_dms_priced_savings_equal_monthly_cost() -> TestResult {
 }
 
 #[test]
-fn p072_pipeline_priced_savings_equal_monthly_cost() -> TestResult {
+fn p072_pipeline_without_offer_has_no_savings() -> TestResult {
     assert_class(
         pipeline_input("cp-pos-72", pipeline_evidence(0, 120)),
-        Classification::Priced {
-            monthly_savings: PIPELINE_RATE,
-        },
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
     )
 }
 
@@ -815,7 +825,8 @@ fn p074_exact_duplicate_collapses_to_one_item_per_check_id() -> TestResult {
     let pipeline = pipeline_input("dup", pipeline_evidence(0, 120));
     let report = evaluate(&[dms, dms, pipeline, pipeline])?;
     assert_eq!(report.items().len(), 2);
-    assert_eq!(report.savings_total()?, 24 * DMS_RATE + PIPELINE_RATE);
+    assert_eq!(report.savings_total()?, 24 * DMS_RATE);
+    assert_eq!(report.unpriced_count(), 1);
     let dms_item = report
         .item_for(CheckId::UnusedDmsInstance, "dup")
         .ok_or("DMS duplicate missing")?;
