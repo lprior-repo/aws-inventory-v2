@@ -1,3 +1,5 @@
 AssessmentWcloudwatch02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWcloudwatch02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcloudwatch02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcloudwatch02.recovery.safety.cfg	12	All safety invariants hold through valid, rejected, recovered duplicate publication.
+AssessmentWcloudwatch02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

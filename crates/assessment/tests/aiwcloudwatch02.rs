@@ -8,18 +8,18 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
-use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_assessment::waste::wcloudwatch02::{
-    CheckId, Classification, CleanupSafety, CloudWatchEvidence, DebugLogEvidence,
-    DestinationIngestion, DuplicateIngestionEvidence, EnvironmentTag, LinkCoverage,
-    NotAssessedReason, SavingsCandidate, CloudWatchSavingsError,
-    classify_with_prices as quote_with_prices, encode_savings_candidates,
-};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
+use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wcloudwatch02::{
+    CheckId, Classification, CleanupSafety, CloudWatchEvidence, CloudWatchSavingsError,
+    CloudWatchSavingsInput, DebugLogEvidence, DestinationIngestion, DuplicateIngestionEvidence,
+    EnvironmentTag, LinkCoverage, NotAssessedReason, SavingsCandidate,
+    classify_with_prices as quote_with_prices, encode_savings_candidates, publish_savings_batch,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use serde_json::json;
 
@@ -153,29 +153,49 @@ fn price_index(amount: i128, currency: &str, unit: &str) -> Result<PriceIndex, B
             "priceDimensions": { (CW_DIMENSION): dimension }
         } } } }
     }))?;
-    Ok(ingest_offer_file(Partition::Aws, Region::parse(CW_REGION)?, &source)?)
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse(CW_REGION)?,
+        &source,
+    )?)
 }
 
 fn format_scaled(value: i128) -> String {
     let whole = value / 10_000_000_000;
     let fraction = value % 10_000_000_000;
-    if fraction == 0 { whole.to_string() } else {
-        format!("{whole}.{:010}", fraction.abs()).trim_end_matches('0').to_owned()
+    if fraction == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{:010}", fraction.abs())
+            .trim_end_matches('0')
+            .to_owned()
     }
 }
 
-fn quote_query<'a>(region: &'a Region, candidates: &'a [RateCandidate<'a>], currency: Currency) -> ItemRateQuery<'a> {
+fn quote_query<'a>(
+    region: &'a Region,
+    candidates: &'a [RateCandidate<'a>],
+    currency: Currency,
+) -> ItemRateQuery<'a> {
     const DIMENSIONS: [(&str, &str); 3] = [
-        ("location", "US East (N. Virginia)"), ("regionCode", CW_REGION),
+        ("location", "US East (N. Virginia)"),
+        ("regionCode", CW_REGION),
         ("servicecode", "AmazonCloudWatch"),
     ];
     const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
     const APPLICABLE_TO: [&str; 0] = [];
     ItemRateQuery {
-        partition: Partition::Aws, region, service_code: "AmazonCloudWatch",
-        dimensions: &DIMENSIONS, candidates, term_attributes: &TERM_ATTRIBUTES,
-        applicable_to: &APPLICABLE_TO, term_type: "OnDemand", currency,
-        at: PriceInstant::parse("2026-03-15T00:00:00Z").expect("fixture date"), tier: 0,
+        partition: Partition::Aws,
+        region,
+        service_code: "AmazonCloudWatch",
+        dimensions: &DIMENSIONS,
+        candidates,
+        term_attributes: &TERM_ATTRIBUTES,
+        applicable_to: &APPLICABLE_TO,
+        term_type: "OnDemand",
+        currency,
+        at: PriceInstant::parse("2026-03-15T00:00:00Z").expect("fixture date"),
+        tier: 0,
     }
 }
 
@@ -192,8 +212,16 @@ fn classify(check: CheckId, evidence: CloudWatchEvidence, rate: i128) -> Classif
     let amount = rate.checked_mul(10_000_000_000).expect("test rate scaling");
     let index = price_index(amount, "USD", "GB-Mo").expect("fixture price index");
     let region = Region::parse(CW_REGION).expect("fixture region");
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
-    match classify_with_prices(check, evidence, &index, quote_query(&region, &candidates, Currency::USD)) {
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    match classify_with_prices(
+        check,
+        evidence,
+        &index,
+        quote_query(&region, &candidates, Currency::USD),
+    ) {
         Classification::Priced { monthly_savings } => Classification::Priced {
             monthly_savings: monthly_savings / 10_000_000_000,
         },
@@ -206,7 +234,13 @@ fn candidate<'a>(
     evidence: CloudWatchEvidence,
     cleanup_safety: CleanupSafety,
 ) -> SavingsCandidate<'a> {
-    candidate_for(view, CheckId::OldDebugRetention, evidence, 3, cleanup_safety)
+    candidate_for(
+        view,
+        CheckId::OldDebugRetention,
+        evidence,
+        3,
+        cleanup_safety,
+    )
 }
 
 fn unpriced_candidate<'a>(
@@ -221,7 +255,10 @@ fn unpriced_candidate<'a>(
         .expect("fixture finding for check");
     let index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     Ok(SavingsCandidate::new(
         finding,
         check,
@@ -246,8 +283,18 @@ fn candidate_for<'a>(
     let scaled_rate = rate.checked_mul(10_000_000_000).expect("test rate scaling");
     let index = price_index(scaled_rate, "USD", "GB-Mo").expect("fixture price index");
     let region = Region::parse(CW_REGION).expect("fixture region");
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
-    SavingsCandidate::new(finding, check, evidence, &index, quote_query(&region, &candidates, Currency::USD), cleanup_safety)
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    SavingsCandidate::new(
+        finding,
+        check,
+        evidence,
+        &index,
+        quote_query(&region, &candidates, Currency::USD),
+        cleanup_safety,
+    )
 }
 
 fn project<'view, 'data>(
@@ -487,8 +534,8 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
 }
 
 #[test]
-fn public_policy_cases_price_adverse_and_recover_without_stale_rows()
--> Result<(), Box<dyn Error>> {
+fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<(), Box<dyn Error>>
+{
     for case in policy_cases() {
         let resource = key()?;
         let finding = finding_for(case.check, case.source, b"log-group-1", 40)?;
@@ -555,11 +602,7 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows()
         }
 
         assert_eq!(
-            classify(
-                case.check,
-                case.counterexample.clone(),
-                case.rate,
-            ),
+            classify(case.check, case.counterexample.clone(), case.rate,),
             case.counterexample_classification
         );
         let counterexample = candidate_for(
@@ -610,18 +653,9 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
 -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://shared-deployed";
-    let debug_finding = finding_for(
-        CheckId::OldDebugRetention,
-        source,
-        b"shared-log-group",
-        41,
-    )?;
-    let duplicate_finding = finding_for(
-        CheckId::DuplicateIngestion,
-        source,
-        b"shared-log-group",
-        41,
-    )?;
+    let debug_finding = finding_for(CheckId::OldDebugRetention, source, b"shared-log-group", 41)?;
+    let duplicate_finding =
+        finding_for(CheckId::DuplicateIngestion, source, b"shared-log-group", 41)?;
     let findings = [&debug_finding, &duplicate_finding];
     let view = view_for(&findings, &resource, source);
     let safe = safe_report(&view)?;
@@ -673,18 +707,35 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
 fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<dyn Error>> {
     let evidence = debug_evidence();
     let region = Region::parse(CW_REGION)?;
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     let valid_query = quote_query(&region, &candidates, Currency::USD);
     let usd_index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &usd_index, valid_query),
-        Classification::Priced { monthly_savings: 60_000_000_000 },
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &usd_index,
+            valid_query
+        ),
+        Classification::Priced {
+            monthly_savings: 60_000_000_000
+        },
     );
 
     let fractional_rate = price_index(2_500_000_000, "USD", "GB-Mo")?;
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &fractional_rate, valid_query),
-        Classification::Priced { monthly_savings: 5_000_000_000 },
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &fractional_rate,
+            valid_query
+        ),
+        Classification::Priced {
+            monthly_savings: 5_000_000_000
+        },
     );
     let eur_index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     assert_eq!(
@@ -705,16 +756,26 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
     assert_eq!(eur_quote.currency(), Currency::EUR);
     assert_eq!(
         eur_quote.classification(),
-        Classification::Priced { monthly_savings: 60_000_000_000 },
+        Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_unit = price_index(30_000_000_000, "USD", "Requests")?;
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &wrong_unit, valid_query),
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &wrong_unit,
+            valid_query
+        ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_currency = quote_query(&region, &candidates, Currency::EUR);
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &usd_index, wrong_currency),
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &usd_index,
+            wrong_currency
+        ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut future_publication = valid_query;
@@ -731,7 +792,12 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
     let mut wrong_date = valid_query;
     wrong_date.at = PriceInstant::parse("2025-12-01T00:00:00Z")?;
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &usd_index, wrong_date),
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &usd_index,
+            wrong_date
+        ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut unpublished_source_date = valid_query;
@@ -745,12 +811,23 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
         ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
-    let wrong_sku = [RateCandidate { sku: "UNKNOWN", dimension_code: CW_DIMENSION }];
+    let wrong_sku = [RateCandidate {
+        sku: "UNKNOWN",
+        dimension_code: CW_DIMENSION,
+    }];
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &usd_index, quote_query(&region, &wrong_sku, Currency::USD)),
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &usd_index,
+            quote_query(&region, &wrong_sku, Currency::USD)
+        ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
-    let wrong_dimension = [RateCandidate { sku: CW_SKU, dimension_code: "CWTESTSKU.OtherRate" }];
+    let wrong_dimension = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: "CWTESTSKU.OtherRate",
+    }];
     assert_eq!(
         classify_with_prices(
             CheckId::OldDebugRetention,
@@ -773,7 +850,12 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
     let mut wrong_service = valid_query;
     wrong_service.service_code = "AmazonEC2";
     assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence.clone(), &usd_index, wrong_service),
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &usd_index,
+            wrong_service
+        ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut wrong_term = valid_query;
@@ -784,8 +866,15 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
     );
     let duplicate = duplicate_evidence();
     assert_eq!(
-        classify_with_prices(CheckId::DuplicateIngestion, duplicate.clone(), &usd_index, valid_query),
-        Classification::Priced { monthly_savings: 30_000_000_000 },
+        classify_with_prices(
+            CheckId::DuplicateIngestion,
+            duplicate.clone(),
+            &usd_index,
+            valid_query
+        ),
+        Classification::Priced {
+            monthly_savings: 30_000_000_000
+        },
     );
     let mut incomplete_duplicate = match duplicate {
         CloudWatchEvidence::Ingestion(evidence) => evidence,
@@ -814,7 +903,10 @@ fn failed_quote_stays_explicitly_unpriced_in_candidate() -> Result<(), Box<dyn E
     let bound = view.findings().next().expect("fixture finding");
     let eur_index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     let mismatched_query = quote_query(&region, &candidates, Currency::USD);
     assert_eq!(
         classify_with_prices(
@@ -850,7 +942,10 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
-    let candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     let mut future_query = quote_query(&region, &candidates, Currency::USD);
     future_query.at = PriceInstant::parse("2026-03-23T00:00:00Z")?;
     let candidate = SavingsCandidate::new(
@@ -882,7 +977,7 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn candidate_currency_must_match_output_currency() -> Result<(), Box<dyn Error>> {
+fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://eur-quote";
     let finding = finding(source, b"eur", 52)?;
@@ -891,7 +986,10 @@ fn candidate_currency_must_match_output_currency() -> Result<(), Box<dyn Error>>
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
-    let rate_candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     let candidate = SavingsCandidate::new(
         bound,
         CheckId::OldDebugRetention,
@@ -900,20 +998,20 @@ fn candidate_currency_must_match_output_currency() -> Result<(), Box<dyn Error>>
         quote_query(&region, &rate_candidates, Currency::EUR),
         CleanupSafety::Clear,
     );
-    let error = project(&view, &safe, std::slice::from_ref(&candidate))
-        .expect_err("USD output cannot serialize an EUR quote");
+    assert_eq!(
+        project(&view, &safe, std::slice::from_ref(&candidate))?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
+    );
     assert!(matches!(
-        error.downcast_ref::<CloudWatchSavingsError>(),
-        Some(CloudWatchSavingsError::CurrencyMismatch),
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&candidate),
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::CurrencyMismatch),
     ));
-    let output = encode_savings_candidates(
-        &view,
-        &safe,
-        std::slice::from_ref(&candidate),
-        "EUR",
-        BillingPeriod::Monthly,
-    )?;
-    assert!(output.ends_with("123456789012,6,EUR,monthly,known\r\n"));
     Ok(())
 }
 
@@ -927,7 +1025,10 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(2_500_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
-    let rate_candidates = [RateCandidate { sku: CW_SKU, dimension_code: CW_DIMENSION }];
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
     let candidate = SavingsCandidate::new(
         bound,
         CheckId::OldDebugRetention,
@@ -950,11 +1051,181 @@ fn failed_typed_quote_projects_unknown_instead_of_savings() -> Result<(), Box<dy
     let finding = finding(source, b"mismatch", 51)?;
     let view = view(&finding, &resource, source);
     let safe = safe_report(&view)?;
-    let unpriced = unpriced_candidate(&view, CheckId::OldDebugRetention, debug_evidence(), CleanupSafety::Clear)?;
+    let unpriced = unpriced_candidate(
+        &view,
+        CheckId::OldDebugRetention,
+        debug_evidence(),
+        CleanupSafety::Clear,
+    )?;
     assert_eq!(
         project(&view, &safe, std::slice::from_ref(&unpriced))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
+    Ok(())
+}
+
+#[test]
+fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
+-> Result<(), Box<dyn Error>> {
+    let resource = key()?;
+    let source = b"logs://batch-duplicate";
+    let duplicate_finding =
+        finding_for(CheckId::DuplicateIngestion, source, b"batch-log-group", 71)?;
+    let debug_finding = finding_for(CheckId::OldDebugRetention, source, b"batch-log-group", 71)?;
+    let findings = [&duplicate_finding, &debug_finding];
+    let view = view_for(&findings, &resource, source);
+    let safe = safe_report(&view)?;
+    let duplicate_view = view
+        .findings()
+        .find(|finding| finding.finding().rule_id() == rule_id(CheckId::DuplicateIngestion))
+        .expect("duplicate finding is in view");
+    let debug_view = view
+        .findings()
+        .find(|finding| finding.finding().rule_id() == rule_id(CheckId::OldDebugRetention))
+        .expect("debug finding is in view");
+    assert_ne!(duplicate_view.stable_id(), debug_view.stable_id());
+    let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    let query = quote_query(&region, &rate_candidates, Currency::USD);
+    let cross_paired = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: duplicate_evidence(),
+        finding_stable_id: debug_view.stable_id(),
+        subject_key: debug_view.finding().subject_key(),
+        evidence_source: debug_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert!(matches!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &cross_paired,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::UnboundFinding),
+    ));
+    let cross_subject = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: duplicate_evidence(),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: debug_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert!(matches!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &cross_subject,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::UnboundFinding),
+    ));
+    let cross_source = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: duplicate_evidence(),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: debug_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert!(matches!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &cross_source,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::UnboundFinding),
+    ));
+
+    let valid_before_rejection = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: duplicate_evidence(),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert_eq!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &valid_before_rejection,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+    );
+
+    let rejected = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1), (2, 4)])),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    let rejected_csv = publish_savings_batch(
+        &view,
+        &safe,
+        &rejected,
+        &index,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        rejected_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
+    );
+    let recovered = [CloudWatchSavingsInput {
+        check: CheckId::DuplicateIngestion,
+        evidence: duplicate_evidence(),
+        finding_stable_id: duplicate_view.stable_id(),
+        subject_key: duplicate_view.finding().subject_key(),
+        evidence_source: duplicate_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert_eq!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &recovered,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+    );
+
+    let empty_candidates: [SavingsCandidate<'_>; 0] = [];
+    assert!(matches!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            &empty_candidates,
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::CurrencyMismatch),
+    ));
     Ok(())
 }
 

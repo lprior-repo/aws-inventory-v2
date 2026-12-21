@@ -5,6 +5,9 @@ mod wcloudwatch02;
 use vstd::prelude::*;
 use wcloudwatch02::*;
 
+// These witnesses prove the pure rate-based evidence classifier only. Typed
+// PriceIndex lookup, USD/GB-Mo binding, freshness and deployed batch consumers
+// are intentionally outside this Verus module and have integration coverage.
 verus! {
 
 pub open spec fn debug_ev(
@@ -203,6 +206,24 @@ fn witness_duplicate_threshold_either_side() {
         ),
         Some(4),
     ) == Classification::Priced { monthly_savings: 4 });
+}
+
+/// Repeated rows for one billed group are conflicting copies, not independent
+/// destinations; reject them before any savings can be priced.
+fn witness_repeated_destination_rejected() {
+    assert(classify(
+        CheckId::DuplicateIngestion,
+        dup_ev(
+            Some(100),
+            LinkCoverage::Complete,
+            vec![
+                dest(1, 7, true, 100, 1000, Some(2)),
+                dest(2, 7, true, 100, 1000, Some(1)),
+                dest(2, 7, true, 100, 1000, Some(1)),
+            ],
+        ),
+        Some(5),
+    ) == Classification::NotAssessed(NotAssessedReason::DuplicateDestination));
 }
 
 /// A different fingerprint never matches: below threshold, no pricing.

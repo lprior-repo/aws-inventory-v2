@@ -1,9 +1,5 @@
 const RATE: i128 = 3;
-fn classify(
-    check: CheckId,
-    evidence: CloudWatchEvidence,
-    rate: i128,
-) -> Classification {
+fn classify(check: CheckId, evidence: CloudWatchEvidence, rate: i128) -> Classification {
     classify_with_rate(check, evidence, Some(rate))
 }
 
@@ -318,6 +314,67 @@ fn duplicate_single_destination_is_below_threshold() {
     );
 }
 
+#[test]
+fn duplicate_repeated_group_id_is_rejected_before_billing() {
+    let ev = dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 100, Some(1)),
+        ingest(2, 7, true, 100, Some(1)),
+    ]);
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            5,
+        ),
+        Classification::NotAssessed(NotAssessedReason::DuplicateDestination)
+    );
+}
+
+#[test]
+fn duplicate_cross_matched_fingerprint_and_period_is_not_billed() {
+    let ev = dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 99, Some(1)),
+        ingest(2, 8, true, 100, Some(1)),
+    ]);
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            5,
+        ),
+        Classification::BelowThreshold {
+            observed: 1,
+            threshold: 2
+        }
+    );
+}
+
+#[test]
+fn duplicate_conflicting_group_copy_cannot_reuse_prior_savings() {
+    let valid = CloudWatchEvidence::Ingestion(dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 100, Some(1)),
+    ]));
+    let rejected = CloudWatchEvidence::Ingestion(dup_ev(vec![
+        ingest(1, 7, true, 100, Some(2)),
+        ingest(2, 7, true, 100, Some(1)),
+        ingest(2, 7, true, 100, Some(4)),
+    ]));
+    assert_eq!(
+        classify(CheckId::DuplicateIngestion, valid.clone(), 5),
+        Classification::Priced { monthly_savings: 5 }
+    );
+    assert_eq!(
+        classify(CheckId::DuplicateIngestion, rejected.clone(), 5),
+        Classification::NotAssessed(NotAssessedReason::DuplicateDestination)
+    );
+    assert_eq!(
+        classify(CheckId::DuplicateIngestion, valid, 5),
+        Classification::Priced { monthly_savings: 5 }
+    );
+}
 #[test]
 fn duplicate_distinct_fingerprint_is_below_threshold() {
     let ev = dup_ev(vec![

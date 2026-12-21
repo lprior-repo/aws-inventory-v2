@@ -2,10 +2,12 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcloudwatch02"
+\* This finite model abstracts a successful typed quote as a USD GB-Mo rate;
+\* concrete PriceIndex provenance, freshness and item binding stay in runtime tests.
 CurInputID == "aws-inventory-v2-aiwcloudwatch01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
@@ -37,8 +39,7 @@ DebugUnpricedInput ==
      ev |-> DebugEv("debug", 31, 500, 2), rate |-> 3, quote |-> "EUR"]
 DebugEurInput ==
     [check |-> "cloudwatch.old_debug_retention",
-     ev |-> DebugEv("debug", 31, 500, 2), rate |-> 3,
-     quote |-> "EUR", outputCurrency |-> "EUR"]
+             ev |-> DebugEv("debug", 31, 500, 2), rate |-> 3, quote |-> "EUR", outputCurrency |-> "EUR"]
 DebugUsdOutputEurQuoteInput ==
     [check |-> "cloudwatch.old_debug_retention",
      ev |-> DebugEv("debug", 31, 500, 2), rate |-> 3,
@@ -125,9 +126,48 @@ DupThreeCopiesInput ==
                Dest(2, 7, TRUE, 100, 3),
                Dest(3, 7, TRUE, 100, 1)>>),
      rate |-> 5, quote |-> "USD"]
+DupDuplicateGroupInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2),
+               Dest(2, 7, TRUE, 100, 1),
+               Dest(2, 7, TRUE, 100, 1)>>),
+     rate |-> 5, quote |-> "USD"]
+DupCrossMatchInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2),
+               Dest(2, 7, TRUE, 99, 1),
+               Dest(2, 8, TRUE, 100, 1)>>),
+     rate |-> 5, quote |-> "USD"]
 CrossDebugUnderDupInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      ev |-> DebugEv("debug", 31, 500, 2), rate |-> 4, quote |-> "USD"]
+CrossMatchedBatchInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     findingCheck |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2),
+               Dest(2, 7, TRUE, 99, 1),
+               Dest(3, 7, TRUE, 100, 1)>>),
+     rate |-> 5, quote |-> "USD"]
+
+CrossStaleBatchInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     findingCheck |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2),
+               Dest(2, 7, TRUE, 100, 1),
+               Dest(2, 7, TRUE, 100, 4)>>),
+     rate |-> 5, quote |-> "USD"]
+
+CrossBoundFindingInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     findingCheck |-> "cloudwatch.old_debug_retention",
+     ev |-> DupEv(100, "complete",
+             <<Dest(1, 7, TRUE, 100, 2), Dest(2, 7, TRUE, 100, 1)>>),
+     rate |-> 4, quote |-> "USD"]
+
 CrossDupUnderDebugInput ==
     [check |-> "cloudwatch.old_debug_retention",
      ev |-> DupEv(100, "complete",
@@ -139,12 +179,14 @@ AllInputs ==
      DebugProductionInput, DebugMissingRateInput, DebugInvalidAgeInput,
      DupInput, DupSingleInput, DupDistinctFpInput, DupDifferentPeriodInput,
      DupUnbilledInput, DupMissingPeriodInput, DupPartialCoverageInput,
-     DupMissingRateInput, DupThreeCopiesInput, DebugUnpricedInput, DebugEurInput,
+     DupMissingRateInput, DupThreeCopiesInput, DupDuplicateGroupInput,
+     DupCrossMatchInput, DebugUnpricedInput, DebugEurInput,
      DebugUsdOutputEurQuoteInput, DebugWrongUnitInput,
      DebugWrongSkuInput, DebugWrongDimensionInput, DebugStaleInput, DebugUnpublishedInput,
      DebugFutureInput,
      CrossDebugUnderDupInput,
-     CrossDupUnderDebugInput}
+     CrossDupUnderDebugInput, CrossBoundFindingInput, CrossStaleBatchInput,
+     CrossMatchedBatchInput}
 
 Matches(d, period) ==
     d.fp = 7 /\ d.billed /\ d.period = period
@@ -155,6 +197,9 @@ Matching(ev) ==
     ELSE SelectSeq(ev.dests, LAMBDA d : Matches(d, ev.period))
 
 MatchingCount(ev) == Len(Matching(ev))
+
+DuplicateGroupIds(ev) ==
+    Cardinality({d.id : d \in Range(Matching(ev))}) # MatchingCount(ev)
 
 RECURSIVE SumGb(_, _)
 SumGb(s, i) ==
@@ -183,7 +228,9 @@ PrimaryGb(ev) == GbOfGroup(Matching(ev), 1, PrimaryId(ev), 0)
 IncrementalGb(ev) == MatchingGb(ev) - PrimaryGb(ev)
 
 Classify(input) ==
-    CASE input.ev.kind = "debug" ->
+    IF ("findingCheck" \in DOMAIN input /\ input.findingCheck # input.check)
+    THEN "unbound"
+    ELSE CASE input.ev.kind = "debug" ->
             IF input.ev.tag = "missing" THEN "not-assessed"
             ELSE IF input.ev.tag # "debug" THEN "not-eligible"
             ELSE IF input.ev.age = MissingObservation THEN "not-assessed"
@@ -198,18 +245,19 @@ Classify(input) ==
             ELSE IF input.rate < 0 THEN "not-assessed"
             ELSE IF input.ev.gb = 0 THEN "hygiene-only"
             ELSE IF input.quote \in {"unpublished", "future"} THEN "not-assessed"
-            ELSE IF input.quote # (IF "outputCurrency" \in DOMAIN input THEN input.outputCurrency ELSE "USD") THEN "not-assessed"
+            ELSE IF input.quote # "USD" THEN "not-assessed"
              ELSE "priced"
       [] input.ev.kind = "dup" ->
             IF input.ev.period = MissingObservation THEN "not-assessed"
             ELSE IF input.ev.coverage # "complete" THEN "not-assessed"
             ELSE IF MatchingCount(input.ev) < DuplicateMinDestinations THEN "below-threshold"
+            ELSE IF DuplicateGroupIds(input.ev) THEN "not-assessed"
             ELSE IF MatchingGb(input.ev) < 0 THEN "not-assessed"
             ELSE IF input.rate = MissingRate THEN "not-assessed"
             ELSE IF input.rate < 0 THEN "not-assessed"
             ELSE IF IncrementalGb(input.ev) = 0 THEN "hygiene-only"
             ELSE IF input.quote \in {"unpublished", "future"} THEN "not-assessed"
-            ELSE IF input.quote # (IF "outputCurrency" \in DOMAIN input THEN input.outputCurrency ELSE "USD") THEN "not-assessed"
+            ELSE IF input.quote # "USD" THEN "not-assessed"
              ELSE "priced"
       [] OTHER -> "not-assessed"
 
@@ -241,6 +289,7 @@ Calls ==
     CASE Scenario = "happy" -> <<DebugInput, DupInput>>
       [] Scenario = "failure" -> <<DebugInput, DebugMissingAgeInput, DebugUnpricedInput>>
       [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
+      [] Scenario = "recovery" -> <<DupInput, CrossStaleBatchInput, DupInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -297,6 +346,7 @@ EvidenceTypes ==
          /\ input.check \in Checks
          /\ input.rate \in RateDomain
          /\ input.quote \in PriceQuotes
+         /\ ("findingCheck" \in DOMAIN input => input.findingCheck \in Checks)
          /\ ("outputCurrency" \in DOMAIN input => input.outputCurrency \in {"USD", "EUR"})
          /\ (input.ev.kind = "debug" =>
                /\ input.ev.tag \in Tags
@@ -319,11 +369,11 @@ DebugThresholdEitherSide ==
     /\ PricedComponent(DebugInput).quantity = 6
     /\ Classify(DebugUnpricedInput) = "not-assessed"
     /\ PricedComponent(DebugUnpricedInput).quantity = 0
-    /\ Classify(DebugEurInput) = "priced"
+    /\ Classify(DebugEurInput) = "not-assessed"
     /\ Classify(DebugUsdOutputEurQuoteInput) = "not-assessed"
     /\ PricedComponent(DebugUsdOutputEurQuoteInput).quantity = 0
-    /\ PricedComponent(DebugEurInput).quantity = 6
-    /\ PricedComponent(DebugEurInput).currency = "EUR"
+    /\ PricedComponent(DebugEurInput).quantity = 0
+    /\ PricedComponent(DebugEurInput).currency = ""
     /\ Classify(DebugWrongUnitInput) = "not-assessed"
     /\ Classify(DebugWrongSkuInput) = "not-assessed"
     /\ Classify(DebugWrongDimensionInput) = "not-assessed"
@@ -345,12 +395,26 @@ DuplicateThresholdEitherSide ==
     /\ Classify(DupUnbilledInput) = "below-threshold"
     /\ PricedComponent(DupInput).quantity = 4
     /\ PricedComponent(DupThreeCopiesInput).quantity = 20
+    /\ DuplicateGroupIds(DupDuplicateGroupInput.ev)
+    /\ Classify(DupDuplicateGroupInput) = "not-assessed"
+    /\ PricedComponent(DupDuplicateGroupInput).quantity = 0
+    /\ Classify(CrossStaleBatchInput) = "not-assessed"
+    /\ PricedComponent(CrossStaleBatchInput).quantity = 0
+    /\ DuplicateGroupIds(DupCrossMatchInput.ev) = FALSE
+    /\ Classify(DupCrossMatchInput) = "below-threshold"
+    /\ PricedComponent(DupCrossMatchInput).quantity = 0
+    /\ Classify(CrossMatchedBatchInput) = "below-threshold"
+    /\ PricedComponent(CrossMatchedBatchInput).quantity = 0
     /\ MatchingCount(DupInput.ev) = 2
     /\ IncrementalGb(DupInput.ev) = 1
 
 EligibilityIsolatesCheck ==
     /\ Classify(CrossDebugUnderDupInput) = "not-eligible"
     /\ Classify(CrossDupUnderDebugInput) = "not-eligible"
+    /\ Classify(CrossBoundFindingInput) = "unbound"
+    /\ PricedComponent(CrossBoundFindingInput).quantity = 0
+    /\ Classify(CrossStaleBatchInput) = "not-assessed"
+    /\ PricedComponent(CrossStaleBatchInput).quantity = 0
     /\ Classify(DebugProductionInput) = "not-eligible"
     /\ \A input \in AllInputs :
          (Classify(input) = "priced" =>
@@ -358,7 +422,7 @@ EligibilityIsolatesCheck ==
 
 NotAssessedHasNoSavings ==
     /\ \A input \in AllInputs :
-         (Classify(input) \in {"not-assessed", "not-eligible", "below-threshold", "hygiene-only"}
+         (Classify(input) \in {"not-assessed", "not-eligible", "below-threshold", "hygiene-only", "unbound"}
           => PricedComponent(input).quantity = 0)
     /\ Classify(DebugMissingAgeInput) = "not-assessed"
     /\ Classify(DebugMissingTagInput) = "not-assessed"
@@ -382,6 +446,7 @@ ConsumerBoundaryMatchesPublic ==
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (public_result.classification = "unbound" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
     /\ (public_result.classification = "hygiene-only" => publication = <<>>)
@@ -424,6 +489,26 @@ FailureWitness ==
     /\ consumer_result = history[3]
     /\ publication = <<>>
 
+RecoveryWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(DupInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].component.quantity = 4
+    /\ history[2] = Result(CrossStaleBatchInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].component.quantity = 0
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+    /\ history[3] = Result(DupInput)
+    /\ history[3].classification = "priced"
+    /\ history[3].component.quantity = 4
+    /\ consumer_result = history[3]
+    /\ public_result = history[3]
+    /\ publication = <<[id |-> "cloudwatch.duplicate_ingestion", quantity |-> 4, currency |-> "USD"]>>
+
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
@@ -443,4 +528,5 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedRecovery == ~RecoveryWitness
 ====

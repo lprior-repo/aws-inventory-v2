@@ -29,18 +29,18 @@
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
+use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
+#[cfg(not(inventory_verus))]
+use crate::prices::p02::{PriceIndex, PriceInstant};
+#[cfg(not(inventory_verus))]
+use crate::prices::quote::{ItemRateQuery, price_item_quantity};
+#[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsInputError, SavingsProjectionError,
     SavingsRecommendationInput, encode_savings_csv,
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
-#[cfg(not(inventory_verus))]
-use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
-#[cfg(not(inventory_verus))]
-use crate::prices::p02::{PriceIndex, PriceInstant};
-#[cfg(not(inventory_verus))]
-use crate::prices::quote::{ItemRateQuery, price_item_quantity};
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -99,6 +99,7 @@ pub enum NotAssessedReason {
     ArithmeticOverflow,
     ProtectionStateUnknown,
     ProtectedOrExempt,
+    DuplicateDestination,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -228,6 +229,24 @@ verus! {
         }
     }
 
+    pub open spec fn duplicate_group_prefix_spec(
+        destinations: Seq<DestinationIngestion>,
+        end: int,
+        fingerprint: i128,
+        period: i128,
+        group_id: i128,
+    ) -> bool
+        decreases end
+        requires 0 <= end <= destinations.len()
+    {
+        if end == 0 {
+            false
+        } else {
+            let d = destinations[end - 1];
+            duplicate_group_prefix_spec(destinations, end - 1, fingerprint, period, group_id)
+                || (d.group_id == group_id && matches_matching_spec(d, fingerprint, period))
+        }
+    }
     pub open spec fn validate_prefix_spec(
         destinations: Seq<DestinationIngestion>,
         end: int,
@@ -244,7 +263,17 @@ verus! {
                 Err(reason) => Err(reason),
                 Ok(()) => {
                     let d = destinations[end - 1];
-                    if matches_matching_spec(d, fingerprint, period) {
+                    if matches_matching_spec(d, fingerprint, period)
+                        && duplicate_group_prefix_spec(
+                            destinations,
+                            end - 1,
+                            fingerprint,
+                            period,
+                            d.group_id,
+                        )
+                    {
+                        Err(NotAssessedReason::DuplicateDestination)
+                    } else if matches_matching_spec(d, fingerprint, period) {
                         validate_destination_spec(d)
                     } else {
                         Ok(())
@@ -500,11 +529,7 @@ fn price_incremental(quantity: i128, rate: Option<i128>) -> Classification {
         period,
     ),
 ))]
-fn count_matching(
-    evidence: &DuplicateIngestionEvidence,
-    fingerprint: i128,
-    period: i128,
-) -> usize {
+fn count_matching(evidence: &DuplicateIngestionEvidence, fingerprint: i128, period: i128) -> usize {
     let mut count = 0_usize;
     let mut index = 0_usize;
     #[cfg_attr(inventory_verus, verus_spec(
@@ -560,12 +585,60 @@ fn duplicate_primary_group(
         if matches_matching(&d, fingerprint, period) {
             current = Some(match current {
                 None => d.group_id,
-                Some(previous) => if d.group_id < previous { d.group_id } else { previous },
+                Some(previous) => {
+                    if d.group_id < previous {
+                        d.group_id
+                    } else {
+                        previous
+                    }
+                }
             });
         }
         index = index + 1;
     }
     current
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    end <= evidence.destinations.len(),
+    ensures result == duplicate_group_prefix_spec(
+        evidence.destinations@,
+        end as int,
+        fingerprint,
+        period,
+        group_id,
+    ),
+))]
+fn duplicate_group_seen_before(
+    evidence: &DuplicateIngestionEvidence,
+    end: usize,
+    fingerprint: i128,
+    period: i128,
+    group_id: i128,
+) -> bool {
+    let mut index = 0_usize;
+    let mut seen = false;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= end,
+            seen == duplicate_group_prefix_spec(
+                evidence.destinations@,
+                index as int,
+                fingerprint,
+                period,
+                group_id,
+            ),
+        decreases end - index,
+    ))]
+    while index < end {
+        let d = evidence.destinations[index];
+        if d.group_id == group_id && matches_matching(&d, fingerprint, period) {
+            seen = true;
+        }
+        index = index + 1;
+    }
+    seen
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -598,7 +671,12 @@ fn validate_duplicate_matching(
     while index < evidence.destinations.len() {
         let d = evidence.destinations[index];
         if result.is_ok() && matches_matching(&d, fingerprint, period) {
-            result = validate_destination(&d);
+            result =
+                if duplicate_group_seen_before(evidence, index, fingerprint, period, d.group_id) {
+                    Err(NotAssessedReason::DuplicateDestination)
+                } else {
+                    validate_destination(&d)
+                };
         }
         index = index + 1;
     }
@@ -724,18 +802,13 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
             threshold: DUPLICATE_MIN_DESTINATIONS as i128,
         };
     }
-    if let Err(reason) = validate_duplicate_matching(
-        evidence,
-        evidence.primary_fingerprint,
-        period,
-    ) {
+    if let Err(reason) = validate_duplicate_matching(evidence, evidence.primary_fingerprint, period)
+    {
         return Classification::NotAssessed(reason);
     }
-    let Some(primary_group) = duplicate_primary_group(
-        evidence,
-        evidence.primary_fingerprint,
-        period,
-    ) else {
+    let Some(primary_group) =
+        duplicate_primary_group(evidence, evidence.primary_fingerprint, period)
+    else {
         return Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity);
     };
     let incremental = match duplicate_incremental_gb(
@@ -770,7 +843,9 @@ fn classify_with_rate(
 ) -> Classification {
     match (check, &evidence) {
         (CheckId::OldDebugRetention, CloudWatchEvidence::DebugLog(d)) => debug_classify(*d, rate),
-        (CheckId::DuplicateIngestion, CloudWatchEvidence::Ingestion(e)) => duplicate_classify(e, rate),
+        (CheckId::DuplicateIngestion, CloudWatchEvidence::Ingestion(e)) => {
+            duplicate_classify(e, rate)
+        }
         _ => Classification::NotEligible,
     }
 }
@@ -808,9 +883,13 @@ impl CloudWatchQuoteOutcome {
 
 #[cfg(not(inventory_verus))]
 fn quote_is_not_newer_than_finding(query: ItemRateQuery<'_>, finding: FindingView<'_>) -> bool {
-    let Ok(timestamp_seconds) =
-        i64::try_from(finding.finding().envelope().observed_at_ms().div_euclid(1_000))
-    else {
+    let Ok(timestamp_seconds) = i64::try_from(
+        finding
+            .finding()
+            .envelope()
+            .observed_at_ms()
+            .div_euclid(1_000),
+    ) else {
         return false;
     };
     let date = query.at.date();
@@ -831,7 +910,10 @@ fn quote_is_not_newer_than_finding(query: ItemRateQuery<'_>, finding: FindingVie
     let Ok(quote_time) = time::Time::from_hms(hour, minute, second) else {
         return false;
     };
-    let quote_timestamp = quote_date.with_time(quote_time).assume_utc().unix_timestamp();
+    let quote_timestamp = quote_date
+        .with_time(quote_time)
+        .assume_utc()
+        .unix_timestamp();
     quote_timestamp <= timestamp_seconds
 }
 
@@ -847,9 +929,10 @@ fn cloudwatch_quote_binding_matches(
         .is_ok_and(|published_at| published_at <= query.at);
     publication_is_current
         && index.partition() == query.partition
-        && query.dimensions.iter().any(|(key, value)| {
-            *key == "servicecode" && *value == query.service_code
-        })
+        && query
+            .dimensions
+            .iter()
+            .any(|(key, value)| *key == "servicecode" && *value == query.service_code)
         && index.region() == query.region
         && index.source_date() <= query.at.date()
         && selected.source().partition() == query.partition
@@ -872,7 +955,10 @@ fn cloudwatch_quote_binding_matches(
                 && rate.amount().currency() == query.currency
                 && rate.rate_date() == selected.rate().effective_interval().starts_on()
         })
-        && selected.rate().effective_interval().contains_instant(query.at)
+        && selected
+            .rate()
+            .effective_interval()
+            .contains_instant(query.at)
         && priced.priced().amount().currency() == query.currency
 }
 
@@ -895,24 +981,27 @@ pub fn classify_with_prices(
         {
             Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
         }
+        Ok(_quantity) if query.currency != Currency::USD => {
+            Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
+        }
         Ok(quantity) => match quantity.checked_mul(10_000_000_000) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(scaled_quantity) => match UsageQuantity::new(
-                Unit::GBMonth,
-                DecimalScaled::from_scaled(scaled_quantity),
-            ) {
-                Err(_) => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                Ok(usage) => match price_item_quantity(index, query, usage) {
-                    Ok(priced) if cloudwatch_quote_binding_matches(index, query, &priced) => {
-                        Classification::Priced {
-                            monthly_savings: priced.priced().amount().scaled_units(),
+            Some(scaled_quantity) => {
+                match UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity))
+                {
+                    Err(_) => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                    Ok(usage) => match price_item_quantity(index, query, usage) {
+                        Ok(priced) if cloudwatch_quote_binding_matches(index, query, &priced) => {
+                            Classification::Priced {
+                                monthly_savings: priced.priced().amount().scaled_units(),
+                            }
                         }
-                    }
-                    Ok(_) | Err(_) => {
-                        Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
-                    }
-                },
-            },
+                        Ok(_) | Err(_) => {
+                            Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
+                        }
+                    },
+                }
+            }
         },
     };
     CloudWatchQuoteOutcome {
@@ -951,7 +1040,8 @@ impl<'a> SavingsCandidate<'a> {
         cleanup_safety: CleanupSafety,
     ) -> Self {
         let outcome = classify_with_prices(check, evidence, index, query);
-        let quote_matches_resource_region = query.region.as_str() == finding.resource().region.as_str();
+        let quote_matches_resource_region =
+            query.region.as_str() == finding.resource().region.as_str();
         let quote_not_newer_than_finding = quote_is_not_newer_than_finding(query, finding);
         let finding_matches_check = finding.finding().rule_id() == finding_rule_id(check)
             && finding.resource().kind.as_str() == "AWS::Logs::LogGroup";
@@ -978,7 +1068,9 @@ impl<'a> SavingsCandidate<'a> {
             (classification, _) => classification,
         };
         let amount = match classification {
-            Classification::Priced { monthly_savings } => Some(format_scaled_money(monthly_savings)),
+            Classification::Priced { monthly_savings } => {
+                Some(format_scaled_money(monthly_savings))
+            }
             _ => None,
         };
         Self {
@@ -1094,7 +1186,11 @@ where
             max: MAX_SAVINGS_RECOMMENDATIONS,
         });
     }
-    let output_currency = Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
+    let output_currency =
+        Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
+    if output_currency != Currency::USD {
+        return Err(CloudWatchSavingsError::CurrencyMismatch);
+    }
     if candidates.iter().any(|candidate| {
         matches!(candidate.classification, Classification::Priced { .. })
             && candidate.currency != output_currency
@@ -1139,7 +1235,8 @@ where
                     .as_deref()
                     .ok_or(CloudWatchSavingsError::AmountMismatch)?;
                 if monthly_savings < 0
-                    || DecimalScaled::parse(text).map(DecimalScaled::scaled_units) != Ok(monthly_savings)
+                    || DecimalScaled::parse(text).map(DecimalScaled::scaled_units)
+                        != Ok(monthly_savings)
                 {
                     return Err(CloudWatchSavingsError::AmountMismatch);
                 }
