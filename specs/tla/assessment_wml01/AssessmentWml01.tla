@@ -26,7 +26,9 @@ ThresholdDomain == {1, Threshold}
 MIN_OVERSIZED_SAVINGS_MICROS == Threshold
 MAX_OVERSIZED_INVOCATIONS_PER_MINUTE == 10
 
-\* The production consumer has no authoritative deployment/meter adapter.
+\* This abstraction requires explicit complete dependency-scope evidence;
+\* absent evidence maps to not-assessed. The production consumer separately
+\* has no authoritative deployment, meter, or pricing adapter.
 \* Classifier output is used to enforce eligibility, but is never a savings
 \* publication without authoritative evidence.
 AuthoritativeEvidenceAvailable == FALSE
@@ -36,6 +38,7 @@ Base(check, invocations, hours, instances, lookback, line, rate, threshold) ==
      instance_type_digest |-> 11, deployed_resource_digest |-> 7,
      invocations |-> invocations, instance_hours |-> hours,
      instances |-> instances, lookback |-> lookback, line_observed |-> line,
+     dependency_scope_complete |-> TRUE,
      source |-> "cloudwatch-invocations", protection |-> FALSE,
      rate |-> rate, threshold |-> threshold,
      subject |-> "ep-0abc1234", evidence |-> check, period |-> 7]
@@ -52,6 +55,7 @@ NoPeriod == [IdleOK EXCEPT !.period = Missing]
 MissingKind == [IdleOK EXCEPT !.kind = ""]
 NoRate == [IdleOK EXCEPT !.rate = Missing]
 NoInstanceLine == [IdleOK EXCEPT !.line_observed = FALSE]
+NoDependencyScope == [IdleOK EXCEPT !.dependency_scope_complete = FALSE]
 Protected == [IdleOK EXCEPT !.protection = TRUE]
 WrongKind == [IdleOK EXCEPT !.kind = "other"]
 ShortLookback == [IdleOK EXCEPT !.lookback = 10079]
@@ -66,6 +70,7 @@ OversizedOK == Base("oversized-inference-min", 5, 168, 3, 10080, TRUE, 1000, MIN
 AtThresholdOver == Base("oversized-inference-min", 10, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 TrafficAboveMin == Base("oversized-inference-min", 11, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
 NoMeter == [OversizedOK EXCEPT !.source = MissingText, !.invocations = Missing, !.lookback = Missing]
+NoDependencyScopeOver == [OversizedOK EXCEPT !.dependency_scope_complete = FALSE]
 ProtectedOver == [OversizedOK EXCEPT !.protection = TRUE]
 OverflowOver == [OversizedOK EXCEPT !.instance_hours = MaxModeledInteger, !.rate = MaxModeledInteger]
 LoweredOversizedFloor == [OversizedOK EXCEPT !.rate = 999, !.threshold = 1]
@@ -86,10 +91,12 @@ HasDuplicateBinding(rows) ==
 
 AllInputs == {IdleOK, AtThresholdIdle, NoLookback, NoInvocations, NoHours,
               TooManyHours,
-              NoInstances, NoInstanceType, NoDeployed, NoPeriod, MissingKind, NoRate, NoInstanceLine, Protected,
+              NoInstances, NoInstanceType, NoDeployed, NoPeriod, MissingKind, NoRate, NoInstanceLine,
+              NoDependencyScope, Protected,
               WrongKind, ShortLookback, ZeroHours, ActiveCounterexample,
               SingleInstance, BelowThresholdIdle, OverflowIdle, OversizedOK,
-              AtThresholdOver, TrafficAboveMin, NoMeter, ProtectedOver, OverflowOver,
+              AtThresholdOver, TrafficAboveMin, NoMeter, NoDependencyScopeOver,
+              ProtectedOver, OverflowOver,
               LoweredOversizedFloor, ZeroTrafficTwoInstancesHighRate,
               ZeroTrafficOversizedHighRate, NonzeroLowInvocationTwoInstancesHighRate}
 Calls == CASE Scenario = "happy" -> <<IdleOK, OversizedOK>>
@@ -142,6 +149,7 @@ Classify(input) ==
     ELSE IF input.instances = Missing THEN "not-assessed"
     ELSE IF input.instance_type_digest = Missing THEN "not-assessed"
     ELSE IF ~input.line_observed THEN "not-assessed"
+    ELSE IF ~input.dependency_scope_complete THEN "not-assessed"
     ELSE IF ResolvedRate(input.rate) = Missing THEN "not-assessed"
     ELSE IF input.protection THEN "not-eligible"
     ELSE IF ~IntervalValid(input) THEN "not-assessed"
@@ -163,7 +171,8 @@ NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> WrongKi
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
 \* Each state transition models one projection row; batch binding semantics are
-\* checked by `HasDuplicateBinding` over explicit two-row fixtures.
+\* checked by `HasDuplicateBinding` over explicit two-row fixtures; classifier
+\* results additionally require `dependency_scope_complete` above.
 NoConsumerResult == [classification |-> "none", reason |-> "none", input |-> WrongKind]
 ConsumerResult(input) ==
     [classification |-> IF Classify(input) = "priced" THEN "not-assessed" ELSE "not-priced",
@@ -222,6 +231,7 @@ TypeOK ==
         /\ input.instance_type_digest \in {Missing, 11}
         /\ input.deployed_resource_digest \in {Missing, 7}
         /\ input.line_observed \in BOOLEAN
+        /\ input.dependency_scope_complete \in BOOLEAN
         /\ input.protection \in BOOLEAN
         /\ input.threshold \in ThresholdDomain
         /\ input.subject = "ep-0abc1234"
@@ -244,6 +254,8 @@ EvidenceTypes ==
     /\ MissingKind.kind = ""
     /\ NoRate.rate = Missing
     /\ NoInstanceLine.line_observed = FALSE
+    /\ NoDependencyScope.dependency_scope_complete = FALSE
+    /\ NoDependencyScopeOver.dependency_scope_complete = FALSE
     /\ Protected.protection = TRUE /\ ProtectedOver.protection = TRUE
     /\ WrongKind.kind = "other"
     /\ ShortLookback.lookback = 10079
@@ -313,6 +325,7 @@ ThresholdEitherSide ==
               /\ input.instance_hours # Missing /\ input.instances # Missing
               /\ input.instance_type_digest # Missing
               /\ input.line_observed
+              /\ input.dependency_scope_complete
               /\ ResolvedRate(input.rate) # Missing
               /\ ~input.protection /\ IntervalValid(input)
               /\ DeltaOf(input) > 0
@@ -340,6 +353,10 @@ NotAssessedHasNoSavings ==
     /\ Savings(MissingKind) = 0
     /\ Classify(NoRate) = "not-assessed"
     /\ Classify(NoInstanceLine) = "not-assessed"
+    /\ Classify(NoDependencyScope) = "not-assessed"
+    /\ Savings(NoDependencyScope) = 0
+    /\ Classify(NoDependencyScopeOver) = "not-assessed"
+    /\ Savings(NoDependencyScopeOver) = 0
     /\ Classify(NoMeter) = "not-assessed"
     /\ Classify(OverflowIdle) = "not-assessed"
     /\ Classify(OverflowOver) = "not-assessed"

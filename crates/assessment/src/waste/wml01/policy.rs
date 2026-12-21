@@ -42,15 +42,18 @@ const REQUIRED: &[&str] = &[
     "assessment period",
     "endpoint configuration and instance type",
     "CloudWatch invocation observations",
+    "complete dependent-resource scope observation",
     "complete 7-day observation interval",
     "AWS partition and region",
     "current finding and selected evidence provenance",
     "observed on-demand instance-hours quantity",
+    "observed on-demand instance line in current period",
     "current on-demand hourly price line",
 ];
 const EXCLUSIONS: &[&str] = &[
     "incomplete or short lookback",
     "missing endpoint/config or meter evidence",
+    "missing or incomplete dependent-resource scope",
     "partial deployment, unknown instance count, or unknown instance type",
     "protected or retained endpoint",
 ];

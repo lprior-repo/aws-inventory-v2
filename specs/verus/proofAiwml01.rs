@@ -1,8 +1,8 @@
 //! Verus root proof for the wml01 SageMaker waste policy slice.
 //!
 //! Establishes properties of the real pure decision core `classify` and its
-//! executable Verus contract. The consumer does not call this classifier:
-//! without authoritative evidence it rejects publication independently.
+//! executable Verus contract. The consumer calls this classifier, then
+//! independently rejects priced publication without authoritative evidence.
 //! - each check prices only its own deployed-ML example: the idle witness
 //!   prices only under `IdleEndpoint` and the nonzero low-invocation oversized
 //!   witness only under `OversizedInferenceMinimum`, each yielding its computed
@@ -48,6 +48,7 @@ pub open spec fn witness_idle_evidence(
         instance_type_digest: Some(instance_type),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
+        dependency_scope: Some(decision::DependencyScope::Complete),
     }
 }
 
@@ -67,6 +68,7 @@ pub open spec fn witness_oversized_evidence(
         instance_type_digest: Some(instance_type),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
+        dependency_scope: Some(decision::DependencyScope::Complete),
     }
 }
 
@@ -85,7 +87,9 @@ pub open spec fn no_field(e: EndpointEvidence, which: u8) -> EndpointEvidence {
         6 => EndpointEvidence { deployed_instances: None, ..e },
         7 => EndpointEvidence { instance_type_digest: None, ..e },
         8 => EndpointEvidence { kind: "", ..e },
-        _ => EndpointEvidence { instance_line_observed: false, ..e },
+        9 => EndpointEvidence { instance_line_observed: false, ..e },
+        10 => EndpointEvidence { dependency_scope: None, ..e },
+        _ => e,
     }
 }
 
@@ -124,6 +128,36 @@ proof fn witness_oversized_prices_for_its_own_id(subject: [u8; 32], instance_typ
     assert(oversized_matches(e));
     assert(classify_spec(CheckId::OversizedInferenceMinimum, e, rate, 336_000) == (
     Classification::Priced { period_savings_micros: 336_000 }));
+}
+
+proof fn dependency_scope_is_required_for_both_ids(
+    check: CheckId,
+    subject: [u8; 32],
+    instance_type: [u8; 32],
+    rate: RateQuote,
+    threshold: i128,
+)
+    requires
+        decision::resolved_rate(rate).is_some(),
+    ensures
+        classify_spec(
+            check,
+            EndpointEvidence {
+                dependency_scope: None,
+                ..witness_idle_evidence(subject, instance_type)
+            },
+            rate,
+            threshold,
+        ) == Classification::NotAssessed(decision::NotAssessedReason::MissingDependencyScope),
+{
+    let e = EndpointEvidence {
+        dependency_scope: None,
+        ..witness_idle_evidence(subject, instance_type)
+    };
+    assert(required_present(e) == false);
+    assert(classify_spec(check, e, rate, threshold) == Classification::NotAssessed(
+        decision::NotAssessedReason::MissingDependencyScope,
+    ));
 }
 
 /// A priced idle classification implies the idle signal and a resolved rate.
@@ -211,7 +245,7 @@ proof fn missing_required_field_is_never_priced(
     which: u8,
 )
     requires
-        which < 9,
+        which <= 10,
         required_present(e),
         quantities_valid(e),
         e.kind@ == decision::ELIGIBLE_KIND@,
@@ -449,11 +483,44 @@ fn exec_zero_traffic_has_only_idle_price() -> (result: (Classification, Classifi
         instance_type_digest: Some([11;32]),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
+        dependency_scope: Some(decision::DependencyScope::Complete),
     };
     let rate = RateQuote { usd_micros_per_instance_hour: Some(2_000) };
     (
         decision::classify(CheckId::IdleEndpoint, &evidence, rate, 336_000),
         decision::classify(CheckId::OversizedInferenceMinimum, &evidence, rate, 336_000),
+    )
+}
+
+fn exec_oversized_missing_instance_line() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(decision::NotAssessedReason::MissingInstanceLine),
+{
+    let evidence = decision::EndpointEvidence {
+        instance_line_observed: false,
+        ..witness_oversized_evidence([7;32], [11;32])
+    };
+    decision::classify(
+        CheckId::OversizedInferenceMinimum,
+        &evidence,
+        witness_rate(),
+        decision::MIN_OVERSIZED_SAVINGS_MICROS,
+    )
+}
+
+fn exec_oversized_missing_dependency_scope() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(decision::NotAssessedReason::MissingDependencyScope),
+{
+    let evidence = decision::EndpointEvidence {
+        dependency_scope: None,
+        ..witness_oversized_evidence([7;32], [11;32])
+    };
+    decision::classify(
+        CheckId::OversizedInferenceMinimum,
+        &evidence,
+        witness_rate(),
+        decision::MIN_OVERSIZED_SAVINGS_MICROS,
     )
 }
 

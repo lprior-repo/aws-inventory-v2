@@ -263,6 +263,7 @@ mod tests {
             instance_type_digest: Some([11; 32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
+            dependency_scope: Some(super::super::decision::DependencyScope::Complete),
         };
         assert_eq!(
             project_savings_row(
@@ -439,6 +440,59 @@ mod tests {
             ),
             Err(ProjectionError::NotPriced(Classification::NotAssessed(
                 super::super::decision::NotAssessedReason::MissingMeterObservations,
+            ))),
+        );
+        let missing_oversized_instance_line = EndpointEvidence {
+            instance_line_observed: false,
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                missing_oversized_instance_line,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                super::super::decision::NotAssessedReason::MissingInstanceLine,
+            ))),
+        );
+        let missing_oversized_dependency_scope = EndpointEvidence {
+            dependency_scope: None,
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                missing_oversized_dependency_scope,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                super::super::decision::NotAssessedReason::MissingDependencyScope,
+            ))),
+        );
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                EndpointEvidence {
+                    instance_line_observed: false,
+                    ..oversized_evidence
+                },
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                super::super::decision::NotAssessedReason::MissingInstanceLine,
             ))),
         );
         assert_eq!(

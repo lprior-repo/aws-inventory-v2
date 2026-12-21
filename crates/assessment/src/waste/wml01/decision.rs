@@ -7,7 +7,9 @@
 //! evidence is `NotAssessed`, never zero and never a negative claim; a
 //! priced result is an arithmetic classification of supplied evidence and a
 //! rate; it does not authenticate either. Publication must establish both at
-//! its trust boundary. Protection or retention blocks cleanup guidance.
+//! its trust boundary. Dependency-scope completeness is also required; its
+//! absent typed marker cannot produce a priced classification.
+//! Protection or retention blocks cleanup guidance.
 //!
 //! Units: `instance_hours_per_instance` is the claimed hours per
 //! deployed instance over the lookback interval; `invocations_per_minute`
@@ -71,6 +73,14 @@ pub const MAX_OVERSIZED_INVOCATIONS_PER_MINUTE: i128 = 10;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MIN_OVERSIZED_SAVINGS_MICROS: i128 = 336_000;
 
+/// Complete dependency scope is a typed eligibility condition for either
+/// finding; this caller-supplied marker is not independently authenticated.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DependencyScope {
+    Complete,
+}
+
 /// The one evidenced signal source: per-endpoint invocation meter
 /// observations covering the stated lookback interval.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -106,6 +116,9 @@ pub struct EndpointEvidence {
     pub instance_line_observed: bool,
     /// A protection or retention control blocks cleanup guidance.
     pub protection_blocks_cleanup: bool,
+    /// Complete dependent-resource scope was observed; this claim is untrusted
+    /// until a production observation adapter binds it to AWS evidence.
+    pub dependency_scope: Option<DependencyScope>,
 }
 
 /// Unbound on-demand quote in USD micros per instance-hour. This is only for
@@ -133,6 +146,7 @@ pub enum NotAssessedReason {
     MissingPeriod,
     MissingKind,
     MissingMeterObservations,
+    MissingDependencyScope,
     MissingInvocations,
     MissingLookback,
     MissingInstanceHours,
@@ -234,6 +248,7 @@ pub open spec fn required_present(e: EndpointEvidence) -> bool {
         && e.deployed_instances.is_some()
         && e.instance_type_digest.is_some()
         && e.instance_line_observed
+        && e.dependency_scope.is_some()
 }
 
 pub open spec fn savings_delta(instance_hours: i128, instances: i128, rate: i128) -> Option<i128>
@@ -371,6 +386,8 @@ pub open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if e.source.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingMeterObservations)
+    } else if e.dependency_scope.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     } else if e.invocations_per_minute.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingInvocations)
     } else if e.lookback_minutes.is_none() {
@@ -557,6 +574,9 @@ pub fn classify(
     }
     if e.source.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingMeterObservations);
+    }
+    if e.dependency_scope.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
     if e.invocations_per_minute.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingInvocations);

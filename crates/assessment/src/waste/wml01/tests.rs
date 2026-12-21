@@ -56,6 +56,7 @@ fn evidence(
         instance_type_digest: Some(INSTANCE_TYPE),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
+        dependency_scope: Some(super::decision::DependencyScope::Complete),
     }
 }
 
@@ -65,6 +66,7 @@ fn with_field_removed(mut evidence: EndpointEvidence, field: &str) -> EndpointEv
         "period" => evidence.period = None,
         "kind" => evidence.kind = "",
         "source" => evidence.source = None,
+        "dependency_scope" => evidence.dependency_scope = None,
         "invocations" => evidence.invocations_per_minute = None,
         "lookback" => evidence.lookback_minutes = None,
         "instance_hours" => evidence.instance_hours_per_instance = None,
@@ -282,6 +284,7 @@ fn zero_traffic_cannot_be_counted_under_both_ml_ids() {
 #[test]
 fn removing_a_required_field_yields_not_assessed_and_no_savings() {
     let base = evidence(Some(0), 168, 2);
+    let oversized = evidence(Some(5), 168, 3);
     for field in [
         "deployed_digest",
         "period",
@@ -292,6 +295,7 @@ fn removing_a_required_field_yields_not_assessed_and_no_savings() {
         "instances",
         "instance_type",
         "instance_line",
+        "dependency_scope",
     ] {
         let removed = with_field_removed(base, field);
         let result = classify(
@@ -308,7 +312,59 @@ fn removing_a_required_field_yields_not_assessed_and_no_savings() {
         assert!(
             !matches!(result, Classification::Priced { period_savings_micros } if period_savings_micros <= 0)
         );
+        let oversized_result = classify(
+            CheckId::OversizedInferenceMinimum,
+            &with_field_removed(oversized, field),
+            RateQuote::unbound(Some(RATE)),
+            OVERSIZE_MIN_THRESHOLD,
+        );
+        assert!(
+            matches!(oversized_result, Classification::NotAssessed(_)),
+            "expected oversized not-assessed after removing {field}, got {oversized_result:?}"
+        );
     }
+}
+
+#[test]
+fn oversized_requires_instance_line_and_dependency_scope() {
+    let base = evidence(Some(5), 168, 3);
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &base,
+            RateQuote::unbound(Some(RATE)),
+            OVERSIZE_MIN_THRESHOLD,
+        ),
+        Classification::Priced {
+            period_savings_micros: 336_000
+        },
+    );
+    let missing_line = EndpointEvidence {
+        instance_line_observed: false,
+        ..base
+    };
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &missing_line,
+            RateQuote::unbound(Some(RATE)),
+            OVERSIZE_MIN_THRESHOLD,
+        ),
+        Classification::NotAssessed(super::decision::NotAssessedReason::MissingInstanceLine),
+    );
+    let missing_scope = EndpointEvidence {
+        dependency_scope: None,
+        ..base
+    };
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &missing_scope,
+            RateQuote::unbound(Some(RATE)),
+            OVERSIZE_MIN_THRESHOLD,
+        ),
+        Classification::NotAssessed(super::decision::NotAssessedReason::MissingDependencyScope),
+    );
 }
 
 #[test]
