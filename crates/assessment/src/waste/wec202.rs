@@ -347,8 +347,8 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
     match check {
         CheckId::OversizedMemory => match inst.kind {
             InstanceKind::GeneralPurpose | InstanceKind::MemoryOptimized => {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
                     reveal(eligible_spec);
                     assert(inst.kind == InstanceKind::GeneralPurpose
                         || inst.kind == InstanceKind::MemoryOptimized);
@@ -357,8 +357,8 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
                 true
             }
             InstanceKind::ComputeOptimized | InstanceKind::AcceleratedComputing => {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
                     reveal(eligible_spec);
                     assert(!(inst.kind == InstanceKind::GeneralPurpose
                         || inst.kind == InstanceKind::MemoryOptimized));
@@ -370,8 +370,8 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
         CheckId::UnderusedAccelerator => match inst.kind {
             InstanceKind::AcceleratedComputing => {
                 if inst.accelerator_count > 0 {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                    #[cfg(inventory_verus)]
+                    verus_exec_expr! { proof {
                         reveal(eligible_spec);
                         assert(inst.kind == InstanceKind::AcceleratedComputing
                             && inst.accelerator_count > 0);
@@ -379,8 +379,8 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
                     } };
                     true
                 } else {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                    #[cfg(inventory_verus)]
+                    verus_exec_expr! { proof {
                         reveal(eligible_spec);
                         assert(inst.kind == InstanceKind::AcceleratedComputing
                             && !(inst.accelerator_count > 0));
@@ -392,8 +392,8 @@ fn is_eligible(check: CheckId, inst: InstanceEvidence) -> bool {
             InstanceKind::GeneralPurpose
             | InstanceKind::MemoryOptimized
             | InstanceKind::ComputeOptimized => {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
                     reveal(eligible_spec);
                     assert(!(inst.kind == InstanceKind::AcceleratedComputing
                         && inst.accelerator_count > 0));
@@ -423,11 +423,16 @@ pub fn classify_with_ec2_prices(
 ) -> Classification {
     use crate::prices::{
         p01::{Currency, DecimalScaled, Unit, UsageQuantity},
+        p02::PriceInstant,
         p04::price_ec2_hours,
     };
 
-    if inst.monthly_cost_cents.is_some() || inst.target_monthly_cost_cents.is_some()
-        || index.source_date() > source_query.at.date()
+    if inst.monthly_cost_cents.is_some()
+        || inst.target_monthly_cost_cents.is_some()
+        || !matches!(
+            PriceInstant::parse(index.publication_timestamp()),
+            Ok(published_at) if published_at <= source_query.at
+        )
         || source_query.partition != target_query.partition
         || source_query.region != target_query.region
         || source_query.at != target_query.at
@@ -508,24 +513,24 @@ fn exact_usd_cents(amount: crate::prices::p01::Money) -> Option<i128> {
 pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Classification {
     let eligible = is_eligible(check, inst);
     if !eligible {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(!eligible_spec(check, inst));
             classify_ineligible_spec(check, inst, cfg);
         } };
         return Classification::NotEligible;
     }
     if let Some(exclusion) = inst.exclusion {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(eligible_spec(check, inst));
             classify_excluded_spec(check, inst, cfg, exclusion);
         } };
         return Classification::Excluded(exclusion);
     }
     if let Err(reason) = validate_observation(inst.observation) {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(eligible_spec(check, inst));
             assert(inst.exclusion.is_none());
             assert(observation_reason_spec(inst.observation) == Some(reason));
@@ -538,21 +543,21 @@ pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Cl
         CheckId::UnderusedAccelerator => inst.observed_peak_accelerator_pct.is_some(),
     };
     if !signal_present {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(classify_spec(check, inst, cfg)
                 == Classification::NotAssessed(NotAssessedReason::MissingObservation));
         } };
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
     if let Err(reason) = validate_quantities(inst) {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof { assert(classify_spec(check, inst, cfg) == Classification::NotAssessed(reason)); } };
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof { assert(classify_spec(check, inst, cfg) == Classification::NotAssessed(reason)); } };
         return Classification::NotAssessed(reason);
     }
     if !cfg_valid(cfg) {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(classify_spec(check, inst, cfg)
                 == Classification::NotAssessed(NotAssessedReason::InvalidConfig));
         } };
@@ -581,8 +586,8 @@ pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Cl
         }
     };
     if source < 0 || target < 0 {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(classify_spec(check, inst, cfg)
                 == Classification::NotAssessed(NotAssessedReason::InvalidCost));
         } };
@@ -604,15 +609,15 @@ pub fn classify(check: CheckId, inst: InstanceEvidence, cfg: Wec202Config) -> Cl
         CheckId::UnderusedAccelerator => accelerator_signal_ok(inst, cfg),
     };
     if !signal_ok {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+        #[cfg(inventory_verus)]
+        verus_exec_expr! { proof {
             assert(classify_spec(check, inst, cfg) == Classification::BelowThreshold { delta });
         } };
         return Classification::BelowThreshold { delta };
     }
     let result = threshold_classification(delta, cfg.savings_threshold_cents);
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof { assert(classify_spec(check, inst, cfg) == result); } };
+    #[cfg(inventory_verus)]
+    verus_exec_expr! { proof { assert(classify_spec(check, inst, cfg) == result); } };
     result
 }
 
@@ -690,8 +695,8 @@ fn memory_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
             checked_memory_product(cfg.memory_max_peak_pct, inst.provisioned_memory_gib),
         ) {
             (Some(lhs), Some(rhs)) => {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
                     assert(lhs as int == peak as int * 100);
                     assert(rhs as int
                         == cfg.memory_max_peak_pct as int * inst.provisioned_memory_gib as int);
@@ -699,8 +704,8 @@ fn memory_signal_ok(inst: InstanceEvidence, cfg: Wec202Config) -> bool {
                 lhs <= rhs
             }
             _ => {
-            #[cfg(inventory_verus)]
-            verus_exec_expr! { proof {
+                #[cfg(inventory_verus)]
+                verus_exec_expr! { proof {
                     assert(!(i128::MIN as int <= peak as int * 100
                         && peak as int * 100 <= i128::MAX as int
                         && i128::MIN as int <= cfg.memory_max_peak_pct as int
@@ -743,7 +748,7 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 #[cfg(not(inventory_verus))]
 mod projection;
 #[cfg(not(inventory_verus))]
-pub use projection::{encode_savings_csv_for_findings, Finding, Wec202ProjectionError};
+pub use projection::{Finding, Wec202ProjectionError, encode_savings_csv_for_findings};
 
 #[cfg(all(not(inventory_verus), test))]
 mod tests;

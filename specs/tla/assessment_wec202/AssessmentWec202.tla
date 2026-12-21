@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "price-failure"}
+Scenarios == {"happy", "failure", "edge", "price-failure", "accelerator-price-failure"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwec202"
@@ -22,8 +22,8 @@ MaxScaled == 1000000
 
 MemKinds == {"general-purpose", "memory-optimized"}
 
-(* The finite model abstracts EC2 quote resolution to date/scope validity bits;
-   it checks classifier and publication behavior, not the PriceIndex resolver. *)
+(* The finite model abstracts EC2 quote resolution to publication-instant and
+   scope validity bits; it checks classifier/publication behavior, not resolver internals. *)
 Inst(check, kind, gib, peak, count, pct, lookback, cost, target, exclusion) ==
     [check |-> check, kind |-> kind, gib |-> gib, peak |-> peak, count |-> count,
      pct |-> pct, lookback |-> lookback, price_date_valid |-> TRUE,
@@ -44,13 +44,16 @@ MissingTargetPriceInput == MemInst(256, 32, 50000, Missing, "none")
 BoundaryInput == MemInst(50, 12, 11000, 10000, "none")
 ProtectedInput == MemInst(256, 32, 50000, 25000, "protection")
 AccInput == AccInst(4, 5, 60000, 40000, "none")
+FuturePublicationAccInput == [AccInput EXCEPT !.price_date_valid = FALSE]
+BadScopeAccInput == [AccInput EXCEPT !.price_scope_valid = FALSE]
 ComputeInput == Inst("oversized-memory", "compute-optimized", 256, 32, 0,
                       Missing, 30, 50000, 25000, "none")
 FutureDatedPriceInput == [HappyInput EXCEPT !.price_date_valid = FALSE]
 BadScopePriceInput == [HappyInput EXCEPT !.price_scope_valid = FALSE]
 AllInputs == {HappyInput, NoObsInput, MissingSourcePriceInput,
                MissingTargetPriceInput, BoundaryInput, ProtectedInput,
-               AccInput, ComputeInput, FutureDatedPriceInput, BadScopePriceInput}
+               AccInput, FuturePublicationAccInput, BadScopeAccInput,
+               ComputeInput, FutureDatedPriceInput, BadScopePriceInput}
 
 EligibleKinds(check) ==
     IF check = "oversized-memory" THEN MemKinds ELSE {"accelerated-computing"}
@@ -94,6 +97,8 @@ PriceEvidenceValid(input) == input.price_date_valid /\ input.price_scope_valid
 CheckPriceEvidence ==
     /\ PriceEvidenceValid(FutureDatedPriceInput) = FALSE
     /\ PriceEvidenceValid(BadScopePriceInput) = FALSE
+    /\ PriceEvidenceValid(FuturePublicationAccInput) = FALSE
+    /\ PriceEvidenceValid(BadScopeAccInput) = FALSE
     /\ PriceEvidenceValid(HappyInput) = TRUE
 Classify(input) ==
     IF ~input.price_date_valid \/ ~input.price_scope_valid
@@ -139,6 +144,8 @@ Calls ==
       [] Scenario = "edge" -> <<BoundaryInput>>
       [] Scenario = "price-failure" -> <<HappyInput, FutureDatedPriceInput,
                                           BadScopePriceInput, HappyInput>>
+      [] Scenario = "accelerator-price-failure" -> <<AccInput,
+          FuturePublicationAccInput, BadScopeAccInput, AccInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -233,6 +240,10 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(FutureDatedPriceInput) = 0
     /\ Classify(BadScopePriceInput) = "not-assessed"
     /\ PricedSavings(BadScopePriceInput) = 0
+    /\ Classify(FuturePublicationAccInput) = "not-assessed"
+    /\ PricedSavings(FuturePublicationAccInput) = 0
+    /\ Classify(BadScopeAccInput) = "not-assessed"
+    /\ PricedSavings(BadScopeAccInput) = 0
 
 ThresholdEitherSide ==
     \A input \in AllInputs :
@@ -323,6 +334,29 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+
+AcceleratorPriceFailureWitness ==
+    /\ Scenario = "accelerator-price-failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Result(AccInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 20000
+    /\ history[2] = Result(FuturePublicationAccInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(BadScopeAccInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ history[4] = Result(AccInput)
+    /\ history[4].classification = "priced"
+    /\ history[4].savings = 20000
+    /\ public_result = history[4]
+    /\ consumer_result = history[4]
+    /\ publication = <<20000>>
+
+NotReachedAcceleratorPriceFailure == ~AcceleratorPriceFailureWitness
 
 PriceFailureWitness ==
     /\ Scenario = "price-failure"

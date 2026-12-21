@@ -410,6 +410,12 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
 -> Result<(), String> {
     let index = price_index(true)?;
     let inexact_index = price_index_with_rate(true, "0.1000000001")?;
+    let same_day_future_bytes = serde_json::to_vec(&{
+        let mut document = offer_document(true, "0.1000000000");
+        document["publicationDate"] = serde_json::Value::String("2026-02-01T00:00:01Z".to_owned());
+        document
+    })
+    .map_err(|error| error.to_string())?;
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
     let mut output = Vec::new();
     for fixture in deployed_fixtures() {
@@ -477,6 +483,53 @@ fn public_price_index_quotes_each_deployed_check_and_publishes_only_exact_usd_ce
         Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
     );
     assert!(!matches!(inexact_cents, Classification::Priced { .. }));
+    let same_day_future_index =
+        ingest_offer_file(Partition::Aws, region.clone(), &same_day_future_bytes)
+            .map_err(|error| error.to_string())?;
+    let same_day_future = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &same_day_future_index,
+        ec2_query("mem.large", &region),
+        ec2_query("mem.small", &region),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        same_day_future,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+    assert_eq!(
+        publish(&[Finding::new(101, CheckId::OversizedMemory, same_day_future)])?,
+        format!("{HEADER}101,wec202.oversized_memory,false,,invalid-price-quote\n")
+    );
+    let exact_publication_boundary = classify_with_ec2_prices(
+        CheckId::OversizedMemory,
+        InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..deployed_fixtures()[0].evidence
+        },
+        &same_day_future_index,
+        Ec2Query {
+            at: PriceInstant::parse("2026-02-01T00:00:01Z").unwrap(),
+            ..ec2_query("mem.large", &region)
+        },
+        Ec2Query {
+            at: PriceInstant::parse("2026-02-01T00:00:01Z").unwrap(),
+            ..ec2_query("mem.small", &region)
+        },
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        exact_publication_boundary,
+        Classification::Priced {
+            monthly_savings: 3_650
+        }
+    );
     Ok(())
 }
 
@@ -485,7 +538,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
     let full_index = price_index(true)?;
     let missing_target_index = price_index(false)?;
     let future_index_bytes = serde_json::to_vec(&{
-        let mut document = offer_document(true);
+        let mut document = offer_document(true, "0.1000000000");
         document["publicationDate"] = serde_json::Value::String("2026-03-01T00:00:00Z".to_owned());
         document
     })
@@ -554,6 +607,76 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         Classification::Priced {
             monthly_savings: 3_650
         }
+    );
+    let accelerator = deployed_fixtures()[1];
+    let accelerator_evidence = InstanceEvidence {
+        monthly_cost_cents: None,
+        target_monthly_cost_cents: None,
+        ..accelerator.evidence
+    };
+    let accelerator_accepted = classify_with_ec2_prices(
+        accelerator.check,
+        accelerator_evidence,
+        &full_index,
+        ec2_query("acc.large", &region),
+        ec2_query("acc.small", &region),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        accelerator_accepted,
+        Classification::Priced {
+            monthly_savings: 7_300
+        }
+    );
+    assert_eq!(
+        publish(&[Finding::new(
+            accelerator.subject_id,
+            accelerator.check,
+            accelerator_accepted,
+        )])?,
+        accepted_csv(&accelerator)
+    );
+    let accelerator_bad_scope = classify_with_ec2_prices(
+        accelerator.check,
+        accelerator_evidence,
+        &full_index,
+        ec2_query("acc.large", &other_region),
+        ec2_query("acc.small", &other_region),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        accelerator_bad_scope,
+        Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+    );
+    assert_eq!(
+        publish(&[Finding::new(
+            accelerator.subject_id,
+            accelerator.check,
+            accelerator_bad_scope,
+        )])?,
+        format!("{HEADER}202,wec202.underused_accelerator,false,,invalid-price-quote\n")
+    );
+    let accelerator_recovered = classify_with_ec2_prices(
+        accelerator.check,
+        accelerator_evidence,
+        &full_index,
+        ec2_query("acc.large", &region),
+        ec2_query("acc.small", &region),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        accelerator_recovered,
+        Classification::Priced {
+            monthly_savings: 7_300
+        }
+    );
+    assert_eq!(
+        publish(&[Finding::new(
+            accelerator.subject_id,
+            accelerator.check,
+            accelerator_recovered,
+        )])?,
+        accepted_csv(&accelerator)
     );
     let adverse_signal = classify_with_ec2_prices(
         fixture.check,
