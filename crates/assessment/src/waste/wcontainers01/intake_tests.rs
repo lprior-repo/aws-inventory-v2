@@ -151,6 +151,80 @@ fn measured_low_cpu_service_without_catalog_offer_is_not_assessed_for_savings() 
 }
 
 #[test]
+fn unavailable_unpriced_container_findings_keep_exact_public_identity() {
+    let node = node_group_key();
+    let service = service_key();
+    let mut intake = ContainersIntake::new();
+    assert_eq!(
+        record_containers_observation(&mut intake, idle_observation(&node, idle_evidence(2), 1), SECTION),
+        Err(ContainersIntakeError::UnsupportedCatalogPrice),
+    );
+    assert_eq!(
+        record_containers_observation(&mut intake, service_observation(&service, service_evidence(2_000), 1), SECTION),
+        Err(ContainersIntakeError::UnsupportedCatalogPrice),
+    );
+
+    let builder = view(&intake);
+    let section = builder.section(SECTION).expect("current unpriced section");
+    assert_eq!(section.status(), SectionStatus::Unavailable);
+    let report_view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]);
+    let safe = share_view(&report_view, &policy).expect("public report consumer");
+    assert!(safe.sections().any(|section| {
+        section.id() == Some(SECTION) && section.status() == Some("unavailable")
+    }));
+
+    let findings = safe.findings().collect::<Vec<_>>();
+    assert_eq!(findings.len(), 2);
+    for (kind, id, rule_id) in [
+        ("AWS::EKS::Nodegroup", "ng-1", IDLE_NODE_GROUP_RULE_ID),
+        ("AWS::ECS::Service", "service-1", LOW_REQUESTED_CPU_RULE_ID),
+    ] {
+        let matches = findings.iter().filter(|finding| {
+            finding.resource_type() == Some(kind)
+                && finding.resource_id() == Some(id)
+                && finding.period() == Some(1)
+                && finding.rule_id().and_then(|value| value.as_array()).is_some_and(|bytes| {
+                    bytes.iter().filter_map(|byte| byte.as_u64()).collect::<Vec<_>>()
+                        == rule_id.iter().map(|byte| u64::from(*byte)).collect::<Vec<_>>()
+                })
+        }).collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1, "one finding for {kind}/{id}");
+        assert_eq!(matches[0].amount_basis(), Some("absent"));
+        assert_eq!(matches[0].amount_micros(), None);
+    }
+
+    let report: serde_json::Value =
+        serde_json::from_str(safe.json()).expect("share-safe report JSON is valid");
+    let report_sections = report["sections"]
+        .as_array()
+        .expect("serialized report sections");
+    let report_section = report_sections.iter().find(|section| section["id"] == SECTION)
+        .expect("serialized container section");
+    let report_findings = report_section["findings"]
+        .as_array()
+        .expect("serialized report findings");
+    assert_eq!(report_findings.len(), 2);
+    for (kind, id, rule_id) in [
+        ("AWS::EKS::Nodegroup", "ng-1", IDLE_NODE_GROUP_RULE_ID),
+        ("AWS::ECS::Service", "service-1", LOW_REQUESTED_CPU_RULE_ID),
+    ] {
+        let matches = report_findings.iter().filter(|finding| {
+            finding["resource"]["kind"] == kind
+                && finding["resource"]["id"] == id
+                && finding["period"] == 1
+                && finding["rule_id"].as_array().is_some_and(|bytes| {
+                    bytes.iter().filter_map(serde_json::Value::as_u64).collect::<Vec<_>>()
+                        == rule_id.iter().map(|byte| u64::from(*byte)).collect::<Vec<_>>()
+                })
+        }).collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1, "one serialized finding for {kind}/{id}");
+        let amount_basis = &matches[0]["envelope"]["amount_basis"];
+        assert_eq!(amount_basis["state"], "absent");
+        assert!(amount_basis.get("usd_micros").is_none());
+    }
+}
+#[test]
 fn active_counterexamples_are_known_zero_not_price_claims() {
     let node = node_group_key();
     let service = service_key();

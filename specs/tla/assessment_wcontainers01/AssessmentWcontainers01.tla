@@ -30,7 +30,7 @@ CheckKind(check) ==
     IF check = "idle-eks-node-group" THEN "eks-node-group" ELSE "ecs-service"
 
 NodeGroupInput(check, nodes, util, blocked, threshold, lookback) ==
-    [check |-> check, kind |-> "eks-node-group",
+     [check |-> check, kind |-> "eks-node-group", subject |-> "ng-1",
      provenance |-> "cloudwatch-node-group", price_provenance |-> "node-month",
      nodes |-> nodes, node_rate |-> 100, util |-> util,
      req |-> MissingNumber, obs |-> MissingNumber, cpu_rate |-> MissingNumber,
@@ -39,7 +39,7 @@ NodeGroupInput(check, nodes, util, blocked, threshold, lookback) ==
 (* req: ECS CPU units; obs: CloudWatch CPUUtilization Average in basis points;
    cpu_rate: USD micros per CPU-unit-month. *)
 ServiceInput(check, req, obs, blocked, threshold) ==
-    [check |-> check, kind |-> "ecs-service",
+     [check |-> check, kind |-> "ecs-service", subject |-> "service-1",
      provenance |-> "ecs-task-definition+cloudwatch", price_provenance |-> "cpu-unit-month",
      nodes |-> MissingNumber, node_rate |-> MissingNumber, util |-> MissingNumber,
      req |-> req, obs |-> obs, cpu_rate |-> 1,
@@ -146,12 +146,57 @@ Result(input) ==
      savings |-> PricedSavings(input),
      input |-> input]
 
+(* Consumer intake is a separate publication gate. It independently requires
+   eligible, complete, correctly scoped observations and exact catalog price
+   authority before allowing a priced result through to the consumer. *)
+IntakeHasCompleteEligibleEvidence(input) ==
+    /\ Eligible(input)
+    /\ ProvenanceValid(input)
+    /\ LookbackValid(input)
+    /\ EvidenceComplete(input)
+    /\ (input.check # "idle-eks-node-group" \/ input.util <= 100)
+
+IntakeAcceptsPrice(input) ==
+    /\ IntakeHasCompleteEligibleEvidence(input)
+    /\ CatalogQuoteAvailable
+    /\ SignalFires(input)
+    /\ ~input.blocked
+    /\ Savings(input) > 0
+    /\ Savings(input) >= input.threshold
+
+ConsumerClassification(input) ==
+    IF input.kind = MissingText
+    THEN "not-assessed"
+    ELSE IF ~Eligible(input)
+         THEN "not-eligible"
+         ELSE IF ~ProvenanceValid(input)
+              THEN "not-assessed"
+              ELSE IF ~LookbackValid(input) \/ ~EvidenceComplete(input)
+                   THEN "not-assessed"
+                   ELSE IF input.check = "idle-eks-node-group" /\ input.util > 100
+                        THEN "not-assessed"
+                        ELSE IF ~SignalFires(input)
+                             THEN "no-waste"
+                             ELSE IF input.blocked
+                                  THEN IF Savings(input) > 0 /\ Savings(input) >= input.threshold
+                                       THEN "protected" ELSE "below-threshold"
+                                  ELSE IF ~CatalogQuoteAvailable
+                                       THEN IF Savings(input) > 0 /\ Savings(input) >= input.threshold
+                                            THEN "not-assessed" ELSE "below-threshold"
+                                       ELSE IF Savings(input) > 0 /\ Savings(input) >= input.threshold
+                                            THEN "priced" ELSE "below-threshold"
+
+ConsumerResult(input) ==
+    [classification |-> ConsumerClassification(input),
+     savings |-> IF IntakeAcceptsPrice(input) THEN Savings(input) ELSE 0,
+     input |-> input]
+
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> [check |-> "", kind |-> "ecs-service",
                 provenance |-> MissingText, price_provenance |-> MissingText,
-                nodes |-> MissingNumber, node_rate |-> MissingNumber, util |-> MissingNumber,
+                subject |-> "", nodes |-> MissingNumber, node_rate |-> MissingNumber, util |-> MissingNumber,
                 req |-> MissingNumber, obs |-> MissingNumber, cpu_rate |-> MissingNumber,
                 lookback |-> MissingNumber, blocked |-> FALSE, threshold |-> 0]]
 
@@ -162,8 +207,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -172,17 +217,21 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
+    /\ consumer_history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
+    /\ LET input == Calls[call]
+           public == Result(input)
+           consumer == ConsumerResult(input)
+       IN /\ public_result' = public
+          /\ consumer_result' = consumer
+          /\ history' = Append(history, public)
+          /\ consumer_history' = Append(consumer_history, consumer)
+          /\ publication' = IF consumer.classification = "priced"
+                            THEN <<consumer.savings>>
                             ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -207,6 +256,8 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ consumer_history \in Seq(ResultDomain)
+    /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..10000} \cup {<<>>}
 
 EvidenceTypes ==
@@ -310,16 +361,29 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ Len(consumer_history) = Len(history)
+    /\ (Len(consumer_history) = 0 => consumer_result = NoResult)
+    /\ (Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ \A i \in 1..Len(history) :
+           /\ history[i] = Result(Calls[i])
+           /\ consumer_history[i] = ConsumerResult(Calls[i])
+           /\ history[i].input = consumer_history[i].input
+
+ConsumerIntakeGateSafety ==
+    /\ \A input \in AllInputs :
+           ConsumerResult(input).classification = "priced"
+           => IntakeAcceptsPrice(input)
+    /\ \A input \in AllInputs :
+           ~CatalogQuoteAvailable
+           => /\ ConsumerResult(input).classification # "priced"
+              /\ ConsumerResult(input).savings = 0
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "no-waste" => publication = <<>>)
-    /\ (public_result.classification = "protected" => publication = <<>>)
-    /\ (public_result.classification = "below-threshold" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (consumer_result.classification # "priced" => publication = <<>>)
+    /\ (consumer_result.classification = "priced"
+         => /\ IntakeAcceptsPrice(consumer_result.input)
+            /\ publication = <<consumer_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==
@@ -357,11 +421,31 @@ FailureWitness ==
     /\ publication = <<>>
 
 RecoveryWitness ==
-    /\ LowCpuWrongOffer \in AllInputs
-    /\ Classify(LowCpuWrongOffer) = "not-assessed"
-    /\ PricedSavings(LowCpuWrongOffer) = 0
-    /\ Classify(LowCpuRecovered) = "not-assessed"
-    /\ PricedSavings(LowCpuRecovered) = 0
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ Len(consumer_history) = 3
+    /\ history[2] = Result(LowCpuWrongOffer)
+    /\ consumer_history[2] = ConsumerResult(LowCpuWrongOffer)
+    /\ LowCpuWrongOffer.price_provenance = "foreign-offer"
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ consumer_history[2].classification = "not-assessed"
+    /\ consumer_history[2].savings = 0
+    /\ history[3] = Result(LowCpuRecovered)
+    /\ consumer_history[3] = ConsumerResult(LowCpuRecovered)
+    /\ ProvenanceValid(LowCpuRecovered)
+    /\ LookbackValid(LowCpuRecovered)
+    /\ EvidenceComplete(LowCpuRecovered)
+    /\ LowCpuRecovered.req > 0
+    /\ LowCpuRecovered.obs < FullCpuUtilizationBp
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ consumer_history[3].classification = "not-assessed"
+    /\ consumer_history[3].input = LowCpuRecovered
+    /\ consumer_history[3].savings = 0
+    /\ history[3].input = LowCpuRecovered
     /\ ~ExactQuoteAvailable(LowCpuRecovered)
 
 EdgeWitness ==
