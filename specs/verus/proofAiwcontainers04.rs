@@ -286,4 +286,4 @@ exec fn witness_non_positive_threshold_no_claim() {
 exec fn main() {
 }
 
-} // verus!
+}
