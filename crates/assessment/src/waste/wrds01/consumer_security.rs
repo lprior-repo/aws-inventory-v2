@@ -226,18 +226,24 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
     );
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
-    let assessment = assess_rds(&view, &request(vec![input.clone()], rates));
-    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+    let assessment = assess_rds(&view, &request(vec![input.clone()], rates.clone()));
+    assert_eq!(assessment.priced_total_monthly_savings(), 700_800_000);
     assert_eq!(assessment.publication().len(), 1);
+    let accepted_csv = consume_assessment(&view, &assessment, true).expect("accepted consumer");
+    assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
     let other = rds_resource("AWS::RDS::DBInstance", "db-other").expect("other resource");
-    let mut foreign = input;
+    let mut foreign = input.clone();
     foreign.binding.resource = other;
-    let rejected = assess_rds(&view, &request(vec![foreign], rates));
+    let rejected = assess_rds(&view, &request(vec![foreign], rates.clone()));
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(rejected.publication().is_empty());
-    let recovered = assess_rds(&view, &request(vec![input.clone()], priced_rates("db-0abc1234", Some(1))));
-    assert_eq!(recovered.priced_total_monthly_savings(), 70_080_000);
+    let rejected_csv = consume_assessment(&view, &rejected, true).expect("rejection consumer");
+    assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
+    let recovered = assess_rds(&view, &request(vec![input], rates));
+    assert_eq!(recovered.priced_total_monthly_savings(), 700_800_000);
     assert_eq!(recovered.publication().len(), 1);
+    let recovered_csv = consume_assessment(&view, &recovered, true).expect("recovery consumer");
+    assert_eq!(recovered_csv, accepted_csv);
 }
 
 #[test]

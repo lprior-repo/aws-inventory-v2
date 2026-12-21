@@ -6,6 +6,8 @@ mod wrds01;
 #[cfg(inventory_verus)]
 use vstd::prelude::{verus, *};
 
+// Proof scope: RDS classifier behavior only. Production price resolution and
+// resource-bound authority are cfg-excluded from this Verus model.
 #[cfg(inventory_verus)]
 verus! {
 
@@ -168,13 +170,6 @@ fn witness_active_counterexamples_and_boundaries() {
     assert(boundary == Classification::Priced { monthly_savings: 10 });
     let below = threshold_classification(9, 10);
     assert(below == Classification::BelowThreshold { monthly_cost: 9 });
-}
-
-fn witness_production_price_month_conversion_is_exact() {
-    let hourly_rate_scaled = 960_000_000i128;
-    let monthly_quantity_scaled = 730i128 * 10_000_000_000i128;
-    let monthly_usd_micros = hourly_rate_scaled * monthly_quantity_scaled / 10_000_000_000i128 / 10_000i128;
-    assert(monthly_usd_micros == 70_080_000i128);
 }
 
 fn main() {

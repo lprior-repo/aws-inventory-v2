@@ -171,6 +171,34 @@ mod consumer {
         Ok(share_view(view, &policy)?)
     }
 
+    fn consume_assessment(
+        view: &AssessmentView<'_>,
+        assessment: &RdsAssessment,
+        cost_consent: bool,
+    ) -> Result<String, String> {
+        let recommendations = recommendations(view, assessment);
+        assert_eq!(recommendations, current_recommendations(view, assessment));
+        let mut inputs = Vec::with_capacity(recommendations.len());
+        let amount_texts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
+        for (recommendation, amount_text) in recommendations.iter().zip(&amount_texts) {
+            if let Some(input) = savings_input(
+                view,
+                assessment,
+                recommendation,
+                amount_text.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .map_err(|error| error.to_string())?
+            {
+                inputs.push(input);
+            }
+        }
+        let safe =
+            safe_report_with_consent(view, cost_consent).map_err(|error| error.to_string())?;
+        encode_savings_csv(view, &safe, &inputs).map_err(|error| error.to_string())
+    }
+
     /// Drive the full public path: pure assessment -> view findings ->
     /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
     /// Returns the CSV, or the error string on the expected failure branch.
@@ -203,6 +231,7 @@ mod consumer {
         assert_eq!(rate.rate_per_unit, Some(70_080_000));
         rate
     }
+
     fn project_savings(
         check: CheckId,
         kind: &str,
@@ -241,26 +270,22 @@ mod consumer {
                 0
             }
         );
-        let mut recommendations = recommendations(&view, &assessment);
-        let current = current_recommendations(&view, &assessment);
-        assert_eq!(recommendations.len(), current.len());
-        let Some(recommendation) = recommendations.pop() else {
-            return Err("no recommendation produced".to_string());
-        };
-        let amount_text = priced_amount_text(&recommendation);
-        let input = savings_input(
-            &view,
-            &assessment,
-            &recommendation,
-            amount_text.as_deref(),
-            "USD",
-            BillingPeriod::Monthly,
-        )
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe =
-            safe_report_with_consent(&view, cost_consent).map_err(|error| error.to_string())?;
-        encode_savings_csv(&view, &safe, &[input]).map_err(|error| error.to_string())
+        let recommendations = recommendations(&view, &assessment);
+        if recommendations.len() != 1 {
+            return Err("expected exactly one current recommendation".to_string());
+        }
+        let recommendation = &recommendations[0];
+        if recommendation.check != check || recommendation.subject_id() != subject {
+            return Err("recommendation identity did not match evidence".to_string());
+        }
+        if recommendation.outcome
+            != (SavingsOutcome::Priced {
+                monthly_savings_micros: quantity * 70_080_000,
+            })
+        {
+            return Err("recommendation lacked the proven priced amount".to_string());
+        }
+        consume_assessment(&view, &assessment, cost_consent)
     }
 
     #[test]
@@ -317,8 +342,6 @@ mod consumer {
 
     #[test]
     fn rejected_subject_projects_nothing_and_recovery_projects_again() {
-        // Begin with a real priced report row, then immediately exercise the
-        // rejected case through the same assessment-to-CSV library boundary.
         let accepted = project_savings(
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
@@ -332,9 +355,6 @@ mod consumer {
             accepted,
             format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
         );
-
-        // Rejected: the rate is unresolved, so nothing is priced and no
-        // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
@@ -344,8 +364,6 @@ mod consumer {
             true,
         );
         assert!(rejected.is_err());
-        // Recovery: resolving the rate projects the same subject again with
-        // the same stable identity and a proven amount.
         let recovered = project_savings(
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
@@ -355,11 +373,44 @@ mod consumer {
             true,
         )
         .expect("recovered projection");
-        assert_eq!(
-            recovered,
-            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
-        );
+        assert_eq!(recovered, accepted);
         assert!(!recovered.contains(",0,"));
+    }
+
+    #[test]
+    fn rejection_after_valid_evidence_through_csv_consumer_then_recovery() {
+        let subject = "db-0abc1234";
+        let key = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let finding = rds_finding(
+            CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            23,
+            17,
+        )
+        .expect("finding");
+        let keys = [key.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("view");
+        let input = zero_connection_input(subject, 10);
+        let priced = priced_rates(subject, Some(1));
+        let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
+        let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
+        assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
+
+        let mut active_input = input.clone();
+        active_input.evidence.connections = 3;
+        let active = assess_rds(&view, &request(vec![active_input], RdsRates::unresolved()));
+        assert!(current_recommendations(&view, &active).is_empty());
+        let rejected_csv = consume_assessment(&view, &active, true).expect("rejected consumer");
+        assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
+
+        let recovered = assess_rds(&view, &request(vec![input], priced));
+        let recovered_csv = consume_assessment(&view, &recovered, true).expect("recovery consumer");
+        assert_eq!(recovered_csv, accepted_csv);
     }
 
     #[test]
