@@ -12,6 +12,7 @@ use inventory_assessment::ownership::u03::{
     AccountClass, AllowedRelation, DirectoryScope, InheritanceEdge, InheritanceRelation,
     ServiceOwnerDirectoryFact, SharedAccountOptIn,
 };
+use inventory_assessment::ownership::u05::CoverageClass;
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey, ScopeOutcome, Tag, TagCoverage,
     TagObservation,
