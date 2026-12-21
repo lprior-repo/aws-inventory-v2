@@ -18,10 +18,12 @@ EmptyInput ==     [id |-> "", plan |-> "", scope |-> "unknown", coverage |-> 0,
                interval |-> 0, billedHours |-> 0, quotedHours |-> 0,
                hasUsage |-> FALSE, coveragePeriod |-> "missing",
                usagePeriod |-> "missing", priceMatches |-> FALSE,
-               usageResource |-> "missing", exclusion |-> "none",
+               usageResource |-> "missing", exclusion |-> "none", account |-> "account-a",
+               region |-> "us-east-1", resourceKind |-> "ec2",
                observedAt |-> 0, reference |-> 0, publicationPeriod |-> "missing"]
 NoResultRecord ==
-    [id |-> "", subject |-> "", outcome |-> "", cost |-> "",
+    [id |-> "", account |-> "", region |-> "", resourceKind |-> "",
+     subject |-> "", outcome |-> "", cost |-> "",
      unpricedReason |-> "", notAssessedReason |-> "",
      coverageClass |-> "", reasonCode |-> "", amountBasis |-> "",
      nextAction |-> "", observedCents |-> 0, observedMicros |-> 0,
@@ -38,6 +40,7 @@ Input(id, plan, scope, coverage, interval, billedHours, quotedHours,
      hasUsage |-> hasUsage, coveragePeriod |-> coveragePeriod,
      usagePeriod |-> usagePeriod, priceMatches |-> priceMatches,
      usageResource |-> usageResource, exclusion |-> "none",
+     account |-> "account-a", region |-> "us-east-1", resourceKind |-> "ec2",
      observedAt |-> 0, reference |-> 0, publicationPeriod |-> coveragePeriod]
 At(input, observedAt, reference) ==
     [input EXCEPT !.observedAt = observedAt, !.reference = reference]
@@ -65,11 +68,12 @@ QuotedHoursMismatch == Input("compute-plan-unscoped", "compute", "unscoped", 900
 MislabeledPublicationPeriod == AtPublicationPeriod(Compute, "202611")
 Protected == WithExclusion(Compute, "protection")
 Retained == WithExclusion(Compute, "retention")
-AllInputs == {Compute, Ec2, MissingScope, ShortInterval, MissingUsage,
+SecondAccountCompute == [Compute EXCEPT !.account = "account-b"]
+AllInputs == {Compute, SecondAccountCompute, Ec2, MissingScope, ShortInterval, MissingUsage,
               PeriodMismatch, MissingCoveragePeriod, ForeignUsage, PriceMismatch,
               MissingPricePeriod, MislabeledPublicationPeriod, SubjectScoped,
               AtThreshold, BelowThreshold, QuotedHoursMismatch, Protected, Retained}
-Identities == {<<input.id, Subject>> : input \in AllInputs}
+Identities == {<<input.id, input.account, input.region, input.resourceKind, Subject>> : input \in AllInputs}
 TimedInputs == {At(input, observedAt, reference) :
                 input \in AllInputs, observedAt \in 0..8, reference \in 0..9}
 InvalidatedInputs == {InvalidatedInput(input) : input \in TimedInputs}
@@ -131,7 +135,9 @@ ObservedCents(input) == IF CostState(input) = "priced" THEN 14400 ELSE 0
 ObservedMicros(input) == IF CostState(input) = "priced" THEN 144000000 ELSE 0
 SavingsClaim(input) == 0
 Result(input) ==
-    [id |-> input.id, subject |-> Subject, outcome |-> Classification(input),
+    [id |-> input.id, account |-> input.account, region |-> input.region,
+     resourceKind |-> input.resourceKind, subject |-> Subject,
+     outcome |-> Classification(input),
      cost |-> CostState(input), unpricedReason |-> UnpricedReason(input),
      notAssessedReason |-> NotAssessedReason(input),
      coverageClass |-> CoverageClass(input), reasonCode |-> ReasonCode(input),
@@ -140,7 +146,8 @@ Result(input) ==
      observedAt |-> input.observedAt, reference |-> input.reference,
      savingsClaim |-> SavingsClaim(input), input |-> input]
 
-AcceptedCalls == <<At(Compute, 1, 1), At(Compute, 1, 1), At(Ec2, 2, 2)>>
+AcceptedCalls == <<At(Compute, 1, 1), At(SecondAccountCompute, 1, 1),
+                  At(Compute, 1, 1), At(Ec2, 2, 2)>>
 AdverseCalls == <<At(Compute, 1, 1),
                   AtPublicationPeriod(At(Compute, 0, 2), "202611"),
                   AtPublicationPeriod(At(Compute, 2, 3), "202611"),
@@ -157,7 +164,7 @@ MaxRetained == 9
 ASSUME CallLimit <= 10
 ResultDomain == {Result(input) : input \in TimedInputs \union InvalidatedInputs}
 
-(* This is an ID-local policy-state abstraction, not a refinement proof of
+(* This is a scoped-identity policy-state abstraction, not a refinement proof of
    Rust publish or publish_batch. Its events are a ghost trace of selected
    results, including period-mismatch invalidation side effects, not FindingLog
    provenance or revocation history. Rust boundary behavior is covered by
@@ -179,7 +186,7 @@ Evaluate ==
     /\ LET input == Calls[call]
            result == Result(input)
            invalidated == InvalidationResult(input)
-           key == <<input.id, result.subject>>
+           key == <<input.id, input.account, input.region, input.resourceKind, result.subject>>
            prior == ledger[key]
            duplicate == prior # NoResultRecord /\ prior = result
            stale == prior # NoResultRecord /\ input.observedAt <= prior.observedAt
@@ -250,6 +257,9 @@ EvidenceTypes ==
     /\ \A input \in AllInputs : input.usagePeriod \in Periods
     /\ \A input \in AllInputs : input.usageResource \in ResourceIDs
     /\ \A input \in AllInputs : input.exclusion \in {"none", "protection", "retention"}
+    /\ \A input \in AllInputs : input.account \in {"account-a", "account-b"}
+    /\ \A input \in AllInputs : input.region = "us-east-1"
+    /\ \A input \in AllInputs : input.resourceKind = "ec2"
     /\ \A input \in TimedInputs : input.observedAt \in 0..8 /\ input.reference \in 0..9
     /\ \A input \in TimedInputs : input.publicationPeriod \in Periods
 NoUnknownBillingClaim == \A input \in AllInputs : SavingsClaim(input) = 0
@@ -312,15 +322,20 @@ BoundaryIsExact ==
     /\ AmountBasis(QuotedHoursMismatch) = "uncertain"
     /\ Classification(SubjectScoped) = "not-eligible"
 DuplicateBounded ==
-    /\ Cardinality({<<Result(Compute).id, Result(Compute).subject>>,
-                   <<Result(Ec2).id, Result(Ec2).subject>>}) = 2
+    /\ Cardinality({<<Result(Compute).id, Result(Compute).account, Result(Compute).region,
+                     Result(Compute).resourceKind, Result(Compute).subject>>,
+                   <<Result(Ec2).id, Result(Ec2).account, Result(Ec2).region,
+                     Result(Ec2).resourceKind, Result(Ec2).subject>>}) = 2
     /\ \A i \in 1..Len(events) :
          \A j \in 1..Len(events) :
            (i # j /\ events[i].id = events[j].id /\
+            events[i].account = events[j].account /\
+            events[i].region = events[j].region /\
+            events[i].resourceKind = events[j].resourceKind /\
             events[i].subject = events[j].subject)
            => events[i].observedAt # events[j].observedAt
 MatchingEvents(identity) ==
-    SelectSeq(events, LAMBDA result: <<result.id, result.subject>> = identity)
+    SelectSeq(events, LAMBDA result: <<result.id, result.account, result.region, result.resourceKind, result.subject>> = identity)
 SelectedFromEvents(identity) ==
     IF Len(MatchingEvents(identity)) = 0
     THEN NoResultRecord
@@ -342,6 +357,9 @@ LatestResultWins ==
     /\ \A i \in 1..Len(events) :
          \A j \in 1..Len(events) :
            (i < j /\ events[i].id = events[j].id /\
+            events[i].account = events[j].account /\
+            events[i].region = events[j].region /\
+            events[i].resourceKind = events[j].resourceKind /\
             events[i].subject = events[j].subject)
            => events[i].observedAt < events[j].observedAt
 FreshAdverseResultHasNoStaleSuccess ==
@@ -351,14 +369,14 @@ FreshAdverseResultHasNoStaleSuccess ==
              /\ Len(events) = 1 /\ Len(rejectedEvents) = 1
              /\ rejectedEvents[1] = Result(AtPublicationPeriod(At(Compute, 0, 2), "202611"))
              /\ publicResult = events[1] /\ consumerResult = events[1]
-             /\ ledger[<<events[1].id, events[1].subject>>] = events[1]
+             /\ ledger[<<events[1].id, events[1].account, events[1].region, events[1].resourceKind, events[1].subject>>] = events[1]
              /\ lastPublicationAt = 1 /\ lastError = "period-mismatch"
         /\ call = 4 =>
              /\ Len(events) = 2 /\ Len(rejectedEvents) = 2
              /\ rejectedEvents[2] = Result(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
              /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
              /\ publicResult = events[2] /\ consumerResult = events[2]
-             /\ ledger[<<events[2].id, events[2].subject>>] = events[2]
+             /\ ledger[<<events[2].id, events[2].account, events[2].region, events[2].resourceKind, events[2].subject>>] = events[2]
         /\ Len(events) >= 3 =>
              /\ events[3] = Result(At(MissingUsage, 3, 4))
              /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
@@ -373,19 +391,19 @@ FreshAdverseResultHasNoStaleSuccess ==
         /\ call = 8 =>
              /\ Len(events) = 6 /\ Len(rejectedEvents) = 2
              /\ publicResult = events[6] /\ consumerResult = events[6]
-             /\ ledger[<<events[6].id, events[6].subject>>] = events[6]
+             /\ ledger[<<events[6].id, events[6].account, events[6].region, events[6].resourceKind, events[6].subject>>] = events[6]
         /\ call = 9 =>
              /\ Len(events) = 6 /\ Len(rejectedEvents) = 3
              /\ rejectedEvents[3] = Result(At(Compute, 1, 0))
              /\ publicResult = events[6] /\ consumerResult = events[6]
-             /\ ledger[<<events[6].id, events[6].subject>>] = events[6]
+             /\ ledger[<<events[6].id, events[6].account, events[6].region, events[6].resourceKind, events[6].subject>>] = events[6]
         /\ phase = "ready" /\ call = 10 =>
              /\ Len(events) = 7 /\ Len(rejectedEvents) = 3
              /\ events[7] = Result(At(Compute, 8, 8))
              /\ publicResult = events[7] /\ consumerResult = events[7]
-             /\ ledger[<<events[7].id, events[7].subject>>] = events[7]
+             /\ ledger[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] = events[7]
              /\ lastPublicationAt = 8 /\ lastError = "none"
-             /\ retained[<<events[7].id, events[7].subject>>] =
+             /\ retained[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] =
                 {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
         /\ phase = "done" =>
              /\ Len(events) = 7 /\ Len(rejectedEvents) = 4
@@ -403,22 +421,28 @@ FreshAdverseResultHasNoStaleSuccess ==
              /\ events[5].notAssessedReason = "missing-resource-binding"
              /\ events[6].notAssessedReason = "missing-period-binding"
              /\ publicResult = events[7] /\ consumerResult = events[7]
-             /\ retained[<<events[7].id, events[7].subject>>] =
+             /\ retained[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] =
                 {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
              /\ publicResult.outcome = "flagged" /\ publicResult.cost = "priced"
              /\ publicResult.observedAt = 8 /\ publicResult.reference = 8
              /\ lastPublicationAt = 8 /\ lastError = "period-mismatch" /\ publishedSavings = 0
 AcceptedWitness ==
-    /\ Scenario = "accepted" /\ phase = "done" /\ Len(events) = 2
+    /\ Scenario = "accepted" /\ phase = "done" /\ Len(events) = 3
     /\ Len(rejectedEvents) = 0 /\ lastError = "none"
     /\ events[1] = Result(At(Compute, 1, 1)) /\ events[1].cost = "priced"
     /\ events[1].observedCents = 14400 /\ events[1].savingsClaim = 0
-    /\ events[2] = Result(At(Ec2, 2, 2)) /\ events[2].id # events[1].id
-    /\ ledger[<<events[1].id, events[1].subject>>] = events[1]
-    /\ ledger[<<events[2].id, events[2].subject>>] = events[2]
-    /\ retained[<<events[1].id, events[1].subject>>] = {events[1]}
-    /\ retained[<<events[2].id, events[2].subject>>] = {events[2]}
-    /\ consumerResult = events[2] /\ publicResult = events[2]
+    /\ events[2] = Result(At(SecondAccountCompute, 1, 1))
+    /\ events[2].id = events[1].id /\ events[2].subject = events[1].subject
+    /\ events[2].account # events[1].account
+    /\ events[2].region = events[1].region
+    /\ events[2].resourceKind = events[1].resourceKind
+    /\ events[2].observedAt = events[1].observedAt
+    /\ events[3] = Result(At(Ec2, 2, 2)) /\ events[3].id # events[1].id
+    /\ ledger[<<events[1].id, events[1].account, events[1].region, events[1].resourceKind, events[1].subject>>] = events[1]
+    /\ ledger[<<events[2].id, events[2].account, events[2].region, events[2].resourceKind, events[2].subject>>] = events[2]
+    /\ retained[<<events[1].id, events[1].account, events[1].region, events[1].resourceKind, events[1].subject>>] = {events[1]}
+    /\ retained[<<events[2].id, events[2].account, events[2].region, events[2].resourceKind, events[2].subject>>] = {events[2]}
+    /\ consumerResult = events[3] /\ publicResult = events[3]
     /\ lastPublicationAt = 2 /\ publishedSavings = 0
 AdverseWitness ==
     /\ Scenario = "adverse" /\ phase = "done" /\ Len(events) = 7
@@ -442,15 +466,15 @@ AdverseWitness ==
     /\ events[7].cost = "priced" /\ events[7].observedAt = 8
     /\ events[7].reference = 8
     /\ publicResult = events[7] /\ consumerResult = events[7]
-    /\ ledger[<<events[7].id, events[7].subject>>] = events[7]
-    /\ retained[<<events[7].id, events[7].subject>>] =
+    /\ ledger[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] = events[7]
+    /\ retained[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] =
        {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
     /\ lastPublicationAt = 8 /\ publishedSavings = 0
 ThresholdWitness ==
     /\ Scenario = "threshold" /\ phase = "done" /\ Len(events) = 2
     /\ events[1].outcome = "below-threshold" /\ events[2].outcome = "flagged"
     /\ publicResult = events[2] /\ consumerResult = events[2] /\ lastPublicationAt = 2
-    /\ ledger[<<events[2].id, events[2].subject>>] = events[2]
+    /\ ledger[<<events[2].id, events[2].account, events[2].region, events[2].resourceKind, events[2].subject>>] = events[2]
 NotReachedAccepted == ~AcceptedWitness
 NotReachedAdverse == ~AdverseWitness
 NotReachedThreshold == ~ThresholdWitness

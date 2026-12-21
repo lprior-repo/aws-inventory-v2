@@ -23,7 +23,6 @@ pub use decision::{CheckId, CoverageScope, NotAssessedReason, PlanKind};
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
 pub const LOW_COVERAGE_THRESHOLD_PERMILLE: i128 = 950;
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exclusion {
     Protection,
@@ -164,9 +163,9 @@ pub const fn policy(id: CheckId) -> &'static Policy {
     }
 }
 
-/// Assess one fresh (ID, deployed subject) pair. Unknown evidence is not
-/// interpreted as zero. The amount is only observed on-demand spend, never a
-/// forecast of Savings Plan savings.
+/// Assess one fresh (check ID, full resource identity) pair. Unknown evidence
+/// is not interpreted as zero. The amount is only observed on-demand spend,
+/// never a forecast of Savings Plan savings.
 pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
     let result = |outcome| Assessment {
         id,
@@ -507,10 +506,12 @@ pub fn publish<'a>(
             Eligibility::Eligible,
         ),
     };
+    let resource_scope = evidence.resource.digest();
+    let subject_key = hex(resource_scope.as_bytes());
     let context = match evidence.coverage_scope {
         CoverageScope::Unknown => EvidenceContext::unknown_scope(eligibility)?,
         CoverageScope::Unscoped | CoverageScope::SubjectScoped => {
-            EvidenceContext::known(eligibility, evidence.subject_key.as_bytes())?
+            EvidenceContext::known(eligibility, resource_scope.as_bytes())?
         }
     };
     let envelope = Envelope::new(
@@ -524,7 +525,7 @@ pub fn publish<'a>(
     let finding = Finding::new(
         id.finding_rule_id(),
         b"1",
-        assessment.subject_key.as_bytes(),
+        subject_key.as_bytes(),
         b"wec208.cur2",
         observation.evidence_reference,
         observation.period,
@@ -538,7 +539,11 @@ pub fn publish<'a>(
                 .iter()
                 .find(|entry| entry.observation_key() == key)
                 .ok_or(PublicationError::MissingPublishedFinding(key))?;
-            Ok(Some(encode_csv(retained, assessment.outcome)?))
+            Ok(Some(encode_csv(
+                retained,
+                assessment.outcome,
+                evidence.resource,
+            )?))
         }
         DedupOutcome::Duplicate { observation_key } => {
             Err(PublicationError::DuplicateObservation(observation_key))
@@ -559,7 +564,7 @@ fn invalidate_mislabeled_observation<'a>(
         .find(|finding| {
             finding.rule_id() == id.finding_rule_id()
                 && finding.rule_version() == b"1"
-                && finding.subject_key() == evidence.subject_key.as_bytes()
+                && finding.subject_key() == hex(evidence.resource.digest().as_bytes()).as_bytes()
                 && finding.period() == coverage_period
         })
         .map(|finding| finding.envelope().observed_at_ms());
@@ -680,8 +685,12 @@ fn outcome_fields(outcome: Outcome) -> (&'static str, &'static str) {
     }
 }
 
-fn encode_csv(finding: &Finding, outcome: Outcome) -> Result<String, PublicationError> {
-    const HEADER: &str = "rule_id,rule_version,subject_key,period,observed_at_ms,coverage_class,reason_code,amount_basis,amount_usd_micros,amount_semantics,outcome,not_assessed_reason,evidence_source,evidence_reference,confidence_permille,next_action,stable_id,identity_id";
+fn encode_csv(
+    finding: &Finding,
+    outcome: Outcome,
+    resource: &ResourceKey,
+) -> Result<String, PublicationError> {
+    const HEADER: &str = "rule_id,rule_version,subject_key,period,observed_at_ms,coverage_class,reason_code,amount_basis,amount_usd_micros,amount_semantics,outcome,not_assessed_reason,evidence_source,evidence_reference,confidence_permille,next_action,stable_id,identity_id,account_id,region,resource_kind,resource_id";
     let envelope = finding.envelope();
     let provenance = finding.selected_provenance();
     let (basis, amount) = amount_fields(envelope.amount_basis());
@@ -705,7 +714,7 @@ fn encode_csv(finding: &Finding, outcome: Outcome) -> Result<String, Publication
     let mut row = CsvRow::default();
     row.push(finding_text(finding.rule_id())?)?;
     row.push(finding_text(finding.rule_version())?)?;
-    row.push(finding_text(finding.subject_key())?)?;
+    row.push(resource.id.as_str())?;
     row.push(&finding.period().to_string())?;
     row.push(&envelope.observed_at_ms().to_string())?;
     row.push(coverage_label(envelope.coverage_class()))?;
@@ -721,6 +730,10 @@ fn encode_csv(finding: &Finding, outcome: Outcome) -> Result<String, Publication
     row.push(next_action_label(envelope.next_action()))?;
     row.push(&stable_id)?;
     row.push(&identity_id)?;
+    row.push(resource.account.as_str())?;
+    row.push(resource.region.as_str())?;
+    row.push(resource.kind.as_str())?;
+    row.push(resource.id.as_str())?;
     Ok(format!("{HEADER}\n{}", row.finish()))
 }
 
