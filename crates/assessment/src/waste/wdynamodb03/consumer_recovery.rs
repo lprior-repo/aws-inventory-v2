@@ -92,6 +92,53 @@ fn deployed_same_table_dual_ids_project_independently() {
 }
 
 #[test]
+fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_boundary() {
+    for (check, valid, amount) in [
+        (
+            CheckId::AutoscalingMinimumPremium,
+            premium_input("tbl-0abc1234", 2),
+            "0.002880",
+        ),
+        (
+            CheckId::ProvisionedVsOnDemand,
+            billing_input("tbl-0abc1234", 50),
+            "0.000050",
+        ),
+    ] {
+        let expected_csv = format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+        assert_eq!(
+            consumer::project(valid.clone(), Some(1), true)
+                .expect("valid scoped evidence publishes through the consumer"),
+            expected_csv
+        );
+
+        let mut scope_lost = valid.clone();
+        scope_lost.evidence.scope_observed = false;
+        let assessment = assess_authoritative(&request(
+            vec![scope_lost.clone()],
+            DynamoDbRates::resolved(1),
+        ));
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.items()[0].check, check);
+        assert_eq!(
+            assessment.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert!(consumer::project(scope_lost, Some(1), true)
+            .expect_err("scope loss cannot publish stale savings")
+            .contains("MissingDependencyScope"));
+
+        assert_eq!(
+            consumer::project(valid, Some(1), true)
+                .expect("same-subject evidence recovers after scope is restored"),
+            expected_csv
+        );
+    }
+}
+
+#[test]
 fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
     let premium_valid = premium_input("tbl-0abc1234", 2);
     let mut premium_adverse = premium_valid.clone();

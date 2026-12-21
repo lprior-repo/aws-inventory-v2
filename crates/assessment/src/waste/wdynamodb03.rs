@@ -101,7 +101,7 @@ pub struct DynamoDbEvidence {
     pub scaling_policy_observed: bool,
     /// The demand-floor observation interval was available.
     pub interval_observed: bool,
-    /// The dependency scope of the demand observation was resolved.
+    /// The dependency scope of the observations for this check was resolved.
     pub scope_observed: bool,
     /// Provisioned minimum capacities were observed.
     pub min_capacity_observed: bool,
