@@ -21,34 +21,30 @@ use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecom
 use inventory_core::inventory::ResourceKey;
 
 impl DynamoDbRates {
-    /// Resolve a matching AWS price-index entry for a DynamoDB finding. Quote
-    /// identity includes SKU, dimension, unit, USD currency and effective date.
+    /// Resolve each observed provisioned-capacity component against its own
+    /// AWS price dimension. Missing components are not inferred from the other
+    /// unit, and every returned rate is tied to its exact SKU and dimension.
     pub(crate) fn from_quote(
         index: &crate::prices::p02::PriceIndex,
-        sku: &str,
-        dimension_code: &str,
+        selector: &DynamoDbQuoteSelector,
         input: &DynamoDbInput,
         finding: FindingView<'_>,
     ) -> Result<Self, crate::prices::quote::ItemPricingError> {
-        use super::{QuoteCurrency, QuoteUnit, RateAuthority};
-        use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
+        use super::{QuoteCurrency, QuoteUnit, RateAuthority, RateComponentAuthority};
+        use crate::prices::p01::Currency;
         use crate::prices::p02::PriceInstant;
-        use crate::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
+        use crate::prices::quote::{ItemPricingError, ItemRateError};
 
         let region = &finding.resource().region;
         if index.region() != region {
-            return Err(crate::prices::quote::ItemPricingError::Selection(
-                crate::prices::quote::ItemRateError::RegionAbsent,
-            ));
+            return Err(ItemPricingError::Selection(ItemRateError::RegionAbsent));
         }
-        let capacity_unit_hours = input.evidence.capacity_unit_hours.ok_or(
-            crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::NegativeQuantity,
-            ),
-        )?;
-        if capacity_unit_hours < 0
+        if selector.check != input.check
+            || selector.stable_id != input.binding.stable_id
+            || selector.read.is_some() != input.evidence.read_capacity_unit_hours.is_some()
+            || selector.write.is_some() != input.evidence.write_capacity_unit_hours.is_some()
             || input.evidence.deployed_resource_digest
-                != Some(*finding.resource().digest().as_bytes())
+            != Some(*finding.resource().digest().as_bytes())
             || input.binding.resource != *finding.resource()
             || input.binding.stable_id != finding.stable_id()
             || input.binding.evidence_reference
@@ -57,137 +53,131 @@ impl DynamoDbRates {
             || finding.finding().rule_id() != input.check.as_str().as_bytes()
             || DynamoDbInput::from_finding(input.check, input.evidence, finding)
                 .is_none_or(|rebound| rebound.binding != input.binding)
+            || input
+                .evidence
+                .read_capacity_unit_hours
+                .is_some_and(|quantity| quantity < 0)
+            || input
+                .evidence
+                .write_capacity_unit_hours
+                .is_some_and(|quantity| quantity < 0)
+            || input.evidence.read_capacity_unit_hours.is_none() && selector.read.is_some()
+            || input.evidence.write_capacity_unit_hours.is_none() && selector.write.is_some()
         {
-            return Err(crate::prices::quote::ItemPricingError::UnsupportedRate);
+            return Err(ItemPricingError::UnsupportedRate);
         }
-        let expected_unit_count = capacity_unit_hours;
-        let offer = index.products().iter().find(|offer| offer.sku() == sku);
-        let dimensions = offer
-            .map(|offer| {
-                offer
-                    .dimensions()
-                    .iter()
-                    .map(|(name, value)| (name.as_str(), value.as_str()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
         let timestamp = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
-            .map_err(|_| {
-                crate::prices::quote::ItemPricingError::Calculation(
-                    crate::prices::p01::PriceError::InvalidDate,
-                )
-            })?;
-        let observed = time::OffsetDateTime::from_unix_timestamp(timestamp).map_err(|_| {
-            crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::InvalidDate,
-            )
-        })?;
+            .map_err(|_| ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate))?;
+        let observed = time::OffsetDateTime::from_unix_timestamp(timestamp)
+            .map_err(|_| ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate))?;
         let date = crate::prices::p01::PriceDate::new(
-            u16::try_from(observed.year()).map_err(|_| {
-                crate::prices::quote::ItemPricingError::Calculation(
-                    crate::prices::p01::PriceError::InvalidDate,
-                )
-            })?,
+            u16::try_from(observed.year())
+                .map_err(|_| ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate))?,
             u8::from(observed.month()),
-            u8::try_from(observed.day()).map_err(|_| {
-                crate::prices::quote::ItemPricingError::Calculation(
-                    crate::prices::p01::PriceError::InvalidDate,
-                )
-            })?,
+            u8::try_from(observed.day())
+                .map_err(|_| ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate))?,
         )
-        .map_err(crate::prices::quote::ItemPricingError::Calculation)?;
+        .map_err(ItemPricingError::Calculation)?;
         let at = PriceInstant::midnight(date);
-        let rate_is_valid = offer.is_some_and(|offer| {
+
+        fn resolve_component(
+            index: &crate::prices::p02::PriceIndex,
+            selector: &DynamoDbCapacityQuoteSelector,
+            region: &inventory_core::inventory::Region,
+            date: crate::prices::p01::PriceDate,
+            expected_unit: &str,
+            expected_group: &str,
+            quote_unit: QuoteUnit,
+        ) -> Result<(i128, RateComponentAuthority), crate::prices::quote::ItemPricingError> {
+            use crate::prices::p01::Currency;
+            use crate::prices::quote::{ItemPricingError, ItemRateError};
+
+            let offer = index
+                .products()
+                .iter()
+                .find(|offer| offer.sku() == selector.sku)
+                .ok_or(ItemPricingError::UnsupportedRate)?;
+            let dimensions_match = [
+                ("servicecode", "AmazonDynamoDB"),
+                ("regionCode", region.as_str()),
+                ("group", expected_group),
+            ]
+            .iter()
+            .all(|(expected_name, expected_value)| {
+                let mut values = offer.dimensions().iter().filter(|(name, _)| name == expected_name);
+                values.next().is_some_and(|(_, value)| value == expected_value)
+                    && values.next().is_none()
+            });
+            let mut dimension_codes = offer
+                .rate_positions_at(date)
+                .filter(|(_, rate)| rate.dimension_code() == selector.dimension_code);
+            if dimension_codes.next().is_none() || dimension_codes.next().is_some() {
+                return Err(ItemPricingError::UnsupportedRate);
+            }
+            if !dimensions_match {
+                return Err(ItemPricingError::UnsupportedRate);
+            }
             let mut matching = offer
-                .rates_at(date)
-                .filter(|rate| rate.dimension_code() == dimension_code);
-            matching.next().is_some_and(|rate| {
-                rate.unit() == "DatabaseThroughput"
-                    && rate.term_type() == "OnDemand"
-                    && rate.amount().currency() == Currency::USD
-                    && matching.next().is_none()
-            })
-        });
-        if !rate_is_valid {
-            return Err(crate::prices::quote::ItemPricingError::UnsupportedRate);
+                .rate_positions_at(date)
+                .filter(|(_, rate)| rate.dimension_code() == selector.dimension_code)
+                .filter(|(_, rate)| {
+                    rate.unit() == expected_unit
+                        && rate.term_type() == "OnDemand"
+                        && rate.amount().currency() == Currency::USD
+                        && rate.begin_range().bytes().all(|byte| byte == b'0')
+                        && rate.end_range() == "Inf"
+                });
+            let (position, rate) = matching
+                .next()
+                .ok_or(ItemPricingError::UnsupportedRate)?;
+            if matching.next().is_some()
+                || !offer
+                    .rate_metadata(position)
+                    .is_some_and(|metadata| metadata.applies_to().is_empty())
+            {
+                return Err(ItemPricingError::UnsupportedRate);
+            }
+            let scaled = rate.amount().scaled_units();
+            if scaled < 0 || scaled % 10_000 != 0 {
+                return Err(ItemPricingError::Calculation(crate::prices::p01::PriceError::InexactAmount));
+            }
+            let effective_date = rate.effective_interval().starts_on();
+            Ok((scaled / 10_000, RateComponentAuthority {
+                unit: quote_unit,
+                sku_digest: *blake3::hash(selector.sku.as_bytes()).as_bytes(),
+                dimension_digest: *blake3::hash(selector.dimension_code.as_bytes()).as_bytes(),
+                effective_date: (effective_date.year(), effective_date.month(), effective_date.day()),
+            }))
         }
-        let quantity_scaled = expected_unit_count.checked_mul(10_000_000_000).ok_or(
-            crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::AmountOverflow,
-            ),
-        )?;
-        let quantity = UsageQuantity::new(
-            Unit::DatabaseThroughputUnits,
-            DecimalScaled::from_scaled(quantity_scaled),
-        )
-        .map_err(crate::prices::quote::ItemPricingError::Calculation)?;
-        let candidates = [RateCandidate {
-            sku,
-            dimension_code,
-        }];
-        let query = ItemRateQuery {
-            partition: index.partition(),
-            region,
-            service_code: "AmazonDynamoDB",
-            dimensions: &dimensions,
-            candidates: &candidates,
-            term_attributes: &[],
-            applicable_to: &[],
-            term_type: "OnDemand",
-            currency: Currency::USD,
-            at,
-            tier: 0,
+
+        let read = input.evidence.read_capacity_unit_hours.map(|_| {
+            let selector = selector.read.as_ref().ok_or(ItemPricingError::UnsupportedRate)?;
+            resolve_component(index, selector, region, date, "ReadCapacityUnit-Hrs", "Provisioned read capacity", QuoteUnit::ReadCapacityUnitHours)
+        }).transpose()?;
+        let write = input.evidence.write_capacity_unit_hours.map(|_| {
+            let selector = selector.write.as_ref().ok_or(ItemPricingError::UnsupportedRate)?;
+            resolve_component(index, selector, region, date, "WriteCapacityUnit-Hrs", "Provisioned write capacity", QuoteUnit::WriteCapacityUnitHours)
+        }).transpose()?;
+        let source_date = index.source_date();
+        let authority = RateAuthority {
+            region_digest: *blake3::hash(region.as_str().as_bytes()).as_bytes(),
+            read: read.map(|(_, authority)| authority),
+            write: write.map(|(_, authority)| authority),
+            currency: QuoteCurrency::Usd,
+            effective_date: (date.year(), date.month(), date.day()),
+            source_date: (source_date.year(), source_date.month(), source_date.day()),
+            source_partition: index.partition(),
+            source_sha256: *index.source_sha256(),
+            resource_digest: *finding.resource().digest().as_bytes(),
+            stable_id: *finding.stable_id().as_bytes(),
+            evidence_reference: *finding.finding().selected_provenance().evidence_reference().as_bytes(),
+            period: finding.finding().period(),
+            check: input.check,
         };
-        let priced = price_item_quantity(index, query, quantity)?;
-        let rate = priced
-            .selected()
-            .rate()
-            .as_rate()
-            .ok_or(crate::prices::quote::ItemPricingError::UnsupportedRate)?;
-        let expected_total_scaled = rate
-            .amount()
-            .scaled_units()
-            .checked_mul(quantity_scaled / 10_000_000_000)
-            .ok_or(crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::AmountOverflow,
-            ))?;
-        if rate.unit() != Unit::DatabaseThroughputUnits
-            || rate.amount().currency() != Currency::USD
-            || priced.priced().amount().scaled_units() != expected_total_scaled
-        {
-            return Err(crate::prices::quote::ItemPricingError::UnsupportedRate);
-        }
-        let rate_scaled = rate.amount().scaled_units();
-        if rate_scaled % 10_000 != 0 {
-            return Err(crate::prices::quote::ItemPricingError::Calculation(
-                crate::prices::p01::PriceError::InexactAmount,
-            ));
-        }
-        let source = priced.source();
-        let source_date = source.source_date();
-        let rate_date = rate.rate_date();
         Ok(Self::from_resolved_quote(
-            rate_scaled / 10_000,
-            RateAuthority {
-                region_digest: *blake3::hash(region.as_str().as_bytes()).as_bytes(),
-                sku_digest: *blake3::hash(sku.as_bytes()).as_bytes(),
-                dimension_digest: *blake3::hash(dimension_code.as_bytes()).as_bytes(),
-                unit: QuoteUnit::DatabaseThroughputUnits,
-                currency: QuoteCurrency::Usd,
-                effective_date: (rate_date.year(), rate_date.month(), rate_date.day()),
-                source_date: (source_date.year(), source_date.month(), source_date.day()),
-                source_partition: source.partition(),
-                source_sha256: *source.source_sha256(),
-                resource_digest: *finding.resource().digest().as_bytes(),
-                stable_id: *finding.stable_id().as_bytes(),
-                evidence_reference: *finding
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-                    .as_bytes(),
-                period: finding.finding().period(),
-                check: input.check,
-            },
+            read.map(|(rate, _)| rate),
+            write.map(|(rate, _)| rate),
+            authority,
         ))
     }
 }
@@ -343,7 +333,8 @@ pub fn evidence_reference(
     hash_option_i128(&mut hasher, evidence.observed_read_units);
     hash_option_i128(&mut hasher, evidence.table_read_units);
     hasher.update(&evidence.age_days.to_le_bytes());
-    hash_option_i128(&mut hasher, evidence.capacity_unit_hours);
+    hash_option_i128(&mut hasher, evidence.read_capacity_unit_hours);
+    hash_option_i128(&mut hasher, evidence.write_capacity_unit_hours);
     Some(EvidenceReference::from_bytes(*hasher.finalize().as_bytes()))
 }
 
@@ -503,13 +494,7 @@ pub fn assess_dynamodb_with_quotes(
             if matching.next().is_some() {
                 return DynamoDbRates::unpriced();
             }
-            DynamoDbRates::from_quote(
-                index,
-                &selector.sku,
-                &selector.dimension_code,
-                input,
-                finding,
-            )
+            DynamoDbRates::from_quote(index, selector, input, finding)
             .unwrap_or_else(|_| DynamoDbRates::unpriced())
         });
     assessment_from_items(items)
@@ -520,6 +505,13 @@ pub fn assess_dynamodb_with_quotes(
 pub struct DynamoDbQuoteSelector {
     pub check: CheckId,
     pub stable_id: StableId,
+    pub read: Option<DynamoDbCapacityQuoteSelector>,
+    pub write: Option<DynamoDbCapacityQuoteSelector>,
+}
+
+/// Exact provisioned capacity SKU and dimension for one read/write unit type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynamoDbCapacityQuoteSelector {
     pub sku: String,
     pub dimension_code: String,
 }

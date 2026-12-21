@@ -65,7 +65,8 @@ pub struct DynamoDbEvidence {
     pub observed_read_units: Option<i128>,
     pub table_read_units: Option<i128>,
     pub age_days: i128,
-    pub capacity_unit_hours: Option<i128>,
+    pub read_capacity_unit_hours: Option<i128>,
+    pub write_capacity_unit_hours: Option<i128>,
     /// Domain-separated digest of the GSI name scoped to its parent table.
     /// Required for secondary-index evidence and absent for table evidence.
     pub index_identity: Option<[u8; 32]>,
@@ -96,7 +97,8 @@ impl DynamoDbPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuoteUnit {
-    DatabaseThroughputUnits,
+    ReadCapacityUnitHours,
+    WriteCapacityUnitHours,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -109,9 +111,8 @@ pub enum QuoteCurrency {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RateAuthority {
     pub(super) region_digest: [u8; 32],
-    pub(super) sku_digest: [u8; 32],
-    pub(super) dimension_digest: [u8; 32],
-    pub(super) unit: QuoteUnit,
+    pub(super) read: Option<RateComponentAuthority>,
+    pub(super) write: Option<RateComponentAuthority>,
     pub(super) currency: QuoteCurrency,
     pub(super) effective_date: (u16, u8, u8),
     pub(super) source_date: (u16, u8, u8),
@@ -124,6 +125,15 @@ pub(super) struct RateAuthority {
     pub(super) check: CheckId,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RateComponentAuthority {
+    pub(super) unit: QuoteUnit,
+    pub(super) sku_digest: [u8; 32],
+    pub(super) dimension_digest: [u8; 32],
+    pub(super) effective_date: (u16, u8, u8),
+}
+
 impl RateAuthority {
     pub(super) fn matches(&self, input: &super::DynamoDbInput, finding: &crate::evidence::view::FindingView<'_>) -> bool {
         self.region_digest == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
@@ -132,42 +142,73 @@ impl RateAuthority {
             && self.evidence_reference == *finding.finding().selected_provenance().evidence_reference().as_bytes()
             && self.period == finding.finding().period()
             && self.check == input.check
-            && self.unit == QuoteUnit::DatabaseThroughputUnits
             && self.currency == QuoteCurrency::Usd
-            && self.sku_digest != [0; 32]
-            && self.dimension_digest != [0; 32]
-            && self.effective_date <= self.source_date
+            && self.read.is_some() == input.evidence.read_capacity_unit_hours.is_some()
+            && self.write.is_some() == input.evidence.write_capacity_unit_hours.is_some()
+            && self.read.is_none_or(|rate| {
+                rate.unit == QuoteUnit::ReadCapacityUnitHours
+                    && rate.sku_digest != [0; 32]
+                    && rate.dimension_digest != [0; 32]
+            })
+            && self.write.is_none_or(|rate| {
+                rate.unit == QuoteUnit::WriteCapacityUnitHours
+                    && rate.sku_digest != [0; 32]
+                    && rate.dimension_digest != [0; 32]
+            })
+            && self.read.is_none_or(|rate| {
+                rate.effective_date <= self.effective_date
+                    && rate.effective_date <= self.source_date
+                    && rate.sku_digest != [0; 32]
+                    && rate.dimension_digest != [0; 32]
+            })
+            && self.write.is_none_or(|rate| {
+                rate.effective_date <= self.effective_date
+                    && rate.effective_date <= self.source_date
+                    && rate.sku_digest != [0; 32]
+                    && rate.dimension_digest != [0; 32]
+            })
             && self.source_partition == inventory_fleet_core::Partition::Aws
             && self.region_digest == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
             && input.binding.resource == *finding.resource()
             && input.binding.stable_id == finding.stable_id()
             && input.binding.evidence_reference.as_bytes() == &self.evidence_reference
             && input.evidence.deployed_resource_digest == Some(self.resource_digest)
-            && input.evidence.capacity_unit_hours.is_some_and(|quantity| quantity >= 0)
+            && input
+                .evidence
+                .read_capacity_unit_hours
+                .is_none_or(|quantity| quantity >= 0)
+            && input
+                .evidence
+                .write_capacity_unit_hours
+                .is_none_or(|quantity| quantity >= 0)
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbRates {
-    pub(super) rate_per_unit_hour: Option<i128>,
+    pub(super) read_rate_per_unit_hour: Option<i128>,
+    pub(super) write_rate_per_unit_hour: Option<i128>,
     pub(super) authority: Option<RateAuthority>,
 }
 
 impl DynamoDbRates {
     pub const fn unpriced() -> Self {
         Self {
-            rate_per_unit_hour: None,
+            read_rate_per_unit_hour: None,
+            write_rate_per_unit_hour: None,
             authority: None,
         }
     }
 
     pub(super) const fn from_resolved_quote(
-        rate_per_unit_hour: i128,
+        read_rate_per_unit_hour: Option<i128>,
+        write_rate_per_unit_hour: Option<i128>,
         authority: RateAuthority,
     ) -> Self {
         Self {
-            rate_per_unit_hour: Some(rate_per_unit_hour),
+            read_rate_per_unit_hour,
+            write_rate_per_unit_hour,
             authority: Some(authority),
         }
     }
@@ -179,7 +220,8 @@ impl DynamoDbRates {
     /// rejects them because they carry no quote authority.
     pub const fn resolved(rate_per_unit_hour: i128) -> Self {
         Self {
-            rate_per_unit_hour: Some(rate_per_unit_hour),
+            read_rate_per_unit_hour: Some(rate_per_unit_hour),
+            write_rate_per_unit_hour: None,
             authority: None,
         }
     }
@@ -223,7 +265,8 @@ pub open spec fn quantities_valid(ev: DynamoDbEvidence) -> bool {
         && opt_nonneg(ev.observed_read_units)
         && opt_nonneg(ev.table_read_units)
         && ev.age_days >= 0
-        && opt_nonneg(ev.capacity_unit_hours)
+        && opt_nonneg(ev.read_capacity_unit_hours)
+        && opt_nonneg(ev.write_capacity_unit_hours)
 }
 
 pub open spec fn policy_valid(policy: DynamoDbPolicy) -> bool {
@@ -278,29 +321,40 @@ pub open spec fn priced_gate_spec(
 ) -> Classification {
     if !policy_valid(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if ev.capacity_unit_hours.is_none() {
+    } else if ev.read_capacity_unit_hours.is_none() && ev.write_capacity_unit_hours.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
+    } else if (ev.read_capacity_unit_hours.is_some() && rates.read_rate_per_unit_hour.is_none())
+        || (ev.write_capacity_unit_hours.is_some() && rates.write_rate_per_unit_hour.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    } else if rates.read_rate_per_unit_hour.is_some_and(|rate| rate < 0)
+        || rates.write_rate_per_unit_hour.is_some_and(|rate| rate < 0)
+    {
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    } else if ev.age_days < policy.retention_days {
+        Classification::NotEligible
     } else {
-        match rates.rate_per_unit_hour {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) => {
-                if rate < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                } else if ev.age_days < policy.retention_days {
-                    Classification::NotEligible
-                } else {
-                    match ev.capacity_unit_hours {
-                        Some(quantity) => match checked_product_spec(quantity, rate) {
-                            None => Classification::NotAssessed(
-                                NotAssessedReason::ArithmeticOverflow,
-                            ),
-                            Some(cost) => threshold_classification_spec(cost, threshold),
-                        },
-                        None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-                    }
-                }
-            }
+        match capacity_cost_spec(ev, rates) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(cost) => threshold_classification_spec(cost, threshold),
         }
+    }
+}
+
+pub open spec fn capacity_cost_spec(ev: DynamoDbEvidence, rates: DynamoDbRates) -> Option<i128> {
+    let read_cost = match (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour) {
+        (None, None) => Some(0i128),
+        (Some(quantity), Some(rate)) => checked_product_spec(quantity, rate),
+        _ => None,
+    };
+    let write_cost = match (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour) {
+        (None, None) => Some(0i128),
+        (Some(quantity), Some(rate)) => checked_product_spec(quantity, rate),
+        _ => None,
+    };
+    match (read_cost, write_cost) {
+        (Some(read), Some(write)) => read.checked_add(write),
+        _ => None,
     }
 }
 
@@ -407,23 +461,42 @@ fn priced_gate(
 ) -> Classification {
     let result = if !policy_valid_native(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if ev.capacity_unit_hours.is_none() {
+    } else if ev.read_capacity_unit_hours.is_none() && ev.write_capacity_unit_hours.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
+    } else if (ev.read_capacity_unit_hours.is_some() && rates.read_rate_per_unit_hour.is_none())
+        || (ev.write_capacity_unit_hours.is_some() && rates.write_rate_per_unit_hour.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    } else if rates.read_rate_per_unit_hour.is_some_and(|rate| rate < 0)
+        || rates.write_rate_per_unit_hour.is_some_and(|rate| rate < 0)
+    {
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    } else if ev.age_days < policy.retention_days {
+        Classification::NotEligible
     } else {
-        match rates.rate_per_unit_hour {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(rate) if ev.age_days < policy.retention_days => Classification::NotEligible,
-            Some(rate) => match ev.capacity_unit_hours.unwrap().checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        let read_cost = match (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour) {
+            (None, None) => Some(0),
+            (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
+            _ => None,
+        };
+        let write_cost = match (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour) {
+            (None, None) => Some(0),
+            (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
+            _ => None,
+        };
+        match (read_cost, write_cost) {
+            (Some(read), Some(write)) => match read.checked_add(write) {
                 Some(cost) => threshold_classification(cost, threshold),
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             },
+            _ => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
         }
     };
     #[cfg(inventory_verus)]
     proof! {
         assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
             reveal(priced_gate_spec);
+            reveal(capacity_cost_spec);
             reveal(checked_product_spec);
             reveal(threshold_classification_spec);
         }
@@ -525,7 +598,8 @@ fn quantities_valid_native(ev: DynamoDbEvidence) -> bool {
     let nonnegative = |value: Option<i128>| value.is_none_or(|amount| amount >= 0);
     nonnegative(ev.lookback_hours) && nonnegative(ev.observed_read_units)
         && nonnegative(ev.table_read_units) && ev.age_days >= 0
-        && nonnegative(ev.capacity_unit_hours)
+        && nonnegative(ev.read_capacity_unit_hours)
+        && nonnegative(ev.write_capacity_unit_hours)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

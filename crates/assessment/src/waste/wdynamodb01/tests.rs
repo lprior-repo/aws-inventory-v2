@@ -40,7 +40,8 @@ fn table_ev(
         observed_read_units: Some(0),
         table_read_units: None,
         age_days,
-        capacity_unit_hours: Some(capacity_unit_hours),
+        read_capacity_unit_hours: Some(capacity_unit_hours),
+        write_capacity_unit_hours: None,
         index_identity: None,
         deployed_resource_digest: Some([1; 32]),
     }
@@ -62,7 +63,8 @@ fn index_ev(
         age_days,
         // Billable provisioned index capacity is an independent observed CUR
         // quantity; it is never synthesized from DynamoDB read throughput.
-        capacity_unit_hours: Some(200),
+        read_capacity_unit_hours: Some(200),
+        write_capacity_unit_hours: None,
         index_identity: Some(*blake3::hash(b"wdynamodb01/gsi/default").as_bytes()),
         deployed_resource_digest: Some([1; 32]),
     }
@@ -100,7 +102,7 @@ fn index_identity(table_id: &str, index_name: &str) -> [u8; 32] {
 
 fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoDbInput {
     let mut evidence = index_ev(true, 0, 1, 45);
-    evidence.capacity_unit_hours = Some(quantity);
+    evidence.read_capacity_unit_hours = Some(quantity);
     evidence.index_identity = Some(index_identity(subject, index_name));
     let binding = dynamodb_binding(
         CheckId::UnusedSecondaryIndex,
@@ -314,22 +316,58 @@ mod consumer {
         Ok(share_view(view, &policy)?)
     }
 
+    fn capacity_selector(
+        check: CheckId,
+        stable_id: StableId,
+        read: bool,
+        write: bool,
+    ) -> DynamoDbQuoteSelector {
+        DynamoDbQuoteSelector {
+            check,
+            stable_id,
+            read: read.then(|| DynamoDbCapacityQuoteSelector {
+                sku: "DDBREAD".to_string(),
+                dimension_code: "DDBREADDIM".to_string(),
+            }),
+            write: write.then(|| DynamoDbCapacityQuoteSelector {
+                sku: "DDBWRITE".to_string(),
+                dimension_code: "DDBWRITEDIM".to_string(),
+            }),
+        }
+    }
+
     fn quoted_test_rates(
         input: &DynamoDbInput,
         finding: crate::evidence::view::FindingView<'_>,
-        unit: &str,
+        read_price: &str,
+        write_price: &str,
         currency: &str,
         effective_date: &str,
     ) -> Result<DynamoDbRates, Box<dyn std::error::Error>> {
-        let index = quoted_test_index(finding, unit, currency, effective_date)?;
+        let index = quoted_test_index(finding, read_price, write_price, currency, effective_date)?;
         Ok(DynamoDbRates::from_quote(
-            &index, "DDBSKU", "DDBDIM", input, finding,
+            &index,
+            &DynamoDbQuoteSelector {
+                check: input.check,
+                stable_id: input.binding.stable_id,
+                read: input.evidence.read_capacity_unit_hours.map(|_| DynamoDbCapacityQuoteSelector {
+                    sku: "DDBREAD".to_string(),
+                    dimension_code: "DDBREADDIM".to_string(),
+                }),
+                write: input.evidence.write_capacity_unit_hours.map(|_| DynamoDbCapacityQuoteSelector {
+                    sku: "DDBWRITE".to_string(),
+                    dimension_code: "DDBWRITEDIM".to_string(),
+                }),
+            },
+            input,
+            finding,
         )?)
     }
 
     fn quoted_test_index(
         finding: crate::evidence::view::FindingView<'_>,
-        unit: &str,
+        read_price: &str,
+        write_price: &str,
         currency: &str,
         effective_date: &str,
     ) -> Result<crate::prices::p02::PriceIndex, Box<dyn std::error::Error>> {
@@ -337,7 +375,7 @@ mod consumer {
         use inventory_fleet_core::Partition;
 
         let offer = format!(
-            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBSKU":{{"sku":"DDBSKU","productFamily":"Database Throughput","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}}}},"terms":{{"OnDemand":{{"DDBSKU":{{"DDBTERM":{{"sku":"DDBSKU","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBDIM":{{"rateCode":"DDBDIM","description":"DynamoDB throughput","unit":"{unit}","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"0.000001"}}}}}}}}}}}}}}}}"#
+            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBREAD":{{"sku":"DDBREAD","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}},"DDBWRITE":{{"sku":"DDBWRITE","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned write capacity"}}}}}},"terms":{{"OnDemand":{{"DDBREAD":{{"DDBREADTERM":{{"sku":"DDBREAD","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBREADDIM":{{"rateCode":"DDBREADDIM","description":"DynamoDB read capacity hour","unit":"ReadCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{read_price}"}}}}}}}},"DDBWRITE":{{"DDBWRITETERM":{{"sku":"DDBWRITE","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBWRITEDIM":{{"rateCode":"DDBWRITEDIM","description":"DynamoDB write capacity hour","unit":"WriteCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{write_price}"}}}}}}}}}}}}}}}}}}"#
         );
         let index = ingest_offer_file(
             Partition::Aws,
@@ -391,15 +429,15 @@ mod consumer {
         )
         .ok_or("finding provenance does not commit to DynamoDB input")?;
         let finding = view.findings().next().ok_or("missing current finding")?;
-        let price_index = quoted_test_index(finding, "DatabaseThroughput", "USD", "2024-01-01")
+        let price_index = quoted_test_index(finding, "0.000001", "0.000001", "USD", "2024-01-01")
             .map_err(|error| error.to_string())?;
         let selectors = if rate.is_some() {
-            vec![DynamoDbQuoteSelector {
+            vec![capacity_selector(
                 check,
-                stable_id: input.binding.stable_id,
-                sku: "DDBSKU".to_string(),
-                dimension_code: "DDBDIM".to_string(),
-            }]
+                input.binding.stable_id,
+                input.evidence.read_capacity_unit_hours.is_some(),
+                input.evidence.write_capacity_unit_hours.is_some(),
+            )]
         } else {
             Vec::new()
         };
@@ -478,24 +516,25 @@ mod consumer {
             .expect("table finding selected for quote");
         let price_index = quoted_test_index(
             table_view_finding,
-            "DatabaseThroughput",
+            "0.000001",
+            "0.000001",
             "USD",
             "2024-01-01",
         )
         .expect("regional DynamoDB quote index");
         let selectors = [
-            DynamoDbQuoteSelector {
-                check: CheckId::IdleProvisionedTable,
-                stable_id: table.binding.stable_id,
-                sku: "DDBSKU".to_string(),
-                dimension_code: "DDBDIM".to_string(),
-            },
-            DynamoDbQuoteSelector {
-                check: CheckId::UnusedSecondaryIndex,
-                stable_id: index.binding.stable_id,
-                sku: "DDBSKU".to_string(),
-                dimension_code: "DDBDIM".to_string(),
-            },
+            capacity_selector(
+                CheckId::IdleProvisionedTable,
+                table.binding.stable_id,
+                true,
+                false,
+            ),
+            capacity_selector(
+                CheckId::UnusedSecondaryIndex,
+                index.binding.stable_id,
+                true,
+                false,
+            ),
         ];
         let assessment = assess_dynamodb_with_quotes(
             &view,
@@ -590,17 +629,18 @@ mod consumer {
         .expect("valid deployed evidence is bound");
         let price_index = quoted_test_index(
             valid_view.findings().next().expect("current valid finding"),
-            "DatabaseThroughput",
+            "0.000001",
+            "0.000001",
             "USD",
             "2024-01-01",
         )
         .expect("regional quote index");
-        let selector = [DynamoDbQuoteSelector {
-            check: CheckId::IdleProvisionedTable,
-            stable_id: valid_input.binding.stable_id,
-            sku: "DDBSKU".to_string(),
-            dimension_code: "DDBDIM".to_string(),
-        }];
+        let selector = [capacity_selector(
+            CheckId::IdleProvisionedTable,
+            valid_input.binding.stable_id,
+            true,
+            false,
+        )];
         let priced = assess_dynamodb_with_quotes(
             &valid_view,
             &request(vec![valid_input], DynamoDbRates::unpriced()),
@@ -653,7 +693,16 @@ mod consumer {
 
     #[test]
     fn quoted_consumer_prices_multiple_capacity_units() {
-        let input = table_input("tb-0abc1234", 200);
+        let mut input = table_input("tb-0abc1234", 200);
+        input.evidence.write_capacity_unit_hours = Some(300);
+        input.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            19,
+            &mut input.evidence,
+        );
         let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
         let keys = [input.binding.resource.clone()];
         let findings = [&finding];
@@ -666,14 +715,14 @@ mod consumer {
         )
         .expect("input remains bound");
         let price_index =
-            quoted_test_index(current_finding, "DatabaseThroughput", "USD", "2024-01-01")
+            quoted_test_index(current_finding, "0.000001", "0.000002", "USD", "2024-01-01")
                 .expect("regional quote index");
-        let selectors = [DynamoDbQuoteSelector {
-            check: CheckId::IdleProvisionedTable,
-            stable_id: rebound.binding.stable_id,
-            sku: "DDBSKU".to_string(),
-            dimension_code: "DDBDIM".to_string(),
-        }];
+        let selectors = [capacity_selector(
+            CheckId::IdleProvisionedTable,
+            rebound.binding.stable_id,
+            true,
+            true,
+        )];
         let assessment = assess_dynamodb_with_quotes(
             &view,
             &request(vec![rebound], DynamoDbRates::unpriced()),
@@ -681,7 +730,51 @@ mod consumer {
             &selectors,
         );
         assert_eq!(assessment.publication().len(), 1);
-        assert_eq!(assessment.priced_total_monthly_savings(), 200);
+        assert_eq!(assessment.priced_total_monthly_savings(), 800);
+    }
+
+    #[test]
+    fn missing_component_quote_is_unknown_and_never_partially_prices() {
+        let mut input = table_input("tb-0abc1234", 200);
+        input.evidence.write_capacity_unit_hours = Some(300);
+        input.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            20,
+            &mut input.evidence,
+        );
+        let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("bound view");
+        let current = view.findings().next().expect("current finding");
+        let rebound = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            input.evidence,
+            current,
+        )
+        .expect("input remains bound");
+        let price_index = quoted_test_index(current, "0.000001", "0.000002", "USD", "2024-01-01")
+            .expect("regional quote index");
+        let read_only = [capacity_selector(
+            CheckId::IdleProvisionedTable,
+            rebound.binding.stable_id,
+            true,
+            false,
+        )];
+        let assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![rebound], DynamoDbRates::unpriced()),
+            &price_index,
+            &read_only,
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(
+            assessment.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
     }
 
     #[test]
@@ -692,15 +785,13 @@ mod consumer {
         let findings = [&resource_finding];
         let view = view_for(&findings, &keys).expect("valid view");
         let finding = view.findings().next().expect("current finding");
-        assert!(quoted_test_index(finding, "Hrs", "USD", "2024-01-01").is_err());
-        assert!(quoted_test_index(finding, "DatabaseThroughput", "EUR", "2024-01-01").is_err());
-        assert!(quoted_test_index(finding, "DatabaseThroughput", "USD", "2025-01-01").is_err());
-        let recovered_index = quoted_test_index(finding, "DatabaseThroughput", "USD", "2024-01-01")
-            .expect("valid exact quote index recovers");
+        assert!(quoted_test_index(finding, "0.000001", "0.000001", "EUR", "2024-01-01").is_err());
+        assert!(quoted_test_index(finding, "0.000001", "0.000001", "USD", "2025-01-01").is_err());
         let recovered =
-            quoted_test_rates(&input, finding, "DatabaseThroughput", "USD", "2024-01-01")
+            quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2024-01-01")
                 .expect("exact quote resolves");
-        assert_eq!(recovered.rate_per_unit_hour, Some(1));
+        assert_eq!(recovered.read_rate_per_unit_hour, Some(1));
+        assert_eq!(recovered.write_rate_per_unit_hour, None);
         assert!(recovered.authority.is_some());
     }
 
@@ -976,7 +1067,7 @@ fn positive_table_and_index_isolate_their_ids() {
         Classification::NotEligible
     );
     let mut index = index_ev(true, 0, 24, 45);
-    index.capacity_unit_hours = Some(24);
+        index.read_capacity_unit_hours = Some(24);
     assert_eq!(
         classify(CheckId::UnusedSecondaryIndex, index, policy, rates),
         Classification::Priced {
@@ -1142,7 +1233,7 @@ fn retention_lookback_boundary_blocks_guidance() {
             CheckId::UnusedSecondaryIndex,
             {
                 let mut evidence = index_ev(true, 0, 200, 29);
-                evidence.capacity_unit_hours = Some(200);
+                evidence.read_capacity_unit_hours = Some(200);
                 evidence
             },
             policy,
@@ -1165,7 +1256,7 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
     );
     // Negative quantity.
     let mut evidence = table_ev(true, 100, 45);
-    evidence.capacity_unit_hours = Some(-1);
+    evidence.read_capacity_unit_hours = Some(-1);
     assert_eq!(
         classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -1178,7 +1269,9 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
             evidence,
             policy,
             DynamoDbRates {
-                rate_per_unit_hour: None
+                read_rate_per_unit_hour: None,
+                write_rate_per_unit_hour: None,
+                authority: None
             }
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
@@ -1190,7 +1283,9 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
             evidence,
             policy,
             DynamoDbRates {
-                rate_per_unit_hour: Some(-1)
+                read_rate_per_unit_hour: Some(-1),
+                write_rate_per_unit_hour: None,
+                authority: None
             }
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -1233,21 +1328,21 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
     // Index whose parent table is itself idle: not evidence of index-specific
     // under-use.
     let mut evidence = index_ev(true, 0, 0, 45);
-    evidence.capacity_unit_hours = Some(0);
+    evidence.read_capacity_unit_hours = Some(0);
     assert_eq!(
         classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
         Classification::NotEligible
     );
     // Index with reads of its own is active.
     let mut evidence = index_ev(true, 7, 200, 45);
-    evidence.capacity_unit_hours = Some(0);
+    evidence.read_capacity_unit_hours = Some(0);
     assert_eq!(
         classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
         Classification::NotEligible
     );
     // Overflow in the priced product is not-assessed, never a claim.
     let mut evidence = table_ev(true, 100, 45);
-    evidence.capacity_unit_hours = Some(i128::MAX);
+    evidence.read_capacity_unit_hours = Some(i128::MAX);
     assert_eq!(
         classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
@@ -1440,7 +1535,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     assert_eq!(published.priced_total_monthly_savings(), 100);
 
     let mut forged = valid.clone();
-    forged.evidence.capacity_unit_hours = Some(101);
+    forged.evidence.read_capacity_unit_hours = Some(101);
     let adverse = assess_dynamodb(&view, &request(vec![forged], rates));
     assert!(adverse.publication().is_empty());
     assert_eq!(adverse.priced_total_monthly_savings(), 0);

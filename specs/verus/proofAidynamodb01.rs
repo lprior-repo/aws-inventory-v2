@@ -27,10 +27,11 @@ verus! {
         }
     }
 
-    /// All rates resolved at 1 per capacity-unit-hour — the concrete pricing
-    /// fixture used by the witnesses and the unit tests.
-    exec fn rates_all() -> (result: DynamoDbRates)
-        ensures result.rate_per_unit_hour == Some(1i128)
+    /// A read-capacity rate resolved at 1 per capacity-unit-hour — the
+    /// concrete pricing fixture used by the read-capacity witnesses.
+    exec fn rates_read() -> (result: DynamoDbRates)
+        ensures result.read_rate_per_unit_hour == Some(1i128)
+            && result.write_rate_per_unit_hour == None
             && result.authority.is_none(),
     {
         DynamoDbRates::resolved(1i128)
@@ -40,7 +41,7 @@ verus! {
         observations_available: bool,
         lookback_hours: i128,
         read_units: i128,
-        capacity_unit_hours: i128,
+        read_capacity_unit_hours: i128,
         age_days: i128,
     ) -> (result: DynamoDbEvidence)
         ensures result.resource_kind == ResourceKind::Table
@@ -50,7 +51,8 @@ verus! {
             && result.observed_read_units == Some(read_units)
             && result.table_read_units == None
             && result.age_days == age_days
-            && result.capacity_unit_hours == Some(capacity_unit_hours)
+            && result.read_capacity_unit_hours == Some(read_capacity_unit_hours)
+            && result.write_capacity_unit_hours == None
             && result.index_identity == None
             && result.deployed_resource_digest == Some([7u8; 32]),
     {
@@ -62,7 +64,8 @@ verus! {
             observed_read_units: Some(read_units),
             table_read_units: None,
             age_days,
-            capacity_unit_hours: Some(capacity_unit_hours),
+            read_capacity_unit_hours: Some(read_capacity_unit_hours),
+            write_capacity_unit_hours: None,
             index_identity: None,
             deployed_resource_digest: Some([7u8; 32]),
         }
@@ -73,7 +76,7 @@ verus! {
         lookback_hours: i128,
         index_read_units: i128,
         table_read_units: i128,
-        capacity_unit_hours: i128,
+        read_capacity_unit_hours: i128,
         age_days: i128,
     ) -> (result: DynamoDbEvidence)
         ensures result.resource_kind == ResourceKind::SecondaryIndex
@@ -83,7 +86,8 @@ verus! {
             && result.observed_read_units == Some(index_read_units)
             && result.table_read_units == Some(table_read_units)
             && result.age_days == age_days
-            && result.capacity_unit_hours == Some(capacity_unit_hours)
+            && result.read_capacity_unit_hours == Some(read_capacity_unit_hours)
+            && result.write_capacity_unit_hours == None
             && result.index_identity == Some([9u8; 32])
             && result.deployed_resource_digest == Some([8u8; 32]),
     {
@@ -95,7 +99,8 @@ verus! {
             observed_read_units: Some(index_read_units),
             table_read_units: Some(table_read_units),
             age_days,
-            capacity_unit_hours: Some(capacity_unit_hours),
+            read_capacity_unit_hours: Some(read_capacity_unit_hours),
+            write_capacity_unit_hours: None,
             index_identity: Some([9u8; 32]),
             deployed_resource_digest: Some([8u8; 32]),
         }
@@ -116,14 +121,14 @@ verus! {
             CheckId::IdleProvisionedTable,
             table(true, 336, 0, 100, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::Priced { monthly_savings: 100 });
         let result = classify(
             CheckId::UnusedSecondaryIndex,
             table(true, 336, 0, 100, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
     }
@@ -143,14 +148,14 @@ verus! {
             CheckId::UnusedSecondaryIndex,
             index(true, 336, 0, 500, 200, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::Priced { monthly_savings: 200 });
         let result = classify(
             CheckId::IdleProvisionedTable,
             index(true, 336, 0, 500, 200, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
     }
@@ -165,7 +170,7 @@ verus! {
             reveal(priced_gate_spec);
             reveal(threshold_classification_spec);
         }
-        let rates = DynamoDbRates { rate_per_unit_hour: None, authority: None };
+        let rates = DynamoDbRates { read_rate_per_unit_hour: None, write_rate_per_unit_hour: None, authority: None };
         let result = classify(
             CheckId::IdleProvisionedTable,
             table(true, 336, 0, 100, 0),
@@ -197,14 +202,14 @@ verus! {
             CheckId::IdleProvisionedTable,
             table(false, 336, 0, 100, 0),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
         let result = classify(
             CheckId::IdleProvisionedTable,
             table(true, 24, 0, 100, 0),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotAssessed(NotAssessedReason::InvalidObservation));
     }
@@ -225,18 +230,18 @@ verus! {
             CheckId::IdleProvisionedTable,
             evidence,
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotAssessed(
             NotAssessedReason::MissingDeployedIdentity,
         ));
         let mut evidence = index(true, 336, 0, 500, 200, 45);
-        evidence.capacity_unit_hours = None;
+        evidence.read_capacity_unit_hours = None;
         let result = classify(
             CheckId::UnusedSecondaryIndex,
             evidence,
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
     }
@@ -256,21 +261,21 @@ verus! {
             CheckId::IdleProvisionedTable,
             table(true, 336, 5, 100, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
         let result = classify(
             CheckId::UnusedSecondaryIndex,
             index(true, 336, 7, 500, 200, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
         let result = classify(
             CheckId::UnusedSecondaryIndex,
             index(true, 336, 0, 0, 200, 45),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
     }
@@ -289,14 +294,14 @@ verus! {
             CheckId::IdleProvisionedTable,
             table(true, 336, 0, 100, 29),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotEligible);
         let result = classify(
             CheckId::IdleProvisionedTable,
             table(true, 336, 0, 100, 30),
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::Priced { monthly_savings: 100 });
     }
@@ -326,15 +331,15 @@ verus! {
             reveal(threshold_classification_spec);
         }
         let mut evidence = table(true, 336, 0, 100, 45);
-        evidence.capacity_unit_hours = Some(-1i128);
+        evidence.read_capacity_unit_hours = Some(-1i128);
         let result = classify(
             CheckId::IdleProvisionedTable,
             evidence,
             policy_default(),
-            rates_all(),
+            rates_read(),
         );
         assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
-        let rates = DynamoDbRates { rate_per_unit_hour: Some(-2i128), authority: None };
+        let rates = DynamoDbRates { read_rate_per_unit_hour: Some(-2i128), write_rate_per_unit_hour: None, authority: None };
         let result = classify(
             CheckId::IdleProvisionedTable,
             table(true, 336, 0, 100, 45),
