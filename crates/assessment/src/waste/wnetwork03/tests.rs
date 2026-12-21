@@ -83,6 +83,63 @@ fn priced(request: Request) -> PriceAmount {
         other => panic!("expected derived price, got {other:?}"),
     }
 }
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 48,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x574e_4554_3033),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn assess_classification_matches_network_signal_oracle(
+        attachments in 0_u32..4,
+        traffic in 0_i128..(VPN_IDLE_BYTE_THRESHOLD + 2),
+        tunnel_up in proptest::bool::ANY,
+        second_traffic in 0_i128..(VPN_IDLE_BYTE_THRESHOLD + 2),
+    ) {
+        let mut transit = observation(PolicyId::EmptyTransitGateway);
+        transit.attachments = Some(attachments);
+        let transit_result = assess(Request::new(transit, None));
+        prop_assert_eq!(transit_result.policy, PolicyId::EmptyTransitGateway);
+        prop_assert_eq!(
+            transit_result.decision,
+            if attachments == 0 { Decision::Match } else { Decision::NoMatch },
+        );
+
+        let mut vpn = observation(PolicyId::VpnSustainedIdle);
+        let mut samples = vpn.series.unwrap().samples;
+        samples[0].traffic_bytes = traffic;
+        samples[VPN_SERIES_DAYS - 1].tunnels_up = u32::from(tunnel_up);
+        vpn.series = Some(VpnSeries { samples, present: [true; VPN_SERIES_DAYS] });
+        let vpn_result = assess(Request::new(vpn, None));
+        prop_assert_eq!(vpn_result.policy, PolicyId::VpnSustainedIdle);
+        let expected_vpn = if !tunnel_up && traffic <= VPN_IDLE_BYTE_THRESHOLD {
+            Decision::Match
+        } else {
+            Decision::NoMatch
+        };
+        prop_assert_eq!(vpn_result.decision, expected_vpn);
+
+        let mut second_vpn = observation(PolicyId::VpnSustainedIdle);
+        let mut second_samples = second_vpn.series.unwrap().samples;
+        second_samples[0].traffic_bytes = second_traffic;
+        second_samples[VPN_SERIES_DAYS - 1].tunnels_up = u32::from(tunnel_up);
+        second_vpn.series = Some(VpnSeries {
+            samples: second_samples,
+            present: [true; VPN_SERIES_DAYS],
+        });
+        let second_vpn_result = assess(Request::new(second_vpn, None));
+        prop_assert_eq!(second_vpn_result.policy, PolicyId::VpnSustainedIdle);
+        prop_assert_eq!(
+            second_vpn_result.decision,
+            if !tunnel_up && second_traffic <= VPN_IDLE_BYTE_THRESHOLD {
+                Decision::Match
+            } else {
+                Decision::NoMatch
+            },
+        );
+    }
+}
 
 #[test]
 fn real_assess_derives_minor_from_quantity_and_proven_rate() {
