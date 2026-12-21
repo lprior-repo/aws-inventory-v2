@@ -60,6 +60,15 @@ fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
     }
 }
 
+fn test_some<T>(value: Option<T>) -> T {
+    let is_some = value.is_some();
+    assert!(is_some, "expected a valid test subject");
+    match value {
+        Some(value) => value,
+        None => std::process::abort(),
+    }
+}
+
 fn test_first<T>(values: &[T]) -> &T {
     let first = values.first();
     assert!(first.is_some(), "expected at least one value");
@@ -339,20 +348,24 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
         &[
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
-                subject: inventory_assessment::waste::wcloudwatch03::pack::SubjectKey::new(
-                    "123456789012",
-                    "us-east-1",
-                    "metric/app/latency",
+                subject: test_some(
+                    inventory_assessment::waste::wcloudwatch03::pack::SubjectKey::new(
+                        "123456789012",
+                        "us-east-1",
+                        "metric/app/latency",
+                    ),
                 ),
                 observed_at_ms: metric_obs.observed_at_ms,
                 evidence: metric_evidence(40),
             },
             PackInput {
                 check: CheckId::OrphanedPaidAlarms,
-                subject: inventory_assessment::waste::wcloudwatch03::pack::SubjectKey::new(
-                    "123456789012",
-                    "us-east-1",
-                    "alarm/orphaned",
+                subject: test_some(
+                    inventory_assessment::waste::wcloudwatch03::pack::SubjectKey::new(
+                        "123456789012",
+                        "us-east-1",
+                        "alarm/orphaned",
+                    ),
                 ),
                 observed_at_ms: alarm_obs.observed_at_ms,
                 evidence: alarm_evidence(3),
