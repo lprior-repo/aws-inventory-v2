@@ -1,0 +1,6 @@
+AssessmentWnetwork07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWnetwork07.happy.safety.cfg	0	Named finite EndpointPriced x2 consumer/publication path; duplicate endpoint observations publish once at 100 minor units.
+AssessmentWnetwork07.failure.safety.cfg	0	Named finite endpoint-valid then EndpointMissingScope trace; missing dependency scope returns unknown and clears published savings.
+AssessmentWnetwork07.edge.safety.cfg	0	Named finite AddressBoundary trace; distinct address policy prices exactly 200 minor units.
+AssessmentWnetwork07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWnetwork07.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
