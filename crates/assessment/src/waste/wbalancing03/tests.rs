@@ -75,6 +75,9 @@ fn capacity(quantity: i128) -> Request {
                 total_instances: Some(4),
                 max_available_instances: Some(1),
                 unused_instance_hours: Some(quantity),
+                instance_type: Some(InstanceType::parse("m5.large").unwrap()),
+                platform: Some(InstancePlatform::Linux),
+                tenancy: Some(InstanceTenancy::Shared),
             }),
             protection: Protection::None,
         },
@@ -89,7 +92,20 @@ fn quote(request: Request, quantity: i128, amount_minor: i128) -> Quote {
         source: evidence.source.unwrap(),
         unit: evidence.unit.unwrap(),
         provenance: evidence.provenance.unwrap(),
-        price_provenance: Provenance::AwsPrice(91),
+        evidence_reference: evidence.evidence_reference,
+        instance_type: match evidence.signal {
+            Some(Signal::CapacityReservation { instance_type, .. }) => instance_type,
+            _ => None,
+        },
+        platform: match evidence.signal {
+            Some(Signal::CapacityReservation { platform, .. }) => platform,
+            _ => None,
+        },
+        tenancy: match evidence.signal {
+            Some(Signal::CapacityReservation { tenancy, .. }) => tenancy,
+            _ => None,
+        },
+        price_provenance: Provenance::AwsPrice(1),
         quantity,
         amount_minor,
         currency: *b"USD",
@@ -208,6 +224,73 @@ fn offer_index(region: &str, sku: &str, unit: &str, amount: &str, currency: &str
     )
 }
 
+fn capacity_price_index(request: Request, amount: &str) -> PriceIndex {
+    let region = request_region(request);
+    let sku = CAPACITY_SKU;
+    let Signal::CapacityReservation {
+        instance_type: Some(instance_type),
+        platform: Some(platform),
+        tenancy: Some(tenancy),
+        ..
+    } = request.evidence.signal.unwrap()
+    else {
+        panic!("capacity price fixture needs typed instance evidence");
+    };
+    let platform_text = match platform {
+        InstancePlatform::Linux => "NA",
+        InstancePlatform::Windows => "Windows",
+    };
+    let operating_system = match platform {
+        InstancePlatform::Linux => "Linux",
+        InstancePlatform::Windows => "Windows",
+    };
+    let license_model = match platform {
+        InstancePlatform::Linux => "No License required",
+        InstancePlatform::Windows => "License included",
+    };
+    let tenancy = match tenancy {
+        InstanceTenancy::Shared => "Shared",
+        InstanceTenancy::Dedicated => "Dedicated",
+        InstanceTenancy::Host => "Host",
+    };
+    let term = serde_json::json!({
+        "sku": sku,
+        "offerTermCode": "OnDemand-term",
+        "effectiveDate": "2026-12-01",
+        "termAttributes": {},
+        "priceDimensions": {(format!("{sku}.OnDemand.hourly")): {
+            "rateCode": format!("{sku}.OnDemand.hourly"),
+            "description": "hourly",
+            "unit": "Hrs",
+            "beginRange": "0",
+            "endRange": "Inf",
+            "appliesTo": [],
+            "pricePerUnit": {"USD": amount}
+        }}
+    });
+    let document = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-12-19T23:59:59Z",
+        "products": {(sku): {"sku": sku, "productFamily": EC2_FAMILY, "attributes": {
+            "instanceType": instance_type.as_str(),
+            "operatingSystem": operating_system,
+            "platform": platform_text,
+            "regionCode": region,
+            "tenancy": tenancy,
+            "licenseModel": license_model,
+            "servicecode": "AmazonEC2"
+        }}},
+        "terms": {"OnDemand": {(sku): {(format!("{sku}.OnDemand")): term}}}
+    });
+    let bytes = serde_json::to_vec(&document).unwrap();
+    ingest_offer_file(
+        inventory_fleet_core::Partition::Aws,
+        inventory_core::inventory::Region::parse(region).unwrap(),
+        &bytes,
+    )
+    .unwrap()
+}
+
 fn request_region(request: Request) -> &'static str {
     let region = request.evidence.subject.unwrap().region;
     if region == region_id(WEST_REGION) {
@@ -218,6 +301,9 @@ fn request_region(request: Request) -> &'static str {
 }
 
 fn price_index(request: Request, amount: &str) -> PriceIndex {
+    if matches!(request.check, CheckId::UnusedCapacityReservation) {
+        return capacity_price_index(request, amount);
+    }
     let sku = match request.check {
         CheckId::UnattachedTargetGroup => TARGET_SKU,
         CheckId::UnusedCapacityReservation => CAPACITY_SKU,
@@ -983,6 +1069,25 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() {
         evaluate(request, Some(mismatched)).decision,
         Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
     );
+    let capacity_request = capacity(24 * SCALE);
+    for mutate in 0..3 {
+        let mut wrong_dimensions = quote(capacity_request, 24 * SCALE, 12 * SCALE);
+        match mutate {
+            0 => wrong_dimensions.instance_type = Some(InstanceType::parse("m7i.large").unwrap()),
+            1 => wrong_dimensions.platform = Some(InstancePlatform::Windows),
+            _ => wrong_dimensions.tenancy = Some(InstanceTenancy::Dedicated),
+        }
+        assert_eq!(
+            evaluate(capacity_request, Some(wrong_dimensions)).decision,
+            Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+        );
+    }
+    let mut wrong_evidence_reference = quote(request, 24 * SCALE, 1);
+    wrong_evidence_reference.evidence_reference = [92; 32];
+    assert_eq!(
+        evaluate(request, Some(wrong_evidence_reference)).decision,
+        Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+    );
     assert_eq!(
         evaluate(request, Some(quote(request, 24 * SCALE, -1))).decision,
         Decision::Unpriced(UnpricedReason::InvalidAmount)
@@ -1095,6 +1200,118 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         amount(consume(reservation, Some(reservation_price))),
         Some(12 * SCALE)
     );
+}
+
+#[test]
+fn capacity_without_any_required_quote_dimension_stays_unknown() {
+    for missing in 0..3 {
+        let mut request = capacity(24 * SCALE);
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = request.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match missing {
+            0 => *instance_type = None,
+            1 => *platform = None,
+            _ => *tenancy = None,
+        }
+        let assessment = consume(request, Some(price(capacity(24 * SCALE), SCALE / 2)));
+        assert_eq!(
+            assessment.decision,
+            Decision::Unknown(UnknownReason::MissingSignal)
+        );
+        assert!(amount(assessment).is_none());
+    }
+}
+
+#[test]
+fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundary() {
+    let request = capacity(24 * SCALE);
+    let resolved = price(request, SCALE / 2);
+    let context = PublicationContext {
+        account: ACCOUNT,
+        region: REGION,
+        resource_id: RESOURCE,
+        evidence_reference: evidence_reference(),
+    };
+    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(accepted.assessments.len(), 1);
+    assert!(matches!(
+        accepted.assessments[0].decision,
+        Decision::Priced(PricedComponent { quantity, amount_minor, .. })
+            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+    ));
+    assert_eq!(accepted.publications.len(), 1);
+    let mut changed_requests = [request; 6];
+    changed_requests[0].evidence.interval = Some(Interval {
+        start_ms: interval().start_ms + 1,
+        end_ms: interval().end_ms + 1,
+        complete: true,
+    });
+    changed_requests[1].evidence.evidence_reference = [92; 32];
+    changed_requests[2].evidence.provenance = Some(Provenance::AwsApi(43));
+    for (index, changed) in changed_requests.iter_mut().enumerate().skip(3) {
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = changed.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match index {
+            3 => *instance_type = Some(InstanceType::parse("m7i-flex.large").unwrap()),
+            4 => *platform = Some(InstancePlatform::Windows),
+            _ => *tenancy = Some(InstanceTenancy::Dedicated),
+        }
+    }
+    for changed in changed_requests {
+        let rejected =
+            consume_batch_and_publish(&[changed], &[Some(resolved)], &[context]).unwrap();
+        assert_eq!(rejected.assessments.len(), 1);
+        assert_eq!(
+            rejected.assessments[0].decision,
+            Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
+        );
+        assert!(rejected.publications.is_empty());
+    }
+    let index = capacity_price_index(request, "0.5");
+    let date = ProductionPriceDate::new(2026, 12, 19).unwrap();
+    for mutate in 0..3 {
+        let mut changed = request;
+        let Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        } = changed.evidence.signal.as_mut().unwrap()
+        else {
+            unreachable!();
+        };
+        match mutate {
+            0 => *instance_type = Some(InstanceType::parse("m7i.large").unwrap()),
+            1 => *platform = Some(InstancePlatform::Windows),
+            _ => *tenancy = Some(InstanceTenancy::Dedicated),
+        }
+        assert!(matches!(
+            resolve_price(changed, &index, CAPACITY_SKU, REGION, date),
+            Err(UnpricedReason::PriceRejected | UnpricedReason::WrongSku)
+        ));
+    }
+    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(recovered.assessments.len(), 1);
+    assert!(matches!(
+        recovered.assessments[0].decision,
+        Decision::Priced(PricedComponent { quantity, amount_minor, .. })
+            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+    ));
+    assert_eq!(recovered.publications.len(), 1);
 }
 
 #[test]

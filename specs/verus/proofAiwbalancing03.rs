@@ -8,6 +8,14 @@ use wbalancing03::*;
 
 verus! {
 
+pub open spec fn m5_large_instance_type() -> InstanceType {
+    M5_LARGE_INSTANCE_TYPE
+}
+
+pub open spec fn m7i_large_instance_type() -> InstanceType {
+    M7I_LARGE_INSTANCE_TYPE
+}
+
 pub open spec fn scaled(value: u64) -> i128 {
     value as i128 * SCALE as i128
 }
@@ -88,6 +96,9 @@ pub open spec fn capacity_request(hours: i128, available: u16) -> Request {
                     total_instances: Some(4),
                     max_available_instances: Some(available),
                     unused_instance_hours: Some(hours),
+                    instance_type: Some(M5_LARGE_INSTANCE_TYPE),
+                    platform: Some(InstancePlatform::Linux),
+                    tenancy: Some(InstanceTenancy::Shared),
                 },
             ),
             protection: Protection::None,
@@ -106,6 +117,10 @@ pub open spec fn target_quote(hours: i128, amount: i128) -> Quote {
         source: AwsSource::Elbv2DescribeTargetGroups,
         unit: Unit::TargetGroupHours,
         provenance: Provenance::AwsApi(41),
+        evidence_reference: witness_evidence_reference(),
+        instance_type: None,
+        platform: None,
+        tenancy: None,
         price_provenance: Provenance::AwsPrice(91),
         quantity: hours,
         amount_minor: amount,
@@ -121,6 +136,10 @@ pub open spec fn capacity_quote(hours: i128, amount: i128) -> Quote {
         source: AwsSource::Ec2DescribeCapacityReservations,
         unit: Unit::InstanceHours,
         provenance: Provenance::AwsApi(42),
+        evidence_reference: witness_evidence_reference(),
+        instance_type: Some(M5_LARGE_INSTANCE_TYPE),
+        platform: Some(InstancePlatform::Linux),
+        tenancy: Some(InstanceTenancy::Shared),
         price_provenance: Provenance::AwsPrice(91),
         quantity: hours,
         amount_minor: amount,
@@ -179,6 +198,42 @@ fn witness_capacity_reservation() {
     assert(result.provenance == Some(Provenance::AwsApi(42)));
     assert(result.evidence_reference == witness_evidence_reference());
     assert(result.decision == component(scaled(24), scaled(12)));
+
+    let other_class = Quote { instance_type: Some(M7I_LARGE_INSTANCE_TYPE), ..quote };
+    let rejected = evaluate(request, Some(other_class));
+    assert(rejected == evaluate_spec(request, Some(other_class)));
+    assert(rejected.decision == Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch));
+    let other_platform = Quote { platform: Some(InstancePlatform::Windows), ..quote };
+    let rejected_platform = evaluate(request, Some(other_platform));
+    assert(rejected_platform == evaluate_spec(request, Some(other_platform)));
+    assert(rejected_platform.decision == Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch));
+    let other_tenancy = Quote { tenancy: Some(InstanceTenancy::Dedicated), ..quote };
+    let rejected_tenancy = evaluate(request, Some(other_tenancy));
+    assert(rejected_tenancy == evaluate_spec(request, Some(other_tenancy)));
+    assert(rejected_tenancy.decision == Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch));
+    let other_interval = Quote {
+        interval: Interval {
+            start_ms: witness_interval().start_ms + 1,
+            end_ms: witness_interval().end_ms + 1,
+            complete: true,
+        },
+        ..quote
+    };
+    let rejected_interval = evaluate(request, Some(other_interval));
+    assert(rejected_interval == evaluate_spec(request, Some(other_interval)));
+    assert(rejected_interval.decision == Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch));
+    let other_reference = Quote { evidence_reference: [92u8;32], ..quote };
+    let rejected_reference = evaluate(request, Some(other_reference));
+    assert(rejected_reference == evaluate_spec(request, Some(other_reference)));
+    assert(rejected_reference.decision == Decision::Unpriced(
+        UnpricedReason::PriceEvidenceMismatch,
+    ));
+    let other_provenance = Quote { provenance: Provenance::AwsApi(43), ..quote };
+    let rejected_provenance = evaluate(request, Some(other_provenance));
+    assert(rejected_provenance == evaluate_spec(request, Some(other_provenance)));
+    assert(rejected_provenance.decision == Decision::Unpriced(
+        UnpricedReason::PriceEvidenceMismatch,
+    ));
     assert(result.remediation == Remediation::ReviewReleaseUnusedCapacity);
 
     let wrong = Request { check: CheckId::UnattachedTargetGroup, evidence: request.evidence };

@@ -93,6 +93,67 @@ pub struct DependencyScope {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstanceType {
+    bytes: [u8; 32],
+    length: u8,
+}
+
+pub(crate) const M5_LARGE_INSTANCE_TYPE: InstanceType = InstanceType {
+    bytes: [
+        b'm', b'5', b'.', b'l', b'a', b'r', b'g', b'e', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ],
+    length: 8,
+};
+
+pub(crate) const M7I_LARGE_INSTANCE_TYPE: InstanceType = InstanceType {
+    bytes: [
+        b'm', b'7', b'i', b'.', b'l', b'a', b'r', b'g', b'e', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ],
+    length: 9,
+};
+
+impl InstanceType {
+    pub fn parse(value: &str) -> Option<Self> {
+        let length = u8::try_from(value.len()).ok()?;
+        if value.is_empty()
+            || value.len() > 32
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
+        {
+            return None;
+        }
+        let mut bytes = [0; 32];
+        for (destination, source) in bytes.iter_mut().zip(value.bytes()) {
+            *destination = source;
+        }
+        Some(Self { bytes, length })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.length)]).unwrap_or("")
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstancePlatform {
+    Linux,
+    Windows,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstanceTenancy {
+    Shared,
+    Dedicated,
+    Host,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     TargetGroup {
         max_attachments: Option<u64>,
@@ -102,6 +163,9 @@ pub enum Signal {
         total_instances: Option<u16>,
         max_available_instances: Option<u16>,
         unused_instance_hours: Option<i128>,
+        instance_type: Option<InstanceType>,
+        platform: Option<InstancePlatform>,
+        tenancy: Option<InstanceTenancy>,
     },
 }
 
@@ -142,6 +206,10 @@ pub struct Quote {
     pub source: AwsSource,
     pub unit: Unit,
     pub provenance: Provenance,
+    pub evidence_reference: [u8; 32],
+    pub instance_type: Option<InstanceType>,
+    pub platform: Option<InstancePlatform>,
+    pub tenancy: Option<InstanceTenancy>,
     pub price_provenance: Provenance,
     pub quantity: i128,
     /// P01 scaled USD units (SCALE per USD), retained under the legacy field name.
@@ -529,10 +597,28 @@ verus! {
                         }
                     }
                 }
-                Signal::CapacityReservation { total_instances, max_available_instances, unused_instance_hours } => {
-                    match (total_instances, max_available_instances, unused_instance_hours) {
-                        (None, _, _) | (_, None, _) | (_, _, None) => Err(unknown_spec(request, UnknownReason::MissingSignal)),
-                        (Some(total), Some(available), Some(hours)) => {
+                Signal::CapacityReservation {
+                    total_instances,
+                    max_available_instances,
+                    unused_instance_hours,
+                    instance_type,
+                    platform,
+                    tenancy,
+                } => {
+                    match (
+                        total_instances,
+                        max_available_instances,
+                        unused_instance_hours,
+                        instance_type,
+                        platform,
+                        tenancy,
+                    ) {
+                        (None, ..) | (_, None, ..) | (_, _, None, ..)
+                        | (_, _, _, None, ..) | (_, _, _, _, None, _)
+                        | (_, _, _, _, _, None) => {
+                            Err(unknown_spec(request, UnknownReason::MissingSignal))
+                        }
+                        (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) => {
                             let maximum = available as i128 * LOOKBACK_SCALED_HOURS;
                             if total == 0 || available > total || hours < 0 || hours > maximum {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
@@ -569,7 +655,21 @@ verus! {
     pub(crate) open spec fn quote_bindings_match_spec(validated: Validated, quote: Quote) -> bool {
         quote.subject == validated.subject && quote.interval == validated.interval
             && quote.source == validated.source && quote.unit == validated.unit
-            && quote.provenance == validated.provenance && quote.quantity == validated.quantity
+            && quote.provenance == validated.provenance
+            && quote.evidence_reference == validated.request.evidence.evidence_reference
+            && quote.instance_type == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { instance_type, .. }) => instance_type,
+                _ => None,
+            }
+            && quote.platform == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { platform, .. }) => platform,
+                _ => None,
+            }
+            && quote.tenancy == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { tenancy, .. }) => tenancy,
+                _ => None,
+            }
+            && quote.quantity == validated.quantity
     }
     pub(crate) open spec fn decide_spec(validated: Validated, quote: Option<Quote>) -> Assessment {
         if validated.request.evidence.protection != Protection::None {
@@ -751,11 +851,17 @@ fn validate_complete(
             total_instances,
             max_available_instances,
             unused_instance_hours,
+            instance_type,
+            platform,
+            tenancy,
         } => {
-            let (Some(total), Some(available), Some(hours)) = (
+            let (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) = (
                 total_instances,
                 max_available_instances,
                 unused_instance_hours,
+                instance_type,
+                platform,
+                tenancy,
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
@@ -834,6 +940,22 @@ fn quote_bindings_match(validated: &Validated, quote: Quote) -> bool {
         && quote.source == validated.source
         && quote.unit == validated.unit
         && quote.provenance == validated.provenance
+        && quote.evidence_reference == validated.request.evidence.evidence_reference
+        && quote.instance_type
+            == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { instance_type, .. }) => instance_type,
+                _ => None,
+            }
+        && quote.platform
+            == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { platform, .. }) => platform,
+                _ => None,
+            }
+        && quote.tenancy
+            == match validated.request.evidence.signal {
+                Some(Signal::CapacityReservation { tenancy, .. }) => tenancy,
+                _ => None,
+            }
         && quote.quantity == validated.quantity
 }
 

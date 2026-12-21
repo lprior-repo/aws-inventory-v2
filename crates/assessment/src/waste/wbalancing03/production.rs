@@ -11,7 +11,10 @@ use crate::prices::p01::{
     Currency, DecimalScaled, PriceDate as ProductionPriceDate, Rate, Unit as ProductionUnit,
     UsageQuantity, price_quantity,
 };
-use crate::prices::p02::PriceIndex;
+use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p04::{
+    EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, price_ec2_hours,
+};
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -31,6 +34,12 @@ pub struct PriceIdentity {
     pub source: AwsSource,
     pub unit: Unit,
     pub region: u64,
+    pub interval: Interval,
+    pub provenance: Provenance,
+    pub evidence_reference: [u8; 32],
+    pub instance_type: Option<InstanceType>,
+    pub platform: Option<InstancePlatform>,
+    pub tenancy: Option<InstanceTenancy>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +78,9 @@ pub fn resolve_price(
     }
     if at > index.source_date() {
         return Err(UnpricedReason::PriceDateMismatch);
+    }
+    if let Some(signal @ Signal::CapacityReservation { .. }) = request.evidence.signal {
+        return resolve_capacity_price(request, validated, index, sku, at, signal);
     }
     let (expected_service, expected_usage_suffix) = match validated.request.check {
         CheckId::UnattachedTargetGroup => ("AWSELB", "TargetGroup-Hours"),
@@ -138,6 +150,12 @@ pub fn resolve_price(
             source: validated.source,
             unit: validated.unit,
             region: validated.subject.region,
+            interval: validated.interval,
+            provenance: validated.provenance,
+            evidence_reference: request.evidence.evidence_reference,
+            instance_type: None,
+            platform: None,
+            tenancy: None,
         },
         quantity: validated.quantity,
         rate,
@@ -145,6 +163,85 @@ pub fn resolve_price(
     })
 }
 
+fn resolve_capacity_price(
+    request: Request,
+    validated: Validated,
+    index: &PriceIndex,
+    sku: &str,
+    at: ProductionPriceDate,
+    signal: Signal,
+) -> Result<ProductionPrice, UnpricedReason> {
+    let Signal::CapacityReservation {
+        instance_type: Some(instance_type),
+        platform: Some(platform),
+        tenancy: Some(tenancy),
+        ..
+    } = signal
+    else {
+        return Err(UnpricedReason::PriceEvidenceMismatch);
+    };
+    let platform_query = match platform {
+        InstancePlatform::Linux => Platform::Linux,
+        InstancePlatform::Windows => Platform::Windows,
+    };
+    let ec2_price = price_ec2_hours(
+        index,
+        Ec2Query {
+            partition: Partition::Aws,
+            family: EC2_FAMILY,
+            instance_type: instance_type.as_str(),
+            platform: platform_query,
+            region: index.region(),
+            operating_system: match platform {
+                InstancePlatform::Linux => OperatingSystem::Linux,
+                InstancePlatform::Windows => OperatingSystem::Windows,
+            },
+            tenancy: match tenancy {
+                InstanceTenancy::Shared => Tenancy::Shared,
+                InstanceTenancy::Dedicated => Tenancy::Dedicated,
+                InstanceTenancy::Host => Tenancy::Host,
+            },
+            license_model: match platform {
+                InstancePlatform::Linux => LicenseModel::NoLicenseRequired,
+                InstancePlatform::Windows => LicenseModel::LicenseIncluded,
+            },
+            hours: UsageQuantity::new(
+                ProductionUnit::Hours,
+                DecimalScaled::from_scaled(validated.quantity),
+            )
+            .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
+            currency: Currency::USD,
+            at: PriceInstant::midnight(at),
+        },
+    )
+    .map_err(|_| UnpricedReason::PriceRejected)?;
+    if ec2_price.offer().sku() != sku {
+        return Err(UnpricedReason::WrongSku);
+    }
+    let rate = ec2_price
+        .rate()
+        .as_rate()
+        .ok_or(UnpricedReason::PriceRejected)?;
+    Ok(ProductionPrice {
+        identity: PriceIdentity {
+            check: request.check,
+            subject: validated.subject,
+            scope: validated.subject.scope,
+            source: validated.source,
+            unit: validated.unit,
+            region: validated.subject.region,
+            interval: validated.interval,
+            provenance: validated.provenance,
+            evidence_reference: request.evidence.evidence_reference,
+            instance_type: Some(instance_type),
+            platform: Some(platform),
+            tenancy: Some(tenancy),
+        },
+        quantity: validated.quantity,
+        rate,
+        source_sha256: *index.source_sha256(),
+    })
+}
 fn identity_hash(identity: &str) -> u64 {
     identity
         .as_bytes()
@@ -181,6 +278,15 @@ pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
     if validated.request.evidence.protection != Protection::None {
         return unpriced(&validated, UnpricedReason::ProtectionActive);
     }
+    let (instance_type, platform, tenancy) = match validated.request.evidence.signal {
+        Some(Signal::CapacityReservation {
+            instance_type,
+            platform,
+            tenancy,
+            ..
+        }) => (instance_type, platform, tenancy),
+        _ => (None, None, None),
+    };
     let identity = PriceIdentity {
         check: validated.request.check,
         subject: validated.subject,
@@ -188,6 +294,12 @@ pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
         source: validated.source,
         unit: validated.unit,
         region: validated.subject.region,
+        interval: validated.interval,
+        provenance: validated.provenance,
+        evidence_reference: validated.request.evidence.evidence_reference,
+        instance_type,
+        platform,
+        tenancy,
     };
     if price.identity != identity || price.quantity != validated.quantity {
         return unpriced(&validated, UnpricedReason::PriceEvidenceMismatch);
@@ -212,6 +324,10 @@ pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
         source: validated.source,
         unit: validated.unit,
         provenance: validated.provenance,
+        evidence_reference: validated.request.evidence.evidence_reference,
+        instance_type,
+        platform,
+        tenancy,
         price_provenance: Provenance::AwsPrice(source_authority(price.source_sha256)),
         quantity: validated.quantity,
         // P01 stores SCALE units per USD; publish performs exact micro-USD conversion.

@@ -57,17 +57,27 @@ Input(check, quantity, peak, amount) ==
      subject_scope |-> 77, subject_region |-> 1,
      subject_account |-> DefaultAccount, subject_resource |-> DefaultResource,
      interval_present |-> TRUE, interval_complete |-> TRUE, interval_lookback |-> TRUE,
+     interval_start |-> 1000, interval_end |-> 2000, interval_is_complete |-> TRUE,
      source_present |-> TRUE, source |-> ExpectedSource(check),
      unit_present |-> TRUE, unit |-> ExpectedUnit(check),
      provenance_present |-> TRUE, provenance_valid |-> TRUE,
+     api_observation |-> IF check = TargetID THEN 41 ELSE 42,
      scope_present |-> TRUE, scope_complete |-> TRUE, scope_match |-> TRUE,
      signal_present |-> TRUE, quantity_present |-> TRUE, peak_present |-> TRUE,
+     instance_type_present |-> TRUE, platform_present |-> TRUE, tenancy_present |-> TRUE,
+     instance_type |-> "m5.large", platform |-> "linux", tenancy |-> "shared",
      quantity |-> quantity, peak |-> peak, protection |-> "none",
      price_present |-> TRUE, price_provenance_valid |-> TRUE,
      price_check |-> check, price_subject |-> SubjectID(check), price_scope |-> 77,
      price_source |-> ExpectedSource(check), price_unit |-> ExpectedUnit(check),
      price_region |-> 1, price_account |-> DefaultAccount, price_resource |-> DefaultResource,
      price_quantity |-> quantity, amount |-> amount,
+     price_instance_type |-> "m5.large", price_platform |-> "linux", price_tenancy |-> "shared",
+     price_interval_start |-> 1000, price_interval_end |-> 2000,
+     price_interval_is_complete |-> TRUE,
+     price_api_observation |-> IF check = TargetID THEN 41 ELSE 42,
+     price_evidence_reference |-> 17,
+     price_evidence_provenance_kind |-> "aws-api",
      projection_identity_match |-> TRUE,
      evidence_reference |-> 17, projected_evidence_reference |-> 17,
      publication_evidence_reference |-> 17]
@@ -96,6 +106,19 @@ BadQuote == [TargetAt EXCEPT !.price_region = 2]
 BadAccount == [TargetAt EXCEPT !.price_account = OtherAccount]
 BadResource == [TargetAt EXCEPT !.price_resource = OtherResource]
 BadPriceQuantity == [TargetAt EXCEPT !.price_quantity = TargetThreshold + 1]
+BadInstanceType == [CapacityInput EXCEPT !.price_instance_type = "m7i.large"]
+BadPlatform == [CapacityInput EXCEPT !.price_platform = "windows"]
+BadTenancy == [CapacityInput EXCEPT !.price_tenancy = "dedicated"]
+NoInstanceType == [CapacityInput EXCEPT !.instance_type_present = FALSE]
+NoPlatform == [CapacityInput EXCEPT !.platform_present = FALSE]
+NoTenancy == [CapacityInput EXCEPT !.tenancy_present = FALSE]
+BadObservationInterval == [CapacityInput EXCEPT !.price_interval_start = 1001]
+BadApiProvenance == [CapacityInput EXCEPT !.price_api_observation = 43]
+BadEvidenceProvenanceKind == [CapacityInput EXCEPT !.price_evidence_provenance_kind = "estimated"]
+BadSourceEvidenceReference == [CapacityInput EXCEPT !.price_evidence_reference = 18]
+BadTargetInterval == [TargetInput EXCEPT !.price_interval_end = 2001]
+BadTargetApiProvenance == [TargetInput EXCEPT !.price_api_observation = 43]
+BadTargetEvidenceReference == [TargetInput EXCEPT !.price_evidence_reference = 18]
 BadProjectionIdentity == [TargetInput EXCEPT !.projection_identity_match = FALSE]
 BadEvidenceReference == [TargetInput EXCEPT !.projected_evidence_reference = 18]
 ForeignEvidenceReference == [TargetInput EXCEPT !.publication_evidence_reference = 18]
@@ -109,7 +132,12 @@ AllInputs == {TargetInput, CapacityInput, TargetBelow, TargetAt, TargetAbove,
     CapacityBelow, CapacityAt, CapacityAbove, CapacityAtAvailableMaximum, ExcessiveCapacity,
     NoInterval, NoSubject, NoScope, ActiveTarget, ActiveCapacity, ZeroTarget, ConflictCapacity,
     ProtectedTarget, WrongKind, MissingPrice, BadQuote, BadAccount, BadResource,
-    BadPriceQuantity, BadProjectionIdentity, BadEvidenceReference, ForeignEvidenceReference,
+    BadPriceQuantity, BadInstanceType, BadPlatform, BadTenancy,
+    NoInstanceType, NoPlatform, NoTenancy,
+    BadObservationInterval, BadApiProvenance, BadSourceEvidenceReference,
+    BadEvidenceProvenanceKind,
+    BadTargetInterval, BadTargetApiProvenance, BadTargetEvidenceReference,
+    BadProjectionIdentity, BadEvidenceReference, ForeignEvidenceReference,
     CrossAccountTarget, NonUnitTarget, FractionalTarget, ZeroAmount}
 Amounts == {0} \cup {input.amount : input \in AllInputs}
 
@@ -121,8 +149,10 @@ RequiredPresent(input) ==
     /\ input.provenance_present
     /\ input.scope_present
     /\ input.signal_present
-    /\ input.quantity_present
-    /\ input.peak_present
+     /\ input.quantity_present
+     /\ input.peak_present
+     /\ (input.check # CapacityID \/
+         (input.instance_type_present /\ input.platform_present /\ input.tenancy_present))
 
 Eligible(input) ==
     /\ input.subject_kind = ExpectedKind(input.check)
@@ -137,10 +167,20 @@ PriceIdentityMatches(input) ==
     /\ input.price_scope = input.subject_scope
     /\ input.price_source = input.source
     /\ input.price_unit = input.unit
-    /\ input.price_region = input.subject_region
-    /\ input.price_account = input.subject_account
-    /\ input.price_resource = input.subject_resource
-    /\ input.price_quantity = input.quantity
+     /\ input.price_region = input.subject_region
+     /\ input.price_account = input.subject_account
+     /\ input.price_resource = input.subject_resource
+     /\ input.price_quantity = input.quantity
+     /\ input.price_interval_start = input.interval_start
+     /\ input.price_interval_end = input.interval_end
+     /\ input.price_interval_is_complete = input.interval_is_complete
+     /\ input.price_api_observation = input.api_observation
+     /\ input.price_evidence_provenance_kind = "aws-api"
+     /\ input.price_evidence_reference = input.evidence_reference
+     /\ (input.check # CapacityID \/
+         (input.price_instance_type = input.instance_type
+          /\ input.price_platform = input.platform
+          /\ input.price_tenancy = input.tenancy))
 PriceValid(input) ==
     /\ input.price_present
     /\ input.price_provenance_valid
@@ -312,6 +352,19 @@ EvidenceTypes ==
         /\ input.price_account \in Accounts
         /\ input.price_resource \in Resources
         /\ input.price_quantity \in Quantities
+        /\ input.instance_type \in STRING
+        /\ input.platform \in STRING
+        /\ input.tenancy \in STRING
+        /\ input.price_instance_type \in STRING
+        /\ input.price_platform \in STRING
+        /\ input.price_tenancy \in STRING
+        /\ input.interval_start \in Nat
+        /\ input.interval_end \in Nat
+        /\ input.price_interval_start \in Nat
+        /\ input.price_interval_end \in Nat
+        /\ input.api_observation \in Nat
+        /\ input.price_api_observation \in Nat
+        /\ input.price_evidence_reference \in EvidenceReferences
         /\ input.amount \in Amounts
     /\ Quantities \subseteq Int
 
@@ -362,6 +415,19 @@ PriceIdentityBound ==
     /\ Decision(BadAccount).classification = "unpriced"
     /\ Decision(BadResource).classification = "unpriced"
     /\ Decision(BadPriceQuantity).classification = "unpriced"
+    /\ Decision(BadInstanceType).classification = "unpriced"
+    /\ Decision(BadPlatform).classification = "unpriced"
+    /\ Decision(BadTenancy).classification = "unpriced"
+    /\ Decision(BadObservationInterval).classification = "unpriced"
+    /\ Decision(BadApiProvenance).classification = "unpriced"
+    /\ Decision(BadEvidenceProvenanceKind).classification = "unpriced"
+    /\ Decision(BadSourceEvidenceReference).classification = "unpriced"
+    /\ Decision(BadTargetInterval).classification = "unpriced"
+    /\ Decision(BadTargetApiProvenance).classification = "unpriced"
+    /\ Decision(BadTargetEvidenceReference).classification = "unpriced"
+    /\ Decision(NoInstanceType).classification = "unknown"
+    /\ Decision(NoPlatform).classification = "unknown"
+    /\ Decision(NoTenancy).classification = "unknown"
     /\ \A input \in AllInputs :
         Decision(input).classification = "priced" => PriceIdentityMatches(input)
 
