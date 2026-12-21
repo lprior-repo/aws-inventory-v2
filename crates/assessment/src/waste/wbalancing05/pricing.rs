@@ -23,9 +23,6 @@ use super::core::{
 #[cfg(not(any(inventory_verus, flux)))]
 use std::vec::Vec;
 
-#[cfg(test)]
-use inventory_fleet_core::Partition;
-
 const AWS_ELB_SERVICE: &str = "AWSELB";
 const LOAD_BALANCER_USAGE: &str = "LoadBalancerUsage";
 
@@ -132,7 +129,7 @@ pub fn proven_price<S: Copy>(
         return Err(ProvenPriceError::InvalidInterval);
     }
     if !observation.region.matches(index.region().as_str())
-        || query.region.as_str() != observation.region.as_str()
+        || !observation.region.matches(query.region.as_str())
     {
         return Err(ProvenPriceError::RegionMismatch);
     }
@@ -165,7 +162,10 @@ pub fn proven_price<S: Copy>(
     let indexed_rate = resolved.rate();
     if !has_dimension(offer, "servicecode", AWS_ELB_SERVICE)
         || !has_dimension(offer, "usagetype", usage)
-        || !has_dimension(offer, "regionCode", index.region().as_str())
+        || !offer
+            .dimensions()
+            .iter()
+            .any(|(key, value)| key == "regionCode" && observation.region.matches(value))
         || indexed_rate.dimension_code() != query.dimension_code
         || indexed_rate.term_type() != "OnDemand"
     {
@@ -278,7 +278,11 @@ pub fn assess_priced_report<S: Copy + Ord>(
             };
             if matches_product("servicecode", AWS_ELB_SERVICE)
                 && matches_product("usagetype", usage)
-                && matches_product("regionCode", index.region().as_str())
+                && offer.dimensions().iter().any(|(key, value)| {
+                    key == "regionCode"
+                        && RegionBinding::from_region(index.region())
+                            .is_some_and(|region| region.matches(value))
+                })
             {
                 if candidate.is_some() {
                     candidate = None;
@@ -335,13 +339,6 @@ pub fn assess_priced_report<S: Copy + Ord>(
         }
     }
     assess_report(observations, &prices)
-}
-
-/// Ingest an offer file for consumers that do not already own a PriceIndex.
-/// Keeping this as a separate step makes the source bytes and digest explicit.
-#[cfg(test)]
-fn test_index(region: Region, source: &[u8]) -> PriceIndex {
-    ingest_offer_file(Partition::Aws, region, source).expect("valid AWS offer fixture")
 }
 
 #[allow(dead_code)]

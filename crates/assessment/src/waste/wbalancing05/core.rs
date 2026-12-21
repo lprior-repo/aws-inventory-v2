@@ -162,26 +162,28 @@ impl RegionBinding {
             return None;
         }
         let mut region = [0; 64];
-        region[..bytes.len()].copy_from_slice(bytes);
+        region.get_mut(..bytes.len())?.copy_from_slice(bytes);
         Some(Self {
             bytes: region,
-            length: bytes.len() as u8,
+            length: u8::try_from(bytes.len()).ok()?,
         })
     }
 
     pub fn as_str(&self) -> &str {
-        // Construction only accepts ASCII, hence these bytes are valid UTF-8.
-        std::str::from_utf8(&self.bytes[..self.length as usize]).expect("ASCII region")
+        self.bytes
+            .get(..usize::from(self.length))
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
     }
 
     pub(crate) fn matches(&self, value: &str) -> bool {
         let value = value.as_bytes();
-        self.length as usize == value.len()
+        let length = usize::from(self.length);
+        length == value.len()
             && self
                 .bytes
-                .iter()
-                .zip(value)
-                .all(|(left, right)| left == right)
+                .get(..length)
+                .is_some_and(|region| region == value)
     }
 }
 
@@ -282,7 +284,11 @@ fn utc_date(milliseconds: i128) -> Option<RateDate> {
     if year < 0 || year > 65_535 || month < 0 || month > 255 || day < 0 || day > 255 {
         return None;
     }
-    Some(RateDate::new(year as u16, month as u8, day as u8))
+    Some(RateDate::new(
+        u16::try_from(year).ok()?,
+        u8::try_from(month).ok()?,
+        u8::try_from(day).ok()?,
+    ))
 }
 
 /// Return the first and last UTC dates covered by a half-open interval.
@@ -294,7 +300,8 @@ fn interval_dates(interval: &Interval) -> Option<(RateDate, RateDate)> {
         return None;
     }
     let start = utc_date(interval.start_ms)?;
-    let end = utc_date((interval.end_ms - 1) as i128)?;
+    let end_millis = interval.end_ms.checked_sub(1)?;
+    let end = utc_date(end_millis)?;
     Some((start, end))
 }
 
@@ -427,9 +434,10 @@ impl CheckId {
     }
 
     pub const fn policy(self) -> Policy {
+        let [listener, duplicate] = POLICIES;
         match self {
-            Self::UnreferencedSharedListener => POLICIES[0],
-            Self::DuplicateOverlappingLoadBalancer => POLICIES[1],
+            Self::UnreferencedSharedListener => listener,
+            Self::DuplicateOverlappingLoadBalancer => duplicate,
         }
     }
 
@@ -960,8 +968,9 @@ pub fn assess_batch<S: Copy + Ord>(
     }
     let mut items = Vec::new();
     for (index, observation) in observations.iter().enumerate() {
-        if observations[..index]
+        if observations
             .iter()
+            .take(index)
             .any(|prior| same_key(prior, observation))
         {
             continue;
