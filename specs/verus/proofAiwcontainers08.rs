@@ -516,4 +516,4 @@ fn witness_negative_threshold_expired_not_assessed() -> (out: Classification)
 fn main() {
 }
 
-} // verus!
+}
