@@ -46,6 +46,9 @@ pub const DYNAMODB_TABLE_KIND: &str = "AWS::DynamoDB::Table";
 const MONTHLY_HOURS: i128 = 720;
 
 #[cfg(not(inventory_verus))]
+mod flux_core;
+
+#[cfg(not(inventory_verus))]
 impl CheckId {
     /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
@@ -433,18 +436,46 @@ pub fn classify(
     result
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (cost > 0 && cost >= threshold),
+))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[v: v == (cost > 0 && cost >= threshold)]))]
+fn threshold_classification_reached(cost: i128, threshold: i128) -> bool {
+    #[cfg(inventory_verus)]
+    {
+        cost > 0 && cost >= threshold
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::threshold_reached(cost, threshold)
+    }
+}
+
 fn excess_units(ev: &DynamoDbEvidence) -> Option<i128> {
-    let read = if ev.read_min_capacity > ev.read_demand_floor {
-        ev.read_min_capacity - ev.read_demand_floor
-    } else {
-        0
-    };
-    let write = if ev.write_min_capacity > ev.write_demand_floor {
-        ev.write_min_capacity - ev.write_demand_floor
-    } else {
-        0
-    };
-    read.checked_add(write)
+    #[cfg(inventory_verus)]
+    {
+        let read = if ev.read_min_capacity > ev.read_demand_floor {
+            ev.read_min_capacity - ev.read_demand_floor
+        } else {
+            0
+        };
+        let write = if ev.write_min_capacity > ev.write_demand_floor {
+            ev.write_min_capacity - ev.write_demand_floor
+        } else {
+            0
+        };
+        read.checked_add(write)
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::excess_capacity_units(
+            ev.read_min_capacity,
+            ev.read_demand_floor,
+            ev.write_min_capacity,
+            ev.write_demand_floor,
+        )
+    }
 }
 
 fn classify_premium(
@@ -484,10 +515,18 @@ fn classify_premium(
     }
     // Savings are projected to a fixed 30-day month, not reported for an
     // arbitrary observation-window duration.
-    let Some(monthly_units) = excess.checked_mul(MONTHLY_HOURS) else {
-        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    #[cfg(inventory_verus)]
+    let premium = {
+        let Some(monthly_units) = excess.checked_mul(MONTHLY_HOURS) else {
+            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+        };
+        let Some(premium) = monthly_units.checked_mul(rate) else {
+            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+        };
+        premium
     };
-    let Some(premium) = monthly_units.checked_mul(rate) else {
+    #[cfg(not(inventory_verus))]
+    let Some(premium) = flux_core::monthly_capacity_premium(excess, rate) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if premium <= 0 {
@@ -527,23 +566,38 @@ fn classify_billing(ev: DynamoDbEvidence, policy: DynamoDbPolicy) -> Classificat
     if ev.provisioned_rate_micros_per_request < 0 || ev.on_demand_rate_micros_per_request < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidEvidence);
     }
-    let Some(rate_delta) = ev
+    #[cfg(inventory_verus)]
+    let rate_delta = ev
         .provisioned_rate_micros_per_request
-        .checked_sub(ev.on_demand_rate_micros_per_request)
-    else {
+        .checked_sub(ev.on_demand_rate_micros_per_request);
+    #[cfg(not(inventory_verus))]
+    let rate_delta = flux_core::rate_delta(
+        ev.provisioned_rate_micros_per_request,
+        ev.on_demand_rate_micros_per_request,
+    );
+    let Some(rate_delta) = rate_delta else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if rate_delta <= 0 {
         return Classification::NotEligible;
     }
-    let Some(interval_cost) = rate_delta.checked_mul(ev.provisioned_request_units) else {
+    #[cfg(inventory_verus)]
+    let interval_cost = rate_delta.checked_mul(ev.provisioned_request_units);
+    #[cfg(not(inventory_verus))]
+    let interval_cost = flux_core::billing_interval_cost(rate_delta, ev.provisioned_request_units);
+    let Some(interval_cost) = interval_cost else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    let Some(monthly_numerator) = interval_cost.checked_mul(MONTHLY_HOURS) else {
+    #[cfg(inventory_verus)]
+    let monthly_delta = interval_cost
+        .checked_mul(MONTHLY_HOURS)
+        .map(|monthly_numerator| monthly_numerator / ev.interval_hours);
+    #[cfg(not(inventory_verus))]
+    let monthly_delta = flux_core::monthly_billing_delta(interval_cost, ev.interval_hours);
+    let Some(monthly_delta) = monthly_delta else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     // Integer micros are rounded down conservatively when extrapolation is fractional.
-    let monthly_delta = monthly_numerator / ev.interval_hours;
     if monthly_delta <= 0 {
         return Classification::NotEligible;
     }
@@ -552,26 +606,30 @@ fn classify_billing(ev: DynamoDbEvidence, policy: DynamoDbPolicy) -> Classificat
 
 #[cfg(not(inventory_verus))]
 fn billing_evidence_shape_valid(ev: &DynamoDbEvidence, policy: &DynamoDbPolicy) -> bool {
-    ev.interval_hours > 0
-        && ev.dependency_scope > 0
-        && ev.age_days >= 0
-        && policy.billing_delta_threshold >= 0
+    flux_core::billing_shape_valid(
+        ev.interval_hours,
+        ev.dependency_scope,
+        ev.age_days,
+        policy.billing_delta_threshold,
+    )
 }
 
 #[cfg(not(inventory_verus))]
 fn evidence_shape_valid(ev: &DynamoDbEvidence, policy: &DynamoDbPolicy) -> bool {
-    ev.interval_hours > 0
-        && ev.dependency_scope > 0
-        && ev.read_min_capacity >= 0
-        && ev.write_min_capacity >= 0
-        && ev.read_demand_floor >= 0
-        && ev.write_demand_floor >= 0
-        && ev.provisioned_request_units >= 0
-        && ev.on_demand_request_units >= 0
-        && ev.age_days >= 0
-        && policy.retention_days >= 0
-        && policy.minimum_premium_threshold >= 0
-        && policy.billing_delta_threshold >= 0
+    flux_core::premium_shape_valid(
+        ev.interval_hours,
+        ev.dependency_scope,
+        ev.read_min_capacity,
+        ev.write_min_capacity,
+        ev.read_demand_floor,
+        ev.write_demand_floor,
+        ev.provisioned_request_units,
+        ev.on_demand_request_units,
+        ev.age_days,
+        policy.retention_days,
+        policy.minimum_premium_threshold,
+        policy.billing_delta_threshold,
+    )
 }
 
 /// Deterministic pure threshold decision; the caller has proven positivity.
@@ -580,7 +638,7 @@ fn evidence_shape_valid(ev: &DynamoDbEvidence, policy: &DynamoDbPolicy) -> bool 
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if threshold_classification_reached(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
