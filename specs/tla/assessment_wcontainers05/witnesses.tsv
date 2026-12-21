@@ -1,0 +1,2 @@
+ContainersWaste.orphan-id.expect-violation.cfg	12	Invariant OrphanPolicyIdPreserved is violated.
+ContainersWaste.service-id.expect-violation.cfg	12	Invariant ServicePolicyIdPreserved is violated.

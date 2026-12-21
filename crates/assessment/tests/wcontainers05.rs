@@ -361,6 +361,94 @@ fn priced_batch_report_preserves_policy_amounts_and_typed_observation_evidence()
 }
 
 #[test]
+fn isolated_report_results_keep_each_policy_id_and_priced_components() {
+    let task_report = assess_report(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert_eq!(task_report.items.len(), 1);
+    assert_eq!(
+        task_report.items[0].policy_id,
+        "wcontainers05.orphaned_fargate_task"
+    );
+    assert_eq!(task_report.items[0].observation, orphan_task());
+    assert_eq!(
+        task_report.items[0].evidence_source,
+        "ecs:ListTasks+DescribeTasks+complete-service-scope"
+    );
+    assert_eq!(
+        task_report.items[0].decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 1_440_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: Some(720_000_000),
+            currency: "USD",
+            projection_seconds: 30 * 24 * 60 * 60,
+            remediation: "review ownership and stop the standalone task",
+        }
+    );
+
+    let service_report = assess_report(&[service()], &[PRICE], NOW).unwrap();
+    assert_eq!(service_report.items.len(), 1);
+    assert_eq!(
+        service_report.items[0].policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
+    assert_eq!(service_report.items[0].observation, service());
+    assert_eq!(
+        service_report.items[0].evidence_source,
+        "ecs:DescribeServices+cloudwatch:CPUUtilization"
+    );
+    assert_eq!(
+        service_report.items[0].decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 720_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: None,
+            currency: "USD",
+            projection_seconds: 30 * 24 * 60 * 60,
+            remediation: "review and deploy the evidenced lower service CPU allocation",
+        }
+    );
+}
+
+#[test]
+fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() {
+    let duplicate = assess_report(&[service(), service()], &[PRICE], NOW).unwrap();
+    assert_eq!(duplicate.items.len(), 1);
+    assert_eq!(
+        duplicate.items[0].policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
+    assert_eq!(duplicate.items[0].observation, service());
+    assert!(matches!(
+        duplicate.items[0].decision,
+        Decision::Projected { .. }
+    ));
+    assert!(duplicate.total_projected_savings_micro_usd > 0);
+
+    let Observation::EcsServiceCpu(mut changed_service) = service() else {
+        unreachable!()
+    };
+    changed_service.mean_cpu_percent = Some(18);
+    let changed_service = Observation::EcsServiceCpu(changed_service);
+    for observations in [[service(), changed_service], [changed_service, service()]] {
+        let conflict = assess_report(&observations, &[PRICE], NOW).unwrap();
+        assert_eq!(conflict.items.len(), 1);
+        assert_eq!(
+            conflict.items[0].policy_id,
+            "wcontainers05.underutilized_ecs_cpu"
+        );
+        assert_eq!(
+            conflict.items[0].evidence_source,
+            "ecs:DescribeServices+cloudwatch:CPUUtilization"
+        );
+        assert_eq!(
+            conflict.items[0].decision,
+            Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
+        );
+        assert_eq!(conflict.total_projected_savings_micro_usd, 0);
+    }
+}
+
+#[test]
 fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
     let task_ok = assess_report(&[orphan_task(), orphan_task()], &[], NOW).unwrap();
     assert_eq!(task_ok.items.len(), 1);

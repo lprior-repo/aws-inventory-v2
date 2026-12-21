@@ -153,6 +153,29 @@ ZeroTargetCpu ==
     /\ phase' = "zero-target"
     /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
+OrphanIdMisboundWitness ==
+    /\ phase = "empty"
+    /\ taskEvidence = "valid"
+    /\ taskSignal = "eligible"
+    /\ priceEvidence = "valid"
+    /\ result' = "priced"
+    /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
+    /\ phase' = "orphan-id-misbound-witness"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+
+ServiceIdMisboundWitness ==
+    /\ phase = "empty"
+    /\ serviceEvidence = "valid"
+    /\ serviceSignal = "eligible"
+    /\ priceEvidence = "valid"
+    /\ result' = "priced"
+    /\ published' = {"wcontainers05.orphaned_fargate_task"}
+    /\ phase' = "service-id-misbound-witness"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+
+OrphanIdWitnessSpec == Init /\ [][Next \/ OrphanIdMisboundWitness]_vars
+ServiceIdWitnessSpec == Init /\ [][Next \/ ServiceIdMisboundWitness]_vars
+
 Next == RejectAttachedTask
     \/ RejectActiveService
     \/ ObserveValid
@@ -170,7 +193,7 @@ Next == RejectAttachedTask
     \/ ZeroTargetCpu
 
 TypeOK ==
-    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service"}
+    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service", "orphan-id-misbound-witness", "service-id-misbound-witness"}
     /\ taskSignal \in {"eligible", "attached"}
     /\ serviceSignal \in {"eligible", "active-deployment", "unknown"}
     /\ result \in {"none", "priced", "unknown", "no-match"}
@@ -193,6 +216,9 @@ RecoveredServiceClassifierEligible == phase = "recovered-service" => serviceSign
 ActiveCounterexampleExcluded == phase = "counterexample" => serviceSignal = "active-deployment" /\ result = "no-match" /\ published = {}
 ZeroReducibleCpuExcluded == phase = "zero-reducible" => result = "no-match" /\ published = {}
 ZeroTargetCpuExcluded == phase = "zero-target" => result = "no-match" /\ published = {}
+OrphanPolicyIdPreserved == phase = "orphan-id-misbound-witness" => published = {"wcontainers05.orphaned_fargate_task"}
+ServicePolicyIdPreserved == phase = "service-id-misbound-witness" => published = {"wcontainers05.underutilized_ecs_cpu"}
+
 
 Spec == Init /\ [][Next]_vars
 ====
