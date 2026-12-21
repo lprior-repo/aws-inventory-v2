@@ -1359,7 +1359,6 @@ proptest! {
             (0_u16..=1000, any::<bool>(), any::<bool>(), any::<bool>()),
             0..=8,
         ),
-        duplicate_group in any::<bool>(),
     ) {
         let resource = key().map_err(|error| TestCaseError::fail(error.to_string()))?;
         let source = b"logs://generated-duplicate";
@@ -1399,11 +1398,11 @@ proptest! {
                 billed_gb_month: Some(i128::from(*gb)),
             })
             .collect();
-        // Put a non-primary destination first, independent of random data or seed.
+        // Put a non-primary destination first and force its quantity to differ from the minimum-ID primary.
         destinations.reverse();
-        if duplicate_group && destinations.len() > 1 {
-            destinations[1].group_id = destinations[0].group_id;
-        }
+        destinations[0].billed_gb_month = Some(2);
+        let last = destinations.len() - 1;
+        destinations[last].billed_gb_month = Some(1);
         let next_group = destinations.len() as i128 + 1;
         destinations.extend(decoys.iter().enumerate().map(
             |(index, (gb, billed, matching_fingerprint, matching_period))| {
