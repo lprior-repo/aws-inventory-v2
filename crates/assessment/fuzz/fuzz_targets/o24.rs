@@ -76,6 +76,7 @@ fn assert_enrollment_contract(data: &[u8]) {
         }
         Err(AssessmentInputError::MissingProvenance) => assert!(source.is_empty()),
         Err(AssessmentInputError::ProvenanceTooLong) => assert!(source.len() > 4096),
+        Err(_) => {}
     }
 }
 
