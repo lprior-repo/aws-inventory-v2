@@ -1,15 +1,3 @@
-//! wbackup01 — Backup waste checks: `backup.old_manual_db_snapshot` and
-//! `backup.unreferenced_ebs_snapshot`.
-//!
-//! Pure, deterministic, table-driven; no I/O. Each check isolates one subject:
-//! an RDS snapshot only ever matches the old-manual check and an EBS snapshot
-//! only ever matches the unreferenced check, so exactly one check ID, one
-//! evidence summary and one explicit economic effect are emitted per subject.
-//! Missing or partial evidence yields [`Disposition::NotAssessed`], never a
-//! zero, a negative, or a savings claim. These checks are cleanup-recommendation
-//! findings only: the economic effect is [`EconomicEffect::NoEconomicClaim`]
-//! with an explicit reason, never an asserted saving.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -21,14 +9,9 @@ use crate::report::csv::savings::BillingPeriod;
 #[path = "wbackup01/flux_core.rs"]
 mod flux_core;
 
-// =====================================================================
-// Verus specifications for the shared pure decision below. The same exec
-// functions are compiled by Cargo and called by specs/verus/proofWbackup01.rs.
-// =====================================================================
 #[cfg(inventory_verus)]
 verus! {
 
-/// Stable check IDs — one per backup waste check owned by this slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     OldManualDbSnapshot,
@@ -42,8 +25,6 @@ pub open spec fn check_id_literal_spec(check: CheckId) -> Seq<u8> {
     }
 }
 
-/// Every source observation carries an explicit state; absent or partial is
-/// never interpreted as zero, idle, unreferenced or stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed<T> {
     Known(T),
@@ -59,8 +40,6 @@ pub enum ProtectionState {
     RetainedPolicy,
 }
 
-/// Strict versioned policy constant: a manual DB snapshot is old at exactly
-/// this age in UTC days or above.
 pub const OLD_SNAPSHOT_AGE_DAYS: i64 = 91;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,8 +233,6 @@ pub struct PreviousPublication {
     pub already_conflicting: bool,
 }
 
-/// RDS old-manual specification of the shared decision: observation
-/// timestamps, invalid age, manual flag, age threshold, protection state.
 pub open spec fn classify_old_manual_spec(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -301,9 +278,6 @@ pub open spec fn classify_old_manual_spec(
     }
 }
 
-/// EBS unreferenced specification of the shared decision: observation
-/// timestamps, invalid age, age threshold, dependency scope completeness,
-/// AMI references, volume references.
 pub open spec fn classify_unreferenced_ebs_spec(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -348,7 +322,6 @@ pub open spec fn classify_unreferenced_ebs_spec(
     }
 }
 
-/// Specification of the single shared dispatch used by the Cargo classifier.
 pub open spec fn decide_spec(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
     match check {
         CheckId::OldManualDbSnapshot => classify_old_manual_spec(
@@ -759,9 +732,6 @@ pub open spec fn pack_admission_spec(
     }
 }
 
-/// Exact-threshold invariant for the old-manual core, symbolic in the
-/// observation timestamps: with a known manual, unprotected snapshot, the
-/// outcome is Waste iff age >= 91 and BelowAgeThreshold iff age < 91.
 pub open spec fn threshold_exact_created(c: i64, w: i64) -> bool {
     let age = w as int - c as int;
     let r = classify_old_manual_spec(
@@ -782,8 +752,6 @@ pub open spec fn threshold_exact_created(c: i64, w: i64) -> bool {
     }
 }
 
-/// Exact-threshold invariant for the EBS unreferenced core: with a complete
-/// scope and no references, Waste iff age >= 91, BelowAgeThreshold iff age < 91.
 pub open spec fn threshold_exact_ebs(c: i64, w: i64) -> bool {
     let age = w as int - c as int;
     let r = classify_unreferenced_ebs_spec(
@@ -805,9 +773,6 @@ pub open spec fn threshold_exact_ebs(c: i64, w: i64) -> bool {
     }
 }
 
-/// Symbolic exact-threshold witness for both cores: for every timestamp pair
-/// the outcome is Waste iff age >= 91 and BelowAgeThreshold iff age < 91,
-/// with out-of-range ages reported as invalid observations.
 pub proof fn threshold_symbolic_either_side()
     ensures
         threshold_exact_created(0, 91) && threshold_exact_created(1, 91)
@@ -822,26 +787,17 @@ pub proof fn threshold_symbolic_either_side()
     assert(threshold_exact_ebs(100, 90));
 }
 
-} // verus!
+}
 
-// =====================================================================
-// Cargo-only report types; the pure decision types and functions are shared.
-// =====================================================================
-
-/// Stable check IDs — one per backup waste check owned by this slice.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// RDS manual snapshot older than the strict age policy constant.
     OldManualDbSnapshot,
-    /// EBS snapshot older than the strict age policy constant with complete
-    /// same-account reference closure proving no AMI and no volume uses it.
     UnreferencedEbsSnapshot,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// The exact registered literal ID for this check.
     pub const fn as_str(self) -> &'static str {
         match self {
             CheckId::OldManualDbSnapshot => "backup.old_manual_db_snapshot",
@@ -850,8 +806,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes; each kind matches exactly one
-/// check ID, which is what keeps the two checks isolated per subject.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -859,9 +813,6 @@ pub enum ResourceKind {
     EbsSnapshot,
 }
 
-/// Protection state of a snapshot from the authoritative source. `Unprotected`
-/// is the only state that permits a waste finding; every protected state is an
-/// exclusion finding with no cleanup guidance.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtectionState {
@@ -871,8 +822,6 @@ pub enum ProtectionState {
     RetainedPolicy,
 }
 
-/// Every source observation carries an explicit state; absent or partial is
-/// never interpreted as zero, idle, unreferenced or stale.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed<T> {
@@ -881,21 +830,12 @@ pub enum Observed<T> {
     Partial,
 }
 
-/// Strict versioned policy constant: a manual DB snapshot is old at exactly
-/// this age in UTC days or above.
 #[cfg(not(inventory_verus))]
 pub use self::flux_core::OLD_SNAPSHOT_AGE_DAYS;
 
-/// Proven same-account dependency scope for one EBS snapshot. The scope is
-/// complete only when every reference source returned full account/region
-/// coverage for the observation window.
 #[cfg(not(inventory_verus))]
 pub const EBS_SCOPE_SOURCE: &str = "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages";
 
-/// Declarative contract for each independently classified Backup check.
-/// Threshold/lookback values are in UTC calendar days; quantities are bytes
-/// only when the source exposes a proven snapshot byte count. Neither policy
-/// turns that quantity into billed cost without a verified price binding.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackupPolicy {
@@ -936,10 +876,6 @@ pub const BACKUP_POLICIES: [BackupPolicy; 2] = [
     },
 ];
 
-/// One subject's full evidence: kind and stable ARN identity, the UTC
-/// observation window and snapshot creation timestamps (epoch days at UTC
-/// midnight), RDS manual/protection facts, EBS scope and reference facts, and
-/// proven snapshot bytes where known.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wbackup01Evidence {
@@ -1123,16 +1059,10 @@ pub enum QuoteSource {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoEconomicClaimReason {
-    /// A hygiene flag with no proven billed quantity or quote behind it.
     HygieneOnly,
-    /// Default for every non-finding and exclusion outcome.
     NoVerifiedOpportunity,
 }
 
-/// The contract economic-effect shape; this slice emits only
-/// [`EconomicEffect::NoEconomicClaim`] because both checks are cleanup
-/// recommendations without a joined price. The other variants exist so the
-/// consuming boundary sees the full typed sum.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EconomicEffect {
@@ -1162,7 +1092,6 @@ pub enum EconomicEffect {
     NoEconomicClaim(NoEconomicClaimReason),
 }
 
-/// Advisory action only; never executed against the resource.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remediation {
@@ -1170,8 +1099,6 @@ pub enum Remediation {
     OwnerReviewReferenceClosure,
 }
 
-/// What the finding names: the snapshot ARN, its proven age in UTC days when
-/// both timestamps are known, and proven bytes when known.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EvidenceSummary {
@@ -1228,9 +1155,6 @@ pub struct PreviousPublication {
     pub already_conflicting: bool,
 }
 
-/// Shared RDS old-manual decision: observation timestamps, invalid age,
-/// manual flag, age threshold, then protection state. Cargo and the Verus
-/// witnesses call this exact function.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_old_manual_spec(created, window_end, manual, protection)))]
 pub fn classify_old_manual(
@@ -1283,8 +1207,6 @@ pub fn classify_old_manual(
     }
 }
 
-/// Shared EBS unreferenced decision: observation timestamps, invalid age,
-/// age threshold, dependency scope, AMI references, then volume references.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unreferenced_ebs_spec(created, window_end, scope_complete, ami_referenced, volume_referenced)))]
 pub fn classify_unreferenced_ebs(
@@ -1343,7 +1265,6 @@ pub fn classify_unreferenced_ebs(
     }
 }
 
-/// The single pure dispatch used by the production classifier and proofs.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decide_spec(check, facts)))]
 pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
@@ -1364,8 +1285,6 @@ pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
     }
 }
 
-/// Shared duplicate resolution. Identity matching is done by the pack boundary;
-/// this decision compares every fact and makes conflicts order-independent.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_i64_equal_spec(left, right)))]
 fn observed_i64_equal(left: Observed<i64>, right: Observed<i64>) -> bool {
@@ -1459,8 +1378,6 @@ pub fn decide_duplicate(
     }
 }
 
-/// Evidence projection shared by classification, pack evaluation and proofs.
-/// Snapshot identity is attached by the Cargo adapter, outside the proof.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == publication_evidence_spec(facts)))]
 pub(crate) fn publication_evidence_for(facts: EvidenceFacts) -> PublicationEvidence {
@@ -1638,9 +1555,6 @@ pub(crate) fn check_for_kind(kind: ResourceKind) -> CheckId {
     }
 }
 
-/// The real pure publication decision used by both single-subject and pack
-/// evaluation. It fixes check ID, disposition, numeric evidence, economic
-/// effect and remediation; only snapshot-ID allocation remains in Cargo.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.id == check,
@@ -1694,8 +1608,6 @@ pub(crate) fn conflicting_publication(id: CheckId) -> PublicationDecision {
     }
 }
 
-/// Pack admission is pure: no previous identity admits, exact duplicates keep
-/// the existing result, and conflicting facts replace it at the same index.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == pack_admission_spec(previous, current)))]
 pub(crate) fn decide_pack_admission(
@@ -1801,11 +1713,6 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
     ))
 }
 
-/// Classify one subject against one check. Returns
-/// [`NoFindingReason::NotEligible`] when the subject kind does not match the
-/// check's source, or a source-mismatch reason when evidence is not bound to
-/// that check's declared source, otherwise the shared publication decision is
-/// emitted.
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
     let gate = classification_gate(
@@ -1859,41 +1766,21 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
     into_check_result(ev, publication)
 }
 
-/// The consuming boundary: evaluates one subject and emits exactly the check
-/// ID matching its resource kind, with that check's evidence and an explicit
-/// economic effect.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_wbackup01(ev: &Wbackup01Evidence) -> CheckResult {
     classify(check_for_kind(ev.kind), ev)
 }
 
-/// Why a wbackup01 result cannot be projected into the savings boundary.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectionRejection {
-    /// The result is not a waste finding, so there is no recommendation to
-    /// price; unknown evidence is never recast as zero.
     NotAWasteFinding,
-    /// The finding's subject or rule identity does not match this slice's
-    /// exact subject and stable check identity.
     SubjectIdentityMismatch,
-    /// The current finding has the same rule and subject but a different
-    /// source, evidence reference, period, or observation time.
     EvidenceProvenanceMismatch,
-    /// No current-section finding carries this result's exact subject and
-    /// rule identity, so only a historical section could have supplied it;
-    /// historical findings are never priced.
     HistoricalFinding,
-    /// The finding's envelope carries a verified cost estimate, so a
-    /// separately supplied price would double-count it.
     CostAlreadyEstablished,
-    /// The supplied amount or currency failed validation and no unknown
-    /// recast is allowed for a priced recommendation request.
     InvalidTerms,
-    /// Recommendation batch allocation failed before any result was returned.
     AllocationFailed,
-    /// No source in this slice proves a price-per-quantity relation, so the
-    /// supplied amount cannot be joined even when a quantity is known.
     PriceBindingNotProven,
 }
 
@@ -1922,16 +1809,6 @@ impl std::fmt::Display for ProjectionRejection {
 #[cfg(not(inventory_verus))]
 impl std::error::Error for ProjectionRejection {}
 
-/// Build a typed wbackup01 savings recommendation bound to the exact
-/// stable subject, provenance and period of one current finding view.
-///
-/// The result must be a waste finding whose check ID and snapshot ARN match
-/// the finding, and whose source, evidence reference, period, and observation
-/// time match its selected provenance before projection.
-/// The amount may be absent: that projects the explicit unknown-coverage row
-/// downstream rather than fabricating a zero. This slice has no verified
-/// price-per-quantity binding, so every supplied amount is rejected even when
-/// a snapshot size is present; successful projections are explicitly unpriced.
 #[cfg(not(inventory_verus))]
 fn savings_recommendation<'a>(
     finding_view: crate::evidence::view::FindingView<'a>,
@@ -1959,8 +1836,6 @@ fn expected_resource_kind(id: CheckId) -> &'static str {
     }
 }
 
-/// The result must be a waste finding bound to the finding's exact rule and
-/// subject identity before any pricing can join it.
 #[cfg(not(inventory_verus))]
 fn check_disposition_binding(
     finding_view: crate::evidence::view::FindingView<'_>,
@@ -2004,13 +1879,6 @@ fn check_disposition_binding(
     Ok(())
 }
 
-/// A finding's amount basis cannot by itself prove the relation between the
-/// supplied recommendation price and this snapshot's physical quantity.
-/// Existing gross, incremental or uncertain cost statements cannot be
-/// double-counted. Known-zero and absent amount bases carry no supplied price
-/// either. The slice therefore permits only an explicit unpriced projection;
-/// any nonempty amount is rejected, even when size is observed, until a
-/// verifiable rate/quote binding is part of the input contract.
 #[cfg(not(inventory_verus))]
 fn check_finding_proven_pricing_basis(
     finding: &crate::evidence::fact::Finding,
@@ -2023,9 +1891,6 @@ fn check_finding_proven_pricing_basis(
     }
 }
 
-/// Subject and rule are bound to the exact finding, but there is no evidence
-/// in this slice that binds a recommendation price to the snapshot quantity.
-/// Only an explicit unpriced projection can therefore be emitted.
 #[cfg(not(inventory_verus))]
 fn check_pricing_join(
     finding_view: crate::evidence::view::FindingView<'_>,
@@ -2040,9 +1905,6 @@ fn check_pricing_join(
     }
 }
 
-/// Current-period projection: the savings recommendation for one waste
-/// finding drawn from the view's current sections only, rejecting findings
-/// from historical sections so no historical recommendation is ever priced.
 #[cfg(not(inventory_verus))]
 pub fn savings_recommendation_current_only<'view, 'data>(
     view: &'view crate::evidence::view::AssessmentView<'data>,
@@ -2098,9 +1960,6 @@ pub fn savings_recommendation_current_only<'view, 'data>(
     savings_recommendation(matched, result, amount, currency, period)
 }
 
-/// Evaluate a pack and atomically bind each waste result to a current report
-/// finding. Non-findings and conflicts emit no recommendation; any finding
-/// that cannot bind prevents the entire batch from being returned.
 #[cfg(not(inventory_verus))]
 pub fn recommendations_for_pack<'view, 'data>(
     view: &'view crate::evidence::view::AssessmentView<'data>,
@@ -2131,10 +1990,6 @@ pub fn recommendations_for_pack<'view, 'data>(
     Ok(recommendations)
 }
 
-/// Pack-level boundary: evaluates every subject and emits one item per
-/// (check ID, snapshot ARN). Exact duplicate evidence is idempotent;
-/// conflicting evidence for the same identity replaces the first result
-/// with NotAssessed and no economic claim, so order cannot choose a winner.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
     let mut results: Vec<CheckResult> = Vec::with_capacity(evidences.len());

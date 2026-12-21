@@ -1,15 +1,3 @@
-//! Behavior tests for waste slice wbackup01: `backup.old_manual_db_snapshot`
-//! and `backup.unreferenced_ebs_snapshot`.
-//!
-//! Each check gets its independent positive (P), near-miss (N) and
-//! insufficient-evidence (I) vectors from the frozen contract, plus the exact
-//! threshold boundary, duplicate-evidence isolation, protection exclusion and
-//! the consuming-boundary stale-state check. The current-only savings
-//! projection is exercised end to end through the public report boundary:
-//! an explicit unpriced recommendation binds, a supplied amount without a
-//! proven price/quantity join is rejected, and a corrected unpriced request
-//! recovers the same unknown-coverage row.
-
 use std::error::Error;
 
 use proptest::prelude::*;
@@ -875,10 +863,6 @@ fn check_id_literals_are_exact_registered_ids() {
         "backup.unreferenced_ebs_snapshot"
     );
 }
-
-// =====================================================================
-// Current-only savings projection through the public report boundary.
-// =====================================================================
 
 const SNAPSHOT_SOURCE: &[u8] = b"rds:DescribeDBSnapshots";
 
