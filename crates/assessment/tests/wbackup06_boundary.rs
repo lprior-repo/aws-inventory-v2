@@ -114,12 +114,32 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         let assessments = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
         assert_eq!(assessments.len(), 1);
         let finding = match check {
-            CheckId::TemporaryMigrationBackup => assessments[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => assessments[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .expired_ami_archive
+            }
         };
         let other_finding = match check {
-            CheckId::TemporaryMigrationBackup => assessments[0].expired_ami_archive,
-            CheckId::ExpiredAmiArchive => assessments[0].temporary_migration_backup,
+            CheckId::TemporaryMigrationBackup => {
+                assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .expired_ami_archive
+            }
+            CheckId::ExpiredAmiArchive => {
+                assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .temporary_migration_backup
+            }
         };
         assert!(matches!(other_finding, Finding::NoMatch { .. }));
         assert!(matches!(finding, Finding::Unknown {
@@ -138,8 +158,18 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         below_threshold.age_days = Some(age_threshold - 1);
         let below_assessment = consume_subjects(&[below_threshold], THRESHOLD, LOOKBACK);
         let below_finding = match check {
-            CheckId::TemporaryMigrationBackup => below_assessment[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => below_assessment[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                below_assessment
+                    .first()
+                    .ok_or("expected below-threshold assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                below_assessment
+                    .first()
+                    .ok_or("expected below-threshold assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(
             matches!(below_finding, Finding::NoMatch { recovery_point_id, .. } if recovery_point_id == expected_id)
@@ -153,8 +183,18 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         at_threshold.age_days = Some(age_threshold);
         let at_assessment = consume_subjects(&[at_threshold], THRESHOLD, LOOKBACK);
         let at_finding = match check {
-            CheckId::TemporaryMigrationBackup => at_assessment[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => at_assessment[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                at_assessment
+                    .first()
+                    .ok_or("expected threshold assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                at_assessment
+                    .first()
+                    .ok_or("expected threshold assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(
             matches!(at_finding, Finding::Unknown { recovery_point_id: Some(id), reason: NotAssessedReason::MissingPrice, .. } if id == expected_id)
@@ -229,9 +269,17 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         let missing_scope_assessment = consume_subjects(&[missing_scope], THRESHOLD, LOOKBACK);
         let missing_scope_finding = match check {
             CheckId::TemporaryMigrationBackup => {
-                missing_scope_assessment[0].temporary_migration_backup
+                missing_scope_assessment
+                    .first()
+                    .ok_or("expected missing-scope assessment")?
+                    .temporary_migration_backup
             }
-            CheckId::ExpiredAmiArchive => missing_scope_assessment[0].expired_ami_archive,
+            CheckId::ExpiredAmiArchive => {
+                missing_scope_assessment
+                    .first()
+                    .ok_or("expected missing-scope assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             missing_scope_finding,
@@ -275,8 +323,18 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         ];
         let conflict_assessment = consume_subjects(&conflict, THRESHOLD, LOOKBACK);
         let conflict_finding = match check {
-            CheckId::TemporaryMigrationBackup => conflict_assessment[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => conflict_assessment[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                conflict_assessment
+                    .first()
+                    .ok_or("expected conflict assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                conflict_assessment
+                    .first()
+                    .ok_or("expected conflict assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             conflict_finding,
@@ -327,13 +385,31 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         assert_eq!(duplicate_assessments.len(), 1);
         let duplicate_finding = match check {
             CheckId::TemporaryMigrationBackup => {
-                duplicate_assessments[0].temporary_migration_backup
+                duplicate_assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .temporary_migration_backup
             }
-            CheckId::ExpiredAmiArchive => duplicate_assessments[0].expired_ami_archive,
+            CheckId::ExpiredAmiArchive => {
+                duplicate_assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .expired_ami_archive
+            }
         };
         let duplicate_other = match check {
-            CheckId::TemporaryMigrationBackup => duplicate_assessments[0].expired_ami_archive,
-            CheckId::ExpiredAmiArchive => duplicate_assessments[0].temporary_migration_backup,
+            CheckId::TemporaryMigrationBackup => {
+                duplicate_assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .expired_ami_archive
+            }
+            CheckId::ExpiredAmiArchive => {
+                duplicate_assessments
+                    .first()
+                    .ok_or("expected subject assessment")?
+                    .temporary_migration_backup
+            }
         };
         assert!(matches!(duplicate_other, Finding::NoMatch { .. }));
         assert!(matches!(
@@ -350,8 +426,18 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         adverse.dependent_resource_present = Some(true);
         let adverse_assessment = consume_subjects(&[adverse], THRESHOLD, LOOKBACK);
         let adverse_finding = match check {
-            CheckId::TemporaryMigrationBackup => adverse_assessment[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => adverse_assessment[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                adverse_assessment
+                    .first()
+                    .ok_or("expected adverse assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                adverse_assessment
+                    .first()
+                    .ok_or("expected adverse assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             adverse_finding,
@@ -366,8 +452,16 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert!(matches!(
             match check {
-                CheckId::TemporaryMigrationBackup => adverse_assessment[0].expired_ami_archive,
-                CheckId::ExpiredAmiArchive => adverse_assessment[0].temporary_migration_backup,
+                CheckId::TemporaryMigrationBackup =>
+                    adverse_assessment
+                        .first()
+                        .ok_or("expected adverse assessment")?
+                        .expired_ami_archive,
+                CheckId::ExpiredAmiArchive =>
+                    adverse_assessment
+                        .first()
+                        .ok_or("expected adverse assessment")?
+                        .temporary_migration_backup,
             },
             Finding::NoMatch { .. }
         ));
@@ -386,12 +480,32 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         let recovered = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
         assert_eq!(recovered.len(), 1);
         let recovered_finding = match check {
-            CheckId::TemporaryMigrationBackup => recovered[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => recovered[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                recovered
+                    .first()
+                    .ok_or("expected recovered assessment")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                recovered
+                    .first()
+                    .ok_or("expected recovered assessment")?
+                    .expired_ami_archive
+            }
         };
         let recovered_other = match check {
-            CheckId::TemporaryMigrationBackup => recovered[0].expired_ami_archive,
-            CheckId::ExpiredAmiArchive => recovered[0].temporary_migration_backup,
+            CheckId::TemporaryMigrationBackup => {
+                recovered
+                    .first()
+                    .ok_or("expected recovered assessment")?
+                    .expired_ami_archive
+            }
+            CheckId::ExpiredAmiArchive => {
+                recovered
+                    .first()
+                    .ok_or("expected recovered assessment")?
+                    .temporary_migration_backup
+            }
         };
         assert!(matches!(
             recovered_finding,
@@ -425,9 +539,17 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         assert_eq!(protected_assessments.len(), 1);
         let protected_finding = match check {
             CheckId::TemporaryMigrationBackup => {
-                protected_assessments[0].temporary_migration_backup
+                protected_assessments
+                    .first()
+                    .ok_or("expected protected assessment")?
+                    .temporary_migration_backup
             }
-            CheckId::ExpiredAmiArchive => protected_assessments[0].expired_ami_archive,
+            CheckId::ExpiredAmiArchive => {
+                protected_assessments
+                    .first()
+                    .ok_or("expected protected assessment")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             protected_finding,
@@ -479,8 +601,18 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
         missing.observed_days = None;
         let findings = consume_subjects(&[missing], THRESHOLD, LOOKBACK);
         let finding = match check {
-            CheckId::TemporaryMigrationBackup => findings[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => findings[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                findings
+                    .first()
+                    .ok_or("expected finding")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                findings
+                    .first()
+                    .ok_or("expected finding")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             finding,
@@ -498,8 +630,18 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
         let candidate = evidence_for(check, 81);
         let findings = consume_subjects(&[candidate], THRESHOLD, LOOKBACK);
         let finding = match check {
-            CheckId::TemporaryMigrationBackup => findings[0].temporary_migration_backup,
-            CheckId::ExpiredAmiArchive => findings[0].expired_ami_archive,
+            CheckId::TemporaryMigrationBackup => {
+                findings
+                    .first()
+                    .ok_or("expected finding")?
+                    .temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => {
+                findings
+                    .first()
+                    .ok_or("expected finding")?
+                    .expired_ami_archive
+            }
         };
         assert!(matches!(
             finding,
@@ -582,7 +724,11 @@ proptest! {
                 CheckId::TemporaryMigrationBackup => CheckId::ExpiredAmiArchive,
                 CheckId::ExpiredAmiArchive => CheckId::TemporaryMigrationBackup,
             };
-            let (report_finding, key) = backup_report_finding(sibling_check, rows[0]).unwrap();
+            let Some(first_row) = rows.first().copied() else {
+                return Err(TestCaseError::fail("non-empty generated IDs must yield a first row"));
+            };
+            let (report_finding, key) = backup_report_finding(sibling_check, first_row)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let coverage = [ResourceCoverageEvidence::new(
                 &key,
                 inventory_assessment::evidence::fact::Eligibility::Eligible,
@@ -620,9 +766,10 @@ proptest! {
                     },
                     &bindings,
                 )
-                .unwrap();
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let report = builder.finish();
-            let safe = safe_report(&report).unwrap();
+            let safe = safe_report(&report)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let csv = consume_savings_csv(
                 &rows,
                 &report,
@@ -631,7 +778,7 @@ proptest! {
                 LOOKBACK,
                 "USD",
             )
-            .unwrap();
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
             prop_assert_eq!(csv, SAVINGS_CSV_HEADER);
         }
     }

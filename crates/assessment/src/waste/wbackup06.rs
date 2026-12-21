@@ -107,9 +107,31 @@ macro_rules! backup_policy_table {
 }
 
 backup_policy_table! {
+    const TEMPORARY_MIGRATION_POLICY: Policy = Policy {
+        id: CheckId::TemporaryMigrationBackup,
+        kind: BackupKind::EbsSnapshot,
+        aws_source: "EC2 EBS snapshots and migration-purpose tag/plan",
+        unit: "unpriced: missing typed USD/GiB-month price source",
+        age_threshold_days: 30,
+        lookback_days: 30,
+        evidence_signal: "migration-purpose=true, migration-completed=true, age >= 30 days",
+        exclusions: "live dependency; incomplete or unknown migration status",
+        remediation: "verify migration completion, then review snapshot for deletion",
+    };
+    const EXPIRED_AMI_ARCHIVE_POLICY: Policy = Policy {
+        id: CheckId::ExpiredAmiArchive,
+        kind: BackupKind::AmiArchive,
+        aws_source: "EC2 archived AMI lifecycle and associated EBS snapshot size",
+        unit: "unpriced: missing typed USD/GiB-month price source",
+        age_threshold_days: 90,
+        lookback_days: 30,
+        evidence_signal: "archive-expired=true and age >= 90 days",
+        exclusions: "live dependency; retention, legal hold or protection active",
+        remediation: "verify recovery and dependency scope, then review archived AMI for deletion",
+    };
     pub const POLICIES: [Policy; 2] = [
-        Policy { id: CheckId::TemporaryMigrationBackup, kind: BackupKind::EbsSnapshot, aws_source: "EC2 EBS snapshots and migration-purpose tag/plan", unit: "unpriced: missing typed USD/GiB-month price source", age_threshold_days: 30, lookback_days: 30, evidence_signal: "migration-purpose=true, migration-completed=true, age >= 30 days", exclusions: "live dependency; incomplete or unknown migration status", remediation: "verify migration completion, then review snapshot for deletion" },
-        Policy { id: CheckId::ExpiredAmiArchive, kind: BackupKind::AmiArchive, aws_source: "EC2 archived AMI lifecycle and associated EBS snapshot size", unit: "unpriced: missing typed USD/GiB-month price source", age_threshold_days: 90, lookback_days: 30, evidence_signal: "archive-expired=true and age >= 90 days", exclusions: "live dependency; retention, legal hold or protection active", remediation: "verify recovery and dependency scope, then review archived AMI for deletion" },
+        TEMPORARY_MIGRATION_POLICY,
+        EXPIRED_AMI_ARCHIVE_POLICY,
     ];
 }
 
@@ -136,8 +158,8 @@ verus! {
                 Classification::NotAssessed(NotAssessedReason::InvalidRate)
             } else {
                 let policy = match check {
-                    CheckId::TemporaryMigrationBackup => POLICIES[0],
-                    CheckId::ExpiredAmiArchive => POLICIES[1],
+                    CheckId::TemporaryMigrationBackup => TEMPORARY_MIGRATION_POLICY,
+                    CheckId::ExpiredAmiArchive => EXPIRED_AMI_ARCHIVE_POLICY,
                 };
                 let required_days = if lookback > policy.lookback_days { lookback } else { policy.lookback_days };
                 if days < required_days {
@@ -210,8 +232,8 @@ pub fn classify(
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     let policy = match check {
-        CheckId::TemporaryMigrationBackup => POLICIES[0],
-        CheckId::ExpiredAmiArchive => POLICIES[1],
+        CheckId::TemporaryMigrationBackup => TEMPORARY_MIGRATION_POLICY,
+        CheckId::ExpiredAmiArchive => EXPIRED_AMI_ARCHIVE_POLICY,
     };
     let required_days = if lookback > policy.lookback_days {
         lookback
@@ -633,6 +655,11 @@ mod tests {
             POLICIES.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
             CheckId::ALL.map(|id| id.as_str())
         );
+        assert_eq!(
+            TEMPORARY_MIGRATION_POLICY.id,
+            CheckId::TemporaryMigrationBackup
+        );
+        assert_eq!(EXPIRED_AMI_ARCHIVE_POLICY.id, CheckId::ExpiredAmiArchive);
         assert!(POLICIES.iter().all(|p| p.unit
             == "unpriced: missing typed USD/GiB-month price source"
             && p.lookback_days == LOOKBACK
@@ -735,9 +762,16 @@ mod tests {
                 mutate(&mut ev);
                 let results = consume_subjects(&[ev], THRESHOLD, LOOKBACK);
                 assert_eq!(results.len(), 1);
+                let Some(assessment) = results.first() else {
+                    assert!(
+                        !results.is_empty(),
+                        "consume_subjects retains a result for a subject without identity"
+                    );
+                    return;
+                };
                 let finding = match check {
-                    CheckId::TemporaryMigrationBackup => results[0].temporary_migration_backup,
-                    CheckId::ExpiredAmiArchive => results[0].expired_ami_archive,
+                    CheckId::TemporaryMigrationBackup => assessment.temporary_migration_backup,
+                    CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
                 };
                 let expected_reason = if ev.rate_per_gib_month.is_none()
                     && ev.recovery_point_id.is_some()
@@ -831,9 +865,13 @@ mod tests {
             ev.protection_or_retention_active = Some(true);
             let results = consume_subjects(&[ev], THRESHOLD, LOOKBACK);
             assert_eq!(results.len(), 1);
+            let Some(assessment) = results.first() else {
+                assert!(!results.is_empty(), "active protection retains its subject");
+                return;
+            };
             let finding = match check {
-                CheckId::TemporaryMigrationBackup => results[0].temporary_migration_backup,
-                CheckId::ExpiredAmiArchive => results[0].expired_ami_archive,
+                CheckId::TemporaryMigrationBackup => assessment.temporary_migration_backup,
+                CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
             };
             assert!(matches!(
                 finding,
@@ -861,8 +899,8 @@ mod tests {
             (CheckId::ExpiredAmiArchive, archive(8)),
         ] {
             let policy = match check {
-                CheckId::TemporaryMigrationBackup => POLICIES[0],
-                CheckId::ExpiredAmiArchive => POLICIES[1],
+                CheckId::TemporaryMigrationBackup => TEMPORARY_MIGRATION_POLICY,
+                CheckId::ExpiredAmiArchive => EXPIRED_AMI_ARCHIVE_POLICY,
             };
             let mut candidate_amount = valid;
             candidate_amount.stored_gib = Some(4);
@@ -922,7 +960,13 @@ mod tests {
             let results = consume_subjects(&[ev, ev], THRESHOLD, LOOKBACK);
             assert_eq!(results, consume_subjects(&[ev, ev], THRESHOLD, LOOKBACK));
             assert_eq!(results.len(), 1);
-            let assessment = results.first().expect("one deduplicated subject");
+            let Some(assessment) = results.first() else {
+                assert!(
+                    !results.is_empty(),
+                    "duplicate subject must retain one assessment"
+                );
+                return;
+            };
             let finding = match check {
                 CheckId::TemporaryMigrationBackup => assessment.temporary_migration_backup,
                 CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
@@ -1027,7 +1071,14 @@ mod tests {
         ] {
             let results = consume_subjects(&[first, second], THRESHOLD, LOOKBACK);
             assert_eq!(results.len(), 1);
-            for finding in results[0].all() {
+            let Some(assessment) = results.first() else {
+                assert!(
+                    !results.is_empty(),
+                    "conflicting subject must retain one assessment"
+                );
+                return;
+            };
+            for finding in assessment.all() {
                 assert!(matches!(finding, Finding::Unknown {
                     recovery_point_id,
                     scope_id,
