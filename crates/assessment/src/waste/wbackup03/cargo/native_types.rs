@@ -56,6 +56,7 @@ pub enum MissingField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     MissingEvidence(MissingField),
+    ConflictingEvidence,
     IncompleteCoverage {
         source: &'static str,
         window_end_epoch_day: i64,

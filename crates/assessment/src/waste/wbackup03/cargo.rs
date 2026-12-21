@@ -1,7 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-
 /// Stable check IDs — one per Backup waste check owned by this slice.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,13 +216,8 @@ pub use native_types::*;
 ))]
 fn age_from(day: i64, window_end: i64) -> Option<i64> {
     let age = window_end.checked_sub(day)?;
-    if age >= 0 {
-        Some(age)
-    } else {
-        None
-    }
+    if age >= 0 { Some(age) } else { None }
 }
-
 
 /// Classifies chain age only within the explicitly observed interval.
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_stale_ami_spec))]
@@ -259,7 +253,9 @@ pub fn classify_stale_ami(
     };
     // The age rule is meaningful only after an entire 90-day UTC interval was observed.
     if i128::from(end) - i128::from(start) < i128::from(STALE_AMI_AGE_DAYS) {
-        return CoreOutcome::IncompleteChainCoverage { window_end_epoch_day: end };
+        return CoreOutcome::IncompleteChainCoverage {
+            window_end_epoch_day: end,
+        };
     }
     match chain_complete {
         Observed::Known(true) => {
@@ -349,7 +345,10 @@ fn classify_newest_snapshot(
 /// means the complete rule set has sufficient evidence to determine whether
 /// its frequency/expression pair is repeated, never a billed quantity. `Known(false)`
 /// is an active counterexample; absent or partial is explicitly not assessed.
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_duplicate_schedules_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_duplicate_schedules_spec)
+)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_duplicate_schedules_spec(
@@ -410,7 +409,9 @@ pub fn classify_duplicate_schedules(
                         lookback_epoch_day: 1,
                     },
                     Observed::Known(n) if n < DUPLICATE_SCHEDULE_COUNT => {
-                        CoreOutcome::UniqueSchedule { occurrence_count: n }
+                        CoreOutcome::UniqueSchedule {
+                            occurrence_count: n,
+                        }
                     }
                     Observed::Known(_) => match protection {
                         Observed::Missing | Observed::Partial => {
@@ -419,9 +420,7 @@ pub fn classify_duplicate_schedules(
                         Observed::Known(ProtectionState::Unprotected) => {
                             CoreOutcome::Waste { age_days: 0 }
                         }
-                        Observed::Known(state) => {
-                            CoreOutcome::ExclusionProtected { state }
-                        }
+                        Observed::Known(state) => CoreOutcome::ExclusionProtected { state },
                     },
                 },
             },
@@ -433,264 +432,294 @@ pub fn classify_duplicate_schedules(
 mod native {
     use super::*;
 
-fn finding_reason_for(check: CheckId) -> FindingReason {
-    match check {
-        CheckId::StaleAmiBackingChain => FindingReason::StaleAmiBackingChain,
-        CheckId::DuplicatePolicySchedules => FindingReason::DuplicatePolicySchedules,
-    }
-}
-
-fn remediation_for(check: CheckId, outcome: &CoreOutcome) -> Option<Remediation> {
-    match outcome {
-        CoreOutcome::Waste { .. } => match check {
-            CheckId::StaleAmiBackingChain => Some(Remediation::OwnerReviewStaleAmiChain),
-            CheckId::DuplicatePolicySchedules => Some(Remediation::OwnerReviewDuplicateSchedules),
-        },
-        CoreOutcome::ExclusionProtected { .. }
-        | CoreOutcome::BelowAgeThreshold { .. }
-        | CoreOutcome::DistinctScheduleValue
-        | CoreOutcome::UniqueSchedule { .. }
-        | CoreOutcome::IncompleteChainCoverage { .. }
-        | CoreOutcome::IncompletePlanCoverage { .. }
-        | CoreOutcome::IncompleteScheduleCoverage { .. }
-        | CoreOutcome::MissingChainWindowStart
-        | CoreOutcome::MissingChainWindowEnd
-        | CoreOutcome::MissingChainCompleteness
-        | CoreOutcome::MissingChainEntries
-        | CoreOutcome::MissingNewestSnapshot
-        | CoreOutcome::MissingPlanWindowStart
-        | CoreOutcome::MissingBackupPlanWindowEnd
-        | CoreOutcome::MissingBackupPlanEntries
-        | CoreOutcome::MissingBackupPlanSchedules
-        | CoreOutcome::MissingScheduleValue
-        | CoreOutcome::MissingDuplicateCount
-        | CoreOutcome::MissingProtectionState
-        | CoreOutcome::InvalidObservation { .. }
-        | CoreOutcome::ArithmeticOverflow => None,
-    }
-}
-
-fn effect_for(check: CheckId, outcome: &CoreOutcome) -> EconomicEffect {
-    match (check, outcome) {
-        (CheckId::StaleAmiBackingChain, CoreOutcome::Waste { .. }) => {
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote)
-        }
-        (CheckId::DuplicatePolicySchedules, CoreOutcome::Waste { .. }) => {
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
-        }
-        _ => EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
-    }
-}
-
-fn disposition_for(check: CheckId, outcome: CoreOutcome) -> Disposition {
-    match outcome {
-        CoreOutcome::Waste { .. } => Disposition::Finding {
-            class: FindingClass::Waste,
-            reason: finding_reason_for(check),
-        },
-        CoreOutcome::ExclusionProtected { .. } => Disposition::Finding {
-            class: FindingClass::Exclusion,
-            reason: FindingReason::ProtectedResource,
-        },
-        CoreOutcome::BelowAgeThreshold { newest_age_days } => {
-            Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                observed: PredicateObserved::NewestAgeDays(newest_age_days),
-                threshold_or_counterexample: PredicateObserved::AgeThresholdDays(
-                    STALE_AMI_AGE_DAYS,
-                ),
-            })
-        }
-        CoreOutcome::DistinctScheduleValue => {
-            Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                observed: PredicateObserved::ScheduleValuesDistinct,
-                threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
-            })
-        }
-        CoreOutcome::UniqueSchedule { occurrence_count } => {
-            Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                observed: PredicateObserved::DuplicateCount(occurrence_count),
-                threshold_or_counterexample: PredicateObserved::DuplicateThreshold(
-                    DUPLICATE_SCHEDULE_COUNT,
-                ),
-            })
-        }
-        CoreOutcome::IncompleteChainCoverage {
-            window_end_epoch_day,
-        } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-            source: AMI_CHAIN_SOURCE,
-            window_end_epoch_day,
-        }),
-        CoreOutcome::IncompletePlanCoverage {
-            window_end_epoch_day,
-        } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-            source: PLAN_SCHEDULE_SOURCE,
-            window_end_epoch_day,
-        }),
-        CoreOutcome::IncompleteScheduleCoverage {
-            window_end_epoch_day,
-        } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
-            source: PLAN_SCHEDULE_SOURCE,
-            window_end_epoch_day,
-        }),
-        CoreOutcome::MissingChainWindowStart => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ChainWindowStart),
-        ),
-        CoreOutcome::MissingChainWindowEnd => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ChainWindowEnd),
-        ),
-        CoreOutcome::MissingChainCompleteness => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ChainCompleteness),
-        ),
-        CoreOutcome::MissingChainEntries => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ChainEntries),
-        ),
-        CoreOutcome::MissingNewestSnapshot => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::NewestSnapshot),
-        ),
-        CoreOutcome::MissingBackupPlanWindowEnd => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::BackupPlanWindowEnd),
-        ),
-        CoreOutcome::MissingBackupPlanEntries => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::BackupPlanEntries),
-        ),
-        CoreOutcome::MissingBackupPlanSchedules => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::BackupPlanScheduleSet),
-        ),
-        CoreOutcome::MissingPlanWindowStart => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::PlanWindowStart),
-        ),
-        CoreOutcome::MissingScheduleValue => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ScheduleValue),
-        ),
-        CoreOutcome::MissingDuplicateCount => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::DuplicateCount),
-        ),
-        CoreOutcome::MissingProtectionState => Disposition::NotAssessed(
-            NotAssessedReason::MissingEvidence(MissingField::ProtectionState),
-        ),
-        CoreOutcome::InvalidObservation {
-            newest_epoch_day,
-            lookback_epoch_day,
-        } => Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
-            newest_epoch_day,
-            lookback_epoch_day,
-        }),
-        CoreOutcome::ArithmeticOverflow => {
-            Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    fn finding_reason_for(check: CheckId) -> FindingReason {
+        match check {
+            CheckId::StaleAmiBackingChain => FindingReason::StaleAmiBackingChain,
+            CheckId::DuplicatePolicySchedules => FindingReason::DuplicatePolicySchedules,
         }
     }
-}
 
-fn snapshot_summary(ev: &Wbackup03Evidence) -> (bool, Option<i64>) {
-    if matches!(ev.chain_nonempty, Observed::Known(false)) {
-        // Absence stays absence; only the observed lookback supplies chain age.
-        return (
-            false,
-            age_days_i64(ev.window_start_epoch_day, ev.window_end_epoch_day),
-        );
+    fn remediation_for(check: CheckId, outcome: &CoreOutcome) -> Option<Remediation> {
+        match outcome {
+            CoreOutcome::Waste { .. } => match check {
+                CheckId::StaleAmiBackingChain => Some(Remediation::OwnerReviewStaleAmiChain),
+                CheckId::DuplicatePolicySchedules => {
+                    Some(Remediation::OwnerReviewDuplicateSchedules)
+                }
+            },
+            CoreOutcome::ExclusionProtected { .. }
+            | CoreOutcome::BelowAgeThreshold { .. }
+            | CoreOutcome::DistinctScheduleValue
+            | CoreOutcome::UniqueSchedule { .. }
+            | CoreOutcome::IncompleteChainCoverage { .. }
+            | CoreOutcome::IncompletePlanCoverage { .. }
+            | CoreOutcome::IncompleteScheduleCoverage { .. }
+            | CoreOutcome::MissingChainWindowStart
+            | CoreOutcome::MissingChainWindowEnd
+            | CoreOutcome::MissingChainCompleteness
+            | CoreOutcome::MissingChainEntries
+            | CoreOutcome::MissingNewestSnapshot
+            | CoreOutcome::MissingPlanWindowStart
+            | CoreOutcome::MissingBackupPlanWindowEnd
+            | CoreOutcome::MissingBackupPlanEntries
+            | CoreOutcome::MissingBackupPlanSchedules
+            | CoreOutcome::MissingScheduleValue
+            | CoreOutcome::MissingDuplicateCount
+            | CoreOutcome::MissingProtectionState
+            | CoreOutcome::InvalidObservation { .. }
+            | CoreOutcome::ArithmeticOverflow => None,
+        }
     }
-    (
-        matches!(ev.newest_snapshot_epoch_day, Observed::Known(_)),
-        age_days_i64(ev.newest_snapshot_epoch_day, ev.window_end_epoch_day),
-    )
-}
 
-fn evidence_summary_for(
-    _check: CheckId,
-    ev: &Wbackup03Evidence,
-    _outcome: &CoreOutcome,
-) -> EvidenceSummary {
-    let (newest_snapshot_present, newest_age_days) = snapshot_summary(ev);
-    EvidenceSummary {
-        subject_id: ev.subject_id.clone(),
-        newest_snapshot_present,
-        newest_age_days,
-        occurrence_count: match ev.occurrence_count {
-            Observed::Known(n) if n >= 1 => Some(n),
-            _ => None,
-        },
+    fn effect_for(check: CheckId, outcome: &CoreOutcome) -> EconomicEffect {
+        match (check, outcome) {
+            (CheckId::StaleAmiBackingChain, CoreOutcome::Waste { .. }) => {
+                EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote,
+                )
+            }
+            (CheckId::DuplicatePolicySchedules, CoreOutcome::Waste { .. }) => {
+                EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoBilledQuantityForScheduleCount,
+                )
+            }
+            _ => EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+        }
     }
-}
 
-/// Summary age in whole UTC days between two ordered observations.
-fn age_days_i64(day: Observed<i64>, window_end: Observed<i64>) -> Option<i64> {
-    match (day, window_end) {
-        (Observed::Known(day), Observed::Known(w)) => {
-            let age = i128::from(w).checked_sub(i128::from(day))?;
-            if age >= 0 && age <= i128::from(i64::MAX) {
-                i64::try_from(age).ok()
-            } else {
-                None
+    fn disposition_for(check: CheckId, outcome: CoreOutcome) -> Disposition {
+        match outcome {
+            CoreOutcome::Waste { .. } => Disposition::Finding {
+                class: FindingClass::Waste,
+                reason: finding_reason_for(check),
+            },
+            CoreOutcome::ExclusionProtected { .. } => Disposition::Finding {
+                class: FindingClass::Exclusion,
+                reason: FindingReason::ProtectedResource,
+            },
+            CoreOutcome::BelowAgeThreshold { newest_age_days } => {
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::NewestAgeDays(newest_age_days),
+                    threshold_or_counterexample: PredicateObserved::AgeThresholdDays(
+                        STALE_AMI_AGE_DAYS,
+                    ),
+                })
+            }
+            CoreOutcome::DistinctScheduleValue => {
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::ScheduleValuesDistinct,
+                    threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+                })
+            }
+            CoreOutcome::UniqueSchedule { occurrence_count } => {
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::DuplicateCount(occurrence_count),
+                    threshold_or_counterexample: PredicateObserved::DuplicateThreshold(
+                        DUPLICATE_SCHEDULE_COUNT,
+                    ),
+                })
+            }
+            CoreOutcome::IncompleteChainCoverage {
+                window_end_epoch_day,
+            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+                source: AMI_CHAIN_SOURCE,
+                window_end_epoch_day,
+            }),
+            CoreOutcome::IncompletePlanCoverage {
+                window_end_epoch_day,
+            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+                source: PLAN_SCHEDULE_SOURCE,
+                window_end_epoch_day,
+            }),
+            CoreOutcome::IncompleteScheduleCoverage {
+                window_end_epoch_day,
+            } => Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+                source: PLAN_SCHEDULE_SOURCE,
+                window_end_epoch_day,
+            }),
+            CoreOutcome::MissingChainWindowStart => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ChainWindowStart),
+            ),
+            CoreOutcome::MissingChainWindowEnd => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ChainWindowEnd),
+            ),
+            CoreOutcome::MissingChainCompleteness => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ChainCompleteness),
+            ),
+            CoreOutcome::MissingChainEntries => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ChainEntries),
+            ),
+            CoreOutcome::MissingNewestSnapshot => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::NewestSnapshot),
+            ),
+            CoreOutcome::MissingBackupPlanWindowEnd => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::BackupPlanWindowEnd),
+            ),
+            CoreOutcome::MissingBackupPlanEntries => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::BackupPlanEntries),
+            ),
+            CoreOutcome::MissingBackupPlanSchedules => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::BackupPlanScheduleSet),
+            ),
+            CoreOutcome::MissingPlanWindowStart => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::PlanWindowStart),
+            ),
+            CoreOutcome::MissingScheduleValue => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ScheduleValue),
+            ),
+            CoreOutcome::MissingDuplicateCount => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::DuplicateCount),
+            ),
+            CoreOutcome::MissingProtectionState => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::ProtectionState),
+            ),
+            CoreOutcome::InvalidObservation {
+                newest_epoch_day,
+                lookback_epoch_day,
+            } => Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
+                newest_epoch_day,
+                lookback_epoch_day,
+            }),
+            CoreOutcome::ArithmeticOverflow => {
+                Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow)
             }
         }
-        _ => None,
     }
-}
 
-/// Classify one subject against one check, rejecting mismatched resource kinds.
-pub fn classify(check: CheckId, ev: &Wbackup03Evidence) -> CheckResult {
-    let eligible = policy_for(check).is_some_and(|policy| ev.kind == policy.eligible_kind);
-    if !eligible {
-        return CheckResult {
-            id: check,
-            disposition: Disposition::NoFinding(NoFindingReason::NotEligible),
-            evidence: evidence_summary_for(check, ev, &CoreOutcome::MissingChainWindowEnd),
-            economic_effect: EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::NoVerifiedOpportunity,
-            ),
-            remediation: None,
-        };
+    fn snapshot_summary(ev: &Wbackup03Evidence) -> (bool, Option<i64>) {
+        if matches!(ev.chain_nonempty, Observed::Known(false)) {
+            // Absence stays absence; only the observed lookback supplies chain age.
+            return (
+                false,
+                age_days_i64(ev.window_start_epoch_day, ev.window_end_epoch_day),
+            );
+        }
+        (
+            matches!(ev.newest_snapshot_epoch_day, Observed::Known(_)),
+            age_days_i64(ev.newest_snapshot_epoch_day, ev.window_end_epoch_day),
+        )
     }
-    let outcome = match check {
-        CheckId::StaleAmiBackingChain => classify_stale_ami(
-            ev.newest_snapshot_epoch_day,
-            ev.window_start_epoch_day,
-            ev.window_end_epoch_day,
-            ev.chain_complete,
-            ev.chain_nonempty,
-            ev.protection,
-        ),
-        CheckId::DuplicatePolicySchedules => classify_duplicate_schedules(
-            ev.window_start_epoch_day,
-            ev.window_end_epoch_day,
-            ev.entries_complete,
-            ev.schedules_complete,
-            ev.schedule_value,
-            ev.occurrence_count,
-            ev.protection,
-        ),
-    };
-    CheckResult {
-        id: check,
-        disposition: disposition_for(check, outcome),
-        evidence: evidence_summary_for(check, ev, &outcome),
-        economic_effect: effect_for(check, &outcome),
-        remediation: remediation_for(check, &outcome),
-    }
-}
 
-/// The consuming boundary emits exactly the check matching the resource kind.
-pub fn evaluate_wbackup03(ev: &Wbackup03Evidence) -> CheckResult {
-    let check = match ev.kind {
-        ResourceKind::AmiBackingChain => CheckId::StaleAmiBackingChain,
-        ResourceKind::BackupPlan => CheckId::DuplicatePolicySchedules,
-    };
-    classify(check, ev)
-}
-
-/// Evaluate every subject, keeping the first item per check ID and subject ARN.
-pub fn evaluate_pack(evidences: &[Wbackup03Evidence]) -> Vec<CheckResult> {
-    let mut results: Vec<CheckResult> = Vec::with_capacity(evidences.len());
-    for ev in evidences {
-        let result = evaluate_wbackup03(ev);
-        let duplicate = results.iter().any(|kept| {
-            kept.id == result.id && kept.evidence.subject_id == result.evidence.subject_id
-        });
-        if !duplicate {
-            results.push(result);
+    fn evidence_summary_for(
+        _check: CheckId,
+        ev: &Wbackup03Evidence,
+        _outcome: &CoreOutcome,
+    ) -> EvidenceSummary {
+        let (newest_snapshot_present, newest_age_days) = snapshot_summary(ev);
+        EvidenceSummary {
+            subject_id: ev.subject_id.clone(),
+            newest_snapshot_present,
+            newest_age_days,
+            occurrence_count: match ev.occurrence_count {
+                Observed::Known(n) if n >= 1 => Some(n),
+                _ => None,
+            },
         }
     }
-    results
+
+    /// Summary age in whole UTC days between two ordered observations.
+    fn age_days_i64(day: Observed<i64>, window_end: Observed<i64>) -> Option<i64> {
+        match (day, window_end) {
+            (Observed::Known(day), Observed::Known(w)) => {
+                let age = i128::from(w).checked_sub(i128::from(day))?;
+                if age >= 0 && age <= i128::from(i64::MAX) {
+                    i64::try_from(age).ok()
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Classify one subject against one check, rejecting mismatched resource kinds.
+    pub fn classify(check: CheckId, ev: &Wbackup03Evidence) -> CheckResult {
+        let eligible = policy_for(check).is_some_and(|policy| ev.kind == policy.eligible_kind);
+        if !eligible {
+            return CheckResult {
+                id: check,
+                disposition: Disposition::NoFinding(NoFindingReason::NotEligible),
+                evidence: evidence_summary_for(check, ev, &CoreOutcome::MissingChainWindowEnd),
+                economic_effect: EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoVerifiedOpportunity,
+                ),
+                remediation: None,
+            };
+        }
+        let outcome = match check {
+            CheckId::StaleAmiBackingChain => classify_stale_ami(
+                ev.newest_snapshot_epoch_day,
+                ev.window_start_epoch_day,
+                ev.window_end_epoch_day,
+                ev.chain_complete,
+                ev.chain_nonempty,
+                ev.protection,
+            ),
+            CheckId::DuplicatePolicySchedules => classify_duplicate_schedules(
+                ev.window_start_epoch_day,
+                ev.window_end_epoch_day,
+                ev.entries_complete,
+                ev.schedules_complete,
+                ev.schedule_value,
+                ev.occurrence_count,
+                ev.protection,
+            ),
+        };
+        CheckResult {
+            id: check,
+            disposition: disposition_for(check, outcome),
+            evidence: evidence_summary_for(check, ev, &outcome),
+            economic_effect: effect_for(check, &outcome),
+            remediation: remediation_for(check, &outcome),
+        }
+    }
+
+    /// The consuming boundary emits exactly the check matching the resource kind.
+    pub fn evaluate_wbackup03(ev: &Wbackup03Evidence) -> CheckResult {
+        let check = match ev.kind {
+            ResourceKind::AmiBackingChain => CheckId::StaleAmiBackingChain,
+            ResourceKind::BackupPlan => CheckId::DuplicatePolicySchedules,
+        };
+        classify(check, ev)
+    }
+
+    /// Evaluate each check and subject once. Conflicting observations become unknown.
+    pub fn evaluate_pack(evidences: &[Wbackup03Evidence]) -> Vec<CheckResult> {
+        let mut results: Vec<CheckResult> = Vec::with_capacity(evidences.len());
+        let mut observations: Vec<(CheckId, &Wbackup03Evidence, bool)> =
+            Vec::with_capacity(evidences.len());
+        for evidence in evidences {
+            let result = evaluate_wbackup03(evidence);
+            if let Some((_, observed, conflicting)) =
+                observations.iter_mut().find(|(id, observed, _)| {
+                    *id == result.id && observed.subject_id == result.evidence.subject_id
+                })
+            {
+                if *conflicting || *observed == evidence {
+                    continue;
+                }
+                *conflicting = true;
+                if let Some(existing) = results.iter_mut().find(|existing| {
+                    existing.id == result.id
+                        && existing.evidence.subject_id == result.evidence.subject_id
+                }) {
+                    existing.disposition =
+                        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence);
+                    existing.evidence.newest_snapshot_present = false;
+                    existing.evidence.newest_age_days = None;
+                    existing.evidence.occurrence_count = None;
+                    existing.economic_effect = EconomicEffect::NoEconomicClaim(
+                        NoEconomicClaimReason::NoVerifiedOpportunity,
+                    );
+                    existing.remediation = None;
+                }
+            } else {
+                observations.push((result.id, evidence, false));
+                results.push(result);
+            }
+        }
+        results
+    }
 }
 
 #[cfg(not(inventory_verus))]

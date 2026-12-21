@@ -20,6 +20,8 @@ EndMissing == -1
 FlagMissing == -1
 
 AmiNoChainComplete == AmiInput(End - ThresholdAmi, DefaultWindowStart, End, FlagMissing, TRUE, "unprotected", "ami-T12")
+AmiConflict == [AmiP EXCEPT !.end = EndMissing]
+DupConflict == [DupP EXCEPT !.count = CountMissing]
 AmiNoChainEntries == AmiInput(End - ThresholdAmi, DefaultWindowStart, End, TRUE, FlagMissing, "unprotected", "ami-T13")
 AmiNoSnapshot == AmiInput(DayMissing, DefaultWindowStart, End, TRUE, TRUE, "unprotected", "ami-T14")
 DupNoPlanEnd == DupInput(End - PlanLookbackDays, EndMissing, TRUE, TRUE, TRUE, 2, "unprotected", "plan-T15")
@@ -84,6 +86,7 @@ DupNoStart == [DupP EXCEPT !.start = StartMissing]
 DupShort == DupInput(End - PlanLookbackDays + 1, End, TRUE, TRUE, TRUE, 2, "unprotected", "plan-T10")
 
 AllInputs == {AmiP, AmiAt89, AmiEmpty, AmiProtected, AmiNoDay, AmiNoEnd, AmiNoProt,
+              AmiConflict, DupConflict,
               AmiPartialChain, AmiMissingChain, AmiMissingNonempty, AmiInWindow, AmiAtLookback, AmiAfterWindow, AmiNoStart,
               AmiNoChainComplete, AmiNoChainEntries, AmiNoSnapshot,
               DupP, DupAt1, DupProtected, DupNoCount, DupZeroCount, DupNoSched,
@@ -276,6 +279,46 @@ Result(input) ==
      savings |-> Savings(input),
      remedy |-> Remedy(input),
      input |-> input]
+
+PackConflict(left, right) ==
+    left.check = right.check /\ left.subject_id = right.subject_id /\ left # right
+
+ConflictResult(input) ==
+    [check |-> input.check,
+     subject_id |-> input.subject_id,
+     classification |-> "not-assessed",
+     effect |-> "NoEconomicClaim(NoVerifiedOpportunity)",
+     savings |-> 0,
+     remedy |-> "none"]
+
+PackResult(pair) ==
+    IF pair[1] = pair[2]
+    THEN Result(pair[1])
+    ELSE ConflictResult(pair[1])
+
+ConflictResolutionOrderIndependent(left, right) ==
+    PackConflict(left, right)
+        => PackResult(<<left, right>>) = PackResult(<<right, left>>)
+
+ConflictingPackEvidenceIsNotAssessed ==
+    /\ ConflictResolutionOrderIndependent(AmiP, AmiConflict)
+    /\ ConflictResolutionOrderIndependent(AmiConflict, AmiP)
+    /\ ConflictResolutionOrderIndependent(DupP, DupConflict)
+    /\ ConflictResolutionOrderIndependent(DupConflict, DupP)
+    /\ PackConflict(AmiP, AmiConflict)
+    /\ PackConflict(AmiConflict, AmiP)
+    /\ PackConflict(DupP, DupConflict)
+    /\ PackConflict(DupConflict, DupP)
+    /\ Classify(AmiP) = "waste"
+    /\ Classify(DupP) = "waste"
+    /\ Classify(AmiConflict) = "not-assessed"
+    /\ Classify(DupConflict) = "not-assessed"
+    /\ Savings(AmiConflict) = 0
+    /\ Savings(DupConflict) = 0
+    /\ Effect(AmiConflict) = "NoEconomicClaim(NoVerifiedOpportunity)"
+    /\ Effect(DupConflict) = "NoEconomicClaim(NoVerifiedOpportunity)"
+    /\ Remedy(AmiConflict) = "none"
+    /\ Remedy(DupConflict) = "none"
 
 NoResult == Result(AmiNoDay)
 
@@ -571,8 +614,12 @@ DuplicateIsolation ==
             (\A j \in 1..Len(history) :
                 i # j /\ history[i].input.subject_id = history[j].input.subject_id
                     /\ history[i].input.check = history[j].input.check
-                    => history[i].classification = history[j].classification
-                       /\ history[i].remedy = history[j].remedy))
+                    => (history[i].input = history[j].input
+                        => history[i].classification = history[j].classification
+                           /\ history[i].remedy = history[j].remedy)
+                       /\ (history[i].input # history[j].input
+                           => history[i].classification = "not-assessed"
+                              /\ history[i].remedy = "none")))
 
 HappyWitness ==
     /\ Scenario = "happy"
