@@ -587,7 +587,7 @@ proptest! {
     fn consumer_prices_both_policy_ids_from_independent_bounded_components(
         gib in 1i128..=1_000,
         iops in 1i128..=10_000,
-        days in 14i128..=365,
+        days in 6i128..=20,
         storage_rate in 1i128..=10_000,
         iops_rate in 1i128..=10_000,
         retention_locked in any::<bool>(),
@@ -601,16 +601,80 @@ proptest! {
         prop_assert_eq!(result.len(), 2);
         prop_assert_eq!(result[0].subject, "vol-property");
         prop_assert_eq!(result[0].check, CheckId::UnattachedVolume);
-        prop_assert_eq!(result[0].classification, Classification::Priced {
-            monthly_savings: gib * storage_rate,
-            remediation: if retention_locked { None } else { Some(Remediation::DeleteVolume) },
-        });
+        let unattached = if days < 7 {
+            Classification::BelowThreshold { unattached_days: days }
+        } else {
+            Classification::Priced {
+                monthly_savings: gib * storage_rate,
+                remediation: if retention_locked { None } else { Some(Remediation::DeleteVolume) },
+            }
+        };
+        prop_assert_eq!(result[0].classification, unattached);
         prop_assert_eq!(result[1].subject, "vol-property");
         prop_assert_eq!(result[1].check, CheckId::DetachedStaleIops);
-        prop_assert_eq!(result[1].classification, Classification::Priced {
-            monthly_savings: iops * iops_rate,
-            remediation: if retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
-        });
+        let stale_iops = if days < 14 {
+            Classification::BelowThreshold { unattached_days: days }
+        } else {
+            Classification::Priced {
+                monthly_savings: iops * iops_rate,
+                remediation: if retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
+            }
+        };
+        prop_assert_eq!(result[1].classification, stale_iops);
+    }
+}
+
+#[test]
+fn consumer_observes_unattached_and_stale_iops_thresholds_and_gp3_baseline() {
+    let cases = [
+        (
+            available(VolumeType::Gp3, 100, Some(3_000), 6),
+            Classification::BelowThreshold { unattached_days: 6 },
+            Classification::BelowThreshold { unattached_days: 6 },
+        ),
+        (
+            available(VolumeType::Gp3, 100, Some(3_000), 7),
+            Classification::Priced {
+                monthly_savings: 800_000_000,
+                remediation: Some(Remediation::DeleteVolume),
+            },
+            Classification::BelowThreshold { unattached_days: 7 },
+        ),
+        (
+            available(VolumeType::Gp3, 100, Some(3_000), 13),
+            Classification::Priced {
+                monthly_savings: 800_000_000,
+                remediation: Some(Remediation::DeleteVolume),
+            },
+            Classification::BelowThreshold {
+                unattached_days: 13,
+            },
+        ),
+        (
+            available(VolumeType::Gp3, 100, Some(3_001), 14),
+            Classification::Priced {
+                monthly_savings: 800_000_000,
+                remediation: Some(Remediation::DeleteVolume),
+            },
+            Classification::Priced {
+                monthly_savings: 1_000_000,
+                remediation: Some(Remediation::ReduceIopsToBaseline),
+            },
+        ),
+    ];
+    for (index, (evidence, expected_unattached, expected_iops)) in cases.into_iter().enumerate() {
+        let output = assess_ebs(&[("vol-boundary", evidence)], full_rates())
+            .expect("one bounded evidence row is accepted");
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0].subject, "vol-boundary");
+        assert_eq!(output[0].check, CheckId::UnattachedVolume);
+        assert_eq!(
+            output[0].classification, expected_unattached,
+            "case {index}"
+        );
+        assert_eq!(output[1].subject, "vol-boundary");
+        assert_eq!(output[1].check, CheckId::DetachedStaleIops);
+        assert_eq!(output[1].classification, expected_iops, "case {index}");
     }
 }
 
