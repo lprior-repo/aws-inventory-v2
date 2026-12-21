@@ -37,6 +37,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
+use super::flux_core;
+#[cfg(not(inventory_verus))]
 mod flux_core;
 
 #[cfg_attr(inventory_verus, verus_verify)]
