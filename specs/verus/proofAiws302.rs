@@ -15,18 +15,16 @@ verus! {
         protection: BucketProtection,
         gib: Option<i128>,
         age: Option<i128>,
-        count: Option<i128>,
-        marker_age: Option<i128>,
-        window: Option<i128>,
+        expired_count: Option<i128>,
+        expired_lifecycle: Option<bool>,
     ) -> BucketEvidence {
         BucketEvidence {
             versioning,
             protection,
             noncurrent_gib: gib,
             oldest_noncurrent_age_days: age,
-            delete_marker_count: count,
-            oldest_marker_age_days: marker_age,
-            marker_expire_days: window,
+            expired_delete_marker_count: expired_count,
+            expired_delete_marker_lifecycle_enabled: expired_lifecycle,
         }
     }
 
@@ -38,7 +36,6 @@ verus! {
             BucketProtection::Unprotected,
             Some(100),
             Some(95),
-            None,
             None,
             None,
         );
@@ -57,14 +54,12 @@ verus! {
             Some(90),
             None,
             None,
-            None,
         );
         let below = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             Some(100),
             Some(89),
-            None,
             None,
             None,
         );
@@ -79,14 +74,12 @@ verus! {
             Some(90),
             None,
             None,
-            None,
         );
         let one_gib = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             Some(1),
             Some(90),
-            None,
             None,
             None,
         );
@@ -105,8 +98,7 @@ verus! {
             None,
             None,
             Some(2500),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         let c = classify(CheckId::ExpiredDeleteMarkers, e, rates_all());
         assert(c == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
@@ -117,8 +109,7 @@ verus! {
             None,
             None,
             Some(999),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         assert(classify(CheckId::ExpiredDeleteMarkers, r, rates_all())
             == Classification::NotEligible);
@@ -128,56 +119,50 @@ verus! {
             None,
             None,
             Some(1000),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         assert(classify(CheckId::ExpiredDeleteMarkers, at_unit_boundary, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
     }
 
-    /// Marker interval boundary: age 30 == window 30 is old enough for
-    /// assessment but remains unpriced without a resolved catalog rate;
-    /// age 29 is below the policy lookback.
-    fn witness_marker_window_boundary() {
-        let at = ev(
+    /// The lifecycle action is boolean; missing evidence is distinct from a
+    /// disabled rule, and enabled rules still require sufficient markers.
+    fn witness_marker_lifecycle_condition() {
+        let enabled = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             None,
             None,
-            Some(5000),
-            Some(30),
-            Some(30),
+            Some(2500),
+            Some(true),
         );
-        let below = ev(
+        let disabled = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             None,
             None,
-            Some(5000),
-            Some(29),
-            Some(30),
+            Some(2500),
+            Some(false),
         );
-        assert(classify(CheckId::ExpiredDeleteMarkers, at, rates_all())
+        let missing = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            Some(2500),
+            None,
+        );
+        assert(classify(CheckId::ExpiredDeleteMarkers, enabled, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
-        assert(classify(CheckId::ExpiredDeleteMarkers, below, rates_all())
+        assert(classify(CheckId::ExpiredDeleteMarkers, disabled, rates_all())
             == Classification::NotEligible);
-    }
-
-    /// Removing the lifecycle window — the observation interval — makes the
-    /// marker check NotAssessed(MissingMarkerWindow): no savings, no guidance.
-    fn witness_missing_window_not_assessed() {
-        let e = ev(
-            VersioningState::Enabled,
-            BucketProtection::Unprotected,
-            None,
-            None,
-            Some(5000),
-            Some(40),
-            None,
-        );
-        let c = classify(CheckId::ExpiredDeleteMarkers, e, rates_all());
-        assert(c == Classification::NotAssessed(NotAssessedReason::MissingMarkerWindow));
-        assert(cleanup_guidance(c, e, CheckId::ExpiredDeleteMarkers) == None);
+        assert(classify(CheckId::ExpiredDeleteMarkers, missing, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle));
+        assert(cleanup_guidance(
+            Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
+            enabled,
+            CheckId::ExpiredDeleteMarkers,
+        ) == None);
     }
 
     /// Adverse inputs never produce a savings claim: missing stale age,
@@ -191,7 +176,6 @@ verus! {
             None,
             None,
             None,
-            None,
         );
         assert(classify(CheckId::StaleNoncurrentVersions, missing_age, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge));
@@ -202,7 +186,6 @@ verus! {
             Some(95),
             None,
             None,
-            None,
         );
         assert(classify(CheckId::StaleNoncurrentVersions, suspended, rates_all())
             == Classification::NotEligible);
@@ -211,7 +194,6 @@ verus! {
             BucketProtection::Unprotected,
             Some(100),
             Some(95),
-            None,
             None,
             None,
         );
@@ -229,7 +211,6 @@ verus! {
             Some(95),
             None,
             None,
-            None,
         );
         let priced = Classification::NotAssessed(NotAssessedReason::MissingStaleRate);
         assert(cleanup_guidance(priced, locked, CheckId::StaleNoncurrentVersions) == None);
@@ -239,8 +220,7 @@ verus! {
             None,
             None,
             Some(5000),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         assert(cleanup_guidance(
             Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
@@ -259,14 +239,12 @@ verus! {
             Some(95),
             None,
             None,
-            None,
         );
         let minimum_stale = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             Some(1),
             Some(95),
-            None,
             None,
             None,
         );
@@ -276,8 +254,7 @@ verus! {
             None,
             None,
             Some(999),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         let minimum_markers = ev(
             VersioningState::Enabled,
@@ -285,8 +262,7 @@ verus! {
             None,
             None,
             Some(1000),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         assert(classify(CheckId::StaleNoncurrentVersions, below_stale, rates_all())
             == Classification::NotEligible);
@@ -308,7 +284,6 @@ verus! {
             Some(95),
             None,
             None,
-            None,
         );
         let marker_evidence = ev(
             VersioningState::Enabled,
@@ -316,8 +291,7 @@ verus! {
             None,
             None,
             Some(2500),
-            Some(40),
-            Some(30),
+            Some(true),
         );
         let stale = assess(CheckId::StaleNoncurrentVersions, stale_evidence, rates_all());
         let markers = assess(CheckId::ExpiredDeleteMarkers, marker_evidence, rates_all());
@@ -344,7 +318,6 @@ verus! {
             BucketProtection::Unprotected,
             Some(100),
             Some(95),
-            None,
             None,
             None,
         );
@@ -383,35 +356,23 @@ verus! {
         assert(!price_context_matches(rates_all(), stale));
         assert(!price_context_matches(rates_all(), markers));
         assert(stale.minimum_billable_quantity == 1 && stale.lookback_days == 90);
-        assert(markers.minimum_billable_quantity == 1000 && markers.lookback_days == 30);
+        assert(markers.minimum_billable_quantity == 1000 && markers.lookback_days == 0);
         assert(stale.eligible_kind == "s3.bucket.versioning_enabled");
         assert(markers.eligible_kind == "s3.bucket.versioning_enabled");
     }
 
-    /// Even if the configured marker expiry window is short, the independent
-    /// minimum policy lookback remains binding.
-    fn witness_marker_minimum_lookback() {
-        let policy_young = ev(
-            VersioningState::Enabled,
-            BucketProtection::Unprotected,
-            None,
-            None,
-            Some(5000),
-            Some(29),
-            Some(10),
-        );
-        assert(classify(CheckId::ExpiredDeleteMarkers, policy_young, rates_all())
-            == Classification::NotEligible);
-        let short_window = ev(
+    /// Enabled lifecycle plus the S3 expired-marker count qualifies regardless
+    /// of age; the unresolved catalog rate still prevents a savings claim.
+    fn witness_marker_lifecycle_has_no_day_lookback() {
+        let qualifying = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
             None,
             None,
             Some(1000),
-            Some(30),
-            Some(10),
+            Some(true),
         );
-        assert(classify(CheckId::ExpiredDeleteMarkers, short_window, rates_all())
+        assert(classify(CheckId::ExpiredDeleteMarkers, qualifying, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
     }
 
@@ -429,7 +390,6 @@ verus! {
                     Some(age),
                     None,
                     None,
-                    None,
                 ),
                 rates_all(),
             ) == Classification::NotAssessed(NotAssessedReason::MissingStaleRate));
@@ -437,8 +397,8 @@ verus! {
 
     /// Even full thousands of expired markers cannot create a catalog quote.
     fn witness_marker_quantity_requires_catalog_resolution() {
-        assert(forall|count: int, age: int, window: int|
-            count >= 1000 && age >= window && age >= 30 && window >= 0 ==>
+        assert(forall|count: int|
+            count >= 1000 ==>
             classify(
                 CheckId::ExpiredDeleteMarkers,
                 ev(
@@ -447,8 +407,7 @@ verus! {
                     None,
                     None,
                     Some(count),
-                    Some(age),
-                    Some(window),
+                    Some(true),
                 ),
                 rates_all(),
             ) == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));

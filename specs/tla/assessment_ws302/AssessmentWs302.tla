@@ -13,7 +13,7 @@ Classifications == {"not-assessed", "not-eligible"}
 Missing == -1
 
 LookbackDays == 90
-MarkerLookbackDays == 30
+MarkerLifecycleEnabled == TRUE
 StaleMinimumBillableQuantity == 1
 MarkerMinimumBillableQuantity == 1000
 StaleThreshold == "unresolved: no authoritative S3 quote to establish a cost threshold"
@@ -40,55 +40,61 @@ NoPrice == -1
 MaxGib == 600
 MaxCount == 20000
 StaleRemediation == "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote"
-MarkerRemediation == "remove delete markers older than the lifecycle window; currently withheld without an authoritative catalog quote"
+MarkerRemediation == "remove expired delete markers; currently withheld without an authoritative catalog quote"
 
 StaleInput(gib, age, versioning, protection) ==
     [check |-> StaleRuleId, gib |-> gib, age |-> age,
-     count |-> Missing, marker_age |-> Missing, window |-> Missing,
+     count |-> Missing, lifecycle_enabled |-> Missing,
      versioning |-> versioning, protection |-> protection]
-MarkerInput(count, marker_age, window, versioning) ==
+MarkerInput(count, lifecycle_enabled, versioning) ==
     [check |-> MarkerRuleId, gib |-> Missing, age |-> Missing,
-     count |-> count, marker_age |-> marker_age, window |-> window,
+     count |-> count, lifecycle_enabled |-> lifecycle_enabled,
      versioning |-> versioning, protection |-> "unprotected"]
 
 StaleExample == StaleInput(100, 95, "enabled", "unprotected")
-MarkerExample == MarkerInput(2500, 40, 30, "enabled")
+MarkerExample == MarkerInput(2500, TRUE, "enabled")
 MissingAge == StaleInput(100, Missing, "enabled", "unprotected")
-MissingWindow == MarkerInput(2500, 40, Missing, "enabled")
-SuspendedExample == StaleInput(100, 95, "suspended", "unprotected")
+MissingLifecycle == MarkerInput(2500, Missing, "enabled")
+DisabledLifecycle == MarkerInput(2500, FALSE, "enabled")
+MissingMarkerCount == MarkerInput(Missing, TRUE, "enabled")
+InvalidMarkerCount == MarkerInput(-1, Missing, "enabled")
 YoungStale == StaleInput(100, 89, "enabled", "unprotected")
-YoungMarker == MarkerInput(5000, 29, 30, "enabled")
-WindowOldButPolicyYoung == MarkerInput(5000, 29, 10, "enabled")
+SuspendedExample == StaleInput(100, 95, "suspended", "unprotected")
 BelowMinimumStale == StaleInput(0, 95, "enabled", "unprotected")
 MinimumStale == StaleInput(1, 95, "enabled", "unprotected")
-BelowMinimumMarkers == MarkerInput(999, 40, 30, "enabled")
-MinimumMarkers == MarkerInput(1000, 40, 30, "enabled")
-AllInputs == {StaleExample, MarkerExample, MissingAge, MissingWindow,
-              SuspendedExample, YoungStale, YoungMarker, WindowOldButPolicyYoung,
-              BelowMinimumStale, MinimumStale, BelowMinimumMarkers, MinimumMarkers}
+BelowMinimumMarkers == MarkerInput(999, TRUE, "enabled")
+MinimumMarkers == MarkerInput(1000, TRUE, "enabled")
+AllInputs == {StaleExample, MarkerExample, MissingAge, MissingLifecycle,
+              MissingMarkerCount, InvalidMarkerCount, DisabledLifecycle, SuspendedExample, BelowMinimumStale,
+              MinimumStale, BelowMinimumMarkers, MinimumMarkers}
 
 Eligible(input) == input.versioning = "enabled"
 ValidCheck(input) == input.check \in Checks
 HasSignal(input) ==
     IF input.check = StaleRuleId
     THEN input.gib # Missing /\ input.age # Missing
-    ELSE input.count # Missing /\ input.marker_age # Missing /\ input.window # Missing
-SignalIsOld(input) ==
-    IF input.check = StaleRuleId
+    ELSE input.lifecycle_enabled # Missing
+SignalIsOld(input) == IF input.check = StaleRuleId
     THEN input.age >= LookbackDays
-    ELSE input.marker_age >= input.window /\ input.marker_age >= MarkerLookbackDays
+    ELSE TRUE
 PositiveEvidence(input) ==
     IF input.check = StaleRuleId
     THEN input.gib >= 0 /\ input.age >= 0
-    ELSE input.count >= 0 /\ input.marker_age >= 0 /\ input.window >= 0
+    ELSE input.count >= 0
 MeetsMinimumBillableQuantity(input) ==
     IF input.check = StaleRuleId
         THEN input.gib >= StaleMinimumBillableQuantity
     ELSE input.count >= MarkerMinimumBillableQuantity
+MarkerCountInvalid(input) ==
+    input.check = MarkerRuleId /\ input.count # Missing /\ input.count < 0
 
 Classify(input) ==
     IF ~ValidCheck(input) THEN "not-eligible"
     ELSE IF ~Eligible(input) THEN "not-eligible"
+    ELSE IF MarkerCountInvalid(input) THEN "not-assessed"
+    ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = FALSE THEN "not-eligible"
+    ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = Missing THEN "not-assessed"
+    ELSE IF input.check = MarkerRuleId /\ input.count = Missing THEN "not-assessed"
     ELSE IF ~HasSignal(input) THEN "not-assessed"
     ELSE IF ~PositiveEvidence(input) THEN "not-assessed"
     ELSE IF ~MeetsMinimumBillableQuantity(input) THEN "not-eligible"
@@ -100,11 +106,11 @@ Classify(input) ==
 Savings(input) == NoPrice
 UnpricedReason(input) ==
     IF Classify(input) = "not-eligible" THEN "NotEligible"
+    ELSE IF MarkerCountInvalid(input) THEN "InvalidQuantity"
     ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "MissingNoncurrentAge"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "MissingNoncurrentGib"
+    ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = Missing THEN "MissingMarkerLifecycle"
     ELSE IF input.check = MarkerRuleId /\ input.count = Missing THEN "MissingMarkerCount"
-    ELSE IF input.check = MarkerRuleId /\ input.marker_age = Missing THEN "MissingMarkerAge"
-    ELSE IF input.check = MarkerRuleId /\ input.window = Missing THEN "MissingMarkerWindow"
     ELSE IF ~HasSignal(input) THEN "MissingEvidence"
     ELSE IF ~PositiveEvidence(input) THEN "InvalidQuantity"
     ELSE IF input.check = StaleRuleId THEN "MissingStaleRate"
@@ -129,8 +135,8 @@ NoResult == Result(SuspendedExample)
 
 Calls ==
     CASE Scenario = "happy" -> <<StaleExample>>
-      [] Scenario = "failure" -> <<MarkerExample, MissingWindow, MarkerExample>>
-      [] Scenario = "edge" -> <<MinimumMarkers, BelowMinimumMarkers, SuspendedExample>>
+      [] Scenario = "failure" -> <<MissingLifecycle, MarkerExample>>
+      [] Scenario = "edge" -> <<MinimumMarkers, BelowMinimumMarkers, SuspendedExample, DisabledLifecycle>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -191,21 +197,24 @@ AssessmentReasonsAreExplicit ==
     /\ UnpricedReason(StaleExample) = "MissingStaleRate"
     /\ UnpricedReason(MarkerExample) = "MissingMarkerRate"
     /\ UnpricedReason(MissingAge) = "MissingNoncurrentAge"
-    /\ UnpricedReason(MissingWindow) = "MissingMarkerWindow"
+    /\ UnpricedReason(MissingLifecycle) = "MissingMarkerLifecycle"
+    /\ UnpricedReason(MissingMarkerCount) = "MissingMarkerCount"
     /\ UnpricedReason(BelowMinimumMarkers) = "NotEligible"
     /\ UnpricedReason(BelowMinimumStale) = "NotEligible"
     /\ UnpricedReason(MinimumStale) = "MissingStaleRate"
     /\ UnpricedReason(MinimumMarkers) = "MissingMarkerRate"
     /\ Classify(MissingAge) = "not-assessed"
-    /\ Classify(MissingWindow) = "not-assessed"
+    /\ Classify(MissingLifecycle) = "not-assessed"
+    /\ UnpricedReason(MissingMarkerCount) = "MissingMarkerCount"
+    /\ Classify(MissingMarkerCount) = "not-assessed"
+    /\ UnpricedReason(InvalidMarkerCount) = "InvalidQuantity"
+    /\ Classify(InvalidMarkerCount) = "not-assessed"
     /\ Classify(StaleExample) = "not-assessed"
     /\ Classify(MarkerExample) = "not-assessed"
     /\ UnpricedReason(YoungStale) = "NotEligible"
     /\ Classify(YoungStale) = "not-eligible"
-    /\ UnpricedReason(YoungMarker) = "NotEligible"
-    /\ Classify(YoungMarker) = "not-eligible"
-    /\ UnpricedReason(WindowOldButPolicyYoung) = "NotEligible"
-    /\ Classify(WindowOldButPolicyYoung) = "not-eligible"
+    /\ UnpricedReason(DisabledLifecycle) = "NotEligible"
+    /\ Classify(DisabledLifecycle) = "not-eligible"
     /\ Classify(BelowMinimumStale) = "not-eligible"
     /\ Classify(MinimumStale) = "not-assessed"
     /\ Classify(BelowMinimumMarkers) = "not-eligible"
@@ -221,7 +230,7 @@ AssessmentReasonsAreExplicit ==
 PolicyDimensionsAreDistinct ==
     /\ StaleRuleId # MarkerRuleId
     /\ LookbackDays = 90
-    /\ MarkerLookbackDays = 30
+    /\ MarkerLifecycleEnabled = TRUE
     /\ StaleMinimumBillableQuantity = 1
     /\ MarkerMinimumBillableQuantity = 1000
     /\ StaleThreshold = "unresolved: no authoritative S3 quote to establish a cost threshold"
@@ -301,31 +310,25 @@ HappyWitness ==
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1] = Result(MarkerExample)
+    /\ Len(history) = 2
+    /\ history[1] = Result(MissingLifecycle)
     /\ history[1].classification = "not-assessed"
     /\ history[1].id = MarkerRuleId
-    /\ history[1].unpriced_reason = "MissingMarkerRate"
-    /\ history[1].evidence.count = 2500
-    /\ history[1].pricing_source = MarkerPriceSource
+    /\ history[1].unpriced_reason = "MissingMarkerLifecycle"
+    /\ history[1].evidence.lifecycle_enabled = Missing
     /\ history[1].savings = NoPrice
-    /\ history[2] = Result(MissingWindow)
+    /\ history[2] = Result(MarkerExample)
     /\ history[2].classification = "not-assessed"
     /\ history[2].id = MarkerRuleId
-    /\ history[2].unpriced_reason = "MissingMarkerWindow"
-    /\ history[2].evidence.window = Missing
-    /\ history[3] = Result(MarkerExample)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].id = MarkerRuleId
-    /\ history[3].unpriced_reason = "MissingMarkerRate"
-    /\ history[3].evidence.count = 2500
-    /\ history[3].savings = NoPrice
-    /\ history[3] = history[1]
+    /\ history[2].unpriced_reason = "MissingMarkerRate"
+    /\ history[2].evidence.count = 2500
+    /\ history[2].evidence.lifecycle_enabled = TRUE
+    /\ history[2].savings = NoPrice
     /\ publication = <<>>
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
-    /\ Len(history) = 3
+    /\ Len(history) = 4
     /\ history[1] = Result(MinimumMarkers)
     /\ history[1].classification = "not-assessed"
     /\ history[1].id = MarkerRuleId
@@ -343,6 +346,12 @@ EdgeWitness ==
     /\ history[3].id = StaleRuleId
     /\ history[3].unpriced_reason = "NotEligible"
     /\ history[3].savings = NoPrice
+    /\ history[4] = Result(DisabledLifecycle)
+    /\ history[4].classification = "not-eligible"
+    /\ history[4].id = MarkerRuleId
+    /\ history[4].unpriced_reason = "NotEligible"
+    /\ history[4].evidence.lifecycle_enabled = FALSE
+    /\ history[4].savings = NoPrice
     /\ publication = <<>>
 
 ReachedHappy == HappyWitness

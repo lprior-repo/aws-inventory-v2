@@ -2,11 +2,11 @@
 //! delete markers.
 //!
 //! Pure, deterministic, table-driven; no I/O. Evidence sources are
-//! `s3:GetBucketVersioning+s3:ListObjectVersions` (+
-//! `s3:GetLifecycleConfiguration` for the marker
-//! window): bucket versioning state, protection flags, noncurrent-version
-//! bytes in whole GiB, ages in UTC days and the lifecycle
-//! expire-delete-markers window. Intended price units are whole GiB-months
+//! `s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration`:
+//! bucket versioning state, protection flags, noncurrent-version bytes and
+//! ages, plus the `ExpiredObjectDeleteMarker` lifecycle boolean and counts of
+//! markers proven current with no remaining object versions.
+//! Intended price units are whole GiB-months
 //! and whole thousands of delete markers-months; partial marker thousands
 //! are excluded. This leaf has no catalog resolver that binds an S3 quote to
 //! source, offer, currency, region, unit and effective date, so even complete
@@ -14,11 +14,10 @@
 //! Missing required evidence also yields [`Classification::NotAssessed`],
 //! never a zero or savings claim. A hygiene flag alone is never billable.
 //!
-//! Each check ID is isolated: the stale check only matches enabled-versioning
-//! buckets with noncurrent versions past the lookback, the marker check only
-//! matches enabled-versioning buckets with delete markers older than a proven
-//! expire window, and only each check's own evidence and priced component are
-//! emitted.
+//! Each check ID is isolated: stale versions must individually meet their
+//! lookback; marker eligibility requires both the configured boolean lifecycle
+//! action and evidence of current delete markers with no remaining versions.
+//! S3's `ExpiredObjectDeleteMarker` action is boolean, not a day interval.
 //!
 //! Under `inventory_verus` every type and function is verified in place
 //! (`verus_verify` / `verus_spec`), with the pure spec functions kept in one
@@ -33,6 +32,61 @@ use vstd::prelude::*;
 mod native;
 #[cfg(not(inventory_verus))]
 pub use native::*;
+
+// =====================================================================
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyObservationInput<'a> {
+    pub check: CheckId,
+    pub evidence: BucketEvidence,
+    pub rates: S3Rates,
+    pub rule_version: &'a [u8],
+    pub subject_key: &'a [u8],
+    pub evidence_reference: crate::evidence::fact::EvidenceReference,
+    pub period: u64,
+    pub context: crate::evidence::fact::EvidenceContext,
+    pub observed_at_ms: u64,
+    pub confidence_permille: u16,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyFinding {
+    /// Typed WS302 outcome and the exact count/age evidence used to derive it.
+    pub assessment: Assessment,
+    /// Generic fact derived from the same policy observation input.
+    pub finding: crate::evidence::fact::Finding,
+}
+
+/// Derive the typed WS302 assessment and generic stored finding from one
+/// evidence input, retaining the exact policy reason beside its linked fact.
+#[cfg(not(inventory_verus))]
+pub fn assess_observation(
+    input: PolicyObservationInput<'_>,
+) -> Result<PolicyFinding, crate::evidence::fact::FactError> {
+    use crate::evidence::fact::{AmountBasis, CoverageClass, Envelope, Finding, ReasonCode};
+
+    let assessment = assess(input.check, input.evidence, input.rates);
+    let reason_code = ReasonCode::FieldAbsent;
+    let envelope = Envelope::new(
+        input.context,
+        CoverageClass::NoCoverage,
+        reason_code,
+        input.observed_at_ms,
+        input.confidence_permille,
+        AmountBasis::Absent,
+    )?;
+    let finding = Finding::new(
+        assessment.id.as_bytes(),
+        input.rule_version,
+        input.subject_key,
+        policy_for(input.check).aws_source.as_bytes(),
+        input.evidence_reference,
+        input.period,
+        envelope,
+    )?;
+    Ok(PolicyFinding { assessment, finding })
+}
 
 // =====================================================================
 // Pure specification functions — one `verus!` block for `inventory_verus`.
@@ -76,10 +130,9 @@ pub enum BucketProtection {
 /// Proven per-bucket evidence; absent means unknown, never zero.
 /// `noncurrent_gib` is whole GiB of storage individually evidenced to have
 /// remained noncurrent through the policy lookback; the oldest age alone does
-/// not qualify unrelated bytes. `delete_marker_count` counts only markers
-/// individually evidenced older than both the lifecycle window and minimum
-/// lookback; the oldest marker age alone does not qualify unrelated markers.
-/// `marker_expire_days` is the proven lifecycle expire-delete-markers window.
+/// not qualify unrelated bytes. `expired_delete_marker_count` is the count of
+/// markers whose current-version and no-remaining-object-versions state was
+/// proven from `ListObjectVersions`, matching S3's expired-marker condition.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
@@ -87,9 +140,8 @@ pub struct BucketEvidence {
     pub protection: BucketProtection,
     pub noncurrent_gib: Option<i128>,
     pub oldest_noncurrent_age_days: Option<i128>,
-    pub delete_marker_count: Option<i128>,
-    pub oldest_marker_age_days: Option<i128>,
-    pub marker_expire_days: Option<i128>,
+    pub expired_delete_marker_count: Option<i128>,
+    pub expired_delete_marker_lifecycle_enabled: Option<bool>,
 }
 
 /// Explicitly absent pricing dependency. This unit type carries no rate or
@@ -135,8 +187,7 @@ pub enum NotAssessedReason {
     MissingNoncurrentGib,
     MissingNoncurrentAge,
     MissingMarkerCount,
-    MissingMarkerAge,
-    MissingMarkerWindow,
+    MissingMarkerLifecycle,
     MissingStaleRate,
     MissingMarkerRate,
 }
@@ -213,7 +264,7 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         check: CheckId::ExpiredDeleteMarkers,
         eligible_kind: "s3.bucket.versioning_enabled",
         aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-        evidenced_signal: "at least 1,000 delete markers individually evidenced older than both the proven lifecycle window and 30-day minimum",
+        evidenced_signal: "at least 1,000 expired delete markers individually evidenced by the current-marker and no-remaining-object-versions condition, with lifecycle action enabled",
         priced_quantity_units: "1,000 delete markers-month",
         pricing_unit_authority: "unresolved: catalog unit not established",
         pricing_authority: "unresolved: no integrated S3 catalog resolver",
@@ -222,10 +273,10 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
         minimum_billable_quantity: 1000,
-        lookback_days: 30,
+        lookback_days: 0,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
-        exclusions: "buckets without a proven expire-delete-markers window are not assessed",
-        remediation: "remove delete markers older than the lifecycle window; currently withheld without an authoritative catalog quote",
+        exclusions: "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify",
+        remediation: "remove expired delete markers; currently withheld without an authoritative catalog quote",
     },
 ];
 
@@ -255,9 +306,7 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
 pub open spec fn quantities_valid(ev: BucketEvidence) -> bool {
     opt_nonneg(ev.noncurrent_gib)
         && opt_nonneg(ev.oldest_noncurrent_age_days)
-        && opt_nonneg(ev.delete_marker_count)
-        && opt_nonneg(ev.oldest_marker_age_days)
-        && opt_nonneg(ev.marker_expire_days)
+        && opt_nonneg(ev.expired_delete_marker_count)
 }
 
 pub open spec fn stale_quantities_valid(ev: BucketEvidence) -> bool {
@@ -265,9 +314,7 @@ pub open spec fn stale_quantities_valid(ev: BucketEvidence) -> bool {
 }
 
 pub open spec fn marker_quantities_valid(ev: BucketEvidence) -> bool {
-    opt_nonneg(ev.delete_marker_count)
-        && opt_nonneg(ev.oldest_marker_age_days)
-        && opt_nonneg(ev.marker_expire_days)
+    opt_nonneg(ev.expired_delete_marker_count)
 }
 
 
@@ -304,27 +351,19 @@ pub open spec fn classify_spec(
             }
         }
         CheckId::ExpiredDeleteMarkers => {
-            match ev.oldest_marker_age_days {
-                None => Classification::NotAssessed(NotAssessedReason::MissingMarkerAge),
-                Some(age) => match ev.marker_expire_days {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingMarkerWindow),
-                    Some(window) => {
-                        if !marker_quantities_valid(ev) {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        } else {
-                            match ev.delete_marker_count {
-                                None => Classification::NotAssessed(
-                                    NotAssessedReason::MissingMarkerCount,
-                                ),
-                                Some(count) if age < policy.lookback_days
-                                    || age < window
-                                    || count < policy.minimum_billable_quantity =>
-                                    Classification::NotEligible,
-                                Some(_) => Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
-                            }
-                        }
-                    }
-                },
+            if !marker_quantities_valid(ev) {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else {
+                match ev.expired_delete_marker_lifecycle_enabled {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle),
+                    Some(false) => Classification::NotEligible,
+                    Some(true) => match ev.expired_delete_marker_count {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingMarkerCount),
+                        Some(count) if count < policy.minimum_billable_quantity =>
+                            Classification::NotEligible,
+                        Some(_) => Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
+                    },
+                }
             }
         }
     }
@@ -413,9 +452,7 @@ fn stale_quantities_valid_exec(ev: BucketEvidence) -> bool {
     result == marker_quantities_valid(ev),
 ))]
 fn marker_quantities_valid_exec(ev: BucketEvidence) -> bool {
-    opt_nonneg_exec(ev.delete_marker_count)
-        && opt_nonneg_exec(ev.oldest_marker_age_days)
-        && opt_nonneg_exec(ev.marker_expire_days)
+    opt_nonneg_exec(ev.expired_delete_marker_count)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -448,26 +485,19 @@ fn classify_stale(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> Cl
     result == classify_spec(CheckId::ExpiredDeleteMarkers, ev, rates, policy),
 ))]
 fn classify_markers(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> Classification {
-    let age = match ev.oldest_marker_age_days {
-        Some(age) => age,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerAge),
-    };
-    let window = match ev.marker_expire_days {
-        Some(window) => window,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerWindow),
-    };
     if !marker_quantities_valid_exec(ev) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if ev.delete_marker_count.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingMarkerCount);
+    match ev.expired_delete_marker_lifecycle_enabled {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle),
+        Some(false) => return Classification::NotEligible,
+        Some(true) => {}
     }
-    if age < window
-        || age < policy.lookback_days
-        || ev
-            .delete_marker_count
-            .is_none_or(|count| count < policy.minimum_billable_quantity)
-    {
+    let count = match ev.expired_delete_marker_count {
+        Some(count) => count,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerCount),
+    };
+    if count < policy.minimum_billable_quantity {
         return Classification::NotEligible;
     }
     Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
@@ -481,9 +511,7 @@ fn classify_markers(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> 
 fn quantities_valid_exec(ev: BucketEvidence) -> bool {
     opt_nonneg_exec(ev.noncurrent_gib)
         && opt_nonneg_exec(ev.oldest_noncurrent_age_days)
-        && opt_nonneg_exec(ev.delete_marker_count)
-        && opt_nonneg_exec(ev.oldest_marker_age_days)
-        && opt_nonneg_exec(ev.marker_expire_days)
+        && opt_nonneg_exec(ev.expired_delete_marker_count)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

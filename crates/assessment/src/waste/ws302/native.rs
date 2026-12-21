@@ -35,17 +35,16 @@ pub enum BucketProtection {
 /// Proven per-bucket evidence; absent means unknown, never zero.
 /// `noncurrent_gib` is whole GiB individually evidenced to have remained
 /// noncurrent through the policy lookback; unrelated or younger bytes do not
-/// qualify. `delete_marker_count` counts only markers individually evidenced
-/// older than both the lifecycle window and minimum lookback.
+/// qualify. `expired_delete_marker_count` counts markers satisfying S3's
+/// current-marker and no-remaining-object-versions condition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
     pub versioning: VersioningState,
     pub protection: BucketProtection,
     pub noncurrent_gib: Option<i128>,
     pub oldest_noncurrent_age_days: Option<i128>,
-    pub delete_marker_count: Option<i128>,
-    pub oldest_marker_age_days: Option<i128>,
-    pub marker_expire_days: Option<i128>,
+    pub expired_delete_marker_count: Option<i128>,
+    pub expired_delete_marker_lifecycle_enabled: Option<bool>,
 }
 
 /// Marker for the absent S3 catalog resolver; it carries no synthetic rate.
@@ -85,8 +84,7 @@ pub enum NotAssessedReason {
     MissingNoncurrentGib,
     MissingNoncurrentAge,
     MissingMarkerCount,
-    MissingMarkerAge,
-    MissingMarkerWindow,
+    MissingMarkerLifecycle,
     MissingStaleRate,
     MissingMarkerRate,
 }
@@ -148,7 +146,7 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         check: CheckId::ExpiredDeleteMarkers,
         eligible_kind: "s3.bucket.versioning_enabled",
         aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-        evidenced_signal: "at least 1,000 delete markers individually evidenced older than both the proven lifecycle window and 30-day minimum",
+        evidenced_signal: "at least 1,000 expired delete markers individually evidenced by the current-marker and no-remaining-object-versions condition, with lifecycle action enabled",
         priced_quantity_units: "1,000 delete markers-month",
         pricing_unit_authority: "unresolved: catalog unit not established",
         pricing_authority: "unresolved: no integrated S3 catalog resolver",
@@ -157,10 +155,10 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
         minimum_billable_quantity: 1000,
-        lookback_days: 30,
+        lookback_days: 0,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
-        exclusions: "buckets without a proven expire-delete-markers window are not assessed",
-        remediation: "remove delete markers older than the lifecycle window; currently withheld without an authoritative catalog quote",
+        exclusions: "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify",
+        remediation: "remove expired delete markers; currently withheld without an authoritative catalog quote",
     },
 ];
 
@@ -210,28 +208,23 @@ pub fn classify_with_policy(
             Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
         }
         CheckId::ExpiredDeleteMarkers => {
-            let policy_lookback = match policy.lookback_days {
-                value if value >= 0 => value,
-                _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-            };
-            let age = match ev.oldest_marker_age_days {
-                Some(value) => value,
-                None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerAge),
-            };
-            let window = match ev.marker_expire_days {
-                Some(value) => value,
-                None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerWindow),
-            };
-            if age < 0 || window < 0 || ev.delete_marker_count.is_some_and(|count| count < 0) {
+            if ev
+                .expired_delete_marker_count
+                .is_some_and(|count| count < 0)
+            {
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
-            let count = match ev.delete_marker_count {
+            match ev.expired_delete_marker_lifecycle_enabled {
+                None => {
+                    return Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle);
+                }
+                Some(false) => return Classification::NotEligible,
+                Some(true) => {}
+            }
+            let count = match ev.expired_delete_marker_count {
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerCount),
             };
-            if age < window || age < policy_lookback {
-                return Classification::NotEligible;
-            }
             if count < policy.minimum_billable_quantity {
                 return Classification::NotEligible;
             }

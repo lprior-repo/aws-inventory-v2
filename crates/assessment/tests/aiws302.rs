@@ -7,7 +7,7 @@ use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
-    FindingLog, ObservationInput, ReasonCode, StableId,
+    FindingLog, ReasonCode, StableId,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -20,7 +20,8 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::ws302::{
     Assessment, AssessmentOutcome, BucketEvidence, BucketProtection, CheckId, NotAssessedReason,
-    S3Rates, UnpricedReason, VersioningState, assess,
+    PolicyFinding, PolicyObservationInput, S3Rates, UnpricedReason, VersioningState, assess,
+    assess_observation, policy_for,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -42,9 +43,8 @@ fn stale_evidence() -> BucketEvidence {
         protection: BucketProtection::Unprotected,
         noncurrent_gib: Some(100),
         oldest_noncurrent_age_days: Some(95),
-        delete_marker_count: None,
-        oldest_marker_age_days: None,
-        marker_expire_days: None,
+        expired_delete_marker_count: None,
+        expired_delete_marker_lifecycle_enabled: None,
     }
 }
 
@@ -54,9 +54,8 @@ fn marker_evidence() -> BucketEvidence {
         protection: BucketProtection::Unprotected,
         noncurrent_gib: None,
         oldest_noncurrent_age_days: None,
-        delete_marker_count: Some(2500),
-        oldest_marker_age_days: Some(40),
-        marker_expire_days: Some(30),
+        expired_delete_marker_count: Some(2500),
+        expired_delete_marker_lifecycle_enabled: Some(true),
     }
 }
 
@@ -65,13 +64,13 @@ fn assessment(check: CheckId, evidence: BucketEvidence) -> Assessment {
 }
 
 fn publish_unpriced(
-    assessment: &Assessment,
+    check: CheckId,
+    evidence: BucketEvidence,
     resource: &ResourceKey,
-    source: &[u8],
     period: u64,
 ) -> Result<
     (
-        Assessment,
+        PolicyFinding,
         String,
         Vec<u8>,
         EvidenceReference,
@@ -85,27 +84,27 @@ fn publish_unpriced(
     let mut scope = b"aws/".to_vec();
     scope.extend_from_slice(resource.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
-    let mut log = FindingLog::new();
-    log.record_observation(ObservationInput {
-        rule_id: assessment.id.as_bytes(),
+    let policy_result = assess_observation(PolicyObservationInput {
+        check,
+        evidence,
+        rates: S3Rates::unresolved(),
         rule_version: RULE_VERSION,
         subject_key: resource.id.as_str().as_bytes(),
-        evidence_source: source,
         evidence_reference: EvidenceReference::from_bytes([period as u8; 32]),
         period,
         context,
-        coverage_class: CoverageClass::NoCoverage,
-        // This generic evidence code does not encode the exact WS302 rate reason.
-        reason_code: ReasonCode::FieldAbsent,
         observed_at_ms: OBSERVED_AT_MS,
         confidence_permille: 1000,
-        amount_basis: AmountBasis::Absent,
     })?;
+    let published_assessment = &policy_result.assessment;
+    let mut log = FindingLog::new();
+    log.record(&policy_result.finding)?;
     let findings: Vec<&Finding> = log.entries().iter().collect();
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
         .map(|finding| FindingResourceBinding::new(*finding, resource))
         .collect();
+    let source = policy_for(check).aws_source.as_bytes();
     let links = [(resource, source)];
     let coverage = [ResourceCoverageEvidence::new(
         resource,
@@ -116,7 +115,7 @@ fn publish_unpriced(
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
         SectionInput {
-            id: assessment.id,
+            id: published_assessment.id,
             status: SectionStatus::Unavailable,
             findings: &findings,
             eligible_resources: ResourceDenominator::Known {
@@ -144,6 +143,34 @@ fn publish_unpriced(
         .expect("published WS302 evidence should have a finding");
     let finding_rule_id = finding_view.finding().rule_id().to_vec();
     let finding_id = finding_view.stable_id();
+    assert_eq!(finding_view.finding(), &policy_result.finding);
+    assert_eq!(
+        finding_view.finding().rule_id(),
+        published_assessment.id.as_bytes()
+    );
+    assert_eq!(
+        finding_view.finding().subject_key(),
+        resource.id.as_str().as_bytes()
+    );
+    assert_eq!(finding_view.finding().period(), period);
+    assert_eq!(
+        finding_view.finding().evidence_source(),
+        policy_for(check).aws_source.as_bytes()
+    );
+    assert_eq!(
+        finding_view.finding().envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        finding_view.finding().envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        finding_view.finding().envelope().amount_basis(),
+        AmountBasis::Absent
+    );
+    assert_eq!(policy_result.assessment.check, check);
+    assert_eq!(policy_result.assessment.id, published_assessment.id);
     let evidence_reference = finding_view
         .finding()
         .selected_provenance()
@@ -173,7 +200,7 @@ fn publish_unpriced(
     assert_eq!(recommendation_evidence, evidence_reference);
     assert_eq!(recommendation_period, period);
     Ok((
-        assessment.clone(),
+        policy_result,
         encode_savings_csv(&view, &safe, &recommendations)?,
         finding_rule_id,
         evidence_reference,
@@ -208,21 +235,47 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
         recommendation_evidence,
         recommendation_period,
     ) = publish_unpriced(
-        &result,
+        CheckId::StaleNoncurrentVersions,
+        stale_evidence(),
         &resource_key()?,
-        b"s3:GetBucketVersioning+s3:ListObjectVersions",
         17,
     )?;
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
-        policy_result.outcome,
+        policy_result.assessment.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingStaleRate
         ))
     );
-    assert_eq!(policy_result.id, result.id);
-    assert_eq!(policy_result.evidence, stale_evidence());
+    assert_eq!(policy_result.assessment.id, result.id);
+    assert_eq!(policy_result.assessment.evidence, stale_evidence());
     assert_eq!(finding_rule_id, result.id.as_bytes());
+    assert_eq!(policy_result.finding.rule_id(), result.id.as_bytes());
+    assert_eq!(policy_result.finding.subject_key(), b"versioned-archive");
+    assert_eq!(
+        policy_result.finding.evidence_source(),
+        b"s3:GetBucketVersioning+s3:ListObjectVersions"
+    );
+    assert_eq!(policy_result.finding.period(), 17);
+    assert_eq!(
+        policy_result
+            .finding
+            .selected_provenance()
+            .evidence_reference(),
+        EvidenceReference::from_bytes([17; 32])
+    );
+    assert_eq!(
+        policy_result.finding.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        policy_result.finding.envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        policy_result.finding.envelope().amount_basis(),
+        AmountBasis::Absent
+    );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
     assert_eq!(recommendation_id, finding_id);
     assert_eq!(recommendation_evidence, evidence_reference);
@@ -258,21 +311,47 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
         recommendation_evidence,
         recommendation_period,
     ) = publish_unpriced(
-        &result,
+        CheckId::ExpiredDeleteMarkers,
+        marker_evidence(),
         &resource_key()?,
-        b"s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
         18,
     )?;
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
-        policy_result.outcome,
+        policy_result.assessment.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerRate
         ))
     );
-    assert_eq!(policy_result.id, result.id);
-    assert_eq!(policy_result.evidence, marker_evidence());
+    assert_eq!(policy_result.assessment.id, result.id);
+    assert_eq!(policy_result.assessment.evidence, marker_evidence());
     assert_eq!(finding_rule_id, result.id.as_bytes());
+    assert_eq!(policy_result.finding.rule_id(), result.id.as_bytes());
+    assert_eq!(policy_result.finding.subject_key(), b"versioned-archive");
+    assert_eq!(
+        policy_result.finding.evidence_source(),
+        b"s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration"
+    );
+    assert_eq!(policy_result.finding.period(), 18);
+    assert_eq!(
+        policy_result
+            .finding
+            .selected_provenance()
+            .evidence_reference(),
+        EvidenceReference::from_bytes([18; 32])
+    );
+    assert_eq!(
+        policy_result.finding.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        policy_result.finding.envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        policy_result.finding.envelope().amount_basis(),
+        AmountBasis::Absent
+    );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([18; 32]));
     assert_eq!(recommendation_id, finding_id);
     assert_eq!(recommendation_evidence, evidence_reference);
@@ -285,15 +364,15 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
 }
 
 #[test]
-fn missing_interval_and_active_counterexample_remain_unpriced() {
-    let no_window = BucketEvidence {
-        marker_expire_days: None,
+fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
+    let unknown_lifecycle = BucketEvidence {
+        expired_delete_marker_lifecycle_enabled: None,
         ..marker_evidence()
     };
     assert_eq!(
-        assessment(CheckId::ExpiredDeleteMarkers, no_window).outcome,
+        assessment(CheckId::ExpiredDeleteMarkers, unknown_lifecycle).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
-            NotAssessedReason::MissingMarkerWindow
+            NotAssessedReason::MissingMarkerLifecycle
         ))
     );
     let disabled = BucketEvidence {
