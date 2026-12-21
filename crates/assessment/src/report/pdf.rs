@@ -1,6 +1,6 @@
 mod content;
 mod decision;
-mod encode;
+pub(crate) mod encode;
 mod structure;
 
 use content::{pdf_text, push_line, push_wrapped, push_wrapped_prefixed};
