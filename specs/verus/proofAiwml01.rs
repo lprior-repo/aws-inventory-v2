@@ -25,8 +25,8 @@
 mod decision;
 
 use decision::{
-    classify_spec, either_side, idle_matches, oversized_matches, quantities_valid,
-    required_present, CheckId, Classification, EndpointEvidence, RateQuote,
+    CheckId, Classification, EndpointEvidence, RateQuote, classify_spec, either_side, idle_matches,
+    oversized_matches, quantities_valid, required_present,
 };
 use vstd::prelude::*;
 
@@ -436,6 +436,7 @@ fn exec_idle_classifier_witness() -> (result: Classification)
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
+            dependency_scope: Some(decision::DependencyScope::Complete),
         },
         RateQuote { usd_micros_per_instance_hour: Some(1_000) },
         336_000,
@@ -460,6 +461,7 @@ fn exec_oversized_classifier_witness() -> (result: Classification)
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
+            dependency_scope: Some(decision::DependencyScope::Complete),
         },
         RateQuote { usd_micros_per_instance_hour: Some(1_000) },
         decision::MIN_OVERSIZED_SAVINGS_MICROS,
@@ -542,6 +544,7 @@ fn exec_interval_bound_rejects_excess_hours() -> (result: Classification)
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
+            dependency_scope: Some(decision::DependencyScope::Complete),
         },
         RateQuote { usd_micros_per_instance_hour: Some(1_000) },
         336_000,
@@ -566,6 +569,7 @@ fn exec_lowered_oversized_threshold_is_below_floor() -> (result: Classification)
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
+            dependency_scope: Some(decision::DependencyScope::Complete),
         },
         RateQuote { usd_micros_per_instance_hour: Some(999) },
         1,
