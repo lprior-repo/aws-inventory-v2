@@ -15,7 +15,7 @@ pub mod consumer;
 pub(crate) use decision::RateBinding;
 
 pub use decision::{
-    CheckId, Classification, NotAssessedReason, POLICY_RULES, PolicyRule, PolicySlot, SavingsRate,
+    CheckId, Classification, NotAssessedReason, PolicyRule, PolicySlot, SavingsRate,
     WorkloadEvidence, WorkloadKind, classify,
 };
 
@@ -117,7 +117,10 @@ pub const fn threshold_for(check: CheckId) -> i128 {
 }
 
 pub const fn policy_rule_for(check: CheckId) -> &'static PolicyRule {
-    &POLICY_RULES[check.slot().index()]
+    match check {
+        CheckId::OversizedServerlessMinimum => &decision::SERVERLESS_POLICY_RULE,
+        CheckId::ProvisionedIopsHeadroom => &decision::PROVISIONED_IOPS_POLICY_RULE,
+    }
 }
 
 #[cfg(test)]

@@ -1,18 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Local check strings are the canonical declarations verified alongside policy mapping.
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const CHECK_ID_TEXT: [&str; 2] = [
-    "wrds04.oversized_serverless_minimum",
-    "wrds04.provisioned_iops_headroom",
-];
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const CHECK_ID_RULE: [&[u8]; 2] = [
-    b"wrds04.oversized_serverless_minimum",
-    b"wrds04.provisioned_iops_headroom",
-];
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicySlot {
@@ -21,10 +9,6 @@ pub enum PolicySlot {
 }
 
 impl PolicySlot {
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
     pub const fn check(self) -> CheckId {
         match self {
             Self::ServerlessMinimum => CheckId::OversizedServerlessMinimum,
@@ -33,12 +17,12 @@ impl PolicySlot {
     }
 
     pub const fn threshold(self) -> i128 {
-        POLICY_THRESHOLDS[self.index()]
+        match self {
+            Self::ServerlessMinimum => 2,
+            Self::ProvisionedIops => 2,
+        }
     }
 }
-
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const POLICY_THRESHOLDS: [i128; 2] = [2, 2];
 
 /// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -51,11 +35,17 @@ pub enum CheckId {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PolicySlot {
     pub const fn as_str(self) -> &'static str {
-        CHECK_ID_TEXT[self.index()]
+        match self {
+            Self::ServerlessMinimum => "wrds04.oversized_serverless_minimum",
+            Self::ProvisionedIops => "wrds04.provisioned_iops_headroom",
+        }
     }
 
     pub const fn finding_rule_id(self) -> &'static [u8] {
-        CHECK_ID_RULE[self.index()]
+        match self {
+            Self::ServerlessMinimum => b"wrds04.oversized_serverless_minimum",
+            Self::ProvisionedIops => b"wrds04.provisioned_iops_headroom",
+        }
     }
 }
 
@@ -68,10 +58,16 @@ impl CheckId {
         }
     }
     pub const fn as_str(&self) -> &'static str {
-        CHECK_ID_TEXT[self.slot().index()]
+        match self {
+            Self::OversizedServerlessMinimum => "wrds04.oversized_serverless_minimum",
+            Self::ProvisionedIopsHeadroom => "wrds04.provisioned_iops_headroom",
+        }
     }
     pub const fn finding_rule_id(&self) -> &'static [u8] {
-        CHECK_ID_RULE[self.slot().index()]
+        match self {
+            Self::OversizedServerlessMinimum => b"wrds04.oversized_serverless_minimum",
+            Self::ProvisionedIopsHeadroom => b"wrds04.provisioned_iops_headroom",
+        }
     }
 }
 
@@ -91,32 +87,32 @@ pub struct PolicyRule {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const POLICY_RULES: [PolicyRule; 2] = [
-    PolicyRule {
-        slot: PolicySlot::ServerlessMinimum,
-        check: PolicySlot::ServerlessMinimum.check(),
-        eligible_kind: "AWS::RDS::DBCluster",
-        aws_source: "rds:DescribeDBClusters+cloudwatch:GetMetricData",
-        units: "ACU-Hr",
-        signal: "configured minimum ACU exceeds twice observed average ACU",
-        threshold: PolicySlot::ServerlessMinimum.threshold(),
-        lookback_hours: 744,
-        exclusion: "protection or retention duty observed for the cluster",
-        remediation: "lower the Aurora Serverless minimum ACU capacity toward twice observed utilization",
-    },
-    PolicyRule {
-        slot: PolicySlot::ProvisionedIops,
-        check: PolicySlot::ProvisionedIops.check(),
-        eligible_kind: "AWS::RDS::DBInstance",
-        aws_source: "rds:DescribeDBInstances+cloudwatch:GetMetricData",
-        units: "IOPS-Mo",
-        signal: "provisioned IOPS exceeds twice observed peak IOPS",
-        threshold: PolicySlot::ProvisionedIops.threshold(),
-        lookback_hours: 744,
-        exclusion: "protection or retention duty observed for the instance",
-        remediation: "reduce provisioned IOPS toward twice observed peak utilization",
-    },
-];
+pub(super) const SERVERLESS_POLICY_RULE: PolicyRule = PolicyRule {
+    slot: PolicySlot::ServerlessMinimum,
+    check: PolicySlot::ServerlessMinimum.check(),
+    eligible_kind: "AWS::RDS::DBCluster",
+    aws_source: "rds:DescribeDBClusters+cloudwatch:GetMetricData",
+    units: "ACU-Hr",
+    signal: "configured minimum ACU exceeds twice observed average ACU",
+    threshold: PolicySlot::ServerlessMinimum.threshold(),
+    lookback_hours: 744,
+    exclusion: "protection or retention duty observed for the cluster",
+    remediation: "lower the Aurora Serverless minimum ACU capacity toward twice observed utilization",
+};
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) const PROVISIONED_IOPS_POLICY_RULE: PolicyRule = PolicyRule {
+    slot: PolicySlot::ProvisionedIops,
+    check: PolicySlot::ProvisionedIops.check(),
+    eligible_kind: "AWS::RDS::DBInstance",
+    aws_source: "rds:DescribeDBInstances+cloudwatch:GetMetricData",
+    units: "IOPS-Mo",
+    signal: "provisioned IOPS exceeds twice observed peak IOPS",
+    threshold: PolicySlot::ProvisionedIops.threshold(),
+    lookback_hours: 744,
+    exclusion: "protection or retention duty observed for the instance",
+    remediation: "reduce provisioned IOPS toward twice observed peak utilization",
+};
 
 /// Eligible deployed kind per check. The serverless minimum applies to Aurora
 /// Serverless clusters; provisioned IOPS headroom applies to instances on

@@ -614,7 +614,10 @@ pub fn project_deployed_savings_batch(
             .iter()
             .find(|(check, digest, _)| (*check, *digest) == identity)
         {
-            if same_row(row, &rows[*previous]) {
+            let previous_row = rows
+                .get(*previous)
+                .ok_or(SavingsProjectionError::DuplicateBinding)?;
+            if same_row(row, previous_row) {
                 continue;
             }
             return Err(SavingsProjectionError::DuplicateBinding);
@@ -901,7 +904,7 @@ pub(crate) mod consumer_tests {
         index: &crate::prices::p02::PriceIndex,
         candidates: &[RdsSavingsCandidate<'_>],
     ) -> Result<super::RdsReportOutput, SavingsProjectionError> {
-        let template = Template::parse(&["findings"]).expect("static findings template");
+        let template = Template::parse(&["findings"])?;
         let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
         compose_report_with_rds_savings(
             view,
@@ -943,8 +946,13 @@ pub(crate) mod consumer_tests {
                 },
             }],
         )?;
-        assert_eq!(output.presentation().sections().len(), 1);
-        assert_eq!(output.presentation().sections()[0].findings().len(), 1);
+        assert!(
+            output
+                .presentation()
+                .sections()
+                .first()
+                .is_some_and(|section| section.findings().len() == 1)
+        );
         assert!(output.presentation().safe_json().get("sections").is_some());
         let _ = safe;
         Ok(output.savings_csv().to_owned())
@@ -1513,9 +1521,14 @@ pub(crate) mod consumer_tests {
                 let threshold = policy_rule_for(check).threshold;
                 let headroom = configured - observed * threshold;
                 let mut outcome = None;
-                fixture(check, 91 + check.slot().index() as u8, |view, _safe, finding, index, dimensions| {
+                let evidence_id = match check {
+                    CheckId::OversizedServerlessMinimum => 91,
+                    CheckId::ProvisionedIopsHeadroom => 92,
+                };
+                let fixture_result = fixture(check, evidence_id, |view, _safe, finding, index, dimensions| {
                     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-                    let template = Template::parse(&["findings"]).expect("static template");
+                    let template = Template::parse(&["findings"])
+                        .map_err(|_| SavingsProjectionError::NotCurrentFinding)?;
                     let valid = RdsSavingsCandidate {
                         check,
                         finding,
@@ -1582,9 +1595,12 @@ pub(crate) mod consumer_tests {
                     };
                     outcome = Some(state);
                     Ok(())
-                })
-                .expect("deterministic policy fixture");
-                let result = outcome.expect("fixture records generated projection");
+                });
+                prop_assert!(fixture_result.is_ok(), "deterministic policy fixture failed");
+                let Some(result) = outcome else {
+                    prop_assert!(false, "fixture did not record generated projection");
+                    continue;
+                };
                 match result {
                     GeneratedProjection::Priced {
                         expected_headroom,
@@ -1618,9 +1634,13 @@ pub(crate) mod consumer_tests {
             CheckId::OversizedServerlessMinimum,
             CheckId::ProvisionedIopsHeadroom,
         ] {
+            let evidence_id = match check {
+                CheckId::OversizedServerlessMinimum => 55,
+                CheckId::ProvisionedIopsHeadroom => 56,
+            };
             fixture(
                 check,
-                55 + check.slot().index() as u8,
+                evidence_id,
                 |view, _safe, finding, index, dimensions| {
                     let (observed, configured, expected) = match check {
                         CheckId::OversizedServerlessMinimum => (4, 64, "416.640000"),
@@ -1641,8 +1661,8 @@ pub(crate) mod consumer_tests {
                         },
                     };
                     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-                    let excluded_template =
-                        Template::parse(&["inventory"]).expect("static template");
+                    let excluded_template = Template::parse(&["inventory"])
+                        .map_err(|_| SavingsProjectionError::NotCurrentFinding)?;
                     assert!(matches!(
                         compose_report_with_rds_savings(
                             view,
@@ -1656,7 +1676,8 @@ pub(crate) mod consumer_tests {
                         Err(SavingsProjectionError::NotCurrentFinding)
                     ));
 
-                    let template = Template::parse(&["findings"]).expect("static template");
+                    let template = Template::parse(&["findings"])
+                        .map_err(|_| SavingsProjectionError::NotCurrentFinding)?;
                     let initial_success = compose_report_with_rds_savings(
                         view,
                         &template,
@@ -1722,7 +1743,10 @@ pub(crate) mod consumer_tests {
                         .evidence
                         .observation_evidence_reference
                         .ok_or("fixture observation reference missing")?;
-                    reference[0] ^= 1;
+                    let Some(first_byte) = reference.first_mut() else {
+                        return Err("fixture observation reference is empty".into());
+                    };
+                    *first_byte ^= 1;
                     stale_reference
                         .evidence
                         .evidence
