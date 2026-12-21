@@ -5,6 +5,7 @@ use inventory_assessment::waste::wcontainers08::{
         UnpricedReason, publish,
     },
 };
+use proptest::prelude::*;
 use std::error::Error;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -13,6 +14,61 @@ const DAY_MS: i64 = 86_400_000;
 const THRESHOLD_MS: i64 = 7 * DAY_MS;
 const LOOKBACK_MS: i64 = 30 * DAY_MS;
 const CHECK_KEY: &str = "wcontainers08.expired_preview_environment";
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_08_2026),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_batch_properties_match_independent_expiry_oracle(
+        rows in prop::collection::vec((0i64..=LOOKBACK_MS, any::<bool>(), 0i128..=1_000_000), 1..=8)
+    ) {
+        const SUBJECTS: [&str; 8] = [
+            "preview-a", "preview-b", "preview-c", "preview-d",
+            "preview-e", "preview-f", "preview-g", "preview-h",
+        ];
+        let mut observations = Vec::with_capacity(rows.len() * 2);
+        for (index, (elapsed_ms, protected, cost)) in rows.iter().copied().enumerate() {
+            let evidence = PreviewEvidence {
+                protected: Some(protected),
+                monthly_cost: Some(cost),
+                price_observed_at_ms: Some(1_000),
+                ..expired(elapsed_ms, Some(cost))
+            };
+            let item = observation(SUBJECTS[index], evidence);
+            observations.push(item);
+            observations.push(item);
+        }
+
+        let publication = publish(&observations).expect("bounded valid observations publish");
+        prop_assert_eq!(publication.items().len(), rows.len());
+        for (index, (elapsed_ms, protected, cost)) in rows.iter().copied().enumerate() {
+            let item = publication.items().iter()
+                .find(|item| item.subject == SUBJECTS[index])
+                .expect("each unique subject is published once");
+            prop_assert_eq!(item.check_id, CheckId::ExpiredPreviewEnvironment);
+            prop_assert_eq!(item.check_key(), CHECK_KEY);
+            prop_assert_eq!(item.evidence, PreviewEvidence {
+                protected: Some(protected),
+                monthly_cost: Some(cost),
+                price_observed_at_ms: Some(1_000),
+                ..expired(elapsed_ms, Some(cost))
+            });
+            let expected = if elapsed_ms < THRESHOLD_MS {
+                Outcome::BelowThreshold { expired_ms: i128::from(elapsed_ms) }
+            } else if protected {
+                Outcome::Excluded
+            } else {
+                Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+            };
+            prop_assert_eq!(item.outcome, expected);
+            prop_assert_eq!(item.remediation, None);
+        }
+    }
+}
 
 fn expired(elapsed_ms: i64, monthly_cost: Option<i128>) -> PreviewEvidence {
     PreviewEvidence {
