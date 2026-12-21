@@ -1,0 +1,8 @@
+[package]
+name = "assessment-aiu04-verus"
+version = "0.0.1"
+edition = "2024"
+
+[[bin]]
+name = "assessment-aiu04-verus"
+path = "verify.rs"
