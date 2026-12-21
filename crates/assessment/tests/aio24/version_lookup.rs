@@ -6,6 +6,30 @@ use inventory_assessment::ops::rds_exposure::{
 };
 use inventory_assessment::report::json::encode_with_rds_support;
 
+fn json_path<'a>(value: &'a serde_json::Value, path: &[&str]) -> Option<&'a serde_json::Value> {
+    path.iter().try_fold(value, |current, key| match current {
+        serde_json::Value::Array(items) => {
+            key.parse::<usize>().ok().and_then(|index| items.get(index))
+        }
+        _ => current.get(*key),
+    })
+}
+
+fn json_array_at<'a>(
+    value: &'a serde_json::Value,
+    path: &[&str],
+    index: usize,
+) -> Option<&'a serde_json::Value> {
+    json_path(value, path)?.as_array()?.get(index)
+}
+
+fn assert_json_string(value: &serde_json::Value, path: &[&str], expected: &str) {
+    assert_eq!(
+        json_path(value, path).and_then(serde_json::Value::as_str),
+        Some(expected)
+    );
+}
+
 fn major_fee_lifecycle_with_minor_upgrade(
     minor_version: &'static str,
 ) -> Result<[RdsMilestone; 5], Box<dyn std::error::Error>> {
@@ -22,27 +46,36 @@ fn major_fee_lifecycle_with_minor_upgrade(
         kind: MilestoneKind::StandardSupportEnd,
         date: "2026-02-28",
         source_id: "calendar:mysql5744-standard",
-    }).map_err(|error| format!("minor standard support row admission failed: {error:?}"))?;
+    })
+    .map_err(|error| format!("minor standard support row admission failed: {error:?}"))?;
     let minor_support_end = parse_rds_milestone(&RdsCalendarRow {
         engine: "mysql",
         version: minor_version,
         kind: MilestoneKind::ExtendedSupportEnd,
         date: "2027-12-30",
         source_id: "calendar:minor-support-end",
-    }).map_err(|error| format!("minor extended support row admission failed: {error:?}"))?;
+    })
+    .map_err(|error| format!("minor extended support row admission failed: {error:?}"))?;
     let minor_upgrade = parse_rds_milestone(&RdsCalendarRow {
         engine: "mysql",
         version: minor_version,
         kind: MilestoneKind::Deprecation,
         date: "2027-12-31",
         source_id: "calendar:minor-upgrade",
-    }).map_err(|error| format!("minor deprecation row admission failed: {error:?}"))?;
+    })
+    .map_err(|error| format!("minor deprecation row admission failed: {error:?}"))?;
     if minor_upgrade.kind() != MilestoneKind::Deprecation
         || minor_upgrade.source_id() != "calendar:minor-upgrade"
     {
         return Err("minor deprecation row lost its kind or provenance".into());
     }
-    Ok([standard, extended, minor_standard, minor_support_end, minor_upgrade])
+    Ok([
+        standard,
+        extended,
+        minor_standard,
+        minor_support_end,
+        minor_upgrade,
+    ])
 }
 
 fn public_report<'input, 'data: 'input>(
@@ -72,19 +105,30 @@ fn public_report<'input, 'data: 'input>(
 }
 
 #[test]
-fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees() -> Result<(), Box<dyn std::error::Error>> {
+fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let version = EngineVersion::parse("mysql", "5.7.44-RDS.20261202")?;
-        let deployment = deployment_ref(fixture.deployment.resource(), fixture.deployment.engine(), &version)
-            .map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
+        let deployment = deployment_ref(
+            fixture.deployment.resource(),
+            fixture.deployment.engine(),
+            &version,
+        )
+        .map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
         let lifecycle = major_fee_lifecycle_with_minor_upgrade("5.7.44-RDS.20261202")?;
         let usage_start = instant("2029-06-30T23:00:00Z")?;
         let end = instant(SUPPORT_EXCLUSIVE_END)?;
         let third_window = fixture.windows.get(1).ok_or("missing third tier")?;
         let segments = [SupportUsageSegment::new(
-            &deployment, usage_start, end, vcpu_hours("1")?, third_window, "usage:fee-horizon",
+            &deployment,
+            usage_start,
+            end,
+            vcpu_hours("1")?,
+            third_window,
+            "usage:fee-horizon",
         )?];
-        let enrollment = SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:minor-db")?;
+        let enrollment =
+            SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:minor-db")?;
         let result = assess_extended_support(ExtendedSupportRequest {
             deployment: &deployment,
             lifecycle: &lifecycle,
@@ -95,11 +139,19 @@ fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees() -> Result<(
             index: fixture.index,
         })?;
         let ExtendedSupportAssessment::Charged(cost) = result else {
-            return Err("expected major-version extended-support charge through fee horizon".into());
+            return Err(
+                "expected major-version extended-support charge through fee horizon".into(),
+            );
         };
         assert_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
-        let charge = cost.charges().first().ok_or("missing minor-deployment charge")?;
-        assert_eq!(charge.lifecycle_source_ids, ["calendar:mysql57-standard", "calendar:mysql57-extended"]);
+        let charge = cost
+            .charges()
+            .first()
+            .ok_or("missing minor-deployment charge")?;
+        assert_eq!(
+            charge.lifecycle_source_ids,
+            ["calendar:mysql57-standard", "calendar:mysql57-extended"]
+        );
         assert_eq!((charge.sku, charge.end), (THIRD_SKU, end));
         assert_eq!(end, instant("2029-07-01T00:00:00Z")?);
         Ok(())
@@ -107,7 +159,8 @@ fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees() -> Result<(
 }
 
 #[test]
-fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() -> Result<(), Box<dyn std::error::Error>> {
+fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let view = ViewBuilder::new().finish();
         let as_of = CalendarDate::from_calendar_date(2027, time::Month::January, 2)?;
@@ -121,8 +174,10 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
             fixture.deployment.resource(),
             fixture.deployment.engine(),
             &deployed_version,
-        ).map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
-        let deployed_enrollment = SupportEnrollment::new(&deployed, EnrollmentState::Enrolled, "support:db-prod")?;
+        )
+        .map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
+        let deployed_enrollment =
+            SupportEnrollment::new(&deployed, EnrollmentState::Enrolled, "support:db-prod")?;
         let usage_segments = [SupportUsageSegment::new(
             &deployed,
             usage_start,
@@ -132,13 +187,22 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
             "usage:past-minor-support-end",
         )?];
         let accepted = public_report(
-            &fixture, &deployed, deployed_enrollment, &lifecycle, &usage_segments, usage_window, as_of,
+            &fixture,
+            &deployed,
+            deployed_enrollment,
+            &lifecycle,
+            &usage_segments,
+            usage_window,
+            as_of,
         )?;
         assert_eq!(accepted.lifecycle().status, RdsExposureStatus::Complete);
         let wrong_version = EngineVersion::parse("mysql", "8.0.0")?;
         let wrong_deployment = deployment_ref(
-            fixture.deployment.resource(), fixture.deployment.engine(), &wrong_version,
-        ).map_err(|error| format!("invalid adverse deployment fixture: {error:?}"))?;
+            fixture.deployment.resource(),
+            fixture.deployment.engine(),
+            &wrong_version,
+        )
+        .map_err(|error| format!("invalid adverse deployment fixture: {error:?}"))?;
         let wrong_request = ExtendedSupportRequest {
             deployment: &wrong_deployment,
             lifecycle: &lifecycle,
@@ -149,68 +213,253 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
             index: fixture.index,
         };
         assert!(matches!(
-            assess_rds_cost_report(&deployed, wrong_request, as_of, 1095,
-                inventory_core::inventory::ScopeOutcome::Complete),
+            assess_rds_cost_report(
+                &deployed,
+                wrong_request,
+                as_of,
+                1095,
+                inventory_core::inventory::ScopeOutcome::Complete
+            ),
             Err(inventory_assessment::ops::rds_exposure::RdsCostReportError::DeploymentMismatch),
         ));
-        let accepted_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &accepted)?,
-        )?;
-        assert_eq!(accepted_json["rds_extended_support"]["status"], "charged");
-        assert_eq!(accepted_json["rds_extended_support"]["lifecycle_status"], "complete");
-        assert_eq!(accepted_json["rds_extended_support"]["exposures"].as_array().map(Vec::len), Some(1));
-        assert_eq!(accepted_json["rds_extended_support"]["exposures"][0]["date"], "2027-12-30");
-        assert_eq!(accepted_json["rds_extended_support"]["exposures"][0]["source"], "calendar:minor-support-end");
-        assert_eq!(accepted_json["rds_extended_support"]["exposures"][0]["milestone"], "extended_support_end");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"].as_array().map(Vec::len), Some(2));
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][0]["kind"], "extended_support_end");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][0]["date"], "2027-12-30");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][0]["source"], "calendar:minor-support-end");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][1]["kind"], "deprecation");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][1]["date"], "2027-12-31");
-        assert_eq!(accepted_json["rds_extended_support"]["milestones"][1]["source"], "calendar:minor-upgrade");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["start"], "2029-06-30T23:00:00Z");
-        assert_eq!(accepted_json["rds_extended_support"]["total"]["amount"], "0.2000000000");
-        assert_eq!(accepted_json["rds_extended_support"]["total"]["currency"], "USD");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["end"], SUPPORT_EXCLUSIVE_END);
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_code"], THIRD_RATE);
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_source_date"], "2026-12-17");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_effective_start"], "2026-03-01T00:00:00Z");
-        assert_ne!(
-            accepted_json["rds_extended_support"]["charges"][0]["rate_source_date"],
-            accepted_json["rds_extended_support"]["charges"][0]["rate_effective_start"],
+        let accepted_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &accepted)?)?;
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "status"],
+            "charged",
         );
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["lifecycle_sources"][0], "calendar:mysql57-standard");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["lifecycle_sources"][1], "calendar:mysql57-extended");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"][0]["rate_source_sha256"].as_str().map(str::len), Some(64));
-        assert!(accepted_json["rds_extended_support"]["charges"][0].get("sku").is_some());
-        assert!(accepted_json["rds_extended_support"]["charges"][0].get("usage").is_some());
-        assert!(accepted_json["rds_extended_support"].get("resource_id").is_none());
-        let unknown = SupportEnrollment::new(&deployed, EnrollmentState::Unknown, "support:unknown")?;
-        let adverse = public_report(
-            &fixture, &deployed, unknown, &lifecycle, &usage_segments, usage_window, as_of,
-        )?;
-        let adverse_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &adverse)?,
-        )?;
-        assert_eq!(adverse_json["rds_extended_support"]["status"], "conditional");
-        assert_eq!(adverse_json["rds_extended_support"]["reason"], "enrollment_unknown");
-        assert_eq!(adverse_json["rds_extended_support"]["enrollment_source"], "support:unknown");
-        assert!(adverse_json["rds_extended_support"].get("total").is_none());
-        assert!(adverse_json["rds_extended_support"].get("charges").is_none());
-        let recovered = public_report(
-            &fixture, &deployed, deployed_enrollment, &lifecycle, &usage_segments, usage_window, as_of,
-        )?;
-        let recovered_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &recovered)?,
-        )?;
-        assert_eq!(recovered_json["rds_extended_support"]["status"], "charged");
-        assert_eq!(recovered_json["rds_extended_support"]["total"]["amount"], "0.2000000000");
-        assert_eq!(accepted_json["rds_extended_support"]["charges"].as_array().map(Vec::len), Some(1));
-        assert_eq!(recovered_json["rds_extended_support"]["charges"].as_array().map(Vec::len), Some(1));
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "lifecycle_status"],
+            "complete",
+        );
         assert_eq!(
-            recovered_json["rds_extended_support"]["charges"][0],
-            accepted_json["rds_extended_support"]["charges"][0],
+            json_path(&accepted_json, &["rds_extended_support", "exposures"])
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "exposures", "0", "date"],
+            "2027-12-30",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "exposures", "0", "source"],
+            "calendar:minor-support-end",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "exposures", "0", "milestone"],
+            "extended_support_end",
+        );
+        assert_eq!(
+            json_path(&accepted_json, &["rds_extended_support", "milestones"])
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(2)
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "0", "kind"],
+            "extended_support_end",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "0", "date"],
+            "2027-12-30",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "0", "source"],
+            "calendar:minor-support-end",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "1", "kind"],
+            "deprecation",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "1", "date"],
+            "2027-12-31",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "milestones", "1", "source"],
+            "calendar:minor-upgrade",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "charges", "0", "start"],
+            "2029-06-30T23:00:00Z",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "total", "amount"],
+            "0.2000000000",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "total", "currency"],
+            "USD",
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "charges", "0", "end"],
+            SUPPORT_EXCLUSIVE_END,
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "charges", "0", "rate_code"],
+            THIRD_RATE,
+        );
+        assert_json_string(
+            &accepted_json,
+            &["rds_extended_support", "charges", "0", "rate_source_date"],
+            "2026-12-17",
+        );
+        assert_json_string(
+            &accepted_json,
+            &[
+                "rds_extended_support",
+                "charges",
+                "0",
+                "rate_effective_start",
+            ],
+            "2026-03-01T00:00:00Z",
+        );
+        assert_ne!(
+            json_path(
+                &accepted_json,
+                &["rds_extended_support", "charges", "0", "rate_source_date"]
+            )
+            .and_then(serde_json::Value::as_str),
+            json_path(
+                &accepted_json,
+                &[
+                    "rds_extended_support",
+                    "charges",
+                    "0",
+                    "rate_effective_start"
+                ]
+            )
+            .and_then(serde_json::Value::as_str),
+        );
+        assert_json_string(
+            &accepted_json,
+            &[
+                "rds_extended_support",
+                "charges",
+                "0",
+                "lifecycle_sources",
+                "0",
+            ],
+            "calendar:mysql57-standard",
+        );
+        assert_json_string(
+            &accepted_json,
+            &[
+                "rds_extended_support",
+                "charges",
+                "0",
+                "lifecycle_sources",
+                "1",
+            ],
+            "calendar:mysql57-extended",
+        );
+        assert_eq!(
+            json_path(
+                &accepted_json,
+                &["rds_extended_support", "charges", "0", "rate_source_sha256"]
+            )
+            .and_then(serde_json::Value::as_str)
+            .map(str::len),
+            Some(64)
+        );
+        assert!(
+            json_path(
+                &accepted_json,
+                &["rds_extended_support", "charges", "0", "sku"]
+            )
+            .is_some()
+        );
+        assert!(
+            json_path(
+                &accepted_json,
+                &["rds_extended_support", "charges", "0", "usage"]
+            )
+            .is_some()
+        );
+        assert!(json_path(&accepted_json, &["rds_extended_support", "resource_id"]).is_none());
+        let unknown =
+            SupportEnrollment::new(&deployed, EnrollmentState::Unknown, "support:unknown")?;
+        let adverse = public_report(
+            &fixture,
+            &deployed,
+            unknown,
+            &lifecycle,
+            &usage_segments,
+            usage_window,
+            as_of,
+        )?;
+        let adverse_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &adverse)?)?;
+        assert_json_string(
+            &adverse_json,
+            &["rds_extended_support", "status"],
+            "conditional",
+        );
+        assert_json_string(
+            &adverse_json,
+            &["rds_extended_support", "reason"],
+            "enrollment_unknown",
+        );
+        assert_json_string(
+            &adverse_json,
+            &["rds_extended_support", "enrollment_source"],
+            "support:unknown",
+        );
+        assert!(json_path(&adverse_json, &["rds_extended_support", "total"]).is_none());
+        assert!(json_path(&adverse_json, &["rds_extended_support", "charges"]).is_none());
+        let recovered = public_report(
+            &fixture,
+            &deployed,
+            deployed_enrollment,
+            &lifecycle,
+            &usage_segments,
+            usage_window,
+            as_of,
+        )?;
+        let recovered_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &recovered)?)?;
+        assert_json_string(
+            &recovered_json,
+            &["rds_extended_support", "status"],
+            "charged",
+        );
+        assert_json_string(
+            &recovered_json,
+            &["rds_extended_support", "total", "amount"],
+            "0.2000000000",
+        );
+        assert_eq!(
+            json_path(&accepted_json, &["rds_extended_support", "charges"])
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            json_path(&recovered_json, &["rds_extended_support", "charges"])
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            json_array_at(&recovered_json, &["rds_extended_support", "charges"], 0),
+            json_array_at(&accepted_json, &["rds_extended_support", "charges"], 0),
         );
         assert_eq!(accepted.lifecycle(), recovered.lifecycle());
         Ok(())
@@ -218,7 +467,8 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge() 
 }
 
 #[test]
-fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles() -> Result<(), Box<dyn std::error::Error>> {
+fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let view = ViewBuilder::new().finish();
         let as_of = CalendarDate::from_calendar_date(2027, time::Month::January, 2)?;
@@ -227,45 +477,106 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles() -> Res
         let usage_window = SupportUsageWindow::new(usage_start, usage_end)?;
         let third_tier = fixture.windows.get(1).ok_or("missing third tier")?;
         let deployed = deployment_ref(
-            fixture.deployment.resource(), fixture.deployment.engine(), fixture.deployment.version(),
-        ).map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
-        let enrollment = SupportEnrollment::new(&deployed, EnrollmentState::Enrolled, "support:db-prod")?;
+            fixture.deployment.resource(),
+            fixture.deployment.engine(),
+            fixture.deployment.version(),
+        )
+        .map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
+        let enrollment =
+            SupportEnrollment::new(&deployed, EnrollmentState::Enrolled, "support:db-prod")?;
         let segments = [SupportUsageSegment::new(
-            &deployed, usage_start, usage_end, vcpu_hours("1")?, third_tier, "usage:major-fee-horizon",
+            &deployed,
+            usage_start,
+            usage_end,
+            vcpu_hours("1")?,
+            third_tier,
+            "usage:major-fee-horizon",
         )?];
 
         let exact_lifecycle = major_fee_lifecycle_with_minor_upgrade("5.7.44-RDS.20240208.R2")?;
         let exact = public_report(
-            &fixture, &deployed, enrollment, &exact_lifecycle, &segments, usage_window, as_of,
+            &fixture,
+            &deployed,
+            enrollment,
+            &exact_lifecycle,
+            &segments,
+            usage_window,
+            as_of,
         )?;
         assert_eq!(exact.lifecycle().status, RdsExposureStatus::Complete);
-        assert!(matches!(exact.extended_support(), ExtendedSupportAssessment::Charged(_)));
-        let exact_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &exact)?,
-        )?;
-        assert_eq!(exact_json["rds_extended_support"]["status"], "charged");
-        assert_eq!(exact_json["rds_extended_support"]["charges"][0]["lifecycle_sources"][0], "calendar:mysql57-standard");
-        assert_eq!(exact_json["rds_extended_support"]["exposures"][0]["source"], "calendar:minor-support-end");
+        assert!(matches!(
+            exact.extended_support(),
+            ExtendedSupportAssessment::Charged(_)
+        ));
+        let exact_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &exact)?)?;
+        assert_json_string(&exact_json, &["rds_extended_support", "status"], "charged");
+        assert_json_string(
+            &exact_json,
+            &[
+                "rds_extended_support",
+                "charges",
+                "0",
+                "lifecycle_sources",
+                "0",
+            ],
+            "calendar:mysql57-standard",
+        );
+        assert_json_string(
+            &exact_json,
+            &["rds_extended_support", "exposures", "0", "source"],
+            "calendar:minor-support-end",
+        );
 
         let major_only = public_report(
-            &fixture, &deployed, enrollment, fixture.lifecycle, &segments, usage_window, as_of,
+            &fixture,
+            &deployed,
+            enrollment,
+            fixture.lifecycle,
+            &segments,
+            usage_window,
+            as_of,
         )?;
         assert_eq!(major_only.lifecycle().status, RdsExposureStatus::Unknown);
-        assert_eq!(major_only.lifecycle().unknowns.first().map(|unknown| unknown.reason),
-            Some(RdsExposureUnknownReason::NoMatchingLifecycle));
-        assert_eq!(major_only.extended_support(), &ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::LifecycleUnavailable,
-            source_id: "support:db-prod",
-        });
-        let major_only_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &major_only)?,
-        )?;
-        assert_eq!(major_only_json["rds_extended_support"]["status"], "conditional");
-        assert_eq!(major_only_json["rds_extended_support"]["lifecycle_status"], "unknown");
-        assert_eq!(major_only_json["rds_extended_support"]["reason"], "lifecycle_unavailable");
-        assert_eq!(major_only_json["rds_extended_support"]["unknown_lifecycles"][0]["reason"], "no_matching_lifecycle");
-        assert!(major_only_json["rds_extended_support"].get("charges").is_none());
-        assert!(major_only_json["rds_extended_support"].get("total").is_none());
+        assert_eq!(
+            major_only
+                .lifecycle()
+                .unknowns
+                .first()
+                .map(|unknown| unknown.reason),
+            Some(RdsExposureUnknownReason::NoMatchingLifecycle)
+        );
+        assert_eq!(
+            major_only.extended_support(),
+            &ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::LifecycleUnavailable,
+                source_id: "support:db-prod",
+            }
+        );
+        let major_only_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &major_only)?)?;
+        assert_json_string(
+            &major_only_json,
+            &["rds_extended_support", "status"],
+            "conditional",
+        );
+        assert_json_string(
+            &major_only_json,
+            &["rds_extended_support", "lifecycle_status"],
+            "unknown",
+        );
+        assert_json_string(
+            &major_only_json,
+            &["rds_extended_support", "reason"],
+            "lifecycle_unavailable",
+        );
+        assert_json_string(
+            &major_only_json,
+            &["rds_extended_support", "unknown_lifecycles", "0", "reason"],
+            "no_matching_lifecycle",
+        );
+        assert!(json_path(&major_only_json, &["rds_extended_support", "charges"]).is_none());
+        assert!(json_path(&major_only_json, &["rds_extended_support", "total"]).is_none());
 
         let mut ambiguous_lifecycle: Vec<RdsMilestone> = exact_lifecycle.iter().cloned().collect();
         ambiguous_lifecycle.push(parse_rds_milestone(&RdsCalendarRow {
@@ -276,30 +587,69 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles() -> Res
             source_id: "calendar:minor-support-end-duplicate",
         })?);
         let ambiguous = public_report(
-            &fixture, &deployed, enrollment, &ambiguous_lifecycle, &segments, usage_window, as_of,
+            &fixture,
+            &deployed,
+            enrollment,
+            &ambiguous_lifecycle,
+            &segments,
+            usage_window,
+            as_of,
         )?;
         assert_eq!(ambiguous.lifecycle().status, RdsExposureStatus::Unknown);
-        assert_eq!(ambiguous.lifecycle().unknowns.first().map(|unknown| unknown.reason),
-            Some(RdsExposureUnknownReason::AmbiguousMilestone));
-        assert_eq!(ambiguous.extended_support(), &ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::LifecycleUnavailable,
-            source_id: "support:db-prod",
-        });
-        let ambiguous_json: serde_json::Value = serde_json::from_str(
-            &encode_with_rds_support(&view, &ambiguous)?,
-        )?;
-        assert_eq!(ambiguous_json["rds_extended_support"]["status"], "conditional");
-        assert_eq!(ambiguous_json["rds_extended_support"]["lifecycle_status"], "unknown");
-        assert_eq!(ambiguous_json["rds_extended_support"]["reason"], "lifecycle_unavailable");
-        assert_eq!(ambiguous_json["rds_extended_support"]["unknown_lifecycles"][0]["reason"], "ambiguous_milestone");
-        assert!(ambiguous_json["rds_extended_support"].get("charges").is_none());
-        assert!(ambiguous_json["rds_extended_support"].get("total").is_none());
+        assert_eq!(
+            ambiguous
+                .lifecycle()
+                .unknowns
+                .first()
+                .map(|unknown| unknown.reason),
+            Some(RdsExposureUnknownReason::AmbiguousMilestone)
+        );
+        assert_eq!(
+            ambiguous.extended_support(),
+            &ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::LifecycleUnavailable,
+                source_id: "support:db-prod",
+            }
+        );
+        let ambiguous_json: serde_json::Value =
+            serde_json::from_str(&encode_with_rds_support(&view, &ambiguous)?)?;
+        assert_json_string(
+            &ambiguous_json,
+            &["rds_extended_support", "status"],
+            "conditional",
+        );
+        assert_json_string(
+            &ambiguous_json,
+            &["rds_extended_support", "lifecycle_status"],
+            "unknown",
+        );
+        assert_json_string(
+            &ambiguous_json,
+            &["rds_extended_support", "reason"],
+            "lifecycle_unavailable",
+        );
+        assert_json_string(
+            &ambiguous_json,
+            &["rds_extended_support", "unknown_lifecycles", "0", "reason"],
+            "ambiguous_milestone",
+        );
+        assert!(json_path(&ambiguous_json, &["rds_extended_support", "charges"]).is_none());
+        assert!(json_path(&ambiguous_json, &["rds_extended_support", "total"]).is_none());
 
         let recovered = public_report(
-            &fixture, &deployed, enrollment, &exact_lifecycle, &segments, usage_window, as_of,
+            &fixture,
+            &deployed,
+            enrollment,
+            &exact_lifecycle,
+            &segments,
+            usage_window,
+            as_of,
         )?;
         assert_eq!(recovered.lifecycle().status, RdsExposureStatus::Complete);
-        assert!(matches!(recovered.extended_support(), ExtendedSupportAssessment::Charged(_)));
+        assert!(matches!(
+            recovered.extended_support(),
+            ExtendedSupportAssessment::Charged(_)
+        ));
         Ok(())
     })
 }
@@ -357,25 +707,41 @@ proptest! {
             )?;
             Ok((accepted_json, adverse_json, recovered_json, accepted_id, unknown_id))
         }).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        prop_assert_eq!(accepted_json["rds_extended_support"]["status"], "charged");
-        let charges = accepted_json["rds_extended_support"]["charges"]
-            .as_array().ok_or("charged policy omitted its charge array")?;
+        prop_assert_eq!(
+            json_path(&accepted_json, &["rds_extended_support", "status"]).and_then(serde_json::Value::as_str),
+            Some("charged"),
+        );
+        let charges = json_path(&accepted_json, &["rds_extended_support", "charges"])
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| proptest::test_runner::TestCaseError::fail("charged policy omitted its charge array"))?;
         prop_assert!(!charges.is_empty());
         for charge in charges {
-            prop_assert_eq!(charge["enrollment_source"], accepted_id.as_str());
+            prop_assert_eq!(charge.get("enrollment_source").and_then(serde_json::Value::as_str), Some(accepted_id.as_str()));
         }
 
         // Independent policy oracle: unknown enrollment is conditional regardless of valid pricing evidence.
-        prop_assert_eq!(adverse_json["rds_extended_support"]["status"], "conditional");
-        prop_assert_eq!(adverse_json["rds_extended_support"]["reason"], "enrollment_unknown");
-        prop_assert_eq!(adverse_json["rds_extended_support"]["enrollment_source"], unknown_id.as_str());
-        prop_assert!(adverse_json["rds_extended_support"].get("total").is_none());
-        prop_assert!(adverse_json["rds_extended_support"].get("charges").is_none());
-
-        prop_assert_eq!(recovered_json["rds_extended_support"]["status"], "charged");
         prop_assert_eq!(
-            &recovered_json["rds_extended_support"]["charges"],
-            &accepted_json["rds_extended_support"]["charges"],
+            json_path(&adverse_json, &["rds_extended_support", "status"]).and_then(serde_json::Value::as_str),
+            Some("conditional"),
+        );
+        prop_assert_eq!(
+            json_path(&adverse_json, &["rds_extended_support", "reason"]).and_then(serde_json::Value::as_str),
+            Some("enrollment_unknown"),
+        );
+        prop_assert_eq!(
+            json_path(&adverse_json, &["rds_extended_support", "enrollment_source"]).and_then(serde_json::Value::as_str),
+            Some(unknown_id.as_str()),
+        );
+        prop_assert!(json_path(&adverse_json, &["rds_extended_support", "total"]).is_none());
+        prop_assert!(json_path(&adverse_json, &["rds_extended_support", "charges"]).is_none());
+
+        prop_assert_eq!(
+            json_path(&recovered_json, &["rds_extended_support", "status"]).and_then(serde_json::Value::as_str),
+            Some("charged"),
+        );
+        prop_assert_eq!(
+            json_path(&recovered_json, &["rds_extended_support", "charges"]),
+            json_path(&accepted_json, &["rds_extended_support", "charges"]),
         );
     }
 }
