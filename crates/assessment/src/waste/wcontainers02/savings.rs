@@ -5,14 +5,14 @@
 //! No parallel engine: the pure [`super::classify`] result is the only input.
 //! A [`super::Classification::Priced`] becomes a recommendation only when the
 //! amount renders as bounded decimal text and the caller's currency passes
-//! the shared validators; every other classification is withheld with a typed
-//! reason — never recast as zero, never fabricated. Subject, evidence
-//! reference and period come solely from the caller-supplied [`FindingView`];
-//! binding into a view is enforced downstream by the shared `rows`
-//! projection. [`deduplicate_batch`] is the production batch intake to run
-//! before `rows`/`encode_savings_csv`: it removes identical repeats and
-//! rejects conflicting evidence for the same check and full resource
-//! identity.
+//! the shared validators; container savings are monthly, so other billing
+//! periods fail closed. Every other classification is withheld with a typed
+//! reason — never recast as zero, never fabricated. Subject and evidence
+//! reference come solely from the caller-supplied [`FindingView`]; binding
+//! into a view is enforced downstream by the shared `rows` projection.
+//! [`deduplicate_batch`] is the production batch intake to run before
+//! `rows`/`encode_savings_csv`: it removes identical repeats and rejects
+//! conflicting evidence for the same check and full resource identity.
 
 use super::{CheckId, Classification, ExclusionReason, NotAssessedReason};
 use crate::evidence::fact::StableId;
@@ -56,6 +56,8 @@ pub enum RecommendationError {
     PriceMismatch,
     #[error("the shared AWS price model has no rate unit for reserved ECS task capacity")]
     UnsupportedPriceUnit,
+    #[error("container savings are monthly and cannot be published with another billing period")]
+    UnsupportedBillingPeriod,
     #[error("conflicting savings amounts for finding {finding_id:?}")]
     ConflictingAmount { finding_id: StableId },
     #[error("conflicting savings evidence for finding {finding_id:?}")]
@@ -139,6 +141,14 @@ fn render_decimal(value: i128, out: &mut String) -> Result<(), RecommendationErr
     Ok(())
 }
 
+fn require_monthly_period(period: BillingPeriod) -> Result<(), RecommendationError> {
+    if period == BillingPeriod::Monthly {
+        Ok(())
+    } else {
+        Err(RecommendationError::PriceMismatch)
+    }
+}
+
 /// Project one classification into the shared savings recommendation input.
 ///
 /// `amount_buffer` receives the rendered decimal text as a suffix and is
@@ -147,7 +157,8 @@ fn render_decimal(value: i128, out: &mut String) -> Result<(), RecommendationErr
 /// validation are transactional: any error restores the original contents.
 /// Withheld classifications return `Ok(None)` and leave the buffer untouched.
 /// Currency is validated by the shared [`SavingsRecommendationInput::new`]:
-/// an invalid currency fails closed instead of pricing without terms.
+/// an invalid currency fails closed instead of pricing without terms. Since
+/// the classified amount is monthly, only `BillingPeriod::Monthly` is valid.
 pub fn project_recommendation<'a>(
     finding: FindingView<'a>,
     check: CheckId,
@@ -161,6 +172,7 @@ pub fn project_recommendation<'a>(
         Classification::Priced { monthly_savings } => monthly_savings,
         _ => return Ok(None),
     };
+    require_monthly_period(period)?;
     price_identity(
         finding,
         check,
@@ -327,6 +339,7 @@ impl<'a> BatchRecommendation<'a> {
             .as_str()
             .parse::<i128>()
             .map_err(|_| RecommendationError::PriceMismatch)?;
+        require_monthly_period(recommendation.billing_period())?;
         let expected_classification = super::classify(check, evidence);
         if expected_classification != classification {
             return Err(RecommendationError::CheckFindingMismatch);

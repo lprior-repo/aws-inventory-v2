@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge", "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers02"
@@ -62,6 +62,9 @@ ResMissingWindow == Input("unscheduled-reserved-capacity", "ecs-service",
 ResMissingHistory == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, FALSE, FALSE, MissingRate, 10)
+ResMissingRate == Input("unscheduled-reserved-capacity", "ecs-service",
+    MissingP95, MissingP95, MissingRevision, FALSE,
+    3, 0, TRUE, TRUE, FALSE, MissingRate, MissingRate)
 
 TaskDefOnResCheck == Input("unscheduled-reserved-capacity", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, 1, MissingRate)
@@ -71,7 +74,7 @@ ServiceOnMemCheck == Input("low-requested-memory", "ecs-service",
 
 AllInputs == {MemPriced, MemNoRate, MemNearMiss, MemMissingP95, MemMissingRevision,
     MemIncompleteWindow, ResPriced, ResOneTask, ResStandby, ResMissingWindow,
-    ResMissingHistory, TaskDefOnResCheck, ServiceOnMemCheck}
+    ResMissingHistory, ResMissingRate, TaskDefOnResCheck, ServiceOnMemCheck}
 
 Eligible(input) ==
     (input.check = "low-requested-memory" <=> input.kind = "ecs-task-definition")
@@ -152,19 +155,47 @@ Result(input) ==
      savings |-> PricedSavings(input),
      input |-> input]
 
+\* The classifier can calculate a reservation hygiene amount, but the current
+\* shared AWS price catalog has no reserved-task-capacity monthly unit. The
+\* consumer therefore withholds that candidate instead of publishing it.
+ConsumerResult(input) ==
+    [classification |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                        THEN "unpriced"
+                        ELSE Classify(input),
+     savings |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                 THEN 0
+                 ELSE PricedSavings(input),
+     reason |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+                THEN "unsupported-price-unit"
+                ELSE "none",
+     input |-> input]
+
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> Input("", "ecs-task-definition", 0, 0, 0, FALSE, 0, MissingAssigned,
          FALSE, FALSE, FALSE, MissingRate, MissingRate)]
 
+NoConsumerResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     reason |-> "none",
+     input |-> NoResult.input]
+
 Calls ==
     CASE Scenario = "happy" -> <<MemPriced, MemPriced>>
       [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
       [] Scenario = "edge" -> <<MemPriced>>
+      [] Scenario = "reservation" -> <<ResPriced>>
+      [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
+      [] Scenario = "reservation-edge" -> <<ResPriced, ResOneTask>>
+      [] Scenario = "reservation-missing-rate" -> <<ResPriced, ResMissingRate>>
+      [] Scenario = "reservation-no-stale" -> <<ResPriced, ResMissingWindow>>
+      [] Scenario = "reservation-missing-history" -> <<ResPriced, ResMissingHistory>>
 
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ConsumerResultDomain == {NoConsumerResult} \cup {ConsumerResult(i) : i \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
@@ -174,7 +205,7 @@ Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ consumer_result = NoConsumerResult
     /\ history = <<>>
     /\ publication = <<>>
 
@@ -182,12 +213,13 @@ Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
+       IN LET consumed == ConsumerResult(Calls[call])
+          IN /\ public_result' = result
+             /\ consumer_result' = consumed
+             /\ history' = Append(history, result)
+             /\ publication' = IF consumed.classification = "priced"
+                               THEN <<consumed.savings>>
+                               ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -208,7 +240,7 @@ TypeOK ==
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..500000} \cup {<<>>}
@@ -232,6 +264,8 @@ EligibilityIsolatesCheck ==
     /\ Classify(ServiceOnMemCheck) = "not-eligible"
     /\ Classify(MemPriced) = "priced"
     /\ Classify(ResPriced) = "priced"
+    /\ Classify(ResMissingRate) = "not-assessed"
+    /\ PricedSavings(ResMissingRate) = 0
 
 ThresholdExact25 ==
     \A input \in AllInputs :
@@ -279,15 +313,113 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
+    /\ (Len(history) > 0 =>
+        consumer_result = ConsumerResult(history[Len(history)].input))
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification \in {"not-assessed", "not-eligible", "excluded"}
+    /\ (consumer_result.classification \in {"not-assessed", "not-eligible", "excluded", "unpriced"}
         => publication = <<>>)
-    /\ (public_result.classification = "priced"
-        => publication = <<public_result.savings>>)
+    /\ (consumer_result.classification = "priced"
+        => publication = <<consumer_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+ReservationConsumerWithholdsUnsupportedPrice ==
+    /\ \A input \in AllInputs :
+        (input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced" =>
+            /\ ConsumerResult(input).classification = "unpriced"
+            /\ ConsumerResult(input).savings = 0
+            /\ ConsumerResult(input).reason = "unsupported-price-unit")
+    /\ (consumer_result.classification = "unpriced" => publication = <<>>)
+    /\ (consumer_result.classification = "not-assessed" => publication = <<>>)
+
+ReservationWitness ==
+    /\ Scenario = "reservation"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(ResPriced)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 30
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationFailureWitness ==
+    /\ Scenario = "reservation-failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingWindow)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(ResPriced)
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.classification = "unpriced"
+    /\ consumer_result.reason = "unsupported-price-unit"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+    /\ ConsumerResult(history[2].input).classification = "not-assessed"
+    /\ ConsumerResult(history[2].input).savings = 0
+
+ReservationMissingHistoryWitness ==
+    /\ Scenario = "reservation-missing-history"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingHistory)
+    /\ public_result = Result(ResMissingHistory)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResMissingHistory)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
+ReservationNoStaleWitness ==
+    /\ Scenario = "reservation-no-stale"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingWindow)
+    /\ public_result = Result(ResMissingWindow)
+    /\ consumer_result = ConsumerResult(ResMissingWindow)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+    /\ ConsumerResult(history[2].input) = consumer_result
+
+ReservationMissingRateWitness ==
+    /\ Scenario = "reservation-missing-rate"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResMissingRate)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResMissingRate)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.reason = "none"
+    /\ publication = <<>>
+
+ReservationEdgeWitness ==
+    /\ Scenario = "reservation-edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResOneTask)
+    /\ history[2].classification = "below-threshold"
+    /\ history[2].savings = 0
+    /\ consumer_result = ConsumerResult(ResOneTask)
+    /\ consumer_result.classification = "below-threshold"
+    /\ publication = <<>>
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -334,4 +466,10 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedReservation == ~ReservationWitness
+NotReachedReservationFailure == ~ReservationFailureWitness
+NotReachedReservationEdge == ~ReservationEdgeWitness
+NotReachedReservationMissingRate == ~ReservationMissingRateWitness
+NotReachedReservationNoStale == ~ReservationNoStaleWitness
+NotReachedReservationMissingHistory == ~ReservationMissingHistoryWitness
 ====

@@ -18,7 +18,9 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::prices::quote::{
     ItemRateQuery, PricedItemRate, RateCandidate, price_item_quantity,
 };
-use inventory_assessment::report::csv::savings::{BillingPeriod, encode_savings_csv};
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, SavingsRecommendationInput, encode_savings_csv,
+};
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcontainers02::{
     CheckId, Classification, ContainerEvidence, ExclusionReason, NotAssessedReason, Observed,
@@ -429,6 +431,46 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         csv == format!("{SAVINGS_CSV_HEADER}123456789012,768,USD,monthly,known\r\n"),
         "valid savings CSV changed",
+    )?;
+    let annual_recommendation = SavingsRecommendationInput::new(
+        finding_view,
+        Some("768"),
+        "USD",
+        BillingPeriod::Annual,
+    )?;
+    ensure(
+        matches!(
+            BatchRecommendation::new(
+                CheckId::LowRequestedMemory,
+                finding_view,
+                priced,
+                classification,
+                annual_recommendation,
+                price,
+            ),
+            Err(RecommendationError::UnsupportedBillingPeriod)
+        ),
+        "batch intake accepted a manually constructed annual recommendation",
+    )?;
+    let mut annual_buffer = String::from("caller-prefix");
+    ensure(
+        matches!(
+            project_recommendation(
+                finding_view,
+                CheckId::LowRequestedMemory,
+                priced,
+                classification,
+                price,
+                BillingPeriod::Annual,
+                &mut annual_buffer,
+            ),
+            Err(RecommendationError::UnsupportedBillingPeriod)
+        ),
+        "monthly savings were published with an annual period",
+    )?;
+    ensure(
+        annual_buffer == "caller-prefix",
+        "rejected non-monthly period mutated the amount buffer",
     )?;
     // Actual batch intake: identical repeated evidence is deduplicated
     // before CSV, rather than passing a pre-deduplicated slice to the CSV
