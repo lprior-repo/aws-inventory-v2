@@ -106,7 +106,10 @@ fn priced_valid() -> AssessmentInput {
     let input = evidence_only();
     let result = resolved_consumer(input, crate::prices::p01::Currency::USD);
     assert_eq!(result.publication().len(), 1);
-    AssessmentInput { evidence: input.evidence, price: result.items()[0].price }
+    AssessmentInput {
+        evidence: input.evidence,
+        price: result.items()[0].price,
+    }
 }
 
 fn priced() -> Classification {
@@ -321,6 +324,58 @@ fn each_missing_policy_fact_fails_closed_without_publication() {
             Classification::NotAssessed(reason)
         );
     }
+}
+
+#[test]
+fn future_intraday_index_publication_is_rejected_at_same_date() {
+    let input = evidence_only();
+    let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
+    use crate::prices::p01::PriceDate;
+    use crate::prices::p02::{PriceInstant, ingest_offer_file};
+    use crate::prices::rate::{RateQuery, resolve_rate};
+    use inventory_fleet_core::Partition;
+
+    let quote = resolved_consumer(input, crate::prices::p01::Currency::USD);
+    assert_eq!(quote.publication().len(), 1);
+
+    let publication = serde_json::json!({
+        "formatVersion":"v1.0", "publicationDate":"2027-03-16T23:00:00Z",
+        "products":{"S":{"sku":"S","productFamily":"Database Storage","attributes":{
+            "regionCode":"us-east-1","usagetype":"RDS:GP3-Storage",
+            "databaseEngine":"MySQL","deploymentOption":"Single-AZ"}}},
+        "terms":{"OnDemand":{"S":{"S.ondemand":{"sku":"S","offerTermCode":"ondemand",
+            "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.dim":{
+                "rateCode":"S.dim","description":"DB storage","unit":"GB-Mo",
+                "beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0"}}}}}}}
+    });
+    let bytes = serde_json::to_vec(&publication).unwrap();
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).unwrap();
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("usagetype", "RDS:GP3-Storage"),
+        ("databaseEngine", "MySQL"),
+        ("deploymentOption", "Single-AZ"),
+    ];
+    let resolved = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: "S",
+            dimensions: &dimensions,
+            term_type: "OnDemand",
+            dimension_code: "S.dim",
+            currency: crate::prices::p01::Currency::USD,
+            at: PriceInstant::midnight(PriceDate::parse("2027-03-16").unwrap()),
+            tier: 0,
+        },
+    )
+    .unwrap();
+    let rejected = assess_resolved_rate(input.evidence, &region, Some(resolved));
+    assert!(rejected.publication().is_empty());
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingPrice)
+    );
 }
 
 #[test]

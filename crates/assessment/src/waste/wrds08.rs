@@ -248,6 +248,10 @@ impl PriceEvidence {
         let scope_digest = scope.scope_digest;
         let index = resolved.source();
         let offer = resolved.offer();
+        let publication_at = PriceInstant::parse(index.publication_timestamp()).ok()?;
+        if price_instant_unix_timestamp(publication_at)? > interval.ended_at {
+            return None;
+        }
         let resolved_rate = resolved.rate();
         let rate = resolved_rate.as_rate()?;
         let effective_interval = resolved_rate.effective_interval();

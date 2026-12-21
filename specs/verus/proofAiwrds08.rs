@@ -58,7 +58,8 @@ fn accepted_clone_has_only_its_evidenced_priced_component() {
     assert(price.resource_bound_to(valid_evidence()));
     assert(price.exact_scope_bound_to(valid_evidence()));
     assert(price.quote_metadata_valid());
-    assert(wrds08::classify(valid_evidence(), Some(trusted_price_witness())) == Classification::Priced {
+    assert(wrds08::classify(valid_evidence(), Some(trusted_price_witness()))
+        == Classification::Priced {
         monthly_savings_micros: 10_000_000,
         guidance: Guidance::ReviewAndCleanupEligible,
     });
