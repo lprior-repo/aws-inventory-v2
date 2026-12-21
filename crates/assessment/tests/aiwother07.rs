@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use proptest::prelude::*;
-use proptest::test_runner::ProptestConfig;
+use proptest::test_runner::Config;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
@@ -226,7 +226,7 @@ fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<
     for case in cases()? {
         let prepared = batch_recommendation_inputs(
             case.check,
-            &[(case.evidence, case.key.clone(), case.provenance)],
+            &[(case.evidence.clone(), case.key.clone(), case.provenance)],
         )?;
         assert_eq!(prepared.len(), 1);
         let subject = prepared
@@ -339,10 +339,10 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
+    #![proptest_config(Config {
         cases: 64,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1A0_0701),
-        ..ProptestConfig::default()
+        ..Config::default()
     })]
 
     #[test]

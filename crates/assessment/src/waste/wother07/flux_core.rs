@@ -62,7 +62,7 @@ pub(crate) const fn observation_requirement_is_invalid(required_days: i128) -> b
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (days >= required_days),))]
 #[cfg_attr(flux, flux::sig(fn(days: i128{days >= 0}, required_days: i128{required_days > 0}) -> bool[days >= required_days]))]
 pub(crate) const fn observation_window_is_sufficient(days: i128, required_days: i128) -> bool {
-    days >= required_days
+    !observation_window_is_short(days, required_days)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

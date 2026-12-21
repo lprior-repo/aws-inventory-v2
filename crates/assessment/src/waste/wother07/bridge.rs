@@ -106,14 +106,15 @@ pub fn finding_rule_id(check: CheckId) -> &'static [u8] {
 }
 
 fn subject_key_bytes(key: &ResourceKey) -> Result<Vec<u8>, RecommendationError> {
-    let len = 4
-        + key.account.as_str().len()
-        + 1
-        + key.region.as_str().len()
-        + 1
-        + key.kind.as_str().len()
-        + 1
-        + key.id.as_str().len();
+    let len = 4usize
+        .checked_add(key.account.as_str().len())
+        .and_then(|len| len.checked_add(1))
+        .and_then(|len| len.checked_add(key.region.as_str().len()))
+        .and_then(|len| len.checked_add(1))
+        .and_then(|len| len.checked_add(key.kind.as_str().len()))
+        .and_then(|len| len.checked_add(1))
+        .and_then(|len| len.checked_add(key.id.as_str().len()))
+        .ok_or(RecommendationError::SubjectKeyTooLong)?;
     if len > MAX_SUBJECT_KEY_BYTES {
         return Err(RecommendationError::SubjectKeyTooLong);
     }
@@ -191,7 +192,9 @@ fn envelope_for(
     key: &ResourceKey,
     provenance: EvidenceProvenanceInput<'_>,
 ) -> Result<Envelope, RecommendationError> {
-    let scope_len = 4 + key.account.as_str().len();
+    let scope_len = 4usize
+        .checked_add(key.account.as_str().len())
+        .ok_or(RecommendationError::SubjectKeyTooLong)?;
     let mut scope = Vec::new();
     scope
         .try_reserve_exact(scope_len)

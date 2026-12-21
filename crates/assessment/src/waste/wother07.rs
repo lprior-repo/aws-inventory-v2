@@ -147,11 +147,7 @@ shared_decisions! {
     pub fn classify(check: CheckId, ev: OtherEvidence, policy: ResourcePolicy) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_spec); reveal(kind_of); reveal(policy_for); }
-        let accepted_kind = match (check, ev.kind) {
-            (CheckId::IdleMemoryDbCluster, ResourceKind::MemoryDbCluster) => true,
-            (CheckId::UnusedRoute53HealthCheck, ResourceKind::Route53HealthCheck) => true,
-            _ => false,
-        };
+        let accepted_kind = ev.kind == check_kind(check);
         let result = if !accepted_kind {
             Classification::NotEligible
         } else {
@@ -168,7 +164,7 @@ shared_decisions! {
                             Some(days) => {
                                 if flux_core::observation_window_is_invalid(days) {
                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                } else if flux_core::observation_window_is_short(days, policy.required_lookback_days) {
+                                } else if !flux_core::observation_window_is_sufficient(days, policy.required_lookback_days) {
                                     Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
                                 } else {
                                     match ev.dependency_scope {
@@ -177,8 +173,8 @@ shared_decisions! {
                                         Some(DependencyStatus::Complete) => match ev.observed_signal {
                                             None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                                             Some(signal) => {
-                                                let negative = signal < 0;
-                                                let above_idle_max = signal > policy.max_signal;
+                                                let negative = flux_core::signal_is_negative(signal);
+                                                let above_idle_max = flux_core::signal_exceeds_max(signal, policy.max_signal);
                                                 if negative {
                                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                                                 } else if above_idle_max {
