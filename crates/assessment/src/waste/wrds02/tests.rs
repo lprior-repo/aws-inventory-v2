@@ -77,10 +77,8 @@ fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     }
 }
 
-const READER_DIMENSIONS: &[(&str, &str)] = &[
-    ("databaseEngine", "MySQL"),
-    ("instanceType", "db.t3.micro"),
-];
+const READER_DIMENSIONS: &[(&str, &str)] =
+    &[("databaseEngine", "MySQL"), ("instanceType", "db.t3.micro")];
 
 fn proxy(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     RdsEvidence {
@@ -559,6 +557,14 @@ fn boundary_emits_explicit_unpriced_reasons() {
         project_row_public(&foreign),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
+            reason: UnpricedReason::NotEligible,
+        }
+    );
+    let inverse_foreign = row(CheckId::UnusedProxy, reader(Some(2), Some(744)), resolved());
+    assert_eq!(
+        project_row_public(&inverse_foreign),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotEligible,
         }
     );
