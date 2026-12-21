@@ -66,5 +66,5 @@ pub fn assessment_keeps_policy_identity() -> bool {
             unpriced_reason: None,
         },
     );
-    assessment.id.indexed() == 0
+    assessment.id == id && assessment.evidence == evidence
 }
