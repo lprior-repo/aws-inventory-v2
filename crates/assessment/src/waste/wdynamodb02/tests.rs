@@ -907,7 +907,10 @@ fn duplicate_conflicts_rejected_in_both_orders_and_exact_duplicates_are_idempote
 
     let assessment = assess_against_input(
         &valid,
-        &request(vec![valid.clone(), valid], DynamoDbRates::resolved(1)),
+        &request(
+            vec![valid.clone(), valid.clone()],
+            DynamoDbRates::resolved(1),
+        ),
     );
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(

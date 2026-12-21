@@ -18,9 +18,9 @@ Negative == -2
 HoursDomain == {Negative, Missing, 0, 1, 743, 744, 745}
 RateDomain == {Missing, 1, 1000}
 Threshold == 7300
-ModelMaxCost == 170141183460469231731687303715884105727
-OverflowExcess == 1200000000000000000000000000000000
-OverflowRate == 100
+ModelMaxCost == 20000
+OverflowExcess == 14
+OverflowRate == 1
 OverflowMonthly == OverflowExcess * 730 * OverflowRate
 OverflowWriteMonthly == OverflowExcess * 730 * OverflowRate
 OverflowRates == [readKnown |-> TRUE, readRate |-> OverflowRate,
