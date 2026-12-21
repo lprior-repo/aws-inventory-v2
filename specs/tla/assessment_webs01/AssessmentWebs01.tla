@@ -12,7 +12,7 @@ Checks == {"unattached-volume", "detached-stale-iops"}
 VolumeTypes == {"gp2", "gp3", "io1", "io2", "standard", "sc1", "st1"}
 VolumeStates == {"available", "in-use", "unknown"}
 Scopes == {"ec2-describe-volumes", "unknown"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "rejected"}
+Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Remediations == {"delete-volume", "reduce-iops-to-baseline", "none"}
 MissingRate == -1
 MissingDays == -1
@@ -113,7 +113,7 @@ NegativeIopsInput ==
 
 AllInputs ==
     {UnattachedPricedInput, StaleIopsPricedInput, MissingObservationInput,
-     InvalidSourceInput, StaleIopsInvalidSourceInput, MissingScopeInput,
+     MissingScopeInput,
      BelowWindowInput, ExactWindowInput, StaleBelowWindowInput,
      StaleExactWindowInput, UnknownStateInput, InUseInput, StaleIopsInUseInput, Gp3AtBaselineInput,
      LockedInput, MissingIopsInput, NoStorageRateInput, Gp2StaleIopsInput,
@@ -159,9 +159,7 @@ ClassifyStaleIops(input) ==
                              ELSE "priced"
 
 Classify(input) ==
-    IF input.evidence_source = ""
-    THEN "rejected"
-    ELSE IF ~ScopeKnown(input)
+    IF ~ScopeKnown(input)
     THEN "not-assessed"
     ELSE IF ~StateKnown(input)
          THEN "not-assessed"
@@ -201,14 +199,16 @@ Remediation(input) ==
               ELSE "reduce-iops-to-baseline"
 
 Result(input) ==
-    [classification |-> Classify(input),
+    [kind |-> "assessment",
+     classification |-> Classify(input),
      savings |-> Savings(input),
      remediation |-> Remediation(input),
      check |-> input.check,
      input |-> input]
 
 NoResult ==
-    [classification |-> "not-eligible",
+    [kind |-> "no-result",
+     classification |-> "not-eligible",
      savings |-> 0,
      remediation |-> "none",
      check |-> "",
@@ -220,9 +220,16 @@ ConsumerOutput(check, input, subject) ==
     IN [subject |-> subject, check |-> check,
         classification |-> result.classification,
         savings |-> result.savings, remediation |-> result.remediation]
-RejectedConsumerOutput(check, subject) ==
-    [subject |-> subject, check |-> check,
-     classification |-> "not-assessed", savings |-> 0, remediation |-> "none"]
+IntakeFailure(input) ==
+    [kind |-> "intake-error", error |-> "UnsupportedEvidenceSource",
+     check |-> input.check, input |-> input]
+
+FailureInputs == {InvalidSourceInput, StaleIopsInvalidSourceInput}
+InputDomain == AllInputs \cup FailureInputs
+HistoryEntry(input) ==
+    IF input \in FailureInputs THEN IntakeFailure(input) ELSE Result(input)
+ConsumerHistory(input) ==
+    IF input \in FailureInputs THEN NoConsumerResult ELSE ConsumerResult(input)
 
 Calls ==
     CASE Scenario = "happy" -> <<UnattachedPricedInput, StaleIopsPricedInput>>
@@ -233,6 +240,7 @@ Calls ==
                                  StaleBelowWindowInput, StaleExactWindowInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+HistoryEntryDomain == {HistoryEntry(i) : i \in InputDomain}
 
 VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication, section_status
 vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication, section_status>>
@@ -252,16 +260,24 @@ Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = ConsumerResult(Calls[call])
-          /\ history' = Append(history, result)
-          /\ consumer_history' = Append(consumer_history, consumer_result')
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
-          /\ section_status' = CASE result.classification = "rejected" -> "unavailable"
-                                  [] result.classification = "not-assessed" -> "partial"
-                                  [] OTHER -> "complete"
+       IN IF Calls[call] \in FailureInputs
+          THEN /\ public_result' = NoResult
+               /\ consumer_result' = NoConsumerResult
+               /\ history' = Append(history, IntakeFailure(Calls[call]))
+               /\ consumer_history' = Append(consumer_history, NoConsumerResult)
+               /\ publication' = <<>>
+               /\ section_status' = "unavailable"
+          ELSE LET result == Result(Calls[call])
+               IN /\ public_result' = result
+                  /\ consumer_result' = ConsumerResult(Calls[call])
+                  /\ history' = Append(history, result)
+                  /\ consumer_history' = Append(consumer_history, consumer_result')
+                  /\ publication' = IF result.classification = "priced"
+                                    THEN <<result.savings>>
+                                    ELSE <<>>
+                  /\ section_status' = IF result.classification = "not-assessed"
+                                       THEN "partial"
+                                       ELSE "complete"
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -279,11 +295,11 @@ TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
-    /\ Calls \in Seq(AllInputs)
+    /\ Calls \in Seq(InputDomain)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
     /\ consumer_result \in ConsumerBoundaryResultDomain
-    /\ history \in Seq(ResultDomain)
+    /\ history \in Seq(HistoryEntryDomain)
     /\ Len(history) <= CallLimit
     /\ consumer_history \in Seq(ConsumerBoundaryResultDomain)
     /\ Len(consumer_history) <= CallLimit
@@ -291,12 +307,14 @@ TypeOK ==
     /\ section_status \in {"unavailable", "partial", "complete"}
 
 EvidenceTypes ==
-    /\ \A input \in AllInputs :
+    /\ \A input \in InputDomain :
          /\ input.check \in Checks
          /\ input.vol.state \in VolumeStates
          /\ input.vol.vtype \in VolumeTypes
          /\ input.vol.scope \in Scopes
-         /\ input.evidence_source \in {"", "ec2:DescribeVolumes"}
+         /\ (IF input \in FailureInputs
+             THEN input.evidence_source = ""
+             ELSE input.evidence_source = "ec2:DescribeVolumes")
          /\ input.vol.gib \in 0..1000
          /\ input.vol.iops \in IopsDomain
          /\ input.vol.days \in DaysDomain
@@ -516,40 +534,45 @@ HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
     /\ Len(consumer_history) = Len(history)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = HistoryEntry(Calls[i])
     /\ \A i \in 1..Len(consumer_history) :
-        consumer_history[i] = ConsumerResult(Calls[i])
+        consumer_history[i] = ConsumerHistory(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ (Len(history) > 0 =>
+        IF history[Len(history)].kind = "intake-error"
+        THEN public_result = NoResult
+        ELSE public_result = history[Len(history)])
     /\ (Len(consumer_history) = 0 => consumer_result = NoConsumerResult)
     /\ (Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
 
 ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
     /\ (Len(history) > 0 =>
-        LET result == history[Len(history)]
-        IN \E i \in 1..Len(consumer_result) :
-             /\ consumer_result[i].subject = "vol-1"
-             /\ consumer_result[i].check = result.check
-             /\ consumer_result[i].classification = result.classification
-             /\ consumer_result[i].savings = result.savings
-             /\ consumer_result[i].remediation = result.remediation
-        /\ Len(consumer_result) = 2
-        /\ consumer_result[1].check = "unattached-volume"
-        /\ consumer_result[1].subject = "vol-1"
-        /\ consumer_result[2].check = "detached-stale-iops"
-        /\ consumer_result[2].subject = "vol-1")
+        IF history[Len(history)].kind = "intake-error"
+        THEN consumer_result = NoConsumerResult
+        ELSE LET result == history[Len(history)]
+             IN /\ \E i \in 1..Len(consumer_result) :
+                      /\ consumer_result[i].subject = "vol-1"
+                      /\ consumer_result[i].check = result.check
+                      /\ consumer_result[i].classification = result.classification
+                      /\ consumer_result[i].savings = result.savings
+                      /\ consumer_result[i].remediation = result.remediation
+                /\ Len(consumer_result) = 2
+                /\ consumer_result[1].check = "unattached-volume"
+                /\ consumer_result[1].subject = "vol-1"
+                /\ consumer_result[2].check = "detached-stale-iops"
+                /\ consumer_result[2].subject = "vol-1")
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "rejected" => publication = <<>>)
-    /\ (public_result.classification = "not-assessed" => section_status = "partial")
-    /\ (public_result.classification = "rejected" => section_status = "unavailable")
-    /\ (public_result.classification = "rejected" =>
-        consumer_result[IF public_result.check = "unattached-volume" THEN 1 ELSE 2].classification = "rejected")
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "below-threshold" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (public_result.kind = "no-result" => publication = <<>>)
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (Len(history) > 0 /\ history[Len(history)].kind = "intake-error" =>
+        public_result = NoResult /\ consumer_result = NoConsumerResult
+        /\ publication = <<>> /\ section_status = "unavailable")
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "not-assessed" => section_status = "partial")
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "not-eligible" => publication = <<>>)
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "below-threshold" => publication = <<>>)
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 RejectionAfterPricedHasNoStalePublication ==
@@ -559,8 +582,9 @@ RejectionAfterPricedHasNoStalePublication ==
         /\ consumer_result[1].check = "unattached-volume")
     /\ (Scenario = "failure" /\ call = 3 =>
         publication = <<>>
-        /\ consumer_result[1].classification = "rejected"
-        /\ consumer_result[1].check = "unattached-volume")
+        /\ public_result = NoResult
+        /\ consumer_result = NoConsumerResult
+        /\ section_status = "unavailable")
     /\ (Scenario = "failure" /\ call = 4 =>
         publication = <<800000000>>
         /\ consumer_result[1].classification = "priced"
@@ -571,8 +595,9 @@ RejectionAfterPricedHasNoStalePublication ==
         /\ consumer_result[2].check = "detached-stale-iops")
     /\ (Scenario = "failure" /\ call = 6 /\ phase = "ready" =>
         publication = <<>>
-        /\ consumer_result[2].classification = "rejected"
-        /\ consumer_result[2].check = "detached-stale-iops")
+        /\ public_result = NoResult
+        /\ consumer_result = NoConsumerResult
+        /\ section_status = "unavailable")
     /\ (Scenario = "failure" /\ phase = "done" =>
         publication = <<5000000000>>
         /\ consumer_result[2].classification = "priced"
@@ -631,26 +656,26 @@ FailureWitness ==
     /\ history[1] = Result(UnattachedPricedInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 800000000
-    /\ history[2] = Result(InvalidSourceInput)
-    /\ history[2].classification = "rejected"
-    /\ history[2].savings = 0
+    /\ history[2] = IntakeFailure(InvalidSourceInput)
+    /\ history[2].kind = "intake-error"
+    /\ history[2].error = "UnsupportedEvidenceSource"
     /\ history[3] = Result(UnattachedPricedInput)
     /\ history[3].classification = "priced"
     /\ history[3].savings = 800000000
     /\ history[4] = Result(StaleIopsPricedInput)
     /\ history[4].classification = "priced"
     /\ history[4].savings = 5000000000
-    /\ history[5] = Result(StaleIopsInvalidSourceInput)
-    /\ history[5].classification = "rejected"
-    /\ history[5].savings = 0
+    /\ history[5] = IntakeFailure(StaleIopsInvalidSourceInput)
+    /\ history[5].kind = "intake-error"
+    /\ history[5].error = "UnsupportedEvidenceSource"
     /\ history[6] = Result(StaleIopsPricedInput)
     /\ history[6].classification = "priced"
     /\ history[6].savings = 5000000000
     /\ history[2].input.evidence_source = ""
     /\ history[5].input.evidence_source = ""
     /\ history[2].check # history[5].check
-    /\ history[2].remediation = "none"
-    /\ history[5].remediation = "none"
+    /\ consumer_history[2] = NoConsumerResult
+    /\ consumer_history[5] = NoConsumerResult
     /\ consumer_history[1][1].classification = "priced"
     /\ consumer_history[1][1].check = "unattached-volume"
     /\ consumer_history[1][1].savings = 800000000
@@ -659,14 +684,6 @@ FailureWitness ==
     /\ consumer_history[1][2].check = "detached-stale-iops"
     /\ consumer_history[1][2].savings = 0
     /\ consumer_history[1][2].remediation = "none"
-    /\ consumer_history[2][1].classification = "rejected"
-    /\ consumer_history[2][1].check = "unattached-volume"
-    /\ consumer_history[2][1].savings = 0
-    /\ consumer_history[2][1].remediation = "none"
-    /\ consumer_history[2][2].classification = "rejected"
-    /\ consumer_history[2][2].check = "detached-stale-iops"
-    /\ consumer_history[2][2].savings = 0
-    /\ consumer_history[2][2].remediation = "none"
     /\ consumer_history[3][1].classification = "priced"
     /\ consumer_history[3][1].check = "unattached-volume"
     /\ consumer_history[3][1].savings = 800000000
@@ -683,14 +700,6 @@ FailureWitness ==
     /\ consumer_history[4][2].check = "detached-stale-iops"
     /\ consumer_history[4][2].savings = 5000000000
     /\ consumer_history[4][2].remediation = "reduce-iops-to-baseline"
-    /\ consumer_history[5][1].classification = "rejected"
-    /\ consumer_history[5][1].check = "unattached-volume"
-    /\ consumer_history[5][1].savings = 0
-    /\ consumer_history[5][1].remediation = "none"
-    /\ consumer_history[5][2].classification = "rejected"
-    /\ consumer_history[5][2].check = "detached-stale-iops"
-    /\ consumer_history[5][2].savings = 0
-    /\ consumer_history[5][2].remediation = "none"
     /\ consumer_history[6][1].classification = "priced"
     /\ consumer_history[6][1].check = "unattached-volume"
     /\ consumer_history[6][1].savings = 800000000
