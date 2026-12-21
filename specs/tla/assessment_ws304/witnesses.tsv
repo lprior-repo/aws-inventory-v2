@@ -1,0 +1,7 @@
+AssessmentWs304.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.
+AssessmentWs304.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
+AssessmentWs304.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWs304.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWs304.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWs304.lookback.expect-violation.cfg	12	Invariant NotReachedLookback is violated.
+AssessmentWs304.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

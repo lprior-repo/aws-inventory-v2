@@ -548,6 +548,59 @@ impl FindingLog {
         self.insert_finding(finding)
     }
 
+    pub(crate) fn record_observations_atomic(
+        &mut self,
+        inputs: &[ObservationInput<'_>],
+    ) -> Result<(), FactError> {
+        if inputs.len() > MAX_LOG_ENTRIES {
+            return Err(FactError::LogFull {
+                capacity: MAX_LOG_ENTRIES,
+            });
+        }
+        if inputs.is_empty() {
+            return Ok(());
+        }
+        let mut staged = Self {
+            entries: Vec::new(),
+            revoked: Vec::new(),
+            invalid_replays: Vec::new(),
+        };
+        staged
+            .entries
+            .try_reserve_exact(self.entries.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        staged.entries.extend_from_slice(&self.entries);
+        staged
+            .entries
+            .try_reserve(inputs.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        staged
+            .revoked
+            .try_reserve_exact(self.revoked.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        staged.revoked.extend_from_slice(&self.revoked);
+        staged
+            .revoked
+            .try_reserve(inputs.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        staged
+            .invalid_replays
+            .try_reserve_exact(self.invalid_replays.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        staged
+            .invalid_replays
+            .extend_from_slice(&self.invalid_replays);
+        staged
+            .invalid_replays
+            .try_reserve(inputs.len())
+            .map_err(|_| FactError::AllocationFailed)?;
+        for input in inputs {
+            staged.record_observation(*input)?;
+        }
+        *self = staged;
+        Ok(())
+    }
+
     pub fn entries(&self) -> &[Finding] {
         &self.entries
     }
