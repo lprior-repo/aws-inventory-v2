@@ -470,8 +470,8 @@ pub fn classify(
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
             if !flux_core::ecr_quantity_eligible(
+                subject.scope_observed == Some(true),
                 flux_core::EcrEligibilityStatus {
-                    scope_observed: subject.scope_observed == Some(true),
                     config_valid: config_valid(config),
                     retention_present: subject.retention_governed.is_some(),
                     retention_clear: subject.retention_governed == Some(false),

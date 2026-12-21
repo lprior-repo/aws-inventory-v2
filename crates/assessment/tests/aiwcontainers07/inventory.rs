@@ -3,7 +3,7 @@ use inventory_assessment::waste::wcontainers07::inventory::{
     InventoryEvidenceError, InventoryFields, evidence_from_inventory,
 };
 use inventory_assessment::waste::wcontainers07::savings_projection::{
-    InventorySavingsAssessment, project_inventory_savings,
+    InventorySavingsAssessment, InventorySavingsProjectionError, project_inventory_savings,
 };
 use inventory_assessment::waste::wcontainers07::{NotAssessedReason, SubjectKind, UnpricedReason};
 use inventory_core::record::{FieldId, Key, Record, RecordError, Value, ValueKind};
@@ -125,13 +125,14 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         &provider_recovered_record,
         fields()?,
     )?;
+    let provider_recovered = classify(
+        CheckId::EmptyEcsCapacityProvider,
+        provider_recovered_evidence,
+        rates(),
+        config(),
+    );
     assert_eq!(
-        classify(
-            CheckId::EmptyEcsCapacityProvider,
-            provider_recovered_evidence,
-            rates(),
-            config(),
-        ),
+        provider_recovered,
         Classification::Unpriced(UnpricedReason::NoDirectCharge)
     );
 
@@ -446,9 +447,9 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
-    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let ecr_test_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
-        &finding,
+        &ecr_test_finding,
         &key,
         b"aws.containers.scan",
         SectionStatus::Complete,
@@ -462,14 +463,16 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         .copied()
         .ok_or("view has no finding")?;
     let (projected, recommendation) = project_inventory_savings(
-        CheckId::UnreferencedEcrLayerBytes,
-        &key,
-        &record,
-        fields()?,
-        rates(),
-        config(),
-        finding_view,
-        None,
+        InventorySavingsAssessment {
+            check: CheckId::UnreferencedEcrLayerBytes,
+            resource: &key,
+            record: &record,
+            fields: fields()?,
+            rates: rates(),
+            config: config(),
+            finding: finding_view,
+            amount: None,
+        },
         "USD",
         BillingPeriod::Monthly,
     )?;
@@ -499,9 +502,9 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         Err(InventoryEvidenceError::ResourceKindMismatch)
     ));
 
-    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let ecr_test_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
-        &finding,
+        &ecr_test_finding,
         &key,
         b"aws.containers.scan",
         SectionStatus::Complete,
@@ -515,14 +518,16 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
         .copied()
         .ok_or("view has no finding")?;
     let (projected, recommendation) = project_inventory_savings(
-        CheckId::UnreferencedEcrLayerBytes,
-        &key,
-        &record,
-        fields()?,
-        rates(),
-        config(),
-        finding_view,
-        None,
+        InventorySavingsAssessment {
+            check: CheckId::UnreferencedEcrLayerBytes,
+            resource: &key,
+            record: &record,
+            fields: fields()?,
+            rates: rates(),
+            config: config(),
+            finding: finding_view,
+            amount: None,
+        },
         "USD",
         BillingPeriod::Monthly,
     )?;
@@ -588,7 +593,7 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         BillingPeriod::Monthly,
     )?;
     assert_eq!(
-        valid.classification,
+        valid,
         Classification::Unpriced(UnpricedReason::NoDirectCharge)
     );
     let valid_safe = safe_report(&valid_view, true)?;
@@ -1350,9 +1355,9 @@ fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts()
                 };
                 let first_record = make_record(clusters)?;
                 let duplicate_record = make_record(clusters)?;
-                let finding = finding(RULE_PROVIDER, subject, AmountBasis::Absent)?;
+                let provider_finding = finding(RULE_PROVIDER, subject, AmountBasis::Absent)?;
                 let view = view_for(
-                    &finding,
+                    &provider_finding,
                     &key,
                     b"aws.containers.scan",
                     SectionStatus::Complete,

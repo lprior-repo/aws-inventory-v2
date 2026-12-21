@@ -22,12 +22,13 @@ pub fn ecr_config_contract(minimum_monthly_savings: i128, lookback_ms: i128) -> 
     production::ecr_config_valid(minimum_monthly_savings, lookback_ms)
 }
 
-#[flux::sig(fn(status: production::EcrEligibilityStatus, quantity: production::EcrQuantity) -> bool[status.scope_observed && status.config_valid && status.retention_present && status.retention_clear && status.protection_present && status.protection_clear && status.bytes_present && status.age_present && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms])]
+#[flux::sig(fn(scope_observed: bool, status: production::EcrEligibilityStatus, quantity: production::EcrQuantity) -> bool[scope_observed && status.config_valid && status.retention_present && status.retention_clear && status.protection_present && status.protection_clear && status.bytes_present && status.age_present && quantity.bytes > 0 && quantity.age_ms >= quantity.lookback_ms])]
 pub fn ecr_eligibility_contract(
+    scope_observed: bool,
     status: production::EcrEligibilityStatus,
     quantity: production::EcrQuantity,
 ) -> bool {
-    production::ecr_quantity_eligible(status, quantity)
+    production::ecr_quantity_eligible(scope_observed, status, quantity)
 }
 
 #[flux::sig(fn(rate_present: bool, rate: i128) -> bool[false])]
@@ -85,8 +86,8 @@ pub fn provider_active_reference_is_rejected() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn ecr_one_byte_outside_lookback_is_eligible() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -106,8 +107,8 @@ pub fn ecr_one_byte_outside_lookback_is_eligible() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_zero_byte_boundary_is_rejected() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -127,8 +128,8 @@ pub fn ecr_zero_byte_boundary_is_rejected() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_negative_bytes_are_rejected() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -148,8 +149,8 @@ pub fn ecr_negative_bytes_are_rejected() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_inside_lookback_is_rejected() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -169,8 +170,8 @@ pub fn ecr_inside_lookback_is_rejected() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_missing_bytes_is_rejected() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -190,8 +191,8 @@ pub fn ecr_missing_bytes_is_rejected() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_missing_lookback_is_rejected() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -211,8 +212,8 @@ pub fn ecr_missing_lookback_is_rejected() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_unresolved_retention_is_not_eligible() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: false,
             retention_clear: false,
@@ -232,8 +233,8 @@ pub fn ecr_unresolved_retention_is_not_eligible() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_unresolved_protection_is_not_eligible() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -253,8 +254,8 @@ pub fn ecr_unresolved_protection_is_not_eligible() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_unobserved_scope_is_not_eligible() -> bool {
     production::ecr_quantity_eligible(
+        false,
         production::EcrEligibilityStatus {
-            scope_observed: false,
             config_valid: true,
             retention_present: true,
             retention_clear: true,
@@ -274,8 +275,8 @@ pub fn ecr_unobserved_scope_is_not_eligible() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn ecr_invalid_config_is_not_eligible() -> bool {
     production::ecr_quantity_eligible(
+        true,
         production::EcrEligibilityStatus {
-            scope_observed: true,
             config_valid: false,
             retention_present: true,
             retention_clear: true,
