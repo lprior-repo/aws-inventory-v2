@@ -301,8 +301,46 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
         SAVINGS_CSV_HEADER
     );
 
+    let mut negative_references = accepted;
+    negative_references.evidence.alias_references = Some(-1);
+    let mut negative_size = accepted;
+    negative_size.evidence.version_size_kib = Some(-1);
+    for adverse in [negative_references, negative_size] {
+        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
+        assert_eq!(
+            assessment.results()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert!(publication.is_empty());
+        assert_eq!(
+            project_savings(&view, &assessment, &bound, None)?,
+            SAVINGS_CSV_HEADER
+        );
+    }
+
+    let mut wrong_digest = accepted;
+    wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
+    let (digest_rejected, digest_bound, digest_publication) =
+        assess_view(&view, &[wrong_digest], 30, 100);
+    assert_eq!(
+        digest_rejected.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+    assert!(digest_bound.is_empty());
+    assert!(digest_publication.is_empty());
+    assert_eq!(
+        project_savings(&view, &digest_rejected, &digest_bound, None)?,
+        SAVINGS_CSV_HEADER
+    );
+
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
+    assert_eq!(
+        recovered.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
+    assert_eq!(recovered_bound.len(), 1);
+    assert_projection(&recovered_bound[0], &accepted, &key);
     assert!(recovered_publication.is_empty());
     assert_eq!(
         project_savings(&view, &recovered, &recovered_bound, None)?,
@@ -418,10 +456,47 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     assert!(active_bound.is_empty());
     assert!(active_publication.is_empty());
 
+    let mut negative_invocations = accepted;
+    negative_invocations.evidence.invocations_over_lookback = Some(-1);
+    let mut negative_lookback = accepted;
+    negative_lookback.evidence.lookback_days = Some(-1);
+    for adverse in [negative_invocations, negative_lookback] {
+        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
+        assert_eq!(
+            assessment.results()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert!(publication.is_empty());
+        assert_eq!(
+            project_savings(&view, &assessment, &bound, None)?,
+            SAVINGS_CSV_HEADER
+        );
+    }
+
+    let mut wrong_digest = accepted;
+    wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
+    let (digest_rejected, digest_bound, digest_publication) =
+        assess_view(&view, &[wrong_digest], 30, 100);
+    assert_eq!(
+        digest_rejected.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+    assert!(digest_bound.is_empty());
+    assert!(digest_publication.is_empty());
+    assert_eq!(
+        project_savings(&view, &digest_rejected, &digest_bound, None)?,
+        SAVINGS_CSV_HEADER
+    );
+
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
+    assert_eq!(
+        recovered.results()[0].classification,
+        Classification::Flagged
+    );
     assert_eq!(recovered_bound.len(), 1);
     assert_eq!(recovered_bound[0].classification, Classification::Flagged);
+    assert_projection(&recovered_bound[0], &accepted, &key);
     assert!(recovered_publication.is_empty());
     assert_eq!(
         project_savings(&view, &recovered, &recovered_bound, None)?,
@@ -736,6 +811,7 @@ proptest! {
 #[test]
 fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Result<(), Box<dyn Error>>
 {
+    let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-conflict")?;
     let accepted = input(check, &key, false);
     let active = input(check, &key, true);
@@ -813,7 +889,7 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30, 100);
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
-    let valid = bound[0];
+    let valid = bound[0].clone();
     assert_eq!(
         valid.classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
