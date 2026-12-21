@@ -43,6 +43,11 @@ InputAtPeriod(check, ev, rates, finding_period) ==
 InputAtReference(check, ev, rates, finding_reference) ==
     [Input(check, ev, rates) EXCEPT !.finding_reference = finding_reference]
 
+\* Production can construct only unresolved rates. Keep raw classifier inputs
+\* separate from the public-call projection so proof fixtures do not invent prices.
+PublicInput(input) ==
+    [input EXCEPT !.rates = NoRates]
+
 SvcMemPriced == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 30, FALSE)
 SvcDesiredPriced == Evidence("EcsService", TRUE, 100, 100, TRUE, 3, 1, 30, FALSE)
 SvcBoundary == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 29, FALSE)
@@ -56,7 +61,7 @@ SvcYoung == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 28, FALSE)
 SvcUnknownScope == [SvcMemPriced EXCEPT !.scope_known = FALSE]
 SvcOtherPeriod == [SvcMemPriced EXCEPT !.period = 18]
 
-Inputs ==
+RawInputs ==
     {Input("memory", SvcMemPriced, FullRates),
      Input("desired", SvcDesiredPriced, FullRates),
      Input("memory", SvcBoundary, FullRates),
@@ -73,6 +78,9 @@ Inputs ==
      Input("memory", SvcOtherPeriod, FullRates),
      InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17),
      InputAtReference("memory", SvcMemPriced, FullRates, "observation-B")}
+
+PublicInputs == {PublicInput(input) : input \in RawInputs}
+Inputs == RawInputs \cup PublicInputs
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
@@ -128,23 +136,33 @@ Result(input) ==
      input |-> input]
 
 Calls ==
-    CASE Scenario = "happy" -> <<Input("memory", SvcMemPriced, FullRates),
-                                 Input("desired", SvcDesiredPriced, FullRates)>>
-      [] Scenario = "failure" -> <<Input("memory", SvcMemPriced, FullRates),
-                                   Input("memory", SvcNoMemObs, FullRates),
-                                   Input("memory", SvcMemPriced, FullRates)>>
-      [] Scenario = "edge" -> <<Input("memory", SvcBoundary, FullRates)>>
-      [] Scenario = "precedence" -> <<Input("memory", SvcNoMemObs, FullRates),
-                                        Input("memory", SvcProtectedMissingObservation, FullRates)>>
-      [] Scenario = "scope" -> <<Input("memory", SvcUnknownScope, FullRates),
-                                  Input("memory", SvcMemPriced, FullRates)>>
-      [] Scenario = "period" -> <<InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17),
-                                   Input("memory", SvcMemPriced, FullRates)>>
-      [] Scenario = "observation" -> <<InputAtReference("memory", SvcMemPriced, FullRates,
-                                                         "observation-B"),
-                                        Input("memory", SvcMemPriced, FullRates)>>
+    CASE Scenario = "happy" -> <<PublicInput(Input("memory", SvcMemPriced, FullRates)),
+                                 PublicInput(Input("desired", SvcDesiredPriced, FullRates))>>
+      [] Scenario = "failure" -> <<PublicInput(Input("memory", SvcMemPriced, FullRates)),
+                                   PublicInput(Input("memory", SvcNoMemObs, FullRates)),
+                                   PublicInput(Input("memory", SvcMemPriced, FullRates))>>
+      [] Scenario = "edge" -> <<PublicInput(Input("memory", SvcBoundary, FullRates))>>
+      [] Scenario = "precedence" -> <<PublicInput(Input("memory", SvcNoMemObs, FullRates)),
+                                        PublicInput(Input("memory", SvcProtectedMissingObservation, FullRates))>>
+      [] Scenario = "scope" -> <<PublicInput(Input("memory", SvcUnknownScope, FullRates)),
+                                  PublicInput(Input("memory", SvcMemPriced, FullRates))>>
+      [] Scenario = "period" -> <<PublicInput(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)),
+                                   PublicInput(Input("memory", SvcMemPriced, FullRates))>>
+      [] Scenario = "observation" -> <<PublicInput(InputAtReference("memory", SvcMemPriced, FullRates,
+                                                                     "observation-B")),
+                                        PublicInput(Input("memory", SvcMemPriced, FullRates))>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in Inputs}
+PublicResult(input) == Result(PublicInput(input))
+
+\* The publication boundary is a pure projection of a result; raw classifier
+\* fixtures can therefore be checked without making them public calls.
+PublicationFor(result) ==
+    IF result.classification = "priced"
+       /\ result.input.ev.scope_known
+       /\ result.period = result.input.finding_period
+       /\ result.input.ev.evidence_reference = result.input.finding_reference
+    THEN <<result.savings>> ELSE <<>>
 
 VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history
 vars == <<phase, call, public_result, consumer_result, history, publication, publication_history>>
@@ -169,18 +187,8 @@ Evaluate ==
                                      /\ result.input.ev.evidence_reference = result.input.finding_reference
                                    THEN result ELSE NoResult
           /\ history' = Append(history, result)
-           /\ publication' = IF result.classification = "priced"
-                                   /\ result.input.ev.scope_known
-                                   /\ result.period = result.input.finding_period
-                                   /\ result.input.ev.evidence_reference = result.input.finding_reference
-                              THEN <<result.savings>>
-                             ELSE <<>>
-          /\ publication_history' = Append(
-                 publication_history,
-                  IF result.classification = "priced" /\ result.input.ev.scope_known
-                       /\ result.period = result.input.finding_period
-                       /\ result.input.ev.evidence_reference = result.input.finding_reference
-                  THEN <<result.savings>> ELSE <<>>)
+           /\ publication' = PublicationFor(result)
+          /\ publication_history' = Append(publication_history, PublicationFor(result))
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -225,6 +233,7 @@ EvidenceTypes ==
 UnknownScopeClassifiesButConsumerWithholds ==
     /\ Classify(Input("memory", SvcUnknownScope, FullRates)) = "priced"
     /\ PricedSavings(Input("memory", SvcUnknownScope, FullRates)) = 10
+    /\ PublicationFor(Result(Input("memory", SvcUnknownScope, FullRates))) = <<>>
     /\ UnknownScopeWithheldByConsumer
 
 UnknownScopeWithheldByConsumer ==
@@ -289,6 +298,7 @@ PricedSavingsEqualsQuantity ==
         Classify(input) = "priced" => PricedSavings(input) = Quantity(input) * Rate(input.check, input.rates)
 
 HistoryMatchesCalls ==
+    /\ \A i \in 1..CallLimit : ~RatesPresent(Calls[i])
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
@@ -344,52 +354,75 @@ NoUnverifiedPublication ==
         => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
+\* Raw classifier positives remain independent of the public unresolved-rate API.
+RawFailureTrace ==
+    <<Result(Input("memory", SvcMemPriced, FullRates)),
+      Result(Input("memory", SvcNoMemObs, FullRates)),
+      Result(Input("memory", SvcMemPriced, FullRates))>>
+
+RawClassifierObligations ==
+    /\ RawFailureTrace[1].classification = "priced"
+    /\ RawFailureTrace[1].savings = 10
+    /\ RawFailureTrace[2].classification = "not-assessed"
+    /\ RawFailureTrace[2].savings = 0
+    /\ RawFailureTrace[3].classification = "priced"
+    /\ RawFailureTrace[3].savings = 10
+    /\ Result(Input("desired", SvcDesiredPriced, FullRates)).classification = "priced"
+    /\ Result(Input("desired", SvcDesiredPriced, FullRates)).savings = 20
+
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(Input("memory", SvcMemPriced, FullRates))
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 10
-    /\ history[2] = Result(Input("desired", SvcDesiredPriced, FullRates))
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 20
+    /\ history[1] = PublicResult(Input("memory", SvcMemPriced, FullRates))
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ ~RatesPresent(history[1].input)
+    /\ history[2] = PublicResult(Input("desired", SvcDesiredPriced, FullRates))
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ ~RatesPresent(history[2].input)
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<20>>
+    /\ publication_history = << <<>>, <<>> >>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(Input("memory", SvcMemPriced, FullRates))
-    /\ history[1].classification = "priced"
+    /\ history[1] = PublicResult(Input("memory", SvcMemPriced, FullRates))
+    /\ history[1].classification = "not-assessed"
     /\ history[1].input.finding_period = 17
     /\ history[1].input.ev.period = 17
-    /\ history[1].savings = 10
-    /\ history[2] = Result(Input("memory", SvcNoMemObs, FullRates))
+    /\ history[1].savings = 0
+    /\ ~RatesPresent(history[1].input)
+    /\ history[2] = PublicResult(Input("memory", SvcNoMemObs, FullRates))
     /\ history[2].classification = "not-assessed"
     /\ history[2].input.ev.mem_obs = FALSE
     /\ history[2].savings = 0
     /\ publication_history[2] = <<>>
-    /\ history[3] = Result(Input("memory", SvcMemPriced, FullRates))
-    /\ history[3].classification = "priced"
+    /\ history[3] = PublicResult(Input("memory", SvcMemPriced, FullRates))
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ ~RatesPresent(history[3].input)
     /\ public_result = history[3]
     /\ consumer_result = history[3]
-    /\ publication_history = << <<10>>, <<>>, <<10>> >>
-    /\ publication = <<10>>
+    /\ publication_history = << <<>>, <<>>, <<>> >>
+    /\ publication = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
-    /\ history[1] = Result(Input("memory", SvcBoundary, FullRates))
+    /\ history[1] = PublicResult(Input("memory", SvcBoundary, FullRates))
     /\ history[1].classification = "not-eligible"
     /\ public_result = history[1]
     /\ consumer_result = history[1]
+    /\ publication_history = << <<>> >>
     /\ publication = <<>>
 
 ProtectedMissingObservationWitness ==
@@ -397,12 +430,13 @@ ProtectedMissingObservationWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(Input("memory", SvcNoMemObs, FullRates))
+    /\ history[1] = PublicResult(Input("memory", SvcNoMemObs, FullRates))
     /\ history[1].classification = "not-assessed"
-    /\ history[2] = Result(Input("memory", SvcProtectedMissingObservation, FullRates))
+    /\ history[2] = PublicResult(Input("memory", SvcProtectedMissingObservation, FullRates))
     /\ history[2].classification = "not-eligible"
     /\ public_result = history[2]
     /\ consumer_result = history[2]
+    /\ publication_history = << <<>>, <<>> >>
     /\ publication = <<>>
 
 ScopeWitness ==
@@ -410,20 +444,23 @@ ScopeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(Input("memory", SvcUnknownScope, FullRates))
-    /\ history[1].classification = "priced"
-    /\ history[2] = Result(Input("memory", SvcMemPriced, FullRates))
-    /\ history[2].classification = "priced"
+    /\ history[1] = PublicResult(Input("memory", SvcUnknownScope, FullRates))
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ history[2] = PublicResult(Input("memory", SvcMemPriced, FullRates))
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<10>>
-    /\ publication_history = << <<>>, <<10>> >>
+    /\ publication = <<>>
+    /\ publication_history = << <<>>, <<>> >>
     /\ UnknownScopeClassifiesButConsumerWithholds
 
 
 ResultPeriodComesFromEvidence ==
     /\ \A input \in Inputs : Result(input).period = input.ev.period
     /\ Result(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)).period = 18
+    /\ PublicResult(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)).period = 18
     /\ InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17).finding_period = 17
 
 PeriodWitness ==
@@ -431,45 +468,45 @@ PeriodWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17))
+    /\ history[1] = PublicResult(InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17))
     /\ history[1].period = 18
     /\ history[1].input.finding_period = 17
     /\ history[1].input.ev.period = 18
-    /\ history[1].classification = "priced"
+    /\ history[1].classification = "not-assessed"
     /\ publication_history[1] = <<>>
-    /\ history[2] = Result(Input("memory", SvcMemPriced, FullRates))
+    /\ history[2] = PublicResult(Input("memory", SvcMemPriced, FullRates))
     /\ history[2].period = 17
     /\ history[2].input.finding_period = 17
     /\ history[2].input.ev.period = 17
-    /\ history[2].classification = "priced"
+    /\ history[2].classification = "not-assessed"
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication_history = << <<>>, <<10>> >>
-    /\ publication = <<10>>
+    /\ publication_history = << <<>>, <<>> >>
+    /\ publication = <<>>
 
 ObservationWitness ==
     /\ Scenario = "observation"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(InputAtReference("memory", SvcMemPriced, FullRates,
-                                           "observation-B"))
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 10
+    /\ history[1] = PublicResult(InputAtReference("memory", SvcMemPriced, FullRates,
+                                                 "observation-B"))
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
     /\ history[1].input.ev.evidence_reference = "observation-A"
     /\ history[1].input.finding_reference = "observation-B"
     /\ history[1].period = history[1].input.finding_period
     /\ publication_history[1] = <<>>
-    /\ history[2] = Result(Input("memory", SvcMemPriced, FullRates))
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 10
+    /\ history[2] = PublicResult(Input("memory", SvcMemPriced, FullRates))
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ history[2].input.ev.evidence_reference = "observation-A"
     /\ history[2].input.finding_reference = "observation-A"
     /\ history[2].period = history[2].input.finding_period
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication_history = << <<>>, <<10>> >>
-    /\ publication = <<10>>
+    /\ publication_history = << <<>>, <<>> >>
+    /\ publication = <<>>
 
 NotReachedObservation == ~ObservationWitness
 NotReachedPeriod == ~PeriodWitness

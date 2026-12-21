@@ -1,15 +1,15 @@
 # config	expectation	witness
-# Happy path reaches its priced, published accepted result.
+# Public unresolved-rate calls reach not-assessed results without priced publication; raw priced obligations remain separate.
 AssessmentWcontainers06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-# Failure path exercises missing observation and then priced recovery.
+# Public unresolved-rate calls exercise missing observation and missing-rate outcomes without priced recovery.
 AssessmentWcontainers06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 # Edge path reaches the configured threshold/retention boundary scenario.
 AssessmentWcontainers06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 # Precedence path checks missing observations and protected-service ordering.
 AssessmentWcontainers06.precedence.expect-violation.cfg	12	Invariant NotReachedPrecedence is violated.
-# Scope path withholds unknown scope then reaches known-scope recovery.
+# Public unresolved-rate calls withhold unknown scope and produce no priced publication.
 AssessmentWcontainers06.scope.expect-violation.cfg	12	Invariant NotReachedScope is violated.
-# Period path withholds mismatched period and reaches matching-period recovery.
+# Public unresolved-rate calls withhold mismatched periods and reach no priced publication.
 AssessmentWcontainers06.period.expect-violation.cfg	12	Invariant NotReachedPeriod is violated.
-# Observation path withholds mismatched evidence reference then publishes recovery.
+# Public unresolved-rate calls withhold mismatched evidence references and produce no priced publication.
 AssessmentWcontainers06.observation.expect-violation.cfg	12	Invariant NotReachedObservation is violated.
