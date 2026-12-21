@@ -21,6 +21,7 @@ verus! {
             last_task_days_ago: None,
             running_tasks: None,
             idle_vcpu_hours: None,
+            dependency_scope_complete: true,
             deletion_protected: protected,
             retention_days: retention,
         }
@@ -30,6 +31,7 @@ verus! {
         last_task_days_ago: Option<i128>,
         running_tasks: Option<i128>,
         idle_vcpu_hours: Option<i128>,
+        dependency_scope_complete: bool,
         protected: bool,
         retention: i128,
     ) -> ContainerEvidence {
@@ -42,6 +44,7 @@ verus! {
             last_task_days_ago,
             running_tasks,
             idle_vcpu_hours,
+            dependency_scope_complete,
             deletion_protected: protected,
             retention_days: retention,
         }
@@ -101,7 +104,31 @@ verus! {
     fn witness_wrong_kind_not_eligible() {
         assert(classify(
             CheckId::ExtendedSupportPremium,
-            profile_evidence(Some(200), Some(0), Some(100), false, 0),
+            profile_evidence(Some(200), Some(0), Some(100), true, false, 0),
+            ContainerPolicy::default_policy(),
+            ContainerRates::resolved(2, 2),
+        ) == Classification::NotEligible);
+    }
+
+    /// Incomplete dependent-resource discovery suppresses guidance and savings;
+    /// a successful complete-scope retry recovers the priced classification.
+    fn witness_profile_scope_missing_then_recovered() {
+        let missing = profile_evidence(Some(200), Some(0), Some(100), false, false, 0);
+        let recovered = profile_evidence(Some(200), Some(0), Some(100), true, false, 0);
+        let policy = ContainerPolicy::default_policy();
+        let rates = ContainerRates::resolved(2, 2);
+        assert(classify(CheckId::IdleFargateProfile, missing, policy, rates)
+            == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
+        assert(classify(CheckId::IdleFargateProfile, recovered, policy, rates)
+            == Classification::Priced { monthly_savings: 200 });
+    }
+
+    /// Observed active tasks make the profile ineligible even when scope is
+    /// complete and price/quantity are otherwise sufficient to flag.
+    fn witness_active_profile_not_eligible() {
+        assert(classify(
+            CheckId::IdleFargateProfile,
+            profile_evidence(Some(200), Some(1), Some(100), true, true, 0),
             ContainerPolicy::default_policy(),
             ContainerRates::resolved(2, 2),
         ) == Classification::NotEligible);
@@ -150,7 +177,7 @@ verus! {
         ) == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
         assert(classify(
             CheckId::IdleFargateProfile,
-            profile_evidence(Some(200), Some(0), Some(100), false, 7),
+            profile_evidence(Some(200), Some(0), Some(100), true, false, 7),
             ContainerPolicy::default_policy(),
             ContainerRates::resolved(2, 2),
         ) == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));

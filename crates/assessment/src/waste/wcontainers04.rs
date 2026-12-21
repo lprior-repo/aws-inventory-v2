@@ -63,6 +63,9 @@ pub struct ContainerEvidence {
     pub running_tasks: Option<i128>,
     /// Proven billed idle vCPU-hours attributable to the profile.
     pub idle_vcpu_hours: Option<i128>,
+    /// Whether the dependent services / namespaces for this profile were fully observed.
+    /// False means scope is incomplete, not that the profile has no dependents.
+    pub dependency_scope_complete: bool,
     /// Cluster/profile deletion protection flag.
     pub deletion_protected: bool,
     /// Retention hold in days; negative is invalid, positive blocks cleanup.
@@ -119,6 +122,7 @@ pub enum NotAssessedReason {
     MissingObservation,
     MissingQuantity,
     MissingRate,
+    MissingDependencyScope,
     CleanupBlocked,
     ArithmeticOverflow,
 }
@@ -319,13 +323,19 @@ fn classify_extended_support(
                         None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
                         Some(n) if n < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                         Some(n) if n > 0 => result == Classification::NotEligible,
-                        Some(_) => match protection_gate(ev) {
-                            Some(reason) => result == Classification::NotAssessed(reason),
-                            None => result == priced_gate(
-                                ev.idle_vcpu_hours,
-                                rates.fargate_vcpu_per_hour,
-                                policy.idle_fargate_flag_threshold,
-                            ),
+                        Some(_) => {
+                            if !ev.dependency_scope_complete {
+                                result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+                            } else {
+                                match protection_gate(ev) {
+                                    Some(reason) => result == Classification::NotAssessed(reason),
+                                    None => result == priced_gate(
+                                        ev.idle_vcpu_hours,
+                                        rates.fargate_vcpu_per_hour,
+                                        policy.idle_fargate_flag_threshold,
+                                    ),
+                                }
+                            }
                         },
                     }
                 }
@@ -358,6 +368,9 @@ fn classify_idle_fargate(
         Some(n) if n < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         Some(n) if n > 0 => return Classification::NotEligible,
         Some(_) => {}
+    }
+    if !ev.dependency_scope_complete {
+        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
     if let Some(reason) = protection_gate(ev) {
         return Classification::NotAssessed(reason);
@@ -400,6 +413,9 @@ pub fn remediation(check: CheckId, ev: ContainerEvidence) -> &'static str {
     }
     if ev.deletion_protected || ev.retention_days > 0 {
         return "blocked: deletion protection or retention hold active";
+    }
+    if check == CheckId::IdleFargateProfile && !ev.dependency_scope_complete {
+        return "unknown: dependent resource scope incomplete";
     }
     match check {
         CheckId::ExtendedSupportPremium => POLICY_TABLE[0].remediation,
@@ -505,6 +521,7 @@ mod tests {
             last_task_days_ago: None,
             running_tasks: None,
             idle_vcpu_hours: None,
+            dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
         }
@@ -519,6 +536,7 @@ mod tests {
             last_task_days_ago: days,
             running_tasks: tasks,
             idle_vcpu_hours: hours,
+            dependency_scope_complete: true,
             ..cluster(id, None, hours)
         }
     }
@@ -828,6 +846,27 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         assert!(remediation(CheckId::ExtendedSupportPremium, invalid).starts_with("invalid"));
+    }
+
+    #[test]
+    fn incomplete_profile_dependency_scope_is_unknown_and_recovers() {
+        let evidence = ContainerEvidence {
+            dependency_scope_complete: false,
+            ..profile(10, Some(200), Some(0), Some(100))
+        };
+        assert_eq!(
+            classify(CheckId::IdleFargateProfile, evidence, policy(), rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert!(remediation(CheckId::IdleFargateProfile, evidence).starts_with("unknown:"));
+        let recovered = ContainerEvidence {
+            dependency_scope_complete: true,
+            ..evidence
+        };
+        assert_eq!(
+            classify(CheckId::IdleFargateProfile, recovered, policy(), rates()),
+            Classification::Priced { monthly_savings: 200 }
+        );
     }
 
     #[test]

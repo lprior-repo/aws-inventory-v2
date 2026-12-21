@@ -293,6 +293,12 @@ fn current_finding(item: &AssessmentItem, index: &PriceIndex) -> Result<(Finding
             AmountBasis::Absent,
             None,
         ),
+        NotAssessed(NotAssessedReason::MissingDependencyScope) => (
+            CoverageClass::Unknown,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+            None,
+        ),
         other => {
             return Err(format!("unsupported classification for report projection: {other:?}").into());
         }
@@ -496,6 +502,7 @@ fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             last_task_days_ago: None,
             running_tasks: None,
             idle_vcpu_hours: None,
+            dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
         },
@@ -529,6 +536,7 @@ fn profile_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             last_task_days_ago: Some(200),
             running_tasks: Some(0),
             idle_vcpu_hours: hours,
+            dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
         },
@@ -537,6 +545,16 @@ fn profile_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             extended_support_premium_per_hour: None,
             fargate_vcpu_per_hour: None,
         },
+    }
+}
+
+fn profile_without_scope(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
+    Observation {
+        evidence: ContainerEvidence {
+            dependency_scope_complete: false,
+            ..profile_observation(hours, account_id).evidence
+        },
+        ..profile_observation(hours, account_id)
     }
 }
 
@@ -704,6 +722,44 @@ fn idle_profile_valid_rejected_recovery_through_report_boundary() -> Result<(), 
         2,
         NotAssessedReason::MissingQuantity,
     )
+}
+
+#[test]
+fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report_boundary() -> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let rates = indexed_rates(&index, at)?;
+    let valid = Observation {
+        rates,
+        ..profile_observation(Some(100), *b"123456789012")
+    };
+    let incomplete = Observation {
+        rates,
+        ..profile_without_scope(Some(100), *b"123456789012")
+    };
+    let valid_report = assess_checked(&[valid])?;
+    let priced = &valid_report.items[0];
+    assert_eq!(priced.classification, Classification::Priced { monthly_savings: 200 });
+    assert_eq!(current_csv(priced, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n"));
+
+    let rejected_report = assess_checked(&[incomplete])?;
+    let rejected = &rejected_report.items[0];
+    assert_eq!(rejected.classification, Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
+    assert_eq!(rejected_report.total_savings, 0);
+    assert!(rejected.remediation.starts_with("unknown:"));
+    let (finding, amount) = current_finding(rejected, &index)?;
+    assert!(amount.is_none());
+    let view = current_view(&finding, &resource_key(rejected)?)?;
+    let recommendation = recommendation_for(&view, rejected, None)?;
+    assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes(*index.source_sha256()));
+    assert_eq!(current_csv(rejected, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"));
+
+    let recovered_report = assess_checked(&[valid])?;
+    let recovered = &recovered_report.items[0];
+    assert_eq!(recovered.classification, Classification::Priced { monthly_savings: 200 });
+    assert_eq!(recovered_report.total_savings, 200);
+    assert_eq!(current_csv(recovered, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n"));
+    Ok(())
 }
 
 #[test]
