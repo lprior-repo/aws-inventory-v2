@@ -47,6 +47,10 @@ use crate::report::redaction::ShareSafeReport;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wcloudwatch02/flux_core.rs"]
+mod flux_core;
+pub use flux_core::{DEBUG_RETENTION_THRESHOLD_DAYS, DUPLICATE_MIN_DESTINATIONS};
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -163,9 +167,6 @@ pub enum CloudWatchEvidence {
     DebugLog(DebugLogEvidence),
     Ingestion(DuplicateIngestionEvidence),
 }
-
-pub const DEBUG_RETENTION_THRESHOLD_DAYS: i128 = 30;
-pub const DUPLICATE_MIN_DESTINATIONS: usize = 2;
 
 #[cfg(inventory_verus)]
 verus! {
@@ -771,10 +772,10 @@ fn debug_classify(evidence: DebugLogEvidence, rate: Option<i128>) -> Classificat
             let Some(age) = evidence.last_event_age_days else {
                 return Classification::NotAssessed(NotAssessedReason::MissingLastEventCoverage);
             };
-            if age < 0 {
+            if !flux_core::debug_age_is_admissible(age) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
-            if age <= DEBUG_RETENTION_THRESHOLD_DAYS {
+            if !flux_core::debug_age_exceeds_threshold(age) {
                 return Classification::BelowThreshold {
                     observed: age,
                     threshold: DEBUG_RETENTION_THRESHOLD_DAYS,
@@ -820,14 +821,14 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
     let Some(period) = evidence.observation_period_day else {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationPeriod);
     };
-    if period < 0 {
+    if !flux_core::duplicate_period_is_admissible(period) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if evidence.link_coverage != LinkCoverage::Complete {
         return Classification::NotAssessed(NotAssessedReason::MissingSourceLinkage);
     }
     let count = count_matching(evidence, evidence.primary_fingerprint, period);
-    if count < DUPLICATE_MIN_DESTINATIONS {
+    if !flux_core::duplicate_destination_threshold_met(count) {
         return Classification::BelowThreshold {
             observed: count as i128,
             threshold: DUPLICATE_MIN_DESTINATIONS as i128,
