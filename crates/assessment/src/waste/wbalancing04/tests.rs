@@ -1154,10 +1154,11 @@ fn cross_id_identity_conflict_rejects_both_before_public_totals() {
     ] {
         let pack = assess_pack(&observations, caller_rate()).unwrap();
         assert_eq!(pack.assessments.len(), 2);
-        assert!(pack.assessments.iter().all(|assessment| {
-            matches!(assessment.decision, Decision::Unknown(ConflictingEvidence))
-                && assessment.item.is_none()
-        }));
+        for (observation, assessment) in observations.iter().zip(&pack.assessments) {
+            assert_eq!(assessment.check, observation.check);
+            assert!(matches!(assessment.decision, Decision::Unknown(ConflictingEvidence)));
+            assert!(assessment.item.is_none());
+        }
         assert_eq!(pack.items().count(), 0);
         assert!(pack.priced_totals().unwrap().is_empty());
     }
