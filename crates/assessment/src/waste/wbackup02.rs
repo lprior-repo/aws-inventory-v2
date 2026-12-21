@@ -21,6 +21,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wbackup02/flux_core.rs"]
+pub(crate) mod flux_core;
+
 // These types are shared by the executable and the Verus model. In particular,
 // Classification uses the executable's i128 quantities rather than a separate
 // spec-only int representation.
@@ -546,11 +549,11 @@ fn classify_expired(ev: RecoveryPointEvidence, policy: BackupPolicy) -> Classifi
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let negative_storage_rate = match ev.storage_rate_per_byte_month {
-        Some(rate) => rate < 0,
+        Some(rate) => !flux_core::nonnegative_rate(rate),
         None => false,
     };
     let negative_copy_rate = match ev.copy_storage_rate_per_byte_month {
-        Some(rate) => rate < 0,
+        Some(rate) => !flux_core::nonnegative_rate(rate),
         None => false,
     };
     if negative_storage_rate || negative_copy_rate {
@@ -630,11 +633,11 @@ fn classify_redundant(ev: RecoveryPointEvidence, policy: BackupPolicy) -> Classi
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let negative_storage_rate = match ev.storage_rate_per_byte_month {
-        Some(rate) => rate < 0,
+        Some(rate) => !flux_core::nonnegative_rate(rate),
         None => false,
     };
     let negative_copy_rate = match ev.copy_storage_rate_per_byte_month {
-        Some(rate) => rate < 0,
+        Some(rate) => !flux_core::nonnegative_rate(rate),
         None => false,
     };
     if negative_storage_rate || negative_copy_rate {
@@ -713,9 +716,7 @@ fn price_copy_storage(ev: RecoveryPointEvidence, threshold: i128) -> Classificat
     result == checked_product_result_spec(bytes, rate),
 ))]
 fn checked_product(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
-    bytes
-        .checked_mul(rate)
-        .ok_or(NotAssessedReason::ArithmeticOverflow)
+    flux_core::checked_product(bytes, rate).ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
 /// The single threshold decision: a strictly positive delta at or above the
@@ -730,8 +731,16 @@ fn checked_product(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(delta: i128, threshold: i128) -> bool{v: v == (delta > 0 && delta >= threshold)})
+)]
+fn price_at_or_above_threshold(delta: i128, threshold: i128) -> bool {
+    flux_core::price_at_or_above_threshold(delta, threshold)
+}
+
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if price_at_or_above_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -753,5 +762,8 @@ fn policy_valid(policy: BackupPolicy) -> bool {
 }
 
 /// Shared evidence-to-savings adapter for this slice; see [`intake`] docs.
+#[path = "wbackup02/flux_core.rs"]
+mod flux_core;
+
 #[cfg(not(inventory_verus))]
 pub mod intake;
