@@ -165,7 +165,7 @@ verus! {
                             } else {
                                 match check {
                                     CheckId::SandboxStackExpiredCleanup => match ev.retention_protected {
-                                        Some(protected) => if cleanup_allowed(protected) {
+                                        Some(protected) => if !protected {
                                             match monthly_cost_cents {
                                                 None => Classification::Unpriced(NotAssessedReason::MissingCost),
                                                 Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
@@ -246,6 +246,7 @@ pub fn policy_retained() -> PolicyRow {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (!protected)))]
 #[cfg_attr(flux, flux::sig(fn(protected: bool[@is_protected]) -> bool[!is_protected]))]
 const fn cleanup_allowed(protected: bool) -> bool {
     flux_core::cleanup_is_allowed(protected)
@@ -288,16 +289,28 @@ fn classify_core(
             Some(_) => match ev.age_days {
                 None => Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
                 Some(age) if age < 0 => Classification::NotAssessed(NotAssessedReason::InvalidAge),
-                Some(age) if !age_reaches_lookback(age, policy.expiry_days) => Classification::NotEligible,
+                Some(age) if !age_reaches_lookback(age, policy.expiry_days) => {
+                    Classification::NotEligible
+                }
                 Some(_) => match check {
                     CheckId::SandboxStackExpiredCleanup => match ev.retention_protected {
-                        Some(protected) => if cleanup_allowed(protected) {
-                            match monthly_cost_cents {
-                                None => Classification::Unpriced(NotAssessedReason::MissingCost),
-                                Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
-                                Some(cost) => threshold_classification(cost, policy.min_savings_cents),
+                        Some(protected) => {
+                            if cleanup_allowed(protected) {
+                                match monthly_cost_cents {
+                                    None => {
+                                        Classification::Unpriced(NotAssessedReason::MissingCost)
+                                    }
+                                    Some(cost) if cost < 0 => {
+                                        Classification::NotAssessed(NotAssessedReason::InvalidCost)
+                                    }
+                                    Some(cost) => {
+                                        threshold_classification(cost, policy.min_savings_cents)
+                                    }
+                                }
+                            } else {
+                                Classification::NotEligible
                             }
-                        } else { Classification::NotEligible },
+                        }
                         None => Classification::NotAssessed(NotAssessedReason::MissingProtection),
                     },
                     CheckId::SandboxStackExpiredRetained => match ev.retention_protected {
@@ -470,10 +483,16 @@ pub(crate) fn monthly_interval_end_not_after_assessment(
     assessment_day: i128,
     assessment_second: i128,
 ) -> bool {
-    flux_core::interval_end_not_after_assessment(end_day, end_second, assessment_day, assessment_second)
+    flux_core::interval_end_not_after_assessment(
+        end_day,
+        end_second,
+        assessment_day,
+        assessment_second,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (age_days >= lookback_days)))]
 #[cfg_attr(flux, flux::sig(fn(age_days: i128[@age], lookback_days: i128[@lookback]) -> bool[age >= lookback]))]
 const fn age_reaches_lookback(age_days: i128, lookback_days: i128) -> bool {
     flux_core::age_reaches_lookback(age_days, lookback_days)

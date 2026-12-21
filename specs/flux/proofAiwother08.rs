@@ -42,3 +42,8 @@ pub fn monthly_interval_does_not_end_in_future(
         assessment_second,
     )
 }
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+pub fn interval_end_equal_to_assessment_is_accepted() -> bool {
+    monthly_interval_does_not_end_in_future(20_789, 0, 20_789, 0)
+}

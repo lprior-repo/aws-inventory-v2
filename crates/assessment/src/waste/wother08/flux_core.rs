@@ -52,4 +52,3 @@ pub const fn interval_end_not_after_assessment(
 ) -> bool {
     end_day < assessment_day || (end_day == assessment_day && end_second <= assessment_second)
 }
-

@@ -245,6 +245,20 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
     let valid = quote(&index, &region, Currency::USD)
         .monthly_usage
         .fixture("fixture usage is supplied");
+    let mut assessment_at_interval_end = quote(&index, &region, Currency::USD);
+    assessment_at_interval_end.assessment_at = PriceInstant::parse("2026-12-01T00:00:00Z")
+        .fixture("assessment instant equals the usage interval end");
+    assert_eq!(
+        first(&consume(&[record(
+            94,
+            stack_evidence(Some(false)),
+            Some(assessment_at_interval_end)
+        )]))
+        .classification,
+        Classification::Priced {
+            monthly_savings: 2500
+        }
+    );
     let invalid_start = MonthlyUsage::new(
         valid.quantity(),
         PriceInstant::parse("2026-11-02T00:00:00Z").fixture("date valid"),
