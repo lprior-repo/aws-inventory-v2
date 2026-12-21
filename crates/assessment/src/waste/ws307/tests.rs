@@ -1,4 +1,6 @@
 use super::*;
+use proptest::prelude::*;
+use proptest::test_runner::{ProptestConfig, RngSeed};
 
 const RATE: i128 = 2; // per GiB-month
 const CHECKS: [CheckId; 2] = [CheckId::InventoryDestination, CheckId::AnalyticsExport];
@@ -818,6 +820,43 @@ fn classification_matches_production_witnesses() {
             CheckId::AnalyticsExport
         };
         assert_eq!(classify(check, ev, rate, threshold), expected);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(307),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_assess_uses_only_the_selected_policy_signal(
+        check_index in 0u8..2,
+        own_signal in prop::option::of(0i128..=9),
+    ) {
+        let check = CHECKS[check_index as usize];
+        let expected = match own_signal {
+            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+            Some(0) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(_) => Classification::NotEligible(NotEligibleReason::Active),
+        };
+
+        for sibling_signal in [None, Some(9)] {
+            let mut ev = evidence();
+            match check {
+                CheckId::InventoryDestination => {
+                    ev.successful_deliveries = own_signal;
+                    ev.export_reads = sibling_signal;
+                }
+                CheckId::AnalyticsExport => {
+                    ev.successful_deliveries = sibling_signal;
+                    ev.export_reads = own_signal;
+                }
+            }
+            let input = input_for([73; 16], check, ev);
+            assert_eq!(assess(check, input).classification(), expected);
+        }
     }
 }
 
