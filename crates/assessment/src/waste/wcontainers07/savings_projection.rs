@@ -26,6 +26,20 @@ pub struct SavingsAssessment<'a> {
     pub amount: Option<&'a str>,
 }
 
+/// A current inventory observation bound to its report finding for batch
+/// classification and projection.
+#[derive(Clone, Copy)]
+pub struct InventorySavingsAssessment<'a> {
+    pub check: CheckId,
+    pub resource: &'a ResourceKey,
+    pub record: &'a (dyn RecordRead + 'a),
+    pub fields: super::inventory::InventoryFields,
+    pub rates: ClassRates,
+    pub config: ThresholdConfig,
+    pub finding: FindingView<'a>,
+    pub amount: Option<&'a str>,
+}
+
 /// One validated assessment preserves its policy decision next to the
 /// canonical report input, so amountless reasons are not erased at projection.
 #[derive(Clone, Copy, Debug)]
@@ -53,7 +67,7 @@ impl<'a> ProjectedSavingsAssessment<'a> {
 pub fn project_inventory_savings<'a>(
     check: CheckId,
     resource: &ResourceKey,
-    record: &impl RecordRead,
+    record: &(impl RecordRead + ?Sized),
     fields: super::inventory::InventoryFields,
     rates: ClassRates,
     config: ThresholdConfig,
@@ -146,6 +160,105 @@ pub fn project_unique_assessments<'a>(
     Ok(recommendations)
 }
 
+/// Project a bounded inventory batch from freshly decoded records. Exact
+/// duplicates are idempotent only when their current evidence and decision
+/// match; contradictory observations fail closed.
+pub fn project_unique_inventory_assessments<'a>(
+    assessments: &[InventorySavingsAssessment<'a>],
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<Vec<ProjectedSavingsAssessment<'a>>, SavingsBatchProjectionError> {
+    let max = crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
+    if assessments.len() > max {
+        return Err(SavingsBatchProjectionError::TooManyAssessments {
+            actual: assessments.len(),
+            max,
+        });
+    }
+    let mut projected = Vec::new();
+    projected
+        .try_reserve_exact(assessments.len())
+        .map_err(|_| SavingsBatchProjectionError::Allocation)?;
+    for (index, assessment) in assessments.iter().enumerate() {
+        let (classification, recommendation, evidence) =
+            inventory_projection(assessment, currency, billing_period)?;
+        let duplicate = assessments
+            .get(..index)
+            .unwrap_or_default()
+            .iter()
+            .find(|prior| {
+                prior.check == assessment.check
+                    && same_finding_subject(prior.finding, assessment.finding)
+            });
+        if let Some(prior) = duplicate {
+            let (prior_classification, prior_recommendation, prior_evidence) =
+                inventory_projection(prior, currency, billing_period)?;
+            if prior_classification != classification
+                || prior_evidence != evidence
+                || prior.rates != assessment.rates
+                || prior.config != assessment.config
+                || prior.amount != assessment.amount
+                || prior_recommendation.currency() != recommendation.currency()
+                || prior_recommendation.billing_period() != recommendation.billing_period()
+                || prior.finding.finding() != assessment.finding.finding()
+                || prior.finding.rank() != assessment.finding.rank()
+            {
+                return Err(SavingsBatchProjectionError::ConflictingEvidence);
+            }
+            continue;
+        }
+        projected.push(ProjectedSavingsAssessment {
+            classification,
+            recommendation,
+        });
+    }
+    Ok(projected)
+}
+
+fn inventory_projection<'a>(
+    assessment: &InventorySavingsAssessment<'a>,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<
+    (
+        Classification,
+        SavingsRecommendationInput<'a>,
+        super::SubjectEvidence,
+    ),
+    SavingsBatchProjectionError,
+> {
+    if assessment.resource != assessment.finding.resource() {
+        return Err(SavingsBatchProjectionError::Inventory(
+            InventorySavingsProjectionError::ResourceMismatch,
+        ));
+    }
+    let evidence = super::inventory::evidence_from_inventory(
+        assessment.check,
+        assessment.resource,
+        assessment.record,
+        assessment.fields,
+    )
+    .map_err(InventorySavingsProjectionError::Inventory)
+    .map_err(SavingsBatchProjectionError::Inventory)?;
+    let classification = super::classify(
+        assessment.check,
+        evidence,
+        assessment.rates,
+        assessment.config,
+    );
+    let recommendation = project_savings_recommendation_validated(
+        assessment.check,
+        assessment.finding,
+        &classification,
+        assessment.amount,
+        currency,
+        billing_period,
+    )
+    .map_err(SavingsProjectionError::from)
+    .map_err(SavingsBatchProjectionError::Projection)?;
+    Ok((classification, recommendation, evidence))
+}
+
 /// Produce canonical CSV rows from typed policy results at the report boundary.
 pub fn csv_recommendations<'a>(
     projected: &[ProjectedSavingsAssessment<'a>],
@@ -192,6 +305,7 @@ pub enum SavingsBatchProjectionError {
     Allocation,
     TooManyAssessments { actual: usize, max: usize },
     ConflictingEvidence,
+    Inventory(InventorySavingsProjectionError),
     InventoryEvidenceRequired,
     Projection(SavingsProjectionError),
 }

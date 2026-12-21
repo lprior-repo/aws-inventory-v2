@@ -721,9 +721,13 @@ fn inventory_missing_provider_cluster_association_publishes_unknown_then_recover
 fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<(), Box<dyn Error>>
 {
     let key = provider_key()?;
-    let record = provider_record(Some(0), false)?;
-    let evidence =
-        evidence_from_inventory(CheckId::EmptyEcsCapacityProvider, &key, &record, fields()?)?;
+    let provider_record_current = provider_record(Some(0), false)?;
+    let evidence = evidence_from_inventory(
+        CheckId::EmptyEcsCapacityProvider,
+        &key,
+        &provider_record_current,
+        fields()?,
+    )?;
     let classification = classify(
         CheckId::EmptyEcsCapacityProvider,
         evidence,
@@ -746,19 +750,63 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
         .first()
         .copied()
         .ok_or("view has no finding")?;
-    let first = SavingsAssessment {
+    let fresh = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
         check: CheckId::EmptyEcsCapacityProvider,
+        resource: &key,
+        record: &provider_record_current,
+        fields: fields()?,
+        rates: rates(),
+        config: config(),
         finding: view_finding,
-        classification,
         amount: None,
     };
+    let second_record = provider_record(Some(0), false)?;
+    let duplicate = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+        record: &second_record,
+        ..fresh
+    };
+    let preserved = inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+        &[fresh, duplicate],
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
+    assert_eq!(preserved.len(), 1);
+    assert_eq!(
+        preserved[0].classification(),
+        Classification::Unpriced(UnpricedReason::NoDirectCharge)
+    );
+    assert!(preserved[0].recommendation().amount().is_none());
+    let safe = safe_report(&view, true)?;
+    let csv_inputs =
+        inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(
+            &preserved,
+        )
+        .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+    let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
+    assert_eq!(csv.matches("\r\n").count(), 2);
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let conflicting_record = record(vec![
+        (1, Value::Bool(true)),
+        (2, Value::Int(2)),
+        (3, Value::Int(0)),
+        (4, Value::Bool(false)),
+    ])?;
+    let conflicting = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+        record: &conflicting_record,
+        ..fresh
+    };
     assert!(matches!(
-        inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
-            &[first, first],
+        inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+            &[fresh, conflicting],
             "USD",
             BillingPeriod::Monthly
         ),
-        Err(SavingsBatchProjectionError::InventoryEvidenceRequired)
+        Err(SavingsBatchProjectionError::ConflictingEvidence)
     ));
     assert!(matches!(
         inventory_assessment::waste::wcontainers07::savings_projection::project_savings_recommendation(
@@ -775,8 +823,7 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
 }
 
 #[test]
-fn inventory_ecr_missing_lookback_then_recovery_projects_unknown_then_priced()
--> Result<(), Box<dyn Error>> {
+fn inventory_ecr_missing_lookback_then_recovery_remains_unpriced() -> Result<(), Box<dyn Error>> {
     let key = ecr_key()?;
     let bytes = 20 * 1_073_741_824_i64;
     let missing_record = ecr_record(bytes, None, false, false)?;
@@ -833,6 +880,72 @@ fn inventory_ecr_missing_lookback_then_recovery_projects_unknown_then_priced()
         recovered,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
+    let active_record = ecr_record(bytes, Some(false), false, false)?;
+    let active_evidence = evidence_from_inventory(
+        CheckId::UnreferencedEcrLayerBytes,
+        &key,
+        &active_record,
+        fields()?,
+    )?;
+    assert_eq!(active_evidence.outside_lookback, Some(false));
+    assert_eq!(
+        classify(
+            CheckId::UnreferencedEcrLayerBytes,
+            active_evidence,
+            rates(),
+            config(),
+        ),
+        Classification::NotEligible
+    );
+    let active_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let active_view = view_for(
+        &active_finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let active_finding_view = active_view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    assert!(matches!(
+        project_inventory_savings(
+            CheckId::UnreferencedEcrLayerBytes,
+            &key,
+            &active_record,
+            fields()?,
+            rates(),
+            config(),
+            active_finding_view,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(InventorySavingsProjectionError::Projection(
+            SavingsProjectionError::ClassificationDoesNotMatchCheck
+        ))
+    ));
+    let active_batch = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+        check: CheckId::UnreferencedEcrLayerBytes,
+        resource: &key,
+        record: &active_record,
+        fields: fields()?,
+        rates: rates(),
+        config: config(),
+        finding: active_finding_view,
+        amount: None,
+    };
+    assert!(matches!(
+        inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+            &[active_batch],
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(SavingsBatchProjectionError::Projection(
+            SavingsProjectionError::ClassificationDoesNotMatchCheck
+        ))
+    ));
     let recovered_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let recovered_view = view_for(
         &recovered_finding,

@@ -5,7 +5,7 @@
 //! Other type errors and resource kind mismatches reject the input before a
 //! finding can be projected.
 
-use super::{policy, CheckId, SubjectEvidence, SubjectKind};
+use super::{CheckId, SubjectEvidence, SubjectKind, policy};
 use inventory_core::{
     inventory::ResourceKey,
     record::{FieldId, MapRef, RecordError, RecordRead, ValueKind, ValueRef},
@@ -39,7 +39,7 @@ pub enum InventoryEvidenceError {
 pub fn evidence_from_inventory(
     check: CheckId,
     resource: &ResourceKey,
-    record: &impl RecordRead,
+    record: &(impl RecordRead + ?Sized),
     fields: InventoryFields,
 ) -> Result<SubjectEvidence, InventoryEvidenceError> {
     if resource.kind.as_str() != policy(check).resource_kind {
@@ -86,10 +86,7 @@ fn ecr_evidence(
     })
 }
 
-fn optional_bool(
-    root: MapRef<'_>,
-    field: FieldId,
-) -> Result<Option<bool>, InventoryEvidenceError> {
+fn optional_bool(root: MapRef<'_>, field: FieldId) -> Result<Option<bool>, InventoryEvidenceError> {
     match root.get_field(field)? {
         None | Some(ValueRef::Null) => Ok(None),
         Some(ValueRef::Bool(value)) => Ok(Some(value)),
@@ -102,10 +99,7 @@ fn optional_bool(
     }
 }
 
-fn optional_int(
-    root: MapRef<'_>,
-    field: FieldId,
-) -> Result<Option<i128>, InventoryEvidenceError> {
+fn optional_int(root: MapRef<'_>, field: FieldId) -> Result<Option<i128>, InventoryEvidenceError> {
     match root.get_field(field)? {
         None | Some(ValueRef::Null) => Ok(None),
         Some(ValueRef::Int(value)) => Ok(Some(i128::from(value))),
