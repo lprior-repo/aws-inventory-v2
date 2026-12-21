@@ -53,9 +53,10 @@ YoungAliasInput == Input("expired-test-alias", AliasFn("expired-test", 29), Full
 AliasNearThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 44), FullRates, TRUE)
 AliasAtThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 45), FullRates, TRUE)
 ActiveAliasInput == Input("expired-test-alias", AliasFn("active", 44), FullRates, TRUE)
-AllInputs == {ArchInput, BoundaryInput, BelowInput, NoArmInput, StaleBindingInput,
-              ArmInput, AliasInput, YoungAliasInput, AliasNearThresholdInput,
-              AliasAtThresholdInput, ActiveAliasInput, RecoveredArchInput}
+AllInputs == {ArchInput, ArchDuplicateInput, BoundaryInput, BelowInput, NoArmInput,
+              StaleBindingInput, ArmInput, AliasInput, AliasDuplicateInput,
+              YoungAliasInput, AliasNearThresholdInput, AliasAtThresholdInput,
+              ActiveAliasInput, RecoveredArchInput}
 
 Eligible(input) ==
     IF input.check = "arch-price-delta" THEN input.fn.arch = "x86_64"
@@ -123,6 +124,11 @@ ConsumerResult(input) ==
     IF input.check = "" THEN NoResult
     ELSE IF input.bindingMatches THEN Result(input)
     ELSE [classification |-> "not-assessed", savings |-> 0, input |-> input]
+
+DeduplicatedConsumerResults ==
+    { [check |-> consumer_history[i].input.check,
+       classification |-> consumer_history[i].classification,
+       savings |-> consumer_history[i].savings] : i \in 1..Len(consumer_history) }
 
 
 Calls ==
@@ -336,7 +342,20 @@ DuplicateWitness ==
     /\ history[2] = Result(ArchDuplicateInput)
     /\ history[3] = Result(AliasInput)
     /\ history[4] = Result(AliasDuplicateInput)
-    /\ history[1].classification = "priced"
+    /\ consumer_history[1] = ConsumerResult(ArchInput)
+    /\ consumer_history[2] = ConsumerResult(ArchDuplicateInput)
+    /\ consumer_history[3] = ConsumerResult(AliasInput)
+    /\ consumer_history[4] = ConsumerResult(AliasDuplicateInput)
+    /\ consumer_history[1].input = consumer_history[2].input
+    /\ consumer_history[3].input = consumer_history[4].input
+    /\ Cardinality(DeduplicatedConsumerResults) = 2
+    /\ \A result \in DeduplicatedConsumerResults :
+        (result.check = "arch-price-delta" =>
+            result.classification = "priced" /\ result.savings = 200)
+    /\ \A result \in DeduplicatedConsumerResults :
+        (result.check = "expired-test-alias" =>
+            result.classification = "below-threshold" /\ result.savings = 0)
+    /\ consumer_history[1].classification = "priced"
     /\ history[2].classification = "priced"
     /\ history[3].classification = "below-threshold"
     /\ history[4].classification = "below-threshold"

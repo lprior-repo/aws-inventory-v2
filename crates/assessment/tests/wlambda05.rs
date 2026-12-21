@@ -522,6 +522,57 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
 }
 
 #[test]
+fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let evidence = finding(26, 66)?;
+    let view = view_for(&evidence, &resource)?;
+    let valid_request = request(&evidence, &resource);
+    let successful = assess_lambda(&view, &valid_request);
+    let initial = current_recommendations(&view, &successful);
+    assert_eq!(initial.len(), 1);
+    assert_eq!(
+        initial[0].outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros: 200,
+        }
+    );
+
+    let mut invalid_request = valid_request.clone();
+    invalid_request.inputs[0].binding.evidence_reference =
+        inventory_assessment::evidence::fact::EvidenceReference::from_bytes([98; 32]);
+    let rejected = assess_lambda(&view, &invalid_request);
+    assert_eq!(
+        rejected.items()[0].classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::InvalidBinding,
+        )
+    );
+    assert!(current_recommendations(&view, &rejected).is_empty());
+
+    let recovered = assess_lambda(&view, &valid_request);
+    let recommendation = current_recommendations(&view, &recovered);
+    assert_eq!(recommendation.len(), 1);
+    assert_eq!(
+        recommendation[0].outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros: 200,
+        }
+    );
+    assert!(
+        savings_input(
+            &view,
+            &recovered,
+            &recommendation[0],
+            Some("0.000200"),
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_some()
+    );
+    Ok(())
+}
+
+#[test]
 fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     let finding = alias_finding(32, 72)?;
