@@ -25,7 +25,9 @@ Base(check, kind, observed, lookback, configured, protected, rate, threshold) ==
      deployed_resource_digest |-> 7,
      subject |-> "db-0abc1234", evidence |-> check, period |-> 7,
      product_dimensions_match |-> TRUE, aws_source_bound |-> TRUE,
-     dependency_scope_bound |-> TRUE, observation_bound |-> TRUE,
+     dependency_scope_bound |-> TRUE,
+     observation_evidence_reference |-> 7, provenance_evidence_reference |-> 7,
+     observation_timestamp |-> 12, provenance_timestamp |-> 12,
      observed_day |-> 31, observed_hour |-> 12,
      source_day |-> 31, effective_day |-> 1, effective_hour |-> 0]
 
@@ -60,20 +62,27 @@ LateSameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 
 EarlySameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 11]
 NoAwsSource == [Serverless EXCEPT !.aws_source_bound = FALSE]
 NoDependencyScope == [Serverless EXCEPT !.dependency_scope_bound = FALSE]
-NoObservation == [Serverless EXCEPT !.observation_bound = FALSE]
+NoObservation == [Serverless EXCEPT !.observation_evidence_reference = Missing,
+                                    !.observation_timestamp = Missing]
+StaleObservationReference ==
+    [Serverless EXCEPT !.observation_evidence_reference = 8]
+StaleObservationTimestamp ==
+    [Serverless EXCEPT !.observation_timestamp = 11]
 
 AllInputs == {Serverless, AtThreshold, NoLookback, NoConfigured, Iops,
               IopsAtThreshold, NoRate, Protected, NoDeployed, WrongKind,
               OtherKind, ZeroLookback, ZeroConfigured, OverInterval,
               NegativeObserved, BigObserved, WrongProductDimensions,
               LateSameDayOffer, EarlySameDayOffer, NoAwsSource,
-              NoDependencyScope, NoObservation}
+              NoDependencyScope, NoObservation, StaleObservationReference,
+              StaleObservationTimestamp}
 Calls == CASE Scenario = "happy" -> <<Serverless, Iops>>
           [] Scenario = "failure" ->
               <<Serverless, NoLookback, Serverless, NoConfigured, Serverless,
                 Protected, Serverless, NoDeployed, Serverless, NoAwsSource,
                 Serverless, NoDependencyScope, Serverless, NoObservation,
-                Serverless, Iops>>
+                Serverless, Iops, StaleObservationReference, Serverless,
+                StaleObservationTimestamp, Serverless>>
           [] Scenario = "edge" -> <<AtThreshold, IopsAtThreshold>>
           [] Scenario = "binding" -> <<WrongProductDimensions, Serverless,
                                          LateSameDayOffer, EarlySameDayOffer>>
@@ -110,8 +119,14 @@ ProjectionClass(input) ==
          THEN "unpriced"
     ELSE Classify(input)
 
+ObservationBound(input) ==
+    /\ input.observation_evidence_reference # Missing
+    /\ input.observation_timestamp # Missing
+    /\ input.observation_evidence_reference = input.provenance_evidence_reference
+    /\ input.observation_timestamp = input.provenance_timestamp
+
 BoundaryClass(input) ==
-    IF ~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound
+    IF ~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~ObservationBound(input)
        THEN "not-assessed"
     ELSE ProjectionClass(input)
 
@@ -187,7 +202,10 @@ TypeOK ==
         /\ input.product_dimensions_match \in BOOLEAN
         /\ input.aws_source_bound \in BOOLEAN
         /\ input.dependency_scope_bound \in BOOLEAN
-        /\ input.observation_bound \in BOOLEAN
+        /\ input.observation_evidence_reference \in {Missing, 7, 8}
+        /\ input.provenance_evidence_reference \in {7}
+        /\ input.observation_timestamp \in {Missing, 11, 12}
+        /\ input.provenance_timestamp \in {12}
         /\ input.observed_day \in {31}
         /\ input.observed_hour \in {11, 12}
         /\ input.source_day \in {31}
@@ -221,7 +239,12 @@ EvidenceTypes ==
     /\ NoDeployed.deployed_resource_digest = Missing
     /\ NoAwsSource.aws_source_bound = FALSE
     /\ NoDependencyScope.dependency_scope_bound = FALSE
-    /\ NoObservation.observation_bound = FALSE
+    /\ NoObservation.observation_evidence_reference = Missing
+    /\ NoObservation.observation_timestamp = Missing
+    /\ StaleObservationReference.observation_evidence_reference #
+        StaleObservationReference.provenance_evidence_reference
+    /\ StaleObservationTimestamp.observation_timestamp #
+        StaleObservationTimestamp.provenance_timestamp
     /\ WrongKind.kind = "AWS::RDS::DBInstance"
     /\ OtherKind.kind = "other"
     /\ ZeroLookback.lookback = 0
@@ -291,7 +314,7 @@ BoundaryRequiredEvidenceHasNoSavings ==
         /\ (~input.protected /\ ~RequiredPresent(input))
            => /\ BoundaryClass(input) = "not-assessed"
               /\ BoundarySavings(input) = 0
-        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound)
+        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~ObservationBound(input))
            => /\ BoundaryClass(input) = "not-assessed"
               /\ BoundarySavings(input) = 0
 
@@ -305,7 +328,7 @@ ConsumerBoundaryMatchesPublic ==
         publication = IF consumer_history[Len(consumer_history)].classification = "priced"
                       THEN <<consumer_history[Len(consumer_history)].savings>> ELSE <<>>)
     /\ \A input \in AllInputs:
-        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~input.observation_bound)
+        /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~ObservationBound(input))
            => /\ BoundaryClass(input) = "not-assessed"
               /\ BoundarySavings(input) = 0
 
@@ -334,7 +357,7 @@ HappyWitness ==
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 16
+    /\ Len(history) = 20
     /\ history[1] = Result(Serverless) /\ history[1].classification = "priced"
     /\ history[2] = Result(NoLookback) /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -363,9 +386,19 @@ FailureWitness ==
     /\ history[15] = Result(Serverless) /\ history[15].classification = "priced"
     /\ history[16] = Result(Iops) /\ history[16].classification = "priced"
     /\ history[16].savings = 56000
-    /\ public_result = history[16]
-    /\ consumer_result = BoundaryResult(Iops)
-    /\ consumer_history[16] = BoundaryResult(Iops)
+    /\ history[17] = Result(StaleObservationReference) /\ history[17].classification = "priced"
+    /\ consumer_history[17] = BoundaryResult(StaleObservationReference)
+    /\ consumer_history[17].classification = "not-assessed"
+    /\ consumer_history[17].savings = 0
+    /\ history[18] = Result(Serverless) /\ history[18].classification = "priced"
+    /\ history[19] = Result(StaleObservationTimestamp) /\ history[19].classification = "priced"
+    /\ consumer_history[19] = BoundaryResult(StaleObservationTimestamp)
+    /\ consumer_history[19].classification = "not-assessed"
+    /\ consumer_history[19].savings = 0
+    /\ history[20] = Result(Serverless) /\ history[20].classification = "priced"
+    /\ public_result = history[20]
+    /\ consumer_result = BoundaryResult(Serverless)
+    /\ consumer_history[20] = BoundaryResult(Serverless)
     /\ consumer_history[11] = BoundaryResult(Serverless)
     /\ consumer_history[13] = BoundaryResult(Serverless)
     /\ consumer_history[15] = BoundaryResult(Serverless)
@@ -375,7 +408,17 @@ FailureWitness ==
     /\ consumer_history[12].savings = 0
     /\ consumer_history[14].classification = "not-assessed"
     /\ consumer_history[14].savings = 0
-    /\ publication = <<56000>>
+    /\ consumer_history[17].classification = "not-assessed"
+    /\ consumer_history[17].savings = 0
+    /\ consumer_history[17].input.observation_evidence_reference #
+        consumer_history[17].input.provenance_evidence_reference
+    /\ consumer_history[19].classification = "not-assessed"
+    /\ consumer_history[19].savings = 0
+    /\ consumer_history[19].input.observation_timestamp #
+        consumer_history[19].input.provenance_timestamp
+    /\ consumer_history[18].classification = "priced"
+    /\ consumer_history[20].classification = "priced"
+    /\ publication = <<Excess(Serverless) * Serverless.rate>>
 
 BindingWitness ==
     /\ Scenario = "binding" /\ phase = "done" /\ call = CallLimit

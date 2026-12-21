@@ -1520,6 +1520,16 @@ pub(crate) mod consumer_tests {
                     ));
 
                     let template = Template::parse(&["findings"]).expect("static template");
+                    let initial_success = compose_report_with_rds_savings(
+                        view,
+                        &template,
+                        ReportFilter::default(),
+                        &[],
+                        &policy,
+                        index,
+                        &[candidate],
+                    )?;
+                    assert!(initial_success.savings_csv().contains(expected));
                     let mut adverse = candidate;
                     adverse.evidence =
                         deployed(check, finding, evidence(check, finding, false, 4, 8));
@@ -1568,6 +1578,47 @@ pub(crate) mod consumer_tests {
                             ),
                             Err(SavingsProjectionError::NotPriced(_))
                         ));
+                    }
+                    let mut stale_reference = candidate;
+                    let mut reference = stale_reference
+                        .evidence
+                        .evidence
+                        .observation_evidence_reference
+                        .ok_or("fixture observation reference missing")?;
+                    reference[0] ^= 1;
+                    stale_reference
+                        .evidence
+                        .evidence
+                        .observation_evidence_reference = Some(reference);
+                    let mut stale_timestamp = candidate;
+                    stale_timestamp.evidence.evidence.observed_at_ms = Some(OBSERVED_MS + 1);
+                    for rejected in [stale_reference, stale_timestamp] {
+                        assert!(matches!(
+                            compose_report_with_rds_savings(
+                                view,
+                                &template,
+                                ReportFilter::default(),
+                                &[],
+                                &policy,
+                                index,
+                                &[candidate, rejected],
+                            ),
+                            Err(SavingsProjectionError::NotPriced(
+                                Classification::NotAssessed(
+                                    NotAssessedReason::StaleObservationBinding
+                                )
+                            ))
+                        ));
+                        let recovered = compose_report_with_rds_savings(
+                            view,
+                            &template,
+                            ReportFilter::default(),
+                            &[],
+                            &policy,
+                            index,
+                            &[candidate],
+                        )?;
+                        assert!(recovered.savings_csv().contains(expected));
                     }
                     let mut at_threshold = candidate;
                     at_threshold.evidence =
