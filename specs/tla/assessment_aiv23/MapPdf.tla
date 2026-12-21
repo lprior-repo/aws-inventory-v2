@@ -9,7 +9,7 @@ vars == <<expectedRows, renderedRows, pageItems, outputBytes, outputLimit,
 Phases == {"idle", "ready", "published", "rejected", "recovered"}
 RenderModes == {"correct", "wrong-node", "wrong-source", "wrong-period"}
 Witnesses == {"happy", "page-boundary", "page-overflow", "byte-exact",
-              "byte-short", "unverified", "recovery"}
+              "byte-short", "limit", "unverified", "recovery"}
 NodeIds == {"node-a", "node-b", "node-c"}
 EdgeIds == {"attaches", "routes"}
 Sources == {"source-a", "source-b"}
@@ -61,6 +61,7 @@ ScenarioRows ==
       [] Witness = "page-overflow" -> OverflowRows
       [] Witness = "byte-exact" -> ByteRows
       [] Witness = "byte-short" -> ByteRows
+      [] Witness = "limit" -> ByteRows
       [] Witness = "unverified" -> ByteRows
       [] Witness = "recovery" ->
           IF hadPriorSuccess /\ rejectedAfterSuccess THEN ByteRows ELSE RecoveryRows
@@ -73,7 +74,8 @@ ScenarioLimit ==
     ELSE IF Witness = "byte-short" \/ (Witness = "recovery" /\ hadPriorSuccess
                                               /\ ~rejectedAfterSuccess)
          THEN SerializedBytes(ScenarioRows) - 1
-         ELSE OutputCap
+         ELSE IF Witness = "limit" THEN SerializedBytes(ScenarioRows) - 2
+              ELSE OutputCap
 CountKind(rows, kind) ==
     Cardinality({i \in 1..Len(rows) : rows[i].kind = kind})
 NodeCount(rows) == CountKind(rows, "NODE")
@@ -114,7 +116,7 @@ Load ==
                       ELSE ScenarioLimit
     /\ unverified' = Witness = "unverified"
     /\ phase' = "ready"
-    /\ UNCHANGED <<renderedRows, outputBytes, docPresent, hadPriorSuccess>>
+    /\ UNCHANGED <<renderedRows, outputBytes, docPresent, hadPriorSuccess, rejectedAfterSuccess>>
 
 Admissible ==
     /\ ~unverified
@@ -133,7 +135,7 @@ Render ==
     /\ docPresent' = TRUE
     /\ hadPriorSuccess' = TRUE
     /\ phase' = IF hadPriorSuccess \/ docPresent THEN "recovered" ELSE "published"
-    /\ UNCHANGED <<expectedRows, pageItems, outputLimit, unverified>>
+    /\ UNCHANGED <<expectedRows, pageItems, outputLimit, rejectedAfterSuccess, unverified>>
 
 Reject ==
     /\ phase = "ready"
@@ -221,6 +223,11 @@ ReachedOneByteShort ==
     /\ Witness = "byte-short"
     /\ outputLimit + 1 = SerializedBytes(RenderProjection(expectedRows))
     /\ ~docPresent /\ outputBytes = 0 /\ renderedRows = <<>>
+ReachedGeneralLimitReject ==
+    /\ phase = "rejected"
+    /\ Witness = "limit"
+    /\ outputLimit + 2 = SerializedBytes(RenderProjection(expectedRows))
+    /\ ~docPresent /\ outputBytes = 0 /\ renderedRows = <<>>
 ReachedUnverifiedReject ==
     /\ phase = "rejected"
     /\ Witness = "unverified"
@@ -249,6 +256,7 @@ NotReachedPageBoundary == ~ReachedPageBoundary
 NotReachedPageOverflow == ~ReachedPageOverflow
 NotReachedExactBytes == ~ReachedExactBytes
 NotReachedOneByteShort == ~ReachedOneByteShort
+NotReachedGeneralLimitReject == ~ReachedGeneralLimitReject
 NotReachedUnverifiedReject == ~ReachedUnverifiedReject
 NotReachedCleanReplacementReject == ~ReachedCleanReplacementReject
 NotReachedRecovery == ~ReachedRecovery
