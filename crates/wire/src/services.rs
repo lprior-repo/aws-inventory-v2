@@ -110,8 +110,11 @@ impl Gate {
                 .map(|(_, member)| member)
                 .filter(|member| member.binding != Binding::Payload)
         };
+        // Only restJson1 honours jsonName; awsJson 1.0/1.1 use member names.
+        let json_names = service.protocol == RuntimeProtocol::RestJson1;
         let wire = |member: &MemberIr| match protocol {
-            WireProtocol::Json => member.json_name().to_owned(),
+            WireProtocol::Json if json_names => member.json_name().to_owned(),
+            WireProtocol::Json => member.name.to_string(),
             WireProtocol::Xml | WireProtocol::QueryXml => member.xml_name().to_owned(),
         };
         let mut names = Vec::new();
@@ -306,5 +309,121 @@ impl std::fmt::Debug for Services<'_> {
             .debug_struct("Services")
             .field("services", &self.slots.len())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use http::Method;
+    use inventory_core::catalog::runtime::{
+        EndpointPathMode, PayloadHeaderPolicy, RuntimeProtocol, SigningMode,
+    };
+    use inventory_core::record::{FieldId, MemberExclusions};
+    use inventory_sdk_runtime::WireProtocol;
+
+    use super::{Gate, Presence};
+    use crate::ir::{
+        Binding, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern,
+    };
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn member(name: &str, json_name: Option<&str>, xml_name: Option<&str>) -> TestResult<MemberIr> {
+        Ok(MemberIr {
+            field: FieldId::new(1)?,
+            target: ShapeId::new(0),
+            name: name.into(),
+            json_name: json_name.map(Into::into),
+            xml_name: xml_name.map(Into::into),
+            query_name: None,
+            binding: Binding::Document,
+            xml_namespace: None,
+            default: None,
+            timestamp_format: None,
+            xml_flattened: false,
+            xml_attribute: false,
+            host_label: false,
+            streaming: false,
+            required: false,
+            client_optional: false,
+            idempotency_token: false,
+            always_emitted: false,
+        })
+    }
+
+    fn service(protocol: RuntimeProtocol, member: MemberIr) -> ServiceIr {
+        let operation = OperationIr {
+            name: "Op".into(),
+            input: ShapeId::new(0),
+            output: ShapeId::new(0),
+            method: Method::POST,
+            uri: UriPattern::default(),
+            success_code: 200,
+            host_prefix: Box::default(),
+            http_bound: false,
+            checksum_required: false,
+            s3_unwrapped_xml_output: false,
+            request_compression_gzip: false,
+            errors: Box::default(),
+        };
+        let output = ShapeIr {
+            name: "Output".into(),
+            kind: ShapeKind::Structure,
+            xml_name: None,
+            xml_namespace: None,
+            timestamp_format: None,
+            media_type: None,
+            streaming: false,
+            members: vec![member].into_boxed_slice(),
+            error: None,
+            always_emitted: Box::default(),
+            by_name: Box::default(),
+            by_json_name: Box::default(),
+            by_xml_name: Box::default(),
+        };
+        ServiceIr {
+            name: "test".into(),
+            protocol,
+            version: "2016-11-15".into(),
+            target_prefix: "".into(),
+            sdk_id: None,
+            legacy: true,
+            signing_name: None,
+            endpoint_prefix: None,
+            xml_namespace: None,
+            aws_query_compatible: false,
+            no_error_wrapping: false,
+            operations: vec![operation].into_boxed_slice(),
+            shapes: vec![output].into_boxed_slice(),
+        }
+    }
+
+    fn presence(service: &ServiceIr) -> TestResult<Presence> {
+        let gate = Gate {
+            signing_name: "test".into(),
+            signing_mode: SigningMode::SigV4,
+            payload_header_policy: PayloadHeaderPolicy::Omit,
+            path_mode: EndpointPathMode::Standard,
+            exclusions: MemberExclusions::default(),
+            snapshots: vec![FieldId::new(1)?].into_boxed_slice(),
+            completion: None,
+        };
+        let operation = service.operation("Op").ok_or("operation is missing")?;
+        gate.presence(service, operation)?
+            .ok_or_else(|| "presence is missing".into())
+    }
+
+    #[test]
+    fn aws_json_presence_ignores_json_name() -> TestResult {
+        for protocol in [RuntimeProtocol::AwsJson10, RuntimeProtocol::AwsJson11] {
+            let service = service(protocol, member("Tags", Some("tags"), None)?);
+            assert_eq!(&*presence(&service)?.names, ["Tags".to_owned()]);
+        }
+        let rest = service(
+            RuntimeProtocol::RestJson1,
+            member("Tags", Some("tags"), None)?,
+        );
+        assert_eq!(&*presence(&rest)?.names, ["tags".to_owned()]);
+        Ok(())
     }
 }
