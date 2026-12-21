@@ -14,11 +14,16 @@
 //! the Kubernetes check reads only claim state, and both emit only their own
 //! ID, evidence and priced component.
 
+#[cfg(not(inventory_verus))]
+#[path = "webs05/flux_core.rs"]
+mod flux_core;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 // =====================================================================
 // Verus-native definitions. Types and the pure core live inside `verus!` so
+
 // Verus derives PartialEq/Eq structurally and reduces concrete equality on the
 // witnesses in specs/verus/proofAiwebs05.rs.
 // =====================================================================
@@ -370,17 +375,6 @@ pub open spec fn threshold_met(observed_days: int, threshold: int) -> bool {
 
 } // verus!
 
-/// The single deployed checked multiplication used by both the Cargo and
-/// Verus executions. `None` is the deployed `ArithmeticOverflow` boundary.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == checked_product_fits(quantity, rate),
-    result.is_some() ==> result->Some_0 as int == quantity as int * rate as int,
-))]
-pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
-    quantity.checked_mul(rate)
-}
-
 // =====================================================================
 // Cargo-native definitions (mirror the verus versions above).
 // =====================================================================
@@ -501,12 +495,10 @@ impl MonthlyRateEvidence {
     }
 
     const fn rate_micros(self) -> Option<i128> {
-        let scaled = self.rate.amount().scaled_units();
-        if self.rate.unit() != crate::prices::p01::Unit::GBMonth || scaled % 10_000 != 0 {
-            None
-        } else {
-            Some(scaled / 10_000)
-        }
+        flux_core::scaled_rate_micros(
+            self.rate.amount().scaled_units(),
+            self.rate.unit() == crate::prices::p01::Unit::GBMonth,
+        )
     }
 
     const fn is_usd(self) -> bool {
@@ -596,8 +588,8 @@ pub const STOPPED_RULE: Rule = Rule {
     aws_source: "EC2 DescribeVolumes + DescribeInstances attachment state",
     unit: "GiB-month",
     signal: "instance proven stopped for at least 30 consecutive days",
-    threshold_days: 30,
-    lookback_days: 90,
+    threshold_days: flux_core::stopped_threshold_days(),
+    lookback_days: flux_core::stopped_lookback_days(),
     exclusion: "protected, retained, wrong kind, running instance, or window below 90 days",
     remediation: "review snapshotting and detaching the idle volume; do not modify automatically",
 };
@@ -610,8 +602,8 @@ pub const UNCLAIMED_RULE: Rule = Rule {
     aws_source: "EKS/Kubernetes PVC describe + CSIDriver claim binding state",
     unit: "GiB-month",
     signal: "claim proven released or unbound for at least 14 consecutive days",
-    threshold_days: 14,
-    lookback_days: 30,
+    threshold_days: flux_core::unclaimed_threshold_days(),
+    lookback_days: flux_core::unclaimed_lookback_days(),
     exclusion: "protected, retained, wrong kind, bound claim, or window below 30 days",
     remediation: "review archiving and deleting the unclaimed disk; do not modify automatically",
 };
@@ -714,17 +706,21 @@ pub enum Outcome {
 /// when the signal neither excludes nor blocks assessment.
 #[cfg(not(inventory_verus))]
 fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
-    match check {
-        CheckId::StoppedInstanceRetention => match ev.instance_state {
-            None => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
-            Some(InstanceState::Running) => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
-            Some(InstanceState::Stopped) => None,
-        },
-        CheckId::UnclaimedKubernetesDisk => match ev.claim_state {
-            None => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
-            Some(ClaimState::Bound) => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
-            Some(ClaimState::Released) | Some(ClaimState::Unbound) => None,
-        },
+    let instance = match ev.instance_state {
+        None => -1,
+        Some(InstanceState::Running) => 0,
+        Some(InstanceState::Stopped) => 1,
+    };
+    let claim = match ev.claim_state {
+        None => -1,
+        Some(ClaimState::Bound) => 0,
+        Some(ClaimState::Released | ClaimState::Unbound) => 1,
+    };
+    match flux_core::signal_decision(check as i32, instance, claim) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
+        2 => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
+        _ => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
     }
 }
 
@@ -732,45 +728,48 @@ fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
 /// and observations that fit inside it.
 #[cfg(not(inventory_verus))]
 fn interval_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
-    match (ev.observation_window_days, ev.observed_days) {
-        (None, _) => Some(Outcome::NotAssessed(Unknown::MissingObservationWindow)),
-        (_, None) => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
-        (Some(window), Some(observed)) => {
-            if window < 0 || observed < 0 {
-                Some(Outcome::NotAssessed(Unknown::InvalidQuantity))
-            } else if observed > window {
-                Some(Outcome::NotAssessed(Unknown::InconsistentObservation))
-            } else if window < rule(check).lookback_days {
-                Some(Outcome::NotAssessed(Unknown::ShortLookback))
-            } else {
-                None
-            }
-        }
+    let (window_present, window) = ev.observation_window_days.map_or((false, 0), |v| (true, v));
+    let (observed_present, observed) = ev.observed_days.map_or((false, 0), |v| (true, v));
+    match flux_core::interval_decision(
+        window_present,
+        window,
+        observed_present,
+        observed,
+        rule(check).lookback_days,
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingObservationWindow)),
+        2 => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
+        3 => Some(Outcome::NotAssessed(Unknown::InvalidQuantity)),
+        4 => Some(Outcome::NotAssessed(Unknown::InconsistentObservation)),
+        _ => Some(Outcome::NotAssessed(Unknown::ShortLookback)),
     }
 }
 
 /// Dependency scope gate: the inventory join must be proven complete.
 #[cfg(not(inventory_verus))]
 fn scope_gate(ev: &Evidence) -> Option<Outcome> {
-    match ev.dependency_scope_complete {
-        None => Some(Outcome::NotAssessed(Unknown::MissingDependencyScope)),
-        Some(false) => Some(Outcome::NotAssessed(Unknown::IncompleteDependencyScope)),
-        Some(true) => None,
+    match flux_core::scope_decision(
+        ev.dependency_scope_complete.is_some(),
+        ev.dependency_scope_complete.unwrap_or(false),
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingDependencyScope)),
+        _ => Some(Outcome::NotAssessed(Unknown::IncompleteDependencyScope)),
     }
 }
 
 /// Threshold gate: strictly fewer than the rule's proven days is a near-miss.
 #[cfg(not(inventory_verus))]
 fn threshold_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
-    match ev.observed_days {
-        None => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
-        Some(observed) => {
-            if observed < rule(check).threshold_days {
-                Some(Outcome::NoMatch(Exclusion::BelowThreshold))
-            } else {
-                None
-            }
-        }
+    match flux_core::threshold_decision(
+        ev.observed_days.is_some(),
+        ev.observed_days.unwrap_or(0),
+        rule(check).threshold_days,
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
+        _ => Some(Outcome::NoMatch(Exclusion::BelowThreshold)),
     }
 }
 
@@ -819,12 +818,12 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     };
     let rate_micros = rate.rate_micros().ok_or(Unpriced::MissingRate);
     let rate_micros = match rate_micros {
-        Ok(rate) if rate > 0 => rate,
+        Ok(rate) if flux_core::positive_rate(rate) => rate,
         Ok(_) => return Err(Unknown::InvalidRate),
         Err(reason) => return Ok(unpriced(check, observed_days, reason)),
     };
-    let monthly_micros =
-        checked_monthly_micros(quantity, rate_micros).ok_or(Unknown::ArithmeticOverflow)?;
+    let monthly_micros = flux_core::checked_monthly_micros(quantity, rate_micros)
+        .ok_or(Unknown::ArithmeticOverflow)?;
     Ok(Outcome::Match {
         check,
         observed_days,
