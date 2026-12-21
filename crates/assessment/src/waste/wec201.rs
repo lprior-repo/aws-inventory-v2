@@ -524,6 +524,7 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 eip_present,
                 eip,
             );
+            #[cfg(inventory_verus)]
             proof! {
                 assert(stopped == (ev.state == InstanceState::Stopped));
                 assert(ebs_present == match ev.attached_ebs_gib { Some(_) => true, None => false });
@@ -617,6 +618,7 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 cpu_limit,
                 memory_limit,
             );
+            #[cfg(inventory_verus)]
             proof! {
                 assert(running == (ev.state == InstanceState::Running));
                 assert(cpu_present == match ev.peak_cpu_percent { Some(_) => true, None => false });
@@ -664,6 +666,7 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
         }
     };
     let result = classification_from_status(status);
+    #[cfg(inventory_verus)]
     proof! {
         assert(result == status_classification_spec(status));
         assert(status == match check {
