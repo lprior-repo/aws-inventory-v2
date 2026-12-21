@@ -18,10 +18,16 @@
 //! component are emitted. Object-lock retention blocks cleanup guidance for
 //! both checks.
 
+#[cfg(flux)]
+extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 // The pure core is one executable implementation under Cargo and Verus. The
+
+#[path = "ws303/flux_core.rs"]
+mod flux_core;
+
 // specifications below describe its checked i128 operations; they do not
 // replace it with unbounded arithmetic.
 
@@ -149,19 +155,23 @@ pub enum NotAssessedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Priced monthly savings in USD micros per month for this check ID only.
+    #[cfg_attr(flux, flux::variant((i128) -> Classification[0]))]
     Priced { monthly_savings: i128 },
     /// The evidenced signal is below the threshold, or the priced delta is
     /// not a positive saving; the signal value is carried for audit.
+    #[cfg_attr(flux, flux::variant((i128) -> Classification[1]))]
     BelowThreshold { signal: i128 },
     /// Evidence insufficient — no savings claim is made.
+    #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[2]))]
     NotAssessed(NotAssessedReason),
     /// The bucket does not exhibit this check's signal.
+    #[cfg_attr(flux, flux::variant(Classification[3]))]
     NotEligible,
 }
-
 #[cfg(inventory_verus)]
 verus! {
     /// `None` or a non-negative value.
@@ -473,12 +483,18 @@ fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
 /// or negative) does not, so a non-positive threshold can never turn a zero or
 /// a loss into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_classification_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(threshold_classification_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification[
+    if delta > 0 && delta >= threshold { 0 } else { 1 }
+]))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if flux_core::positive_savings_at_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -490,7 +506,10 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 /// Flag gate for the version-accumulation signal: proven count, at or above
 /// the threshold, with no existing expiration rule.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(version_signal_flagged_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(version_signal_flagged_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == version_signal_flagged_spec(evidence, count_threshold),
 ))]
@@ -500,7 +519,7 @@ fn version_signal_flagged(
 ) -> Result<Option<i128>, NotAssessedReason> {
     match evidence.noncurrent_version_count {
         None => Err(NotAssessedReason::MissingSignal),
-        Some(count) if count < count_threshold => Ok(None),
+        Some(count) if !flux_core::at_or_above(count, count_threshold) => Ok(None),
         Some(count) => Ok(Some(count)),
     }
 }
@@ -511,7 +530,7 @@ fn version_signal_flagged(
     result == version_savings(bytes_gib, rate),
 ))]
 fn checked_version_savings(bytes_gib: i128, rate: i128) -> Result<i128, NotAssessedReason> {
-    match bytes_gib.checked_mul(rate) {
+    match flux_core::checked_product(bytes_gib, rate) {
         Some(savings) => Ok(savings),
         None => Err(NotAssessedReason::ArithmeticOverflow),
     }
@@ -527,15 +546,7 @@ fn checked_cold_savings(
     standard_rate: i128,
     cold_rate: i128,
 ) -> Result<i128, NotAssessedReason> {
-    let standard_cost = match bytes_gib.checked_mul(standard_rate) {
-        Some(cost) => cost,
-        None => return Err(NotAssessedReason::ArithmeticOverflow),
-    };
-    let cold_cost = match bytes_gib.checked_mul(cold_rate) {
-        Some(cost) => cost,
-        None => return Err(NotAssessedReason::ArithmeticOverflow),
-    };
-    match standard_cost.checked_sub(cold_cost) {
+    match flux_core::checked_cold_delta(bytes_gib, standard_rate, cold_rate) {
         Some(delta) => Ok(delta),
         None => Err(NotAssessedReason::ArithmeticOverflow),
     }
@@ -544,7 +555,10 @@ fn checked_cold_savings(
 /// Price the version-accumulation check on proven quantities only. Stored GiB
 /// × USD micros/(GiB·month) produces monthly savings in USD micros.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(price_version_accumulation_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(price_version_accumulation_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_version_accumulation_spec(evidence, rates, savings_threshold),
 ))]
@@ -570,7 +584,10 @@ fn price_version_accumulation(
 
 /// Classify one bucket against the unbounded version accumulation check.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_version_accumulation_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_version_accumulation_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_version_accumulation_spec(evidence, rates, count_threshold, savings_threshold),
 ))]
@@ -618,7 +635,10 @@ pub fn classify_version_accumulation(
 /// delta is GiB × (standard − cold) USD micros/(GiB·month), in USD micros per
 /// month. Both products and the subtraction are checked, matching the spec.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_cold_standard_objects_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_cold_standard_objects_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_cold_standard_objects_spec(evidence, rates, days_threshold, savings_threshold),
 ))]
@@ -645,7 +665,7 @@ pub fn classify_cold_standard_objects(
     {
         return Classification::NotAssessed(NotAssessedReason::MissingSignal);
     }
-    if days < days_threshold {
+    if !flux_core::at_or_above(days, days_threshold) {
         return Classification::BelowThreshold { signal: days };
     }
     match evidence.has_cold_transition_rule {
