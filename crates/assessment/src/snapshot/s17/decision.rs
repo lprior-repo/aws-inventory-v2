@@ -1,7 +1,7 @@
 use super::kernel;
-pub(crate) use super::kernel::{EvidenceSelection, TagReconciliation};
 #[cfg(any(test, kani))]
 pub(crate) use super::kernel::EvidenceDecision;
+pub(crate) use super::kernel::{EvidenceSelection, TagReconciliation};
 use inventory_core::inventory::{TagCoverage, TagSource};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;

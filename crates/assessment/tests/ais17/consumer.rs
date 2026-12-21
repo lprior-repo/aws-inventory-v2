@@ -336,7 +336,7 @@ async fn reject_foreign_region_page_scope(
                 TagCoverage::Complete,
                 &[("team", "foreign-sweep")],
             )?
-            .with_observed_at_ms(observed_at_ms + 1)?
+            .with_observed_at_ms(observed_at_ms.checked_add(1).ok_or("observed timestamp overflow")?)?
             .with_observed_sweep(ResourceId::parse("ais17-sweep-foreign-observation")?),
         ],
     )?;
