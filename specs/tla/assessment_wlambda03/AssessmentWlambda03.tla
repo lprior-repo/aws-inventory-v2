@@ -46,7 +46,7 @@ MemoryOtherKind == [Memory EXCEPT !.kind = "other"]
 MemoryRetained == [Memory EXCEPT !.deployed_age = 604799]
 MemoryProtected == [Memory EXCEPT !.protected = TRUE]
 MemoryIrrelevantVariant == [Memory EXCEPT !.other_allocated = 200, !.other_measured = 4]
-Storage == Base("overallocated-ephemeral-storage", 10, 1, 200, 600, 10000, Threshold)
+Storage == Base("overallocated-ephemeral-storage", 8, 2, 200, 600, 10000, Threshold)
 StorageIrrelevantVariant == [Storage EXCEPT !.other_allocated = 200, !.other_measured = 4]
 StorageBilledVariant == [Storage EXCEPT !.billed = 20000]
 NonDivisible == Base("low-measured-memory", 1024, 1, 1, 600, 10000000, Threshold)
@@ -178,6 +178,32 @@ PublicationFrom(results, i) ==
          ELSE PublicationFrom(results, i + 1)
 BatchPublication(results) == PublicationFrom(results, 1)
 PublicationFor(results) == BatchPublication(results)
+
+\* The raw history retains every call. The public and consumer projections merge
+\* repeats for the latest key, while publication covers the whole batch.
+MergedResultDomain == {NoResult} \cup
+    {[classification |-> c, savings |-> s, input |-> input] :
+        c \in Classifications,
+        s \in {Savings(i) : i \in AllInputs},
+        input \in AllInputs}
+LatestClassification(results) ==
+    IF \E j \in 1..Len(results):
+         SameKey(results[Len(results)], results[j]) /\
+         results[j].classification = "not-eligible"
+    THEN "not-eligible"
+    ELSE IF \E j \in 1..Len(results):
+         SameKey(results[Len(results)], results[j]) /\
+         results[j].classification = "not-assessed"
+    THEN "not-assessed"
+    ELSE IF HasConflict(results, Len(results))
+    THEN "not-assessed"
+    ELSE results[Len(results)].classification
+MergedResult(results) ==
+    LET current == results[Len(results)]
+        classification == LatestClassification(results)
+    IN [classification |-> classification,
+        savings |-> IF classification = "priced" THEN current.savings ELSE 0,
+        input |-> current.input]
 FreshPublication(input) == PublicationFor(<<Result(input)>>)
 FreshRequests(inputs) == <<FreshPublication(inputs[1]), FreshPublication(inputs[2]), FreshPublication(inputs[3])>>
 FreshRequestSeparation ==
@@ -190,6 +216,8 @@ ConflictSelectionFailsClosed ==
         validFirst == <<Result(Memory), Result(NoRate)>>
         conflictingAmount == <<Result(Memory), Result(MemoryVariant)>>
         conflictingAmountReverse == <<Result(MemoryVariant), Result(Memory)>>
+        memoryMissingThenValid == <<Result(Memory), Result(MissingQuantity), Result(Memory)>>
+        memoryActiveThenValid == <<Result(Memory), Result(ActiveCounterexample), Result(Memory)>>
         memoryIrrelevant == <<Result(Memory), Result(MemoryIrrelevantVariant)>>
         memoryIrrelevantReverse == <<Result(MemoryIrrelevantVariant), Result(Memory)>>
         storageIrrelevant == <<Result(Storage), Result(StorageIrrelevantVariant)>>
@@ -217,10 +245,12 @@ ConflictSelectionFailsClosed ==
        /\ PublicationFor(validFirst) = <<>>
        /\ PublicationFor(conflictingAmount) = <<>>
        /\ PublicationFor(conflictingAmountReverse) = <<>>
+       /\ PublicationFor(memoryMissingThenValid) = <<>>
+       /\ PublicationFor(memoryActiveThenValid) = <<>>
        /\ PublicationFor(memoryIrrelevant) = <<150>>
        /\ PublicationFor(memoryIrrelevantReverse) = <<150>>
-       /\ PublicationFor(storageIrrelevant) = <<180>>
-       /\ PublicationFor(storageIrrelevantReverse) = <<180>>
+       /\ PublicationFor(storageIrrelevant) = <<150>>
+       /\ PublicationFor(storageIrrelevantReverse) = <<150>>
        /\ PublicationFor(storageConflict) = <<>>
        /\ PublicationFor(storageConflictReverse) = <<>>
        /\ PublicationFor(memoryActiveConflict) = <<>>
@@ -270,11 +300,11 @@ Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>> ELSE <<>>
+          next_history == Append(history, result)
+       IN /\ public_result' = MergedResult(next_history)
+          /\ consumer_result' = MergedResult(next_history)
+          /\ history' = next_history
+          /\ publication' = BatchPublication(next_history)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
@@ -288,8 +318,8 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(history) <= CallLimit
-    /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ public_result \in MergedResultDomain
+    /\ consumer_result \in MergedResultDomain
     /\ history \in Seq(ResultDomain)
     /\ publication \in PublicationDomain
     /\ \A input \in AllInputs:
@@ -335,8 +365,8 @@ EvidenceTypes ==
     /\ MemoryIrrelevantVariant.measured = Memory.measured
     /\ MemoryIrrelevantVariant.other_allocated # Memory.other_allocated
     /\ MemoryIrrelevantVariant.other_measured # Memory.other_measured
-    /\ Storage.allocated = 10 /\ Storage.measured = 1
-    /\ Delta(Storage) = 180
+    /\ Storage.allocated = 8 /\ Storage.measured = 2
+    /\ Delta(Storage) = 150
     /\ StorageIrrelevantVariant.allocated = Storage.allocated
     /\ StorageIrrelevantVariant.measured = Storage.measured
     /\ StorageIrrelevantVariant.other_allocated # Storage.other_allocated
@@ -369,7 +399,7 @@ CheckIdsAreIsolated ==
     /\ Delta(Memory) = 150
     /\ Classify(Storage) = "priced"
     /\ QuoteScopeValid(Storage)
-    /\ Delta(Storage) = 180
+    /\ Delta(Storage) = 150
     /\ Classify(AmbiguousStorageQuote) = "not-assessed"
     /\ Savings(AmbiguousStorageQuote) = 0
     /\ ~QuoteScopeValid(AmbiguousStorageQuote)
@@ -419,11 +449,11 @@ HistoryMatchesCalls ==
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history): history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ (Len(history) > 0 => public_result = MergedResult(history))
 
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(history) > 0 => consumer_result = MergedResult(history))
 
 ProvenanceAndRecoveryFailClosed ==
     /\ Classify(Memory) = "priced"
@@ -441,8 +471,14 @@ ProvenanceAndRecoveryFailClosed ==
     /\ Savings(ActiveCounterexample) = 0
     /\ Classify([Memory EXCEPT !.counterexample = FALSE]) = "priced"
 NoUnverifiedPublication ==
-    /\ (public_result.classification # "priced" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ publication = BatchPublication(history)
+    /\ \A i \in 1..Len(history):
+         Selectable(history, i) =>
+           /\ history[i].classification = "priced"
+           /\ history[i].savings = Delta(history[i].input)
+    /\ (consumer_result.classification # "priced" => consumer_result.savings = 0)
+    /\ (consumer_result.classification = "priced" =>
+          consumer_result.savings = Delta(consumer_result.input))
     /\ PublicationFor(<<Result(Memory), Result(ActiveCounterexample)>>) = <<>>
     /\ PublicationFor(<<Result(ActiveCounterexample), Result(Memory)>>) = <<>>
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
@@ -453,30 +489,33 @@ HappyWitness ==
     /\ history[1] = Result(Memory) /\ history[1].savings = 150
     /\ history[2] = Result(MemoryVariant) /\ history[2].savings = 160
     /\ history[3] = Result(NonDivisible) /\ history[3].savings = 999
-    /\ history[4] = Result(Storage) /\ history[4].savings = 180
+    /\ history[4] = Result(Storage) /\ history[4].savings = 150
     /\ public_result = history[4] /\ consumer_result = history[4]
-    /\ publication = <<180>>
+    /\ publication = <<150>>
 
 FailureWitness ==
     /\ ProvenanceAndRecoveryFailClosed
     /\ ConflictSelectionFailsClosed
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 8
-    /\ history[1] = Result(Memory) /\ history[1].classification = "priced"
+    /\ history[1].input = Memory
     /\ history[2] = Result(MissingQuantity)
     /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
-    /\ history[3] = Result(Memory) /\ history[3].classification = "priced"
+    /\ history[3].input = Memory
     /\ history[4] = Result(ActiveCounterexample)
     /\ history[4].classification = "not-eligible" /\ history[4].savings = 0
-    /\ history[5] = Result(Memory) /\ history[5].classification = "priced"
+    /\ history[5].input = Memory
     /\ history[6] = Result(StorageNoObservation)
     /\ history[6].classification = "not-assessed" /\ history[6].savings = 0
     /\ history[7] = Result(StorageMissingQuantity)
     /\ history[7].classification = "not-assessed" /\ history[7].savings = 0
-    /\ history[8] = Result(Storage) /\ history[8].classification = "priced"
-    /\ history[8].savings = 180
-    /\ public_result = history[8] /\ consumer_result = history[8]
-    /\ publication = <<180>>
+    /\ history[8].input = Storage
+    /\ BatchPublication(history) = <<>>
+    /\ public_result = MergedResult(history) /\ consumer_result = MergedResult(history)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ consumer_result.input = Storage
+    /\ publication = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
@@ -493,8 +532,13 @@ EdgeWitness ==
     /\ history[1].classification = "below-threshold"
     /\ history[2].classification = "priced"
     /\ history[3].classification = "priced"
-    /\ public_result = history[3] /\ consumer_result = history[3]
-    /\ publication = <<Threshold + 1>>
+    /\ public_result = MergedResult(history) /\ consumer_result = MergedResult(history)
+    /\ public_result.classification = "not-assessed"
+    /\ public_result.savings = 0
+    /\ publication = <<>>
+    /\ FreshPublication(AtBelow) = <<>>
+    /\ FreshPublication(AtThreshold) = <<Threshold>>
+    /\ FreshPublication(AtAbove) = <<Threshold + 1>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

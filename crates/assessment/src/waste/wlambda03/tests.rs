@@ -589,13 +589,23 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
         let mut active = valid.clone();
         let allocated_observation = allocated_observation(&active);
         set_measured_observation(&mut active, allocated_observation);
-        let rejected = select_priced([valid, active]);
+        let rejected = select_priced([valid.clone(), active.clone()]);
         assert_eq!(
             sole(&rejected).classification(),
             Classification::NotEligible
         );
         assert_eq!(rejected.recommendations().count(), 0);
         assert_eq!(rejected.publication().count(), 0);
+
+        for rows in [
+            [valid.clone(), active.clone(), valid.clone()],
+            [active.clone(), valid.clone(), active.clone()],
+        ] {
+            let blocked = select_priced(rows);
+            assert_eq!(sole(&blocked).classification(), Classification::NotEligible);
+            assert_eq!(blocked.recommendations().count(), 0);
+            assert_eq!(blocked.publication().count(), 0);
+        }
     }
 }
 
