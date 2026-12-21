@@ -837,6 +837,13 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     let initial = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
     assert_eq!(initial.classification, Classification::HygieneFlag);
     assert_eq!(initial.finding, Some(DedupOutcome::Added));
+    assert_eq!(export_log.entries()[0].envelope().coverage_class(), CoverageClass::Fresh);
+    assert_eq!(export_log.entries()[0].envelope().reason_code(), ReasonCode::None);
+    assert_eq!(export_log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
+    assert_eq!(
+        export_log.entries()[0].envelope().next_action(),
+        inventory_assessment::evidence::fact::NextAction::Assess,
+    );
     let duplicate = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
     assert_eq!(duplicate.classification, Classification::HygieneFlag);
     assert!(matches!(duplicate.finding, Some(DedupOutcome::Duplicate { .. })));
@@ -852,9 +859,6 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         observed_at_ms: 1_735_689_600_003,
         ..expired_observation
     };
-    let first = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
-    assert_eq!(first.classification, Classification::HygieneFlag);
-    assert_eq!(first.finding, Some(DedupOutcome::Added));
     let second = assess_object(&mut export_log, &unknown_observation, rates(), 100)?;
     assert_eq!(
         second.classification,
@@ -883,15 +887,19 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     assert_eq!(export_log.entries()[0].period(), 18);
     assert_eq!(
         export_log.entries()[0].envelope().coverage_class(),
-        CoverageClass::NoCoverage
+        CoverageClass::Fresh
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().reason_code(),
+        ReasonCode::None
     );
     assert_eq!(
         export_log.entries()[0].envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::KnownZero
     );
     assert_eq!(
         export_log.entries()[0].envelope().next_action(),
-        inventory_assessment::evidence::fact::NextAction::CollectMissing,
+        inventory_assessment::evidence::fact::NextAction::Assess,
     );
     let export_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
     let row = project_for_period(
@@ -936,7 +944,7 @@ fn duplicate_matching_findings_project_once_per_subject_and_check() -> Result<()
 }
 
 #[test]
-fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<(), Box<dyn Error>>
+fn consumer_without_quote_projects_unknown_and_retention_blocks_cleanup() -> Result<(), Box<dyn Error>>
 {
     let key = resource_key()?;
     let replica_finding = finding(
@@ -950,6 +958,15 @@ fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<
         b"inventory://s3-object",
         SectionStatus::Complete,
     )?;
+    assert_eq!(
+        classify(
+            CheckId::DuplicateReplicaTierPremium,
+            replica(100),
+            rates(),
+            1_100,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingTierRate),
+    );
     let at_threshold = project_at_threshold(
         &replica_view,
         replica(100),
@@ -967,6 +984,15 @@ fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<
         1_100,
     )?;
     assert_eq!(duplicate, at_threshold);
+    assert_eq!(
+        classify(
+            CheckId::DuplicateReplicaTierPremium,
+            replica(100),
+            rates(),
+            1_101,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingTierRate),
+    );
     assert_eq!(at_threshold.lines().count(), 2);
     assert_eq!(
         at_threshold,
@@ -983,6 +1009,8 @@ fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
+    // No production S3 quote source exists; the consumer contract is only
+    // that a missing rate cannot become a priced report claim.
 
     let export_finding = finding(
         b"inventory://s3-object",

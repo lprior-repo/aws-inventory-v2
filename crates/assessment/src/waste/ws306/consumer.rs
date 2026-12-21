@@ -52,9 +52,13 @@ fn record_classification(
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(observation.resource.id.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
-    let (coverage_class, reason_code) = match classification {
-        Classification::NotAssessed(_) | Classification::HygieneFlag =>
-            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
+    let (coverage_class, reason_code, amount_basis) = match classification {
+        Classification::NotAssessed(_) => {
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent, AmountBasis::Absent)
+        }
+        Classification::HygieneFlag => {
+            (CoverageClass::Fresh, ReasonCode::None, AmountBasis::KnownZero)
+        }
         Classification::Priced { .. }
         | Classification::BelowThreshold { .. }
         | Classification::NotEligible => unreachable!("non-finding classifications returned above"),
@@ -71,7 +75,7 @@ fn record_classification(
         reason_code,
         observed_at_ms: observation.observed_at_ms,
         confidence_permille: 1000,
-        amount_basis: AmountBasis::Absent,
+        amount_basis,
     })
     .map(Some)
 }
