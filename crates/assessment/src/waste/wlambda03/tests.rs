@@ -1212,49 +1212,6 @@ fn public_boundary_keys_duplicates_by_subject_and_id() {
     }
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 48, rng_seed: RngSeed::Fixed(31003), ..ProptestConfig::default() })]
-
-    #[test]
-    fn public_policy_ids_price_bounded_measured_deltas(
-        memory_check in any::<bool>(),
-        allocated in 1_i16..=32,
-        delta in 8_i16..=32,
-        billed in 1_000_i16..=10_000,
-    ) {
-        let check = if memory_check {
-            CheckId::LowMeasuredMemory
-        } else {
-            CheckId::OverallocatedEphemeralStorage
-        };
-        let measured = allocated;
-        let allocated = i128::from(allocated) + i128::from(delta);
-        let billed = i128::from(billed);
-        let mut input = deployed_input("fn-bounded-property", check);
-        input.evidence.billed_gb_seconds = Some(billed);
-        input.evidence.observation_seconds = Some(LOOKBACK_SECONDS);
-        match check {
-            CheckId::LowMeasuredMemory => {
-                input.evidence.allocated_memory_mb = Some(allocated);
-                input.evidence.measured_memory_mb = Some(i128::from(measured));
-            }
-            CheckId::OverallocatedEphemeralStorage => {
-                input.evidence.allocated_storage_mb = Some(allocated);
-                input.evidence.measured_storage_mb = Some(i128::from(measured));
-            }
-        }
-
-        let assessment = assess_lambda([input]);
-        // The fixture's USD rate is 0.000001 per GB-second (one micros), so
-        // the independent integer oracle is billed * unused / allocated.
-        let expected = billed * i128::from(delta) / allocated;
-        prop_assert!(expected >= THRESHOLD);
-        prop_assert_eq!(assessment.items().len(), 1);
-        prop_assert_eq!(sole(&assessment).classification(), Classification::Priced { monthly_savings: expected });
-        prop_assert_eq!(assessment.publication().count(), 1);
-    }
-}
-
 #[test]
 fn irrelevant_missing_dimension_does_not_change_the_other_id() {
     for check in [
@@ -1373,6 +1330,99 @@ mod consumer {
         let contacts: [&str; 0] = [];
         let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
         share_view(view, &policy).expect("share-safe view")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 48, rng_seed: RngSeed::Fixed(31003), ..ProptestConfig::default() })]
+
+        #[test]
+        fn both_public_policy_ids_emit_bound_csv_savings(
+            allocated in 1_i16..=32,
+            delta in 8_i16..=32,
+            billed in 1_000_i16..=10_000,
+        ) {
+            let measured = allocated;
+            let allocated = i128::from(allocated) + i128::from(delta);
+            let billed = i128::from(billed);
+            // Exercise each registered policy ID in every generated case.
+            for (check, evidence_byte) in [
+                (CheckId::LowMeasuredMemory, 41),
+                (CheckId::OverallocatedEphemeralStorage, 42),
+            ] {
+                let subject = match check {
+                    CheckId::LowMeasuredMemory => "lambda-memory-property",
+                    CheckId::OverallocatedEphemeralStorage => "lambda-storage-property",
+                };
+                let resource_key = resource(subject);
+                let item_finding = finding(check, subject, evidence_byte);
+                let findings = [&item_finding];
+                let coverage = [ResourceCoverageEvidence::new(
+                    &resource_key,
+                    Eligibility::Eligible,
+                    true,
+                    b"cur://lambda",
+                )];
+                let source_links = [(&resource_key, b"cur://lambda" as &[u8])];
+                let finding_resources = [FindingResourceBinding::new(&item_finding, &resource_key)];
+                let mut builder = ViewBuilder::new();
+                builder
+                    .add_section_with_finding_resources(
+                        SectionInput {
+                            id: "lambda-property",
+                            status: SectionStatus::Complete,
+                            findings: &findings,
+                            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
+                            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+                            resource_coverage: &coverage,
+                            expected_scopes: ScopeDenominator::Known { expected: 0 },
+                            scope_outcomes: &[],
+                            source_links: &source_links,
+                            scope_explanations: &[],
+                            observed_at_ms: 1_735_689_600_000,
+                        },
+                        &finding_resources,
+                    )
+                    .expect("single Lambda finding section");
+                let view = builder.finish();
+
+                let mut input = deployed_input(subject, check);
+                input.binding = Some(LambdaBinding {
+                    resource: resource_key,
+                    source: "cur://lambda".to_owned(),
+                    stable_id: item_finding.stable_id(),
+                    evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+                    period: 17,
+                });
+                input.evidence.billed_gb_seconds = Some(billed);
+                input.evidence.observation_seconds = Some(LOOKBACK_SECONDS);
+                match check {
+                    CheckId::LowMeasuredMemory => {
+                        input.evidence.allocated_memory_mb = Some(allocated);
+                        input.evidence.measured_memory_mb = Some(i128::from(measured));
+                    }
+                    CheckId::OverallocatedEphemeralStorage => {
+                        input.evidence.allocated_storage_mb = Some(allocated);
+                        input.evidence.measured_storage_mb = Some(i128::from(measured));
+                    }
+                }
+
+                let assessment = assess_lambda([input]);
+                // The fixture rate is one micros per GB-second, making this
+                // independent integer oracle billed * unused / allocation.
+                let expected = billed * i128::from(delta) / allocated;
+                prop_assert!(expected >= THRESHOLD);
+                let projected = recommendations(&view, &assessment);
+                prop_assert_eq!(projected.len(), 1);
+                prop_assert_eq!(projected[0].check_id(), check.as_str());
+                prop_assert_eq!(projected[0].priced_monthly_savings_micros(), Some(expected));
+
+                let safe = safe_report(&view);
+                let csv = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
+                    .expect("bound priced Lambda result encodes");
+                let expected_amount = format!("123456789012,0.{expected:06},USD,monthly,known");
+                prop_assert_eq!(csv.matches(&expected_amount).count(), 1);
+            }
+        }
     }
 
     #[test]
