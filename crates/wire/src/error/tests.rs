@@ -364,3 +364,28 @@ fn cbor_dialects_differ_on_bad_codes_and_empty_bodies() -> TestResult {
         Err(detail.into())
     }
 }
+
+#[test]
+fn cbor_non_text_message_is_skipped_whole() -> TestResult {
+    let legacy = service(RuntimeProtocol::RpcV2Cbor, true);
+    let schema = service(RuntimeProtocol::RpcV2Cbor, false);
+    // {"message": 1000, "__type": "Throttled"}: the integer takes three bytes.
+    let mut body = vec![0xa2];
+    text(&mut body, "message")?;
+    body.extend_from_slice(&[0x19, 0x03, 0xe8]);
+    text(&mut body, "__type")?;
+    text(&mut body, "Throttled")?;
+    expect(&legacy, &reply(400, &body), "Throttled", None)?;
+    expect(&schema, &reply(400, &body), "Throttled", None)?;
+    // A multi-byte non-text code is skipped by the lenient schema dialect.
+    let mut code = vec![0xa2];
+    text(&mut code, "__type")?;
+    code.extend_from_slice(&[0x82, 0x01, 0x02]);
+    text(&mut code, "message")?;
+    text(&mut code, "x")?;
+    same(
+        &uncoded(&schema, &reply(400, &code))?.as_str(),
+        &NO_CODE,
+        "array code",
+    )
+}
