@@ -116,8 +116,9 @@ proptest! {
             prop_assert_eq!(items.len(), 2);
             prop_assert_eq!(consumer.current(), items);
 
-            let Some(stopped_result) = items.iter()
-                .find(|item| item.identity.resource_id == "i-stopped") else {
+            let stopped_result = items.iter()
+                .find(|item| item.identity.resource_id == "i-stopped");
+            let Some(stopped_result) = stopped_result else {
                 prop_assert!(false, "bounded stopped observation remains eligible");
                 continue;
             };
@@ -134,8 +135,9 @@ proptest! {
             prop_assert_eq!(stopped_result.savings, None);
             prop_assert_eq!(stopped_result.guidance, None);
 
-            let Some(running_result) = items.iter()
-                .find(|item| item.identity.resource_id == "i-running") else {
+            let running_result = items.iter()
+                .find(|item| item.identity.resource_id == "i-running");
+            let Some(running_result) = running_result else {
                 prop_assert!(false, "bounded running observation remains eligible");
                 continue;
             };

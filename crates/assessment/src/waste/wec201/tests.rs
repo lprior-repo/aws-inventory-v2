@@ -710,22 +710,22 @@ fn distinct_account_region_and_resource_are_never_collapsed_or_cross_invalidated
         &T,
     );
     assert_eq!(items.len(), 2);
-    let (Some(invalidated), Some(preserved)) = (
-        items.iter().find(|item| item.identity == first),
-        items.iter().find(|item| item.identity == second),
-    ) else {
-        return;
-    };
+    let invalidated = items.iter().find(|item| item.identity == first);
+    let preserved = items.iter().find(|item| item.identity == second);
     assert_eq!(
-        invalidated.classification,
-        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        invalidated.map(|item| item.classification),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::DuplicateEvidence
+        ))
     );
-    assert_eq!(invalidated.priced_component, None);
+    assert_eq!(invalidated.map(|item| item.priced_component), Some(None));
     assert_eq!(
-        preserved.classification,
-        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+        preserved.map(|item| item.classification),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::UnboundPriceEvidence
+        ))
     );
-    assert_eq!(preserved.priced_component, None);
+    assert_eq!(preserved.map(|item| item.priced_component), Some(None));
 }
 #[test]
 fn check_id_strings_are_stable() {

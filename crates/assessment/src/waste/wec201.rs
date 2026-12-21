@@ -15,6 +15,8 @@
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
+mod flux_core;
+
 // The executable policy core below is also the Verus model. These specifications
 // describe its checked arithmetic and string eligibility; they are not a parallel
 // witness model.
@@ -573,29 +575,26 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_stopped_spec(ev, t)))]
 fn classify_stopped(ev: &Ec2Evidence, t: &Thresholds) -> Classification {
     let _ = t;
-    if ev.state != InstanceState::Stopped {
-        return Classification::NotEligible;
-    }
-    if ev.attached_ebs_gib.is_none() && ev.attached_ebs_rate_per_gib_month.is_some() {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if ev.attached_ebs_gib.is_none() && ev.attached_eip_monthly.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge);
-    }
-    if let Some(gib) = ev.attached_ebs_gib {
-        if gib < 0 {
+    match flux_core::stopped_charge_status(
+        ev.state == InstanceState::Stopped,
+        ev.attached_ebs_gib.is_some(),
+        ev.attached_ebs_gib.unwrap_or(0),
+        ev.attached_ebs_rate_per_gib_month.is_some(),
+        ev.attached_ebs_rate_per_gib_month.unwrap_or(0),
+        ev.attached_eip_monthly.is_some(),
+        ev.attached_eip_monthly.unwrap_or(0),
+    ) {
+        flux_core::MISSING_CHARGE => {
+            return Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge);
+        }
+        flux_core::INVALID_RATE => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        }
+        flux_core::INVALID_QUANTITY => {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
-        match ev.attached_ebs_rate_per_gib_month {
-            None => return Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge),
-            Some(rate) if rate < 0 => {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            _ => (),
-        }
-    }
-    if matches!(ev.attached_eip_monthly, Some(eip) if eip < 0) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        flux_core::VALID_CHARGES => (),
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     }
     Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
 }
@@ -697,47 +696,58 @@ fn proven_target_type(ev: &Ec2Evidence) -> Option<&'static str> {
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_low_peak_cpu_spec(ev, t)))]
 fn classify_low_peak_cpu(ev: &Ec2Evidence, t: &Thresholds) -> Classification {
-    if ev.state != InstanceState::Running {
-        return Classification::NotEligible;
-    }
-    let peak_cpu = match ev.peak_cpu_percent {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingPeakCpu),
-    };
-    let peak_mem = match ev.peak_memory_percent {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingMemoryPercent),
-    };
-    let window = match ev.observation_window_hours {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingObservationWindow),
-    };
-    let current = match ev.current_instance_monthly {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingCurrentCost),
-    };
-    let target = match ev.target_instance_monthly {
-        Some(v) => v,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingTargetCost),
-    };
-    if proven_target_type(ev).is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType);
-    }
-    if peak_cpu < 0 || peak_cpu > 100 || peak_mem < 0 || peak_mem > 100 || window <= 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if current < 0 || target < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if t.peak_cpu_max_percent < 0
-        || t.peak_cpu_max_percent > 100
-        || t.memory_headroom_max_percent < 0
-        || t.memory_headroom_max_percent > 100
-    {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if peak_cpu > t.peak_cpu_max_percent || peak_mem > t.memory_headroom_max_percent {
-        return Classification::NotMatched;
+    let peak_cpu = ev.peak_cpu_percent.unwrap_or(0);
+    let peak_mem = ev.peak_memory_percent.unwrap_or(0);
+    let window = ev.observation_window_hours.unwrap_or(0);
+    let current = ev.current_instance_monthly.unwrap_or(0);
+    let target = ev.target_instance_monthly.unwrap_or(0);
+    match flux_core::low_peak_cpu_status(
+        ev.state == InstanceState::Running,
+        ev.peak_cpu_percent.is_some(),
+        peak_cpu,
+        ev.peak_memory_percent.is_some(),
+        peak_mem,
+        ev.observation_window_hours.is_some(),
+        window,
+        ev.current_instance_monthly.is_some(),
+        current,
+        ev.target_instance_monthly.is_some(),
+        target,
+        proven_target_type(ev).is_some(),
+        t.peak_cpu_max_percent,
+        t.memory_headroom_max_percent,
+    ) {
+        flux_core::NOT_ELIGIBLE => return Classification::NotEligible,
+        flux_core::MISSING_CPU => {
+            return Classification::NotAssessed(NotAssessedReason::MissingPeakCpu);
+        }
+        flux_core::MISSING_MEMORY => {
+            return Classification::NotAssessed(NotAssessedReason::MissingMemoryPercent);
+        }
+        flux_core::MISSING_WINDOW => {
+            return Classification::NotAssessed(NotAssessedReason::MissingObservationWindow);
+        }
+        flux_core::MISSING_CURRENT_COST => {
+            return Classification::NotAssessed(NotAssessedReason::MissingCurrentCost);
+        }
+        flux_core::MISSING_TARGET_COST => {
+            return Classification::NotAssessed(NotAssessedReason::MissingTargetCost);
+        }
+        flux_core::MISSING_TARGET_TYPE => {
+            return Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType);
+        }
+        flux_core::INVALID_PERCENT_OR_WINDOW => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        }
+        flux_core::INVALID_COST => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        }
+        flux_core::INVALID_LIMIT => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        }
+        flux_core::OVER_LIMIT => return Classification::NotMatched,
+        flux_core::WITHIN_LIMIT => (),
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     }
     Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
 }
