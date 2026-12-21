@@ -29,6 +29,7 @@ use inventory_fleet_core::Partition;
 use std::error::Error;
 
 const HOUR: i128 = 10_000_000_000;
+const WEEK_HOURS: i128 = 168 * HOUR;
 const HOUR_U128: u128 = 10_000_000_000;
 const START_MS: i64 = 1_767_225_600_000;
 const START: &str = "2026-01-01T00:00:00Z";
@@ -112,10 +113,20 @@ fn price(
     interval: Interval,
     rate_scaled: i128,
 ) -> Result<PriceEvidence<'static>, Box<dyn Error>> {
+    price_with_quantity(policy, subject, interval, rate_scaled, HOUR)
+}
+
+fn price_with_quantity(
+    policy: Policy,
+    subject: Subject<'static>,
+    interval: Interval,
+    rate_scaled: i128,
+    quantity_scaled: i128,
+) -> Result<PriceEvidence<'static>, Box<dyn Error>> {
     let region = Region::parse(subject.region)?;
     let service_code = service_code(policy);
     let rate_text = decimal(rate_scaled);
-    let quantity_text = decimal(HOUR);
+    let quantity_text = decimal(quantity_scaled);
     let offer = format!(
         "{{\"formatVersion\":\"v1.0\",\"publicationDate\":\"2026-02-01T00:00:00Z\",\"products\":{{\"S\":{{\"sku\":\"S\",\"attributes\":{{\"regionCode\":\"us-east-1\",\"servicecode\":\"{}\"}}}}}},\"terms\":{{\"OnDemand\":{{\"S\":{{\"S.T\":{{\"offerTermCode\":\"T\",\"sku\":\"S\",\"effectiveDate\":\"2025-12-31\",\"termAttributes\":{{}},\"priceDimensions\":{{\"S.T.RATE\":{{\"rateCode\":\"S.T.RATE\",\"description\":\"hourly\",\"unit\":\"Hrs\",\"beginRange\":\"0\",\"endRange\":\"Inf\",\"appliesTo\":[],\"pricePerUnit\":{{\"USD\":\"{}\"}}}}}}}}}}}}}}}}",
         service_code, rate_text
@@ -256,10 +267,18 @@ fn observation(
 }
 
 fn evidence(policy: Policy, rate_scaled: i128) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
+    evidence_with_quantity(policy, rate_scaled, HOUR)
+}
+
+fn evidence_with_quantity(
+    policy: Policy,
+    rate_scaled: i128,
+    quantity_scaled: i128,
+) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
     let subject = subject(policy);
     let interval = interval(policy);
     let signal = match policy.id {
-        CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Unattached),
+        CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Unknown),
         CheckId::Accelerator => Signal::Accelerator(AcceleratorState::Unused),
     };
     Ok(NetworkEvidence {
@@ -268,7 +287,13 @@ fn evidence(policy: Policy, rate_scaled: i128) -> Result<NetworkEvidence<'static
         interval: Some(interval),
         signal: Some(signal),
         observation: Some(observation(policy, subject, interval)?),
-        price: Some(price(policy, subject, interval, rate_scaled)?),
+        price: Some(price_with_quantity(
+            policy,
+            subject,
+            interval,
+            rate_scaled,
+            quantity_scaled,
+        )?),
         protection: Some(Protection::Unprotected),
     })
 }
@@ -574,8 +599,12 @@ fn network_threshold_duplicates_and_protection_control_cleanup_guidance()
 fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
 -> Result<(), Box<dyn Error>> {
     let amount = 10_000_000_000;
-    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
-        let input = evidence(policy, amount)?;
+    for (policy, quantity) in [
+        (FIREWALL_POLICY, HOUR),
+        (ACCELERATOR_POLICY, HOUR),
+        (ACCELERATOR_POLICY, WEEK_HOURS),
+    ] {
+        let input = evidence_with_quantity(policy, amount, quantity)?;
         let subject = required(input.subject, "missing report subject")?;
         let finding = report_finding(policy.id, &input, subject)?;
         let account = AccountId::parse(subject.account)?;
@@ -593,8 +622,19 @@ fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
             CheckId::Accelerator => {
                 let csv = projected?;
                 assert_eq!(csv.lines().count(), 2);
-                assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+                let expected_amount = amount * (quantity / HOUR);
+                assert!(csv.contains(&format!(
+                    "123456789012,{},USD,weekly,known",
+                    decimal(expected_amount)
+                )));
                 assert!(!csv.contains("daily"));
+                let assessments = evaluated(&[input])?;
+                let component = required(
+                    at(&assessments, 0)?.component(),
+                    "missing bound accelerator price",
+                )?;
+                assert_eq!(component.quantity_scaled(), quantity);
+                assert_eq!(component.amount(), expected_amount);
             }
             CheckId::FirewallEndpoint => {
                 assert_eq!(
