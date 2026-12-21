@@ -1,4 +1,4 @@
-wrds05.cfg	12	TypeOK, NoUnknownSavings, PriceAuthorityForSavings, AuthorityIdentityPresent, MissingPriceUnknown, SinglePublicationRow, ResetClearsResult safety invariants; future source/effective/quote dates and mismatched finding region yield unknown without savings
+wrds05.cfg	12	TypeOK, NoUnknownSavings, SinglePublicationRow, ResetClearsResult are the safety invariants listed by wrds05.cfg; its former price-authority row named operators not in the module and has been removed.
 happy.expect-violation.cfg	12	NotReachedHappy violation witness for throughput-valid
 adverse.expect-violation.cfg	12	NotReachedAdverse violation witnesses only for missing observation/scope/interval, active counterexample, and unresolved price authority; does not claim recovery
 edge.expect-violation.cfg	12	NotReachedEdge violation witness for threshold-equal

@@ -4,3 +4,5 @@ AssessmentSavings.happy.expect-violation.cfg	12	Invariant NotReachedHappy is vio
 RdsWaste.recovery-throughput.expect-violation.cfg	12	Invariant NotReachedRecoveryThroughput is violated after adverse assessment, Reset, then excess-throughput recovery; RdsWaste.cfg also checks RecoveryRequiresAdverse after every latest input.
 RdsWaste.recovery-storage.expect-violation.cfg	12	Invariant NotReachedRecoveryStorage is violated after adverse assessment, Reset, then underused-storage recovery; RdsWaste.cfg also checks RecoveryRequiresAdverse after every latest input.
 RdsWaste.edge-below.expect-violation.cfg	12	Invariant NotReachedBoundaryBelow is violated for a below-threshold assessed input.
+RdsWaste.storage.expect-violation.cfg	12	Invariant NotReachedStorage is violated by the underused-storage priced finding.
+RdsWaste.throughput-floor.expect-violation.cfg	12	Invariant NotReachedThroughputFloor is violated by the complete-evidence floor condition that remains not eligible.

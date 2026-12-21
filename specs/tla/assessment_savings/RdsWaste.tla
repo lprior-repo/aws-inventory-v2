@@ -54,6 +54,8 @@ NotReachedHappy == ~HappyThroughput
 NotReachedAdverse == ~AdverseUnknown
 NotReachedBoundary == ~BoundaryEqual
 NotReachedBoundaryBelow == ~BoundaryBelow
+NotReachedStorage == ~HappyStorage
+NotReachedThroughputFloor == ~ThroughputFloorUnknown
 NotReachedRecoveryThroughput == ~RecoveryThroughput
 NotReachedRecoveryStorage == ~RecoveryStorage
 ====

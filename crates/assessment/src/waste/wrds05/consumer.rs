@@ -27,20 +27,39 @@ const RDS_SERVICE_CODE: &str = "AmazonRDS";
 const PRICE_SCALE_TO_MICROS: i128 = 10_000;
 
 /// Compute the stable provenance reference that an RDS finding must carry for
-/// this exact resource, policy check, period, and metric observation. Upstream
-/// observation producers use this before recording the finding; projection
-/// recomputes it so copied identity fields cannot authorize changed metrics.
+/// this exact resource, policy check, period, metric observation, and deployed
+/// SKU. Producers must take the SKU from the deployed-resource observation
+/// before recording the finding; projection also requires the price authority
+/// to name that same SKU before classifying or publishing savings.
 pub fn db_observation_reference(
     resource: &ResourceKey,
     check: CheckId,
     period: u64,
     evidence: DbEvidence,
+    deployed_sku: &str,
+) -> EvidenceReference {
+    observation_reference_with_sku_hash(
+        resource,
+        check,
+        period,
+        evidence,
+        sha256(deployed_sku.as_bytes()),
+    )
+}
+
+fn observation_reference_with_sku_hash(
+    resource: &ResourceKey,
+    check: CheckId,
+    period: u64,
+    evidence: DbEvidence,
+    deployed_sku_sha256: [u8; 32],
 ) -> EvidenceReference {
     use sha2::{Digest, Sha256};
 
     let mut hash = Sha256::new();
-    hash.update(b"aws-inventory:wrds05:rds-observation:v1");
+    hash.update(b"aws-inventory:wrds05:rds-observation:v2");
     hash.update(resource.digest().as_bytes());
+    hash.update(deployed_sku_sha256);
     hash.update([match check {
         CheckId::ExcessThroughput => 1,
         CheckId::UnderusedStorage => 2,
@@ -70,65 +89,50 @@ fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
     encoded
 }
 
-/// One producer-read RDS observation committed to the resource, check and
-/// finding period. The opaque handle is later checked against the current
-/// finding's selected evidence reference before classification.
+/// One producer-read RDS observation committed to the resource, deployed SKU,
+/// check and finding period. The opaque handle is later checked against the
+/// current finding's selected evidence reference before classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DbObservation {
     evidence: DbEvidence,
     deployed_resource_digest: [u8; 32],
+    deployed_sku_sha256: [u8; 32],
     period: u64,
     check: CheckId,
     reference: EvidenceReference,
 }
 
 impl DbObservation {
-    /// Bind one producer-read metric set to its exact deployed resource,
-    /// finding class, and observation period. Identity is always derived from
-    /// the typed resource, never supplied as a detached assertion.
+    /// Bind one producer-read metric set to its exact deployed resource, SKU,
+    /// finding class, and observation period. The deployed SKU must come from
+    /// the same inventory observation used to create the finding.
     pub fn new(
         resource: &ResourceKey,
         check: CheckId,
         period: u64,
         evidence: DbEvidence,
+        deployed_sku: &str,
     ) -> Self {
+        let deployed_sku_sha256 = sha256(deployed_sku.as_bytes());
         Self {
             evidence,
             deployed_resource_digest: *resource.digest().as_bytes(),
+            deployed_sku_sha256,
             period,
             check,
-            reference: db_observation_reference(resource, check, period, evidence),
+            reference: observation_reference_with_sku_hash(
+                resource,
+                check,
+                period,
+                evidence,
+                deployed_sku_sha256,
+            ),
         }
     }
 
     pub const fn evidence_reference(&self) -> EvidenceReference {
         self.reference
     }
-}
-
-    use sha2::{Digest, Sha256};
-
-    let mut hash = Sha256::new();
-    hash.update(b"aws-inventory:wrds05:rds-observation:v1");
-    hash.update(resource.digest().as_bytes());
-    hash.update([match check {
-        CheckId::ExcessThroughput => 1,
-        CheckId::UnderusedStorage => 2,
-    }]);
-    hash.update(period.to_be_bytes());
-    hash.update([match evidence.db_kind {
-        super::DbKind::ProvisionedThroughput => 1,
-        super::DbKind::GeneralPurpose => 2,
-    }]);
-    hash.update(evidence.allocated_gib.to_be_bytes());
-    hash.update(encode_optional_quantity(evidence.provisioned_throughput_mbps));
-    hash.update(encode_optional_quantity(evidence.observed_peak_throughput_mbps));
-    hash.update(encode_optional_quantity(
-        evidence.observed_peak_utilization_percent,
-    ));
-    hash.update([u8::from(evidence.dependency_scope_proven)]);
-    hash.update(encode_optional_quantity(evidence.lookback_hours));
-    EvidenceReference::from_bytes(hash.finalize().into())
 }
 
 fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
@@ -453,6 +457,7 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
 pub struct BoundDbEvidence {
     evidence: DbEvidence,
     deployed_resource_digest: [u8; 32],
+    deployed_sku_sha256: [u8; 32],
     evidence_reference: EvidenceReference,
 }
 
@@ -461,6 +466,7 @@ impl BoundDbEvidence {
         Self {
             evidence: observation.evidence,
             deployed_resource_digest: observation.deployed_resource_digest,
+            deployed_sku_sha256: observation.deployed_sku_sha256,
             evidence_reference: observation.reference,
         }
     }
@@ -524,8 +530,13 @@ fn validate_observation_binding(
     {
         return Err(SavingsProjectionError::DeployedIdentityMismatch);
     }
-    let expected_reference =
-        db_observation_reference(finding.resource(), check, finding.finding().period(), evidence.evidence);
+    let expected_reference = observation_reference_with_sku_hash(
+        finding.resource(),
+        check,
+        finding.finding().period(),
+        evidence.evidence,
+        evidence.deployed_sku_sha256,
+    );
     if evidence.evidence_reference != expected_reference
         || finding.finding().selected_provenance().evidence_reference() != expected_reference
     {
@@ -562,6 +573,7 @@ fn project_one(
     if rate_authority.is_none_or(|authority| {
         authority.currency() != Currency::USD
             || authority.unit() != unit
+            || authority.sku_sha256() != row.evidence.deployed_sku_sha256
             || !authority.matches_finding(row.finding)
     }) {
         let reason = match check {
@@ -726,6 +738,7 @@ pub(crate) mod consumer_tests {
     #[derive(Clone, Copy)]
     struct Case {
         check: CheckId,
+        deployed_sku: &'static str,
         evidence: DbEvidence,
         monthly_micros: i128,
         unit_rate_micros: i128,
@@ -735,6 +748,7 @@ pub(crate) mod consumer_tests {
     const CASES: [Case; 2] = [
         Case {
             check: CheckId::ExcessThroughput,
+            deployed_sku: "THROUGHPUT-SKU",
             evidence: DbEvidence {
                 db_kind: DbKind::ProvisionedThroughput,
                 allocated_gib: 1000,
@@ -750,6 +764,7 @@ pub(crate) mod consumer_tests {
         },
         Case {
             check: CheckId::UnderusedStorage,
+            deployed_sku: "STORAGE-SKU",
             evidence: DbEvidence {
                 db_kind: DbKind::GeneralPurpose,
                 allocated_gib: 400,
@@ -774,12 +789,13 @@ pub(crate) mod consumer_tests {
         })
     }
 
-    fn finding(
-        case: Case,
-        resource: &ResourceKey,
-        period: u64,
-    ) -> Result<Finding, Box<dyn Error>> {
-        let observation = DbObservation::new(resource, case.check, period, case.evidence);
+        let observation = DbObservation::new(
+            resource,
+            case.check,
+            period,
+            case.evidence,
+            case.deployed_sku,
+        );
         let envelope = Envelope::new(
             EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             CoverageClass::Fresh,
@@ -806,9 +822,11 @@ pub(crate) mod consumer_tests {
     const RDS_PRICE_DOCUMENT: &[u8] = br#"{
         "formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z",
         "products":{"THROUGHPUT-SKU":{"sku":"THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
+                     "UNRELATED-THROUGHPUT-SKU":{"sku":"UNRELATED-THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
                      "STORAGE-SKU":{"sku":"STORAGE-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},
         "terms":{"OnDemand":{
             "THROUGHPUT-SKU":{"THROUGHPUT-SKU.OD":{"sku":"THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"THROUGHPUT-SKU.OD.mb":{"rateCode":"THROUGHPUT-SKU.OD.mb","description":"monthly throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
+            "UNRELATED-THROUGHPUT-SKU":{"UNRELATED-THROUGHPUT-SKU.OD":{"sku":"UNRELATED-THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"UNRELATED-THROUGHPUT-SKU.OD.mb":{"rateCode":"UNRELATED-THROUGHPUT-SKU.OD.mb","description":"same-unit unrelated throughput offer","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
             "STORAGE-SKU":{"STORAGE-SKU.OD":{"sku":"STORAGE-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"STORAGE-SKU.OD.gb":{"rateCode":"STORAGE-SKU.OD.gb","description":"storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
         }}
     }"#;
@@ -978,7 +996,13 @@ pub(crate) mod consumer_tests {
     fn row<'view>(finding: FindingView<'view>, case: Case) -> SavingsRow<'view> {
         SavingsRow::from_observation(
             finding,
-            DbObservation::new(finding.resource(), case.check, finding.finding().period(), case.evidence),
+            DbObservation::new(
+                finding.resource(),
+                case.check,
+                finding.finding().period(),
+                case.evidence,
+                case.deployed_sku,
+            ),
             rates(),
             100,
             CleanupGuards::default(),
@@ -1250,6 +1274,7 @@ pub(crate) mod consumer_tests {
                     evidence: BoundDbEvidence {
                         evidence: case.evidence,
                         deployed_resource_digest: valid.evidence.deployed_resource_digest,
+                        deployed_sku_sha256: valid.evidence.deployed_sku_sha256,
                         evidence_reference: EvidenceReference::from_bytes([99; 32]),
                     },
                     ..valid
@@ -1262,6 +1287,7 @@ pub(crate) mod consumer_tests {
                     evidence: BoundDbEvidence {
                         evidence: case.evidence,
                         deployed_resource_digest: [99; 32],
+                        deployed_sku_sha256: valid.evidence.deployed_sku_sha256,
                         evidence_reference: valid.evidence.evidence_reference,
                     },
                     ..valid
@@ -1274,6 +1300,7 @@ pub(crate) mod consumer_tests {
                     evidence: BoundDbEvidence {
                         evidence: case.evidence,
                         deployed_resource_digest: [42; 32],
+                        deployed_sku_sha256: valid.evidence.deployed_sku_sha256,
                         evidence_reference: EvidenceReference::from_bytes([43; 32]),
                     },
                     ..valid
@@ -1655,6 +1682,7 @@ pub(crate) mod consumer_tests {
                     evidence: BoundDbEvidence {
                         evidence: case.evidence,
                         deployed_resource_digest: [9; 32],
+                        deployed_sku_sha256: valid.evidence.deployed_sku_sha256,
                         evidence_reference: valid.evidence.evidence_reference,
                     },
                     ..valid
@@ -1686,6 +1714,85 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
+    fn production_projection_rejects_same_unit_unrelated_sku_then_recovers()
+    -> Result<(), Box<dyn Error>> {
+        let case = CASES[0];
+        let region = Region::parse("us-east-1")?;
+        let index = published_index(&region)?;
+        let unrelated = Rates::from_price_index(
+            &index,
+            Some(RateSpecification {
+                region: &region,
+                sku: "UNRELATED-THROUGHPUT-SKU",
+                dimensions: &RDS_DIMENSIONS,
+                dimension_code: "UNRELATED-THROUGHPUT-SKU.OD.mb",
+                at: PriceDate::parse("2026-01-15")?,
+            }),
+            None,
+        );
+        assert_eq!(unrelated.rate(case.check), Some(case.unit_rate_micros));
+        assert_eq!(
+            unrelated.authority(case.check).unwrap().unit(),
+            crate::prices::p01::Unit::MonthlyThroughput
+        );
+        with_live_report(true, &[case], |view, safe, findings| {
+            let finding = finding_for(findings, case.check)?;
+            let wrong_sku_observation = DbObservation::new(
+                finding.resource(),
+                case.check,
+                finding.finding().period(),
+                case.evidence,
+                "UNRELATED-THROUGHPUT-SKU",
+            );
+            assert!(matches!(
+                project_savings_observation(
+                    view,
+                    safe,
+                    finding,
+                    wrong_sku_observation,
+                    published_rates(),
+                    100,
+                    CleanupGuards::default(),
+                ),
+                Err(SavingsProjectionError::ObservationReferenceMismatch)
+            ));
+            let observation = DbObservation::new(
+                finding.resource(),
+                case.check,
+                finding.finding().period(),
+                case.evidence,
+                case.deployed_sku,
+            );
+            assert!(matches!(
+                project_savings_observation(
+                    view,
+                    safe,
+                    finding,
+                    observation,
+                    unrelated,
+                    100,
+                    CleanupGuards::default(),
+                ),
+                Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(
+                    NotAssessedReason::MissingThroughputRate
+                )))
+            ));
+            let recovered = project_savings_observation(
+                view,
+                safe,
+                finding,
+                observation,
+                published_rates(),
+                100,
+                CleanupGuards::default(),
+            )?;
+            assert!(recovered.contains(case.amount));
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    #[test]
     fn production_observation_api_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
         let case = CASES[0];
         let incomplete = Case {
@@ -1707,6 +1814,7 @@ pub(crate) mod consumer_tests {
                         case.check,
                         finding.finding().period(),
                         incomplete.evidence,
+                        case.deployed_sku,
                     ),
                     rates(),
                     100,
@@ -1729,6 +1837,7 @@ pub(crate) mod consumer_tests {
                     case.check,
                     finding.finding().period(),
                     case.evidence,
+                    case.deployed_sku,
                 ),
                 rates(),
                 100,
