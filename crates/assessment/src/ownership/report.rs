@@ -168,8 +168,12 @@ fn render_rate(rate: Option<Rate>) -> String {
     let Some(rate) = rate else {
         return "N/A".to_owned();
     };
-    let numerator = u128::from(rate.numerator);
-    let denominator = u128::from(rate.denominator);
+    let Ok(numerator) = u128::try_from(rate.numerator) else {
+        return "N/A".to_owned();
+    };
+    let Ok(denominator) = u128::try_from(rate.denominator) else {
+        return "N/A".to_owned();
+    };
     let Some(hundredths) = numerator
         .checked_mul(10_000)
         .and_then(|scaled| scaled.checked_div(denominator))
