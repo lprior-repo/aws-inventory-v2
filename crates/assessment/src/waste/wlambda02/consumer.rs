@@ -1,10 +1,11 @@
 //! Fail-closed Lambda recommendation boundary. It joins pure decisions to the
 //! unique current evidence finding and only sends priced outcomes to savings.
 use super::{CheckId, Classification, LambdaEvidence, NotAssessedReason, classify};
+use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
-    BillingPeriod, SavingsInputError, SavingsProjectionError,
-    SavingsRecommendationInput, encode_savings_csv,
+    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
 use std::fmt::Write as _;
@@ -14,6 +15,32 @@ pub struct LambdaInput {
     pub subject: [u8; 32],
     pub check: CheckId,
     pub evidence: LambdaEvidence,
+    pub evidence_source: LambdaEvidenceSource,
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LambdaEvidenceSource {
+    FunctionMetricsAndConfiguration,
+    VersionAndAliasInventory,
+}
+
+impl LambdaEvidenceSource {
+    fn for_check(check: CheckId) -> Self {
+        match check {
+            CheckId::UnusedFunctionHygiene => Self::FunctionMetricsAndConfiguration,
+            CheckId::UnreferencedPublishedVersion => Self::VersionAndAliasInventory,
+        }
+    }
+
+    fn as_bytes(self) -> &'static [u8] {
+
+        match self {
+            Self::FunctionMetricsAndConfiguration => b"cloudwatch:GetMetricData+lambda:GetFunction",
+            Self::VersionAndAliasInventory => b"lambda:ListVersionsByFunction+lambda:ListAliases",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,11 +192,15 @@ fn expected_kind(check: CheckId) -> &'static str {
     }
 }
 
-fn finding_matches_subject(finding: &FindingView<'_>, subject: [u8; 32], check: CheckId) -> bool {
-    finding.finding().rule_id() == check.as_str().as_bytes()
-        && finding.resource().kind.as_str() == expected_kind(check)
+fn finding_matches_input(finding: &FindingView<'_>, input: &LambdaInput) -> bool {
+    finding.finding().rule_id() == input.check.as_str().as_bytes()
+        && finding.resource().kind.as_str() == expected_kind(input.check)
         && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
-        && *finding.resource().digest().as_bytes() == subject
+        && *finding.resource().digest().as_bytes() == input.subject
+        && input.evidence_source == LambdaEvidenceSource::for_check(input.check)
+        && finding.finding().evidence_source() == input.evidence_source.as_bytes()
+        && finding.finding().selected_provenance().evidence_reference() == input.evidence_reference
+        && finding.finding().period() == input.period
 }
 
 /// Join only a unique current finding whose rule, AWS kind, subject bytes and
@@ -198,7 +229,7 @@ pub fn bound_recommendations<'view>(
         }
         let mut findings = view
             .findings()
-            .filter(|finding| finding_matches_subject(finding, result.subject, result.check));
+            .filter(|finding| finding_matches_input(finding, input));
         let Some(finding) = findings.next() else {
             continue;
         };
@@ -387,6 +418,9 @@ mod tests {
             subject,
             check,
             evidence,
+            evidence_source: LambdaEvidenceSource::for_check(check),
+            evidence_reference: EvidenceReference::from_bytes(subject),
+            period: 17,
         }
     }
 
@@ -449,7 +483,10 @@ mod tests {
 
         let recovered = assess(&[function, version], 30, 100);
         assert_eq!(recovered.results().len(), 2);
-        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
+        assert_eq!(
+            recovered.results()[0].classification,
+            Classification::Flagged
+        );
         assert_eq!(
             recovered.results()[1].classification,
             Classification::NotAssessed(NotAssessedReason::MissingStorageRate)

@@ -25,6 +25,7 @@ Threshold == 100
 KindOf(check) == IF check = "hygiene" THEN "function" ELSE "version"
 SubjectOf(check) == IF check = "hygiene" THEN "function-resource" ELSE "version-resource"
 DigestOf(check) == IF check = "hygiene" THEN "function-digest" ELSE "version-digest"
+EvidenceSourceOf(check) == IF check = "hygiene" THEN "function-metrics+configuration" ELSE "version-alias-inventory"
 
 Evidence(kind, invocations, lookback, references, size, rate, protected) ==
     [kind |-> kind, invocations |-> invocations, lookback |-> lookback,
@@ -33,9 +34,12 @@ Evidence(kind, invocations, lookback, references, size, rate, protected) ==
 Input(check, e) ==
     [check |-> check, e |-> e, min_lookback |-> MinLookbackDays, threshold |-> Threshold,
      subject |-> SubjectOf(check), deployed_subject |-> SubjectOf(check),
-     deployed_digest |-> SubjectOf(check), finding_subject |-> SubjectOf(check),
-     finding_digest |-> SubjectOf(check), finding_check |-> check,
-     finding_kind |-> KindOf(check), finding_unique |-> TRUE]
+     deployed_digest |-> DigestOf(check), finding_subject |-> SubjectOf(check),
+     finding_digest |-> DigestOf(check), finding_check |-> check,
+     finding_kind |-> KindOf(check), finding_unique |-> TRUE,
+     evidence_source |-> EvidenceSourceOf(check), finding_source |-> EvidenceSourceOf(check),
+     evidence_reference |-> "evidence-reference", finding_reference |-> "evidence-reference",
+     period |-> 17, finding_period |-> 17]
 
 UnusedFn == Input("hygiene", Evidence("function", 0, 30, Missing, Missing, Missing, FALSE))
 InvokedFn == Input("hygiene", Evidence("function", 1, 30, Missing, Missing, Missing, FALSE))
@@ -51,13 +55,17 @@ NoRateVersion == Input("version", Evidence("version", Missing, Missing, 0, 26214
 ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 400, FALSE))
 ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, TRUE))
 NoInput == Input("hygiene", Evidence("function", Missing, Missing, Missing, Missing, Missing, FALSE))
-WrongDeployedIdentity == [UnrefVersion EXCEPT !.deployed_digest = "other-subject"]
-WrongFindingIdentity == [UnrefVersion EXCEPT !.finding_digest = "other-subject"]
+WrongDeployedIdentity == [UnrefVersion EXCEPT !.deployed_digest = "other-digest"]
+WrongFindingIdentity == [UnrefVersion EXCEPT !.finding_digest = "other-digest"]
+WrongFindingSource == [UnrefVersion EXCEPT !.finding_source = "unrelated-source"]
+WrongFindingReference == [UnrefVersion EXCEPT !.finding_reference = "other-reference"]
+WrongFindingPeriod == [UnrefVersion EXCEPT !.finding_period = 18]
 AmbiguousFinding == [UnrefVersion EXCEPT !.finding_unique = FALSE]
 AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackFn,
               ProtectedFn, UnrefVersion, JustBelowVersion, RefVersion, NoRefsVersion,
               NoRateVersion, ZeroSizeVersion, ProtectedVersion, NoInput,
-              WrongDeployedIdentity, WrongFindingIdentity, AmbiguousFinding}
+              WrongDeployedIdentity, WrongFindingIdentity, WrongFindingSource,
+              WrongFindingReference, WrongFindingPeriod, AmbiguousFinding}
 
 OptVal(name, value) == IF value = Missing THEN "absent" ELSE "present"
 
@@ -96,18 +104,22 @@ Savings(input) == 0
 Flagged(input) == Classify(input) = "flagged"
 
 AssessmentClass(input) ==
-    IF input.deployed_subject = input.subject /\ input.deployed_digest = input.subject
+    IF input.deployed_subject = input.subject /\ input.deployed_digest = DigestOf(input.check)
     THEN Classify(input)
     ELSE "not-assessed"
 
 IdentityMatches(input) ==
     /\ input.deployed_subject = input.subject
-    /\ input.deployed_digest = input.subject
+    /\ input.deployed_digest = DigestOf(input.check)
     /\ input.finding_subject = input.subject
-    /\ input.finding_digest = input.subject
+    /\ input.finding_digest = input.deployed_digest
     /\ input.finding_check = input.check
     /\ input.finding_kind = KindOf(input.check)
     /\ input.finding_unique
+    /\ input.evidence_source = EvidenceSourceOf(input.check)
+    /\ input.finding_source = input.evidence_source
+    /\ input.finding_reference = input.evidence_reference
+    /\ input.finding_period = input.period
 
 Result(input) ==
     [classification |-> AssessmentClass(input),
@@ -131,7 +143,8 @@ Calls ==
     CASE Scenario = "happy" -> <<UnusedFn, UnrefVersion>>
       [] Scenario = "failure" -> <<UnrefVersion, NoRefsVersion, NoRateVersion,
                                     WrongDeployedIdentity, WrongFindingIdentity,
-                                    AmbiguousFinding, UnrefVersion>>
+                                    WrongFindingSource, WrongFindingReference,
+                                    WrongFindingPeriod, AmbiguousFinding, UnrefVersion>>
       [] Scenario = "edge" -> <<InvokedFn, UnusedFn, JustBelowVersion, UnrefVersion>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -207,6 +220,12 @@ EvidenceTypes ==
          /\ input.deployed_digest \in {"function-digest", "version-digest", "other-digest"}
          /\ input.finding_subject \in {"function-resource", "version-resource"}
          /\ input.finding_digest \in {"function-digest", "version-digest", "other-digest"}
+         /\ input.evidence_source \in {"function-metrics+configuration", "version-alias-inventory"}
+         /\ input.finding_source \in {"function-metrics+configuration", "version-alias-inventory", "unrelated-source"}
+         /\ input.period \in {17, 18}
+         /\ input.finding_period \in {17, 18}
+         /\ input.evidence_reference \in {"evidence-reference", "other-reference"}
+         /\ input.finding_reference \in {"evidence-reference", "other-reference"}
          /\ input.finding_check \in Checks
          /\ input.finding_kind \in Kinds
          /\ input.finding_unique \in BOOLEAN
@@ -302,7 +321,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 7
+    /\ Len(history) = 10
     /\ history[1] = Result(UnrefVersion)
     /\ history[1].classification = "not-assessed"
     /\ history[1].savings = 0
@@ -314,18 +333,27 @@ FailureWitness ==
     /\ history[3].savings = 0
     /\ history[4] = Result(WrongDeployedIdentity)
     /\ history[5] = Result(WrongFindingIdentity)
-    /\ history[6] = Result(AmbiguousFinding)
-    /\ history[7] = Result(UnrefVersion)
-    /\ public_result = history[7]
+    /\ history[6] = Result(WrongFindingSource)
+    /\ history[7] = Result(WrongFindingReference)
+    /\ history[8] = Result(WrongFindingPeriod)
+    /\ history[9] = Result(AmbiguousFinding)
+    /\ history[10] = Result(UnrefVersion)
+    /\ public_result = history[10]
     /\ consumer_result = ConsumerResult(UnrefVersion)
     /\ consumer_history[4].bound = FALSE
     /\ consumer_history[5].bound = FALSE
     /\ consumer_history[6].bound = FALSE
-    /\ consumer_history[7].bound = TRUE
+    /\ consumer_history[7].bound = FALSE
+    /\ consumer_history[8].bound = FALSE
+    /\ consumer_history[9].bound = FALSE
+    /\ consumer_history[10].bound = TRUE
     /\ consumer_history[4].classification = "not-assessed"
     /\ consumer_history[5].classification = "not-assessed"
     /\ consumer_history[6].classification = "not-assessed"
     /\ consumer_history[7].classification = "not-assessed"
+    /\ consumer_history[8].classification = "not-assessed"
+    /\ consumer_history[9].classification = "not-assessed"
+    /\ consumer_history[10].classification = "not-assessed"
     /\ publication = <<>>
 
 EdgeWitness ==

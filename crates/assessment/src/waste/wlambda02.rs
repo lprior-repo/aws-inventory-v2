@@ -302,13 +302,9 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Proven monthly storage cost of the unreferenced version.
-    Priced {
-        monthly_savings: i128,
-    },
+    Priced { monthly_savings: i128 },
     /// Delta computed but strictly below the flag threshold.
-    BelowThreshold {
-        delta: i128,
-    },
+    BelowThreshold { delta: i128 },
     /// Hygiene-only flag: cleanup guidance, no billing claim ever.
     Flagged,
     /// Evidence insufficient — unknown, no savings claim.
@@ -813,7 +809,12 @@ mod tests {
             ..deployed_version()
         };
         assert_eq!(
-            classify(CheckId::UnreferencedPublishedVersion, e, MIN_LOOKBACK_DAYS, THRESHOLD),
+            classify(
+                CheckId::UnreferencedPublishedVersion,
+                e,
+                MIN_LOOKBACK_DAYS,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }

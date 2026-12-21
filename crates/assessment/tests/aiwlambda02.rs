@@ -13,8 +13,8 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wlambda02::consumer::{
-    BoundLambdaRecommendation, LambdaAssessment, LambdaInput, assess_view, assess_view_and_project,
-    savings_input,
+    BoundLambdaRecommendation, LambdaAssessment, LambdaEvidenceSource, LambdaInput, assess_view,
+    assess_view_and_project, savings_input,
 };
 use inventory_assessment::waste::wlambda02::{
     CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind,
@@ -62,19 +62,44 @@ fn input(check: CheckId, key: &ResourceKey, active: bool) -> LambdaInput {
         subject,
         check,
         evidence,
+        evidence_source: match check {
+            CheckId::UnusedFunctionHygiene => LambdaEvidenceSource::FunctionMetricsAndConfiguration,
+            CheckId::UnreferencedPublishedVersion => LambdaEvidenceSource::VersionAndAliasInventory,
+        },
+        evidence_reference: EvidenceReference::from_bytes([41; 32]),
+        period: 17,
     }
 }
 
 fn finding(
     input: &LambdaInput,
     key: &ResourceKey,
-    evidence_byte: u8,
     basis: AmountBasis,
 ) -> Result<Finding, Box<dyn Error>> {
-    let source: &[u8] = match input.check {
-        CheckId::UnusedFunctionHygiene => b"cloudwatch:GetMetricData+lambda:GetFunction",
-        CheckId::UnreferencedPublishedVersion => {
-            b"lambda:ListVersionsByFunction+lambda:ListAliases"
+    finding_with_source_period_reference(
+        input,
+        key,
+        basis,
+        input.evidence_source,
+        input.period,
+        input.evidence_reference,
+    )
+}
+
+fn finding_with_source_period_reference(
+    input: &LambdaInput,
+    key: &ResourceKey,
+    basis: AmountBasis,
+    evidence_source: LambdaEvidenceSource,
+    period: u64,
+    evidence_reference: EvidenceReference,
+) -> Result<Finding, Box<dyn Error>> {
+    let source = match evidence_source {
+        LambdaEvidenceSource::FunctionMetricsAndConfiguration => {
+            b"cloudwatch:GetMetricData+lambda:GetFunction".as_slice()
+        }
+        LambdaEvidenceSource::VersionAndAliasInventory => {
+            b"lambda:ListVersionsByFunction+lambda:ListAliases".as_slice()
         }
     };
     let envelope = Envelope::new(
@@ -98,8 +123,8 @@ fn finding(
         b"1",
         key.id.as_str().as_bytes(),
         source,
-        EvidenceReference::from_bytes([evidence_byte; 32]),
-        17,
+        evidence_reference,
+        period,
         envelope,
     )?)
 }
@@ -193,7 +218,6 @@ fn assert_projection(
     recommendation: &BoundLambdaRecommendation<'_>,
     input: &LambdaInput,
     key: &ResourceKey,
-    evidence_byte: u8,
 ) {
     assert_eq!(recommendation.check, input.check);
     assert_eq!(
@@ -211,9 +235,21 @@ fn assert_projection(
             .finding()
             .selected_provenance()
             .evidence_reference(),
-        EvidenceReference::from_bytes([evidence_byte; 32])
+        input.evidence_reference
     );
-    assert_eq!(recommendation.finding.finding().period(), 17);
+    let expected_source = match input.check {
+        CheckId::UnusedFunctionHygiene => {
+            b"cloudwatch:GetMetricData+lambda:GetFunction".as_slice()
+        }
+        CheckId::UnreferencedPublishedVersion => {
+            b"lambda:ListVersionsByFunction+lambda:ListAliases".as_slice()
+        }
+    };
+    assert_eq!(
+        recommendation.finding.finding().evidence_source(),
+        expected_source
+    );
+    assert_eq!(recommendation.finding.finding().period(), input.period);
 }
 
 #[test]
@@ -221,7 +257,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-1")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, 41, AmountBasis::Absent)?;
+    let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
 
     let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30, 100);
@@ -234,7 +270,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
         bound[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
-    assert_projection(&bound[0], &accepted, &key, 41);
+    assert_projection(&bound[0], &accepted, &key);
     let expected = SAVINGS_CSV_HEADER.to_owned();
     assert_eq!(project_savings(&view, &success, &bound, None)?, expected);
 
@@ -279,7 +315,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let check = CheckId::UnusedFunctionHygiene;
     let key = resource(check, "lambda-unused-1")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, 42, AmountBasis::Absent)?;
+    let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
 
     let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30, 100);
@@ -287,11 +323,72 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
     assert_eq!(bound[0].classification, Classification::Flagged);
-    assert_projection(&bound[0], &accepted, &key, 42);
+    assert_projection(&bound[0], &accepted, &key);
     assert_eq!(
         project_savings(&view, &success, &bound, None)?,
         SAVINGS_CSV_HEADER
     );
+
+    let unrelated_source_finding = finding_with_source_period_reference(
+        &accepted,
+        &key,
+        54,
+        AmountBasis::Absent,
+        LambdaEvidenceSource::VersionAndAliasInventory,
+        accepted.period,
+        accepted.evidence_reference,
+    )?;
+    let unrelated_source_view = view_for(&unrelated_source_finding, &key)?;
+    let (source_assessment, source_bound, source_publication) =
+        assess_view(&unrelated_source_view, &[accepted], 30, 100);
+    assert_eq!(
+        source_assessment.results()[0].classification,
+        Classification::Flagged
+    );
+    assert!(source_bound.is_empty());
+    assert!(source_publication.is_empty());
+
+    let mut different_period = accepted;
+    different_period.period = 18;
+    let different_period_finding = finding_with_source_period_reference(
+        &different_period,
+        &key,
+        55,
+        AmountBasis::Absent,
+        different_period.evidence_source,
+        different_period.period,
+        different_period.evidence_reference,
+    )?;
+    let different_period_view = view_for(&different_period_finding, &key)?;
+    let (period_assessment, period_bound, period_publication) =
+        assess_view(&different_period_view, &[accepted], 30, 100);
+    assert_eq!(
+        period_assessment.results()[0].classification,
+        Classification::Flagged
+    );
+    assert!(period_bound.is_empty());
+    assert!(period_publication.is_empty());
+
+    let mut different_reference = accepted;
+    different_reference.evidence_reference = EvidenceReference::from_bytes([56; 32]);
+    let different_reference_finding = finding_with_source_period_reference(
+        &different_reference,
+        &key,
+        56,
+        AmountBasis::Absent,
+        different_reference.evidence_source,
+        different_reference.period,
+        different_reference.evidence_reference,
+    )?;
+    let different_reference_view = view_for(&different_reference_finding, &key)?;
+    let (reference_assessment, reference_bound, reference_publication) =
+        assess_view(&different_reference_view, &[accepted], 30, 100);
+    assert_eq!(
+        reference_assessment.results()[0].classification,
+        Classification::Flagged
+    );
+    assert!(reference_bound.is_empty());
+    assert!(reference_publication.is_empty());
     assert_eq!(
         savings_input(&view, &success, &bound[0], Some("0.000100"), "USD"),
         Err(SavingsInputError::InvalidAmount)
@@ -340,7 +437,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-report")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, 51, AmountBasis::Absent)?;
+    let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
     let safe = safe_report(&view)?;
 
@@ -349,6 +446,48 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     assert_eq!(success.bound_recommendations.len(), 1);
     assert!(success.publication.is_empty());
     assert_eq!(success.savings_csv, SAVINGS_CSV_HEADER);
+
+    let unrelated_source_finding = finding_with_source_period_reference(
+        &accepted,
+        &key,
+        AmountBasis::Absent,
+        LambdaEvidenceSource::FunctionMetricsAndConfiguration,
+        accepted.period,
+        accepted.evidence_reference,
+    )?;
+    let unrelated_period_finding = finding_with_source_period_reference(
+        &accepted,
+        &key,
+        AmountBasis::Absent,
+        accepted.evidence_source,
+        18,
+        accepted.evidence_reference,
+    )?;
+    let unrelated_reference_finding = finding_with_source_period_reference(
+        &accepted,
+        &key,
+        AmountBasis::Absent,
+        accepted.evidence_source,
+        accepted.period,
+        EvidenceReference::from_bytes([99; 32]),
+    )?;
+    for mismatch_finding in [
+        &unrelated_source_finding,
+        &unrelated_period_finding,
+        &unrelated_reference_finding,
+    ] {
+        let mismatch_view = view_for(mismatch_finding, &key)?;
+        let mismatch_safe = safe_report(&mismatch_view)?;
+        let rejected_binding =
+            assess_view_and_project(&mismatch_view, &mismatch_safe, &[accepted], 30, 100)?;
+        assert_eq!(
+            rejected_binding.assessment.results()[0].classification,
+            Classification::Flagged,
+        );
+        assert!(rejected_binding.bound_recommendations.is_empty());
+        assert!(rejected_binding.publication.is_empty());
+        assert_eq!(rejected_binding.savings_csv, SAVINGS_CSV_HEADER);
+    }
 
     let mut adverse = accepted;
     adverse.evidence.alias_references = None;
@@ -384,7 +523,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let hygiene_check = CheckId::UnusedFunctionHygiene;
     let function_key = resource(hygiene_check, "lambda-function-report")?;
     let unused_function = input(hygiene_check, &function_key, false);
-    let function_finding = finding(&unused_function, &function_key, 52, AmountBasis::Absent)?;
+    let function_finding = finding(&unused_function, &function_key, AmountBasis::Absent)?;
     let function_view = view_for(&function_finding, &function_key)?;
     let function_safe = safe_report(&function_view)?;
     let hygiene_success = assess_view_and_project(
@@ -425,7 +564,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let version_check = CheckId::UnreferencedPublishedVersion;
     let version_key = resource(version_check, "lambda-version-2")?;
     let accepted_version = input(version_check, &version_key, false);
-    let version_finding = finding(&accepted_version, &version_key, 43, AmountBasis::Absent)?;
+    let version_finding = finding(&accepted_version, &version_key, AmountBasis::Absent)?;
     let version_view = view_for(&version_finding, &version_key)?;
 
     let mut below = accepted_version;
@@ -488,7 +627,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let function_check = CheckId::UnusedFunctionHygiene;
     let function_key = resource(function_check, "lambda-unused-2")?;
     let accepted_function = input(function_check, &function_key, false);
-    let function_finding = finding(&accepted_function, &function_key, 44, AmountBasis::Absent)?;
+    let function_finding = finding(&accepted_function, &function_key, AmountBasis::Absent)?;
     let function_view = view_for(&function_finding, &function_key)?;
     let mut short_lookback = accepted_function;
     short_lookback.evidence.lookback_days = Some(29);
@@ -521,7 +660,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     let key = resource(check, "lambda-version-conflict")?;
     let accepted = input(check, &key, false);
     let active = input(check, &key, true);
-    let finding = finding(&accepted, &key, 45, AmountBasis::Absent)?;
+    let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
     let unrelated_key = resource(check, "lambda-version-unrelated")?;
     let unrelated = input(check, &unrelated_key, false);
@@ -588,8 +727,8 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-ambiguous-version")?;
     let accepted = input(check, &key, false);
-    let first = finding(&accepted, &key, 51, AmountBasis::Absent)?;
-    let second = finding(&accepted, &key, 52, AmountBasis::Absent)?;
+    let first = finding(&accepted, &key, AmountBasis::Absent)?;
+    let second = finding(&accepted, &key, AmountBasis::Absent)?;
 
     let single_view = view_for(&first, &key)?;
     let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30, 100);
