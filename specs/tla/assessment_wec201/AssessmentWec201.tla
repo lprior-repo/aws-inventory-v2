@@ -96,16 +96,7 @@ StoppedDelta(input) ==
                THEN input.gib * (IF input.rate # Missing THEN input.rate ELSE 0)
                ELSE 0
         eip == IF input.eip # Missing THEN input.eip ELSE 0
-    IN IF input.check = StoppedCheck
-          /\ input.state = "stopped"
-          /\ input.gib # Missing
-          /\ input.rate # Missing
-          /\ input.gib >= 0
-          /\ input.rate >= 0
-          /\ (input.eip = Missing \/ input.eip >= 0)
-          /\ ebs + eip > 2000
-       THEN 0
-       ELSE ebs + eip
+    IN ebs + eip
 
 CpuDelta(input) == input.cur - input.tgt
 
@@ -494,6 +485,7 @@ ThresholdEitherSide ==
             (ArithmeticClassify(input) = "priced" <=> Delta(input) > 0 /\ Delta(input) >= SavingsThreshold))
     /\ StoppedDelta(StoppedPriced) = 1000
     /\ StoppedDelta(StoppedBoundary) = SavingsThreshold
+    /\ StoppedDelta(StoppedLargeCost) = 1001000
     /\ CpuDelta(CpuPriced) = 400
     /\ ArithmeticClassify(StoppedBoundary) = "priced"
     /\ ArithmeticClassify(CpuBoundary) = "priced"
@@ -731,6 +723,11 @@ EdgeWitness ==
     /\ StoppedDelta(StoppedBoundary) = SavingsThreshold
     /\ history[2] = Result(StoppedLargeCost)
     /\ history[2].classification = "not-assessed"
+    /\ history[2].reason = "unbound-price-evidence"
+    /\ history[2].input.gib = 1000
+    /\ history[2].input.rate = 1000
+    /\ history[2].input.eip = 1000
+    /\ StoppedDelta(history[2].input) = 1001000
     /\ history[2].savings = Missing
     /\ history[3] = Result(ProtectedCpu)
     /\ history[3].classification = "not-assessed"

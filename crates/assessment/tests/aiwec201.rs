@@ -166,6 +166,29 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     );
     assert_eq!(recovered.priced_component, None);
     assert_eq!(recovered.guidance, None);
+
+    let stopped = subject(identity("i-stopped"), "stop-consumer", stopped());
+    let stopped_result = first(consumer.consume(&[stopped], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), &[stopped_result]);
+    assert_eq!(
+        stopped_result.check_id,
+        "wec201.stopped_with_attached_charges"
+    );
+    assert_eq!(stopped_result.identity, identity("i-stopped"));
+    assert_eq!(stopped_result.evidence_id, "stop-consumer");
+    assert_eq!(stopped_result.billing_period, "2026-12");
+    assert_eq!(stopped_result.evidence, stopped());
+    assert_eq!(
+        stopped_result.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        stopped_result.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(stopped_result.priced_component, None);
+    assert_eq!(stopped_result.savings, None);
+    assert_eq!(stopped_result.guidance, None);
     Ok(())
 }
 
