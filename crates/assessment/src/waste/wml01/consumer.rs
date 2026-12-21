@@ -438,7 +438,7 @@ mod tests {
                 336_000,
             ),
             Err(ProjectionError::NotPriced(Classification::NotAssessed(
-                super::super::decision::NotAssessedReason::MissingSignalSource,
+                super::super::decision::NotAssessedReason::MissingMeterObservations,
             ))),
         );
         assert_eq!(
