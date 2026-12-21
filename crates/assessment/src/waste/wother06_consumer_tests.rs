@@ -821,7 +821,11 @@ fn docdb_missing_interval_after_success_rejects_then_recovers() -> Result<(), Bo
         SAVINGS_CSV_HEADER,
     );
     assert!(matches!(
-        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, missing_interval]),
+        projection::encode_current_savings_csv(
+            &view,
+            &safe_report,
+            &[candidate, missing_interval],
+        ),
         Err(projection::CurrentProjectionError::ConflictingObservation),
     ));
     assert_eq!(
