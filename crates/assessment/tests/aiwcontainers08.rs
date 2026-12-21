@@ -93,14 +93,6 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
         only_item(&accepted_metadata)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
-    let accepted_metadata = published(Observation {
-        monthly_quote: Some(quote),
-        ..base
-    })?;
-    assert_eq!(
-        only_item(&accepted_metadata)?.outcome,
-        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
-    );
     let mismatched_scope = published(Observation {
         dependency_scope: Some("team-a/cluster-b"),
         monthly_quote: Some(quote),
@@ -165,6 +157,62 @@ fn public_consumer_does_not_treat_caller_cost_as_authoritative() -> TestResult {
     let recovered = published(Observation {
         monthly_quote: None,
         ..base
+    })?;
+    assert_eq!(
+        only_item(&recovered)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+    Ok(())
+}
+
+#[test]
+fn public_consumer_rejects_quote_after_success_and_recovers() -> TestResult {
+    let valid = observation("preview-a", expired(8 * DAY_MS, Some(4_500)));
+    let claim = MonthlyQuoteClaim {
+        amount: 4_500,
+        currency: "USD",
+        unit: "USD/month",
+        subject: "preview-a",
+        scope: "team-a/cluster-a",
+    };
+
+    let accepted = published(Observation {
+        monthly_quote: Some(claim),
+        ..valid
+    })?;
+    assert_eq!(
+        only_item(&accepted)?.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+
+    let rejected = published(Observation {
+        monthly_quote: Some(MonthlyQuoteClaim {
+            scope: "team-a/cluster-b",
+            ..claim
+        }),
+        ..valid
+    })?;
+    let rejected_item = only_item(&rejected)?;
+    assert_eq!(
+        rejected_item.outcome,
+        Outcome::NotAssessed(UnknownReason::WrongQuoteScope)
+    );
+    assert_eq!(rejected_item.remediation, None);
+
+    let rejected_without_scope = published(Observation {
+        dependency_scope: None,
+        monthly_quote: Some(claim),
+        ..valid
+    })?;
+    assert_eq!(
+        only_item(&rejected_without_scope)?.outcome,
+        Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
+    );
+    assert_eq!(only_item(&rejected_without_scope)?.remediation, None);
+
+    let recovered = published(Observation {
+        monthly_quote: Some(claim),
+        ..valid
     })?;
     assert_eq!(
         only_item(&recovered)?.outcome,

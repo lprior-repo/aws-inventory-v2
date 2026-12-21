@@ -195,9 +195,10 @@ fn elapsed_ms(evaluated_ms: i64, expired_at_ms: i64) -> Option<i64> {
 }
 
 /// Classify one deployed preview environment against this check's threshold.
-/// A priced result requires its monthly cost to be joined with a nonnegative
-/// price-observation timestamp no later than this evaluation. The same
-/// executable is used by Cargo and by the Verus proof harness.
+/// A priced classification reflects only the caller-supplied cost and dated
+/// price evidence; it does not establish an authoritative resource quote. This
+/// private result is not a public savings authorization. The same executable is
+/// used by Cargo and by the Verus proof harness.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     if ev.kind != PreviewKind::PreviewNamespace {
@@ -263,7 +264,7 @@ fn elapsed_ms(evaluated_ms: i64, expired_at_ms: i64) -> Option<i64> {
         }
     }
 ))]
-pub fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification {
+pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification {
     if ev.kind != PreviewKind::PreviewNamespace {
         return Classification::NotEligible;
     }

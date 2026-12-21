@@ -9,6 +9,8 @@ verus! {
 
 /// A deployed expired preview with a proven cost is priced by the shared
 /// executable, with exactly that cost and no inferred billing amount.
+// The policy classifier is private to the shared module; public pricing is
+// established only at the consumer boundary, which requires a resolved quote.
 fn witness_expired_priced() -> (out: Classification)
     ensures
         out == (Classification::Priced { monthly_savings: 4_500 }),

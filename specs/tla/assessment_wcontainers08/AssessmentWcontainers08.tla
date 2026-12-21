@@ -23,7 +23,11 @@ MissingRate == -1
 
 Env(state, expiredAt, evaluatedMs, cost, priceAt, protection) ==
     [state |-> state, expiredAt |-> expiredAt, evaluatedMs |-> evaluatedMs,
-     cost |-> cost, priceAt |-> priceAt, protection |-> protection]
+     cost |-> cost, priceAt |-> priceAt, protection |-> protection,
+     dependencyScope |-> "team-a/cluster-a", quotePresent |-> FALSE,
+     quoteAuthority |-> "caller-claim", quoteAmount |-> 4500,
+     quoteCurrency |-> "USD", quoteUnit |-> "USD/month",
+     quoteSubject |-> "preview-a", quoteScope |-> "team-a/cluster-a"]
 
 \* Deployed preview environment example: expired 8 days ago with the proven
 \* monthly cost joined.
@@ -59,10 +63,29 @@ LookbackBoundaryEnv == Env("expired", 1000, 1000 + LookbackMs, ProvenCost, 1000,
 \* One millisecond beyond the supported observation window is unknown.
 OutsideLookbackEnv == Env("expired", 1000, 1000 + LookbackMs + 1, ProvenCost, 1000, "clear")
 
+\* This policy slice currently has no public resolved-quote input; caller
+\* claims are validated but cannot establish price authority.
+ValidCallerQuoteEnv ==
+    [ExpiredEnv EXCEPT !.quotePresent = TRUE]
+WrongQuoteScopeEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.quoteScope = "team-a/cluster-b"]
+WrongQuoteCurrencyEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.quoteCurrency = "EUR"]
+WrongQuoteUnitEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.quoteUnit = "USD/hour"]
+WrongQuoteSubjectEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.quoteSubject = "preview-b"]
+NegativeQuoteEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.quoteAmount = -1]
+MissingScopeEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.dependencyScope = ""]
+
 AllInputs == {ExpiredEnv, ExpiredUnpricedEnv, ProtectedEnv, UnknownProtectionEnv,
               UnknownProtectionInsideEnv, BoundaryEnv, InsideEnv, ActiveEnv,
               NoExpiryEnv, NoStateEnv, InvalidEnv, UndatedPriceEnv, InvalidPriceDateEnv,
-              LookbackBoundaryEnv, OutsideLookbackEnv, StalePriceEnv, FreshPriceEnv}
+              LookbackBoundaryEnv, OutsideLookbackEnv, StalePriceEnv, FreshPriceEnv,
+              ValidCallerQuoteEnv, WrongQuoteScopeEnv, WrongQuoteCurrencyEnv,
+              WrongQuoteUnitEnv, WrongQuoteSubjectEnv, NegativeQuoteEnv, MissingScopeEnv}
 
 StateObserved(input) == input.state \in {"active", "expired", "terminated"}
 ExpiryProven(input) == input.expiredAt # MissingRate
@@ -78,6 +101,23 @@ PriceDateValid(input) == input.priceAt # MissingRate
 PriceFresh(input) == PriceDateValid(input)
     /\ input.evaluatedMs - input.priceAt <= LookbackMs
 ExpiryFresh(input) == WithinLookback(input)
+
+QuoteClaimError(input) ==
+    IF input.dependencyScope = ""
+    THEN "missing-dependency-scope"
+    ELSE IF ~input.quotePresent
+         THEN "none"
+         ELSE IF input.quoteAmount < 0
+              THEN "invalid-quote-amount"
+              ELSE IF input.quoteCurrency # "USD"
+                   THEN "wrong-quote-currency"
+                   ELSE IF input.quoteUnit # "USD/month"
+                        THEN "wrong-quote-unit"
+                        ELSE IF input.quoteSubject # "preview-a"
+                             THEN "wrong-quote-subject"
+                             ELSE IF input.quoteScope # input.dependencyScope
+                                  THEN "wrong-quote-scope"
+                                  ELSE "none"
 
 \* The single classification path, mirroring cargo `classify` ordering:
 \* observed state, expiry evidence, timestamp validity, missing protection
@@ -113,12 +153,19 @@ Result(input) ==
     [classification |-> Classify(input),
      savings |-> SavingsOf(input),
      input |-> input]
-\* The public consumer has no AWS-resolved, resource-bound quote in these
-\* inputs. Caller-supplied monthly cost therefore remains unpriced publicly.
+
+\* This public consumer receives no resolved AWS quote bound to the exact
+\* subject and dependency scope; pricing is unavailable.
+ResourceBoundQuoteAvailable(input) == FALSE
+
 PublicResult(input) ==
-    IF Classify(input) = "priced"
-    THEN [classification |-> "expired-unpriced", savings |-> 0, input |-> input]
-    ELSE Result(input)
+    IF QuoteClaimError(input) # "none"
+    THEN [classification |-> "not-assessed", savings |-> 0, input |-> input]
+    ELSE IF Classify(input) = "priced" /\ ResourceBoundQuoteAvailable(input)
+         THEN Result(input)
+         ELSE IF Classify(input) = "priced"
+              THEN [classification |-> "expired-unpriced", savings |-> 0, input |-> input]
+              ELSE Result(input)
 
 NoResult ==
     [classification |-> "not-eligible",
@@ -126,7 +173,7 @@ NoResult ==
      input |-> Env("unobserved", MissingRate, 0, MissingRate, MissingRate, "unknown")]
 
 Calls ==
-    CASE Scenario = "happy" -> <<ExpiredEnv, ExpiredEnv>>
+    CASE Scenario = "happy" -> <<ValidCallerQuoteEnv, WrongQuoteScopeEnv, ValidCallerQuoteEnv>>
       [] Scenario = "failure" -> <<ExpiredEnv, NoExpiryEnv>>
       [] Scenario = "edge" -> <<BoundaryEnv>>
 CallLimit == Len(Calls)
@@ -181,6 +228,13 @@ TypeOK ==
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
+         /\ input.dependencyScope \in {"", "team-a/cluster-a", "team-a/cluster-b"}
+         /\ input.quotePresent \in BOOLEAN
+         /\ input.quoteAmount \in -1..10000
+         /\ input.quoteCurrency \in {"USD", "EUR"}
+         /\ input.quoteUnit \in {"USD/month", "USD/hour"}
+         /\ input.quoteSubject \in {"preview-a", "preview-b"}
+         /\ input.quoteScope \in {"team-a/cluster-a", "team-a/cluster-b"}
          /\ input.state \in States
          /\ input.expiredAt \in {MissingRate} \cup 0..100000
          /\ input.evaluatedMs \in 0..3000000000
@@ -285,9 +339,39 @@ ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
+NoPublicPricedResultWithoutResolvedQuote ==
+    /\ \A input \in AllInputs : ~ResourceBoundQuoteAvailable(input)
+    /\ \A input \in AllInputs :
+         (Classify(input) = "priced" =>
+             /\ PublicResult(input).classification = "expired-unpriced"
+             /\ PublicResult(input).savings = 0)
+    /\ \A input \in AllInputs : PublicResult(input).classification # "priced"
+CallerQuoteClaimsAreNotAuthority ==
+    /\ \A input \in AllInputs : input.quotePresent => ~ResourceBoundQuoteAvailable(input)
+    /\ ~ResourceBoundQuoteAvailable(ValidCallerQuoteEnv)
+    /\ QuoteClaimError(ValidCallerQuoteEnv) = "none"
+    /\ PublicResult(ValidCallerQuoteEnv).classification = "expired-unpriced"
+    /\ PublicResult(ValidCallerQuoteEnv).savings = 0
+    /\ QuoteClaimError(WrongQuoteScopeEnv) = "wrong-quote-scope"
+    /\ QuoteClaimError(WrongQuoteCurrencyEnv) = "wrong-quote-currency"
+    /\ QuoteClaimError(WrongQuoteUnitEnv) = "wrong-quote-unit"
+    /\ QuoteClaimError(WrongQuoteSubjectEnv) = "wrong-quote-subject"
+    /\ QuoteClaimError(NegativeQuoteEnv) = "invalid-quote-amount"
+    /\ QuoteClaimError(MissingScopeEnv) = "missing-dependency-scope"
+    /\ \A input \in {WrongQuoteScopeEnv, WrongQuoteCurrencyEnv,
+                       WrongQuoteUnitEnv, WrongQuoteSubjectEnv,
+                       NegativeQuoteEnv, MissingScopeEnv} :
+         /\ PublicResult(input).classification = "not-assessed"
+         /\ PublicResult(input).savings = 0
+
 NoUnverifiedPublication ==
     /\ \A input \in AllInputs :
          (Classify(input) # "priced" => SavingsOf(input) = 0)
+    /\ \A input \in AllInputs :
+         (Classify(input) = "priced" =>
+             (PublicResult(input).classification = "expired-unpriced"
+                 /\ PublicResult(input).savings = 0))
+    /\ \A input \in AllInputs : PublicResult(input).classification # "priced"
     /\ \A input \in AllInputs :
          (PublicResult(input).classification = "expired-unpriced"
              => PublicResult(input).savings = 0)
@@ -311,14 +395,17 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
-    /\ history[1] = PublicResult(ExpiredEnv)
-    /\ history[2] = PublicResult(ExpiredEnv)
-    /\ history[1] = history[2]
+    /\ Len(history) = 3
+    /\ history[1] = PublicResult(ValidCallerQuoteEnv)
     /\ history[1].classification = "expired-unpriced"
     /\ history[1].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ history[2] = PublicResult(WrongQuoteScopeEnv)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = PublicResult(ValidCallerQuoteEnv)
+    /\ history[3] = history[1]
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
     /\ publication = <<>>
 
 FailureWitness ==
