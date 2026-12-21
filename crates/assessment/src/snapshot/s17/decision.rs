@@ -1,5 +1,7 @@
 use super::kernel;
-pub(crate) use super::kernel::{EvidenceDecision, EvidenceSelection, TagReconciliation};
+pub(crate) use super::kernel::{EvidenceSelection, TagReconciliation};
+#[cfg(any(test, kani))]
+pub(crate) use super::kernel::EvidenceDecision;
 use inventory_core::inventory::{TagCoverage, TagSource};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -55,10 +57,7 @@ pub(crate) fn select_evidence_in_sweep(
     listing_observed_at_ms: i64,
     dedicated_observed_at_ms: i64,
 ) -> EvidenceSelection {
-    let dedicated_is_dedicated = match dedicated_source {
-        Some(source) => Some(source == TagSource::Dedicated),
-        None => None,
-    };
+    let dedicated_is_dedicated = dedicated_source.map(|source| source == TagSource::Dedicated);
     kernel::select_evidence_in_sweep(
         listing_source == TagSource::Inline,
         dedicated_is_dedicated,
@@ -68,6 +67,7 @@ pub(crate) fn select_evidence_in_sweep(
     )
 }
 
+#[cfg(any(test, kani))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (coverage == TagCoverage::Complete) ==> result == EvidenceDecision::Publish,
