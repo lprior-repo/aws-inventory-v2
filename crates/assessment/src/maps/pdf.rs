@@ -275,8 +275,11 @@ mod tests {
             .unwrap();
         assert!(publication.bytes().is_some_and(|bytes| bytes.len() > 1024));
         assert!(matches!(
-            publication.replace(&oversized, PdfLimits::new(1024, 2).unwrap()),
-            Err(PdfError::OutputLimitExceeded { limit: 1024 })
+            publication.replace(&oversized, PdfLimits::new(1024, 1).unwrap()),
+            Err(PdfError::PageLimitExceeded {
+                actual: 2,
+                limit: 1
+            })
         ));
         assert!(publication.bytes().is_none());
         publication.replace(&graph, PdfLimits::maximum()).unwrap();
