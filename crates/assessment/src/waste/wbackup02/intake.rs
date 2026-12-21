@@ -202,6 +202,8 @@ pub enum BackupIntakeError {
     AmbiguousResourceIdentity,
     #[error("classified monthly savings do not fit the ledger's USD-micros amount")]
     ClassifiedAmountOutOfRange,
+    #[error("backup intake arena state is inconsistent")]
+    ArenaInvariant,
 }
 
 /// Any rejected ledger fact, ambiguous identity, or same-identity conflict
@@ -261,7 +263,7 @@ impl<T> StableArena<T> {
         None
     }
 
-    fn push(&self, value: T) -> &T {
+    fn push(&self, value: T) -> Result<&T, BackupIntakeError> {
         let new_node = Box::new(StableNode {
             value,
             next: OnceLock::new(),
@@ -274,11 +276,13 @@ impl<T> StableArena<T> {
                     // BackupIntake is !Sync (its ledger is in RefCell), and
                     // record mutates the ledger before appending. No competing
                     // append can race this slot.
-                    let _ = link.set(new_node);
-                    return &link
+                    if link.set(new_node).is_err() {
+                        return Err(BackupIntakeError::ArenaInvariant);
+                    }
+                    return link
                         .get()
-                        .expect("the just-inserted arena node exists")
-                        .value;
+                        .map(|node| &node.value)
+                        .ok_or(BackupIntakeError::ArenaInvariant);
                 }
             }
         }
@@ -332,24 +336,22 @@ impl BackupIntake {
         self.log.borrow()
     }
 
-    fn budget(&self) -> Result<(), BackupIntakeError> {
-        if self.used.get() >= ARENA_LIMIT {
+    fn next_slot(&self) -> Result<usize, BackupIntakeError> {
+        let used = self.used.get();
+        if used >= ARENA_LIMIT {
             return Err(BackupIntakeError::Capacity { limit: ARENA_LIMIT });
         }
-        Ok(())
-    }
-
-    fn account_slot(&self) {
-        self.used.set(self.used.get() + 1);
+        used.checked_add(1)
+            .ok_or(BackupIntakeError::Capacity { limit: ARENA_LIMIT })
     }
 
     fn intern_key<'a>(&'a self, key: &ResourceKey) -> Result<&'a ResourceKey, BackupIntakeError> {
         if let Some(value) = self.keys.find(|owned| owned == key) {
             return Ok(value);
         }
-        self.budget()?;
-        let value = self.keys.push(key.clone());
-        self.account_slot();
+        let next_used = self.next_slot()?;
+        let value = self.keys.push(key.clone())?;
+        self.used.set(next_used);
         Ok(value)
     }
 
@@ -357,9 +359,9 @@ impl BackupIntake {
         if let Some(value) = self.sources.find(|owned| owned.as_slice() == source) {
             return Ok(value.as_slice());
         }
-        self.budget()?;
-        let value = self.sources.push(source.to_vec());
-        self.account_slot();
+        let next_used = self.next_slot()?;
+        let value = self.sources.push(source.to_vec())?;
+        self.used.set(next_used);
         Ok(value.as_slice())
     }
 
@@ -367,9 +369,9 @@ impl BackupIntake {
         if let Some(value) = self.ids.find(|owned| owned == id) {
             return Ok(value.as_str());
         }
-        self.budget()?;
-        let value = self.ids.push(id.to_owned());
-        self.account_slot();
+        let next_used = self.next_slot()?;
+        let value = self.ids.push(id.to_owned())?;
+        self.used.set(next_used);
         Ok(value.as_str())
     }
 
@@ -384,9 +386,9 @@ impl BackupIntake {
         {
             return Ok(finding);
         }
-        self.budget()?;
-        let finding = self.findings.push((key, *entry));
-        self.account_slot();
+        let next_used = self.next_slot()?;
+        let finding = self.findings.push((key, *entry))?;
+        self.used.set(next_used);
         Ok(&finding.1)
     }
 
@@ -713,6 +715,8 @@ pub enum BackupProjectionError {
     IdentityNotBound,
     #[error("savings amount text allocation failed")]
     Allocation,
+    #[error("savings decimal formatting invariant failed")]
+    DecimalInvariant,
 }
 
 /// The exact identity a projection serves: one rule for one subject at one
@@ -815,10 +819,17 @@ fn write_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionEr
     const MICROS_PER_USD: u64 = 1_000_000;
     const MAX_DIGITS: usize = 20;
     text.clear();
-    text.try_reserve_exact(MAX_DIGITS + 7)
+    let capacity = MAX_DIGITS
+        .checked_add(7)
+        .ok_or(BackupProjectionError::DecimalInvariant)?;
+    text.try_reserve_exact(capacity)
         .map_err(|_| BackupProjectionError::Allocation)?;
-    let whole = value / MICROS_PER_USD;
-    let fractional = value % MICROS_PER_USD;
+    let whole = value
+        .checked_div(MICROS_PER_USD)
+        .ok_or(BackupProjectionError::DecimalInvariant)?;
+    let fractional = value
+        .checked_rem(MICROS_PER_USD)
+        .ok_or(BackupProjectionError::DecimalInvariant)?;
     write_integer_decimal(text, whole)?;
     if fractional == 0 {
         return Ok(());
@@ -826,9 +837,20 @@ fn write_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionEr
     text.push('.');
     let mut divisor = 100_000;
     while divisor > 0 {
-        let digit = ((fractional / divisor) % 10) as u8;
-        text.push(char::from(b'0' + digit));
-        divisor /= 10;
+        let scaled = fractional
+            .checked_div(divisor)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        let digit = u32::try_from(
+            scaled
+                .checked_rem(10)
+                .ok_or(BackupProjectionError::DecimalInvariant)?,
+        )
+        .map_err(|_| BackupProjectionError::DecimalInvariant)?;
+        let character = char::from_digit(digit, 10).ok_or(BackupProjectionError::DecimalInvariant)?;
+        text.push(character);
+        divisor = divisor
+            .checked_div(10)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
     }
     while text.ends_with('0') {
         text.pop();
@@ -845,23 +867,33 @@ fn write_integer_decimal(text: &mut String, value: u64) -> Result<(), BackupProj
     let mut len = 0usize;
     let mut remaining = value;
     while remaining > 0 {
-        let digit = (remaining % 10) as u8;
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = b'0' + digit;
-        }
-        len += 1;
-        remaining /= 10;
+        let digit = u8::try_from(
+            remaining
+                .checked_rem(10)
+                .ok_or(BackupProjectionError::DecimalInvariant)?,
+        )
+        .map_err(|_| BackupProjectionError::DecimalInvariant)?;
+        let slot = reversed
+            .get_mut(len)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        *slot = b'0'
+            .checked_add(digit)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        len = len
+            .checked_add(1)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        remaining = remaining
+            .checked_div(10)
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
     }
     if len == 0 {
         text.push('0');
         return Ok(());
     }
-    for index in (0..len).rev() {
-        if let Some(byte) = reversed.get(index)
-            && let Some(character) = char::from_u32(u32::from(*byte))
-        {
-            text.push(character);
-        }
+    for byte in reversed.iter().take(len).rev() {
+        let character = char::from_u32(u32::from(*byte))
+            .ok_or(BackupProjectionError::DecimalInvariant)?;
+        text.push(character);
     }
     Ok(())
 }
@@ -886,6 +918,34 @@ mod tests {
     use super::*;
     use inventory_core::inventory::ResourceKey;
 
+    trait Must<T> {
+        fn must(self, reason: &str) -> T;
+    }
+
+    trait MustErr<E> {
+        fn must_err(self, reason: &str) -> E;
+    }
+
+    impl<T, E> MustErr<E> for Result<T, E> {
+        fn must_err(self, reason: &str) -> E {
+            assert!(self.is_err(), "{reason}");
+            match self {
+                Err(error) => error,
+                Ok(_) => std::process::abort(),
+            }
+        }
+    }
+
+    impl<T, E> Must<T> for Result<T, E> {
+        fn must(self, reason: &str) -> T {
+            assert!(self.is_ok(), "{reason}");
+            match self {
+                Ok(value) => value,
+                Err(_) => std::process::abort(),
+            }
+        }
+    }
+
     fn key() -> ResourceKey {
         resource_key(
             "123456789012",
@@ -893,7 +953,7 @@ mod tests {
             "AWS::Backup::RecoveryPoint",
             "rp-1",
         )
-        .expect("valid resource key")
+        .must("valid resource key")
     }
 
     fn observation<'a>(
@@ -926,13 +986,13 @@ mod tests {
     #[test]
     fn write_decimal_is_bounded_ascii_without_stale_leak() {
         let mut buffer = String::new();
-        write_decimal(&mut buffer, 0).expect("zero");
+        write_decimal(&mut buffer, 0).must("zero");
         assert_eq!(buffer, "0");
-        write_decimal(&mut buffer, 1_000_000).expect("million");
+        write_decimal(&mut buffer, 1_000_000).must("million");
         assert_eq!(buffer, "1000000");
-        write_decimal(&mut buffer, u64::MAX).expect("max");
+        write_decimal(&mut buffer, u64::MAX).must("max");
         assert_eq!(buffer, "18446744073709551615");
-        write_decimal(&mut buffer, 5).expect("small after max");
+        write_decimal(&mut buffer, 5).must("small after max");
         assert_eq!(buffer, "5");
     }
 
@@ -940,17 +1000,17 @@ mod tests {
     fn interning_reuses_stable_references_within_one_borrow() {
         let intake = BackupIntake::new();
         let key = key();
-        let first = intake.intern_key(&key).expect("intern") as *const ResourceKey;
-        let second = intake.intern_key(&key).expect("intern") as *const ResourceKey;
-        assert_eq!(first, second);
+        let first = intake.intern_key(&key).must("intern");
+        let second = intake.intern_key(&key).must("intern");
+        assert!(std::ptr::eq(first, second));
         let source = b"backup:DescribeRecoveryPoint".as_slice();
         let first_source = intake
             .intern_source(source)
-            .expect("intern source")
+            .must("intern source")
             .as_ptr();
         let second_source = intake
             .intern_source(source)
-            .expect("intern source")
+            .must("intern source")
             .as_ptr();
         assert_eq!(first_source, second_source);
     }
@@ -966,25 +1026,25 @@ mod tests {
                 observation(&key, 1, 1_000, Some(1_000)),
                 "wbackup02.current",
             )
-            .expect("publish");
+            .must("publish");
         let subject = recovery_point_subject_key(&key);
         let log = intake.log();
         let entry = log
             .entries()
             .iter()
             .find(|entry| entry.period() == 1 && entry.subject_key() == subject.as_slice())
-            .expect("ledger entry")
+            .must("ledger entry")
             .clone();
-        let first = intake.mirror_finding(&entry).expect("mirror") as *const Finding;
-        let second = intake.mirror_finding(&entry).expect("mirror") as *const Finding;
-        assert_eq!(first, second);
+        let first = intake.mirror_finding(&entry).must("mirror");
+        let second = intake.mirror_finding(&entry).must("mirror");
+        assert!(std::ptr::eq(first, second));
     }
 
     #[test]
     fn capacity_fails_closed() {
         let mut probe = BackupIntake::new();
         probe.used.set(ARENA_LIMIT);
-        let error = probe.intern_id("x").expect_err("over budget");
+        let error = probe.intern_id("x").must_err("over budget");
         assert_eq!(error, BackupIntakeError::Capacity { limit: ARENA_LIMIT });
     }
 
@@ -1000,14 +1060,14 @@ mod tests {
                 observation(&key, 1, 1_000, None),
                 "wbackup02.current",
             )
-            .expect("publish");
+            .must("publish");
         let subject = recovery_point_subject_key(&key);
         let log = intake.log();
         let entry = log
             .entries()
             .iter()
             .find(|entry| entry.period() == 1 && entry.subject_key() == subject.as_slice())
-            .expect("ledger entry");
+            .must("ledger entry");
         assert_eq!(entry.envelope().amount_basis(), AmountBasis::Absent);
         assert_eq!(entry.envelope().coverage_class(), CoverageClass::NoCoverage);
         assert_eq!(entry.envelope().reason_code(), ReasonCode::FieldAbsent);

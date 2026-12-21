@@ -1,5 +1,6 @@
-AssessmentWbackup02.edge.expect-violation.cfg	12	Error: Invariant NotReachedEdge is violated.
-AssessmentWbackup02.failure.expect-violation.cfg	12	Error: Invariant NotReachedFailure is violated.
-AssessmentWbackup02.happy.expect-violation.cfg	12	Error: Invariant NotReachedHappy is violated.
-AssessmentWbackup02.recovery.expect-violation.cfg	12	Error: Invariant NotReachedRecovery is violated.
-AssessmentWbackup02.scope-recovery.expect-violation.cfg	12	Error: Invariant NotReachedScopeRecovery is violated.
+# TLC status 12: each reachable witness intentionally violates its NotReached* invariant.
+AssessmentWbackup02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWbackup02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWbackup02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWbackup02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWbackup02.scope-recovery.expect-violation.cfg	12	Invariant NotReachedScopeRecovery is violated.

@@ -501,7 +501,7 @@ proptest! {
         window_margin in 0_i128..=365,
         expired_cost_threshold in 0_i128..=20_000_000_000,
         redundant_cost_threshold in 0_i128..=20_000_000_000,
-    ) {
+    ) -> Result<(), TestCaseError> {
         let policy = BackupPolicy {
             expiry_threshold_days: expiry_threshold,
             min_priced_monthly_cost: expired_cost_threshold,
@@ -519,14 +519,26 @@ proptest! {
             legal_hold: Some(false),
             vault_lock: Some(false),
             lifecycle_configured: Some(true),
-            days_since_expiry: Some(expiry_threshold + expiry_age_margin),
-            observed_window_days: Some(minimum_window + window_margin),
+            days_since_expiry: Some(
+                expiry_threshold
+                    .checked_add(expiry_age_margin)
+                    .ok_or_else(|| TestCaseError::fail("bounded expiry addition overflowed"))?,
+            ),
+            observed_window_days: Some(
+                minimum_window
+                    .checked_add(window_margin)
+                    .ok_or_else(|| TestCaseError::fail("bounded window addition overflowed"))?,
+            ),
             storage_bytes: Some(bytes),
             storage_rate_per_byte_month: Some(primary_rate),
             copy_storage_rate_per_byte_month: Some(copy_rate),
         };
-        let primary_cost = bytes * primary_rate;
-        let copy_cost = bytes * copy_rate;
+        let primary_cost = bytes
+            .checked_mul(primary_rate)
+            .ok_or_else(|| TestCaseError::fail("bounded primary cost overflowed"))?;
+        let copy_cost = bytes
+            .checked_mul(copy_rate)
+            .ok_or_else(|| TestCaseError::fail("bounded copy cost overflowed"))?;
         let expected_expired = if primary_cost > 0 && primary_cost >= expired_cost_threshold {
             Classification::Priced {
                 monthly_savings: primary_cost,
@@ -551,6 +563,7 @@ proptest! {
             expected_redundant,
             "redundant-copy check must price only copy-region storage"
         );
+        Ok(())
     }
 }
 

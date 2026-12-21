@@ -11,12 +11,34 @@ use inventory_assessment::waste::wbackup02::{
     BackupPolicy, CheckId, Classification, RecoveryPointEvidence, RecoveryPointKind,
 };
 
+trait Must<T> {
+    fn must(self, reason: &str) -> T;
+}
+
+impl<T, E> Must<T> for Result<T, E> {
+    fn must(self, _reason: &str) -> T {
+        match self {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        }
+    }
+}
+
+impl<T> Must<T> for Option<T> {
+    fn must(self, _reason: &str) -> T {
+        match self {
+            Some(value) => value,
+            None => std::process::abort(),
+        }
+    }
+}
+
 const SOURCE: &[u8] = b"backup:DescribeRecoveryPoint";
 const SECTION: &str = "wbackup02.current";
 
 #[derive(Clone, Copy)]
 struct BackupObservation<'a> {
-    rule_id: &'a [u8],
+    check: CheckId,
     rule_version: &'a [u8],
     resource: &'a inventory_core::inventory::ResourceKey,
     evidence_source: &'a [u8],
@@ -32,13 +54,7 @@ fn record_backup_observation<'a>(
     observation: BackupObservation<'_>,
     section_id: &str,
 ) -> Result<BackupIntakeOutcome, BackupIntakeError> {
-    let check = if observation.rule_id == BACKUP_RULE_ID {
-        CheckId::ExpiredRecoveryPoint
-    } else if observation.rule_id == REDUNDANT_BACKUP_RULE_ID {
-        CheckId::RedundantCrossRegionCopy
-    } else {
-        unreachable!("test helper only receives registered Backup rule IDs");
-    };
+    let check = observation.check;
     let (storage_bytes, storage_rate_per_byte_month, copy_storage_rate_per_byte_month) =
         match observation.monthly_savings_micros {
             Some(amount) => (Some(i128::from(amount)), Some(1), Some(1)),
@@ -79,13 +95,18 @@ fn record_backup_observation<'a>(
 }
 
 fn key() -> inventory_core::inventory::ResourceKey {
-    resource_key(
+    match resource_key(
         "123456789012",
         "us-east-1",
         "AWS::Backup::RecoveryPoint",
         "rp-1",
-    )
-    .expect("valid resource key")
+    ) {
+        Ok(key) => key,
+        Err(error) => {
+            assert!(false, "valid fixture resource key: {error}");
+            std::process::abort()
+        }
+    }
 }
 
 fn observation<'a>(
@@ -95,7 +116,7 @@ fn observation<'a>(
     micros: Option<u64>,
 ) -> BackupObservation<'a> {
     BackupObservation {
-        rule_id: BACKUP_RULE_ID,
+        check: CheckId::ExpiredRecoveryPoint,
         rule_version: BACKUP_RULE_VERSION,
         resource,
         evidence_source: SOURCE,
@@ -150,7 +171,7 @@ fn project<'a>(
     assert_eq!(recommendation.evidence_period(), period);
     Ok(recommendation
         .amount()
-        .expect("priced")
+        .must("priced")
         .as_str()
         .to_string())
 }
@@ -171,7 +192,7 @@ fn valid_observation_publishes_and_projects() {
     assert_eq!(outcome, Ok(BackupIntakeOutcome::Published));
     let id = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
-        project(&builder, &id, 1, "USD", SECTION).expect("priced"),
+        project(&builder, &id, 1, "USD", SECTION).must("priced"),
         "1"
     );
 }
@@ -205,7 +226,7 @@ fn same_subject_two_rules_project_their_own_amounts_only() {
     // distinct section publication.
     let sibling_source: &[u8] = b"backup:ListRecoveryPointsByBackupVault";
     let sibling = BackupObservation {
-        rule_id: SECOND_RULE_ID,
+        check: CheckId::RedundantCrossRegionCopy,
         evidence_source: sibling_source,
         evidence_reference: EvidenceReference::from_bytes([4u8; 32]),
         ..observation(&key, 1, 1_100, Some(600_000))
@@ -217,15 +238,15 @@ fn same_subject_two_rules_project_their_own_amounts_only() {
     let primary = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     let secondary = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
-        project(&builder, &primary, 1, "USD", SECTION).expect("primary priced"),
+        project(&builder, &primary, 1, "USD", SECTION).must("primary priced"),
         "1"
     );
     assert_eq!(
-        project(&builder, &secondary, 1, "USD", "wbackup02.sibling").expect("sibling priced"),
+        project(&builder, &secondary, 1, "USD", "wbackup02.sibling").must("sibling priced"),
         "0.6"
     );
     // The primary section must never carry the sibling rule's finding.
-    let section = builder.section(SECTION).expect("primary section");
+    let section = builder.section(SECTION).must("primary section");
     assert!(section.findings().iter().all(|finding| {
         finding.finding().rule_id() == BACKUP_RULE_ID
     }));
@@ -259,7 +280,7 @@ fn same_resource_id_across_accounts_is_ambiguous_and_fails_closed() {
         "AWS::Backup::RecoveryPoint",
         "rp-1",
     )
-    .expect("valid second resource key");
+    .must("valid second resource key");
     let intake = BackupIntake::new();
     let mut builder = ViewBuilder::new();
     assert_eq!(
@@ -279,7 +300,7 @@ fn same_resource_id_across_accounts_is_ambiguous_and_fails_closed() {
     );
     assert_eq!(second_account, Err(BackupIntakeError::AmbiguousResourceIdentity));
     assert_eq!(
-        builder.section(SECTION).expect("retired section").status(),
+        builder.section(SECTION).must("retired section").status(),
         SectionStatus::Unavailable
     );
 
@@ -295,7 +316,7 @@ fn same_resource_id_across_accounts_is_ambiguous_and_fails_closed() {
         Ok(BackupIntakeOutcome::Published)
     );
     let original = identity(&key_a, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 2);
-    assert_eq!(project(&builder, &original, 2, "USD", SECTION).expect("recovered original"), "0.6");
+    assert_eq!(project(&builder, &original, 2, "USD", SECTION).must("recovered original"), "0.6");
     let sibling = identity(&key_b, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
         project(&builder, &sibling, 1, "USD", SECTION),
@@ -324,10 +345,10 @@ fn duplicate_intake_reports_duplicate_and_mapping_still_projects() {
     );
     assert_eq!(second, Ok(BackupIntakeOutcome::Duplicate));
     let id = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    let section = builder.section(SECTION).expect("published duplicate section");
+    let section = builder.section(SECTION).must("published duplicate section");
     assert_eq!(section.findings().len(), 1);
     assert_eq!(
-        project(&builder, &id, 1, "USD", SECTION).expect("duplicate mapping"),
+        project(&builder, &id, 1, "USD", SECTION).must("duplicate mapping"),
         "0.5"
     );
 }
@@ -361,7 +382,7 @@ fn competing_amount_is_rejected_by_the_ledger() {
         "competing amount must be rejected, got {result:?}"
     );
     assert_eq!(
-        builder.section(SECTION).expect("conflicted section retired").status(),
+        builder.section(SECTION).must("conflicted section retired").status(),
         SectionStatus::Unavailable
     );
     let identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
@@ -397,7 +418,7 @@ fn failed_replacement_leaves_no_stale_current_price_and_recovery_republishes() {
     let rejected = record_backup_observation(&intake, &mut builder, stale, SECTION);
     assert!(rejected.is_err(), "invalid source must fail");
     let prior_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    let section = builder.section(SECTION).expect("unavailable section retained");
+    let section = builder.section(SECTION).must("unavailable section retained");
     assert_eq!(section.status(), SectionStatus::Unavailable);
     assert_eq!(
         project(&builder, &prior_identity, 1, "USD", SECTION),
@@ -422,7 +443,7 @@ fn failed_replacement_leaves_no_stale_current_price_and_recovery_republishes() {
     assert!(recovery.is_ok());
     let recovered_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
     assert_eq!(
-        project(&builder, &recovered_identity, 3, "USD", SECTION).expect("recovered"),
+        project(&builder, &recovered_identity, 3, "USD", SECTION).must("recovered"),
         "1.25"
     );
     let prior_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
@@ -461,7 +482,7 @@ fn ledger_survives_failed_view_update_for_recovery() {
     };
     assert!(record_backup_observation(&intake, &mut builder, rejected, SECTION).is_err());
     assert_eq!(
-        builder.section(SECTION).expect("section remains visible").status(),
+        builder.section(SECTION).must("section remains visible").status(),
         SectionStatus::Unavailable
     );
 
@@ -475,7 +496,7 @@ fn ledger_survives_failed_view_update_for_recovery() {
         Ok(BackupIntakeOutcome::Published)
     );
     let recovered = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
-    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("fresh recovery"), "0.000043");
+    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).must("fresh recovery"), "0.000043");
 }
 
 // ---- missing case ----
@@ -543,7 +564,7 @@ fn missing_expired_price_retires_current_claim_then_recovery_republishes() {
         Ok(BackupIntakeOutcome::Published)
     );
     let prior = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &prior, 1, "USD", SECTION).expect("priced"), "0.001");
+    assert_eq!(project(&builder, &prior, 1, "USD", SECTION).must("priced"), "0.001");
 
     assert_eq!(
         record_backup_observation(
@@ -572,15 +593,14 @@ fn missing_expired_price_retires_current_claim_then_recovery_republishes() {
         ),
         Err(BackupProjectionError::NoPricedAmount)
     );
-    let missing_finding = builder.section(SECTION).expect("missing-price section").findings()[0].finding();
-    assert_eq!(
-        missing_finding.envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Absent
-    );
-    assert_eq!(
-        missing_finding.envelope().coverage_class(),
-        inventory_assessment::evidence::fact::CoverageClass::NoCoverage
-    );
+    let missing_findings = builder.section(SECTION).must("missing-price section").findings();
+    assert!(missing_findings.first().is_some_and(|entry| {
+        let finding = entry.finding();
+        finding.envelope().amount_basis()
+            == inventory_assessment::evidence::fact::AmountBasis::Absent
+            && finding.envelope().coverage_class()
+                == inventory_assessment::evidence::fact::CoverageClass::NoCoverage
+    }));
 
     assert_eq!(
         record_backup_observation(
@@ -597,11 +617,12 @@ fn missing_expired_price_retires_current_claim_then_recovery_republishes() {
         Ok(BackupIntakeOutcome::Published)
     );
     let recovered = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
-    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("recovered"), "0.001");
-    assert_eq!(
-        builder.section(SECTION).expect("recovered section").findings()[0].finding().envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 1_000 }
-    );
+    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).must("recovered"), "0.001");
+    let recovered_findings = builder.section(SECTION).must("recovered section").findings();
+    assert!(recovered_findings.first().is_some_and(|entry| {
+        entry.finding().envelope().amount_basis()
+            == inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 1_000 }
+    }));
 }
 
 #[test]
@@ -641,7 +662,7 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
         )
     );
     let observe = |period, observed_at_ms, micros| BackupObservation {
-        rule_id: SECOND_RULE_ID,
+        check: CheckId::RedundantCrossRegionCopy,
         evidence_source: b"backup:ListRecoveryPointsByBackupVault",
         ..observation(&key, period, observed_at_ms, micros)
     };
@@ -660,7 +681,7 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
         Ok(BackupIntakeOutcome::Published)
     );
     let prior = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &prior, 1, "USD", REDUNDANT_SECTION).expect("priced"), "0.0006");
+    assert_eq!(project(&builder, &prior, 1, "USD", REDUNDANT_SECTION).must("priced"), "0.0006");
 
     assert_eq!(
         record_backup_observation(
@@ -688,15 +709,14 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
         ),
         Err(BackupProjectionError::NoPricedAmount)
     );
-    let missing_finding = builder.section(REDUNDANT_SECTION).expect("missing-price section").findings()[0].finding();
-    assert_eq!(
-        missing_finding.envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Absent
-    );
-    assert_eq!(
-        missing_finding.envelope().coverage_class(),
-        inventory_assessment::evidence::fact::CoverageClass::NoCoverage
-    );
+    let missing_findings = builder.section(REDUNDANT_SECTION).must("missing-price section").findings();
+    assert!(missing_findings.first().is_some_and(|entry| {
+        let finding = entry.finding();
+        finding.envelope().amount_basis()
+            == inventory_assessment::evidence::fact::AmountBasis::Absent
+            && finding.envelope().coverage_class()
+                == inventory_assessment::evidence::fact::CoverageClass::NoCoverage
+    }));
 
     assert_eq!(
         record_backup_observation(
@@ -713,13 +733,14 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
     );
     let recovered = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 3);
     assert_eq!(
-        project(&builder, &recovered, 3, "USD", REDUNDANT_SECTION).expect("recovered"),
+        project(&builder, &recovered, 3, "USD", REDUNDANT_SECTION).must("recovered"),
         "0.0006"
     );
-    assert_eq!(
-        builder.section(REDUNDANT_SECTION).expect("recovered section").findings()[0].finding().envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 600 }
-    );
+    let recovered_findings = builder.section(REDUNDANT_SECTION).must("recovered section").findings();
+    assert!(recovered_findings.first().is_some_and(|entry| {
+        entry.finding().envelope().amount_basis()
+            == inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 600 }
+    }));
 }
 
 #[test]
@@ -741,8 +762,8 @@ fn unpriced_finding_yields_no_recommendation() {
         current_savings_recommendation(&builder, &id, SECTION, &mut buffer, "USD", BillingPeriod::Monthly),
         Err(BackupProjectionError::NoPricedAmount)
     );
-    let section = builder.section(SECTION).expect("complete missing-price assessment");
-    let finding = section.findings().first().expect("missing-price finding").finding();
+    let section = builder.section(SECTION).must("complete missing-price assessment");
+    let finding = section.findings().first().must("missing-price finding").finding();
     assert_eq!(finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
     assert_eq!(finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
     assert_eq!(finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
@@ -847,7 +868,7 @@ fn adapter_does_not_change_generic_csv_matching() {
         SECTION,
     )
     .is_ok());
-    let section = builder.section(SECTION).expect("published");
+    let section = builder.section(SECTION).must("published");
     assert_eq!(section.status(), SectionStatus::Complete);
     assert_eq!(section.findings().len(), 1);
 }
@@ -876,15 +897,15 @@ fn intake_output_reaches_savings_csv_with_exact_current_finding() {
         "USD",
         BillingPeriod::Monthly,
     )
-    .expect("current bound recommendation");
+    .must("current bound recommendation");
     let view = builder.finish();
     let accounts = [];
     let resources = [];
     let contacts = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(&view, &policy).expect("share-safe report");
+    let safe = share_view(&view, &policy).must("share-safe report");
     let csv = encode_savings_csv(&view, &safe, &[recommendation])
-        .expect("genuine savings CSV projection");
+        .must("genuine savings CSV projection");
     assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,1.234567,USD,monthly,known\r\n"));
 }
 // ---- classification stays coherent with the adapter ----
@@ -920,7 +941,7 @@ fn classified_record_api_derives_identity_and_amount_from_classifier() {
         1,
         1_000,
         SECTION,
-    ).expect("record classified evidence");
+    ).must("record classified evidence");
     assert_eq!(result.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(result.check(), CheckId::ExpiredRecoveryPoint);
     assert_eq!(result.classification(), Classification::Priced { monthly_savings: 1_000 });
@@ -928,9 +949,9 @@ fn classified_record_api_derives_identity_and_amount_from_classifier() {
     assert_eq!(result.evidence().storage_rate_per_byte_month, Some(10));
     assert_eq!(result.resource(), &key);
     assert_eq!(result.period(), 1);
-    let findings = builder.section(SECTION).expect("published section").findings();
+    let findings = builder.section(SECTION).must("published section").findings();
     assert_eq!(findings.len(), 1);
-    let finding = findings[0].finding();
+    let finding = findings.first().must("finding exists").finding();
     assert_eq!(finding.rule_id(), BACKUP_RULE_ID);
     assert_eq!(
         finding.envelope().amount_basis(),
@@ -972,7 +993,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
         31,
         31_000,
         "wbackup02.missing-window",
-    ).expect("publish missing-window observation");
+    ).must("publish missing-window observation");
     let absent_window = inventory_assessment::waste::wbackup02::classify(
         CheckId::ExpiredRecoveryPoint,
         missing_window,
@@ -997,7 +1018,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
         inventory_assessment::waste::wbackup02::NotAssessedReason::MissingObservationWindow
     ));
     assert_eq!(missing.period(), 31);
-    let missing_finding = builder.section("wbackup02.missing-window").expect("published missing result").findings()[0].finding();
+    let missing_finding = builder.section("wbackup02.missing-window").must("published missing result").findings().first().must("finding exists").finding();
     assert_eq!(missing_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
     assert_eq!(missing_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
     assert_eq!(missing_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
@@ -1017,7 +1038,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
         32,
         32_000,
         "wbackup02.excluded",
-    ).expect("publish excluded observation");
+    ).must("publish excluded observation");
     let excluded_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 32);
     assert_eq!(
         project(&builder, &excluded_identity, 32, "USD", "wbackup02.excluded"),
@@ -1032,7 +1053,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
         inventory_assessment::waste::wbackup02::ExclusionReason::LegalHold
     ));
     assert_eq!(excluded.period(), 32);
-    let excluded_finding = builder.section("wbackup02.excluded").expect("published excluded result").findings()[0].finding();
+    let excluded_finding = builder.section("wbackup02.excluded").must("published excluded result").findings().first().must("finding exists").finding();
     assert_eq!(excluded_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
     assert_eq!(excluded_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
     assert_eq!(excluded_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
@@ -1133,7 +1154,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
             71_000,
             expired_section,
         )
-        .expect("publish exact-threshold expired point");
+        .must("publish exact-threshold expired point");
     assert_eq!(
         first_expired.classification(),
         Classification::Priced { monthly_savings: 100 }
@@ -1152,7 +1173,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
             71_000,
             expired_section,
         )
-        .expect("deduplicate exact-threshold expired point");
+        .must("deduplicate exact-threshold expired point");
     assert_eq!(
         duplicate_expired.intake_outcome(),
         BackupIntakeOutcome::Duplicate
@@ -1160,7 +1181,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
     assert_eq!(
         builder
             .section(expired_section)
-            .expect("expired section")
+            .must("expired section")
             .findings()
             .len(),
         1
@@ -1180,7 +1201,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
             71_000,
             redundant_section,
         )
-        .expect("publish exact-threshold redundant copy");
+        .must("publish exact-threshold redundant copy");
     assert_eq!(
         first_redundant.classification(),
         Classification::Priced { monthly_savings: 100 }
@@ -1202,7 +1223,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
             71_000,
             redundant_section,
         )
-        .expect("deduplicate exact-threshold redundant copy");
+        .must("deduplicate exact-threshold redundant copy");
     assert_eq!(
         duplicate_redundant.intake_outcome(),
         BackupIntakeOutcome::Duplicate
@@ -1210,7 +1231,7 @@ fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
     assert_eq!(
         builder
             .section(redundant_section)
-            .expect("redundant section")
+            .must("redundant section")
             .findings()
             .len(),
         1
@@ -1250,7 +1271,7 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
         1,
         1_000,
         section,
-    ).expect("publish redundant-copy assessment");
+    ).must("publish redundant-copy assessment");
     assert_eq!(priced.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(priced.check(), CheckId::RedundantCrossRegionCopy);
     assert_eq!(
@@ -1262,7 +1283,7 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
     assert_eq!(priced.evidence(), evidence);
     assert_eq!(priced.resource(), &key);
     assert_eq!(priced.period(), 1);
-    let priced_finding = builder.section(section).expect("priced section").findings()[0].finding();
+    let priced_finding = builder.section(section).must("priced section").findings().first().must("finding exists").finding();
     assert_eq!(priced_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
     assert_eq!(
         priced_finding.envelope().amount_basis(),
@@ -1284,7 +1305,7 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
         2,
         2_000,
         section,
-    ).expect("publish missing-rate assessment");
+    ).must("publish missing-rate assessment");
     assert_eq!(missing.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(missing.check(), CheckId::RedundantCrossRegionCopy);
     assert_eq!(missing.classification(), Classification::NotAssessed(
@@ -1293,7 +1314,7 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
     assert_eq!(missing.evidence(), missing_rate);
     assert_eq!(missing.resource(), &key);
     assert_eq!(missing.period(), 2);
-    let missing_finding = builder.section(section).expect("missing-rate section").findings()[0].finding();
+    let missing_finding = builder.section(section).must("missing-rate section").findings().first().must("finding exists").finding();
     assert_eq!(missing_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
     assert_eq!(missing_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
     assert_eq!(missing_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
@@ -1322,7 +1343,7 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
         3,
         3_000,
         section,
-    ).expect("recover redundant-copy assessment");
+    ).must("recover redundant-copy assessment");
     assert_eq!(recovered.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(recovered.check(), CheckId::RedundantCrossRegionCopy);
     assert_eq!(
@@ -1336,10 +1357,10 @@ fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
     assert_eq!(recovered.period(), 3);
     let recovered_identity = identity(&key, REDUNDANT_BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
     assert_eq!(
-        project(&builder, &recovered_identity, 3, "USD", section).expect("recovered savings"),
+        project(&builder, &recovered_identity, 3, "USD", section).must("recovered savings"),
         "0.0006"
     );
-    let recovered_finding = builder.section(section).expect("recovered section").findings()[0].finding();
+    let recovered_finding = builder.section(section).must("recovered section").findings().first().must("finding exists").finding();
     assert_eq!(recovered_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
     assert_eq!(
         recovered_finding.envelope().amount_basis(),
@@ -1384,7 +1405,7 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
         Ok(BackupIntakeOutcome::Published)
     );
     let old = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &old, 1, "USD", SECTION).expect("priced"), "0.001");
+    assert_eq!(project(&builder, &old, 1, "USD", SECTION).must("priced"), "0.001");
 
     let rejected = intake.record_classified(
         &mut builder,
@@ -1400,7 +1421,7 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
     );
     assert!(matches!(rejected, Err(BackupIntakeError::Fact(_))));
     assert_eq!(
-        builder.section(SECTION).expect("retired section").status(),
+        builder.section(SECTION).must("retired section").status(),
         SectionStatus::Unavailable
     );
     assert_eq!(
@@ -1425,7 +1446,7 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
         Ok(BackupIntakeOutcome::Published)
     );
     let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
-    assert_eq!(project(&builder, &current, 3, "USD", SECTION).expect("recovered"), "0.001");
+    assert_eq!(project(&builder, &current, 3, "USD", SECTION).must("recovered"), "0.001");
     assert_eq!(
         project(
             &builder,
@@ -1447,15 +1468,15 @@ fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
         "USD",
         BillingPeriod::Monthly,
     )
-    .expect("recovered classified recommendation");
+    .must("recovered classified recommendation");
     let view = builder.finish();
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
     )
-    .expect("share-safe report");
+    .must("share-safe report");
     let csv = encode_savings_csv(&view, &safe, &[recommendation])
-        .expect("classified recommendation reaches savings CSV");
+        .must("classified recommendation reaches savings CSV");
     assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,0.001,USD,monthly,known\r\n"));
 }
 
@@ -1537,13 +1558,14 @@ fn usd_micros_input_is_rendered_as_decimal_dollars_in_current_csv() {
         Ok(BackupIntakeOutcome::Published)
     );
     let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    let finding = builder.section(SECTION).expect("published").findings()[0].finding();
-    assert_eq!(
-        finding.envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Gross {
-            usd_micros: 1_000_000,
-        }
-    );
+    let findings = builder.section(SECTION).must("published").findings();
+    assert_eq!(findings.len(), 1);
+    assert!(findings.first().is_some_and(|entry| {
+        entry.finding().envelope().amount_basis()
+            == inventory_assessment::evidence::fact::AmountBasis::Gross {
+                usd_micros: 1_000_000,
+            }
+    }));
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &builder,
@@ -1553,9 +1575,9 @@ fn usd_micros_input_is_rendered_as_decimal_dollars_in_current_csv() {
         "USD",
         BillingPeriod::Monthly,
     )
-    .expect("current classifier result");
+    .must("current classifier result");
     assert_eq!(
-        recommendation.amount().expect("USD amount").as_str(),
+        recommendation.amount().must("USD amount").as_str(),
         "1"
     );
     let view = builder.finish();
@@ -1563,8 +1585,8 @@ fn usd_micros_input_is_rendered_as_decimal_dollars_in_current_csv() {
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
     )
-    .expect("share-safe report");
-    let csv = encode_savings_csv(&view, &safe, &[recommendation]).expect("savings CSV");
+    .must("share-safe report");
+    let csv = encode_savings_csv(&view, &safe, &[recommendation]).must("savings CSV");
     assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,1,USD,monthly,known\r\n"));
 }
 
