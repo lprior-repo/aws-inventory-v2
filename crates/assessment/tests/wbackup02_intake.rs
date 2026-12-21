@@ -37,7 +37,7 @@ fn record_backup_observation<'a>(
     } else if observation.rule_id == REDUNDANT_BACKUP_RULE_ID {
         CheckId::RedundantCrossRegionCopy
     } else {
-        return Err(BackupIntakeError::UnsupportedRuleId);
+        unreachable!("test helper only receives registered Backup rule IDs");
     };
     let (storage_bytes, storage_rate_per_byte_month, copy_storage_rate_per_byte_month) =
         match observation.monthly_savings_micros {
@@ -976,7 +976,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     let missing_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 31);
     assert_eq!(
         project(&builder, &missing_identity, 31, "USD", "wbackup02.missing-window"),
-        Err(BackupProjectionError::MissingAmount)
+        Err(BackupProjectionError::NoPricedAmount)
     );
     assert_eq!(missing.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(missing.check(), CheckId::ExpiredRecoveryPoint);
@@ -1006,7 +1006,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     let excluded_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 32);
     assert_eq!(
         project(&builder, &excluded_identity, 32, "USD", "wbackup02.excluded"),
-        Err(BackupProjectionError::MissingAmount)
+        Err(BackupProjectionError::NoPricedAmount)
     );
     assert_eq!(excluded.intake_outcome(), BackupIntakeOutcome::Published);
     assert_eq!(excluded.check(), CheckId::ExpiredRecoveryPoint);
@@ -1020,6 +1020,136 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     assert_eq!(excluded_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
     assert_eq!(excluded_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
     assert_eq!(excluded_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
+}
+
+#[test]
+fn classified_redundant_consumer_preserves_typed_results_through_recovery() {
+    let key = key();
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let section = "wbackup02.redundant-classified";
+    let evidence = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: Some(2),
+        copy_region_dr_role: Some(false),
+        copy_region_inventory_complete: Some(true),
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(45),
+        observed_window_days: Some(31),
+        storage_bytes: Some(100),
+        storage_rate_per_byte_month: Some(10),
+        copy_storage_rate_per_byte_month: Some(6),
+    };
+    let priced = intake.record_classified(
+        &mut builder,
+        CheckId::RedundantCrossRegionCopy,
+        evidence,
+        BackupPolicy::aws_default(),
+        &key,
+        b"backup:ListRecoveryPointsByBackupVault",
+        EvidenceReference::from_bytes([41; 32]),
+        1,
+        1_000,
+        section,
+    ).expect("publish redundant-copy assessment");
+    assert_eq!(priced.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(priced.check(), CheckId::RedundantCrossRegionCopy);
+    assert_eq!(
+        priced.classification(),
+        Classification::Priced {
+            monthly_savings: 600,
+        }
+    );
+    assert_eq!(priced.evidence(), evidence);
+    assert_eq!(priced.resource(), &key);
+    assert_eq!(priced.period(), 1);
+    let priced_finding = builder.section(section).expect("priced section").findings()[0].finding();
+    assert_eq!(priced_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
+    assert_eq!(
+        priced_finding.envelope().amount_basis(),
+        inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 600 }
+    );
+
+    let missing_rate = RecoveryPointEvidence {
+        copy_storage_rate_per_byte_month: None,
+        ..evidence
+    };
+    let missing = intake.record_classified(
+        &mut builder,
+        CheckId::RedundantCrossRegionCopy,
+        missing_rate,
+        BackupPolicy::aws_default(),
+        &key,
+        b"backup:ListRecoveryPointsByBackupVault",
+        EvidenceReference::from_bytes([42; 32]),
+        2,
+        2_000,
+        section,
+    ).expect("publish missing-rate assessment");
+    assert_eq!(missing.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(missing.check(), CheckId::RedundantCrossRegionCopy);
+    assert_eq!(missing.classification(), Classification::NotAssessed(
+        inventory_assessment::waste::wbackup02::NotAssessedReason::MissingStorageRate
+    ));
+    assert_eq!(missing.evidence(), missing_rate);
+    assert_eq!(missing.resource(), &key);
+    assert_eq!(missing.period(), 2);
+    let missing_finding = builder.section(section).expect("missing-rate section").findings()[0].finding();
+    assert_eq!(missing_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
+    assert_eq!(missing_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
+    assert_eq!(missing_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
+    let missing_identity = identity(&key, REDUNDANT_BACKUP_RULE_ID, BACKUP_RULE_VERSION, 2);
+    let mut amount = String::new();
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &missing_identity,
+            section,
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(BackupProjectionError::NoPricedAmount)
+    );
+
+    let recovered = intake.record_classified(
+        &mut builder,
+        CheckId::RedundantCrossRegionCopy,
+        evidence,
+        BackupPolicy::aws_default(),
+        &key,
+        b"backup:ListRecoveryPointsByBackupVault",
+        EvidenceReference::from_bytes([43; 32]),
+        3,
+        3_000,
+        section,
+    ).expect("recover redundant-copy assessment");
+    assert_eq!(recovered.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(recovered.check(), CheckId::RedundantCrossRegionCopy);
+    assert_eq!(
+        recovered.classification(),
+        Classification::Priced {
+            monthly_savings: 600,
+        }
+    );
+    assert_eq!(recovered.evidence(), evidence);
+    assert_eq!(recovered.resource(), &key);
+    assert_eq!(recovered.period(), 3);
+    let recovered_identity = identity(&key, REDUNDANT_BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
+    assert_eq!(
+        project(&builder, &recovered_identity, 3, "USD", section).expect("recovered savings"),
+        "0.0006"
+    );
+    let recovered_finding = builder.section(section).expect("recovered section").findings()[0].finding();
+    assert_eq!(recovered_finding.rule_id(), REDUNDANT_BACKUP_RULE_ID);
+    assert_eq!(
+        recovered_finding.envelope().amount_basis(),
+        inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 600 }
+    );
 }
 
 #[test]
