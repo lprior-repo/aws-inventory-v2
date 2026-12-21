@@ -63,6 +63,7 @@ pub enum Unit {
     MonthlyThroughput,
     FixedFee,
     Bytes,
+    VcpuHours,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
