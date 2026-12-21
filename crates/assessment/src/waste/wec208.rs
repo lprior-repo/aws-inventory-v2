@@ -410,9 +410,10 @@ pub struct PublicationRequest<'a> {
 /// Assess and publish a batch through the canonical finding log and CSV
 /// encoder. Each row is evaluated independently and replaces only its own
 /// (check, subject) identity. Period bindings are preflighted before any valid
-/// row is published. A mismatched row records a missing-period result for its
-/// identity before returning the mismatch error; earlier valid rows are not
-/// partially published and stale priced evidence is not left selected.
+/// row is published. A newer mismatched observation records a missing-period
+/// result for its identity before returning the mismatch error; a stale
+/// mismatch is rejected without replacing newer evidence. Earlier valid rows
+/// are not partially published.
 pub fn publish_batch<'a>(
     requests: &[PublicationRequest<'a>],
     log: &mut FindingLog,
@@ -452,10 +453,12 @@ pub fn publish_batch<'a>(
     Ok(output)
 }
 
-/// Assess and publish one ID through the canonical finding log. A publication
-/// period mismatch records a missing-period result for that identity before
-/// returning the error, so it cannot leave previously selected priced evidence
-/// active. A strictly newer valid observation can recover that result.
+/// Assess and publish one ID through the canonical finding log. A newer
+/// publication period mismatch records a missing-period result for that
+/// identity before returning the error, so it cannot leave previously selected
+/// priced evidence active. A stale mismatched observation returns the mismatch
+/// error without replacing newer evidence. A strictly newer valid observation
+/// can recover an invalidated result.
 pub fn publish<'a>(
     id: CheckId,
     evidence: &'a Evidence<'a>,
@@ -567,11 +570,28 @@ fn invalidate_mislabeled_observation<'a>(
     coverage_period: u64,
     log: &mut FindingLog,
 ) -> Result<(), PublicationError> {
+    let prior_observed_at = log
+        .entries()
+        .iter()
+        .find(|finding| {
+            finding.rule_id() == id.finding_rule_id()
+                && finding.rule_version() == b"1"
+                && finding.subject_key() == evidence.subject_key.as_bytes()
+                && finding.period() == coverage_period
+        })
+        .map(|finding| finding.envelope().observed_at_ms());
+    let Some(prior_observed_at) = prior_observed_at else {
+        return Ok(());
+    };
+    if observation.observed_at_ms <= prior_observed_at {
+        return Ok(());
+    }
     let mut unknown = *evidence;
     unknown.coverage_period = None;
     observation.period = coverage_period;
     match publish(id, &unknown, observation, log) {
-        Ok(_) | Err(PublicationError::DuplicateObservation(_)) => Ok(()),
+        Ok(_) | Err(PublicationError::DuplicateObservation(_))
+        | Err(PublicationError::Fact(FactError::RevokedObservation)) => Ok(()),
         Err(error) => Err(error),
     }
 }

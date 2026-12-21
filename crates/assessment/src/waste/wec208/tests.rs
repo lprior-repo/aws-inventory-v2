@@ -420,16 +420,31 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     let invalidated = log.entries()[0];
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
-    assert_eq!(invalidated.envelope().coverage_class(), CoverageClass::NoCoverage);
-    assert_eq!(invalidated.envelope().reason_code(), ReasonCode::FieldAbsent);
-    assert_eq!(invalidated.envelope().next_action(), NextAction::CollectMissing);
     assert_eq!(
-        invalidated.selected_provenance().evidence_reference().as_bytes(),
+        invalidated.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        invalidated.envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        invalidated.envelope().next_action(),
+        NextAction::CollectMissing
+    );
+    assert_eq!(
+        invalidated
+            .selected_provenance()
+            .evidence_reference()
+            .as_bytes(),
         &[2; 32]
     );
     assert_eq!(invalidated.provenance().len(), 2);
     assert!(invalidated.provenance().iter().any(|source| {
-        source.observation().amount_basis() == (AmountBasis::Gross { usd_micros: 144_000_000 })
+        source.observation().amount_basis()
+            == (AmountBasis::Gross {
+                usd_micros: 144_000_000,
+            })
     }));
 
     let recovered = publish_batch(
@@ -450,7 +465,9 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     assert_eq!(log.len(), 1);
     assert!(matches!(
         log.entries()[0].envelope().amount_basis(),
-        AmountBasis::Gross { usd_micros: 144_000_000 }
+        AmountBasis::Gross {
+            usd_micros: 144_000_000
+        }
     ));
 
     // The valid row preceding a mismatched row is not published; the mismatch
@@ -482,19 +499,37 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     let invalidated = log.entries()[0];
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
-    assert_eq!(invalidated.envelope().coverage_class(), CoverageClass::NoCoverage);
-    assert_eq!(invalidated.envelope().reason_code(), ReasonCode::FieldAbsent);
-    assert_eq!(invalidated.envelope().next_action(), NextAction::CollectMissing);
     assert_eq!(
-        invalidated.selected_provenance().evidence_reference().as_bytes(),
+        invalidated.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        invalidated.envelope().reason_code(),
+        ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        invalidated.envelope().next_action(),
+        NextAction::CollectMissing
+    );
+    assert_eq!(
+        invalidated
+            .selected_provenance()
+            .evidence_reference()
+            .as_bytes(),
         &[5; 32]
     );
-    assert!(!invalidated.provenance().iter().any(|source| {
-        source.observation().evidence_reference().as_bytes() == &[4; 32]
-    }));
-    assert!(invalidated.provenance().iter().any(|source| {
-        source.observation().evidence_reference().as_bytes() == &[1; 32]
-    }));
+    assert!(
+        !invalidated
+            .provenance()
+            .iter()
+            .any(|source| { source.observation().evidence_reference().as_bytes() == &[4; 32] })
+    );
+    assert!(
+        invalidated
+            .provenance()
+            .iter()
+            .any(|source| { source.observation().evidence_reference().as_bytes() == &[1; 32] })
+    );
 
     let batch_recovery = publish_batch(
         &[PublicationRequest {
@@ -512,8 +547,50 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     assert!(batch_recovery.contains("flagged_priced"));
     assert!(matches!(
         log.entries()[0].envelope().amount_basis(),
-        AmountBasis::Gross { usd_micros: 144_000_000 }
+        AmountBasis::Gross {
+            usd_micros: 144_000_000
+        }
     ));
+
+    let stale_baseline = log.entries()[0];
+    let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
+    let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
+    publish(instance_id, &instance, publication(10, 10), &mut log).unwrap();
+    let unrelated_baseline = *log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == instance_id.finding_rule_id())
+        .unwrap();
+    let mut stale_mismatch = publication(11, 2);
+    stale_mismatch.period = 202611;
+    assert_eq!(
+        publish(id, &valid, stale_mismatch, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.len(), 2);
+    assert!(log.entries().contains(&stale_baseline));
+    assert!(log.entries().contains(&unrelated_baseline));
+    let still_selected = log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == id.finding_rule_id())
+        .unwrap();
+    assert_eq!(still_selected.envelope().observed_at_ms(), 6);
+    assert!(matches!(
+        still_selected.envelope().amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 144_000_000
+        }
+    ));
+    assert!(
+        !still_selected
+            .provenance()
+            .iter()
+            .any(|source| { source.evidence_reference().as_bytes() == &[11; 32] })
+    );
 
     let instance = evidence(
         &resource,
@@ -523,9 +600,11 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     );
     let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
     let mut instance_log = FindingLog::new();
-    assert!(publish(instance_id, &instance, publication(7, 7), &mut instance_log)
-        .unwrap()
-        .is_some());
+    assert!(
+        publish(instance_id, &instance, publication(7, 7), &mut instance_log)
+            .unwrap()
+            .is_some()
+    );
     let mut instance_mismatch = publication(8, 8);
     instance_mismatch.period = 202611;
     assert_eq!(
@@ -555,8 +634,83 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     assert!(instance_recovery.contains("flagged_priced"));
     assert!(matches!(
         instance_log.entries()[0].envelope().amount_basis(),
-        AmountBasis::Gross { usd_micros: 144_000_000 }
+        AmountBasis::Gross {
+            usd_micros: 144_000_000
+        }
     ));
+}
+
+#[test]
+fn stale_mislabeled_observation_is_rejected_without_replacing_newer_findings() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+    let compute = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
+    let compute_id = CheckId::ComputePlanUnscopedCoverage;
+    let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
+    let mut log = FindingLog::new();
+
+    publish(compute_id, &compute, publication(1, 1), &mut log).unwrap();
+    let mut newer_mismatch = publication(2, 2);
+    newer_mismatch.period = 202611;
+    assert_eq!(
+        publish(compute_id, &compute, newer_mismatch, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(
+        log.entries()[0].envelope().amount_basis(),
+        AmountBasis::Absent
+    );
+    let recovered = publish(compute_id, &compute, publication(3, 3), &mut log)
+        .unwrap()
+        .unwrap();
+    assert!(recovered.contains("flagged_priced"));
+    publish(instance_id, &instance, publication(4, 4), &mut log).unwrap();
+    let before = *log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == compute_id.finding_rule_id())
+        .unwrap();
+    let unrelated = *log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == instance_id.finding_rule_id())
+        .unwrap();
+
+    let mut stale = publication(5, 2);
+    stale.period = 202611;
+    assert_eq!(
+        publish(compute_id, &compute, stale, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.len(), 2);
+    assert!(log.entries().contains(&before));
+    assert!(log.entries().contains(&unrelated));
+    let retained = log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == compute_id.finding_rule_id())
+        .unwrap();
+    assert_eq!(retained.envelope().observed_at_ms(), 3);
+    assert!(matches!(
+        retained.envelope().amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 144_000_000
+        }
+    ));
+    assert!(
+        !retained
+            .provenance()
+            .iter()
+            .any(|source| source.evidence_reference().as_bytes() == &[5; 32])
+    );
 }
 
 #[test]
