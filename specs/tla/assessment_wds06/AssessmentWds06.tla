@@ -131,27 +131,60 @@ Classify(input) ==
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 
-Result(input) ==
+RawResult(input) ==
     [classification |-> Classify(input),
      savings |-> PricedSavings(input),
      input |-> input]
 
+PublicSuccess(input) ==
+    [classification |-> Classify(input),
+     savings |-> PricedSavings(input),
+     input |-> input,
+     error |-> "none"]
+
+PublicError(kind, input) ==
+    [classification |-> Classify(input),
+     savings |-> 0,
+     input |-> input,
+     error |-> kind]
+
+ErrorKinds == {"finding-rule-mismatch", "not-priced", "unpriced"}
+
+\* The raw classifier can reject a missing rate, but the public row resolves
+\* required quotes first and therefore returns Unpriced before classification.
+Project(input) ==
+    IF ~EvidenceMatchesFinding(input)
+    THEN PublicError("finding-rule-mismatch", input)
+    ELSE IF ~QuantitiesValid(input) \/ input.db.lookback <= 0
+         THEN PublicError("not-priced", input)
+    ELSE IF ~RatesNonNegative(input)
+         THEN PublicError("unpriced", input)
+    ELSE IF ~RatesPresent(input)
+         THEN PublicError("unpriced", input)
+    ELSE IF Classify(input) # "priced"
+         THEN PublicError("not-priced", input)
+    ELSE PublicSuccess(input)
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> Input("", DbInstance("current", FALSE, 0, 0),
                      Rates(MissingRate, MissingRate, MissingRate, MissingRate),
-                     "", "", DbInstance("current", FALSE, 0, 0))]
+                     "", "", DbInstance("current", FALSE, 0, 0)),
+     error |-> "none"]
 
+PublicDomain ==
+    {NoResult} \cup {PublicSuccess(i) : i \in AllInputs}
+        \cup {PublicError(kind, i) : kind \in ErrorKinds, i \in AllInputs}
+
+\* failure is one atomic batch; happy, edge and recovery are independent rows.
+\* The repeated happy input is not a same-batch deduplication witness.
 Calls ==
     CASE Scenario = "happy" -> <<PremiumInput, PreviousInput, PremiumInput>>
       [] Scenario = "failure" -> <<PremiumInput, NoPremiumInput, ShrunkIntervalInput>>
       [] Scenario = "edge" -> <<PreviousInput, CurrentInput, UnobservedInput>>
       [] Scenario = "recovery" -> <<MissingLookbackInput, ZeroLookbackInput, PreviousInput>>
 CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
-
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
 
@@ -167,18 +200,24 @@ Init ==
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
-    /\ IF call < CallLimit
-       THEN /\ phase' = "ready"
-            /\ call' = call + 1
-       ELSE /\ phase' = "done"
+    /\ LET projected == Project(Calls[call])
+       IN /\ public_result' = projected
+          /\ consumer_result' = projected
+          /\ history' = Append(history, projected)
+          /\ publication' = IF Scenario = "failure"
+                            THEN <<>>
+                            ELSE IF (projected.error = "none"
+                                     /\ projected.classification = "priced")
+                                 THEN <<projected.savings>>
+                                 ELSE <<>>
+    /\ IF (Scenario = "failure" /\ projected.error # "none")
+       THEN /\ phase' = "done"
             /\ call' = call
+       ELSE IF call < CallLimit
+            THEN /\ phase' = "ready"
+                 /\ call' = call + 1
+            ELSE /\ phase' = "done"
+                 /\ call' = call
 
 Terminal ==
     /\ phase = "done"
@@ -193,9 +232,9 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
+    /\ public_result \in PublicDomain
+    /\ consumer_result \in PublicDomain
+    /\ history \in Seq(PublicDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..500000} \cup {<<>>}
 
@@ -256,18 +295,28 @@ PricedSavingsEqualsDelta ==
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = Project(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ RawResult(NoPremiumInput).classification = "not-assessed"
+    /\ Project(NoPremiumInput).error = "unpriced"
+    /\ Project(NoPremiumInput).classification = "not-assessed"
+    /\ Project(NoPremiumInput).savings = 0
+    /\ Project(NoCurrentInput).error = "unpriced"
+    /\ Project(PremiumInput).error = "none"
+    /\ Project(PreviousWithoutPremiumInput).error = "none"
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ ((public_result.error # "none"
+         \/ public_result.classification # "priced") => publication = <<>>)
+    /\ ((public_result.error = "none"
+         /\ public_result.classification = "priced")
+        => publication = <<public_result.savings>>)
+    /\ (Scenario = "failure" => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==
@@ -275,10 +324,10 @@ HappyWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(PremiumInput)
+    /\ history[1] = Project(PremiumInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Hours * 60
-    /\ history[2] = Result(PreviousInput)
+    /\ history[2] = Project(PreviousInput)
     /\ history[2].classification = "priced"
     /\ history[2].savings = Hours * (300 - 120)
     /\ history[3] = history[1]
@@ -289,19 +338,17 @@ HappyWitness ==
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(history) = 3
-    /\ history[1] = Result(PremiumInput)
+    /\ call = 2
+    /\ Len(history) = 2
+    /\ history[1] = Project(PremiumInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Hours * 60
-    /\ history[2] = Result(NoPremiumInput)
+    /\ history[2] = Project(NoPremiumInput)
+    /\ history[2].error = "unpriced"
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ history[3] = Result(ShrunkIntervalInput)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
-    /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
     /\ publication = <<>>
 
 EdgeWitness ==
@@ -309,13 +356,15 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(PreviousInput)
+    /\ history[1] = Project(PreviousInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Hours * (300 - 120)
-    /\ history[2] = Result(CurrentInput)
+    /\ history[2] = Project(CurrentInput)
+    /\ history[2].error = "not-priced"
     /\ history[2].classification = "not-eligible"
     /\ history[2].savings = 0
-    /\ history[3] = Result(UnobservedInput)
+    /\ history[3] = Project(UnobservedInput)
+    /\ history[3].error = "not-priced"
     /\ history[3].classification = "not-eligible"
     /\ history[3].savings = 0
     /\ Delta(PreviousInput) >= Threshold
@@ -328,13 +377,16 @@ RecoveryWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(MissingLookbackInput)
+    /\ history[1] = Project(MissingLookbackInput)
+    /\ history[1].error = "not-priced"
     /\ history[1].classification = "not-assessed"
     /\ history[1].savings = 0
-    /\ history[2] = Result(ZeroLookbackInput)
+    /\ history[2] = Project(ZeroLookbackInput)
+    /\ history[2].error = "not-priced"
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ history[3] = Result(PreviousInput)
+    /\ history[3] = Project(PreviousInput)
+    /\ history[3].error = "none"
     /\ history[3].classification = "priced"
     /\ history[3].savings = Hours * (300 - 120)
     /\ public_result = history[3]

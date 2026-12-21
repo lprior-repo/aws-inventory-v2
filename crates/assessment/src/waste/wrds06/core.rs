@@ -243,6 +243,88 @@ pub fn checked_spread_product(hours: i128, previous: i128, current: i128) -> Opt
     }
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(
+    check: u8,
+    lookback: Option<i128[@lookback_value]>[@lookback_present],
+    running: Option<i128[@running_value]>[@running_present],
+    extended: bool,
+    generation: u8,
+    base: Option<i128[@base_value]>[@base_present],
+    premium: Option<i128[@premium_value]>[@premium_present],
+    previous: Option<i128[@previous_value]>[@previous_present],
+    current: Option<i128[@current_value]>[@current_present],
+    threshold: i128
+) -> (
+    u8[
+        if (running_present && running_value < 0)
+            || (lookback_present && lookback_value < 0) { 10 }
+        else if !lookback_present { 13 }
+        else if lookback_value == 0 { 14 }
+        else if lookback_present && running_present && running_value > lookback_value { 14 }
+        else if (base_present && base_value < 0)
+            || (premium_present && premium_value < 0)
+            || (previous_present && previous_value < 0)
+            || (current_present && current_value < 0) { 11 }
+        else if !running_present { 12 }
+        else if check == 0 {
+            if !extended { 2 }
+            else if !base_present { 15 }
+            else if !premium_present { 16 }
+            else if i128::MIN <= running_value * premium_value
+                && running_value * premium_value <= i128::MAX
+                && running_value * premium_value > 0
+                && running_value * premium_value >= threshold { 0 }
+            else if i128::MIN <= running_value * premium_value
+                && running_value * premium_value <= i128::MAX { 1 }
+            else { 19 }
+        } else {
+            if generation != 1 { 2 }
+            else if !previous_present { 17 }
+            else if !current_present { 18 }
+            else if i128::MIN <= previous_value - current_value
+                && previous_value - current_value <= i128::MAX
+                && i128::MIN <= running_value * (previous_value - current_value)
+                && running_value * (previous_value - current_value) <= i128::MAX
+                && running_value * (previous_value - current_value) > 0
+                && running_value * (previous_value - current_value) >= threshold { 0 }
+            else if i128::MIN <= previous_value - current_value
+                && previous_value - current_value <= i128::MAX
+                && i128::MIN <= running_value * (previous_value - current_value)
+                && running_value * (previous_value - current_value) <= i128::MAX { 1 }
+            else { 19 }
+        }
+    ],
+    i128[
+        if check == 0 {
+            if extended && lookback_present && running_present
+                && 0 <= lookback_value && 0 <= running_value
+                && lookback_value != 0 && running_value <= lookback_value
+                && (!base_present || 0 <= base_value)
+                && (!premium_present || 0 <= premium_value)
+                && (!previous_present || 0 <= previous_value)
+                && (!current_present || 0 <= current_value)
+                && base_present && premium_present
+                && i128::MIN <= running_value * premium_value
+                && running_value * premium_value <= i128::MAX
+            { running_value * premium_value } else { 0 }
+        } else {
+            if generation == 1 && lookback_present && running_present
+                && 0 <= lookback_value && 0 <= running_value
+                && lookback_value != 0 && running_value <= lookback_value
+                && (!base_present || 0 <= base_value)
+                && (!premium_present || 0 <= premium_value)
+                && (!previous_present || 0 <= previous_value)
+                && (!current_present || 0 <= current_value)
+                && previous_present && current_present
+                && i128::MIN <= previous_value - current_value
+                && previous_value - current_value <= i128::MAX
+                && i128::MIN <= running_value * (previous_value - current_value)
+                && running_value * (previous_value - current_value) <= i128::MAX
+            { running_value * (previous_value - current_value) } else { 0 }
+        }
+    ]
+)))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, lookback, running, extended, generation,
