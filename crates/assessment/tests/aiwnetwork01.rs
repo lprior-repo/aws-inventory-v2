@@ -1,15 +1,16 @@
-#[path = "networking_cost/support.rs"]
-mod support;
-
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_assessment::ops::networking_cost::NetworkingEvidence;
+use inventory_assessment::prices::p01::DecimalScaled;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p06::{ComponentRateSpec, NetworkingComponent, NetworkingResource};
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
@@ -34,15 +35,134 @@ use inventory_assessment::waste::wnetwork01::{
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{
-    AccountId, EpochMillis, Observation, OperationId, Region, ResourceId, ScopeKey, ScopeOutcome,
-    ServiceId,
+    AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceId, ResourceKey,
+    ScopeKey, ScopeOutcome, ServiceId,
 };
 use inventory_core::record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use sha2::{Digest, Sha256};
-use support::*;
+type FixtureResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+struct Fixtures {
+    region: Region,
+    instant: PriceInstant,
+}
+
+impl Fixtures {
+    fn new() -> FixtureResult<Self> {
+        Ok(Self {
+            region: Region::parse("us-east-1")?,
+            instant: PriceInstant::parse("2025-06-01T00:00:00Z")?,
+        })
+    }
+
+    fn resource(&self, kind: &str) -> FixtureResult<ResourceKey> {
+        Ok(ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: self.region.clone(),
+            kind: Kind::parse(kind)?,
+            id: ResourceId::parse("net-prod")?,
+        })
+    }
+
+    fn instant(&self) -> PriceInstant {
+        self.instant
+    }
+
+    fn index(&self) -> FixtureResult<PriceIndex> {
+        let products = serde_json::json!({
+            "NAT-SKU": {"sku": "NAT-SKU", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonNAT"}},
+            "EIP-SKU": {"sku": "EIP-SKU", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2"}},
+            "EP-SKU": {"sku": "EP-SKU", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonVPC"}},
+            "LB-SKU": {"sku": "LB-SKU", "attributes": {"regionCode": "us-east-1", "servicecode": "AWSAppELB"}}
+        });
+        let terms = serde_json::json!({
+            "NAT-SKU": {"NAT-SKU.T1": {"sku": "NAT-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"NAT-SKU.T1.SharedRate": {"rateCode": "NAT-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.045"}}}}},
+            "EIP-SKU": {"EIP-SKU.T1": {"sku": "EIP-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"EIP-SKU.T1.SharedRate": {"rateCode": "EIP-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.005"}}}}}
+        });
+        let offers = serde_json::to_vec(&serde_json::json!({
+            "formatVersion": "v1.0",
+            "publicationDate": "2026-03-01T00:00:00Z",
+            "products": products,
+            "terms": {"OnDemand": terms}
+        }))?;
+        Ok(ingest_offer_file(
+            inventory_fleet_core::Partition::Aws,
+            self.region.clone(),
+            &offers,
+        )?)
+    }
+}
+
+fn ensure(condition: bool, message: &'static str) -> FixtureResult<()> {
+    if condition { Ok(()) } else { Err(message.into()) }
+}
+
+fn ensure_eq<T: std::fmt::Debug + PartialEq>(
+    left: T,
+    right: T,
+    message: &'static str,
+) -> FixtureResult<()> {
+    ensure(left == right, message)
+}
+
+fn hours(value: &str) -> FixtureResult<DecimalScaled> {
+    Ok(DecimalScaled::parse(value)?)
+}
+
+const HOUR_SCALE: i128 = 10_000_000_000;
+const REGION: &str = "us-east-1";
+const EIP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
+const NAT_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonNAT")];
+const EP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonVPC")];
+const LB_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AWSAppELB")];
+
+fn spec<'a>(
+    component: NetworkingComponent,
+    sku: &'a str,
+    service_code: &'a str,
+    dimensions: &'a [(&'a str, &'a str)],
+    rate_code: &'a str,
+) -> ComponentRateSpec<'a> {
+    ComponentRateSpec {
+        component,
+        sku,
+        service_code,
+        dimensions,
+        dimension_code: rate_code,
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
+    }
+}
+
+fn all_specs<'a>() -> [ComponentRateSpec<'a>; 4] {
+    [
+        spec(NetworkingComponent::PublicIpv4, "EIP-SKU", "AmazonEC2", &EIP_DIMS, "EIP-SKU.T1.SharedRate"),
+        spec(NetworkingComponent::NatGateway, "NAT-SKU", "AmazonNAT", &NAT_DIMS, "NAT-SKU.T1.SharedRate"),
+        spec(NetworkingComponent::VpcEndpoint, "EP-SKU", "AmazonVPC", &EP_DIMS, "EP-SKU.T1.SharedRate"),
+        spec(NetworkingComponent::LoadBalancer, "LB-SKU", "AWSAppELB", &LB_DIMS, "LB-SKU.T1.SharedRate"),
+    ]
+}
+
+fn networking_evidence<'a>(
+    resource: &'a ResourceKey,
+    resources: &'a [NetworkingResource<'a>],
+    components: &'a [ComponentRateSpec<'a>; 4],
+    at: PriceInstant,
+) -> NetworkingEvidence<'a> {
+    NetworkingEvidence {
+        resource,
+        resources,
+        components,
+        bytes_spec: None,
+        variable_bytes: None,
+        ownership: inventory_assessment::ops::networking_cost::AddressOwnership::Unattested,
+        at,
+    }
+}
 
 const INTERVAL: Interval = Interval {
     start_ms: 1_748_649_600_000,
@@ -52,6 +172,7 @@ const INTERVAL: Interval = Interval {
 const SUBJECT: u64 = 41;
 const HEADER_ONLY_SAVINGS_CSV: &str = "account,amount,currency,period,coverage\r\n";
 const ROUTE_TABLE_KIND: &str = "AWS::EC2::RouteTable";
+const NETWORK_EVIDENCE_SOURCE: &[u8] = b"ec2://network-observation";
 
 fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn std::error::Error>> {
     Ok(RuntimeCatalog::from_bytes(include_bytes!(
@@ -129,7 +250,7 @@ fn with_nat_inventory<T>(
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![AccountId::parse("123456789012")?],
-        regions: vec![Region::parse(support::REGION)?],
+        regions: vec![Region::parse(REGION)?],
         services: vec![ServiceId::parse("ec2")?],
         operations: operations
             .iter()
@@ -146,7 +267,7 @@ fn with_nat_inventory<T>(
         .map(|operation| {
             Ok(ScopeCoverage::new(
                 AccountId::parse("123456789012")?,
-                Region::parse(support::REGION)?,
+                Region::parse(REGION)?,
                 ServiceId::parse("ec2")?,
                 OperationId::parse(operation)?,
                 if *operation == "DescribeRouteTables" {
@@ -182,6 +303,13 @@ fn inventory_nat_decision(
         |inventory| {
             let direct = assess_deployed_with_inventory(index, catalog, inventory, input)?;
             let decisions = assess_batch_with_inventory(index, catalog, inventory, &[input])?;
+            if direct == Decision::NoMatch {
+                ensure(
+                    decisions.is_empty(),
+                    "batch omits an explicit non-match decision",
+                )?;
+                return Ok(direct);
+            }
             let decision = decisions
                 .into_iter()
                 .next()
@@ -256,7 +384,7 @@ fn route_table_observation(
 fn scope_key(operation: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let scope = ScopeKey::new(
         AccountId::parse("123456789012")?,
-        Region::parse(support::REGION)?,
+        Region::parse(REGION)?,
         ServiceId::parse("ec2")?,
         OperationId::parse(operation)?,
         None,
@@ -349,7 +477,6 @@ fn network_inventory_snapshot(
 fn report_view<'a>(
     findings: &'a [&'a Finding],
     keys: &'a [ResourceKey],
-    source: &'a [u8],
     observed_at_ms: u64,
 ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
     let mut coverage = Vec::new();
@@ -359,12 +486,36 @@ fn report_view<'a>(
             key,
             Eligibility::Eligible,
             true,
-            source,
+            NETWORK_EVIDENCE_SOURCE,
         ));
     }
-    let source_links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
+    let source_links: Vec<_> = keys
+        .iter()
+        .map(|key| (key, NETWORK_EVIDENCE_SOURCE))
+        .collect();
+    let mut bindings = Vec::new();
+    bindings.try_reserve_exact(findings.len())?;
+    for finding in findings {
+        let resource_kind = if finding.rule_id()
+            == stable_id(CheckId::UnassociatedElasticIp).as_bytes()
+        {
+            "AWS::EC2::EIP"
+        } else if finding.rule_id() == stable_id(CheckId::NatWithoutRouteReferences).as_bytes() {
+            "AWS::EC2::NatGateway"
+        } else {
+            return Err("finding rule has no network resource mapping".into());
+        };
+        let resource = keys
+            .iter()
+            .find(|key| {
+                key.kind.as_str() == resource_kind
+                    && key.id.as_str().as_bytes() == finding.subject_key()
+            })
+            .ok_or("finding subject has no resource coverage")?;
+        bindings.push(FindingResourceBinding::new(finding, resource));
+    }
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
+    builder.add_section_with_finding_resources(SectionInput {
         id: "network",
         status: SectionStatus::Complete,
         findings,
@@ -382,12 +533,12 @@ fn report_view<'a>(
         source_links: &source_links,
         scope_explanations: &[],
         observed_at_ms,
-    })?;
+    }, &bindings)?;
     Ok(builder.finish())
 }
 
-fn network_finding<'a>(
-    key: &'a ResourceKey,
+fn network_finding(
+    key: &ResourceKey,
     check: CheckId,
     observed_at_ms: u64,
     amount: i128,
@@ -408,7 +559,7 @@ fn network_finding<'a>(
         rule.as_bytes(),
         b"1",
         key.id.as_str().as_bytes(),
-        b"ec2://network-observation",
+        NETWORK_EVIDENCE_SOURCE,
         EvidenceReference::from_bytes(*key.digest().as_bytes()),
         observed_at_ms,
         envelope,
@@ -483,7 +634,7 @@ fn deployed<'a>(
         subject_id,
         subject_resource: resource,
         evidence: identity(evidence, resource),
-        networking: support::evidence(resource, resources, specs, None, None, at),
+        networking: networking_evidence(resource, resources, specs, at),
         price_source: Some(Source::AwsPriceIndex),
         price_provenance: Some(Provenance::Observed),
     }
@@ -606,12 +757,10 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
     let mismatched_networking = DeployedNetwork {
         subject_resource: &other_resource,
         evidence: identity(nat_input.evidence, &other_resource),
-        networking: support::evidence(
+        networking: networking_evidence(
             &other_resource,
             &nat_resources,
             &specs,
-            None,
-            None,
             fixtures.instant(),
         ),
         ..nat_input
@@ -970,12 +1119,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     other_resource.id = ResourceId::parse("net-other")?;
     let mismatched_resource = DeployedNetwork {
         subject_resource: &other_resource,
-        networking: support::evidence(
+        networking: networking_evidence(
             &other_resource,
             &resources,
             &specs,
-            None,
-            None,
             fixtures.instant(),
         ),
         ..input
@@ -1037,12 +1184,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     let mismatched_subject_for_later_resource = DeployedNetwork {
         subject_id: stable_resource_subject_id(&resource),
         subject_resource: &resource,
-        networking: support::evidence(
+        networking: networking_evidence(
             &later_resource,
             &resources,
             &specs,
-            None,
-            None,
             fixtures.instant(),
         ),
         ..deployed(
@@ -1130,15 +1275,18 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         .split_first()
         .ok_or("two batch results were expected")?;
     let second = second.first().ok_or("two batch results were expected")?;
+    let first_subject = subject_of(first).ok_or("first batch decision has no subject")?;
+    let second_subject = subject_of(second).ok_or("second batch decision has no subject")?;
+    ensure_eq(first_subject < second_subject, true, "subjects are sorted numerically")?;
     ensure_eq(
-        subject_of(first),
-        Some(stable_resource_subject_id(&resource)),
-        "sorted first subject",
+        [first_subject, second_subject].contains(&stable_resource_subject_id(&resource)),
+        true,
+        "batch preserves the first resource subject",
     )?;
     ensure_eq(
-        subject_of(second),
-        Some(later_subject),
-        "sorted second subject",
+        [first_subject, second_subject].contains(&later_subject),
+        true,
+        "batch preserves the later resource subject",
     )?;
     Ok(())
 }
@@ -1172,7 +1320,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     )?;
     let findings = [&finding];
     let keys = [resource.to_owned()];
-    let view = report_view(&findings, &keys, b"eip-protection-fixture", observed_at)?;
+    let view = report_view(&findings, &keys, observed_at)?;
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
@@ -1295,7 +1443,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     )?;
     let findings = [&finding];
     let keys = [resource.to_owned()];
-    let view = report_view(&findings, &keys, b"nat-protection-fixture", observed_at)?;
+    let view = report_view(&findings, &keys, observed_at)?;
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
@@ -1579,7 +1727,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     )?;
     let findings = [&eip_finding, &nat_finding];
     let keys = [eip_resource.to_owned(), nat_resource.to_owned()];
-    let view = report_view(&findings, &keys, b"network-fixture", observed_at)?;
+    let view = report_view(&findings, &keys, observed_at)?;
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),

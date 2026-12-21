@@ -235,6 +235,7 @@ pub enum UnpricedReason {
     AmbiguousDimension,
     AmbiguousRate,
     UnmatchedDimensions,
+    UnrecognizedReason,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,9 +507,9 @@ fn dependency_scope_complete(scope: DependencyScope) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == source_matches_policy_spec(check, source)))]
-fn source_matches_policy(_check: CheckId, source: Source) -> bool {
+fn source_matches_policy(check: CheckId, source: Source) -> bool {
     matches!(
-        (_check, source),
+        (check, source),
         (CheckId::UnassociatedElasticIp, Source::Ec2Addresses)
             | (CheckId::NatWithoutRouteReferences, Source::Ec2NatGateways)
     )
@@ -516,9 +517,9 @@ fn source_matches_policy(_check: CheckId, source: Source) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == kind_matches_policy_spec(check, kind)))]
-fn kind_matches_policy(_check: CheckId, kind: NetworkKind) -> bool {
+fn kind_matches_policy(check: CheckId, kind: NetworkKind) -> bool {
     matches!(
-        (_check, kind),
+        (check, kind),
         (CheckId::UnassociatedElasticIp, NetworkKind::ElasticIp)
             | (CheckId::NatWithoutRouteReferences, NetworkKind::NatGateway)
     )
