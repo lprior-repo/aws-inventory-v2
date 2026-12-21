@@ -7,6 +7,8 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -1221,6 +1223,88 @@ fn each_subject_id_pair_appears_once_across_duplicate_evidence() -> Result<(), B
     assert_eq!(items[0].check, CheckId::UnderusedIo2Iops);
     assert!(matches!(items[0].disposition, Disposition::Finding { .. }));
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xE0B5_0401),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_ebs_report_prices_only_each_policy_component(
+        p95 in 1i128..=10_000,
+        excess_iops in 1i128..=10_000,
+        provisioned_gib in 1i128..=500,
+    ) {
+        let region = Region::parse("us-east-1").expect("fixed region");
+        let index = indexed_prices();
+        let iops_target = (p95 * 5 + 3) / 4;
+        let io2 = VolumeEvidence {
+            volume_id: VolumeId("vol-property-io2-webs04"),
+            volume_type: VolumeType::Io2,
+            state: VolumeState::InUse,
+            provisioned_gib: Some(100),
+            provisioned_iops: Some(iops_target + excess_iops),
+            observed_iops_p95: Some(UtilizationObservation {
+                p95,
+                window_complete_30d: true,
+            }),
+            unattached_days: None,
+            protection: ProtectionState::Unprotected,
+        };
+        let gp3 = VolumeEvidence {
+            volume_id: VolumeId("vol-property-gp3-webs04"),
+            volume_type: VolumeType::Gp3,
+            state: VolumeState::Available,
+            provisioned_gib: Some(provisioned_gib),
+            provisioned_iops: None,
+            observed_iops_p95: None,
+            unattached_days: Some(7),
+            protection: ProtectionState::Unprotected,
+        };
+        let io2_savings_micros = excess_iops;
+        let gp3_savings_micros = provisioned_gib * 8;
+        let findings = [
+            report_fixture(
+                CheckId::UnderusedIo2Iops,
+                io2.volume_id,
+                AmountBasis::Gross { usd_micros: u64::try_from(io2_savings_micros).expect("bounded amount") },
+            ).expect("valid io2 report fixture"),
+            report_fixture(
+                CheckId::UnmountedProvisionedCapacity,
+                gp3.volume_id,
+                AmountBasis::Gross { usd_micros: u64::try_from(gp3_savings_micros).expect("bounded amount") },
+            ).expect("valid gp3 report fixture"),
+        ];
+        let keys = [
+            resource_key_for(io2.volume_id.0).expect("valid io2 identity"),
+            resource_key_for(gp3.volume_id.0).expect("valid gp3 identity"),
+        ];
+        let view = batch_view(&findings, &keys, SectionStatus::Complete, SOURCE)
+            .expect("valid report view");
+        let safe = safe_report(&view, true).expect("share-safe report");
+        let report = evaluate_webs04_report_csv(
+            &[
+                ebs_volume(io2, "us-east-1"),
+                ebs_volume(gp3, "us-east-1"),
+            ],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &view,
+            &safe,
+        ).expect("both fixed-index quotes resolve");
+        let expected = format!(
+            "{SAVINGS_CSV_HEADER}123456789012,{}.{:06},USD,monthly,known\r\n123456789012,{}.{:06},USD,monthly,known\r\n",
+            io2_savings_micros / 1_000_000,
+            io2_savings_micros % 1_000_000,
+            gp3_savings_micros / 1_000_000,
+            gp3_savings_micros % 1_000_000,
+        );
+        prop_assert_eq!(report, expected);
+    }
 }
 
 #[test]
