@@ -109,7 +109,15 @@ fn quote<'a>(
     region: &'a Region,
     currency: Currency,
 ) -> StackPriceEvidence<'a> {
-    quote_for(STACK_ID, RESOURCE_ID, "lambda", SERVICE, index, region, currency)
+    quote_for(
+        STACK_ID,
+        RESOURCE_ID,
+        "lambda",
+        SERVICE,
+        index,
+        region,
+        currency,
+    )
 }
 
 fn monthly_usage(quantity: UsageQuantity) -> MonthlyUsage {
@@ -220,15 +228,23 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
     );
     let mut assessment_boundary = quote(&index, &region, Currency::USD);
-    assessment_boundary.monthly_usage = Some(MonthlyUsage::new(
-        valid.quantity(),
-        PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
-        PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
-    ).expect("calendar month is complete"));
+    assessment_boundary.monthly_usage = Some(
+        MonthlyUsage::new(
+            valid.quantity(),
+            PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
+            PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
+        )
+        .expect("calendar month is complete"),
+    );
     assessment_boundary.assessment_at = PriceInstant::parse("2026-12-31T23:59:59Z")
         .expect("assessment instant precedes full month's end");
     assert_eq!(
-        consume(&[record(93, stack_evidence(Some(false)), Some(assessment_boundary))])[0].classification,
+        consume(&[record(
+            93,
+            stack_evidence(Some(false)),
+            Some(assessment_boundary)
+        )])[0]
+            .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
     );
 }
@@ -247,7 +263,12 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
         Currency::USD,
     );
     assert_eq!(
-        consume(&[record(35, stack_evidence(Some(false)), Some(wrong_resource_service_quote))])[0].classification,
+        consume(&[record(
+            35,
+            stack_evidence(Some(false)),
+            Some(wrong_resource_service_quote)
+        )])[0]
+            .classification,
         Classification::NotAssessed(NotAssessedReason::WrongService)
     );
     let priced_record = record(
@@ -433,13 +454,18 @@ fn public_assessment_collapses_retained_duplicates_and_recovers_cleanup_at_thres
             stack_id: STACK_ID,
             resource_id: RESOURCE_ID,
             check: CheckId::SandboxStackExpiredCleanup,
-            classification: Classification::Priced { monthly_savings: 1000 },
+            classification: Classification::Priced {
+                monthly_savings: 1000
+            },
         }]
     );
 
     let rejected = record(
         40,
-        StackEvidence { status: None, ..stack_evidence(Some(false)) },
+        StackEvidence {
+            status: None,
+            ..stack_evidence(Some(false))
+        },
         good.price,
     );
     assert_eq!(
@@ -468,7 +494,9 @@ fn public_assessment_collapses_retained_duplicates_and_recovers_cleanup_at_thres
             stack_id: STACK_ID,
             resource_id: RESOURCE_ID,
             check: CheckId::SandboxStackExpiredCleanup,
-            classification: Classification::Priced { monthly_savings: 1000 },
+            classification: Classification::Priced {
+                monthly_savings: 1000
+            },
         }]
     );
 
@@ -512,13 +540,11 @@ proptest! {
         evidence.age_days = Some(age_days);
         let mut priced = quote(&index, &region, Currency::USD);
         let quantity = i128::from(monthly_cents) * 10_000;
-        priced.monthly_usage = Some(monthly_usage(
-            UsageQuantity::new(
-                Unit::Requests,
-                DecimalScaled::parse(&quantity.to_string()).expect("bounded quantity is valid"),
-            )
-            .expect("fixture quantity is nonnegative"),
-        ));
+        let scaled = DecimalScaled::parse(&quantity.to_string())
+            .map_err(|error| TestCaseError::fail(format!("bounded quantity is invalid: {error:?}")))?;
+        let quantity = UsageQuantity::new(Unit::Requests, scaled)
+            .map_err(|error| TestCaseError::fail(format!("fixture quantity is invalid: {error:?}")))?;
+        priced.monthly_usage = Some(monthly_usage(quantity));
         let first = record(50, evidence, Some(priced));
         let second = record(51, evidence, Some(priced));
 
@@ -639,7 +665,12 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         Currency::USD,
     );
     assert_eq!(
-        consume(&[record(26, stack_evidence(Some(false)), Some(unrelated_resource_quote))])[0].classification,
+        consume(&[record(
+            26,
+            stack_evidence(Some(false)),
+            Some(unrelated_resource_quote)
+        )])[0]
+            .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let unrelated_stack_quote = quote_for(
@@ -652,7 +683,12 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         Currency::USD,
     );
     assert_eq!(
-        consume(&[record(27, stack_evidence(Some(false)), Some(unrelated_stack_quote))])[0].classification,
+        consume(&[record(
+            27,
+            stack_evidence(Some(false)),
+            Some(unrelated_stack_quote)
+        )])[0]
+            .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut wrong_unit = quote(&index, &region, Currency::USD);
@@ -671,19 +707,22 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
     conflicting_resource.resource_id = "arn:aws:lambda:us-east-1:123456789012:function:other";
     assert_eq!(
         consume(&[good, conflicting_resource]),
-        vec![Assessment {
-            subject: 21,
-            stack_id: STACK_ID,
-            resource_id: RESOURCE_ID,
-            check: CheckId::SandboxStackExpiredCleanup,
-            classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
-        }, Assessment {
-            subject: 21,
-            stack_id: STACK_ID,
-            resource_id: RESOURCE_ID,
-            check: CheckId::SandboxStackExpiredRetained,
-            classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
-        }]
+        vec![
+            Assessment {
+                subject: 21,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredCleanup,
+                classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+            },
+            Assessment {
+                subject: 21,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredRetained,
+                classification: Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+            }
+        ]
     );
     let active = record(
         21,
@@ -725,7 +764,10 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
     assert_eq!(recovered[0].check, CheckId::SandboxStackExpiredCleanup);
     assert_eq!(recovered[0].stack_id, STACK_ID);
     assert_eq!(recovered[0].resource_id, RESOURCE_ID);
-    assert_eq!(recovered[0].classification, Classification::Priced {
-        monthly_savings: 2500
-    });
+    assert_eq!(
+        recovered[0].classification,
+        Classification::Priced {
+            monthly_savings: 2500
+        }
+    );
 }

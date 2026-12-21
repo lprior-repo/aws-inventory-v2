@@ -334,7 +334,11 @@ impl MonthlyUsage {
         if !is_calendar_month(start, end) {
             return Err(NotAssessedReason::InvalidUsagePeriod);
         }
-        Ok(Self { quantity, start, end })
+        Ok(Self {
+            quantity,
+            start,
+            end,
+        })
     }
 }
 
@@ -469,9 +473,14 @@ fn is_calendar_month(
 #[cfg(not(inventory_verus))]
 fn arn_scope(value: &str) -> Option<(&str, &str, &str, &str, &str)> {
     let mut parts = value.splitn(6, ':');
-    let (Some("arn"), Some(partition), Some(service), Some(region), Some(account), Some(resource)) =
-        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
-    else {
+    let (Some("arn"), Some(partition), Some(service), Some(region), Some(account), Some(resource)) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
         return None;
     };
     if service == "cloudformation" && !resource.starts_with("stack/") {
@@ -597,8 +606,8 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
         at: quote.assessment_at,
         tier: 0,
     };
-    let priced = price_item_quantity(quote.index, query, monthly_quantity).map_err(
-        |error| match error {
+    let priced =
+        price_item_quantity(quote.index, query, monthly_quantity).map_err(|error| match error {
             ItemPricingError::Selection(ItemRateError::Unpriced(
                 UnpricedReason::CurrencyAbsent,
             )) => NotAssessedReason::WrongCurrency,
@@ -619,8 +628,7 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
             | ItemPricingError::Tiered(_)
             | ItemPricingError::UnsupportedRate
             | ItemPricingError::Calculation(_) => NotAssessedReason::InvalidQuote,
-        },
-    )?;
+        })?;
     let source_date = priced.source().source_date();
     let quoted_date = quote.assessment_at.date();
     let age = ordinal_day(quoted_date) - ordinal_day(source_date);
@@ -643,21 +651,25 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
     let mut out = Vec::new();
     for row in policy {
         for (index, first) in records.iter().enumerate() {
-            if records[..index]
+            if records
                 .iter()
+                .take(index)
                 .any(|record| record.subject == first.subject)
             {
                 continue;
             }
-            let conflicting = records[index + 1..]
+            let conflicting = records
                 .iter()
+                .skip(index + 1)
                 .filter(|record| record.subject == first.subject)
-                .any(|record| record.stack_id != first.stack_id
-                    || record.resource_id != first.resource_id
-                    || record.resource_service != first.resource_service
-                    || record.resource_service_code != first.resource_service_code
-                    || record.evidence != first.evidence
-                    || record.price != first.price);
+                .any(|record| {
+                    record.stack_id != first.stack_id
+                        || record.resource_id != first.resource_id
+                        || record.resource_service != first.resource_service
+                        || record.resource_service_code != first.resource_service_code
+                        || record.evidence != first.evidence
+                        || record.price != first.price
+                });
             let classification = if conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             } else if row.check == CheckId::SandboxStackExpiredCleanup {
