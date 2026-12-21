@@ -18,7 +18,7 @@ use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
-    EvidenceReference, Finding, FindingLog, ReasonCode,
+    EvidenceReference, Finding, FindingLog, ObservationInput, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
@@ -49,6 +49,40 @@ fn bucket_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
+fn ws303_observation(
+    check: CheckId,
+    subject: &[u8],
+    source: &[u8],
+    assessment: Assessment,
+    observed_at_ms: u64,
+) -> Result<ObservationInput<'_>, Box<dyn Error>> {
+    let amount_basis = assessment.amount_basis();
+    let (coverage_class, reason_code) = match assessment.classification() {
+        Classification::NotAssessed(NotAssessedReason::MissingSignal) => {
+            (CoverageClass::Partial, ReasonCode::PartialCoverage)
+        }
+        Classification::NotAssessed(_) => (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
+        _ if amount_basis == AmountBasis::Absent => {
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
+        }
+        _ => (CoverageClass::Fresh, ReasonCode::None),
+    };
+    Ok(ObservationInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"2",
+        subject_key: subject,
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([19; 32]),
+        period: 19,
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class,
+        reason_code,
+        observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis,
+    })
+}
+
 fn ws303_finding(
     check: CheckId,
     subject: &[u8],
@@ -61,31 +95,38 @@ fn ws303_finding(
     scope.try_reserve_exact(4usize.saturating_add(BUCKET_ACCOUNT.len()))?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(BUCKET_ACCOUNT.as_bytes());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        if amount_basis == AmountBasis::Absent {
+    let mut log = FindingLog::new();
+    let observation = ObservationInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"2",
+        subject_key: subject,
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([19; 32]),
+        period: 19,
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: if amount_basis == AmountBasis::Absent {
             CoverageClass::NoCoverage
         } else {
             CoverageClass::Fresh
         },
-        if amount_basis == AmountBasis::Absent {
+        reason_code: if amount_basis == AmountBasis::Absent {
             ReasonCode::FieldAbsent
         } else {
             ReasonCode::None
         },
-        1_735_689_600_000,
-        1000,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
         amount_basis,
-    )?;
-    Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([19; 32]),
-        19,
-        envelope,
-    )?)
+    };
+    assert_eq!(log.record_observation(observation)?, DedupOutcome::Added);
+    assert!(matches!(
+        log.record_observation(observation)?,
+        DedupOutcome::Duplicate { .. }
+    ));
+    log.entries()
+        .first()
+        .copied()
+        .ok_or_else(|| "duplicate WS303 evidence disappeared".into())
 }
 
 fn production_assessment(
@@ -220,9 +261,10 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
     let subject = b"ws303-accumulating-bucket";
     let key = bucket_key("ws303-accumulating-bucket")?;
     let source = b"cur://ws303-versions";
+    let versioned = versioned_bucket(VERSION_COUNT_THRESHOLD, 1_250_000);
     let assessment = production_assessment(
         CheckId::S3VersionAccumulation,
-        versioned_bucket(VERSION_COUNT_THRESHOLD, 1_250_000),
+        versioned,
         resolved_rates(),
         subject,
     );
@@ -231,7 +273,54 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
-    let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, assessment)?;
+    let rejected = production_assessment(
+        CheckId::S3VersionAccumulation,
+        BucketEvidence {
+            noncurrent_version_count: None,
+            ..versioned
+        },
+        resolved_rates(),
+        subject,
+    );
+    assert_eq!(
+        rejected.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingSignal)
+    );
+    let mut log = FindingLog::new();
+    let valid_observation = ObservationInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        ..ws303_observation(
+            CheckId::S3VersionAccumulation, subject, source, assessment, 1_735_689_600_000,
+        )?
+    };
+    assert_eq!(log.record_observation(valid_observation)?, DedupOutcome::Added);
+    let rejected_observation = ws303_observation(
+        CheckId::S3VersionAccumulation,
+        subject,
+        source,
+        rejected,
+        1_735_689_601_000,
+    )?;
+    assert!(matches!(
+        log.record_observation(rejected_observation)?,
+        DedupOutcome::Replaced { .. }
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
+    let recovered_observation = ws303_observation(
+        CheckId::S3VersionAccumulation,
+        subject,
+        source,
+        assessment,
+        1_735_689_602_000,
+    )?;
+    assert!(matches!(
+        log.record_observation(recovered_observation)?,
+        DedupOutcome::Duplicate { .. }
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
+    let finding = ws303_finding(CheckId::S3VersionAccumulation, subject, source, rejected)?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -451,6 +540,51 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
     assert_eq!(rejected.amount_basis(), AmountBasis::Absent);
+    let mut log = FindingLog::new();
+    assert_eq!(
+        log.record_observation(ObservationInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            ..ws303_observation(
+                CheckId::S3ColdStandardObjects,
+                subject,
+                source,
+                assessment,
+                1_735_689_600_000,
+            )?
+        })?,
+        DedupOutcome::Added
+    );
+    assert!(matches!(
+        log.record_observation(ObservationInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            ..ws303_observation(
+                CheckId::S3ColdStandardObjects,
+                subject,
+                source,
+                rejected,
+                1_735_689_601_000,
+            )?
+        })?,
+        DedupOutcome::Replaced { .. }
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
+    let recovered_observation = ObservationInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        ..ws303_observation(
+            CheckId::S3ColdStandardObjects,
+            subject,
+            source,
+            recovered,
+            1_735_689_602_000,
+        )?
+    };
+    assert!(matches!(
+        log.record_observation(recovered_observation)?,
+        DedupOutcome::Duplicate { .. } | DedupOutcome::Replaced { .. }
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].amount_basis(), AmountBasis::Absent);
     let finding = ws303_finding(CheckId::S3ColdStandardObjects, subject, source, rejected)?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
