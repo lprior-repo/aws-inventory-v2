@@ -26,9 +26,9 @@ fn policy() -> (result: DynamoDbPolicy)
 
 fn rate() -> (result: DynamoDbRates)
     ensures
-        result.rate_per_capacity_hour == Some(1),
+        result.rate_per_capacity_hour() == Some(1),
 {
-    DynamoDbRates { rate_per_capacity_hour: Some(1) }
+    DynamoDbRates::resolved(1)
 }
 
 fn evidence() -> (result: DynamoDbEvidence)

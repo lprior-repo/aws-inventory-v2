@@ -151,20 +151,33 @@ impl DynamoDbPolicy {
     }
 }
 
-/// Comparable rate for the evidence unit. `None` means unresolved — the
-/// subject is not-assessed rather than priced at a guess. The premium
-/// quantity is excess RCU/WCU-hours over the observation interval, so the
-/// product is a monthly-bounded premium rather than a hygiene-flag claim.
+/// Comparable rate for the evidence unit. Production callers currently have no
+/// PriceIndex-backed DynamoDB quote resolver, so the public constructor keeps
+/// this unresolved and USD savings remain unpriced. Test and proof fixtures
+/// may inject a value only in their own build configurations.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbRates {
-    pub rate_per_capacity_hour: Option<i128>,
+    rate_per_capacity_hour: Option<i128>,
 }
 
-#[cfg(any(test, kani))]
+impl DynamoDbRates {
+    /// No authoritative DynamoDB capacity-hour quote has been resolved.
+    pub const fn unresolved() -> Self {
+        Self {
+            rate_per_capacity_hour: None,
+        }
+    }
+
+    pub(crate) const fn rate_per_capacity_hour(self) -> Option<i128> {
+        self.rate_per_capacity_hour
+    }
+}
+
+#[cfg(any(test, kani, inventory_verus))]
 impl DynamoDbRates {
     /// Resolved rate fixture; test and proof builds only.
-    pub const fn resolved(rate_per_capacity_hour: i128) -> Self {
+    pub(crate) const fn resolved(rate_per_capacity_hour: i128) -> Self {
         Self {
             rate_per_capacity_hour: Some(rate_per_capacity_hour),
         }
@@ -249,11 +262,11 @@ pub open spec fn demand_gate_spec(
         Classification::NotEligible
     } else if !product_fits(excess, MONTHLY_HOURS as int) || !product_fits(
         excess * MONTHLY_HOURS as int,
-        rates.rate_per_capacity_hour.unwrap(0) as int,
+        rates.rate_per_capacity_hour().unwrap(0) as int,
     ) {
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     } else {
-        let premium = excess * MONTHLY_HOURS as int * rates.rate_per_capacity_hour.unwrap(0) as int;
+        let premium = excess * MONTHLY_HOURS as int * rates.rate_per_capacity_hour().unwrap(0) as int;
         if premium <= 0 {
             Classification::NotEligible
         } else if ev.age_days < policy.retention_days {
@@ -290,7 +303,7 @@ pub open spec fn classify_premium_spec(
     } else if !evidence_shape_valid(ev, policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidEvidence)
     } else {
-        match rates.rate_per_capacity_hour {
+        match rates.rate_per_capacity_hour() {
             None => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(rate) => {
                 if rate < 0 {
@@ -457,7 +470,7 @@ fn classify_premium(
     if !evidence_shape_valid(&ev, &policy) {
         return Classification::NotAssessed(NotAssessedReason::InvalidEvidence);
     }
-    let Some(rate) = rates.rate_per_capacity_hour else {
+    let Some(rate) = rates.rate_per_capacity_hour() else {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     };
     if rate < 0 {

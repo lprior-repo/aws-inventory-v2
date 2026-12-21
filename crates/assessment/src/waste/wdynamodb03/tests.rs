@@ -516,9 +516,7 @@ fn removing_required_evidence_yields_unknown_not_savings() {
             CheckId::AutoscalingMinimumPremium,
             premium_ev(2, 720, 45),
             policy,
-            DynamoDbRates {
-                rate_per_capacity_hour: None
-            }
+            DynamoDbRates::unresolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -527,9 +525,7 @@ fn removing_required_evidence_yields_unknown_not_savings() {
             CheckId::AutoscalingMinimumPremium,
             premium_ev(2, 720, 45),
             policy,
-            DynamoDbRates {
-                rate_per_capacity_hour: Some(-1)
-            }
+            DynamoDbRates::resolved(-1)
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidEvidence)
     );
@@ -980,9 +976,7 @@ fn consumer_rejected_then_recovered_and_no_stale_result() {
     // Rejected: unresolved rate prices nothing, publishes nothing.
     let rejected = assess_authoritative(&request(
         vec![premium_input("tbl-1", 2)],
-        DynamoDbRates {
-            rate_per_capacity_hour: None,
-        },
+        DynamoDbRates::unresolved(),
     ));
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(rejected.publication().is_empty());
@@ -1224,9 +1218,7 @@ mod consumer {
             &safe,
             &request(
                 vec![input],
-                DynamoDbRates {
-                    rate_per_capacity_hour: rate,
-                },
+                rate.map_or_else(DynamoDbRates::unresolved, DynamoDbRates::resolved),
             ),
             currency,
             billing_period,
