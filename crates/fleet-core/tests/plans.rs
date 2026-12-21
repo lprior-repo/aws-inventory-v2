@@ -159,6 +159,45 @@ fn partition_and_role_account_must_match_the_target() {
     assert!(FleetPlan::new(spec(vec![t]), &HOST).is_err());
 }
 
+fn role(arn: &str) -> TargetSpec {
+    let mut t = target("111111111111");
+    t.credentials = CredentialSpec::Role {
+        arn: arn.to_owned(),
+        source_profile: None,
+        external_id_env: None,
+        session_name: "inventory-fleet".to_owned(),
+        duration_seconds: 3600,
+    };
+    t
+}
+
+#[test]
+fn role_paths_accept_every_iam_path_character_but_names_stay_strict() {
+    for arn in [
+        "arn:aws:iam::111111111111:role/Inventory",
+        "arn:aws:iam::111111111111:role/eng~team/Inventory",
+        "arn:aws:iam::111111111111:role/team!#$%&'()*:;<>?[]^`{|}/a/Inventory",
+    ] {
+        assert!(
+            FleetPlan::new(spec(vec![role(arn)]), &HOST).is_ok(),
+            "{arn}"
+        );
+    }
+    for arn in [
+        "arn:aws:iam::111111111111:role/eng/Inv~entory",
+        "arn:aws:iam::111111111111:role/eng team/Inventory",
+        "arn:aws:iam::111111111111:role/eng//Inventory",
+        "arn:aws:iam::111111111111:role/../Inventory",
+        "arn:aws:iam::111111111111:role/eng/",
+        "arn:aws:iam::111111111111:role/",
+    ] {
+        assert!(
+            FleetPlan::new(spec(vec![role(arn)]), &HOST).is_err(),
+            "{arn}"
+        );
+    }
+}
+
 #[test]
 fn secret_values_cannot_be_embedded_in_role_plans() {
     assert!(FleetPlan::from_toml(

@@ -147,13 +147,21 @@ fn role_arn(value: &str, account: &str, partition: Partition) -> bool {
     let Some(path) = parts.next().and_then(|value| value.strip_prefix("role/")) else {
         return false;
     };
-    !path.is_empty()
-        && path.len() <= 575
-        && path.split('/').all(|part| {
-            !part.is_empty() && !matches!(part, "." | "..") && part.bytes().all(role_character)
+    // IAM paths allow any printable ASCII except space; only the role name
+    // itself is limited to [A-Za-z0-9+=,.@_-].
+    let (prefix, name) = path
+        .rsplit_once('/')
+        .map_or((None, path), |(prefix, name)| (Some(prefix), name));
+    path.len() <= 575
+        && (1..=64).contains(&name.len())
+        && name.bytes().all(role_character)
+        && !matches!(name, "." | "..")
+        && prefix.is_none_or(|prefix| {
+            prefix.len().saturating_add(2) <= 512
+                && prefix.split('/').all(|part| {
+                    !part.is_empty()
+                        && !matches!(part, "." | "..")
+                        && part.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
+                })
         })
-        && path.rsplit('/').next().is_some_and(|name| name.len() <= 64)
-        && path
-            .rsplit_once('/')
-            .is_none_or(|(prefix, _)| prefix.len().saturating_add(2) <= 512)
 }
