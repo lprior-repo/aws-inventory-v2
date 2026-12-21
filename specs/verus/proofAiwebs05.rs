@@ -21,7 +21,8 @@ pub open spec fn stopped_priced_evidence() -> Evidence {
         retained: false,
         provisioned_gib: Some(100),
         priced_gib: Some(100),
-        monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
+        volume_api_name: Some(VolumeApiName::Gp3),
+        monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
         price_scope_complete: true,
     }
 }
@@ -41,7 +42,8 @@ pub open spec fn unclaimed_priced_evidence() -> Evidence {
         retained: false,
         provisioned_gib: Some(100),
         priced_gib: Some(100),
-        monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
+        volume_api_name: Some(VolumeApiName::Gp3),
+        monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
         price_scope_complete: true,
     }
 }
@@ -176,6 +178,27 @@ fn witness_wrong_kind_not_eligible() {
     ) == Outcome::NoMatch(Exclusion::WrongKind));
 }
 
+/// A priced rate cannot be joined when the inventory omits the volume API
+/// name that binds the rate's EBS capacity meter.
+proof fn witness_capacity_meter_requires_volume_api_name() {
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { volume_api_name: None, ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::MissingRate),
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { volume_api_name: Some(VolumeApiName::Gp2), ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::MissingRate),
+    });
+}
+
 /// A hygiene flag alone with no resolved rates stays a match with an
 /// explicit Unpriced reason; it is never a billing claim and never zero.
 fn witness_unpriced_explicit() {
@@ -195,7 +218,7 @@ fn witness_unpriced_explicit() {
     });
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: None, is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: None, is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
@@ -216,7 +239,7 @@ fn witness_unpriced_explicit() {
 proof fn witness_currency_must_be_usd() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: false, is_gib_month: true }), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(5_000), is_usd: false, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
@@ -236,11 +259,11 @@ proof fn witness_currency_must_be_usd() {
 proof fn witness_invalid_pricing_fails_closed() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(-1), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(-1), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::NotAssessed(Unknown::InvalidRate));
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(0), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(0), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::NotAssessed(Unknown::InvalidRate));
     assert(classify(
         CheckId::StoppedInstanceRetention,
@@ -263,7 +286,7 @@ proof fn witness_invalid_pricing_fails_closed() {
         Evidence {
             provisioned_gib: Some(i128::MAX),
             priced_gib: Some(i128::MAX),
-            monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(i128::MAX), is_usd: true, is_gib_month: true }),
+            monthly_rate: Some(MonthlyRateEvidence { volume_api_name: VolumeApiName::Gp3, rate_micros: Some(i128::MAX), is_usd: true, is_gib_month: true }),
             ..stopped_priced_evidence()
         },
     ) == Outcome::NotAssessed(Unknown::ArithmeticOverflow));

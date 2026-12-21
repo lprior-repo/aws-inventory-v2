@@ -37,7 +37,7 @@ use inventory_assessment::waste::webs05::savings::{
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
-    Unknown, Unpriced, classify,
+    Unknown, Unpriced, VolumeApiName, classify,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -62,7 +62,7 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
     let offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
+        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3", "usagetype": "EBS:VolumeUsage.gp3"}}},
         "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
             "sku": "WEB-S05", "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
             "termAttributes": {}, "priceDimensions": {"WEB-S05.TERM.RATE": {
@@ -90,7 +90,13 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
         },
     )
     .expect("fixture rate resolves");
-    MonthlyRateEvidence::from_resolved(resolved, &region, at, "WEB-S05", "gp3")
+    MonthlyRateEvidence::from_resolved(
+        resolved,
+        &region,
+        at,
+        "WEB-S05",
+        VolumeApiName::Gp3,
+    )
         .expect("fixture rate is admitted")
 }
 
@@ -102,6 +108,7 @@ fn volume_evidence(
 ) -> Evidence {
     Evidence {
         resource_kind: ResourceKind::EbsVolume,
+        volume_api_name: Some(VolumeApiName::Gp3),
         instance_state,
         claim_state,
         observation_window_days: Some(window_days),

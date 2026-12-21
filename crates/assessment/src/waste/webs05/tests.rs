@@ -32,6 +32,7 @@ fn monthly_rate(
         "AmazonEC2",
         "gp3",
         "gp3",
+        Some("EBS:VolumeUsage.gp3"),
     )
 }
 
@@ -46,9 +47,10 @@ fn monthly_rate_for_offer(
     servicecode: &str,
     volume_api_name: &str,
     expected_volume_api_name: &str,
+    usage_type: Option<&str>,
 ) -> Option<MonthlyRateEvidence> {
     let region = Region::parse("us-east-1").ok()?;
-    let offer = json!({
+    let mut offer = json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
         "products": {(sku): {"sku": sku, "productFamily": product_family, "attributes": {"regionCode": "us-east-1", "servicecode": servicecode, "volumeApiName": volume_api_name}}},
@@ -61,6 +63,9 @@ fn monthly_rate_for_offer(
             }}
         }}}}
     });
+    if let Some(usage_type) = usage_type {
+        offer["products"][sku]["attributes"]["usagetype"] = json!(usage_type);
+    }
     let bytes = serde_json::to_vec(&offer).ok()?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
     let at = PriceInstant::parse("2025-06-01T00:00:00Z").ok()?;
@@ -83,13 +88,18 @@ fn monthly_rate_for_offer(
         &region,
         at,
         expected_sku,
-        expected_volume_api_name,
+        match expected_volume_api_name {
+            "gp2" => VolumeApiName::Gp2,
+            "gp3" => VolumeApiName::Gp3,
+            _ => return None,
+        },
     )
 }
 
 fn stopped_evidence(observed: i128) -> Evidence {
     Evidence {
         resource_kind: ResourceKind::EbsVolume,
+        volume_api_name: Some(VolumeApiName::Gp3),
         instance_state: Some(InstanceState::Stopped),
         claim_state: None,
         observation_window_days: Some(90),
@@ -238,6 +248,10 @@ fn incomplete_price_scope_is_explicitly_unpriced() {
 
 #[test]
 fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
+    assert!(monthly_rate("USD", "0.005", "OnDemand", "GB-Mo").is_some());
+    assert!(monthly_rate_for_offer("USD", "0.005", "OnDemand", "GB-Mo", "WEB-S05", "WEB-S05", "Storage", "AmazonEC2", "gp3", "gp3", None).is_none());
+    assert!(monthly_rate_for_offer("USD", "0.005", "OnDemand", "GB-Mo", "WEB-S05", "WEB-S05", "Storage", "AmazonEC2", "gp3", "gp3", Some("EBS:VolumeUsage.gp2")).is_none());
+    assert!(monthly_rate_for_offer("USD", "0.005", "OnDemand", "GB-Mo", "WEB-S05", "WEB-S05", "Storage", "AmazonEC2", "gp3", "gp3", Some("EBS:VolumeUsage.gp3-extra")).is_none());
     assert!(monthly_rate("USD", "0.005", "Reserved", "GB-Mo").is_none());
     assert!(monthly_rate("USD", "0.005", "OnDemand", "GB").is_none());
     assert!(
@@ -251,7 +265,8 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
             "Storage",
             "AmazonEC2",
             "gp3",
-            "gp3"
+            "gp3",
+            Some("EBS:VolumeUsage.gp3"),
         )
         .is_none()
     );
@@ -266,14 +281,15 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
             "Compute Instance",
             "AmazonEC2",
             "gp3",
-            "gp3"
+            "gp3",
+            Some("EBS:VolumeUsage.gp3"),
         )
         .is_none()
     );
     assert!(
         monthly_rate_for_offer(
             "USD", "0.005", "OnDemand", "GB-Mo", "WEB-S05", "WEB-S05", "Storage", "AmazonS3",
-            "gp3", "gp3"
+            "gp3", "gp3", Some("EBS:VolumeUsage.gp3")
         )
         .is_none()
     );
@@ -288,7 +304,8 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
             "Storage",
             "AmazonEC2",
             "gp2",
-            "gp3"
+            "gp3",
+            Some("EBS:VolumeUsage.gp2"),
         )
         .is_none()
     );
@@ -303,13 +320,29 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
             "Storage",
             "AmazonEC2",
             "gp3",
-            "gp2"
+            "gp2",
+            Some("EBS:VolumeUsage.gp3"),
         )
         .is_none()
     );
 }
 
 #[test]
+fn capacity_meter_must_match_volume_api_name() {
+    let ev = Evidence {
+        volume_api_name: None,
+        ..stopped_evidence(40)
+    };
+    assert_eq!(
+        classify(STOPPED, ev),
+        Outcome::Match {
+            check: STOPPED,
+            observed_days: 40,
+            component: Component::Unpriced(Unpriced::MissingRate),
+        }
+    );
+}
+
 fn non_monthly_and_fractional_micro_rates_never_price() {
     let wrong_unit = Evidence {
         monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB"),
@@ -339,6 +372,7 @@ fn non_monthly_and_fractional_micro_rates_never_price() {
 
 #[test]
 fn non_usd_rate_stays_explicitly_unpriced() {
+    assert!(monthly_rate("EUR", "0.005", "OnDemand", "GB-Mo").is_some());
     let ev = Evidence {
         monthly_rate: monthly_rate("EUR", "0.005", "OnDemand", "GB-Mo"),
         ..stopped_evidence(40)

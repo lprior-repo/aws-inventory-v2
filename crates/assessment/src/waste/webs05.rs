@@ -38,7 +38,14 @@ pub enum ResourceKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeApiName {
+    Gp2,
+    Gp3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthlyRateEvidence {
+    pub volume_api_name: VolumeApiName,
     pub rate_micros: Option<int>,
     pub is_usd: bool,
     pub is_gib_month: bool,
@@ -69,6 +76,7 @@ pub struct Evidence {
     pub retained: bool,
     pub provisioned_gib: Option<i128>,
     pub priced_gib: Option<i128>,
+    pub volume_api_name: Option<VolumeApiName>,
     pub monthly_rate: Option<MonthlyRateEvidence>,
     pub price_scope_complete: bool,
 }
@@ -255,6 +263,12 @@ pub open spec fn price(check: CheckId, ev: Evidence, observed_days: int) -> Outc
                                     observed_days,
                                     component: Component::Unpriced(Unpriced::MissingRate),
                                 },
+                                Some(rate) if ev.volume_api_name != Some(rate.volume_api_name) =>
+                                    Outcome::Match {
+                                        check,
+                                        observed_days,
+                                        component: Component::Unpriced(Unpriced::MissingRate),
+                                    },
                                 Some(rate) if !rate.is_usd => Outcome::Match {
                                     check,
                                     observed_days,
@@ -397,17 +411,29 @@ pub enum ResourceKind {
     Snapshot,
 }
 
-#[cfg(inventory_verus)]
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthlyRateEvidence {
-    pub rate_micros: Option<int>,
-    pub is_usd: bool,
-    pub is_gib_month: bool,
+    rate: crate::prices::p01::Rate,
+    volume_api_name: VolumeApiName,
 }
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MonthlyRateEvidence(crate::prices::p01::Rate);
+pub enum VolumeApiName {
+    Gp2,
+    Gp3,
+}
+
+#[cfg(not(inventory_verus))]
+impl VolumeApiName {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gp2 => "gp2",
+            Self::Gp3 => "gp3",
+        }
+    }
+}
 
 #[cfg(not(inventory_verus))]
 impl MonthlyRateEvidence {
@@ -418,8 +444,9 @@ impl MonthlyRateEvidence {
         region: &inventory_core::inventory::Region,
         at: crate::prices::p02::PriceInstant,
         volume_sku: &str,
-        volume_api_name: &str,
+        volume_api_name: VolumeApiName,
     ) -> Option<Self> {
+        let volume_api_name_str = volume_api_name.as_str();
         let indexed = resolved.rate();
         let offer = resolved.offer();
         let rate = indexed.as_rate()?;
@@ -431,7 +458,11 @@ impl MonthlyRateEvidence {
             && offer
                 .dimensions()
                 .iter()
-                .any(|(key, value)| key == "volumeApiName" && value == volume_api_name);
+                .any(|(key, value)| key == "volumeApiName" && value == volume_api_name_str)
+            && offer.dimensions().iter().any(|(key, value)| {
+                key == "usagetype"
+                    && value.strip_prefix("EBS:VolumeUsage.") == Some(volume_api_name_str)
+            });
         (resolved.source().region() == region
             && resolved.offer().sku() == volume_sku
             && is_ebs_volume
@@ -440,12 +471,23 @@ impl MonthlyRateEvidence {
             && resolved.metadata().applies_to().is_empty()
             && rate.unit() == crate::prices::p01::Unit::GBMonth
             && indexed.effective_interval().contains_instant(at))
-        .then_some(Self(rate))
+        .then_some(Self {
+            rate,
+            volume_api_name,
+        })
+    }
+
+    pub const fn volume_api_name(self) -> VolumeApiName {
+        self.volume_api_name
+    }
+
+    const fn is_gib_month(self) -> bool {
+        self.rate.unit() == crate::prices::p01::Unit::GBMonth
     }
 
     const fn rate_micros(self) -> Option<i128> {
-        let scaled = self.0.amount().scaled_units();
-        if self.0.unit() != crate::prices::p01::Unit::GBMonth || scaled % 10_000 != 0 {
+        let scaled = self.rate.amount().scaled_units();
+        if self.rate.unit() != crate::prices::p01::Unit::GBMonth || scaled % 10_000 != 0 {
             None
         } else {
             Some(scaled / 10_000)
@@ -453,7 +495,7 @@ impl MonthlyRateEvidence {
     }
 
     const fn is_usd(self) -> bool {
-        self.0.amount().currency() == crate::prices::p01::Currency::USD
+        self.rate.amount().currency() == crate::prices::p01::Currency::USD
     }
 }
 
@@ -499,6 +541,8 @@ pub struct Evidence {
     /// Quantity the resolved rate was proven for; must equal the provisioned
     /// size for a priced join.
     pub priced_gib: Option<i128>,
+    /// EBS volume class proven by the inventory and used to bind its meter.
+    pub volume_api_name: Option<VolumeApiName>,
     /// Rate admitted from the regional price index; callers cannot invent an amount or currency.
     pub monthly_rate: Option<MonthlyRateEvidence>,
     /// The price was resolved for the volume's region/term scope.
@@ -607,6 +651,8 @@ pub enum Unpriced {
     MissingPriceScope,
     /// The per-GiB rate was not resolved.
     MissingRate,
+    /// The resolved rate is not denominated in USD.
+    UnsupportedCurrency,
     /// The priced quantity differs from the proven provisioned size.
     QuantityMismatch,
 }
@@ -741,6 +787,12 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     }
     let rate = match ev.monthly_rate {
         None => return Ok(unpriced(check, observed_days, Unpriced::MissingRate)),
+        Some(rate) if !rate.is_gib_month() => {
+            return Ok(unpriced(check, observed_days, Unpriced::MissingRate));
+        }
+        Some(rate) if ev.volume_api_name != Some(rate.volume_api_name()) => {
+            return Ok(unpriced(check, observed_days, Unpriced::MissingRate));
+        }
         Some(rate) if !rate.is_usd() => {
             return Ok(unpriced(
                 check,

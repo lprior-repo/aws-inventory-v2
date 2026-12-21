@@ -25,7 +25,7 @@ use inventory_assessment::waste::webs05::savings::{
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
-    Outcome, ResourceKind, Unknown, Unpriced,
+    Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -53,8 +53,16 @@ struct Case {
 }
 
 fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
-    let region = Region::parse("us-east-1").expect("fixture region is valid");
-    let offer = serde_json::json!({
+    rate_for_usage_type(currency, Some("EBS:VolumeUsage.gp3"))
+        .expect("fixture rate has a valid EBS capacity meter")
+}
+
+fn rate_for_usage_type(
+    currency: Currency,
+    usage_type: Option<&str>,
+) -> Option<MonthlyRateEvidence> {
+    let region = Region::parse("us-east-1").ok()?;
+    let mut offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
         "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
@@ -74,9 +82,13 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
             }}
         }}}}
     });
-    let bytes = serde_json::to_vec(&offer).expect("fixture offer serializes");
-    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes)
-        .expect("fixture price index is valid");
+    if let Some(usage_type) = usage_type {
+        offer["products"]["WEB-S05"]["attributes"]["usagetype"] =
+            serde_json::json!(usage_type);
+    }
+    let bytes = serde_json::to_vec(&offer).ok()?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
+    let at = PriceInstant::parse("2025-06-01T00:00:00Z").ok()?;
     let resolved = resolve_rate(
         &index,
         RateQuery {
@@ -86,19 +98,18 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
             term_type: "OnDemand",
             dimension_code: "WEB-S05.TERM.RATE",
             currency,
-            at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid"),
+            at,
             tier: 0,
         },
     )
-    .expect("fixture rate resolves");
+    .ok()?;
     MonthlyRateEvidence::from_resolved(
         resolved,
         &region,
-        PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid"),
+        at,
         "WEB-S05",
-        "gp3",
+        VolumeApiName::Gp3,
     )
-    .expect("resolved monthly rate is admissible")
 }
 
 fn evidence(
@@ -109,6 +120,7 @@ fn evidence(
 ) -> Evidence {
     Evidence {
         resource_kind: ResourceKind::EbsVolume,
+        volume_api_name: Some(VolumeApiName::Gp3),
         instance_state,
         claim_state,
         observation_window_days: Some(window_days),
@@ -376,6 +388,39 @@ fn assert_header_only(csv: &str) {
     assert_eq!(csv, SAVINGS_CSV_HEADER);
     assert!(!csv.contains(EXPECTED_AMOUNT));
     assert!(!csv.contains(",0,"));
+}
+
+#[test]
+fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>> {
+    assert!(rate_for_usage_type(Currency::USD, None).is_none());
+    assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2")).is_none());
+    assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp3-extra")).is_none());
+
+    let case = cases()[0];
+    let mut missing = case.valid;
+    missing.volume_api_name = None;
+    let assessed = one(&case, missing)?;
+    assert!(matches!(
+        assessed.outcome,
+        Outcome::Match {
+            component: Component::Unpriced(Unpriced::MissingRate),
+            ..
+        }
+    ));
+    assert_header_only(&publish(&assessed)?);
+
+    let mut wrong_meter = case.valid;
+    wrong_meter.volume_api_name = Some(VolumeApiName::Gp2);
+    let assessed = one(&case, wrong_meter)?;
+    assert!(matches!(
+        assessed.outcome,
+        Outcome::Match {
+            component: Component::Unpriced(Unpriced::MissingRate),
+            ..
+        }
+    ));
+    assert_header_only(&publish(&assessed)?);
+    Ok(())
 }
 
 #[test]
