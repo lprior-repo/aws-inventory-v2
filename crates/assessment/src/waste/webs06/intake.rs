@@ -118,7 +118,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
     loop {
         let slot = digits.get_mut(len)?;
         *slot = b'0' + u8::try_from(remaining % 10).ok()?;
-        len += 1;
+        len = len.checked_add(1)?;
         remaining /= 10;
         if remaining == 0 {
             break;
@@ -133,7 +133,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
     let mut remaining_fraction = fraction;
     let mut index = MICRO_DIGITS;
     while index > 0 {
-        index -= 1;
+        index = index.checked_sub(1)?;
         let position = fraction_start.checked_add(1)?.checked_add(index)?;
         let slot = digits.get_mut(position)?;
         *slot = b'0' + u8::try_from(remaining_fraction % 10).ok()?;
@@ -191,9 +191,9 @@ fn volume_id_for_subject(subject_key: &[u8]) -> Option<super::checks::VolumeId> 
     }
     let value = suffix.iter().try_fold(0i128, |value, byte| {
         let digit = match byte {
-            b'0'..=b'9' => i128::from(byte - b'0'),
-            b'a'..=b'f' => i128::from(byte - b'a' + 10),
-            b'A'..=b'F' => i128::from(byte - b'A' + 10),
+            b'0'..=b'9' => i128::from((*byte).checked_sub(b'0')?),
+            b'a'..=b'f' => i128::from((*byte).checked_sub(b'a')?.checked_add(10)?),
+            b'A'..=b'F' => i128::from((*byte).checked_sub(b'A')?.checked_add(10)?),
             _ => return None,
         };
         value.checked_mul(16)?.checked_add(digit)
@@ -345,21 +345,24 @@ mod tests {
 
     #[test]
     fn amount_text_renders_exact_whole_and_six_fraction_digits() {
-        assert_eq!(amount_text(320_000), Some("0.320000"));
-        assert_eq!(amount_text(200), Some("0.000200"));
-        assert_eq!(amount_text(7_080), Some("0.007080"));
-        assert_eq!(amount_text(999_999), Some("0.999999"));
-        assert_eq!(amount_text(1_000_000), Some("1.000000"));
-        assert_eq!(amount_text(1_000_001), Some("1.000001"));
-        assert_eq!(amount_text(0), Some("0.000000"));
+        assert_eq!(amount_text(320_000).as_deref(), Some("0.320000"));
+        assert_eq!(amount_text(200).as_deref(), Some("0.000200"));
+        assert_eq!(amount_text(7_080).as_deref(), Some("0.007080"));
+        assert_eq!(amount_text(999_999).as_deref(), Some("0.999999"));
+        assert_eq!(amount_text(1_000_000).as_deref(), Some("1.000000"));
+        assert_eq!(amount_text(1_000_001).as_deref(), Some("1.000001"));
+        assert_eq!(amount_text(0).as_deref(), Some("0.000000"));
     }
 
     #[test]
-    fn amount_text_never_renders_a_negative() {
+    fn amount_text_never_renders_a_negative() -> Result<(), Box<dyn std::error::Error>> {
         // The input is unsigned by construction; the guard is that no code
         // path can render a sign. The grammar itself rejects signs.
-        let text = amount_text(u64::MAX).expect("u64::MAX is renderable");
-        let parsed = SavingsAmount::new(text).expect("rendered text is a valid amount");
-        assert_eq!(parsed.as_str(), "18446744073709.551615");
+        let text = amount_text(u64::MAX).ok_or("u64::MAX must render")?;
+        let parsed = SavingsAmount::new(text)?;
+        if parsed.as_str() != "18446744073709.551615" {
+            return Err("rendered u64::MAX amount did not preserve its value".into());
+        }
+        Ok(())
     }
 }

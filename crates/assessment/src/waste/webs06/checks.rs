@@ -944,8 +944,8 @@ pub fn evaluate_webs06(
     rates: EbsRates,
     threshold: i128,
 ) -> Vec<Finding> {
-    let mut items: Vec<Finding> = Vec::with_capacity(volumes.len() * 2);
-    let mut seen: Vec<(i128, CheckId)> = Vec::with_capacity(volumes.len() * 2);
+    let mut items: Vec<Finding> = Vec::new();
+    let mut seen: Vec<(i128, CheckId)> = Vec::new();
     for vol in volumes {
         // A volume ID identifies one physical resource. Conflicting snapshots
         // cannot be resolved by order, so reject that resource altogether.
@@ -1411,11 +1411,11 @@ mod tests {
     #[test]
     fn oversized_target_ceil_is_exact() {
         // ceil(1.15 × used): exact multiples stay exact, otherwise round up.
-        assert_eq!(oversized_target(0).unwrap(), 0);
-        assert_eq!(oversized_target(20).unwrap(), 23);
-        assert_eq!(oversized_target(100).unwrap(), 115);
-        assert_eq!(oversized_target(101).unwrap(), 117);
-        assert_eq!(oversized_target(1).unwrap(), 2);
+        assert_eq!(oversized_target(0), Ok(0));
+        assert_eq!(oversized_target(20), Ok(23));
+        assert_eq!(oversized_target(100), Ok(115));
+        assert_eq!(oversized_target(101), Ok(117));
+        assert_eq!(oversized_target(1), Ok(2));
     }
 
     // ---- isolation, surface, duplicates, protection ----
@@ -1511,7 +1511,10 @@ mod tests {
             .filter(|item| item.check_id == CheckId::OversizedFilesystem)
             .collect();
         assert_eq!(oversized.len(), 1);
-        assert_eq!(oversized[0].volume_id, VolumeId(2));
+        assert_eq!(
+            oversized.first().map(|item| item.volume_id),
+            Some(VolumeId(2))
+        );
         let keys: Vec<(i128, CheckId)> = items
             .iter()
             .map(|item| (item.volume_id.0, item.check_id))
@@ -1542,8 +1545,12 @@ mod tests {
     fn evaluate_emits_only_applicable_checks_for_one_volume() {
         let items = evaluate_webs06(&[standard_vol(100)], rates(), THRESHOLD);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].check_id, CheckId::LegacyMagneticRateGap);
-        assert_eq!(items[0].priced_monthly, Some(200));
+        assert_eq!(
+            items
+                .first()
+                .map(|item| (item.check_id, item.priced_monthly)),
+            Some((CheckId::LegacyMagneticRateGap, Some(200)))
+        );
     }
 
     #[test]

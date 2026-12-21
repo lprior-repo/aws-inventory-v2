@@ -478,16 +478,14 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
         &mut amount,
     )?;
-    assert_eq!(
-        recommendation.amount().map(SavingsAmount::as_str),
-        Some("0.000200")
-    );
+    if recommendation.amount().map(SavingsAmount::as_str) != Some("0.000200") {
+        return Err("bound finding must yield its exact monthly savings".into());
+    }
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
-    );
+    if csv != format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n") {
+        return Err("CSV must retain the exact bound amount and coverage".into());
+    }
     Ok(())
 }
 
@@ -507,16 +505,24 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
         ..standard
     };
     let emitted = evaluate_webs06(&[standard, standard, gp3, gp3], rates, 100);
-
-    assert_eq!(emitted.len(), 2);
-    assert_eq!(emitted[0].volume_id, standard.volume_id);
-    assert_eq!(emitted[0].check_id, CheckId::LegacyMagneticRateGap);
-    assert_eq!(emitted[0].priced_monthly, Some(200));
-    assert_eq!(emitted[0].unpriced_reason, None);
-    assert_eq!(emitted[1].volume_id, gp3.volume_id);
-    assert_eq!(emitted[1].check_id, CheckId::OversizedFilesystem);
-    assert_eq!(emitted[1].priced_monthly, Some(7080));
-    assert_eq!(emitted[1].unpriced_reason, None);
+    if emitted.len() != 2 {
+        return Err(format!("expected two batch findings, got {}", emitted.len()).into());
+    }
+    let legacy = emitted.first().ok_or("missing legacy finding")?;
+    let oversized = emitted.get(1).ok_or("missing oversized finding")?;
+    if legacy.volume_id != standard.volume_id
+        || legacy.check_id != CheckId::LegacyMagneticRateGap
+        || legacy.priced_monthly != Some(200)
+        || legacy.unpriced_reason.is_some()
+        || oversized.volume_id != gp3.volume_id
+        || oversized.check_id != CheckId::OversizedFilesystem
+        || oversized.priced_monthly != Some(7080)
+        || oversized.unpriced_reason.is_some()
+    {
+        return Err(
+            "duplicate batch evidence must retain one exact priced result per check".into(),
+        );
+    }
     Ok(())
 }
 
@@ -557,29 +563,45 @@ proptest! {
             protection: Protection::Unprotected,
         };
 
-        // Independent bounded integer oracle: known rates are 10−8 and 8
-        // micro-USD/GiB-month; these ranges cannot overflow i128.
-        let legacy_delta = standard_gib * 2;
-        let target_gib = (used_gib * 115 + 99) / 100;
-        let removable_gib = (gp3_gib - target_gib).max(0);
-        let oversized_delta = removable_gib * 8;
+        // Independent checked-integer oracle: known rates are 10−8 and 8
+        // micro-USD/GiB-month. Preserve a failing case if its input bounds
+        // ever change enough to exceed i128 arithmetic.
+        let arithmetic_error = || {
+            proptest::test_runner::TestCaseError::fail("bounded oracle arithmetic overflow")
+        };
+        let legacy_delta = standard_gib.checked_mul(2).ok_or_else(arithmetic_error)?;
+        let target_gib = used_gib
+            .checked_mul(115)
+            .and_then(|scaled| scaled.checked_add(99))
+            .and_then(|numerator| numerator.checked_div(100))
+            .ok_or_else(arithmetic_error)?;
+        let removable_gib = gp3_gib
+            .checked_sub(target_gib)
+            .ok_or_else(arithmetic_error)?
+            .max(0);
+        let oversized_delta = removable_gib.checked_mul(8).ok_or_else(arithmetic_error)?;
         let results = evaluate_webs06(&[standard, gp3], rates, threshold);
-
-        prop_assert_eq!(results.len(), 2);
-        prop_assert_eq!(results[0].check_id, CheckId::LegacyMagneticRateGap);
-        prop_assert_eq!(results[0].volume_id, standard.volume_id);
-        prop_assert_eq!(
-            results[0].priced_monthly,
-            (legacy_delta >= threshold).then_some(legacy_delta),
-        );
-        prop_assert_eq!(results[0].unpriced_reason, None);
-        prop_assert_eq!(results[1].check_id, CheckId::OversizedFilesystem);
-        prop_assert_eq!(results[1].volume_id, gp3.volume_id);
-        prop_assert_eq!(
-            results[1].priced_monthly,
-            (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta),
-        );
-        prop_assert_eq!(results[1].unpriced_reason, None);
+        if results.len() != 2 {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                format!("expected two batch findings, got {}", results.len()),
+            ));
+        }
+        let legacy = results.first().ok_or_else(arithmetic_error)?;
+        let oversized = results.get(1).ok_or_else(arithmetic_error)?;
+        if legacy.check_id != CheckId::LegacyMagneticRateGap
+            || legacy.volume_id != standard.volume_id
+            || legacy.priced_monthly != (legacy_delta >= threshold).then_some(legacy_delta)
+            || legacy.unpriced_reason.is_some()
+            || oversized.check_id != CheckId::OversizedFilesystem
+            || oversized.volume_id != gp3.volume_id
+            || oversized.priced_monthly
+                != (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta)
+            || oversized.unpriced_reason.is_some()
+        {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "batch findings differ from the independent bounded pricing oracle",
+            ));
+        }
         Ok(())
     }
 }
@@ -598,8 +620,11 @@ fn public_batch_rejects_conflicting_snapshots_regardless_of_order() -> Result<()
         ..standard
     };
 
-    assert!(evaluate_webs06(&[standard, gp3], rates, 100).is_empty());
-    assert!(evaluate_webs06(&[gp3, standard], rates, 100).is_empty());
+    if !evaluate_webs06(&[standard, gp3], rates, 100).is_empty()
+        || !evaluate_webs06(&[gp3, standard], rates, 100).is_empty()
+    {
+        return Err("conflicting snapshots must be rejected in either order".into());
+    }
     Ok(())
 }
 
@@ -789,10 +814,9 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index)?,
         &mut amount,
     )?;
-    assert_eq!(
-        recovered.amount().map(SavingsAmount::as_str),
-        Some("0.007080")
-    );
+    if recovered.amount().map(SavingsAmount::as_str) != Some("0.007080") {
+        return Err("recovered gp3 recommendation must retain its priced amount".into());
+    }
     Ok(())
 }
 
@@ -809,15 +833,12 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         protection: Protection::Unprotected,
     };
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    assert_eq!(
-        emitted.classification,
-        Classification::NotAssessed(NotAssessedReason::MissingSourceRate)
-    );
-    assert_eq!(emitted.priced_monthly, None);
-    assert_eq!(
-        emitted.unpriced_reason,
-        Some(NotAssessedReason::MissingSourceRate)
-    );
+    if emitted.classification != Classification::NotAssessed(NotAssessedReason::MissingSourceRate)
+        || emitted.priced_monthly.is_some()
+        || emitted.unpriced_reason != Some(NotAssessedReason::MissingSourceRate)
+    {
+        return Err("missing source rate should remain explicitly unpriced".into());
+    }
 
     // A computed NotAssessed classification produces an unpriced report
     // recommendation, never a fabricated zero.
@@ -849,14 +870,19 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         price_authority,
         &mut amount,
     )?;
-    assert_eq!(recommendation.amount(), None);
+    if recommendation.amount().is_some() {
+        return Err("unresolved rate must not produce a savings amount".into());
+    }
     let safe = safe_report(&view, true)?;
     // Without any recommendation the CSV still lists the subject with the
     // unknown coverage marker and no zero amount.
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert!(csv.contains(SAVINGS_CSV_HEADER));
-    assert!(csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
-    assert!(!csv.contains(",0,"));
+    if !csv.contains(SAVINGS_CSV_HEADER)
+        || !csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}"))
+        || csv.contains(",0,")
+    {
+        return Err("unresolved rate CSV must retain unknown coverage without zero".into());
+    }
     Ok(())
 }
 
@@ -880,6 +906,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     let bound_view = view_for(&bound_finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let mut rejected_amount = String::new();
+    let later_period = PERIOD.checked_add(1).ok_or("period boundary overflow")?;
     let valid = current_savings_recommendation(
         &bound_view,
         &identity(),
@@ -889,17 +916,19 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     )?;
-    assert_eq!(valid.finding_id(), bound_finding.stable_id());
-    assert_eq!(
-        valid.evidence_reference(),
-        bound_finding.selected_provenance().evidence_reference()
-    );
-    assert_eq!(valid.evidence_period(), PERIOD);
-    assert_eq!(valid.amount().map(SavingsAmount::as_str), Some("0.000200"));
+    if valid.finding_id() != bound_finding.stable_id()
+        || valid.evidence_reference() != bound_finding.selected_provenance().evidence_reference()
+        || valid.evidence_period() != PERIOD
+        || valid.amount().map(SavingsAmount::as_str) != Some("0.000200")
+    {
+        return Err(
+            "valid recommendation must retain its bound identity, proof, period, and amount".into(),
+        );
+    }
     for (mismatched_identity, section) in [
         (
             Webs06Identity {
-                period: PERIOD + 1,
+                period: later_period,
                 ..identity()
             },
             SECTION_ID,
@@ -913,55 +942,25 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         ),
         (identity(), "missing-section"),
     ] {
-        assert_eq!(
-            current_savings_recommendation(
-                &bound_view,
-                &mismatched_identity,
-                section,
-                "USD",
-                BillingPeriod::Monthly,
-                pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-                &mut rejected_amount,
-            ),
-            Err(IntakeError::IdentityNotBound)
+        let rejected = current_savings_recommendation(
+            &bound_view,
+            &mismatched_identity,
+            section,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut rejected_amount,
         );
+        if rejected != Err(IntakeError::IdentityNotBound) {
+            return Err("mismatched identity or section must be rejected".into());
+        }
     }
     let safe = safe_report(&bound_view, true)?;
-    assert_eq!(
-        encode_savings_csv(&bound_view, &safe, &[valid])?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
-    );
-    assert_eq!(
-        current_savings_recommendation(
-            &bound_view,
-            &Webs06Identity {
-                period: PERIOD + 1,
-                ..identity()
-            },
-            SECTION_ID,
-            "USD",
-            BillingPeriod::Monthly,
-            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-            &mut rejected_amount,
-        ),
-        Err(IntakeError::IdentityNotBound)
-    );
-    assert_eq!(
-        current_savings_recommendation(
-            &bound_view,
-            &Webs06Identity {
-                subject_key: b"vol-other",
-                ..identity()
-            },
-            SECTION_ID,
-            "USD",
-            BillingPeriod::Monthly,
-            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-            &mut rejected_amount,
-        ),
-        Err(IntakeError::IdentityNotBound)
-    );
-
+    if encode_savings_csv(&bound_view, &safe, &[valid])?
+        != format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
+    {
+        return Err("CSV must preserve the correctly bound amount and coverage".into());
+    }
     // A valid exact binding can be consumed, then a rejected projection must
     // not poison the subsequent recovery of that same current finding.
     // A sibling rule id sharing the subject must NOT be priced: identity
@@ -985,32 +984,32 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         )?,
     )?;
     let sibling_view = view_for(&sibling_finding, &key, source, SectionStatus::Complete)?;
-    assert_eq!(
-        current_savings_recommendation(
-            &sibling_view,
-            &identity(),
-            SECTION_ID,
-            "USD",
-            BillingPeriod::Monthly,
-            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-            &mut rejected_amount,
-        ),
-        Err(IntakeError::IdentityNotBound)
+    let sibling_recommendation = current_savings_recommendation(
+        &sibling_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut rejected_amount,
     );
+    if sibling_recommendation != Err(IntakeError::IdentityNotBound) {
+        return Err("sibling rule identity must not be selected".into());
+    }
 
     // A section with no matching finding at all also fails closed.
-    assert_eq!(
-        current_savings_recommendation(
-            &sibling_view,
-            &identity(),
-            "other-section",
-            "USD",
-            BillingPeriod::Monthly,
-            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-            &mut rejected_amount,
-        ),
-        Err(IntakeError::IdentityNotBound)
+    let missing_section = current_savings_recommendation(
+        &sibling_view,
+        &identity(),
+        "other-section",
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut rejected_amount,
     );
+    if missing_section != Err(IntakeError::IdentityNotBound) {
+        return Err("missing section must fail closed".into());
+    }
 
     // Recovery after the rejected sibling and missing-section projections.
     let recommendation = current_savings_recommendation(
@@ -1023,10 +1022,9 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         &mut amount,
     )?;
     let csv = encode_savings_csv(&bound_view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
-    );
+    if csv != format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n") {
+        return Err("recovered recommendation must retain the exact bound amount".into());
+    }
 
     // And the sibling price is never leaked through the bound projection.
     let foreign_source = b"cur://webs06-foreign";
@@ -1051,7 +1049,9 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut foreign_amount,
     );
-    assert_eq!(foreign_recommendation, Err(IntakeError::UnbackedSavings));
+    if foreign_recommendation != Err(IntakeError::UnbackedSavings) {
+        return Err("foreign price evidence must remain unbacked".into());
+    }
     Ok(())
 }
 
@@ -1073,18 +1073,18 @@ fn an_invalid_currency_is_rejected_before_any_projection() -> Result<(), Box<dyn
     let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(amount_micros), source)?;
     let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
     let mut amount = String::new();
-    assert_eq!(
-        current_savings_recommendation(
-            &view,
-            &identity(),
-            SECTION_ID,
-            "usd",
-            BillingPeriod::Monthly,
-            pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
-            &mut amount,
-        ),
-        Err(IntakeError::InvalidCurrency)
+    let invalid_currency = current_savings_recommendation(
+        &view,
+        &identity(),
+        SECTION_ID,
+        "usd",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
+        &mut amount,
     );
+    if invalid_currency != Err(IntakeError::InvalidCurrency) {
+        return Err("invalid currency must be rejected before projection".into());
+    }
     let valid = current_savings_recommendation(
         &view,
         &identity(),
@@ -1095,10 +1095,11 @@ fn an_invalid_currency_is_rejected_before_any_projection() -> Result<(), Box<dyn
         &mut amount,
     )?;
     let safe = safe_report(&view, true)?;
-    assert_eq!(
-        encode_savings_csv(&view, &safe, &[valid])?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
-    );
+    if encode_savings_csv(&view, &safe, &[valid])?
+        != format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
+    {
+        return Err("valid currency recovery must retain exact amount and coverage".into());
+    }
     Ok(())
 }
 
@@ -1116,13 +1117,16 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
         protection: Protection::DeletionProtected,
     };
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    assert_eq!(
-        emitted.classification,
-        Classification::Priced {
+    if emitted.classification
+        != (Classification::Priced {
             monthly_savings: 200,
             guidance: Guidance::Blocked,
-        }
-    );
+        })
+    {
+        return Err(
+            "deletion protection must block guidance without suppressing priced savings".into(),
+        );
+    }
     let key = resource_key()?;
     let source = b"cur://webs06-blocked";
     let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(200), source)?;
@@ -1139,10 +1143,11 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
     )?;
     let safe = safe_report(&view, false)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
-    );
+    if csv
+        != format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    {
+        return Err("blocked guidance without consent must not publish an amount".into());
+    }
     Ok(())
 }
 
@@ -1284,15 +1289,20 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     )?;
-    assert!(recommendation.amount().is_none());
+    if recommendation.amount().is_some() {
+        return Err("incremental amount basis must remain unpriced".into());
+    }
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
-    );
+    if csv
+        != format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    {
+        return Err("incremental amount basis CSV must retain unknown coverage".into());
+    }
     // Only after the recommendation's last use may the buffer be inspected:
     // the recommendation borrows `amount` for its whole lifetime.
-    assert!(amount.is_empty());
+    if !amount.is_empty() {
+        return Err("unpriced incremental basis must leave the output buffer empty".into());
+    }
     Ok(())
 }
