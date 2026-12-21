@@ -666,14 +666,20 @@ mod tests {
                     Err(ProjectionError::NotPriced(Classification::NotEligible))
                 } else {
                     let reducible_instances = match check {
-                        CheckId::IdleEndpoint => instances,
-                        CheckId::OversizedInferenceMinimum => instances - 1,
+                        CheckId::IdleEndpoint => Some(instances),
+                        CheckId::OversizedInferenceMinimum => instances.checked_sub(1),
                     };
-                    let savings = hours * i128::from(reducible_instances) * 1_000;
-                    if savings > 0 && savings >= 336_000 {
-                        Err(ProjectionError::MissingAuthoritativeEvidence)
-                    } else {
-                        Err(ProjectionError::NotPriced(Classification::BelowThreshold))
+                    let savings = reducible_instances
+                        .and_then(|count| hours.checked_mul(i128::from(count)))
+                        .and_then(|value| value.checked_mul(1_000));
+                    match savings {
+                        Some(amount) if amount > 0 && amount >= 336_000 => {
+                            Err(ProjectionError::MissingAuthoritativeEvidence)
+                        }
+                        Some(_) => Err(ProjectionError::NotPriced(Classification::BelowThreshold)),
+                        None => Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                            NotAssessedReason::ArithmeticOverflow,
+                        ))),
                     }
                 }
             };
