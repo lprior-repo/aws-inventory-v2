@@ -97,6 +97,9 @@ impl<'resource, 'buffer> RenderedSavingsRow<'resource, 'buffer> {
     pub fn check(&self) -> CheckId {
         self.row.check()
     }
+    pub fn resource(&self) -> Option<&'resource inventory_core::inventory::ResourceKey> {
+        self.row.resource()
+    }
     pub fn evidence(&self) -> Wec204Evidence {
         self.row.evidence()
     }
@@ -179,18 +182,20 @@ fn current_finding<'a>(
     safe: &ShareSafeReport<'a>,
     publication: &Publication<'_>,
 ) -> Option<FindingView<'a>> {
-    let (check, subject, period, evidence_reference) = match publication {
+    let (check, subject, period, evidence_reference, resource_key) = match publication {
         Publication::Priced(row) => (
             row.check(),
             row.subject(),
             row.period(),
             row.evidence_reference(),
+            row.resource(),
         ),
         Publication::Unpriced(row) => (
             row.check(),
             row.subject(),
             row.period(),
             row.evidence_reference(),
+            row.resource(),
         ),
     };
     let (expected_kind, expected_source): (&str, &[u8]) = match check {
@@ -200,7 +205,10 @@ fn current_finding<'a>(
         ),
         CheckId::IdleDedicatedHost => ("AWS::EC2::Host", b"ec2://DescribeHosts"),
     };
-    let (ordinal, finding) = view.findings().enumerate().find_map(|(ordinal, finding)| {
+    let mut matches = view.findings().enumerate().filter(|(_, finding)| {
+        if resource_key.is_some_and(|resource| resource != finding.resource()) {
+            return false;
+        }
         let fact = finding.finding();
         (fact.period() == period
             && fact.selected_provenance().evidence_reference() == evidence_reference
@@ -216,8 +224,12 @@ fn current_finding<'a>(
             && matches!(fact.selected_context().scope(), ResourceScope::Known(scope)
                 if scope.as_bytes().strip_prefix(b"aws/")
                     == Some(finding.resource().account.as_str().as_bytes())))
-        .then_some((ordinal, finding))
-    })?;
+        .then_some(())
+    });
+    let (ordinal, finding) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
     let local_id = u32::try_from(ordinal).ok()?;
     if !safe.finding_matches(
         local_id,
@@ -272,15 +284,19 @@ pub fn consume_publications<'a>(
     safe: &ShareSafeReport<'a>,
     publications: &[Publication<'a>],
 ) -> Result<ConsumedBatch<'a>, ConsumerError> {
-    let accepted = intake_publications(publications)?;
-    for publication in &accepted {
+    let mut bound = Vec::new();
+    bound
+        .try_reserve_exact(publications.len())
+        .map_err(|_| ConsumerError::Intake(IntakeError::AllocationFailed))?;
+    for &publication in publications {
         if matches!(publication, Publication::Priced(_)) {
             return Err(ConsumerError::MissingPriceAuthority);
         }
-        if current_finding(view, safe, publication).is_none() {
-            return Err(ConsumerError::UnboundFinding);
-        }
+        let finding =
+            current_finding(view, safe, &publication).ok_or(ConsumerError::UnboundFinding)?;
+        bound.push(publication.with_resource(finding.resource()));
     }
+    let accepted = intake_publications(&bound)?;
     let savings_csv = encode_savings_csv(view, safe, &[])?;
     if !savings_csv.starts_with(SAVINGS_CSV_HEADER) {
         return Err(ConsumerError::UnboundFinding);

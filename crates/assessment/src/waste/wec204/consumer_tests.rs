@@ -209,8 +209,14 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
         let (fact, resource) = current_finding(check, subject, period, reference)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
-        let classified =
-            ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let classified = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            evidence,
+            reference,
+            cfg(),
+        );
         assert_eq!(
             classified.classification(),
             Classification::NotAssessed(NotAssessedReason::UnpricedCost),
@@ -268,7 +274,9 @@ proptest! {
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let safe_report = safe(&report)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let classified = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+            let classified = ClassifiedResource::new_for_resource(
+                &resource, period, check, evidence, reference, cfg(),
+            );
             let batch = consume_batch(&report, &safe_report, &[classified])
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
 
@@ -318,6 +326,7 @@ fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
         // currency or offer identity, so the boundary must reject every scalar row.
         let publication = Publication::Priced(Wec204SavingsRow {
             subject,
+            resource: None,
             period,
             check,
             evidence,
@@ -388,7 +397,14 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
         let (fact, resource) = current_finding(check, subject, period, reference)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
-        let missing = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let missing = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            evidence,
+            reference,
+            cfg(),
+        );
         let batch = consume_batch(&report, &safe_report, &[missing])?;
         assert_unpriced_bound(
             &batch,
@@ -411,7 +427,8 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     let wrong_scope_fact = finding(check, subject, 87, reference, b"service/global")?;
     let resource = key(check, subject)?;
     assert!(view(&wrong_scope_fact, &resource).is_err());
-    let classified = ClassifiedResource::new(subject, 87, check, reserved(), reference, cfg());
+    let classified =
+        ClassifiedResource::new_for_resource(&resource, 87, check, reserved(), reference, cfg());
 
     let wrong_source_fact = Finding::new(
         check.as_str().as_bytes(),
@@ -450,7 +467,14 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
     let (fact, resource) = current_finding(check, subject, period, reference)?;
     let report = view(&fact, &resource)?;
     let safe_report = safe(&report)?;
-    let valid = ClassifiedResource::new(subject, period, check, reserved(), reference, cfg());
+    let valid = ClassifiedResource::new_for_resource(
+        &resource,
+        period,
+        check,
+        reserved(),
+        reference,
+        cfg(),
+    );
     let duplicate = consume_batch(&report, &safe_report, &[valid, valid])?;
     assert_eq!(duplicate.publications().len(), 1);
     assert_unpriced_bound(
@@ -463,8 +487,8 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
     );
 
-    let adverse = ClassifiedResource::new(
-        subject,
+    let adverse = ClassifiedResource::new_for_resource(
+        &resource,
         period,
         check,
         Wec204Evidence {
@@ -534,8 +558,14 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
         let (fact, resource) = current_finding(check, subject, period, reference)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
-        let classified =
-            ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let classified = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            evidence,
+            reference,
+            cfg(),
+        );
         let batch = consume_batch(&report, &safe_report, &[classified])?;
         assert_unpriced_bound(&batch, check, subject, period, reference, evidence, reason);
     }
@@ -553,7 +583,8 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
     let (fact, resource) = current_finding(check, subject, period, reference)?;
     let report = view(&fact, &resource)?;
     let safe_report = safe(&report)?;
-    let valid = ClassifiedResource::new(subject, period, check, host(), reference, cfg());
+    let valid =
+        ClassifiedResource::new_for_resource(&resource, period, check, host(), reference, cfg());
     assert_eq!(
         valid.classification(),
         Classification::NotAssessed(NotAssessedReason::UnpricedCost),
@@ -586,8 +617,8 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         },
         ..host()
     };
-    let missing = ClassifiedResource::new(
-        subject,
+    let missing = ClassifiedResource::new_for_resource(
+        &resource,
         period,
         check,
         missing_observation,
@@ -622,7 +653,14 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         hours_used_over_lookback: Some(1),
         ..host()
     };
-    let active = ClassifiedResource::new(subject, period, check, active_evidence, reference, cfg());
+    let active = ClassifiedResource::new_for_resource(
+        &resource,
+        period,
+        check,
+        active_evidence,
+        reference,
+        cfg(),
+    );
     let rejected = consume_batch(&report, &safe_report, &[active])?;
     assert_unpriced_bound(
         &rejected,

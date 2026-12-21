@@ -6,6 +6,8 @@
 
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::EvidenceReference;
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::ResourceKey;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -460,6 +462,7 @@ impl CheckId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClassifiedResource<'a> {
     subject: &'a [u8],
+    resource: Option<&'a ResourceKey>,
     period: u64,
     check: CheckId,
     evidence: Wec204Evidence,
@@ -484,6 +487,7 @@ impl<'a> ClassifiedResource<'a> {
         };
         Self {
             subject,
+            resource: None,
             period,
             check,
             evidence,
@@ -492,8 +496,31 @@ impl<'a> ClassifiedResource<'a> {
         }
     }
 
+    pub fn new_for_resource(
+        resource: &'a ResourceKey,
+        period: u64,
+        check: CheckId,
+        evidence: Wec204Evidence,
+        evidence_reference: EvidenceReference,
+        cfg: Wec204Config,
+    ) -> Self {
+        let mut classified = Self::new(
+            resource.id.as_str().as_bytes(),
+            period,
+            check,
+            evidence,
+            evidence_reference,
+            cfg,
+        );
+        classified.resource = Some(resource);
+        classified
+    }
+
     pub fn subject(&self) -> &'a [u8] {
         self.subject
+    }
+    pub fn resource(&self) -> Option<&'a ResourceKey> {
+        self.resource
     }
     pub fn period(&self) -> u64 {
         self.period
@@ -520,6 +547,7 @@ impl<'a> ClassifiedResource<'a> {
             {
                 Publication::Priced(Wec204SavingsRow {
                     subject: self.subject,
+                    resource: self.resource,
                     period: self.period,
                     check: self.check,
                     evidence: self.evidence,
@@ -529,6 +557,7 @@ impl<'a> ClassifiedResource<'a> {
             }
             classification => Publication::Unpriced(Unpriced {
                 subject: self.subject,
+                resource: self.resource,
                 period: self.period,
                 check: self.check,
                 evidence: self.evidence,
@@ -543,6 +572,7 @@ impl<'a> ClassifiedResource<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wec204SavingsRow<'a> {
     subject: &'a [u8],
+    resource: Option<&'a ResourceKey>,
     period: u64,
     check: CheckId,
     evidence: Wec204Evidence,
@@ -554,6 +584,9 @@ pub struct Wec204SavingsRow<'a> {
 impl<'a> Wec204SavingsRow<'a> {
     pub fn subject(&self) -> &'a [u8] {
         self.subject
+    }
+    pub fn resource(&self) -> Option<&'a ResourceKey> {
+        self.resource
     }
     pub fn period(&self) -> u64 {
         self.period
@@ -600,6 +633,7 @@ impl UnpricedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unpriced<'a> {
     subject: &'a [u8],
+    resource: Option<&'a ResourceKey>,
     period: u64,
     check: CheckId,
     evidence: Wec204Evidence,
@@ -611,6 +645,9 @@ pub struct Unpriced<'a> {
 impl<'a> Unpriced<'a> {
     pub fn subject(&self) -> &'a [u8] {
         self.subject
+    }
+    pub fn resource(&self) -> Option<&'a ResourceKey> {
+        self.resource
     }
     pub fn period(&self) -> u64 {
         self.period
@@ -650,24 +687,41 @@ pub enum IntakeError {
 }
 
 #[cfg(not(inventory_verus))]
+fn same_resource_key(left: Option<&ResourceKey>, right: Option<&ResourceKey>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 fn same_recommendation_key(left: &Publication<'_>, right: &Publication<'_>) -> bool {
     match (left, right) {
         (Publication::Priced(a), Publication::Priced(b)) => {
-            a.subject == b.subject && a.period == b.period && a.check == b.check
+            same_resource_key(a.resource, b.resource)
+                && a.subject == b.subject
+                && a.period == b.period
+                && a.check == b.check
         }
         (Publication::Priced(a), Publication::Unpriced(b))
         | (Publication::Unpriced(b), Publication::Priced(a)) => {
-            a.subject == b.subject && a.period == b.period && a.check == b.check
+            same_resource_key(a.resource, b.resource)
+                && a.subject == b.subject
+                && a.period == b.period
+                && a.check == b.check
         }
         (Publication::Unpriced(a), Publication::Unpriced(b)) => {
-            a.subject == b.subject && a.period == b.period && a.check == b.check
+            same_resource_key(a.resource, b.resource)
+                && a.subject == b.subject
+                && a.period == b.period
+                && a.check == b.check
         }
     }
 }
 
 /// Deduplicate exact retries and reject conflicting amounts, evidence, or
-/// outcomes for the same subject, period, and check. Distinct periods and check
-/// IDs remain distinct. On error no partial vector escapes.
+/// outcomes for the same resource key, period, and check. Distinct scopes,
+/// periods, and check IDs remain distinct. On error no partial vector escapes.
 #[cfg(not(inventory_verus))]
 pub fn intake_publications<'a>(
     publications: &[Publication<'a>],
@@ -692,6 +746,22 @@ pub fn intake_publications<'a>(
         accepted.push(publication);
     }
     Ok(accepted)
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> Publication<'a> {
+    pub(super) fn with_resource(self, resource: &'a ResourceKey) -> Self {
+        match self {
+            Self::Priced(mut row) => {
+                row.resource = Some(resource);
+                Self::Priced(row)
+            }
+            Self::Unpriced(mut row) => {
+                row.resource = Some(resource);
+                Self::Unpriced(row)
+            }
+        }
+    }
 }
 
 #[cfg(inventory_verus)]

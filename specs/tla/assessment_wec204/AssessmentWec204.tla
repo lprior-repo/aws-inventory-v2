@@ -9,7 +9,7 @@ EXTENDS Integers, Sequences, FiniteSets
 \* unpriced. The happy case batches exact duplicate observations for one outcome.
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "scope-collision"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwec204"
@@ -34,7 +34,8 @@ RiInput ==
      price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
      effective_date |-> Missing,
      hours |-> Missing, utilization |-> Missing, utilization_lookback |-> Missing,
-     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
+     exclusion |-> "none"]
 
 BoundaryInput ==
     [subject |-> "edge-at", period |-> 72, check |-> ReservedID, reference |-> 72,
@@ -43,7 +44,8 @@ BoundaryInput ==
      utilization |-> Missing, utilization_lookback |-> Missing,
      host_cost |-> Missing, price_source |-> Missing, currency |-> Missing,
      price_unit |-> Missing, effective_date |-> Missing,
-     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
+     exclusion |-> "none"]
 
 ActiveReservationInput ==
     [BoundaryInput EXCEPT !.subject = "edge-above-horizon", !.period = 73,
@@ -85,7 +87,11 @@ HostInput ==
      host_cost |-> 30000,
      price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
      effective_date |-> Missing,
-     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
+     exclusion |-> "none"]
+
+SecondAccountHostInput ==
+    [HostInput EXCEPT !.account = "210987654321"]
 
 ExcludedInput ==
     [RiInput EXCEPT !.subject = "excluded-1", !.exclusion = "protection"]
@@ -106,7 +112,7 @@ AllInputs == {RiInput, BoundaryInput, ActiveReservationInput, BoundaryBelowInput
               OtherPeriodInput, MissingEndInput, MissingScopeInput, MissingHostScopeInput,
               MissingHostWindowInput, MissingSubjectInput, InvalidCountInput, HostInput,
               ExcludedInput, ShortLookbackInput, ActiveSameHostInput, MismatchedHostWindowInput,
-              RiAsHost, HostAsRi}
+              RiAsHost, HostAsRi, SecondAccountHostInput}
 
 Eligible(input) ==
     CASE input.check = ReservedID ->
@@ -167,11 +173,13 @@ ConsumerReason(input) ==
 Result(input) ==
     [classification |-> Classify(input), savings |-> PricedSavings(input),
      subject |-> input.subject, period |-> input.period, check |-> input.check,
+     account |-> input.account, region |-> input.region,
      reference |-> input.reference, input |-> input]
 
 ConsumerOutcome(input) ==
     [kind |-> "unpriced", reason |-> ConsumerReason(input), savings |-> NoSavings,
      subject |-> input.subject, period |-> input.period, check |-> input.check,
+     account |-> input.account, region |-> input.region,
      reference |-> input.reference, evidence |-> input]
 
 Observe(input) == [kind |-> "observation", input |-> input]
@@ -187,6 +195,7 @@ UnboundPriceAttempt(input) ==
 
 Calls ==
     CASE Scenario = "happy" -> <<DuplicateObservationBatch(RiInput), Observe(HostInput)>>
+      [] Scenario = "scope-collision" -> <<Observe(HostInput), Observe(SecondAccountHostInput)>>
       [] Scenario = "failure" -> <<Observe(HostInput), Observe(MissingHostScopeInput),
                                     Observe(MissingHostWindowInput), Observe(ActiveSameHostInput),
                                     UnboundPriceAttempt(HostInput), Observe(HostInput)>>
@@ -231,6 +240,7 @@ Advance ==
 
 SameFinding(left, right) ==
     left.subject = right.subject /\ left.period = right.period /\ left.check = right.check
+    /\ left.account = right.account /\ left.region = right.region
 
 ExactRetry(left, right) == left = right
 
@@ -312,6 +322,7 @@ EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
          /\ input.kind \in ResourceKinds
+         /\ input.region = "us-east-1"
          /\ input.exclusion \in Exclusions
          /\ input.reference \in 70..76
          /\ input.subject \in {"", "ri-1", "edge-at", "edge-above-horizon", "edge-below", "edge-above",
@@ -332,13 +343,21 @@ EvidenceTypes ==
          /\ input.utilization_lookback \in {Missing, -2, 13, 30}
          /\ input.lookback \in {Missing, -2, 7, 30}
          /\ input.scope \in {Missing, 1}
+         /\ input.account \in {"123456789012", "210987654321"}
+         /\ input.region = "us-east-1"
 
 Bound(result) ==
     /\ result.subject = result.input.subject
     /\ result.period = result.input.period
     /\ result.check = result.input.check
     /\ result.reference = result.input.reference
+    /\ result.account = result.input.account
+    /\ result.region = result.input.region
     /\ result.savings = PricedSavings(result.input)
+
+ScopeIdentity(input) ==
+    [subject |-> input.subject, period |-> input.period, check |-> input.check,
+     account |-> input.account, region |-> input.region]
 
 ConsumerBound(result) ==
     /\ result.kind = "unpriced"
@@ -346,6 +365,8 @@ ConsumerBound(result) ==
     /\ result.period = result.evidence.period
     /\ result.check = result.evidence.check
     /\ result.reference = result.evidence.reference
+    /\ result.account = result.evidence.account
+    /\ result.region = result.evidence.region
     /\ result.reason = ConsumerReason(result.evidence)
     /\ result.savings = NoSavings
 
@@ -476,6 +497,14 @@ PriceRejectionMatchesAttempt ==
     price_rejections = [i \in 1..Len(PriceAttempts(CompletedHistory)) |->
         PriceRejection(PriceAttempts(CompletedHistory)[i])]
 
+ResourceScopeBinding ==
+    /\ \A input \in AllInputs :
+         Result(input).account = input.account /\ Result(input).region = input.region
+    /\ \A input \in AllInputs :
+         ConsumerOutcome(input).account = input.account
+         /\ ConsumerOutcome(input).region = input.region
+    /\ SameFinding(ScopeIdentity(HostInput), ScopeIdentity(SecondAccountHostInput)) = FALSE
+
 NoUnverifiedPublication ==
     /\ outcomes = FlattenBatches(CompletedHistory)
     /\ \A event \in SeqToSet(ObservationEvents(CompletedHistory)) :
@@ -588,7 +617,24 @@ EdgeWitness ==
     /\ public_result = Result(OtherPeriodInput)
     /\ consumer_result = ConsumerOutcome(OtherPeriodInput)
 
+ScopeCollisionWitness ==
+    /\ Scenario = "scope-collision"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ history = <<Observe(HostInput), Observe(SecondAccountHostInput)>>
+    /\ Len(outcomes) = 2
+    /\ outcomes = <<ConsumerOutcome(HostInput), ConsumerOutcome(SecondAccountHostInput)>>
+    /\ outcomes[1].subject = outcomes[2].subject
+    /\ outcomes[1].period = outcomes[2].period
+    /\ outcomes[1].check = outcomes[2].check
+    /\ outcomes[1].reference = outcomes[2].reference
+    /\ outcomes[1].account # outcomes[2].account
+    /\ outcomes[1].region = outcomes[2].region
+    /\ outcomes[1].evidence = HostInput
+    /\ outcomes[2].evidence = SecondAccountHostInput
+
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedScopeCollision == ~ScopeCollisionWitness
 ====

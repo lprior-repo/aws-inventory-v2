@@ -1,3 +1,4 @@
 AssessmentWec204.edge.expect-violation.cfg	13	Invariant NotReachedEdge is violated.
 AssessmentWec204.failure.expect-violation.cfg	13	Invariant NotReachedFailure is violated.
 AssessmentWec204.happy.expect-violation.cfg	13	Invariant NotReachedHappy is violated.
+AssessmentWec204.scope-collision.expect-violation.cfg	13	Invariant NotReachedScopeCollision is violated.

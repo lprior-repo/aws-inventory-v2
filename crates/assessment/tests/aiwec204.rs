@@ -161,6 +161,81 @@ fn assessment_view<'a>(
     Ok(builder.finish())
 }
 
+fn resource_key_in_account(
+    check: CheckId,
+    subject: &[u8],
+    account: &str,
+) -> Result<ResourceKey, Box<dyn Error>> {
+    let mut resource = resource_key(check, subject)?;
+    resource.account = AccountId::parse(account)?;
+    Ok(resource)
+}
+
+fn deployed_finding_in_account(
+    check: CheckId,
+    subject: &[u8],
+    period: u64,
+    reference: EvidenceReference,
+    account: &str,
+) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
+    let scope = format!("aws/{account}");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: 4_000_000,
+        },
+    )?;
+    let finding = Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        subject,
+        evidence_source(check),
+        reference,
+        period,
+        envelope,
+    )?;
+    Ok((finding, resource_key_in_account(check, subject, account)?))
+}
+
+fn assessment_view_for_two<'a>(
+    first: &'a Finding,
+    first_resource: &'a ResourceKey,
+    second: &'a Finding,
+    second_resource: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let source = first.evidence_source();
+    let findings = [first, second];
+    let coverage = [
+        ResourceCoverageEvidence::new(first_resource, Eligibility::Eligible, true, source),
+        ResourceCoverageEvidence::new(second_resource, Eligibility::Eligible, true, source),
+    ];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "wec204",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 2,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(first_resource, source), (second_resource, source)],
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
+    })?;
+    Ok(builder.finish())
+}
+
 fn share_report<'a>(report: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -191,11 +266,110 @@ fn assert_unpriced_projection(
 }
 
 #[test]
+fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::IdleDedicatedHost;
+    let subject = b"h-shared-0123456789abcdef";
+    let period = 88;
+    let reference = EvidenceReference::from_bytes([88; 32]);
+    let (first, first_resource) =
+        deployed_finding_in_account(check, subject, period, reference, "123456789012")?;
+    let (second, second_resource) =
+        deployed_finding_in_account(check, subject, period, reference, "210987654321")?;
+    let report = assessment_view_for_two(&first, &first_resource, &second, &second_resource)?;
+    let safe_report = share_report(&report)?;
+    let first_classified = ClassifiedResource::new_for_resource(
+        &first_resource,
+        period,
+        check,
+        host_at(5),
+        reference,
+        config(),
+    );
+    let second_classified = ClassifiedResource::new_for_resource(
+        &second_resource,
+        period,
+        check,
+        host_at(5),
+        reference,
+        config(),
+    );
+
+    // Same scoped publication retry collapses; the other account does not.
+    let repeated = consume_batch(
+        &report,
+        &safe_report,
+        &[first_classified, first_classified, second_classified],
+    )?;
+    assert_eq!(repeated.publications().len(), 2);
+    for (publication, expected) in repeated
+        .publications()
+        .iter()
+        .zip([&first_resource, &second_resource])
+    {
+        let Publication::Unpriced(row) = publication else {
+            panic!("unpriced assessment must stay explicit");
+        };
+        assert_eq!(row.subject(), subject);
+        assert_eq!(row.resource(), Some(expected));
+    }
+
+    for pair in [
+        [first_classified, second_classified],
+        [second_classified, first_classified],
+    ] {
+        let batch = consume_batch(&report, &safe_report, &pair)?;
+        assert_eq!(batch.publications().len(), 2);
+        let resources: Vec<_> = batch
+            .publications()
+            .iter()
+            .map(|publication| match publication {
+                Publication::Unpriced(row) => row.resource().expect("bound full resource identity"),
+                Publication::Priced(_) => panic!("unpriced observation cannot be priced"),
+            })
+            .collect();
+        assert!(resources.contains(&&first_resource));
+        assert!(resources.contains(&&second_resource));
+    }
+
+    let adverse = ClassifiedResource::new_for_resource(
+        &first_resource,
+        period,
+        check,
+        host_at(6),
+        reference,
+        config(),
+    );
+    for pair in [[first_classified, adverse], [adverse, first_classified]] {
+        assert!(matches!(
+            consume_batch(&report, &safe_report, &pair),
+            Err(ConsumerError::Intake(IntakeError::ConflictingPublication))
+        ));
+    }
+    let adverse_only = consume_batch(&report, &safe_report, &[adverse])?;
+    assert!(
+        matches!(adverse_only.publications()[0], Publication::Unpriced(row)
+        if row.resource() == Some(&first_resource))
+    );
+    let recovered = consume_batch(&report, &safe_report, &[first_classified])?;
+    assert!(
+        matches!(recovered.publications()[0], Publication::Unpriced(row)
+        if row.resource() == Some(&first_resource))
+    );
+    Ok(())
+}
+
+#[test]
 fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Result<(), Box<dyn Error>>
 {
     let horizon = reserved_at(30);
-    let horizon_classified = ClassifiedResource::new(
+    let (horizon_finding, horizon_resource) = deployed_finding(
+        CheckId::ExpiringReservedCapacity,
         b"ri-at-horizon",
+        103,
+        EvidenceReference::from_bytes([103; 32]),
+    )?;
+    let horizon_classified = ClassifiedResource::new_for_resource(
+        &horizon_resource,
         103,
         CheckId::ExpiringReservedCapacity,
         horizon,
@@ -206,12 +380,6 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         horizon_classified.classification(),
         Classification::NotAssessed(NotAssessedReason::UnpricedCost),
     );
-    let (horizon_finding, horizon_resource) = deployed_finding(
-        CheckId::ExpiringReservedCapacity,
-        b"ri-at-horizon",
-        103,
-        EvidenceReference::from_bytes([103; 32]),
-    )?;
     let horizon_report = assessment_view(&horizon_finding, &horizon_resource)?;
     let horizon_safe_report = share_report(&horizon_report)?;
     let horizon_batch =
@@ -257,10 +425,16 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         let (fact, resource) = deployed_finding(check, subject, period, reference)?;
         let report = assessment_view(&fact, &resource)?;
         let safe_report = share_report(&report)?;
-        let valid =
-            ClassifiedResource::new(subject, period, check, valid_evidence, reference, config());
-        let adverse = ClassifiedResource::new(
-            subject,
+        let valid = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            valid_evidence,
+            reference,
+            config(),
+        );
+        let adverse = ClassifiedResource::new_for_resource(
+            &resource,
             period,
             check,
             adverse_evidence,
@@ -386,8 +560,14 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
         let report = assessment_view(&fact, &resource)?;
         let safe_report = share_report(&report)?;
 
-        let valid =
-            ClassifiedResource::new(subject, period, check, valid_evidence, reference, config());
+        let valid = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            valid_evidence,
+            reference,
+            config(),
+        );
         let valid_batch = consume_batch(&report, &safe_report, &[valid])?;
         assert_unpriced_projection(
             &valid_batch,
@@ -399,8 +579,8 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
         );
 
-        let missing = ClassifiedResource::new(
-            subject,
+        let missing = ClassifiedResource::new_for_resource(
+            &resource,
             period,
             check,
             missing_evidence,
@@ -418,8 +598,14 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             UnpricedReason::NotAssessed(missing_reason),
         );
 
-        let active =
-            ClassifiedResource::new(subject, period, check, active_evidence, reference, config());
+        let active = ClassifiedResource::new_for_resource(
+            &resource,
+            period,
+            check,
+            active_evidence,
+            reference,
+            config(),
+        );
         let active_batch = consume_batch(&report, &safe_report, &[active])?;
         assert_unpriced_projection(
             &active_batch,
@@ -520,8 +706,14 @@ fn protection_and_retention_are_explicit_through_both_public_policy_ids()
             let (fact, resource) = deployed_finding(check, subject, period, reference)?;
             let report = assessment_view(&fact, &resource)?;
             let safe_report = share_report(&report)?;
-            let classified =
-                ClassifiedResource::new(subject, period, check, evidence, reference, config());
+            let classified = ClassifiedResource::new_for_resource(
+                &resource,
+                period,
+                check,
+                evidence,
+                reference,
+                config(),
+            );
             assert_eq!(
                 classified.classification(),
                 Classification::Excluded(exclusion)
