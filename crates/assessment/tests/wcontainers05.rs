@@ -640,13 +640,21 @@ fn exact_policy_thresholds_and_adjacent_values_are_deterministic() {
         unreachable!()
     };
     cpu.mean_cpu_percent = Some(20);
+    let at_threshold = assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap();
     assert_eq!(
-        one(&assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap()).decision,
-        Decision::NoMatch
+        one(&at_threshold).policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
     );
+    assert_eq!(one(&at_threshold).decision, Decision::NoMatch);
     cpu.mean_cpu_percent = Some(19);
+    let below_threshold =
+        assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap();
+    assert_eq!(
+        one(&below_threshold).policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
     assert!(matches!(
-        one(&assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap()).decision,
+        one(&below_threshold).decision,
         Decision::Projected { .. }
     ));
 }

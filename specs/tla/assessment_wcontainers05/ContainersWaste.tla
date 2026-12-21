@@ -14,6 +14,16 @@ Init ==
     /\ result = "none"
     /\ published = {}
 
+UnpricedInit ==
+    /\ phase = "empty"
+    /\ taskEvidence = "valid"
+    /\ serviceEvidence = "valid"
+    /\ priceEvidence = "missing"
+    /\ taskSignal = "eligible"
+    /\ serviceSignal = "eligible"
+    /\ result = "none"
+    /\ published = {}
+
 RejectAttachedTask ==
     /\ phase = "empty"
     /\ taskSignal = "eligible"
@@ -112,7 +122,6 @@ RecoverCurrentEvidence ==
     /\ phase = "rejected"
     /\ taskEvidence = "missing-scope"
     /\ taskEvidence' = "valid"
-    /\ priceEvidence = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "recovered"
@@ -123,7 +132,6 @@ RecoverServiceEvidence ==
     /\ serviceEvidence = "missing-window"
     /\ serviceEvidence' = "valid"
     /\ serviceSignal' = "eligible"
-    /\ priceEvidence = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "recovered-service"
@@ -153,28 +161,75 @@ ZeroTargetCpu ==
     /\ phase' = "zero-target"
     /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
-OrphanIdMisboundWitness ==
+ObserveUnpricedTask ==
     /\ phase = "empty"
-    /\ taskEvidence = "valid"
     /\ taskSignal = "eligible"
-    /\ priceEvidence = "valid"
+    /\ taskEvidence = "valid"
+    /\ priceEvidence = "missing"
+    /\ result' = "unknown"
+    /\ published' = {}
+    /\ phase' = "task-unpriced"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+
+ObserveUnpricedService ==
+    /\ phase = "empty"
+    /\ serviceSignal = "eligible"
+    /\ serviceEvidence = "valid"
+    /\ priceEvidence = "missing"
+    /\ result' = "unknown"
+    /\ published' = {}
+    /\ phase' = "service-unpriced"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+
+RejectUnpricedTaskEvidence ==
+    /\ phase = "task-unpriced"
+    /\ taskEvidence = "valid"
+    /\ taskEvidence' = "missing-scope"
+    /\ result' = "unknown"
+    /\ published' = {}
+    /\ phase' = "rejected"
+    /\ UNCHANGED <<serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+
+RejectUnpricedServiceEvidence ==
+    /\ phase = "service-unpriced"
+    /\ serviceEvidence = "valid"
+    /\ serviceEvidence' = "missing-window"
+    /\ serviceSignal' = "unknown"
+    /\ result' = "unknown"
+    /\ published' = {}
+    /\ phase' = "rejected-service"
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal>>
+
+RecoverTaskWithMisboundId ==
+    /\ phase = "rejected"
+    /\ taskEvidence = "missing-scope"
+    /\ priceEvidence = "missing"
+    /\ taskEvidence' = "valid"
+    /\ priceEvidence' = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "orphan-id-misbound-witness"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<serviceEvidence, taskSignal, serviceSignal>>
 
-ServiceIdMisboundWitness ==
-    /\ phase = "empty"
-    /\ serviceEvidence = "valid"
-    /\ serviceSignal = "eligible"
-    /\ priceEvidence = "valid"
+RecoverServiceWithMisboundId ==
+    /\ phase = "rejected-service"
+    /\ serviceEvidence = "missing-window"
+    /\ priceEvidence = "missing"
+    /\ serviceEvidence' = "valid"
+    /\ serviceSignal' = "eligible"
+    /\ priceEvidence' = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "service-id-misbound-witness"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<taskEvidence, taskSignal>>
 
-OrphanIdWitnessSpec == Init /\ [][Next \/ OrphanIdMisboundWitness]_vars
-ServiceIdWitnessSpec == Init /\ [][Next \/ ServiceIdMisboundWitness]_vars
+OrphanIdWitnessSpec ==
+    /\ UnpricedInit
+    /\ [][ObserveUnpricedTask \/ RejectUnpricedTaskEvidence \/ RecoverTaskWithMisboundId]_vars
+
+ServiceIdWitnessSpec ==
+    /\ UnpricedInit
+    /\ [][ObserveUnpricedService \/ RejectUnpricedServiceEvidence \/ RecoverServiceWithMisboundId]_vars
 
 Next == RejectAttachedTask
     \/ RejectActiveService
@@ -193,12 +248,12 @@ Next == RejectAttachedTask
     \/ ZeroTargetCpu
 
 TypeOK ==
-    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service", "orphan-id-misbound-witness", "service-id-misbound-witness"}
+    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service", "task-unpriced", "service-unpriced", "orphan-id-misbound-witness", "service-id-misbound-witness"}
     /\ taskSignal \in {"eligible", "attached"}
     /\ serviceSignal \in {"eligible", "active-deployment", "unknown"}
     /\ result \in {"none", "priced", "unknown", "no-match"}
     /\ published \subseteq {"wcontainers05.orphaned_fargate_task", "wcontainers05.underutilized_ecs_cpu"}
-    /\ priceEvidence \in {"valid", "older-and-latest-active", "canonical-hour-alias", "unrelated-usage-type", "future-only-price", "distinct-active-offers"}
+    /\ priceEvidence \in {"missing", "valid", "older-and-latest-active", "canonical-hour-alias", "unrelated-usage-type", "future-only-price", "distinct-active-offers"}
 
 PublishedOnlyAfterProof == published # {} => result = "priced"
 RejectedHasNoStaleResult == phase \in {"rejected", "rejected-service"} => result = "unknown" /\ published = {}
