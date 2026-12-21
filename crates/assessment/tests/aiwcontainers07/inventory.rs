@@ -5,6 +5,7 @@ use inventory_assessment::waste::wcontainers07::inventory::{
 use inventory_assessment::waste::wcontainers07::savings_projection::project_inventory_savings;
 use inventory_assessment::waste::wcontainers07::{NotAssessedReason, SubjectKind, UnpricedReason};
 use inventory_core::record::{FieldId, Key, Record, RecordError, Value, ValueKind};
+use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use std::collections::BTreeMap;
 
 fn fields() -> Result<InventoryFields, Box<dyn Error>> {
@@ -1221,6 +1222,189 @@ fn inventory_ecr_retention_and_protection_block_cleanup_without_savings()
         assert!(!csv.contains(",0,"));
     }
     Ok(())
+}
+
+#[test]
+fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 16,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0007),
+        ..ProptestConfig::default()
+    });
+    runner
+        .run(&(1_i64..=8, 1_i64..=8), |(clusters, image_gib)| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                let key = provider_key()?;
+                let subject = b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE";
+                let make_record = |count| {
+                    record(vec![
+                        (1, Value::Bool(true)),
+                        (2, Value::Int(count)),
+                        (3, Value::Int(0)),
+                        (4, Value::Bool(false)),
+                    ])
+                };
+                let first_record = make_record(clusters)?;
+                let duplicate_record = make_record(clusters)?;
+                let finding = finding(RULE_PROVIDER, subject, AmountBasis::Absent)?;
+                let view = view_for(
+                    &finding,
+                    &key,
+                    b"aws.containers.scan",
+                    SectionStatus::Complete,
+                )?;
+                let finding_view = view.sections()[0]
+                    .findings()
+                    .first()
+                    .copied()
+                    .ok_or("view has no provider finding")?;
+                let first = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    check: CheckId::EmptyEcsCapacityProvider,
+                    resource: &key,
+                    record: &first_record,
+                    fields: fields()?,
+                    rates: rates(),
+                    config: config(),
+                    finding: finding_view,
+                    amount: None,
+                };
+                let duplicate = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    record: &duplicate_record,
+                    ..first
+                };
+                let projected = inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                    &[first, duplicate],
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .map_err(|error| std::io::Error::other(format!("duplicate projection: {error:?}")))?;
+                if projected.len() != 1
+                    || projected[0].recommendation().amount().is_some()
+                    || projected[0].classification()
+                        != Classification::Unpriced(UnpricedReason::NoDirectCharge)
+                {
+                    return Err(std::io::Error::other(format!(
+                        "expected one no-direct-charge amountless recommendation, got {}",
+                        projected.len()
+                    ))
+                    .into());
+                }
+                let safe = safe_report(&view, true)?;
+                let recommendations = inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(&projected)
+                    .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+                let csv = encode_savings_csv(&view, &safe, &recommendations)?;
+                let expected = format!(
+                    "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
+                );
+                if csv != expected || csv.matches("\r\n").count() != 2 {
+                    return Err(std::io::Error::other(format!(
+                        "duplicate consumer output differed from one amountless row: {csv:?}"
+                    ))
+                    .into());
+                }
+
+                let conflicting_record = make_record(clusters + 1)?;
+                let conflict = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    record: &conflicting_record,
+                    ..first
+                };
+                if !matches!(
+                    inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                        &[first, conflict],
+                        "USD",
+                        BillingPeriod::Monthly,
+                    ),
+                    Err(SavingsBatchProjectionError::ConflictingEvidence)
+                ) {
+                    return Err(std::io::Error::other(
+                        "different provider inventory evidence was not rejected as conflict",
+                    )
+                    .into());
+                }
+
+                let ecr_key = ecr_key()?;
+                let bytes = image_gib * 1_073_741_824_i64;
+                let ecr_first_record = ecr_record(bytes, Some(true), false, false)?;
+                let ecr_duplicate_record = ecr_record(bytes, Some(true), false, false)?;
+                let ecr_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+                let ecr_view = view_for(
+                    &ecr_finding,
+                    &ecr_key,
+                    b"aws.containers.scan",
+                    SectionStatus::Complete,
+                )?;
+                let ecr_finding_view = ecr_view.sections()[0]
+                    .findings()
+                    .first()
+                    .copied()
+                    .ok_or("view has no ECR finding")?;
+                let ecr_first = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    check: CheckId::UnreferencedEcrLayerBytes,
+                    resource: &ecr_key,
+                    record: &ecr_first_record,
+                    fields: fields()?,
+                    rates: rates(),
+                    config: config(),
+                    finding: ecr_finding_view,
+                    amount: None,
+                };
+                let ecr_duplicate = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    record: &ecr_duplicate_record,
+                    ..ecr_first
+                };
+                let ecr_projected = inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                    &[ecr_first, ecr_duplicate],
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .map_err(|error| std::io::Error::other(format!("ECR duplicate projection: {error:?}")))?;
+                if ecr_projected.len() != 1
+                    || ecr_projected[0].recommendation().amount().is_some()
+                    || ecr_projected[0].classification()
+                        != Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+                {
+                    return Err(std::io::Error::other(format!(
+                        "expected one unpriced ECR recommendation, got {}",
+                        ecr_projected.len()
+                    ))
+                    .into());
+                }
+                let ecr_conflict_record = ecr_record(bytes + 1, Some(true), false, false)?;
+                let ecr_conflict = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    record: &ecr_conflict_record,
+                    ..ecr_first
+                };
+                if !matches!(
+                    inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                        &[ecr_first, ecr_conflict],
+                        "USD",
+                        BillingPeriod::Monthly,
+                    ),
+                    Err(SavingsBatchProjectionError::ConflictingEvidence)
+                ) {
+                    return Err(std::io::Error::other(
+                        "different ECR inventory evidence was not rejected as conflict",
+                    )
+                    .into());
+                }
+                let ecr_safe = safe_report(&ecr_view, true)?;
+                let ecr_recommendations = inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(&ecr_projected)
+                    .map_err(|error| std::io::Error::other(format!("ECR CSV inputs: {error:?}")))?;
+                let ecr_csv = encode_savings_csv(&ecr_view, &ecr_safe, &ecr_recommendations)?;
+                let expected_ecr = format!(
+                    "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
+                );
+                if ecr_csv != expected_ecr || ecr_csv.matches("\r\n").count() != 2 {
+                    return Err(std::io::Error::other(format!(
+                        "ECR duplicate consumer output differed from one amountless row: {ecr_csv:?}"
+                    ))
+                    .into());
+                }
+                Ok(())
+            })();
+            result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+        })
+        .expect("fixed-seed Containers consumer property must hold");
 }
 
 #[test]
