@@ -433,7 +433,7 @@ proptest! {
             finding.amount_basis(),
             Some(match expected_basis {
                 AmountBasis::Absent => "absent",
-                AmountBasis::KnownZero => "known-zero",
+                AmountBasis::KnownZero => "known_zero",
                 _ => unreachable!("only absent and known-zero are possible"),
             }),
         );
