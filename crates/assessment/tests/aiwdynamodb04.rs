@@ -336,13 +336,7 @@ fn assert_accepted(
     expect_eq!(finding.evidence_source(), SOURCE);
     expect_eq!(
         finding.selected_provenance().evidence_reference(),
-        dynamodb_evidence_reference(
-            case.check,
-            resource,
-            evidence,
-            case.period,
-            OBSERVED_AT_MS,
-        )
+        dynamodb_evidence_reference(case.check, resource, evidence, case.period, OBSERVED_AT_MS,)
     );
     expect_eq!(
         finding.selected_provenance().observation().observed_at_ms(),
@@ -509,30 +503,30 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
     let cases = cases(policy);
     let findings = cases.iter().map(finding).collect::<TestResult<Vec<_>>>()?;
     let resources = cases.iter().map(resource).collect::<TestResult<Vec<_>>>()?;
-    let view = view(&findings, &resources)?;
+    let assessment_view = view(&findings, &resources)?;
     let valid_observations = cases
         .iter()
         .zip(resources.iter())
         .map(|(case, resource)| observation(case, resource, case.valid))
         .collect::<Vec<_>>();
 
-    let combined = recommendations_for_view(&view, &valid_observations, policy)
+    let combined = recommendations_for_view(&assessment_view, &valid_observations, policy)
         .map_err(|error| context_error("combined recommendations", error))?;
     expect_eq!(combined.len(), cases.len());
     let combined_report = parse_report(
-        &encode_dynamodb_report(&view, &valid_observations, policy)
+        &encode_dynamodb_report(&assessment_view, &valid_observations, policy)
             .map_err(|error| context_error("combined report", error))?,
     )?;
     expect_eq!(published_items(&combined_report)?.len(), cases.len());
 
     for (case, resource) in cases.iter().zip(resources.iter()) {
-        let accepted_report = assert_accepted(&view, case, resource, case.valid, policy)
+        let accepted_report = assert_accepted(&assessment_view, case, resource, case.valid, policy)
             .map_err(|error| format!("{}: {error}", case.check.as_str()))?;
-        let repeated_report = assert_accepted(&view, case, resource, case.valid, policy)
+        let repeated_report = assert_accepted(&assessment_view, case, resource, case.valid, policy)
             .map_err(|error| format!("{}: {error}", case.check.as_str()))?;
         expect_eq!(repeated_report, accepted_report);
 
-        let below_report = assert_rejected(&view, case, resource, case.below, policy)?;
+        let below_report = assert_rejected(&assessment_view, case, resource, case.below, policy)?;
         expect_eq!(below_report, accepted_report);
         let above_findings = [finding_with_evidence(case, case.above)?];
         let above_resources = [resource.clone()];
@@ -545,7 +539,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             case.incomplete_scope,
             case.counterexample,
         ] {
-            let recovered = assert_rejected(&view, case, resource, adverse, policy)?;
+            let recovered = assert_rejected(&assessment_view, case, resource, adverse, policy)?;
             expect_eq!(recovered, accepted_report);
         }
         let mut forged = observation(case, resource, case.valid);
@@ -567,7 +561,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
                 );
             }
         }
-        assert_unbound(&view, forged, policy)?;
+        assert_unbound(&assessment_view, forged, policy)?;
         for adverse in [
             case.missing_signal,
             case.missing_interval,
@@ -579,11 +573,12 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             adverse_first.evidence_reference = valid.evidence_reference;
             let adverse_first_batch = [adverse_first, valid];
             expect!(
-                recommendations_for_view(&view, &adverse_first_batch, policy)
+                recommendations_for_view(&assessment_view, &adverse_first_batch, policy)
                     .map_err(|error| context_error("adverse-first recommendations", error))?
                     .is_empty()
             );
-            let adverse_first_report = encode_dynamodb_report(&view, &adverse_first_batch, policy)
+            let adverse_first_report =
+                encode_dynamodb_report(&assessment_view, &adverse_first_batch, policy)
                 .map_err(|error| context_error("adverse-first report", error))?;
             assert_empty_report(&adverse_first_report)?;
         }
@@ -609,9 +604,9 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             stale_period,
             wrong_check,
         ] {
-            assert_unbound(&view, unbound, policy)?;
+            assert_unbound(&assessment_view, unbound, policy)?;
         }
-        let recovered = assert_accepted(&view, case, resource, case.valid, policy)?;
+        let recovered = assert_accepted(&assessment_view, case, resource, case.valid, policy)?;
         expect_eq!(recovered, accepted_report);
     }
 
@@ -619,11 +614,11 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
         .iter()
         .flat_map(|observation| [observation.clone(), observation.clone()])
         .collect::<Vec<_>>();
-    let duplicate_recommendations = recommendations_for_view(&view, &duplicated, policy)
+    let duplicate_recommendations = recommendations_for_view(&assessment_view, &duplicated, policy)
         .map_err(|error| context_error("duplicate recommendations", error))?;
     expect_eq!(duplicate_recommendations, combined);
     let duplicate_report = parse_report(
-        &encode_dynamodb_report(&view, &duplicated, policy)
+        &encode_dynamodb_report(&assessment_view, &duplicated, policy)
             .map_err(|error| context_error("duplicate report", error))?,
     )?;
     expect_eq!(

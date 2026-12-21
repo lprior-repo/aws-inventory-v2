@@ -100,6 +100,12 @@ fn witness_required_evidence_and_active_counterexamples() {
 }
 
 fn witness_boundaries() {
+    reveal(classify_spec);
+    reveal(classify_stale_global_replica_input_spec);
+    reveal(classify_unconsumed_stream_retention_input_spec);
+    reveal(policy_stale_latency_ms_spec);
+    reveal(policy_lookback_ms_spec);
+    reveal(policy_stream_retention_ms_spec);
     let p = Policy::standard();
     let stale_below = classify(
         CheckId::StaleGlobalReplica,

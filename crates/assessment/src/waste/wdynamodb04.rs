@@ -7,10 +7,14 @@ use inventory_core::inventory::ResourceKey;
 const DYNAMODB_EVIDENCE_SOURCE: &[u8] = b"aws/dynamodb";
 #[path = "wdynamodb04/flux_core.rs"]
 mod flux_core;
-#[cfg(inventory_verus)]
-pub use flux_core::{classify_spec, policy_standard_spec};
 pub use flux_core::{
     CheckId, Classification, DynamoDbEvidence, NotAssessedReason, Policy, ResourceKind, classify,
+};
+#[cfg(inventory_verus)]
+pub use flux_core::{
+    classify_spec, classify_stale_global_replica_input_spec,
+    classify_unconsumed_stream_retention_input_spec, policy_lookback_ms_spec,
+    policy_standard_spec, policy_stale_latency_ms_spec, policy_stream_retention_ms_spec,
 };
 
 #[cfg(not(inventory_verus))]

@@ -3,7 +3,7 @@ mod dynamodb_core;
 
 use dynamodb_core::{ReplicaDecisionInput, StreamDecisionInput};
 
-#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], replicas_present: bool[@replicas_present], replicas: i128[@replicas], latency_present: bool[@latency_present], latency: i128[@latency], stale_latency_ms: i128[@stale], lookback_ms: i128[@lookback]) -> ReplicaDecisionInput[kind, scope, interval_present, interval, replicas_present, replicas, latency_present, latency, stale, lookback]))]
+#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present_idx], interval: i128[@interval_idx], replicas_present: bool[@replicas_present_idx], replicas: i128[@replicas_idx], latency_present: bool[@latency_present_idx], latency: i128[@latency_idx], stale_latency_ms: i128[@stale], lookback_ms: i128[@lookback]) -> ReplicaDecisionInput[kind, scope, interval_present_idx, interval_idx, replicas_present_idx, replicas_idx, latency_present_idx, latency_idx, stale, lookback]))]
 fn replica(
     kind_matches: bool,
     scope_complete: bool,
@@ -30,7 +30,7 @@ fn replica(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present], interval: i128[@interval], enabled_present: bool[@enabled_present], enabled: bool[@enabled], consumers_present: bool[@consumers_present], consumers: i128[@consumers], age_present: bool[@age_present], age: i128[@age], stream_retention_ms: i128[@retention], lookback_ms: i128[@lookback]) -> StreamDecisionInput[kind, scope, interval_present, interval, enabled_present, enabled, consumers_present, consumers, age_present, age, retention, lookback]))]
+#[cfg_attr(flux, flux::sig(fn(kind_matches: bool[@kind], scope_complete: bool[@scope], interval_present: bool[@interval_present_idx], interval: i128[@interval_idx], enabled_present: bool[@enabled_present_idx], enabled: bool[@enabled_idx], consumers_present: bool[@consumers_present_idx], consumers: i128[@consumers_idx], age_present: bool[@age_present_idx], age: i128[@age_idx], stream_retention_ms: i128[@retention], lookback_ms: i128[@lookback]) -> StreamDecisionInput[kind, scope, interval_present_idx, interval_idx, enabled_present_idx, enabled_idx, consumers_present_idx, consumers_idx, age_present_idx, age_idx, retention, lookback]))]
 fn stream(
     kind_matches: bool,
     scope_complete: bool,
