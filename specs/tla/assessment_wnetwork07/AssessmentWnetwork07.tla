@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "threshold"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwnetwork07"
@@ -16,9 +16,12 @@ BoolEvidence(value) == [present |-> TRUE, value |-> value]
 MissingNumber == -1
 ExpectedQuantity == 720
 MissingAmount == -1
-Amounts == {MissingAmount, 0, 99, 100, 199, 200, 201}
+Amounts == {MissingAmount, 0, 99, 100, 199, 200, 201, 720}
 Threshold(id) == IF id = Endpoint THEN 100 ELSE 200
 ExpectedKind(id) == IF id = Endpoint THEN "vpc-endpoint" ELSE "public-ipv4"
+Subject(id) == IF id = Endpoint THEN "endpoint-subject" ELSE "address-subject"
+PublicationKey(id) == <<Subject(id), id>>
+PublicationKeys == {PublicationKey(Endpoint), PublicationKey(Address)}
 
 Evidence(deployed, interval, dependency_scope, refs, region, retained) ==
     [deployed |-> deployed, interval |-> interval, dependency_scope |-> dependency_scope,
@@ -31,7 +34,8 @@ PricedCharge(amount) == Charge(ExpectedQuantity, amount, TRUE, FALSE)
 Input(id, kind, ev, charge) ==
     [id |-> id, kind |-> kind, evidence |-> ev, charge |-> charge]
 
-EndpointPriced == Input(Endpoint, "vpc-endpoint", CompleteEvidence, PricedCharge(100))
+EndpointPriced == Input(Endpoint, "vpc-endpoint", CompleteEvidence, PricedCharge(720))
+EndpointBoundary == Input(Endpoint, "vpc-endpoint", CompleteEvidence, PricedCharge(100))
 EndpointBelow == Input(Endpoint, "vpc-endpoint", CompleteEvidence, PricedCharge(99))
 EndpointZero == Input(Endpoint, "vpc-endpoint", CompleteEvidence, PricedCharge(0))
 EndpointConflict == Input(Endpoint, "vpc-endpoint", CompleteEvidence,
@@ -52,7 +56,7 @@ EndpointNoPrice ==
 AddressBoundary == Input(Address, "public-ipv4", CompleteEvidence, PricedCharge(200))
 AddressBelow == Input(Address, "public-ipv4", CompleteEvidence, PricedCharge(199))
 WrongKind == Input(Endpoint, "public-ipv4", CompleteEvidence, PricedCharge(201))
-AllInputs == {EndpointPriced, EndpointBelow, EndpointZero, EndpointConflict,
+AllInputs == {EndpointPriced, EndpointBoundary, EndpointBelow, EndpointZero, EndpointConflict,
               EndpointMissingScope, EndpointMissingInterval, EndpointActive,
               AddressMissingRegion, AddressMissingRetention, EndpointNoPrice,
               AddressBoundary, AddressBelow, WrongKind}
@@ -97,20 +101,51 @@ Observed(input) ==
     IF Classify(input) \in {"priced", "below-threshold"} THEN input.charge.amount ELSE 0
 Result(input) == [classification |-> Classify(input), savings |-> Savings(input),
                   observed |-> Observed(input), input |-> input,
-                  assessment_id |-> input.id, assessment_evidence |-> input.evidence]
+                  assessment_id |-> input.id, assessment_evidence |-> input.evidence,
+                  publication_key |-> PublicationKey(input.id), conflicted |-> FALSE,
+                  original_input |-> input, conflict_input |-> input]
+ConflictResult(previous, incoming) == [previous EXCEPT
+    !.classification = "unknown", !.savings = 0, !.observed = 0, !.conflicted = TRUE,
+    !.input = incoming.input, !.assessment_id = incoming.assessment_id,
+    !.assessment_evidence = incoming.assessment_evidence,
+    !.conflict_input = incoming.input]
+ConflictResultDomain == {ConflictResult(Result(i), Result(j)) : i \in AllInputs, j \in AllInputs}
 NoResult == [classification |-> "none", savings |-> 0, observed |-> 0, input |-> WrongKind,
-             assessment_id |-> WrongKind.id, assessment_evidence |-> WrongKind.evidence]
+             assessment_id |-> WrongKind.id, assessment_evidence |-> WrongKind.evidence,
+             publication_key |-> PublicationKey(WrongKind.id), conflicted |-> FALSE,
+             original_input |-> WrongKind, conflict_input |-> WrongKind]
+EmptyPublication(key) == [NoResult EXCEPT !.publication_key = key]
 
 Calls ==
-    CASE Scenario = "happy" -> <<EndpointPriced, EndpointPriced>>
+    CASE Scenario = "happy" -> <<EndpointPriced, EndpointPriced, EndpointMissingScope, EndpointPriced>>
       [] Scenario = "failure" -> <<EndpointPriced, EndpointMissingInterval,
           EndpointMissingScope, AddressMissingRegion, AddressMissingRetention, EndpointActive>>
       [] Scenario = "edge" -> <<AddressBoundary>>
+      [] Scenario = "threshold" -> <<EndpointBoundary>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+PublicationResultDomain == ResultDomain \cup ConflictResultDomain
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication, publish_outcomes, publication_history
+vars == <<phase, call, public_result, consumer_result, history, publication, publish_outcomes, publication_history>>
+
+Publish(publication, result) ==
+    LET key == result.publication_key
+    IN IF publication[key].classification = "none" THEN
+           <<[publication EXCEPT ![key] = result], "published">>
+       ELSE IF publication[key].conflicted THEN
+           IF ~result.conflicted THEN
+               <<[publication EXCEPT ![key] = result], "recovered">>
+           ELSE
+               <<[publication EXCEPT ![key] = ConflictResult(publication[key], result)], "conflict">>
+       ELSE IF publication[key] = result THEN
+           <<publication, "duplicate">>
+       ELSE
+           <<[publication EXCEPT ![key] = ConflictResult(publication[key], result)], "conflict">>
+
+PublicationSavings(publication) ==
+    {publication[key].savings : key \in PublicationKeys
+        /\ publication[key].classification = "priced"}
 
 Init ==
     /\ Scenario \in Scenarios
@@ -119,7 +154,9 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
-    /\ publication = <<>>
+    /\ publication = [key \in PublicationKeys |-> EmptyPublication(key)]
+    /\ publish_outcomes = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
@@ -128,8 +165,10 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>> ELSE <<>>
+          /\ LET published == Publish(publication, result)
+             IN /\ publication' = published[1]
+                /\ publish_outcomes' = Append(publish_outcomes, published[2])
+                /\ publication_history' = Append(publication_history, published[1])
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -150,11 +189,38 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ public_result.assessment_id \in IDs
     /\ consumer_result.assessment_id \in IDs
+    /\ public_result.publication_key \in PublicationKeys
+    /\ consumer_result.publication_key \in PublicationKeys
+    /\ publish_outcomes \in Seq({"published", "duplicate", "conflict", "recovered"})
     /\ public_result.assessment_evidence \in {i.evidence : i \in AllInputs}
     /\ consumer_result.assessment_evidence \in {i.evidence : i \in AllInputs}
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<>>} \cup {<<n>> : n \in 0..201}
+    /\ publication \in [PublicationKeys -> PublicationResultDomain]
+    /\ publication_history \in Seq([PublicationKeys -> PublicationResultDomain])
+    /\ Len(publication_history) <= CallLimit
+
+KeyedPublication ==
+    /\ Len(publish_outcomes) = Len(history)
+    /\ Len(publication_history) = Len(history)
+    /\ {key \in PublicationKeys : publication[key].classification # "none"}
+         = {history[i].publication_key : i \in 1..Len(history)}
+    /\ \A key \in PublicationKeys : publication[key].publication_key = key
+    /\ \A key \in PublicationKeys : publication[key].classification = "none" \/\
+        publication[key].assessment_id = publication[key].input.id
+    /\ \A key \in PublicationKeys : publication[key].classification = "none" \/\
+        publication[key].assessment_evidence = publication[key].input.evidence
+    /\ \A key \in PublicationKeys : publication[key].conflicted =>
+        /\ publication[key].classification = "unknown"
+        /\ publication[key].assessment_id = publication[key].input.id
+        /\ publication[key].assessment_evidence = publication[key].input.evidence
+        /\ publication[key].assessment_id = publication[key].conflict_input.id
+        /\ publication[key].assessment_evidence = publication[key].conflict_input.evidence
+        /\ publication[key].original_input.id = publication[key].conflict_input.id
+        /\ publication[key].original_input.evidence # publication[key].conflict_input.evidence
+    /\ \A key \in PublicationKeys : publication[key].classification # "priced" =>
+        publication[key].savings = 0
+    /\ (Len(publish_outcomes) > 0 => publish_outcomes[1] = "published")
 
 EvidenceGates ==
     /\ \A input \in AllInputs :
@@ -214,23 +280,37 @@ ConsumerBoundaryMatchesPublic ==
     /\ consumer_result.assessment_evidence = consumer_result.input.evidence
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification # "priced" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ \A key \in PublicationKeys :
+        publication[key].classification \notin {"priced", "none"} => publication[key].savings = 0
+    /\ (phase = "ready" /\ call = 1 => PublicationSavings(publication) = {})
 
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
+    /\ Len(history) = 4
     /\ history[1] = Result(EndpointPriced)
     /\ history[2] = history[1]
+    /\ history[3] = Result(EndpointMissingScope)
+    /\ history[4] = history[1]
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].savings = 720
     /\ history[1].assessment_id = Endpoint
     /\ history[1].assessment_evidence = EndpointPriced.evidence
-    /\ consumer_result = history[2]
-    /\ publication = <<100>>
+    /\ publish_outcomes = <<"published", "duplicate", "conflict", "recovered">>
+    /\ DOMAIN publication = PublicationKeys
+    /\ publication_history[2] = publication_history[1]
+    /\ publication_history[3][PublicationKey(Endpoint)].conflicted
+    /\ publication_history[3][PublicationKey(Endpoint)].classification = "unknown"
+    /\ publication_history[3][PublicationKey(Endpoint)].savings = 0
+    /\ publication_history[3][PublicationKey(Endpoint)].original_input = EndpointPriced
+    /\ publication_history[3][PublicationKey(Endpoint)].conflict_input = EndpointMissingScope
+    /\ publication_history[4][PublicationKey(Endpoint)] = history[4]
+    /\ history[3].assessment_id = Endpoint
+    /\ publication[PublicationKey(Endpoint)] = history[4]
+    /\ history[4] = history[1]
+    /\ consumer_result = history[4]
+    /\ PublicationSavings(publication) = {720}
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -238,7 +318,7 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 6
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].savings = 720
     /\ history[2] = Result(EndpointMissingInterval)
     /\ history[2].input.evidence.interval = MissingNumber
     /\ history[2].classification = "unknown"
@@ -271,7 +351,7 @@ FailureWitness ==
     /\ history[6].assessment_evidence = EndpointActive.evidence
     /\ public_result = history[6]
     /\ consumer_result = history[6]
-    /\ publication = <<>>
+    /\ PublicationSavings(publication) = {}
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -285,9 +365,23 @@ EdgeWitness ==
     /\ history[1].assessment_evidence = history[1].input.evidence
     /\ history[1].input.charge.amount = Threshold(Address)
     /\ consumer_result = history[1]
-    /\ publication = <<200>>
+    /\ PublicationSavings(publication) = {200}
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+
+ThresholdWitness ==
+    /\ Scenario = "threshold"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(EndpointBoundary)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 100
+    /\ history[1].input.charge.amount = Threshold(Endpoint)
+    /\ publication[PublicationKey(Endpoint)] = history[1]
+    /\ PublicationSavings(publication) = {100}
+
+NotReachedThreshold == ~ThresholdWitness
 ====
