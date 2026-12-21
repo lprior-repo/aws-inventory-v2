@@ -8,10 +8,26 @@
 use vstd::prelude::*;
 
 #[cfg(not(inventory_verus))]
+use crate::evidence::fact::EvidenceReference;
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 
 #[cfg(not(inventory_verus))]
 const DYNAMODB_EVIDENCE_SOURCE: &[u8] = b"aws/dynamodb";
+
+/// A service observation bound to the exact assessment evidence it describes.
+/// Timestamp must be nonzero and match both the current section snapshot and
+/// selected finding provenance; the period and reference must also match.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DynamoDbObservation {
+    pub check: CheckId,
+    pub resource: ResourceKey,
+    pub evidence: DynamoDbEvidence,
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+    pub observed_at_ms: u64,
+}
 
 /// The batch consumer is bounded by the maximum findings retained in a view.
 #[cfg(not(inventory_verus))]
@@ -259,7 +275,7 @@ impl Eq for HygieneRecommendation<'_> {}
 /// counterexamples and incomplete/missing evidence produce no recommendation.
 /// Quantified findings are rejected rather than relabeled as unpriced hygiene.
 #[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
+fn current_recommendations<'view>(
     view: &'view crate::evidence::view::AssessmentView<'view>,
     rows: &[(
         CheckId,
@@ -368,18 +384,18 @@ pub enum HygieneBatchError {
 }
 
 /// Resolve a scoped observation batch against the current view before handing
-/// it to the hygiene consumer. Ambiguous, unbound, wrong-source, or wrong-rule
-/// observations are omitted rather than attached to a guessed finding.
+/// it to the hygiene consumer. Ambiguous, unbound, stale, wrong-source, or
+/// wrong-rule observations are omitted rather than attached to a guessed finding.
 /// Oversized batches fail before output allocation, never yielding partial data.
 #[cfg(not(inventory_verus))]
 mod report;
 #[cfg(not(inventory_verus))]
-pub use report::{encode_dynamodb_report, DynamoDbReportError};
+pub use report::{DynamoDbReportError, encode_dynamodb_report};
 
 #[cfg(not(inventory_verus))]
 pub fn recommendations_for_view<'view>(
     view: &'view crate::evidence::view::AssessmentView<'view>,
-    observations: &[(CheckId, ResourceKey, DynamoDbEvidence)],
+    observations: &[DynamoDbObservation],
     policy: Policy,
 ) -> Result<Vec<HygieneRecommendation<'view>>, HygieneBatchError> {
     if observations.len() > MAX_DYNAMODB_OBSERVATIONS {
@@ -389,18 +405,36 @@ pub fn recommendations_for_view<'view>(
         });
     }
     let mut rows = Vec::with_capacity(observations.len());
-    for (check, resource, evidence) in observations {
-        let rule = check.as_str().as_bytes();
-        let mut candidates = view.findings().filter(|candidate| {
-            candidate.resource() == resource
-                && candidate.finding().rule_id() == rule
-                && candidate.finding().evidence_source() == DYNAMODB_EVIDENCE_SOURCE
+    for observation in observations {
+        if observation.observed_at_ms == 0 {
+            continue;
+        }
+        let rule = observation.check.as_str().as_bytes();
+        let mut candidates = view.sections().iter().flat_map(|section| {
+            section.findings().iter().copied().filter(move |candidate| {
+                section.observed_at_ms() == observation.observed_at_ms
+                    && candidate.resource() == &observation.resource
+                    && candidate.finding().rule_id() == rule
+                    && candidate.finding().evidence_source() == DYNAMODB_EVIDENCE_SOURCE
+                    && candidate.finding().period() == observation.period
+                    && candidate
+                        .finding()
+                        .selected_provenance()
+                        .evidence_reference()
+                        == observation.evidence_reference
+                    && candidate
+                        .finding()
+                        .selected_provenance()
+                        .observation()
+                        .observed_at_ms()
+                        == observation.observed_at_ms
+            })
         });
         let Some(finding) = candidates.next() else {
             continue;
         };
         if candidates.next().is_none() {
-            rows.push((*check, finding, *evidence));
+            rows.push((observation.check, finding, observation.evidence));
         }
     }
     Ok(current_recommendations(view, &rows, policy))
@@ -627,6 +661,7 @@ mod tests {
     #[cfg(not(inventory_verus))]
     mod deployed {
         use super::*;
+
         use crate::evidence::fact::{
             AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
             Finding, ReasonCode,
@@ -636,6 +671,8 @@ mod tests {
             ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
         };
         use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+        const FIXTURE_OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
         const SOURCE: &[u8] = b"aws/dynamodb";
 
@@ -722,7 +759,7 @@ mod tests {
                     .expect("valid evidence scope"),
                 coverage,
                 reason,
-                1_735_689_600_000,
+                FIXTURE_OBSERVED_AT_MS,
                 1000,
                 basis,
             )
@@ -745,6 +782,20 @@ mod tests {
                 region: Region::parse("us-east-1").expect("valid region"),
                 kind: Kind::parse(case.kind).expect("valid DynamoDB kind"),
                 id: ResourceId::parse(case.subject).expect("valid DynamoDB subject"),
+            }
+        }
+
+        fn deployed_observation(
+            case: &DeployedCase,
+            evidence: DynamoDbEvidence,
+        ) -> DynamoDbObservation {
+            DynamoDbObservation {
+                check: case.check,
+                resource: deployed_resource(case),
+                evidence,
+                evidence_reference: EvidenceReference::from_bytes([case.evidence_byte; 32]),
+                period: case.period,
+                observed_at_ms: 1_735_689_600_000,
             }
         }
 
@@ -785,7 +836,7 @@ mod tests {
                         scope_outcomes: &[],
                         source_links: &source_links,
                         scope_explanations: &[],
-                        observed_at_ms: 1_735_689_600_000,
+                        observed_at_ms: FIXTURE_OBSERVED_AT_MS,
                     },
                     &finding_resources,
                 )
@@ -838,20 +889,12 @@ mod tests {
             let view = deployed_view(&findings, &keys);
             let observations = cases
                 .iter()
-                .map(|case| (case.check, deployed_resource(case), case.valid))
+                .map(|case| deployed_observation(case, case.valid))
                 .collect::<Vec<_>>();
 
             let independent = [
-                (
-                    CheckId::StaleGlobalReplica,
-                    deployed_resource(&cases[0]),
-                    cases[0].valid,
-                ),
-                (
-                    CheckId::UnconsumedStreamRetention,
-                    deployed_resource(&cases[1]),
-                    cases[1].valid,
-                ),
+                deployed_observation(&cases[0], cases[0].valid),
+                deployed_observation(&cases[1], cases[1].valid),
             ];
             let independent_result = recommendations_for_view(&view, &independent, policy)
                 .expect("bounded independent observations");
@@ -901,7 +944,7 @@ mod tests {
             for case in &cases {
                 let encoded_observation = observations
                     .iter()
-                    .find(|(check, _, _)| *check == case.check)
+                    .find(|observation| observation.check == case.check)
                     .copied()
                     .expect("accepted observation for each DynamoDB ID");
                 let isolated = [encoded_observation];
@@ -933,9 +976,8 @@ mod tests {
                     isolated_items[0]["unpriced_reason"],
                     "no_proven_billable_quantity"
                 );
-                let cross_signal = [(
-                    case.check,
-                    deployed_resource(case),
+                let cross_signal = [deployed_observation(
+                    case,
                     cases
                         .iter()
                         .find(|other| other.check != case.check)
@@ -946,10 +988,12 @@ mod tests {
                     .expect("complete report with mismatched DynamoDB signal");
                 let cross_report: serde_json::Value =
                     serde_json::from_str(&cross_report).expect("valid mismatched report JSON");
-                assert!(cross_report["dynamodb_hygiene"]
-                    .as_array()
-                    .expect("published hygiene array")
-                    .is_empty());
+                assert!(
+                    cross_report["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")
+                        .is_empty()
+                );
                 let cross_result = recommendations_for_view(&view, &cross_signal, policy)
                     .expect("bounded mismatched DynamoDB observation");
                 assert!(cross_result.is_empty());
@@ -974,60 +1018,122 @@ mod tests {
 
             for case in &cases {
                 let adverse = [
-                    (case.check, deployed_resource(case), case.missing_signal),
-                    (case.check, deployed_resource(case), case.valid),
+                    deployed_observation(case, case.missing_signal),
+                    deployed_observation(case, case.valid),
                 ];
-                assert!(recommendations_for_view(&view, &adverse, policy)
-                    .expect("bounded mixed valid/adverse observations")
-                    .is_empty());
+                assert!(
+                    recommendations_for_view(&view, &adverse, policy)
+                        .expect("bounded mixed valid/adverse observations")
+                        .is_empty()
+                );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
                     .expect("full report rejects mixed valid/adverse observations");
                 let adverse_report: serde_json::Value =
                     serde_json::from_str(&adverse_report).expect("valid mixed adverse report JSON");
-                assert!(adverse_report["dynamodb_hygiene"]
-                    .as_array()
-                    .expect("published hygiene array")
-                    .is_empty());
+                assert!(
+                    adverse_report["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")
+                        .is_empty()
+                );
             }
             let mixed = [
-                (cases[0].check, deployed_resource(&cases[0]), cases[0].valid),
-                (
-                    cases[1].check,
-                    deployed_resource(&cases[1]),
-                    cases[1].missing_signal,
-                ),
+                deployed_observation(&cases[0], cases[0].valid),
+                deployed_observation(&cases[1], cases[1].missing_signal),
             ];
-            assert!(recommendations_for_view(&view, &mixed, policy)
-                .expect("bounded mixed signal batch")
-                .is_empty());
+            assert!(
+                recommendations_for_view(&view, &mixed, policy)
+                    .expect("bounded mixed signal batch")
+                    .is_empty()
+            );
             let mixed_report = encode_dynamodb_report(&view, &mixed, policy)
                 .expect("complete report rejects mixed signal batch");
             let mixed_report: serde_json::Value =
                 serde_json::from_str(&mixed_report).expect("valid mixed batch report JSON");
-            assert!(mixed_report["dynamodb_hygiene"]
-                .as_array()
-                .expect("published hygiene array")
-                .is_empty());
+            assert!(
+                mixed_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array")
+                    .is_empty()
+            );
             for case in &cases {
-                let recovered = [(case.check, deployed_resource(case), case.valid)];
+                let recovered = [deployed_observation(case, case.valid)];
                 assert_eq!(
                     recommendations_for_view(&view, &recovered, policy)
                         .expect("bounded valid observation")
                         .len(),
                     1
                 );
-                let adverse = [(case.check, deployed_resource(case), case.missing_signal)];
-                assert!(recommendations_for_view(&view, &adverse, policy)
-                    .expect("bounded adverse observations")
-                    .is_empty());
+                let valid_report = encode_dynamodb_report(&view, &recovered, policy)
+                    .expect("report accepts current evidence before stale evidence");
+                let valid_json: serde_json::Value =
+                    serde_json::from_str(&valid_report).expect("valid current report JSON");
+                assert_eq!(
+                    valid_json["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published current hygiene array")
+                        .len(),
+                    1
+                );
+
+                let mut stale_timestamp = recovered[0];
+                stale_timestamp.observed_at_ms -= 1;
+                let mut missing_timestamp = recovered[0];
+                missing_timestamp.observed_at_ms = 0;
+                let mut stale_reference = recovered[0];
+                stale_reference.evidence_reference =
+                    EvidenceReference::from_bytes([case.evidence_byte.wrapping_add(1); 32]);
+                let mut stale_period = recovered[0];
+                stale_period.period = case.period + 1;
+                for stale in [
+                    stale_timestamp,
+                    missing_timestamp,
+                    stale_reference,
+                    stale_period,
+                ] {
+                    assert!(
+                        recommendations_for_view(&view, &[stale], policy)
+                            .expect("bounded stale observation")
+                            .is_empty()
+                    );
+                    let stale_report = encode_dynamodb_report(&view, &[stale], policy)
+                        .expect("report rejects unbound or stale evidence");
+                    let stale_json: serde_json::Value =
+                        serde_json::from_str(&stale_report).expect("valid stale report JSON");
+                    assert!(
+                        stale_json["dynamodb_hygiene"]
+                            .as_array()
+                            .expect("published hygiene array")
+                            .is_empty()
+                    );
+                    let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
+                        .expect("report recovers after stale evidence");
+                    let recovered_json: serde_json::Value = serde_json::from_str(&recovered_report)
+                        .expect("valid recovered report JSON");
+                    assert_eq!(
+                        recovered_json["dynamodb_hygiene"]
+                            .as_array()
+                            .expect("published recovered hygiene array")
+                            .len(),
+                        1
+                    );
+                }
+                let adverse = [deployed_observation(case, case.missing_signal)];
+                assert!(
+                    recommendations_for_view(&view, &adverse, policy)
+                        .expect("bounded adverse observations")
+                        .is_empty()
+                );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
                     .expect("complete report after adverse observation");
                 let adverse_report: serde_json::Value =
                     serde_json::from_str(&adverse_report).expect("valid adverse report JSON");
-                assert!(adverse_report["dynamodb_hygiene"]
-                    .as_array()
-                    .expect("published hygiene array")
-                    .is_empty());
+                assert!(
+                    adverse_report["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")
+                        .is_empty()
+                );
                 let after_adverse = recommendations_for_view(&view, &recovered, policy)
                     .expect("bounded recovery after adverse observation");
                 let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
@@ -1044,42 +1150,44 @@ mod tests {
                 assert_unpriced(&after_adverse[0], case);
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
-                let adverse = [(case.check, deployed_resource(case), no_interval)];
-                assert!(recommendations_for_view(&view, &adverse, policy)
-                    .expect("bounded missing-interval observation")
-                    .is_empty());
+                let adverse = [deployed_observation(case, no_interval)];
+                assert!(
+                    recommendations_for_view(&view, &adverse, policy)
+                        .expect("bounded missing-interval observation")
+                        .is_empty()
+                );
                 let after_missing_interval = recommendations_for_view(&view, &recovered, policy)
                     .expect("bounded recovery after missing interval");
                 assert_eq!(after_missing_interval.len(), 1);
                 assert_unpriced(&after_missing_interval[0], case);
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
-                let adverse = [(case.check, deployed_resource(case), invalid)];
-                assert!(recommendations_for_view(&view, &adverse, policy)
-                    .expect("bounded short-interval observation")
-                    .is_empty());
+                let adverse = [deployed_observation(case, invalid)];
+                assert!(
+                    recommendations_for_view(&view, &adverse, policy)
+                        .expect("bounded short-interval observation")
+                        .is_empty()
+                );
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
                 let mixed = [
-                    (case.check, deployed_resource(case), case.valid),
-                    (case.check, deployed_resource(case), invalid),
+                    deployed_observation(case, case.valid),
+                    deployed_observation(case, invalid),
                 ];
                 let partial = recommendations_for_view(&view, &mixed, policy)
                     .expect("bounded conflicting duplicate observations");
                 assert!(partial.is_empty());
                 let recovered = recommendations_for_view(
                     &view,
-                    &[(case.check, deployed_resource(case), case.valid)],
+                    &[deployed_observation(case, case.valid)],
                     policy,
                 )
                 .expect("bounded recovery after conflicting duplicate");
                 assert_eq!(recovered.len(), 1);
                 assert_unpriced(&recovered[0], case);
 
-                let oversized = vec![
-                    (case.check, deployed_resource(case), case.valid);
-                    MAX_DYNAMODB_OBSERVATIONS + 1
-                ];
+                let oversized =
+                    vec![deployed_observation(case, case.valid); MAX_DYNAMODB_OBSERVATIONS + 1];
                 assert_eq!(
                     recommendations_for_view(&view, &oversized, policy),
                     Err(HygieneBatchError::TooManyObservations {
@@ -1089,10 +1197,12 @@ mod tests {
                 );
 
                 if case.check == CheckId::UnconsumedStreamRetention {
-                    let active = [(case.check, deployed_resource(case), case.counterexample)];
-                    assert!(recommendations_for_view(&view, &active, policy)
-                        .expect("bounded active-consumer observation")
-                        .is_empty());
+                    let active = [deployed_observation(case, case.counterexample)];
+                    assert!(
+                        recommendations_for_view(&view, &active, policy)
+                            .expect("bounded active-consumer observation")
+                            .is_empty()
+                    );
                     assert_eq!(
                         recommendations_for_view(&view, &recovered, policy)
                             .expect("bounded recovered observation"),
@@ -1102,10 +1212,12 @@ mod tests {
                 }
                 let mut short_scope = case.valid;
                 short_scope.dependency_scope_complete = false;
-                let adverse = [(case.check, deployed_resource(case), short_scope)];
-                assert!(recommendations_for_view(&view, &adverse, policy)
-                    .expect("bounded incomplete-scope observation")
-                    .is_empty());
+                let adverse = [deployed_observation(case, short_scope)];
+                assert!(
+                    recommendations_for_view(&view, &adverse, policy)
+                        .expect("bounded incomplete-scope observation")
+                        .is_empty()
+                );
             }
         }
 
@@ -1149,19 +1261,19 @@ mod tests {
                     .find(|sibling| sibling.check == other)
                     .expect("other DynamoDB signal case")
                     .valid;
-                assert!(recommendations_for_view(
-                    &view,
-                    &[(case.check, deployed_resource(&case), sibling_evidence)],
-                    policy,
-                )
-                .expect("bounded cross-signal observation")
-                .is_empty());
-                assert!(current_recommendations(
-                    &view,
-                    &[(case.check, current, case.below)],
-                    policy
-                )
-                .is_empty());
+                assert!(
+                    recommendations_for_view(
+                        &view,
+                        &[deployed_observation(&case, sibling_evidence)],
+                        policy,
+                    )
+                    .expect("bounded cross-signal observation")
+                    .is_empty()
+                );
+                assert!(
+                    current_recommendations(&view, &[(case.check, current, case.below)], policy)
+                        .is_empty()
+                );
                 let above =
                     current_recommendations(&view, &[(case.check, current, case.above)], policy);
                 assert_eq!(above, accepted);
@@ -1169,13 +1281,15 @@ mod tests {
                     .into_iter()
                     .find(|sibling| sibling.check != case.check)
                     .expect("sibling DynamoDB evidence");
-                assert!(recommendations_for_view(
-                    &view,
-                    &[(case.check, deployed_resource(&case), sibling.valid)],
-                    policy,
-                )
-                .expect("bounded wrong-signal evidence")
-                .is_empty());
+                assert!(
+                    recommendations_for_view(
+                        &view,
+                        &[deployed_observation(&case, sibling.valid)],
+                        policy,
+                    )
+                    .expect("bounded wrong-signal evidence")
+                    .is_empty()
+                );
 
                 let duplicate = current_recommendations(
                     &view,
@@ -1214,12 +1328,10 @@ mod tests {
 
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
-                assert!(current_recommendations(
-                    &view,
-                    &[(case.check, current, no_interval)],
-                    policy
-                )
-                .is_empty());
+                assert!(
+                    current_recommendations(&view, &[(case.check, current, no_interval)], policy)
+                        .is_empty()
+                );
                 assert_eq!(
                     classify(case.check, no_interval, policy),
                     Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -1227,12 +1339,14 @@ mod tests {
 
                 let mut short_interval = case.valid;
                 short_interval.observed_interval_ms = Some(policy.lookback_ms - 1);
-                assert!(current_recommendations(
-                    &view,
-                    &[(case.check, current, short_interval)],
-                    policy
-                )
-                .is_empty());
+                assert!(
+                    current_recommendations(
+                        &view,
+                        &[(case.check, current, short_interval)],
+                        policy
+                    )
+                    .is_empty()
+                );
                 assert_eq!(
                     classify(case.check, short_interval, policy),
                     Classification::NotAssessed(NotAssessedReason::InvalidObservation)
@@ -1240,23 +1354,23 @@ mod tests {
 
                 let mut partial_scope = case.valid;
                 partial_scope.dependency_scope_complete = false;
-                assert!(current_recommendations(
-                    &view,
-                    &[(case.check, current, partial_scope)],
-                    policy
-                )
-                .is_empty());
+                assert!(
+                    current_recommendations(&view, &[(case.check, current, partial_scope)], policy)
+                        .is_empty()
+                );
                 assert_eq!(
                     classify(case.check, partial_scope, policy),
                     Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
                 );
 
-                assert!(current_recommendations(
-                    &view,
-                    &[(case.check, current, case.counterexample)],
-                    policy
-                )
-                .is_empty());
+                assert!(
+                    current_recommendations(
+                        &view,
+                        &[(case.check, current, case.counterexample)],
+                        policy
+                    )
+                    .is_empty()
+                );
                 assert_eq!(
                     classify(case.check, case.counterexample, policy),
                     case.counterexample_decision
@@ -1265,12 +1379,10 @@ mod tests {
                 if case.check == CheckId::UnconsumedStreamRetention {
                     let mut disabled = case.valid;
                     disabled.stream_enabled = Some(false);
-                    assert!(current_recommendations(
-                        &view,
-                        &[(case.check, current, disabled)],
-                        policy
-                    )
-                    .is_empty());
+                    assert!(
+                        current_recommendations(&view, &[(case.check, current, disabled)], policy)
+                            .is_empty()
+                    );
                     assert_eq!(
                         classify(case.check, disabled, policy),
                         Classification::NotEligible

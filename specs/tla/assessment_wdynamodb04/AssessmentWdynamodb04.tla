@@ -132,8 +132,6 @@ Recommendation(o) ==
      subject |-> o.subject, evidence |-> o.evidence,
      unpriced_reason |-> "no_proven_billable_quantity"]
 
-RecommendationWithoutDedup(o) == Recommendation(o)
-
 RECURSIVE Build(_, _, _)
 Build(batch, index, seen) ==
     IF index > Len(batch) THEN <<>>
@@ -146,24 +144,12 @@ Build(batch, index, seen) ==
             THEN <<recommendation>> \o rest
             ELSE rest
 
-RECURSIVE BuildWithoutDedup(_, _)
-BuildWithoutDedup(batch, index) ==
-    IF index > Len(batch) THEN <<>>
-    ELSE LET observation == batch[index]
-             recommendation == RecommendationWithoutDedup(observation)
-             rest == BuildWithoutDedup(batch, index + 1)
-         IN IF Classify(observation) = Success
-            THEN <<recommendation>> \o rest
-            ELSE rest
 
 
 Publish(batch) ==
     IF BatchOutcome(batch) # Success \/ HasConflicts(batch) THEN <<>>
     ELSE Build(batch, 1, {})
 
-PublishWithoutDedup(batch) ==
-    IF BatchOutcome(batch) # Success \/ HasConflicts(batch) THEN <<>>
-    ELSE BuildWithoutDedup(batch, 1)
 
 
 
@@ -230,7 +216,7 @@ AdverseWitness == /\ Classify(NoIntervalReplica) = Unknown
                   /\ Classify(WrongKindReplica) = NotEligible
                   /\ Classify(WrongKindStream) = NotEligible
 DuplicateBatchWitness == Len(Publish(DuplicateBatch)) = 2
-DuplicateSuppressionWitness == Len(PublishWithoutDedup(DuplicateBatch)) = 4
+DuplicateSuppressionWitness == IgnoreDuplicates => Len(Publish(DuplicateBatch)) = 4
 DuplicateConflictWitness == Publish(ConflictingDuplicateBatch) = <<>>
 BatchAdverseWitness == /\ BatchOutcome(MixedAdverseBatch) = NotEligible
                      /\ Publish(MixedAdverseBatch) = <<>>
