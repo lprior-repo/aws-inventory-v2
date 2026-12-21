@@ -3,17 +3,21 @@ mod flux_core;
 
 pub use flux_core::{CheckId, CoverageDecision, CoverageFailure, CoverageScope, PlanKind};
 
+impl CheckId {
+    pub const fn finding_rule_id(&self) -> &'static [u8] {
+        match self {
+            CheckId::ComputePlanUnscopedCoverage => b"wec208.compute_plan_unscoped_coverage",
+            CheckId::Ec2InstancePlanUnscopedCoverage => {
+                b"wec208.ec2_instance_plan_unscoped_coverage"
+            }
+        }
+    }
+}
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-
-
-
-
 pub use flux_core::plan_kind_matches;
-
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
