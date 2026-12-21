@@ -23,5 +23,6 @@ AssessmentAiwnetwork02.recovery-same-rate.expect-violation.cfg	12	Invariant NotR
 AssessmentAiwnetwork02.recovery-alternative-rate.expect-violation.cfg	12	Invariant NotReachedRecoveryAlternativeRate is violated.
 AssessmentAiwnetwork02.recovery-mismatched-rate.expect-violation.cfg	12	Invariant NotReachedRecoveryMismatchedRateIsUnpriced is violated.
 AssessmentAiwnetwork02.recovery-stale-identity.expect-violation.cfg	12	Invariant NotReachedRecoveryStaleRateIdentityIsUnpriced is violated.
+AssessmentAiwnetwork02.recovery-endpoint-stale-identity.expect-violation.cfg	13	Invariant NotReachedRecoveryEndpointStaleRateIdentityIsUnpriced is violated.
 AssessmentAiwnetwork02.recovery-endpoint-absent-sku.expect-violation.cfg	8	Invariant NotReachedRecoveryEndpointSkuAbsent is violated.
 AssessmentAiwnetwork02.recovery-endpoint-after-adverse.expect-violation.cfg	11	Invariant NotReachedRecoveryEndpointAfterAdverse is violated.

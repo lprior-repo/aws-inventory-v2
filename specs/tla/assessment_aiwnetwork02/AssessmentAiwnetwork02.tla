@@ -170,7 +170,7 @@ Calls ==
                                      NatStaleRateIdentity, EndpointZeroPriced,
                                      EndpointSkuAbsent, EndpointZeroPriced,
                                      EndpointActive, EndpointZeroPriced,
-                                     EndpointStaleRateIdentity>>
+                                     EndpointStaleRateIdentity, EndpointZeroPriced>>
 CallLimit == Len(Calls)
 
 ExpectedKind(id) == IF id = NatID THEN "nat" ELSE "endpoint"
@@ -459,6 +459,20 @@ RecoveryEndpointAfterAdverseWitness ==
     /\ result.amount_known
     /\ result.amount = 16800
 
+RecoveryEndpointStaleRateIdentityIsUnpricedWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "ready"
+    /\ call = 13
+    /\ Calls[call - 2] = EndpointZeroPriced
+    /\ Calls[call - 1] = EndpointStaleRateIdentity
+    /\ result = Evaluate(EndpointStaleRateIdentity)
+    /\ result.id = EndpointID
+    /\ result.status = "match"
+    /\ result.reason = "unpriced"
+    /\ result.rate_identity = "ENDPOINT-rate-A"
+    /\ result.provenance = "none"
+    /\ ~result.amount_known
+
 RecoveryStaleRateIdentityIsUnpricedWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
@@ -627,6 +641,7 @@ NotReachedRecoverySameRate == ~RecoverySameRateWitness
 NotReachedRecoveryAlternativeRate == ~RecoveryAlternativeRateWitness
 NotReachedRecoveryMismatchedRateIsUnpriced == ~RecoveryMismatchedRateIsUnpricedWitness
 NotReachedRecoveryStaleRateIdentityIsUnpriced == ~RecoveryStaleRateIdentityIsUnpricedWitness
+NotReachedRecoveryEndpointStaleRateIdentityIsUnpriced == ~RecoveryEndpointStaleRateIdentityIsUnpricedWitness
 NotReachedRecoveryEndpointAfterAdverse == ~RecoveryEndpointAfterAdverseWitness
 NotReachedHappyNat == ~HappyNatWitness
 NotReachedHappyEndpoint == ~HappyEndpointWitness
