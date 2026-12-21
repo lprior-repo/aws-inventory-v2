@@ -1,4 +1,8 @@
+# Happy: both backup checks publish their intended unpriced guidance.
 AssessmentWbackup01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWbackup01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated after invalid interval rejection and same-subject recovery.
+# Failure: interval rejection clears publication before same-subject valid recovery.
+AssessmentWbackup01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+# Edge: age 90 is below threshold; age 91 is accepted.
 AssessmentWbackup01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+# Stale: invalid evidence binding is rejected, then valid same-subject evidence recovers.
 AssessmentWbackup01.stale.expect-violation.cfg	12	Invariant NotReachedStale is violated.

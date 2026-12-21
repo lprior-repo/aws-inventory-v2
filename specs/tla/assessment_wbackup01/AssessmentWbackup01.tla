@@ -546,6 +546,9 @@ InvalidIntervalSafety ==
 
 FailureWitness ==
     /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ Len(history) = 4
+    /\ history[1] = Result(OldManualP)
     /\ history[2].input.created = 0
     /\ history[2].input.end = 0
     /\ history[2].input.observed_at = 120
