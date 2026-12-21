@@ -22,6 +22,8 @@ MaxScaled == 1000000
 
 MemKinds == {"general-purpose", "memory-optimized"}
 
+(* The finite model abstracts EC2 quote resolution to date/scope validity bits;
+   it checks classifier and publication behavior, not the PriceIndex resolver. *)
 Inst(check, kind, gib, peak, count, pct, lookback, cost, target, exclusion) ==
     [check |-> check, kind |-> kind, gib |-> gib, peak |-> peak, count |-> count,
      pct |-> pct, lookback |-> lookback, price_date_valid |-> TRUE,

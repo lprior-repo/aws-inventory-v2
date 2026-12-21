@@ -7,8 +7,8 @@
 //!
 //! | Check ID | Eligible kind | Evidenced signal | Default threshold | Lookback | Exclusions | Remediation |
 //! | --- | --- | --- | --- | --- | --- | --- |
-//! | `wec202.oversized_memory` | general-purpose or memory-optimized | peak memory at most 25% of provisioned | at least 1000 cents/month | proven `lookback_days >= required_min_days` | protection and retention block guidance | price a smaller-memory target |
-//! | `wec202.underused_accelerator` | accelerated-computing with at least one accelerator | peak accelerator use at most 10% | at least 1000 cents/month | proven `lookback_days >= required_min_days` | protection and retention block guidance | price a lower-accelerator target |
+//! | `wec202.oversized_memory` | general-purpose or memory-optimized | peak memory at most 25% of provisioned | at least 1000 cents/month | at least 14 days and caller-required minimum | protection and retention block guidance | price a smaller-memory target |
+//! | `wec202.underused_accelerator` | accelerated-computing with at least one accelerator | peak accelerator use at most 10% | at least 1000 cents/month | at least 14 days and caller-required minimum | protection and retention block guidance | price a lower-accelerator target |
 //!
 //! This module keeps classification deterministic and links the pure classifier
 //! directly to the Verus specification used by proof witnesses. Consumer-facing
@@ -152,7 +152,7 @@ verus! {
         } else {
             match o.lookback_days {
                 None => Some(NotAssessedReason::MissingObservation),
-                Some(days) if days < o.required_min_days =>
+                Some(days) if days < 14 || days < o.required_min_days =>
                     Some(NotAssessedReason::ShortObservationWindow),
                 Some(_) => None,
             }
@@ -627,7 +627,7 @@ fn validate_observation(obs: ObservationEvidence) -> Result<(), NotAssessedReaso
     }
     match obs.lookback_days {
         None => Err(NotAssessedReason::MissingObservation),
-        Some(days) if days < obs.required_min_days => {
+        Some(days) if days < 14 || days < obs.required_min_days => {
             Err(NotAssessedReason::ShortObservationWindow)
         }
         Some(_) => Ok(()),

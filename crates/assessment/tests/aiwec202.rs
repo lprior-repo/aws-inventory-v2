@@ -136,7 +136,7 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
         assert_eq!(
             publish(&[sibling])?,
             format!(
-                "{HEADER}{},{},false,,not-eligible\\n",
+                "{HEADER}{},{},false,,not-eligible\n",
                 fixture.subject_id,
                 fixture.other_check.as_str()
             )
@@ -144,7 +144,7 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
         assert_eq!(
             publish(&[accepted, sibling])?,
             format!(
-                "{HEADER}{},{},true,{},\\n{},{},false,,not-eligible\\n",
+                "{HEADER}{},{},true,{},\n{},{},false,,not-eligible\n",
                 fixture.subject_id,
                 fixture.id,
                 fixture.expected_savings,
@@ -227,6 +227,54 @@ fn public_valid_adverse_counterexample_and_recovery_for_each_id() -> Result<(), 
         let recovered = assess(fixture.subject_id, fixture.check, fixture.evidence);
         assert_eq!(recovered, accepted);
         assert_eq!(publish(&[recovered])?, accepted_output);
+    }
+    Ok(())
+}
+
+#[test]
+fn public_zero_day_requested_window_cannot_publish_savings() -> Result<(), String> {
+    for fixture in deployed_fixtures() {
+        let evidence = InstanceEvidence {
+            observation: ObservationEvidence {
+                lookback_days: Some(0),
+                required_min_days: 0,
+            },
+            ..fixture.evidence
+        };
+        let finding = assess(fixture.subject_id, fixture.check, evidence);
+        assert_eq!(
+            finding.classification,
+            Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+        );
+        assert_eq!(
+            publish(&[finding])?,
+            format!(
+                "{HEADER}{},{},false,,short-observation-window\n",
+                fixture.subject_id, fixture.id
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn public_zero_day_requested_window_recovers_at_fourteen_days() -> Result<(), String> {
+    for fixture in deployed_fixtures() {
+        let evidence = InstanceEvidence {
+            observation: ObservationEvidence {
+                lookback_days: Some(14),
+                required_min_days: 0,
+            },
+            ..fixture.evidence
+        };
+        let finding = assess(fixture.subject_id, fixture.check, evidence);
+        assert_eq!(
+            finding.classification,
+            Classification::Priced {
+                monthly_savings: fixture.expected_savings,
+            }
+        );
+        assert_eq!(publish(&[finding])?, accepted_csv(&fixture));
     }
     Ok(())
 }

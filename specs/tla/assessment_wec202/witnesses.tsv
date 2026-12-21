@@ -1,5 +1,4 @@
 AssessmentWec202.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWec202.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWec202.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWec202.price-failure.safety.cfg	11	Invariant safety properties hold for future-dated and out-of-scope price evidence rejection followed by valid recovery.
 AssessmentWec202.price-failure.expect-violation.cfg	12	Invariant NotReachedPriceFailure is violated.

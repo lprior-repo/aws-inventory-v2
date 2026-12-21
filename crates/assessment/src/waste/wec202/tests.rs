@@ -288,6 +288,35 @@ fn short_lookback_is_not_assessed() {
 }
 
 #[test]
+fn caller_cannot_lower_the_trusted_minimum_observation_window() {
+    let too_short = InstanceEvidence {
+        observation: ObservationEvidence {
+            lookback_days: Some(13),
+            required_min_days: 0,
+        },
+        ..mem_inst(256, Some(32), 50000, 25000)
+    };
+    assert_eq!(
+        classify(CheckId::OversizedMemory, too_short, cfg()),
+        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+    );
+
+    let minimum_sufficient = InstanceEvidence {
+        observation: ObservationEvidence {
+            lookback_days: Some(14),
+            required_min_days: 0,
+        },
+        ..too_short
+    };
+    assert_eq!(
+        classify(CheckId::OversizedMemory, minimum_sufficient, cfg()),
+        Classification::Priced {
+            monthly_savings: 25000,
+        }
+    );
+}
+
+#[test]
 fn missing_source_cost_is_not_assessed() {
     let inst = InstanceEvidence {
         monthly_cost_cents: None,
