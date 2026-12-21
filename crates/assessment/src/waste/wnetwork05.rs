@@ -145,41 +145,42 @@ pub struct PolicySpec {
     pub exact_quantity: Option<u64>,
 }
 
-pub const POLICIES: [PolicySpec; 2] = [
-    PolicySpec {
-        id: PolicyId::UnassociatedIpamAllocationCost,
-        kind: NetworkKind::IpamPoolAllocation,
-        source: AwsSource::Ec2DescribeIpamPoolAllocations,
-        unit: Unit::Address,
-        provenance: Provenance::AllocationCidr,
-        signal: "DescribeIpamPoolAllocations.ResourceId is explicitly null",
-        threshold: "quantity >= 1 address and interval savings >= 1000000 micro-USD",
-        lookback_ms: LOOKBACK_MS,
-        exclusions: "associated resource, active counterexample, protection, retention, incomplete scope",
-        remediation: Remediation::ReviewAndReleaseIpamAllocation,
-        exact_quantity: None,
-    },
-    PolicySpec {
-        id: PolicyId::OrphanedInterfaceEndpoint,
-        kind: NetworkKind::VpcEndpoint,
-        source: AwsSource::Ec2DescribeVpcEndpoints,
-        unit: Unit::Endpoint,
-        provenance: Provenance::EndpointInventory,
-        signal: "Interface endpoint is available and DescribeNetworkInterfaces scope reports zero ENIs",
-        threshold: "quantity == 1 endpoint and interval savings >= 1000000 micro-USD",
-        lookback_ms: LOOKBACK_MS,
-        exclusions: "any ENI, active counterexample, non-interface/non-available state, protection, retention, incomplete scope",
-        remediation: Remediation::ReviewAndDeleteOrphanedEndpoint,
-        exact_quantity: Some(1),
-    },
-];
+const IPAM_POLICY: PolicySpec = PolicySpec {
+    id: PolicyId::UnassociatedIpamAllocationCost,
+    kind: NetworkKind::IpamPoolAllocation,
+    source: AwsSource::Ec2DescribeIpamPoolAllocations,
+    unit: Unit::Address,
+    provenance: Provenance::AllocationCidr,
+    signal: "DescribeIpamPoolAllocations.ResourceId is explicitly null",
+    threshold: "quantity >= 1 address and interval savings >= 1000000 micro-USD",
+    lookback_ms: LOOKBACK_MS,
+    exclusions: "associated resource, active counterexample, protection, retention, incomplete scope",
+    remediation: Remediation::ReviewAndReleaseIpamAllocation,
+    exact_quantity: None,
+};
+
+const ENDPOINT_POLICY: PolicySpec = PolicySpec {
+    id: PolicyId::OrphanedInterfaceEndpoint,
+    kind: NetworkKind::VpcEndpoint,
+    source: AwsSource::Ec2DescribeVpcEndpoints,
+    unit: Unit::Endpoint,
+    provenance: Provenance::EndpointInventory,
+    signal: "Interface endpoint is available and DescribeNetworkInterfaces scope reports zero ENIs",
+    threshold: "quantity == 1 endpoint and interval savings >= 1000000 micro-USD",
+    lookback_ms: LOOKBACK_MS,
+    exclusions: "any ENI, active counterexample, non-interface/non-available state, protection, retention, incomplete scope",
+    remediation: Remediation::ReviewAndDeleteOrphanedEndpoint,
+    exact_quantity: Some(1),
+};
+
+pub const POLICIES: [PolicySpec; 2] = [IPAM_POLICY, ENDPOINT_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == policy_spec_spec(id),))]
 pub const fn policy_spec(id: PolicyId) -> &'static PolicySpec {
     match id {
-        PolicyId::UnassociatedIpamAllocationCost => &POLICIES[0],
-        PolicyId::OrphanedInterfaceEndpoint => &POLICIES[1],
+        PolicyId::UnassociatedIpamAllocationCost => &IPAM_POLICY,
+        PolicyId::OrphanedInterfaceEndpoint => &ENDPOINT_POLICY,
     }
 }
 
@@ -442,11 +443,19 @@ fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
     if prefix > bits {
         return Err(EvidenceError::InvalidCidr);
     }
-    let host_bits = u32::from(bits - prefix);
+    let prefix_bits = bits
+        .checked_sub(prefix)
+        .ok_or(EvidenceError::InvalidCidr)?;
+    let host_bits = u32::from(prefix_bits);
+    let mask_shift = 128_u32
+        .checked_sub(host_bits)
+        .ok_or(EvidenceError::InvalidCidr)?;
     let host_mask = if host_bits == 0 {
         0
     } else {
-        u128::MAX >> (128 - host_bits)
+        u128::MAX
+            .checked_shr(mask_shift)
+            .ok_or(EvidenceError::InvalidCidr)?
     };
     if network & host_mask != 0 {
         return Err(EvidenceError::InvalidCidr);
@@ -454,7 +463,9 @@ fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
     if host_bits >= 64 {
         return Err(EvidenceError::AddressQuantityOverflow);
     }
-    Ok(1_u64 << host_bits)
+    1_u64
+        .checked_shl(host_bits)
+        .ok_or(EvidenceError::AddressQuantityOverflow)
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -706,16 +717,26 @@ fn native_interval(
         u64::try_from(snapshot.finished_at_ms).map_err(|_| EvidenceError::InvalidTimeBounds)?;
     let changed_ms =
         u64::try_from(resource.last_changed_ms).map_err(|_| EvidenceError::InvalidTimeBounds)?;
-    let proven_ms = end_ms - changed_ms;
+    let proven_ms = end_ms
+        .checked_sub(changed_ms)
+        .ok_or(EvidenceError::InvalidTimeBounds)?;
     if proven_ms > LOOKBACK_MS {
         return Err(EvidenceError::ObservationOutsideLookback);
     }
-    let hours = proven_ms / HOUR_MS;
+    let hours = proven_ms
+        .checked_div(HOUR_MS)
+        .ok_or(EvidenceError::InvalidTimeBounds)?;
     if hours == 0 {
         return Err(EvidenceError::OrphanDurationNotProven);
     }
+    let duration_ms = hours
+        .checked_mul(HOUR_MS)
+        .ok_or(EvidenceError::InvalidTimeBounds)?;
+    let start_ms = end_ms
+        .checked_sub(duration_ms)
+        .ok_or(EvidenceError::InvalidTimeBounds)?;
     Ok(Interval {
-        start_ms: end_ms - hours * HOUR_MS,
+        start_ms,
         end_ms,
         as_of_ms: end_ms,
     })

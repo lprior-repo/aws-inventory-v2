@@ -349,7 +349,12 @@ fn any_missing_before<'a>(
     while index < end {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let current = observations[index];
+        let Some(&current) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if current.id == id && missing_subject(&current) {
             found = true;
         }
@@ -358,10 +363,10 @@ fn any_missing_before<'a>(
             reveal(missing_subject_spec);
             reveal(any_missing_before_spec);
             assert(found == any_missing_before_spec(
-                observations@, id, (index + 1) as int,
+                observations@, id, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     found
 }
@@ -382,7 +387,12 @@ fn any_scoped<'a>(observations: &[NetworkObservation<'a>], id: PolicyId, end: us
     while index < end {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let current = observations[index];
+        let Some(&current) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if current.id == id && !missing_subject(&current) {
             found = true;
         }
@@ -391,10 +401,10 @@ fn any_scoped<'a>(observations: &[NetworkObservation<'a>], id: PolicyId, end: us
             reveal(missing_subject_spec);
             reveal(any_scoped_spec);
             assert(found == any_scoped_spec(
-                observations@, id, (index + 1) as int,
+                observations@, id, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     found
 }
@@ -419,7 +429,12 @@ fn prior_key<'a>(
     while index < end {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let other = observations[index];
+        let Some(&other) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if same_key(&other, &current) {
             found = true;
         }
@@ -428,10 +443,10 @@ fn prior_key<'a>(
             reveal(prior_key_spec);
             reveal(same_key_spec);
             assert(found == prior_key_spec(
-                observations@, *current, (index + 1) as int,
+                observations@, *current, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     found
 }
@@ -456,7 +471,12 @@ fn has_conflict<'a>(
     while index < end {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let other = observations[index];
+        let Some(&other) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if same_key(&current, &other) && other != current {
             found = true;
         }
@@ -465,10 +485,10 @@ fn has_conflict<'a>(
             reveal(conflict_spec);
             reveal(same_key_spec);
             assert(found == conflict_spec(
-                observations@, *current, (index + 1) as int,
+                observations@, *current, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     found
 }
@@ -491,9 +511,14 @@ fn conflict_state<'a>(
     while index < observations.len() {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let other = observations[index];
+        let Some(&other) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if same_key(&current, &other) {
-            match assess(*other) {
+            match assess(other) {
                 Assessment::Unknown { .. } => state.1 = true,
                 Assessment::NoMatch {
                     reason: NoMatchReason::ActiveCounterexample,
@@ -507,10 +532,10 @@ fn conflict_state<'a>(
             reveal(conflict_state_spec);
             reveal(same_key_spec);
             assert(state == conflict_state_spec(
-                observations@, *current, (index + 1) as int,
+                observations@, *current, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     state
 }
@@ -971,8 +996,12 @@ fn compare_bytes(left: &[u8], right: &[u8]) -> Ordering {
             assert(index < left@.len());
             assert(index < right@.len());
         }
-        let left_byte = left[index];
-        let right_byte = right[index];
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
+        let (Some(&left_byte), Some(&right_byte)) = (left.get(index), right.get(index)) else {
+            break;
+        };
         if ordering == Ordering::Equal {
             if left_byte < right_byte {
                 ordering = Ordering::Less;
@@ -984,10 +1013,10 @@ fn compare_bytes(left: &[u8], right: &[u8]) -> Ordering {
         proof! {
             reveal(compare_seq_prefix_spec);
             assert(ordering == compare_seq_prefix_spec(
-                left@, right@, (index + 1) as int,
+                left@, right@, next_index as int,
             ));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     let result = if ordering != Ordering::Equal {
         ordering
@@ -1288,7 +1317,12 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
     while index < observations.len() {
         #[cfg(inventory_verus)]
         proof! { assert(index < observations@.len()); }
-        let current = observations[index];
+        let Some(&current) = observations.get(index) else {
+            break;
+        };
+        let Some(next_index) = index.checked_add(1) else {
+            break;
+        };
         if missing_subject(&current) {
             let prior_missing = any_missing_before(observations, current.id, index);
             if !prior_missing {
@@ -1325,10 +1359,10 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
             reveal(missing_subject_spec);
             reveal(publish_spec);
             reveal(publish_subjects_spec);
-            assert(published@ == publish_spec(observations@, (index + 1) as int));
-            assert(published_subjects@ == publish_subjects_spec(observations@, (index + 1) as int));
+            assert(published@ == publish_spec(observations@, next_index as int));
+            assert(published_subjects@ == publish_subjects_spec(observations@, next_index as int));
         }
-        index = index.saturating_add(1);
+        index = next_index;
     }
     #[cfg(inventory_verus)]
     proof_decl! {

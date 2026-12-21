@@ -61,14 +61,27 @@ pub fn sort_assessments<'a>(
                 assert(0 < current && current < rows@.len());
                 assert(0 < current && current < subjects@.len());
             }
+            let Some(previous) = current.checked_sub(1) else {
+                break;
+            };
+            let (Some(previous_row), Some(current_row)) =
+                (rows.get(previous), rows.get(current))
+            else {
+                break;
+            };
+            let (Some(&previous_subject), Some(&current_subject)) =
+                (subjects.get(previous), subjects.get(current))
+            else {
+                break;
+            };
             let ordering = compare_assessments(
-                &rows[current - 1],
-                subjects[current - 1],
-                &rows[current],
-                subjects[current],
+                previous_row,
+                previous_subject,
+                current_row,
+                current_subject,
             );
             if ordering == Ordering::Greater {
-                swap_assessments(rows, subjects, current - 1, current);
+                swap_assessments(rows, subjects, previous, current);
             }
             #[cfg(inventory_verus)]
             proof! {
@@ -76,19 +89,22 @@ pub fn sort_assessments<'a>(
                 reveal(compare_assessments_spec);
                 reveal(swapped);
                 assert((rows@, subjects@) == insert_to_spec(
-                    before.0, before.1, item_index as int, (current - 1) as int,
+                    before.0, before.1, item_index as int, previous as int,
                 ));
             }
-            current = current.saturating_sub(1);
+            current = previous;
         }
+        let Some(next_end) = end.checked_add(1) else {
+            break;
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(insertion_sort_spec);
             reveal(insert_to_spec);
             assert((rows@, subjects@) == insertion_sort_spec(
-                original.0, original.1, (end + 1) as int,
+                original.0, original.1, next_end as int,
             ));
         }
-        end = end.saturating_add(1);
+        end = next_end;
     }
 }

@@ -161,7 +161,18 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
                 effective_start_ms: 0,
                 effective_end_ms: None,
                 partition_code: 0,
-                region_bytes: price_region_bytes("us-east-1").unwrap(),
+                region_bytes: std::array::from_fn(|index| match index {
+                    0 => b'u',
+                    1 => b's',
+                    2 => b'-',
+                    3 => b'e',
+                    4 => b'a',
+                    5 => b's',
+                    6 => b't',
+                    7 => b'-',
+                    8 => b'1',
+                    _ => 0,
+                }),
                 region_len: 9,
             }),
             protected: false,
@@ -363,8 +374,8 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
         Mutation::IntervalPartialHour => {
             value.interval = Some(Interval {
                 start_ms: START_MS,
-                end_ms: START_MS + 1,
-                as_of_ms: START_MS + 1,
+                end_ms: START_MS.saturating_add(1),
+                as_of_ms: START_MS.saturating_add(1),
             });
         }
         Mutation::IntervalTooLong | Mutation::IntervalDurationLookbackOutside => {
@@ -385,23 +396,23 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
         | Mutation::IntervalLookbackOutside
         | Mutation::IntervalAgeLookbackPlusOne => {
             let age = match mutation {
-                Mutation::IntervalStale => LOOKBACK_MS + HOUR_MS,
+                Mutation::IntervalStale => LOOKBACK_MS.saturating_add(HOUR_MS),
                 Mutation::IntervalLookbackOutside | Mutation::IntervalAgeLookbackPlusOne => {
-                    LOOKBACK_MS + 1
+                    LOOKBACK_MS.saturating_add(1)
                 }
                 _ => 0,
             };
             value.interval = Some(Interval {
                 start_ms: START_MS,
                 end_ms: END_MS,
-                as_of_ms: END_MS + age,
+                as_of_ms: END_MS.saturating_add(age),
             });
         }
         Mutation::IntervalLookbackExact | Mutation::IntervalAgeLookback => {
             value.interval = Some(Interval {
                 start_ms: START_MS,
                 end_ms: END_MS,
-                as_of_ms: END_MS + LOOKBACK_MS,
+                as_of_ms: END_MS.saturating_add(LOOKBACK_MS),
             });
         }
         Mutation::IntervalDurationLookbackExact => {
@@ -528,7 +539,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             value.interval = Some(Interval {
                 start_ms: START_MS,
                 end_ms: END_MS,
-                as_of_ms: END_MS + 1,
+                as_of_ms: END_MS.saturating_add(1),
             });
         }
         Mutation::SignalIpamNull => {
@@ -653,20 +664,28 @@ fn assert_match(
             assert_eq!(Some(evidence.kind), observation.kind);
             assert_eq!(Some(evidence.source), observation.source);
             assert_eq!(Some(evidence.interval), observation.interval);
-            let interval = observation
-                .interval
-                .expect("matched evidence has an interval");
-            assert_eq!(
-                evidence.hours,
-                (interval.end_ms - interval.start_ms) / HOUR_MS
-            );
+            let Some(interval) = observation.interval else {
+                assert!(false, "matched evidence has an interval");
+                return;
+            };
+            let Some(duration_ms) = interval.end_ms.checked_sub(interval.start_ms) else {
+                assert!(false, "matched evidence interval is ordered");
+                return;
+            };
+            let Some(hours) = duration_ms.checked_div(HOUR_MS) else {
+                assert!(false, "hour duration is nonzero");
+                return;
+            };
+            assert_eq!(evidence.hours, hours);
             assert_eq!(Some(evidence.signal), observation.signal);
             assert_eq!(Some(evidence.quantity), observation.quantity);
             assert_eq!(evidence.price, observation.price);
             assert_eq!(decision, expected_decision);
             assert_eq!(remediation, expected_remediation);
         }
-        other => panic!("expected a match, got {other:?}"),
+        other => {
+            assert!(false, "expected a match, got {other:?}");
+        }
     }
 }
 
