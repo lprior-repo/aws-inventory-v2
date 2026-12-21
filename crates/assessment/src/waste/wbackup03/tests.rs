@@ -15,74 +15,78 @@ fn evaluate_pack_keeps_ami_and_backup_plan_checks_separate() {
         second_ami,
     ];
     let results = evaluate_pack(&inputs);
-    assert_eq!(results.len(), 3);
-    assert_eq!(results[0].id, CheckId::StaleAmiBackingChain);
-    assert_eq!(results[0].evidence.subject_id, inputs[0].subject_id);
+    let [first, second, third] = results.as_slice() else {
+        assert_eq!(results.len(), 3);
+        return;
+    };
+    let [first_input, second_input, third_input] = inputs.as_slice() else {
+        assert_eq!(inputs.len(), 3);
+        return;
+    };
+    assert_eq!(first.id, CheckId::StaleAmiBackingChain);
+    assert_eq!(first.evidence.subject_id, first_input.subject_id);
     assert_eq!(
-        results[0].disposition,
+        first.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::StaleAmiBackingChain,
         }
     );
+    assert_eq!(first.evidence.newest_age_days, Some(STALE_AMI_AGE_DAYS));
     assert_eq!(
-        results[0].evidence.newest_age_days,
-        Some(STALE_AMI_AGE_DAYS)
-    );
-    assert_eq!(
-        results[0].economic_effect,
+        first.economic_effect,
         EconomicEffect::NoEconomicClaim(
             NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
         )
     );
     assert_eq!(
-        results[0].remediation,
+        first.remediation,
         Some(Remediation::OwnerReviewStaleAmiChain)
     );
 
-    assert_eq!(results[1].id, CheckId::DuplicatePolicySchedules);
-    assert_eq!(results[1].evidence.subject_id, inputs[1].subject_id);
+    assert_eq!(second.id, CheckId::DuplicatePolicySchedules);
+    assert_eq!(second.evidence.subject_id, second_input.subject_id);
     assert_eq!(
-        results[1].disposition,
+        second.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::DuplicatePolicySchedules,
         }
     );
     assert_eq!(
-        results[1].evidence.occurrence_count,
+        second.evidence.occurrence_count,
         Some(DUPLICATE_SCHEDULE_COUNT)
     );
     assert_eq!(
-        results[1].economic_effect,
+        second.economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
     );
     assert_eq!(
-        results[1].remediation,
+        second.remediation,
         Some(Remediation::OwnerReviewDuplicateSchedules)
     );
 
-    assert_eq!(results[2].id, CheckId::StaleAmiBackingChain);
-    assert_eq!(results[2].evidence.subject_id, inputs[2].subject_id);
+    assert_eq!(third.id, CheckId::StaleAmiBackingChain);
+    assert_eq!(third.evidence.subject_id, third_input.subject_id);
     assert_eq!(
-        results[2].disposition,
+        third.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::StaleAmiBackingChain,
         }
     );
     assert_eq!(
-        results[2].evidence.newest_age_days,
+        third.evidence.newest_age_days,
         Some(STALE_AMI_AGE_DAYS)
     );
     assert_eq!(
-        results[2].economic_effect,
+        third.economic_effect,
         EconomicEffect::NoEconomicClaim(
             NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
         )
     );
     assert_eq!(
-        results[2].remediation,
+        third.remediation,
         Some(Remediation::OwnerReviewStaleAmiChain)
     );
 }
@@ -96,41 +100,45 @@ fn evaluate_pack_keeps_same_subject_separate_across_check_ids() {
     let results = evaluate_pack(&[ami_evidence.clone(), plan_evidence.clone()]);
 
     assert_eq!(results.len(), 2);
-    assert_eq!(results[0].id, CheckId::StaleAmiBackingChain);
-    assert_eq!(results[0].evidence.subject_id, ami_evidence.subject_id);
+    let [ami_result, plan_result] = results.as_slice() else {
+        assert_eq!(results.len(), 2);
+        return;
+    };
+    assert_eq!(ami_result.id, CheckId::StaleAmiBackingChain);
+    assert_eq!(ami_result.evidence.subject_id, ami_evidence.subject_id);
     assert_eq!(
-        results[0].disposition,
+        ami_result.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::StaleAmiBackingChain,
         }
     );
     assert_eq!(
-        results[0].evidence.newest_age_days,
+        ami_result.evidence.newest_age_days,
         Some(STALE_AMI_AGE_DAYS)
     );
     assert_eq!(
-        results[0].economic_effect,
+        ami_result.economic_effect,
         EconomicEffect::NoEconomicClaim(
             NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
         )
     );
 
-    assert_eq!(results[1].id, CheckId::DuplicatePolicySchedules);
-    assert_eq!(results[1].evidence.subject_id, plan_evidence.subject_id);
+    assert_eq!(plan_result.id, CheckId::DuplicatePolicySchedules);
+    assert_eq!(plan_result.evidence.subject_id, plan_evidence.subject_id);
     assert_eq!(
-        results[1].disposition,
+        plan_result.disposition,
         Disposition::Finding {
             class: FindingClass::Waste,
             reason: FindingReason::DuplicatePolicySchedules,
         }
     );
     assert_eq!(
-        results[1].evidence.occurrence_count,
+        plan_result.evidence.occurrence_count,
         Some(DUPLICATE_SCHEDULE_COUNT)
     );
     assert_eq!(
-        results[1].economic_effect,
+        plan_result.economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
     );
 }
@@ -205,7 +213,11 @@ proptest! {
         } else {
             [rotation, (rotation + 1) % 3, (rotation + 2) % 3]
         };
-        let permuted = indices.map(|index| inputs[index].clone());
+        let permuted: Vec<_> = indices
+            .iter()
+            .filter_map(|index| inputs.get(*index).cloned())
+            .collect();
+        prop_assert_eq!(permuted.len(), 3);
         let mut packed = evaluate_pack(&permuted);
         packed.sort_by(|left, right| {
             left.id.as_str().cmp(right.id.as_str())
@@ -274,7 +286,10 @@ proptest! {
 #[test]
 fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(POLICY_SPECS.len(), 2);
-    let ami_policy = policy_for(CheckId::StaleAmiBackingChain).expect("AMI policy exists");
+    let Some(ami_policy) = policy_for(CheckId::StaleAmiBackingChain) else {
+        assert!(false, "AMI policy exists");
+        return;
+    };
     assert_eq!(ami_policy.id.as_str(), "backup.stale_ami_backing_chain");
     assert_eq!(ami_policy.eligible_kind, ResourceKind::AmiBackingChain);
     assert_eq!(ami_policy.threshold, 90);
@@ -301,8 +316,10 @@ fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert!(ami_policy.pricing_currency.contains("none"));
     assert!(ami_policy.pricing_scope.contains("none"));
 
-    let duplicate_policy =
-        policy_for(CheckId::DuplicatePolicySchedules).expect("plan policy exists");
+    let Some(duplicate_policy) = policy_for(CheckId::DuplicatePolicySchedules) else {
+        assert!(false, "plan policy exists");
+        return;
+    };
     assert_eq!(
         duplicate_policy.id.as_str(),
         "backup.duplicate_policy_schedules"
@@ -839,12 +856,20 @@ fn pack_dedup_is_one_item_per_subject_and_id() {
     let dup = plan(2);
     let pack = evaluate_pack(&[dup.clone(), dup.clone()]);
     assert_eq!(pack.len(), 1);
-    assert_eq!(pack[0].id, CheckId::DuplicatePolicySchedules);
+    let Some(duplicate_result) = pack.first() else {
+        assert_eq!(pack.len(), 1);
+        return;
+    };
+    assert_eq!(duplicate_result.id, CheckId::DuplicatePolicySchedules);
 
     let stale = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
     let stale_pack = evaluate_pack(&[stale.clone(), stale]);
     assert_eq!(stale_pack.len(), 1);
-    assert_eq!(stale_pack[0].id, CheckId::StaleAmiBackingChain);
+    let Some(ami_result) = stale_pack.first() else {
+        assert_eq!(stale_pack.len(), 1);
+        return;
+    };
+    assert_eq!(ami_result.id, CheckId::StaleAmiBackingChain);
 
     let mut other = dup.clone();
     other.subject_id = "arn:aws:backup:us-east-1:111122223333:backup-plan:dup-2".to_string();
@@ -874,21 +899,27 @@ fn conflicting_pack_evidence_fails_closed_in_either_order() {
         assert_eq!(forward.len(), 1);
         assert_eq!(reverse.len(), 1);
         assert_eq!(recovered_after_conflict.len(), 1);
-        assert_eq!(forward[0].id, id);
-        assert_eq!(forward[0], reverse[0]);
-        assert_eq!(forward[0], recovered_after_conflict[0]);
+        let (Some(forward_result), Some(reverse_result), Some(recovered_result)) =
+            (forward.first(), reverse.first(), recovered_after_conflict.first())
+        else {
+            assert!(false, "one-result length assertions above establish each result exists");
+            return;
+        };
+        assert_eq!(forward_result.id, id);
+        assert_eq!(forward_result, reverse_result);
+        assert_eq!(forward_result, recovered_result);
         assert_eq!(
-            forward[0].disposition,
+            forward_result.disposition,
             Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
         );
         assert_eq!(
-            forward[0].economic_effect,
+            forward_result.economic_effect,
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
         );
-        assert!(!forward[0].evidence.newest_snapshot_present);
-        assert_eq!(forward[0].evidence.newest_age_days, None);
-        assert_eq!(forward[0].evidence.occurrence_count, None);
-        assert!(forward[0].remediation.is_none());
+        assert!(!forward_result.evidence.newest_snapshot_present);
+        assert_eq!(forward_result.evidence.newest_age_days, None);
+        assert_eq!(forward_result.evidence.occurrence_count, None);
+        assert!(forward_result.remediation.is_none());
     }
 }
 
