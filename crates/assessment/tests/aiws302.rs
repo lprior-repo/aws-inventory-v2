@@ -31,6 +31,10 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 const RULE_VERSION: &[u8] = b"1";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
+fn period_reference(period: u64) -> Result<EvidenceReference, std::num::TryFromIntError> {
+    u8::try_from(period % 256).map(|byte| EvidenceReference::from_bytes([byte; 32]))
+}
+
 fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -138,7 +142,7 @@ fn publish_unpriced_with_context(
         rates: S3Rates::unresolved(),
         rule_version: RULE_VERSION,
         subject_key: resource.id.as_str().as_bytes(),
-        evidence_reference: EvidenceReference::from_bytes([period as u8; 32]),
+        evidence_reference: period_reference(period)?,
         period,
         context,
         observed_at_ms: OBSERVED_AT_MS,
@@ -194,7 +198,7 @@ fn publish_unpriced_with_context(
         .sections()
         .flat_map(|section| section.findings())
         .next()
-        .expect("published WS302 evidence should have a finding");
+        .ok_or_else(|| std::io::Error::other("published WS302 evidence should have a finding"))?;
     let finding_rule_id = finding_view.finding().rule_id().to_vec();
     let finding_id = finding_view.stable_id();
     assert_eq!(finding_view.finding(), policy_result.finding());
@@ -254,7 +258,7 @@ fn publish_unpriced_with_context(
             rates: S3Rates::unresolved(),
             rule_version: RULE_VERSION,
             subject_key: resource.id.as_str().as_bytes(),
-            evidence_reference: EvidenceReference::from_bytes([period.wrapping_add(2) as u8; 32]),
+            evidence_reference: period_reference(period.wrapping_add(2))?,
             period: period.wrapping_add(2),
             context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             observed_at_ms: OBSERVED_AT_MS + 2,
@@ -281,7 +285,7 @@ fn publish_unpriced_with_context(
             rates: S3Rates::unresolved(),
             rule_version: RULE_VERSION,
             subject_key: resource.id.as_str().as_bytes(),
-            evidence_reference: EvidenceReference::from_bytes([period.wrapping_add(1) as u8; 32]),
+            evidence_reference: period_reference(period.wrapping_add(1))?,
             period: period.wrapping_add(1),
             context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             observed_at_ms: OBSERVED_AT_MS + 1,
@@ -308,7 +312,9 @@ fn publish_unpriced_with_context(
     assert!(projected_row.row().resource_matches(resource));
     let row = savings_rows(&view, &safe, &recommendations)?
         .next()
-        .expect("published unpriced evidence should bind a savings row");
+        .ok_or_else(|| {
+            std::io::Error::other("published unpriced evidence should bind a savings row")
+        })?;
     let recommendation_id = row.finding_id();
     let recommendation_evidence = row.evidence_reference();
     let recommendation_period = row.evidence_period();
@@ -707,7 +713,7 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
     for (index, (check, accepted, adverse, adverse_reason, stable_id)) in
         cases.into_iter().enumerate()
     {
-        let accepted_period = 50 + index as u64 * 3;
+        let accepted_period = 50 + u64::try_from(index)? * 3;
         let (success, ..) = publish_unpriced(check, accepted, &resource, accepted_period)?;
         assert_eq!(success.assessment().id, stable_id);
         assert_eq!(success.assessment().evidence, accepted);
@@ -781,7 +787,7 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
                 .finding()
                 .selected_provenance()
                 .evidence_reference(),
-            EvidenceReference::from_bytes([(accepted_period + 3) as u8; 32])
+            period_reference(accepted_period + 3)?
         );
         assert_eq!(recovered.finding().rule_id(), stable_id.as_bytes());
     }
@@ -798,7 +804,7 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
             CheckId::StaleNoncurrentVersions,
             evidence,
             &resource,
-            60 + age as u64,
+            60 + u64::try_from(age)?,
         );
         if age == 89 {
             assert!(matches!(
@@ -825,7 +831,7 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
             CheckId::ExpiredDeleteMarkers,
             evidence,
             &resource,
-            70 + count as u64,
+            70 + u64::try_from(count)?,
         );
         if count == 999 {
             assert!(matches!(
@@ -866,7 +872,8 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
 }
 
 #[test]
-fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
+fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() -> Result<(), Box<dyn Error>>
+{
     let unknown_lifecycle = BucketEvidence {
         expired_delete_marker_lifecycle_enabled: None,
         ..marker_evidence()
@@ -880,10 +887,9 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
     let (_, _, _, _, _, _, _, _, projected_missing_lifecycle) = publish_unpriced(
         CheckId::ExpiredDeleteMarkers,
         unknown_lifecycle,
-        &resource_key().expect("resource key is valid"),
+        &resource_key()?,
         19,
-    )
-    .expect("missing lifecycle evidence should reach the typed report projection");
+    )?;
     assert_eq!(
         projected_missing_lifecycle,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
@@ -893,10 +899,9 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
     let (_, _, _, _, _, _, _, _, projected_missing_rate) = publish_unpriced(
         CheckId::ExpiredDeleteMarkers,
         marker_evidence(),
-        &resource_key().expect("resource key is valid"),
+        &resource_key()?,
         20,
-    )
-    .expect("complete evidence should reach the typed report projection");
+    )?;
     assert_eq!(
         projected_missing_rate,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
@@ -912,7 +917,7 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
         publish_unpriced(
             CheckId::StaleNoncurrentVersions,
             disabled,
-            &resource_key().expect("resource key is valid"),
+            &resource_key()?,
             22,
         ),
         Err(error)
@@ -934,7 +939,7 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
         publish_unpriced(
             CheckId::ExpiredDeleteMarkers,
             unversioned,
-            &resource_key().expect("resource key is valid"),
+            &resource_key()?,
             23,
         ),
         Err(error)
@@ -946,4 +951,5 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
     assert_eq!(marker_result.remediation, None);
+    Ok(())
 }

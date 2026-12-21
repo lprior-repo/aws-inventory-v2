@@ -121,51 +121,52 @@ pub struct Assessment {
     pub remediation: Option<Remediation>,
 }
 
-pub const POLICY_TABLE: [CheckPolicy; 2] = [
-    CheckPolicy {
-        id: "ws302.stale_noncurrent_versions",
-        check: CheckId::StaleNoncurrentVersions,
-        eligible_kind: "s3.bucket.versioning_enabled",
-        aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions",
-        evidenced_signal: "at least 1 whole GiB of noncurrent storage individually evidenced past the lookback",
-        priced_quantity_units: "GiB-month",
-        pricing_unit_authority: "unresolved: catalog unit not established",
-        pricing_authority: "unresolved: no integrated S3 catalog resolver",
-        pricing_source: "unresolved: no exact S3 offer resolved",
-        pricing_effective_date: "unresolved",
-        pricing_scope: "unresolved: region, offer and tier not bound",
-        pricing_currency: "unresolved",
-        minimum_billable_quantity: 1,
-        lookback_days: 90,
-        threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
-        exclusions: "object-lock/legal-hold buckets block cleanup guidance",
-        remediation: "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote",
-    },
-    CheckPolicy {
-        id: "ws302.expired_delete_markers",
-        check: CheckId::ExpiredDeleteMarkers,
-        eligible_kind: "s3.bucket.versioning_enabled",
-        aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-        evidenced_signal: "at least 1,000 expired delete markers individually evidenced by the current-marker and no-remaining-object-versions condition, with lifecycle action enabled",
-        priced_quantity_units: "1,000 delete markers-month",
-        pricing_unit_authority: "unresolved: catalog unit not established",
-        pricing_authority: "unresolved: no integrated S3 catalog resolver",
-        pricing_source: "unresolved: no exact S3 offer resolved",
-        pricing_effective_date: "unresolved",
-        pricing_scope: "unresolved: region, offer and tier not bound",
-        pricing_currency: "unresolved",
-        minimum_billable_quantity: 1000,
-        lookback_days: 0,
-        threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
-        exclusions: "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify",
-        remediation: "remove expired delete markers; currently withheld without an authoritative catalog quote",
-    },
-];
+const STALE_NONCURRENT_POLICY: CheckPolicy = CheckPolicy {
+    id: "ws302.stale_noncurrent_versions",
+    check: CheckId::StaleNoncurrentVersions,
+    eligible_kind: "s3.bucket.versioning_enabled",
+    aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions",
+    evidenced_signal: "at least 1 whole GiB of noncurrent storage individually evidenced past the lookback",
+    priced_quantity_units: "GiB-month",
+    pricing_unit_authority: "unresolved: catalog unit not established",
+    pricing_authority: "unresolved: no integrated S3 catalog resolver",
+    pricing_source: "unresolved: no exact S3 offer resolved",
+    pricing_effective_date: "unresolved",
+    pricing_scope: "unresolved: region, offer and tier not bound",
+    pricing_currency: "unresolved",
+    minimum_billable_quantity: 1,
+    lookback_days: 90,
+    threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
+    exclusions: "object-lock/legal-hold buckets block cleanup guidance",
+    remediation: "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote",
+};
+
+const EXPIRED_MARKER_POLICY: CheckPolicy = CheckPolicy {
+    id: "ws302.expired_delete_markers",
+    check: CheckId::ExpiredDeleteMarkers,
+    eligible_kind: "s3.bucket.versioning_enabled",
+    aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
+    evidenced_signal: "at least 1,000 expired delete markers individually evidenced by the current-marker and no-remaining-object-versions condition, with lifecycle action enabled",
+    priced_quantity_units: "1,000 delete markers-month",
+    pricing_unit_authority: "unresolved: catalog unit not established",
+    pricing_authority: "unresolved: no integrated S3 catalog resolver",
+    pricing_source: "unresolved: no exact S3 offer resolved",
+    pricing_effective_date: "unresolved",
+    pricing_scope: "unresolved: region, offer and tier not bound",
+    pricing_currency: "unresolved",
+    minimum_billable_quantity: 1000,
+    lookback_days: 0,
+    threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
+    exclusions: "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify",
+    remediation: "remove expired delete markers; currently withheld without an authoritative catalog quote",
+};
+
+pub const POLICY_TABLE: [CheckPolicy; 2] = [STALE_NONCURRENT_POLICY, EXPIRED_MARKER_POLICY];
 
 pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     match check {
-        CheckId::StaleNoncurrentVersions => &POLICY_TABLE[0],
-        CheckId::ExpiredDeleteMarkers => &POLICY_TABLE[1],
+        CheckId::StaleNoncurrentVersions => &STALE_NONCURRENT_POLICY,
+        CheckId::ExpiredDeleteMarkers => &EXPIRED_MARKER_POLICY,
     }
 }
 
