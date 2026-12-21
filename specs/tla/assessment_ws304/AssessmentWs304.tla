@@ -608,7 +608,8 @@ LookbackWitness ==
 NotReachedLookback == ~LookbackWitness
 
 RecoveryWitness ==
-    /\ Scenario = "recovery"
+    LET priorFindings == FindingRecords(history[1].findingItems, 7)
+    IN  /\ Scenario = "recovery"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
@@ -620,15 +621,14 @@ RecoveryWitness ==
     /\ history[2].itemCount = 0
     /\ Len(history[2].findingItems) = 0
     /\ history[2].savings = 0
-    /\ findings = FindingRecords(history[1].findingItems, 7)
-    /\ UniqueFindingKeys(findings)
-    /\ Len(findings) = 2
+    /\ UniqueFindingKeys(priorFindings)
+    /\ Len(priorFindings) = 2
     /\ history[3] = Result(IaInput)
     /\ history[3].classification = "not-assessed-unpriced"
     /\ history[3].itemCount = 2
     /\ history[3].pricing = NoQuoteReason
     /\ history[3].savings = 0
-    /\ findings = UpsertFindings(findings, FindingRecords(history[3].findingItems, 8))
+    /\ findings = UpsertFindings(priorFindings, FindingRecords(history[3].findingItems, 8))
     /\ UniqueFindingKeys(findings)
     /\ Len(findings) = 4
     /\ findings[1].period = 7
