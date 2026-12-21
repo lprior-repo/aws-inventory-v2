@@ -557,15 +557,11 @@ impl MonthlyEvidence {
         {
             return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
         }
-        let monthly_spend_usd_micros = scaled_amount / 10_000;
-        let rate_numerator = scaled_amount
-            .checked_mul(1_000_000)
-            .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
-        if rate_numerator % scaled_usage != 0 {
-            return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
-        }
-        let usage_rate_usd_micros = rate_numerator / scaled_usage;
-        if monthly_spend_usd_micros <= 0 || usage_rate_usd_micros <= 0 {
+        let monthly_spend_usd_micros = super::flux_core::monthly_spend_usd_micros(scaled_amount);
+        let usage_rate_usd_micros =
+            super::flux_core::usage_rate_usd_micros(scaled_amount, scaled_usage)
+                .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+        if monthly_spend_usd_micros <= 0 {
             return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
         }
         Ok(Self {

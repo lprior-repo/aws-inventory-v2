@@ -23,6 +23,12 @@ pub mod consumer;
 #[path = "wml02/consumer.rs"]
 pub mod consumer;
 
+#[cfg(flux)]
+extern crate flux_core;
+
+#[path = "wml02/flux_core.rs"]
+mod flux_core;
+
 // =====================================================================
 // Verus specifications for the shared executable WML02 types below. The
 // specifications reduce concrete equality in specs/verus/proofAiwml02.rs.
@@ -250,8 +256,9 @@ pub enum Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if flux_core::threshold_eligible(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -290,10 +297,16 @@ fn unused_delta(e: MlEvidence) -> i128 {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == kind_matches_spec(check, e.kind),
 ))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId, e: MlEvidence) -> bool[
+    (check == CheckId::UnusedProvisionedBedrockThroughput && e.kind == MlKind::BedrockProvisionedThroughput)
+        || (check == CheckId::InactiveNotebook && e.kind == MlKind::SageMakerNotebook)
+]))]
 fn kind_matches(check: CheckId, e: MlEvidence) -> bool {
     match (check, e.kind) {
-        (CheckId::UnusedProvisionedBedrockThroughput, MlKind::BedrockProvisionedThroughput) => true,
-        (CheckId::InactiveNotebook, MlKind::SageMakerNotebook) => true,
+        (CheckId::UnusedProvisionedBedrockThroughput, MlKind::BedrockProvisionedThroughput) => {
+            flux_core::kind_eligible(1, 1)
+        }
+        (CheckId::InactiveNotebook, MlKind::SageMakerNotebook) => flux_core::kind_eligible(2, 2),
         _ => false,
     }
 }
@@ -328,7 +341,51 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
     match e.observed_usage_events {
         None => Classification::NotAssessed(NotAssessedReason::MissingUsageObservation),
         Some(usage) if usage > 0 => Classification::NotEligible,
-        Some(_) => threshold_classification(unused_delta(e), threshold),
+        Some(_) => {
+            let (spend_known, spend) = match e.committed_spend_usd_micros {
+                Some(spend) => (true, spend),
+                None => (false, 0),
+            };
+            let (usage_known, usage) = match e.observed_usage_events {
+                Some(usage) => (true, usage),
+                None => (false, 0),
+            };
+            let (hours_known, hours) = match e.lookback_hours {
+                Some(hours) => (true, hours),
+                None => (false, 0),
+            };
+            let identity_present = e.deployed_resource_digest.is_some();
+            let kind = match e.kind {
+                MlKind::BedrockProvisionedThroughput => 1,
+                MlKind::SageMakerNotebook => 2,
+                MlKind::Other => 0,
+            };
+            let check = match check {
+                CheckId::UnusedProvisionedBedrockThroughput => 1,
+                CheckId::InactiveNotebook => 2,
+            };
+            if flux_core::eligible_for_savings(
+                check,
+                kind,
+                identity_present,
+                e.retention_guard,
+                spend_known,
+                spend,
+                usage_known,
+                usage,
+                hours_known,
+                hours,
+                threshold,
+            ) {
+                Classification::Priced {
+                    monthly_savings: spend,
+                }
+            } else {
+                Classification::BelowThreshold {
+                    delta: unused_delta(e),
+                }
+            }
+        }
     }
 }
 
