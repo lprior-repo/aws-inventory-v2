@@ -8,6 +8,8 @@
 //! dependency scope, and use GB-month units.
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+
+mod flux_core;
 #[cfg(not(inventory_verus))]
 use crate::prices::p01::{Currency, Unit};
 #[cfg(not(inventory_verus))]
@@ -289,10 +291,9 @@ impl PriceEvidence {
             || !date_is_at_or_before_interval(rate.rate_date(), interval.ended_at)
         { return None; }
         let scaled_usd = rate.amount().scaled_units();
-        if scaled_usd <= 0 {
+        if !flux_core::scaled_usd_is_exact(scaled_usd) {
             return None;
         }
-        if scaled_usd % 10_000 != 0 { return None; }
         let usd_micros_per_unit = scaled_usd / 10_000;
         Some(Self {
             resource_digest,
@@ -585,13 +586,18 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(interval) = evidence.observation else {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationInterval);
     };
-    if interval.started_at > interval.ended_at || !interval.complete {
+    if !flux_core::observation_interval_valid(
+        interval.started_at,
+        interval.ended_at,
+        interval.complete,
+    ) {
         return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
     }
     let Some(observed_span) = interval.ended_at.checked_sub(interval.started_at) else {
         return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
     };
-    if observed_span < LOOKBACK_SECONDS || expiry.observed_at > interval.started_at
+    if !flux_core::threshold_met(i128::from(observed_span), i128::from(LOOKBACK_SECONDS))
+        || expiry.observed_at > interval.started_at
         || expiry.observed_through < interval.ended_at
     {
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
@@ -602,7 +608,10 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(expired_age) = interval.ended_at.checked_sub(expiry.expires_at) else {
         return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
     };
-    if expired_age < EXPIRY_THRESHOLD_SECONDS {
+    if !flux_core::threshold_met(
+        i128::from(expired_age),
+        i128::from(EXPIRY_THRESHOLD_SECONDS),
+    ) {
         return Classification::NotEligible;
     }
     let Some(scope) = evidence.dependency_scope else {
@@ -655,10 +664,10 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     if rate <= 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPrice);
     }
-    let Some(monthly_cost) = quantity.checked_mul(rate) else {
+    let Some(monthly_cost) = flux_core::checked_product(quantity, rate) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    if monthly_cost < MONTHLY_THRESHOLD_MICROS {
+    if !flux_core::threshold_met(monthly_cost, MONTHLY_THRESHOLD_MICROS) {
         return Classification::BelowThreshold { monthly_cost_micros: monthly_cost };
     }
     let guidance = if protected {
