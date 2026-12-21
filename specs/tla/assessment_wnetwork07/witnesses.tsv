@@ -1,0 +1,4 @@
+AssessmentWnetwork07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWnetwork07.threshold.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
+AssessmentWnetwork07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWnetwork07.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
