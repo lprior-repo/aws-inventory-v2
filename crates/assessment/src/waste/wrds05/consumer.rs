@@ -2,21 +2,26 @@
 //! evidence to the existing recommendations and savings output. Findings,
 //! identities, provenance and periods are supplied by the live report; this
 //! module does not synthesize report or AWS evidence.
+use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
-use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_AMOUNT_BYTES, MAX_SAVINGS_CSV_OUTPUT_BYTES,
-    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput, encode_savings_csv,
-};
-use crate::report::redaction::ShareSafeReport;
 use crate::prices::p01::{Currency, PriceDate, Unit};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::rate::{RateQuery, resolve_rate};
+use crate::report::csv::savings::{
+    BillingPeriod, MAX_SAVINGS_AMOUNT_BYTES, MAX_SAVINGS_CSV_OUTPUT_BYTES,
+    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput,
+    encode_savings_csv,
+};
+use crate::report::redaction::ShareSafeReport;
 
 use super::{
-    AssessmentInput, CheckId, Classification, CleanupGuards, DbEvidence, NotAssessedReason,
-    Rates, assess_batch, check_from_finding_rule,
+    AssessmentInput, CheckId, Classification, CleanupGuards, DbEvidence, NotAssessedReason, Rates,
+    assess_batch, check_from_finding_rule,
 };
 
+#[path = "consumer/binding.rs"]
+mod binding;
+use binding::evidence_binding_matches;
 const RDS_SERVICE_CODE: &str = "AmazonRDS";
 const PRICE_SCALE_TO_MICROS: i128 = 10_000;
 
@@ -68,8 +73,8 @@ impl RateAuthority {
         ) else {
             return false;
         };
-        let region_matches = self.region_sha256
-            == sha256(finding.resource().region.as_str().as_bytes());
+        let region_matches =
+            self.region_sha256 == sha256(finding.resource().region.as_str().as_bytes());
         let quote_month = time::Month::try_from(self.quoted_at.month());
         let Ok(quote_month) = quote_month else {
             return false;
@@ -94,19 +99,45 @@ impl RateAuthority {
             && effective_interval_matches
     }
 
-    pub const fn source_sha256(self) -> [u8; 32] { self.source_sha256 }
-    pub const fn source_date(self) -> PriceDate { self.source_date }
-    pub const fn rate_date(self) -> PriceDate { self.rate_date }
-    pub const fn quoted_at(self) -> PriceDate { self.quoted_at }
-    pub const fn region_sha256(self) -> [u8; 32] { self.region_sha256 }
-    pub const fn sku_sha256(self) -> [u8; 32] { self.sku_sha256 }
-    pub const fn dimension_sha256(self) -> [u8; 32] { self.dimension_sha256 }
-    pub const fn offer_term_sha256(self) -> [u8; 32] { self.offer_term_sha256 }
-    pub const fn rate_identity_sha256(self) -> [u8; 32] { self.rate_identity_sha256 }
-    pub const fn effective_start(self) -> PriceDate { self.effective_start }
-    pub const fn effective_end(self) -> Option<PriceDate> { self.effective_end }
-    pub const fn currency(self) -> Currency { self.currency }
-    pub const fn unit(self) -> Unit { self.unit }
+    pub const fn source_sha256(self) -> [u8; 32] {
+        self.source_sha256
+    }
+    pub const fn source_date(self) -> PriceDate {
+        self.source_date
+    }
+    pub const fn rate_date(self) -> PriceDate {
+        self.rate_date
+    }
+    pub const fn quoted_at(self) -> PriceDate {
+        self.quoted_at
+    }
+    pub const fn region_sha256(self) -> [u8; 32] {
+        self.region_sha256
+    }
+    pub const fn sku_sha256(self) -> [u8; 32] {
+        self.sku_sha256
+    }
+    pub const fn dimension_sha256(self) -> [u8; 32] {
+        self.dimension_sha256
+    }
+    pub const fn offer_term_sha256(self) -> [u8; 32] {
+        self.offer_term_sha256
+    }
+    pub const fn rate_identity_sha256(self) -> [u8; 32] {
+        self.rate_identity_sha256
+    }
+    pub const fn effective_start(self) -> PriceDate {
+        self.effective_start
+    }
+    pub const fn effective_end(self) -> Option<PriceDate> {
+        self.effective_end
+    }
+    pub const fn currency(self) -> Currency {
+        self.currency
+    }
+    pub const fn unit(self) -> Unit {
+        self.unit
+    }
 }
 
 /// Query for one exact RDS rate dimension. The resolver requires the RDS
@@ -144,30 +175,38 @@ fn resolve_component_rate(
         || spec.dimension_code.is_empty()
         || spec.dimension_code.split('.').next() != Some(spec.sku)
         || spec.dimensions.iter().enumerate().any(|(index, (key, _))| {
-            spec.dimensions[..index].iter().any(|(prior, _)| prior == key)
+            spec.dimensions[..index]
+                .iter()
+                .any(|(prior, _)| prior == key)
         })
     {
         return None;
     }
-    let scoped_service = spec.dimensions.iter().any(|(key, value)| {
-        *key == "servicecode" && *value == RDS_SERVICE_CODE
-    });
-    let scoped_region = spec.dimensions.iter().any(|(key, value)| {
-        *key == "regionCode" && *value == spec.region.as_str()
-    });
+    let scoped_service = spec
+        .dimensions
+        .iter()
+        .any(|(key, value)| *key == "servicecode" && *value == RDS_SERVICE_CODE);
+    let scoped_region = spec
+        .dimensions
+        .iter()
+        .any(|(key, value)| *key == "regionCode" && *value == spec.region.as_str());
     if !scoped_service || !scoped_region {
         return None;
     }
-    let resolved = resolve_rate(index, RateQuery {
-        region: spec.region,
-        sku: spec.sku,
-        dimensions: spec.dimensions,
-        term_type: "OnDemand",
-        dimension_code: spec.dimension_code,
-        currency: Currency::USD,
-        at: PriceInstant::midnight(spec.at),
-        tier: 0,
-    }).ok()?;
+    let resolved = resolve_rate(
+        index,
+        RateQuery {
+            region: spec.region,
+            sku: spec.sku,
+            dimensions: spec.dimensions,
+            term_type: "OnDemand",
+            dimension_code: spec.dimension_code,
+            currency: Currency::USD,
+            at: PriceInstant::midnight(spec.at),
+            tier: 0,
+        },
+    )
+    .ok()?;
     let indexed = resolved.rate();
     let rate = indexed.as_rate()?;
     if rate.unit() != expected_unit || rate.amount().currency() != Currency::USD {
@@ -207,9 +246,8 @@ impl Rates {
         throughput: Option<RateSpecification<'_>>,
         storage: Option<RateSpecification<'_>>,
     ) -> Self {
-        let throughput = throughput.and_then(|spec| {
-            resolve_component_rate(index, spec, Unit::MonthlyThroughput)
-        });
+        let throughput = throughput
+            .and_then(|spec| resolve_component_rate(index, spec, Unit::MonthlyThroughput));
         let storage = storage.and_then(|spec| resolve_component_rate(index, spec, Unit::GBMonth));
         Self {
             throughput_per_mbps_month: throughput.map(|(amount, _)| amount),
@@ -234,6 +272,8 @@ pub enum SavingsProjectionError {
     DuplicateBinding,
     #[error("evidence quantity is not bound to the deployed resource digest")]
     DeployedIdentityMismatch,
+    #[error("evidence quantity is not bound to the finding's selected evidence reference")]
+    EvidenceReferenceMismatch,
     #[error("batch exceeds the savings recommendation limit")]
     TooManyRows,
     #[error("batch exceeds the savings CSV output limit")]
@@ -277,21 +317,60 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
             && candidate.resource() == requested.resource()
             && candidate.rank() == requested.rank()
             && candidate.finding().period() == requested.finding().period()
-            && candidate.finding().selected_provenance().evidence_reference()
-                == requested.finding().selected_provenance().evidence_reference()
+            && candidate
+                .finding()
+                .selected_provenance()
+                .evidence_reference()
+                == requested
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
     })?;
     u32::try_from(ordinal).ok()
 }
 
-/// One bound row: current finding, its deployed-resource digest, evidence and
-/// resolved rates. The check is derived from the finding's rule ID so callers
-/// cannot accidentally reuse a finding for another policy.
+/// Measurements carried with the deployed resource and source observation
+/// they describe. The consumer checks both identifiers against the finding
+/// before classification, preventing evidence from another database or source
+/// observation from being priced for this finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DbEvidenceRecord {
+    pub measurements: DbEvidence,
+    pub deployed_resource_digest: [u8; 32],
+    pub evidence_reference: EvidenceReference,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundDbEvidence {
+    evidence: DbEvidence,
+    deployed_resource_digest: [u8; 32],
+    evidence_reference: EvidenceReference,
+}
+
+impl BoundDbEvidence {
+    /// Construct from one decoded producer record, keeping its measurements
+    /// and source identity together until validation against the finding.
+    pub fn new(record: DbEvidenceRecord) -> Self {
+        Self {
+            evidence: record.measurements,
+            deployed_resource_digest: record.deployed_resource_digest,
+            evidence_reference: record.evidence_reference,
+        }
+    }
+
+    #[cfg(test)]
+    fn with_measurements(self, evidence: DbEvidence) -> Self {
+        Self { evidence, ..self }
+    }
+}
+
+/// One bound row: current finding, deployed-resource evidence and resolved
+/// rates. The check is derived from the finding's rule ID so callers cannot
+/// accidentally reuse a finding for another policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsRow<'view> {
     pub finding: FindingView<'view>,
-    /// Digest of the deployed database the evidence describes.
-    pub deployed_resource_digest: [u8; 32],
-    pub evidence: DbEvidence,
+    pub evidence: BoundDbEvidence,
     pub rates: Rates,
     pub savings_threshold: i128,
     pub cleanup_guards: CleanupGuards,
@@ -308,25 +387,28 @@ fn project_one(
     let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     };
-    if row.deployed_resource_digest != *row.finding.resource().digest().as_bytes() {
+    if row.finding.finding().subject_key() != row.finding.resource().id.as_str().as_bytes() {
         return Err(SavingsProjectionError::DeployedIdentityMismatch);
     }
-    let findings = [AssessmentInput {
-        subject: row.deployed_resource_digest,
-        check,
-        evidence: row.evidence,
-        rates: row.rates,
-        savings_threshold: row.savings_threshold,
-        cleanup_guards: row.cleanup_guards,
-    }];
-    let rows = assess_batch(&findings);
-    let classification = rows
-        .first()
-        .map(|r| r.classification())
-        .unwrap_or(Classification::NotEligible);
-    let Classification::Priced { monthly_savings } = classification else {
-        return Err(SavingsProjectionError::NotPriced(classification));
-    };
+    if !evidence_binding_matches(
+        *row.finding.resource().digest().as_bytes(),
+        row.evidence.deployed_resource_digest,
+        *row.finding
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
+            .as_bytes(),
+        *row.evidence.evidence_reference.as_bytes(),
+    ) {
+        return Err(
+            if row.evidence.deployed_resource_digest != *row.finding.resource().digest().as_bytes()
+            {
+                SavingsProjectionError::DeployedIdentityMismatch
+            } else {
+                SavingsProjectionError::EvidenceReferenceMismatch
+            },
+        );
+    }
     let unit = match check {
         CheckId::ExcessThroughput => Unit::MonthlyThroughput,
         CheckId::UnderusedStorage => Unit::GBMonth,
@@ -355,6 +437,22 @@ fn project_one(
     {
         return Err(SavingsProjectionError::NotCurrentFinding);
     }
+    let findings = [AssessmentInput {
+        subject: row.evidence.deployed_resource_digest,
+        check,
+        evidence: row.evidence.evidence,
+        rates: row.rates,
+        savings_threshold: row.savings_threshold,
+        cleanup_guards: row.cleanup_guards,
+    }];
+    let rows = assess_batch(&findings);
+    let classification = rows
+        .first()
+        .map(|r| r.classification())
+        .unwrap_or(Classification::NotEligible);
+    let Classification::Priced { monthly_savings } = classification else {
+        return Err(SavingsProjectionError::NotPriced(classification));
+    };
     let text = amount_text(monthly_savings)?;
     let recommendation = SavingsRecommendationInput::new(
         row.finding,
@@ -392,7 +490,27 @@ pub fn project_savings_batch(
         let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
             return Err(SavingsProjectionError::FindingRuleMismatch);
         };
-        let binding = (check, row.deployed_resource_digest);
+        if !evidence_binding_matches(
+            *row.finding.resource().digest().as_bytes(),
+            row.evidence.deployed_resource_digest,
+            *row.finding
+                .finding()
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes(),
+            *row.evidence.evidence_reference.as_bytes(),
+        ) {
+            return Err(
+                if row.evidence.deployed_resource_digest
+                    != *row.finding.resource().digest().as_bytes()
+                {
+                    SavingsProjectionError::DeployedIdentityMismatch
+                } else {
+                    SavingsProjectionError::EvidenceReferenceMismatch
+                },
+            );
+        }
+        let binding = (check, row.evidence.deployed_resource_digest);
         if seen.contains(&binding) {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
@@ -432,7 +550,11 @@ pub fn project_savings_row(
 pub(crate) mod consumer_tests {
     use std::error::Error;
 
-    use super::{SavingsProjectionError, SavingsRow, project_savings_batch, project_savings_row};
+    use super::binding::evidence_binding_matches;
+    use super::{
+        BoundDbEvidence, SavingsProjectionError, SavingsRow, project_savings_batch,
+        project_savings_row,
+    };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
         Finding, ReasonCode,
@@ -441,14 +563,14 @@ pub(crate) mod consumer_tests {
         AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator,
         ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
     };
-    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use crate::prices::p01::{Currency, PriceDate};
     use crate::prices::p02::ingest_offer_file;
+    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
     use super::super::{
-        CheckId, Classification, CleanupGuards, DbEvidence, DbKind, NotAssessedReason, Rates,
-        REQUIRED_LOOKBACK_HOURS,
+        CheckId, Classification, CleanupGuards, DbEvidence, DbKind, NotAssessedReason,
+        REQUIRED_LOOKBACK_HOURS, Rates,
     };
     use super::{RateAuthority, RateSpecification};
 
@@ -553,7 +675,8 @@ pub(crate) mod consumer_tests {
             inventory_fleet_core::Partition::Aws,
             region,
             RDS_PRICE_DOCUMENT,
-        ).expect("valid published price document");
+        )
+        .expect("valid published price document");
         Rates::from_price_index(
             &index,
             Some(RateSpecification {
@@ -578,11 +701,19 @@ pub(crate) mod consumer_tests {
     }
 
     #[test]
-    fn resolution_rejects_currency_unit_scope_date_and_dimension_mismatches() -> Result<(), Box<dyn Error>> {
+    fn resolution_rejects_currency_unit_scope_date_and_dimension_mismatches()
+    -> Result<(), Box<dyn Error>> {
         let region = Region::parse("us-east-1")?;
-        let outdated = one_spec(&region, CheckId::ExcessThroughput, PriceDate::parse("2025-12-31")?);
-        assert!(Rates::from_price_index(&published_index(&region)?, Some(outdated), None)
-            .authority(CheckId::ExcessThroughput).is_none());
+        let outdated = one_spec(
+            &region,
+            CheckId::ExcessThroughput,
+            PriceDate::parse("2025-12-31")?,
+        );
+        assert!(
+            Rates::from_price_index(&published_index(&region)?, Some(outdated), None)
+                .authority(CheckId::ExcessThroughput)
+                .is_none()
+        );
         let wrong_service_document = RDS_PRICE_DOCUMENT
             .windows(b"AmazonRDS".len())
             .position(|window| window == b"AmazonRDS")
@@ -597,16 +728,38 @@ pub(crate) mod consumer_tests {
             region,
             &wrong_service_document,
         )?;
-        assert!(Rates::from_price_index(
-            &wrong_service,
-            Some(one_spec(&region, CheckId::ExcessThroughput, PriceDate::parse("2026-01-15")?)),
-            None,
-        ).authority(CheckId::ExcessThroughput).is_none());
+        assert!(
+            Rates::from_price_index(
+                &wrong_service,
+                Some(one_spec(
+                    &region,
+                    CheckId::ExcessThroughput,
+                    PriceDate::parse("2026-01-15")?
+                )),
+                None,
+            )
+            .authority(CheckId::ExcessThroughput)
+            .is_none()
+        );
         let wrong_attributes = [("servicecode", "AmazonEC2"), ("regionCode", "us-east-1")];
-        let wrong_scope = RateSpecification { dimensions: &wrong_attributes, ..one_spec(&region, CheckId::ExcessThroughput, PriceDate::parse("2026-01-15")?) };
-        assert!(Rates::from_price_index(&wrong_service, Some(wrong_scope), None)
-            .authority(CheckId::ExcessThroughput).is_none());
-        let spec = one_spec(&region, CheckId::ExcessThroughput, PriceDate::parse("2026-01-15")?);
+        let wrong_scope = RateSpecification {
+            dimensions: &wrong_attributes,
+            ..one_spec(
+                &region,
+                CheckId::ExcessThroughput,
+                PriceDate::parse("2026-01-15")?,
+            )
+        };
+        assert!(
+            Rates::from_price_index(&wrong_service, Some(wrong_scope), None)
+                .authority(CheckId::ExcessThroughput)
+                .is_none()
+        );
+        let spec = one_spec(
+            &region,
+            CheckId::ExcessThroughput,
+            PriceDate::parse("2026-01-15")?,
+        );
 
         let wrong_unit_document = RDS_PRICE_DOCUMENT
             .windows(b"MBps-Mo".len())
@@ -640,15 +793,16 @@ pub(crate) mod consumer_tests {
             region,
             &wrong_currency_document,
         )?;
-        assert!(Rates::from_price_index(&wrong_currency, Some(spec), None)
-            .authority(CheckId::ExcessThroughput).is_none());
+        assert!(
+            Rates::from_price_index(&wrong_currency, Some(spec), None)
+                .authority(CheckId::ExcessThroughput)
+                .is_none()
+        );
         Ok(())
     }
 
-    const RDS_DIMENSIONS: [(&str, &str); 2] = [
-        ("servicecode", "AmazonRDS"),
-        ("regionCode", "us-east-1"),
-    ];
+    const RDS_DIMENSIONS: [(&str, &str); 2] =
+        [("servicecode", "AmazonRDS"), ("regionCode", "us-east-1")];
 
     fn one_spec<'a>(region: &'a Region, check: CheckId, at: PriceDate) -> RateSpecification<'a> {
         match check {
@@ -669,11 +823,20 @@ pub(crate) mod consumer_tests {
         }
     }
 
+    fn bound_fixture_record(finding: FindingView<'_>, measurements: DbEvidence) -> BoundDbEvidence {
+        let deployed_resource_digest = *finding.resource().digest().as_bytes();
+        let evidence_reference = finding.finding().selected_provenance().evidence_reference();
+        BoundDbEvidence::new(DbEvidenceRecord {
+            measurements,
+            deployed_resource_digest,
+            evidence_reference,
+        })
+    }
+
     fn row<'view>(finding: FindingView<'view>, case: Case) -> SavingsRow<'view> {
         SavingsRow {
             finding,
-            deployed_resource_digest: *finding.resource().digest().as_bytes(),
-            evidence: case.evidence,
+            evidence: bound_fixture_record(finding, case.evidence),
             rates: rates(),
             savings_threshold: 100,
             cleanup_guards: CleanupGuards::default(),
@@ -752,7 +915,11 @@ pub(crate) mod consumer_tests {
             observed_at_ms: 1_770_000_000_000,
         })?;
         let view = builder.finish();
-        let accounts = if cost_consent { vec![account] } else { Vec::new() };
+        let accounts = if cost_consent {
+            vec![account]
+        } else {
+            Vec::new()
+        };
         let resources: [ResourceId; 0] = [];
         let contacts: [&str; 0] = [];
         let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
@@ -766,10 +933,27 @@ pub(crate) mod consumer_tests {
         run(&view, &safe, &view_findings)
     }
 
+    #[test]
+    fn production_binding_rejects_foreign_resource_and_evidence_reference() {
+        let resource = [1; 32];
+        let reference = [2; 32];
+        assert!(evidence_binding_matches(
+            resource, resource, reference, reference
+        ));
+        assert!(!evidence_binding_matches(
+            resource, [3; 32], reference, reference
+        ));
+        assert!(!evidence_binding_matches(
+            resource, resource, reference, [4; 32]
+        ));
+    }
+
     pub fn priced_projection_and_adverse_recovery() -> Result<(), Box<dyn Error>> {
         let resolved = published_rates();
         for case in CASES {
-            let authority = resolved.authority(case.check).expect("resolved published authority");
+            let authority = resolved
+                .authority(case.check)
+                .expect("resolved published authority");
             assert_eq!(authority.currency(), Currency::USD);
             assert_eq!(authority.rate_date(), PriceDate::parse("2026-01-01")?);
             assert_eq!(authority.quoted_at(), PriceDate::parse("2026-01-15")?);
@@ -825,7 +1009,9 @@ pub(crate) mod consumer_tests {
                     };
                     assert!(matches!(
                         project_savings_row(view, safe, &blocked),
-                        Err(SavingsProjectionError::NotPriced(Classification::NotEligible))
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::NotEligible
+                        ))
                     ));
                     assert_eq!(project_savings_row(view, safe, &valid)?, priced);
                 }
@@ -863,7 +1049,10 @@ pub(crate) mod consumer_tests {
                         NotAssessedReason::MissingDependencyScope,
                     ),
                 ] {
-                    let rejected = SavingsRow { evidence, ..valid };
+                    let rejected = SavingsRow {
+                        evidence: valid.evidence.with_measurements(evidence),
+                        ..valid
+                    };
                     assert!(matches!(
                         project_savings_row(view, safe, &rejected),
                         Err(SavingsProjectionError::NotPriced(
@@ -884,12 +1073,76 @@ pub(crate) mod consumer_tests {
                     },
                 };
                 let rejected = SavingsRow {
-                    evidence: counterexample,
+                    evidence: valid.evidence.with_measurements(counterexample),
                     ..valid
                 };
                 assert!(matches!(
                     project_savings_row(view, safe, &rejected),
-                    Err(SavingsProjectionError::NotPriced(Classification::NotEligible))
+                    Err(SavingsProjectionError::NotPriced(
+                        Classification::NotEligible
+                    ))
+                ));
+                assert_eq!(project_savings_row(view, safe, &valid)?, priced);
+                let foreign_digest = SavingsRow {
+                    evidence: BoundDbEvidence {
+                        deployed_resource_digest: [9; 32],
+                        ..valid.evidence
+                    },
+                    ..valid
+                };
+                assert!(matches!(
+                    project_savings_row(view, safe, &foreign_digest),
+                    Err(SavingsProjectionError::DeployedIdentityMismatch)
+                ));
+                let other_subject = SavingsRow {
+                    finding: finding_for(
+                        findings,
+                        match case.check {
+                            CheckId::ExcessThroughput => CheckId::UnderusedStorage,
+                            CheckId::UnderusedStorage => CheckId::ExcessThroughput,
+                        },
+                    )?,
+                    ..valid
+                };
+                assert!(matches!(
+                    project_savings_row(view, safe, &other_subject),
+                    Err(SavingsProjectionError::FindingRuleMismatch)
+                ));
+                let foreign_reference = SavingsRow {
+                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
+                        measurements: case.evidence,
+                        deployed_resource_digest: valid.evidence.deployed_resource_digest,
+                        evidence_reference: EvidenceReference::from_bytes([99; 32]),
+                    }),
+                    ..valid
+                };
+                assert!(matches!(
+                    project_savings_row(view, safe, &foreign_reference),
+                    Err(SavingsProjectionError::EvidenceReferenceMismatch)
+                ));
+                let foreign_resource = SavingsRow {
+                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
+                        measurements: case.evidence,
+                        deployed_resource_digest: [99; 32],
+                        evidence_reference: valid.evidence.evidence_reference,
+                    }),
+                    ..valid
+                };
+                assert!(matches!(
+                    project_savings_row(view, safe, &foreign_resource),
+                    Err(SavingsProjectionError::DeployedIdentityMismatch)
+                ));
+                let database_b_observation = SavingsRow {
+                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
+                        measurements: case.evidence,
+                        deployed_resource_digest: [42; 32],
+                        evidence_reference: EvidenceReference::from_bytes([43; 32]),
+                    }),
+                    ..valid
+                };
+                assert!(matches!(
+                    project_savings_row(view, safe, &database_b_observation),
+                    Err(SavingsProjectionError::DeployedIdentityMismatch)
                 ));
                 assert_eq!(project_savings_row(view, safe, &valid)?, priced);
                 Ok(())
@@ -915,11 +1168,11 @@ pub(crate) mod consumer_tests {
         )?;
         for case in CASES {
             let spec = one_spec(&region, case.check, PriceDate::parse("2026-01-15")?);
-            let wrong_attributes = [
-                ("servicecode", "AmazonEC2"),
-                ("regionCode", "us-east-1"),
-            ];
-            let wrong_scope = RateSpecification { dimensions: &wrong_attributes, ..spec };
+            let wrong_attributes = [("servicecode", "AmazonEC2"), ("regionCode", "us-east-1")];
+            let wrong_scope = RateSpecification {
+                dimensions: &wrong_attributes,
+                ..spec
+            };
             let duplicate_dimensions = [
                 ("servicecode", "AmazonRDS"),
                 ("servicecode", "AmazonRDS"),
@@ -934,10 +1187,13 @@ pub(crate) mod consumer_tests {
                 CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(spec)),
             };
             let authority = valid.authority(case.check).unwrap();
-            assert_eq!(authority.unit(), match case.check {
-                CheckId::ExcessThroughput => crate::prices::p01::Unit::MonthlyThroughput,
-                CheckId::UnderusedStorage => crate::prices::p01::Unit::GBMonth,
-            });
+            assert_eq!(
+                authority.unit(),
+                match case.check {
+                    CheckId::ExcessThroughput => crate::prices::p01::Unit::MonthlyThroughput,
+                    CheckId::UnderusedStorage => crate::prices::p01::Unit::GBMonth,
+                }
+            );
             assert_eq!(authority.currency(), crate::prices::p01::Currency::USD);
             assert_eq!(authority.source_sha256(), *index.source_sha256());
             assert_eq!(authority.source_date(), PriceDate::parse("2026-02-01")?);
@@ -954,34 +1210,71 @@ pub(crate) mod consumer_tests {
             assert_eq!(valid.rate(case.check), Some(case.unit_rate_micros));
             let expired = match case.check {
                 CheckId::ExcessThroughput => Rates::from_price_index(
-                    &index, Some(one_spec(&region, case.check, PriceDate::parse("2025-12-31")?)), None,
+                    &index,
+                    Some(one_spec(
+                        &region,
+                        case.check,
+                        PriceDate::parse("2025-12-31")?,
+                    )),
+                    None,
                 ),
                 CheckId::UnderusedStorage => Rates::from_price_index(
-                    &index, None, Some(one_spec(&region, case.check, PriceDate::parse("2025-12-31")?)),
+                    &index,
+                    None,
+                    Some(one_spec(
+                        &region,
+                        case.check,
+                        PriceDate::parse("2025-12-31")?,
+                    )),
                 ),
             };
             assert!(expired.authority(case.check).is_none());
             assert!(expired.rate(case.check).is_none());
-            let wrong_sku = RateSpecification { sku: "UNKNOWN-SKU", ..spec };
-            let wrong_dimension = RateSpecification { dimension_code: "unknown", ..spec };
+            let wrong_sku = RateSpecification {
+                sku: "UNKNOWN-SKU",
+                ..spec
+            };
+            let wrong_dimension = RateSpecification {
+                dimension_code: "unknown",
+                ..spec
+            };
             let wrong_region = Region::parse("us-west-2")?;
-            let wrong_region_spec = RateSpecification { region: &wrong_region, ..spec };
+            let wrong_region_spec = RateSpecification {
+                region: &wrong_region,
+                ..spec
+            };
             for unresolved in [
                 match case.check {
-                    CheckId::ExcessThroughput => Rates::from_price_index(&index, Some(wrong_sku), None),
-                    CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(wrong_sku)),
+                    CheckId::ExcessThroughput => {
+                        Rates::from_price_index(&index, Some(wrong_sku), None)
+                    }
+                    CheckId::UnderusedStorage => {
+                        Rates::from_price_index(&index, None, Some(wrong_sku))
+                    }
                 },
                 match case.check {
-                    CheckId::ExcessThroughput => Rates::from_price_index(&index, Some(wrong_dimension), None),
-                    CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(wrong_dimension)),
+                    CheckId::ExcessThroughput => {
+                        Rates::from_price_index(&index, Some(wrong_dimension), None)
+                    }
+                    CheckId::UnderusedStorage => {
+                        Rates::from_price_index(&index, None, Some(wrong_dimension))
+                    }
                 },
                 match case.check {
-                    CheckId::ExcessThroughput => Rates::from_price_index(&index, Some(wrong_region_spec), None),
-                    CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(wrong_region_spec)),
+                    CheckId::ExcessThroughput => {
+                        Rates::from_price_index(&index, Some(wrong_region_spec), None)
+                    }
+                    CheckId::UnderusedStorage => {
+                        Rates::from_price_index(&index, None, Some(wrong_region_spec))
+                    }
                 },
                 match case.check {
-                    CheckId::ExcessThroughput => Rates::from_price_index(&index, Some(wrong_scope), None),
-                    CheckId::UnderusedStorage => Rates::from_price_index(&index, None, Some(wrong_scope)),
+                    CheckId::ExcessThroughput => {
+                        Rates::from_price_index(&index, Some(wrong_scope), None)
+                    }
+                    CheckId::UnderusedStorage => {
+                        Rates::from_price_index(&index, None, Some(wrong_scope))
+                    }
                 },
                 match case.check {
                     CheckId::ExcessThroughput => {
@@ -1004,13 +1297,21 @@ pub(crate) mod consumer_tests {
             let future_rates = match case.check {
                 CheckId::ExcessThroughput => Rates::from_price_index(
                     &future_source,
-                    Some(one_spec(&region, case.check, PriceDate::parse("2026-01-15")?)),
+                    Some(one_spec(
+                        &region,
+                        case.check,
+                        PriceDate::parse("2026-01-15")?,
+                    )),
                     None,
                 ),
                 CheckId::UnderusedStorage => Rates::from_price_index(
                     &future_source,
                     None,
-                    Some(one_spec(&region, case.check, PriceDate::parse("2026-01-15")?)),
+                    Some(one_spec(
+                        &region,
+                        case.check,
+                        PriceDate::parse("2026-01-15")?,
+                    )),
                 ),
             };
             assert!(future_rates.rate(case.check).is_some());
@@ -1042,46 +1343,99 @@ pub(crate) mod consumer_tests {
                 ));
                 Ok(())
             })?;
-            with_live_report_at(true, &[*case], 11, 0, "us-west-2", |view, safe, findings| {
-                let foreign_region = SavingsRow {
-                    rates: match case.check {
-                        CheckId::ExcessThroughput => Rates::from_price_index(
-                            &index,
-                            Some(one_spec(&region, case.check, PriceDate::parse("2026-01-15")?)),
-                            None,
-                        ),
-                        CheckId::UnderusedStorage => Rates::from_price_index(
-                            &index,
-                            None,
-                            Some(one_spec(&region, case.check, PriceDate::parse("2026-01-15")?)),
-                        ),
-                    },
-                    ..row(finding_for(findings, case.check)?, *case)
-                };
-                let reason = match case.check {
-                    CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
-                    CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
-                };
-                assert!(matches!(
-                    project_savings_row(view, safe, &foreign_region),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotAssessed(actual)
-                    )) if actual == reason
-                ));
-                Ok(())
-            })?;
+            with_live_report_at(
+                true,
+                &[*case],
+                11,
+                0,
+                "us-west-2",
+                |view, safe, findings| {
+                    let foreign_region = SavingsRow {
+                        rates: match case.check {
+                            CheckId::ExcessThroughput => Rates::from_price_index(
+                                &index,
+                                Some(one_spec(
+                                    &region,
+                                    case.check,
+                                    PriceDate::parse("2026-01-15")?,
+                                )),
+                                None,
+                            ),
+                            CheckId::UnderusedStorage => Rates::from_price_index(
+                                &index,
+                                None,
+                                Some(one_spec(
+                                    &region,
+                                    case.check,
+                                    PriceDate::parse("2026-01-15")?,
+                                )),
+                            ),
+                        },
+                        ..row(finding_for(findings, case.check)?, *case)
+                    };
+                    let reason = match case.check {
+                        CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
+                        CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
+                    };
+                    assert!(matches!(
+                        project_savings_row(view, safe, &foreign_region),
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::NotAssessed(actual)
+                        )) if actual == reason
+                    ));
+                    Ok(())
+                },
+            )?;
         }
         with_live_report(true, &[CASES[0]], |view, safe, findings| {
-            let missing = SavingsRow { rates: Rates::from_price_index(&index, None, None), ..row(finding_for(findings, CheckId::ExcessThroughput)?, CASES[0]) };
-            assert!(matches!(project_savings_row(view, safe, &missing), Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(NotAssessedReason::MissingThroughputRate)))));
-            let recovered = SavingsRow { rates: Rates::from_price_index(&index, Some(one_spec(&region, CheckId::ExcessThroughput, PriceDate::parse("2026-01-15")?)), None), ..missing };
+            let missing = SavingsRow {
+                rates: Rates::from_price_index(&index, None, None),
+                ..row(finding_for(findings, CheckId::ExcessThroughput)?, CASES[0])
+            };
+            assert!(matches!(
+                project_savings_row(view, safe, &missing),
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::MissingThroughputRate)
+                ))
+            ));
+            let recovered = SavingsRow {
+                rates: Rates::from_price_index(
+                    &index,
+                    Some(one_spec(
+                        &region,
+                        CheckId::ExcessThroughput,
+                        PriceDate::parse("2026-01-15")?,
+                    )),
+                    None,
+                ),
+                ..missing
+            };
             assert!(project_savings_row(view, safe, &recovered)?.contains(CASES[0].amount));
             Ok(())
         })?;
         with_live_report(true, &[CASES[1]], |view, safe, findings| {
-            let missing = SavingsRow { rates: Rates::from_price_index(&index, None, None), ..row(finding_for(findings, CheckId::UnderusedStorage)?, CASES[1]) };
-            assert!(matches!(project_savings_row(view, safe, &missing), Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(NotAssessedReason::MissingStorageRate)))));
-            let recovered = SavingsRow { rates: Rates::from_price_index(&index, None, Some(one_spec(&region, CheckId::UnderusedStorage, PriceDate::parse("2026-01-15")?))), ..missing };
+            let missing = SavingsRow {
+                rates: Rates::from_price_index(&index, None, None),
+                ..row(finding_for(findings, CheckId::UnderusedStorage)?, CASES[1])
+            };
+            assert!(matches!(
+                project_savings_row(view, safe, &missing),
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+                ))
+            ));
+            let recovered = SavingsRow {
+                rates: Rates::from_price_index(
+                    &index,
+                    None,
+                    Some(one_spec(
+                        &region,
+                        CheckId::UnderusedStorage,
+                        PriceDate::parse("2026-01-15")?,
+                    )),
+                ),
+                ..missing
+            };
             assert!(project_savings_row(view, safe, &recovered)?.contains(CASES[1].amount));
             Ok(())
         })?;
@@ -1101,13 +1455,21 @@ pub(crate) mod consumer_tests {
                 let future_date_rates = match case.check {
                     CheckId::ExcessThroughput => Rates::from_price_index(
                         &index,
-                        Some(one_spec(&region, case.check, PriceDate::parse("2026-03-15")?)),
+                        Some(one_spec(
+                            &region,
+                            case.check,
+                            PriceDate::parse("2026-03-15")?,
+                        )),
                         None,
                     ),
                     CheckId::UnderusedStorage => Rates::from_price_index(
                         &index,
                         None,
-                        Some(one_spec(&region, case.check, PriceDate::parse("2026-03-15")?)),
+                        Some(one_spec(
+                            &region,
+                            case.check,
+                            PriceDate::parse("2026-03-15")?,
+                        )),
                     ),
                 };
                 let row = SavingsRow {
@@ -1152,7 +1514,11 @@ pub(crate) mod consumer_tests {
                     Err(SavingsProjectionError::NotCurrentFinding)
                 ));
                 let foreign = SavingsRow {
-                    deployed_resource_digest: [9; 32],
+                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
+                        measurements: case.evidence,
+                        deployed_resource_digest: [9; 32],
+                        evidence_reference: valid.evidence.evidence_reference,
+                    }),
                     ..valid
                 };
                 assert!(matches!(
@@ -1200,10 +1566,10 @@ pub(crate) mod consumer_tests {
             }
 
             let rejected = SavingsRow {
-                evidence: DbEvidence {
+                evidence: rows[1].evidence.with_measurements(DbEvidence {
                     lookback_hours: None,
-                    ..rows[1].evidence
-                },
+                    ..rows[1].evidence.evidence
+                }),
                 ..rows[1]
             };
             assert!(matches!(

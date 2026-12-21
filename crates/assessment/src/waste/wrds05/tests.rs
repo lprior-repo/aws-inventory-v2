@@ -184,10 +184,7 @@ fn throughput_at_or_below_use_ceiling_is_not_eligible() {
 #[test]
 fn missing_scope_or_incomplete_lookback_is_unknown() {
     for (check, evidence) in [
-        (
-            CheckId::ExcessThroughput,
-            throughput_db(1000, Some(500)),
-        ),
+        (CheckId::ExcessThroughput, throughput_db(1000, Some(500))),
         (CheckId::UnderusedStorage, general_db(400, Some(5))),
     ] {
         let no_scope = DbEvidence {
@@ -257,10 +254,7 @@ fn throughput_without_provisioned_quantity_is_not_assessed() {
 #[test]
 fn missing_lookback_is_not_assessed_for_both_checks() {
     for (check, evidence) in [
-        (
-            CheckId::ExcessThroughput,
-            throughput_db(1000, Some(500)),
-        ),
+        (CheckId::ExcessThroughput, throughput_db(1000, Some(500))),
         (CheckId::UnderusedStorage, general_db(400, Some(5))),
     ] {
         let no_interval = DbEvidence {
@@ -428,10 +422,7 @@ fn negative_quantities_are_invalid() {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     for (check, evidence) in [
-        (
-            CheckId::ExcessThroughput,
-            throughput_db(1000, Some(500)),
-        ),
+        (CheckId::ExcessThroughput, throughput_db(1000, Some(500))),
         (CheckId::UnderusedStorage, general_db(400, Some(5))),
     ] {
         let negative_hours = DbEvidence {
@@ -506,7 +497,11 @@ fn threshold_one_below_does_not_flag() {
 #[test]
 fn threshold_one_above_flags() {
     for (check, evidence, savings) in [
-        (CheckId::ExcessThroughput, throughput_db(1000, Some(59)), 102),
+        (
+            CheckId::ExcessThroughput,
+            throughput_db(1000, Some(59)),
+            102,
+        ),
         (CheckId::UnderusedStorage, general_db(201, Some(5)), 101),
     ] {
         assert_eq!(
@@ -681,7 +676,11 @@ fn contradictory_duplicate_evidence_cannot_retain_success() {
 
 #[test]
 fn conflicting_rate_duplicate_stays_unknown_after_repetition() {
-    let valid = input(10, CheckId::ExcessThroughput, throughput_db(1000, Some(500)));
+    let valid = input(
+        10,
+        CheckId::ExcessThroughput,
+        throughput_db(1000, Some(500)),
+    );
     let conflict = AssessmentInput {
         rates: Rates {
             throughput_per_mbps_month: Some(3),
@@ -699,7 +698,11 @@ fn conflicting_rate_duplicate_stays_unknown_after_repetition() {
 
 #[test]
 fn each_check_is_independent_and_single() {
-    let throughput = input(12, CheckId::ExcessThroughput, throughput_db(1000, Some(500)));
+    let throughput = input(
+        12,
+        CheckId::ExcessThroughput,
+        throughput_db(1000, Some(500)),
+    );
     let storage = input(12, CheckId::UnderusedStorage, general_db(400, Some(5)));
     let rows = assess_batch(&[throughput, throughput, storage, storage]);
     assert_eq!(rows.len(), 2);
@@ -767,7 +770,10 @@ fn policy_table_describes_source_units_thresholds_and_remediation() {
     let throughput = POLICIES[0];
     assert_eq!(throughput.id, CheckId::ExcessThroughput);
     assert_eq!(throughput.eligible_kind, DbKind::ProvisionedThroughput);
-    assert_eq!(throughput.aws_quantity, "Provisioned throughput MB/s + observed peak use MB/s");
+    assert_eq!(
+        throughput.aws_quantity,
+        "Provisioned throughput MB/s + observed peak use MB/s"
+    );
     assert_eq!(throughput.quantity_unit, "MB/s");
     assert_eq!(throughput.threshold, 8);
     assert_eq!(throughput.minimum_lookback_hours, 720);
@@ -776,7 +782,10 @@ fn policy_table_describes_source_units_thresholds_and_remediation() {
     let storage = POLICIES[1];
     assert_eq!(storage.id, CheckId::UnderusedStorage);
     assert_eq!(storage.eligible_kind, DbKind::GeneralPurpose);
-    assert_eq!(storage.aws_quantity, "AllocatedStorage + observed storage-utilization peak");
+    assert_eq!(
+        storage.aws_quantity,
+        "AllocatedStorage + observed storage-utilization peak"
+    );
     assert_eq!(storage.quantity_unit, "GiB and percent");
     assert_eq!(storage.threshold, 10);
     assert_eq!(storage.minimum_lookback_hours, 720);

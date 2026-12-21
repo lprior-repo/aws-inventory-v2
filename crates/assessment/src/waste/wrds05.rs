@@ -460,7 +460,6 @@ impl Rates {
             throughput_authority: None,
         }
     }
-
 }
 
 #[cfg(not(inventory_verus))]
@@ -560,7 +559,10 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 /// allocation by the proven utilization percent.
 #[cfg(not(inventory_verus))]
 fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
-    let peak = db.observed_peak_utilization_percent?.checked_mul(db.allocated_gib)? / 100;
+    let peak = db
+        .observed_peak_utilization_percent?
+        .checked_mul(db.allocated_gib)?
+        / 100;
     let candidate = peak.checked_add(DOWNSIZE_HEADROOM_GIB)?;
     Some(candidate.max(MINIMUM_DOWNSIZE_GIB))
 }
@@ -574,7 +576,9 @@ fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
         || db
             .observed_peak_utilization_percent
             .is_some_and(|percent| !(0..=100).contains(&percent))
-        || db.observed_peak_throughput_mbps.is_some_and(|mbps| mbps < 0)
+        || db
+            .observed_peak_throughput_mbps
+            .is_some_and(|mbps| mbps < 0)
         || db.lookback_hours.is_some_and(|hours| hours < 0)
     {
         return Err(NotAssessedReason::InvalidQuantity);
@@ -659,13 +663,27 @@ pub struct AssessmentRow {
 
 #[cfg(not(inventory_verus))]
 impl AssessmentRow {
-    pub const fn subject(&self) -> &[u8; 32] { &self.subject }
-    pub const fn check(&self) -> CheckId { self.check }
-    pub const fn evidence(&self) -> DbEvidence { self.evidence }
-    pub const fn rates(&self) -> Rates { self.rates }
-    pub const fn savings_threshold(&self) -> i128 { self.savings_threshold }
-    pub const fn cleanup_guards(&self) -> CleanupGuards { self.cleanup_guards }
-    pub const fn classification(&self) -> Classification { self.classification }
+    pub const fn subject(&self) -> &[u8; 32] {
+        &self.subject
+    }
+    pub const fn check(&self) -> CheckId {
+        self.check
+    }
+    pub const fn evidence(&self) -> DbEvidence {
+        self.evidence
+    }
+    pub const fn rates(&self) -> Rates {
+        self.rates
+    }
+    pub const fn savings_threshold(&self) -> i128 {
+        self.savings_threshold
+    }
+    pub const fn cleanup_guards(&self) -> CleanupGuards {
+        self.cleanup_guards
+    }
+    pub const fn classification(&self) -> Classification {
+        self.classification
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -686,10 +704,13 @@ pub struct AssessmentInput {
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
     let mut rows: Vec<AssessmentRow> = Vec::with_capacity(inputs.len());
     for input in inputs {
-        if let Some(existing) = rows.iter_mut().find(|row| {
-            row.subject == input.subject && row.check == input.check
-        }) {
-            if existing.classification == Classification::NotAssessed(NotAssessedReason::DuplicateEvidence) {
+        if let Some(existing) = rows
+            .iter_mut()
+            .find(|row| row.subject == input.subject && row.check == input.check)
+        {
+            if existing.classification
+                == Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+            {
                 continue;
             }
             if existing.evidence != input.evidence
@@ -697,7 +718,8 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
                 || existing.savings_threshold != input.savings_threshold
                 || existing.cleanup_guards != input.cleanup_guards
             {
-                existing.classification = Classification::NotAssessed(NotAssessedReason::DuplicateEvidence);
+                existing.classification =
+                    Classification::NotAssessed(NotAssessedReason::DuplicateEvidence);
             }
             continue;
         }
@@ -725,17 +747,11 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn classify(
-    check: CheckId,
-    db: DbEvidence,
-    rates: Rates,
-    threshold: i128,
-) -> Classification {
+pub fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i128) -> Classification {
     let eligible = match check {
         CheckId::ExcessThroughput => db.db_kind == DbKind::ProvisionedThroughput,
         CheckId::UnderusedStorage => {
-            db.db_kind == DbKind::GeneralPurpose
-                && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
+            db.db_kind == DbKind::GeneralPurpose && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
         }
     };
     if !eligible {
@@ -771,7 +787,9 @@ pub fn classify(
                 );
             };
             let Some(observed) = db.observed_peak_throughput_mbps else {
-                return Classification::NotAssessed(NotAssessedReason::MissingThroughputObservation);
+                return Classification::NotAssessed(
+                    NotAssessedReason::MissingThroughputObservation,
+                );
             };
             let Some(rate) = rates.throughput_per_mbps_month else {
                 return Classification::NotAssessed(NotAssessedReason::MissingThroughputRate);
@@ -843,13 +861,15 @@ mod consumer_tests {
     }
 
     #[test]
-    fn production_price_resolution_fails_closed_and_recovers() -> Result<(), Box<dyn std::error::Error>> {
+    fn production_price_resolution_fails_closed_and_recovers()
+    -> Result<(), Box<dyn std::error::Error>> {
         consumer_tests::production_price_resolution_fails_closed_and_recovers()?;
         Ok(())
     }
 
     #[test]
-    fn future_dated_or_foreign_region_rates_are_not_claimed() -> Result<(), Box<dyn std::error::Error>> {
+    fn future_dated_or_foreign_region_rates_are_not_claimed()
+    -> Result<(), Box<dyn std::error::Error>> {
         consumer_tests::future_dated_or_foreign_region_rates_are_not_claimed()?;
         Ok(())
     }
@@ -867,7 +887,8 @@ mod consumer_tests {
     }
 
     #[test]
-    fn duplicate_binding_fails_but_batch_projects_distinct() -> Result<(), Box<dyn std::error::Error>> {
+    fn duplicate_binding_fails_but_batch_projects_distinct()
+    -> Result<(), Box<dyn std::error::Error>> {
         consumer_tests::duplicate_binding_fails_but_batch_projects_distinct()?;
         Ok(())
     }
