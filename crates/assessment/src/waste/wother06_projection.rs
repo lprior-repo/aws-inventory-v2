@@ -464,13 +464,27 @@ fn not_assessed_finding_from_source(
     coverage: CoverageClass,
     reason: ReasonCode,
 ) -> Result<Finding, FactBuildError> {
+    let amount_basis = match coverage {
+        CoverageClass::NoCoverage => AmountBasis::Absent,
+        CoverageClass::Partial | CoverageClass::Unreadable => {
+            AmountBasis::Uncertain { usd_micros: 0 }
+        }
+        CoverageClass::Fresh | CoverageClass::Stale => return Err(FactBuildError::Field),
+    };
+    let confidence_permille = if coverage == CoverageClass::Unreadable {
+        source
+            .confidence_permille
+            .min(crate::evidence::fact::MAX_CONFIDENCE_PERMILLE - 1)
+    } else {
+        source.confidence_permille
+    };
     let envelope = Envelope::new(
         source.context,
         coverage,
         reason,
         source.observed_at_ms,
-        source.confidence_permille,
-        AmountBasis::Absent,
+        confidence_permille,
+        amount_basis,
     )
     .map_err(FactBuildError::from)?;
     Finding::new(

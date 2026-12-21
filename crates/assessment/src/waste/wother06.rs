@@ -326,26 +326,17 @@ fn interval_complete_for_check(rule: Rule, ev: Evidence) -> bool {
 #[cfg_attr(flux, flux::sig(fn(rule: Rule, ev: Evidence) -> bool))]
 fn signal_matches_for_check(rule: Rule, ev: Evidence) -> bool {
     let result = matches!(
+        (rule.signal, ev.signal),
+        (Signal::Connections, Signal::Connections) | (Signal::CpuPercent, Signal::CpuPercent)
+    ) && matches!(
+        (rule.unit, ev.unit),
+        (SignalUnit::Count, SignalUnit::Count) | (SignalUnit::Percent, SignalUnit::Percent)
+    ) && matches!(
+        (rule.metric, ev.metric),
         (
-            rule.signal,
-            ev.signal,
-            rule.unit,
-            ev.unit,
-            rule.metric,
-            ev.metric
-        ),
-        (
-            Signal::Connections,
-            Signal::Connections,
-            SignalUnit::Count,
-            SignalUnit::Count,
             MetricId::AmazonMqCurrentConnectionsMaximum,
             MetricId::AmazonMqCurrentConnectionsMaximum
         ) | (
-            Signal::CpuPercent,
-            Signal::CpuPercent,
-            SignalUnit::Percent,
-            SignalUnit::Percent,
             MetricId::DocumentDbCpuUtilizationMaximum,
             MetricId::DocumentDbCpuUtilizationMaximum
         )

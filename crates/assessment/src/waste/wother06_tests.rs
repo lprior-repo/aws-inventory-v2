@@ -83,38 +83,84 @@ fn view_for<'a>(
     keys: &'a [ResourceKey],
     bindings: &'a [FindingResourceBinding<'a>],
 ) -> Result<crate::evidence::view::AssessmentView<'a>, Box<dyn Error>> {
-    use crate::evidence::fact::Eligibility;
     use crate::evidence::view::{
         ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
         SectionStatus, ViewBuilder,
     };
-    let source = SOURCE;
     let coverage: Vec<_> = keys
         .iter()
-        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source))
+        .map(|key| {
+            let finding = findings
+                .iter()
+                .find(|finding| finding.subject_key() == key.id.as_str().as_bytes());
+            let eligibility = finding
+                .map(|finding| finding.envelope().context().eligibility())
+                .unwrap_or(Eligibility::Eligible);
+            let source = finding
+                .map(|finding| finding.evidence_source())
+                .unwrap_or(SOURCE);
+            ResourceCoverageEvidence::new(key, eligibility, true, source)
+        })
         .collect();
-    let links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
-    let count = u32::try_from(keys.len())?;
+    let links: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            let source = findings
+                .iter()
+                .find(|finding| finding.subject_key() == key.id.as_str().as_bytes())
+                .map(|finding| finding.evidence_source())
+                .unwrap_or(SOURCE);
+            (key, source)
+        })
+        .collect();
+    let unknown_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::Unknown)
+            .count(),
+    )?;
+    let eligible_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::Eligible)
+            .count(),
+    )?;
+    let default_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::DefaultResource)
+            .count(),
+    )?;
+    let eligible_resources = if unknown_count == 0 {
+        ResourceDenominator::Known {
+            eligible: eligible_count,
+            observed: eligible_count,
+        }
+    } else {
+        ResourceDenominator::Unknown
+    };
+    let default_resources = if unknown_count == 0 {
+        ResourceDenominator::Known {
+            eligible: default_count,
+            observed: default_count,
+        }
+    } else {
+        ResourceDenominator::Unknown
+    };
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "wother06",
-            status: SectionStatus::Complete,
+            status: SectionStatus::Partial,
             findings,
-            eligible_resources: ResourceDenominator::Known {
-                eligible: count,
-                observed: count,
-            },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
+            eligible_resources,
+            default_resources,
             resource_coverage: &coverage,
             expected_scopes: ScopeDenominator::Known { expected: 0 },
             scope_outcomes: &[],
             source_links: &links,
             scope_explanations: &[],
-            observed_at_ms: 1,
+            observed_at_ms: OBSERVED_AT_MS,
         },
         bindings,
     )?;
@@ -758,11 +804,7 @@ fn partial_window_finding() -> Result<Finding, Box<dyn Error>> {
     let mut evidence = mq_idle();
     evidence.window_complete = false;
     evidence.observed_days = 29;
-    let mut source = test_provenance(true, broker_key()?)?;
-    source.window_start_ms = source
-        .window_start_ms
-        .checked_add(86_400_000)
-        .ok_or("partial window overflow")?;
+    let source = test_provenance(true, broker_key()?)?;
     projection::not_assessed_finding(MQ, SUBJECT_MQ, &evidence, source)?
         .ok_or_else(|| "partial finding absent".into())
 }
@@ -819,9 +861,17 @@ fn adverse_evidence_projects_unknown_not_zero() -> Result<(), Box<dyn Error>> {
         CoverageClass::NoCoverage
     );
     assert_eq!(absent.envelope().reason_code(), ReasonCode::FieldAbsent);
-    for finding in [&unknown, &partial, &unreadable, &absent] {
-        assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
-    }
+    assert_eq!(unknown.envelope().amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        partial.envelope().amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
+    );
+    assert_eq!(
+        unreadable.envelope().amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
+    );
+    assert_eq!(unreadable.envelope().confidence_permille(), 999);
+    assert_eq!(absent.envelope().amount_basis(), AmountBasis::Absent);
     Ok(())
 }
 
@@ -830,14 +880,24 @@ fn adverse_evidence_rejects_wrong_identity_and_recovers() -> Result<(), Box<dyn 
     let mut partial = mq_idle();
     partial.window_complete = false;
     partial.observed_days = 29;
+    let partial_finding = projection::not_assessed_finding(
+        MQ,
+        SUBJECT_MQ,
+        &partial,
+        test_provenance(true, broker_key()?)?,
+    )?
+    .ok_or("partial finding absent")?;
     assert_eq!(
-        projection::not_assessed_finding(
-            MQ,
-            SUBJECT_MQ,
-            &partial,
-            test_provenance(true, broker_key()?)?,
-        ),
-        Err(super::FactBuildError::Field),
+        partial_finding.envelope().coverage_class(),
+        CoverageClass::Partial
+    );
+    assert_eq!(
+        partial_finding.envelope().reason_code(),
+        ReasonCode::PartialCoverage
+    );
+    assert_eq!(
+        partial_finding.envelope().amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     let wrong = ev(
         ResourceKind::DocumentDbCluster,

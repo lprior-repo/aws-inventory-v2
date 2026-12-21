@@ -28,6 +28,29 @@ const LOOKBACK_MS: u64 = 30 * DAY_MS;
 const MQ: CheckId = CheckId::UnusedMqBroker;
 const DOCDB: CheckId = CheckId::IdleDocumentDbCluster;
 
+macro_rules! ensure {
+    ($condition:expr) => {
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    };
+}
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr) => {
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {}; left={left:?}, right={right:?}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    };
+}
+
 fn resource_key(check: CheckId) -> Result<ResourceKey, Box<dyn Error>> {
     let (kind, id) = match check {
         MQ => ("AWS::AmazonMQ::Broker", "b-wother06"),
@@ -169,24 +192,72 @@ fn bound_report<'a>(
 ) -> Result<(AssessmentView<'a>, ShareSafeReport<'a>), Box<dyn Error>> {
     let coverage: Vec<_> = keys
         .iter()
-        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source))
+        .map(|key| {
+            let finding = findings
+                .iter()
+                .find(|finding| finding.subject_key() == key.id.as_str().as_bytes());
+            let eligibility = finding
+                .map(|finding| finding.envelope().context().eligibility())
+                .unwrap_or(Eligibility::Eligible);
+            let evidence_source = finding
+                .map(|finding| finding.evidence_source())
+                .unwrap_or(source);
+            ResourceCoverageEvidence::new(key, eligibility, true, evidence_source)
+        })
         .collect();
-    let links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
-    let count = u32::try_from(keys.len())?;
+    let links: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            let evidence_source = findings
+                .iter()
+                .find(|finding| finding.subject_key() == key.id.as_str().as_bytes())
+                .map(|finding| finding.evidence_source())
+                .unwrap_or(source);
+            (key, evidence_source)
+        })
+        .collect();
+    let unknown_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::Unknown)
+            .count(),
+    )?;
+    let eligible_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::Eligible)
+            .count(),
+    )?;
+    let default_count = u32::try_from(
+        coverage
+            .iter()
+            .filter(|item| item.eligibility() == Eligibility::DefaultResource)
+            .count(),
+    )?;
+    let eligible_resources = if unknown_count == 0 {
+        ResourceDenominator::Known {
+            eligible: eligible_count,
+            observed: eligible_count,
+        }
+    } else {
+        ResourceDenominator::Unknown
+    };
+    let default_resources = if unknown_count == 0 {
+        ResourceDenominator::Known {
+            eligible: default_count,
+            observed: default_count,
+        }
+    } else {
+        ResourceDenominator::Unknown
+    };
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "aiwother06",
-            status: SectionStatus::Complete,
+            status: SectionStatus::Partial,
             findings,
-            eligible_resources: ResourceDenominator::Known {
-                eligible: count,
-                observed: count,
-            },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
+            eligible_resources,
+            default_resources,
             resource_coverage: &coverage,
             expected_scopes: ScopeDenominator::Known { expected: 0 },
             scope_outcomes: &[],
@@ -201,27 +272,36 @@ fn bound_report<'a>(
     Ok((assessment, safe_report))
 }
 
-fn assert_unpriced_finding(finding: &Finding, check: CheckId, subject: &[u8]) {
-    assert_eq!(finding.rule_id(), check.as_str().as_bytes());
-    assert_eq!(finding.subject_key(), subject);
-    assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
-    assert_eq!(
+fn assert_unpriced_finding(
+    finding: &Finding,
+    check: CheckId,
+    subject: &[u8],
+) -> Result<(), Box<dyn Error>> {
+    ensure_eq!(finding.rule_id(), check.as_str().as_bytes());
+    ensure_eq!(finding.subject_key(), subject);
+    ensure_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
         finding.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
+    ensure_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
+    Ok(())
 }
 
-fn assert_unpriced_input(input: &SavingsRecommendationInput<'_>, finding: &Finding) {
-    assert_eq!(input.finding_id(), finding.stable_id());
-    assert_eq!(
+fn assert_unpriced_input(
+    input: &SavingsRecommendationInput<'_>,
+    finding: &Finding,
+) -> Result<(), Box<dyn Error>> {
+    ensure_eq!(input.finding_id(), finding.stable_id());
+    ensure_eq!(
         input.evidence_reference(),
         finding.selected_provenance().evidence_reference()
     );
-    assert_eq!(input.evidence_period(), finding.period());
-    assert!(input.amount().is_none());
-    assert_eq!(input.currency().as_str(), "USD");
-    assert_eq!(input.billing_period(), BillingPeriod::Monthly);
+    ensure_eq!(input.evidence_period(), finding.period());
+    ensure!(input.amount().is_none());
+    ensure_eq!(input.currency().as_str(), "USD");
+    ensure_eq!(input.billing_period(), BillingPeriod::Monthly);
+    Ok(())
 }
 
 fn expected_csv(rows: usize) -> String {
@@ -240,16 +320,16 @@ fn assert_publication<'a>(
     expected_rows: usize,
 ) -> Result<(), Box<dyn Error>> {
     let inputs = projection::current_savings_inputs(view, candidates)?;
-    assert_eq!(inputs.len(), expected_rows);
+    ensure_eq!(inputs.len(), expected_rows);
     for input in &inputs {
-        assert_unpriced_input(input, finding);
+        assert_unpriced_input(input, finding)?;
     }
     let projected_rows =
         inventory_assessment::report::csv::savings::rows(view, safe_report, &inputs)?;
     for row in projected_rows {
-        assert_eq!(row.coverage(), "unknown");
+        ensure_eq!(row.coverage(), "unknown");
     }
-    assert_eq!(
+    ensure_eq!(
         projection::encode_current_savings_csv(view, safe_report, candidates)?,
         expected_csv(expected_rows)
     );
@@ -261,8 +341,8 @@ fn assert_no_publication<'a>(
     safe_report: &ShareSafeReport<'a>,
     candidates: &[projection::CurrentObservation<'_>],
 ) -> Result<(), Box<dyn Error>> {
-    assert!(projection::current_savings_inputs(view, candidates)?.is_empty());
-    assert_eq!(
+    ensure!(projection::current_savings_inputs(view, candidates)?.is_empty());
+    ensure_eq!(
         projection::encode_current_savings_csv(view, safe_report, candidates)?,
         SAVINGS_CSV_HEADER
     );
@@ -283,18 +363,18 @@ fn assert_conflicting_batch<'a>(
 fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
     let key = resource_key(check)?;
     let subject = subject(check);
-    assert_eq!(key.id.as_str().as_bytes(), subject);
-    assert_eq!(rule_for(check).lookback_days, LOOKBACK_DAYS);
-    assert_eq!(rule_for(check).idle_threshold_milli, valid_value(check));
+    ensure_eq!(key.id.as_str().as_bytes(), subject);
+    ensure_eq!(rule_for(check).lookback_days, LOOKBACK_DAYS);
+    ensure_eq!(rule_for(check).idle_threshold_milli, valid_value(check));
 
     let (provenance, observations, start) = series(check, &key, valid_value(check))?;
     let (evidence, source) = intake(check, &provenance, key.clone(), start, &observations, false)?;
-    assert_eq!(evidence.max_value, Some(valid_value(check)));
-    assert_eq!(classify(check, evidence), Classification::FindingUnpriced);
-    assert!(!projection::permits_priced_amount(check));
+    ensure_eq!(evidence.max_value, Some(valid_value(check)));
+    ensure_eq!(classify(check, evidence), Classification::FindingUnpriced);
+    ensure!(!projection::permits_priced_amount(check));
     let finding = projection::finding_for(check, subject, &evidence, source.clone())?
         .ok_or("deployed idle example did not produce a finding")?;
-    assert_unpriced_finding(&finding, check, subject);
+    assert_unpriced_finding(&finding, check, subject)?;
 
     let keys = [key.clone()];
     let findings = [&finding];
@@ -318,12 +398,12 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
         &active_observations,
         false,
     )?;
-    assert_eq!(active_evidence.max_value, Some(active_value(check)));
-    assert_eq!(
+    ensure_eq!(active_evidence.max_value, Some(active_value(check)));
+    ensure_eq!(
         classify(check, active_evidence),
         Classification::NotEligible
     );
-    assert!(projection::finding_for(check, subject, &active_evidence, active_source)?.is_none());
+    ensure!(projection::finding_for(check, subject, &active_evidence, active_source)?.is_none());
     let active = candidate(
         check,
         &provenance,
@@ -337,7 +417,8 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
     assert_publication(&view, &safe_report, &[valid], &finding, 1)?;
 
     let mut partial_observations = observations.clone();
-    partial_observations.truncate(usize::from(LOOKBACK_DAYS) - 1);
+    let partial_days = LOOKBACK_DAYS.checked_sub(1).ok_or("lookback underflow")?;
+    partial_observations.truncate(usize::from(partial_days));
     let (partial_evidence, partial_source) = intake(
         check,
         &provenance,
@@ -346,22 +427,22 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
         &partial_observations,
         false,
     )?;
-    assert_eq!(
+    ensure_eq!(
         classify(check, partial_evidence),
         Classification::NotAssessed(NotAssessedReason::MissingInterval)
     );
-    assert!(
+    ensure!(
         projection::finding_for(check, subject, &partial_evidence, partial_source.clone())?
             .is_none()
     );
     let partial_finding =
         projection::not_assessed_finding(check, subject, &partial_evidence, partial_source)?
             .ok_or("partial interval did not produce explicit coverage")?;
-    assert_eq!(
+    ensure_eq!(
         partial_finding.envelope().coverage_class(),
         CoverageClass::Partial
     );
-    assert_eq!(
+    ensure_eq!(
         partial_finding.envelope().reason_code(),
         ReasonCode::PartialCoverage
     );
@@ -394,18 +475,18 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
         &observations,
         false,
     )?;
-    assert_eq!(
+    ensure_eq!(
         classify(check, unknown_evidence),
         Classification::NotAssessed(NotAssessedReason::MissingScope)
     );
-    assert!(
+    ensure!(
         projection::finding_for(check, subject, &unknown_evidence, unknown_source.clone())?
             .is_none()
     );
     let unknown_finding =
         projection::not_assessed_finding(check, subject, &unknown_evidence, unknown_source)?
             .ok_or("unknown scope did not produce explicit coverage")?;
-    assert_unpriced_finding(&unknown_finding, check, subject);
+    assert_unpriced_finding(&unknown_finding, check, subject)?;
     let unknown = candidate(
         check,
         &unknown_provenance,
@@ -420,17 +501,17 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
 
     let mut missing_signal = evidence;
     missing_signal.max_value = None;
-    assert_eq!(
+    ensure_eq!(
         classify(check, missing_signal),
         Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
-    assert!(projection::finding_for(check, subject, &missing_signal, source.clone())?.is_none());
+    ensure!(projection::finding_for(check, subject, &missing_signal, source.clone())?.is_none());
     let missing_finding =
         projection::not_assessed_finding(check, subject, &missing_signal, source.clone())?
             .ok_or("missing signal did not produce explicit coverage")?;
-    assert_unpriced_finding(&missing_finding, check, subject);
+    assert_unpriced_finding(&missing_finding, check, subject)?;
     let finding_view = view.findings().next().ok_or("current finding absent")?;
-    assert!(matches!(
+    ensure!(matches!(
         projection::savings_recommendation(check, subject, &missing_signal, &finding_view),
         Err(projection::ProjectionError::UnmatchedFinding)
     ));
@@ -441,24 +522,24 @@ fn exercise_deployed_id(check: CheckId) -> Result<(), Box<dyn Error>> {
     };
     let mut wrong_kind_evidence = evidence;
     wrong_kind_evidence.kind = wrong_kind;
-    assert_eq!(
+    ensure_eq!(
         classify(check, wrong_kind_evidence),
         Classification::NotEligible
     );
-    assert!(projection::finding_for(check, subject, &wrong_kind_evidence, source)?.is_none());
+    ensure!(projection::finding_for(check, subject, &wrong_kind_evidence, source)?.is_none());
 
     let (protected_evidence, protected_source) =
         intake(check, &provenance, key.clone(), start, &observations, true)?;
-    assert!(protected_evidence.protected);
-    assert_eq!(
+    ensure!(protected_evidence.protected);
+    ensure_eq!(
         classify(check, protected_evidence),
         Classification::FindingUnpriced
     );
-    assert!(cleanup_guidance(check, &protected_evidence).is_none());
+    ensure!(cleanup_guidance(check, &protected_evidence).is_none());
     let protected_finding =
         projection::finding_for(check, subject, &protected_evidence, protected_source)?
             .ok_or("protected idle example lost its finding")?;
-    assert_unpriced_finding(&protected_finding, check, subject);
+    assert_unpriced_finding(&protected_finding, check, subject)?;
     let protected = candidate(check, &provenance, key_ref, start, &observations, true);
     assert_publication(&view, &safe_report, &[protected], &finding, 1)?;
     assert_publication(&view, &safe_report, &[valid], &finding, 1)?;
@@ -478,20 +559,21 @@ fn public_intake_rejects_invalid_native_values_and_covers_docdb_below_threshold(
     let mq_key = resource_key(MQ)?;
     for value in [-1, 1] {
         let (provenance, observations, start) = series(MQ, &mq_key, value)?;
-        assert!(matches!(
-            observation::evidence_from_daily_series(
-                MQ,
-                &provenance,
-                mq_key.clone(),
-                observation::ObservationWindow {
-                    period: PERIOD,
-                    window_start_ms: start,
-                    observed_at_ms: OBSERVED_AT_MS,
-                },
-                1000,
-                false,
-                &observations,
-            ),
+        let result = observation::evidence_from_daily_series(
+            MQ,
+            &provenance,
+            mq_key.clone(),
+            observation::ObservationWindow {
+                period: PERIOD,
+                window_start_ms: start,
+                observed_at_ms: OBSERVED_AT_MS,
+            },
+            1000,
+            false,
+            &observations,
+        );
+        ensure!(matches!(
+            result,
             Err(observation::ObservationError::InvalidValue)
         ));
     }
@@ -511,7 +593,7 @@ fn public_intake_rejects_invalid_native_values_and_covers_docdb_below_threshold(
             &observations,
             false,
         )?;
-        assert_eq!(classify(DOCDB, evidence), expected);
+        ensure_eq!(classify(DOCDB, evidence), expected);
     }
     Ok(())
 }
