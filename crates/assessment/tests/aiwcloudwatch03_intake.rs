@@ -322,6 +322,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                     "metric/app/latency",
                 )
                 .expect("valid subject"),
+                observed_at_ms: metric_obs.observed_at_ms,
                 evidence: metric_evidence(40),
             },
             PackInput {
@@ -332,6 +333,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                     "alarm/orphaned",
                 )
                 .expect("valid subject"),
+                observed_at_ms: alarm_obs.observed_at_ms,
                 evidence: alarm_evidence(3),
             },
         ],
@@ -726,6 +728,8 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
     let mut log = FindingLog::new();
     let mut metric_snapshot = Vec::new();
     let mut alarm_snapshot = Vec::new();
+    let mut metric_absent_snapshot = Vec::new();
+    let mut metric_recovered_snapshot = Vec::new();
     let mut metric_amount_buffer = String::new();
     let mut alarm_amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
@@ -774,12 +778,99 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         .map(|r| r.amount().map(|a| a.as_str()))
         .collect();
     assert_eq!(amounts, vec![Some("80"), Some("30")]);
+    let mut missing_rate_metric = metric_evidence(40);
+    missing_rate_metric.rate_quote = None;
+    missing_rate_metric.rate_failure =
+        Some(inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent);
+    let missing_metric = CloudWatchObservation {
+        evidence: missing_rate_metric,
+        evidence_reference: EvidenceReference::from_bytes([21u8; 32]),
+        observed_at_ms: 1_735_689_600_001,
+        ..metric_obs
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut metric_absent_snapshot,
+            missing_metric,
+            "cloudwatch-both"
+        ),
+        Ok(CloudWatchIntakeOutcome::NotAssessed(
+            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
+                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
+            )
+        ))
+    );
+    assert!(matches!(
+        current_savings_recommendations(
+            &builder,
+            [missing_metric, alarm_obs],
+            "cloudwatch-both",
+            [&mut metric_amount_buffer, &mut alarm_amount_buffer],
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::Intake(
+            CloudWatchIntakeError::NotAssessed(_)
+        ))
+    ));
+    assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 2);
+    assert!(
+        cloudwatch_subject_findings(&log, &resource)
+            .iter()
+            .any(|finding| { finding.envelope().amount_basis() == AmountBasis::Absent })
+    );
+    let unaffected_alarm = current_savings_recommendation(
+        &builder,
+        &alarm_obs,
+        "cloudwatch-both",
+        &mut alarm_amount_buffer,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        unaffected_alarm.amount().map(|amount| amount.as_str()),
+        Some("30")
+    );
+    let recovered_metric = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_002,
+        ..observation(
+            CheckId::UnusedCustomMetrics,
+            metric_evidence(50),
+            &resource,
+            2,
+        )
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut metric_recovered_snapshot,
+            recovered_metric,
+            "cloudwatch-both"
+        ),
+        Ok(CloudWatchIntakeOutcome::Replaced)
+    );
+    let recovered_recommendations = current_savings_recommendations(
+        &builder,
+        [recovered_metric, alarm_obs],
+        "cloudwatch-both",
+        [&mut metric_amount_buffer, &mut alarm_amount_buffer],
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    let recovered_amounts: Vec<Option<&str>> = recovered_recommendations
+        .iter()
+        .map(|recommendation| recommendation.amount().map(|amount| amount.as_str()))
+        .collect();
+    assert_eq!(recovered_amounts, vec![Some("100"), Some("30")]);
     let view = builder.finish();
     let safe = safe_report(&view)?;
-    let csv = encode_savings_csv(&view, &safe, &recommendations)?;
+    let csv = encode_savings_csv(&view, &safe, &recovered_recommendations)?;
     let rows: Vec<&str> = csv.lines().skip(1).collect();
     assert_eq!(rows.len(), 2);
-    assert!(rows.contains(&"123456789012,80,USD,monthly,known"));
+    assert!(rows.contains(&"123456789012,100,USD,monthly,known"));
     assert!(rows.contains(&"123456789012,30,USD,monthly,known"));
     Ok(())
 }

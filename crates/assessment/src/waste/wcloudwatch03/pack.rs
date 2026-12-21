@@ -58,6 +58,9 @@ impl SubjectKey {
 pub struct PackInput {
     pub check: CheckId,
     pub subject: SubjectKey,
+    /// Timestamp of this input's observation; the price quote must have been
+    /// resolved for the same UTC calendar date.
+    pub observed_at_ms: u64,
     pub evidence: CloudWatchEvidence,
 }
 
@@ -106,7 +109,7 @@ pub enum PackOutcome {
 
 fn classify_input(input: &PackInput, policy: CloudWatchPolicy) -> Classification {
     if input.evidence.rate_quote.is_some_and(|quote| {
-        !quote.valid_for(input.check) || !quote.region_matches(&input.subject.region)
+        !quote.matches_observation(input.check, &input.subject.region, input.observed_at_ms)
     }) {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     }
@@ -222,11 +225,13 @@ mod tests {
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/app/latency"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: metric_evidence(40),
             },
             PackInput {
                 check: CheckId::OrphanedPaidAlarms,
                 subject: subject("alarm/orphaned"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: alarm_evidence(3),
             },
         ];
@@ -246,11 +251,13 @@ mod tests {
         let first = PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/app/conflict"),
+            observed_at_ms: 1_735_689_600_000,
             evidence: metric_evidence(40),
         };
         let second = PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/app/conflict"),
+            observed_at_ms: 1_735_689_600_000,
             evidence: metric_evidence(50),
         };
         let policy = CloudWatchPolicy::default_policy();
@@ -269,6 +276,7 @@ mod tests {
         let entry = PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/app/latency"),
+            observed_at_ms: 1_735_689_600_000,
             evidence: metric_evidence(40),
         };
         let inputs = vec![entry.clone(), entry.clone(), entry];
@@ -291,6 +299,7 @@ mod tests {
         let inputs = [PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/eu-west-1"),
+            observed_at_ms: 1_735_689_600_000,
             evidence,
         }];
         assert_eq!(
@@ -313,6 +322,7 @@ mod tests {
             let input = PackInput {
                 check,
                 subject: subject("missing-price"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence,
             };
             assert_eq!(
@@ -330,11 +340,13 @@ mod tests {
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/good"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: metric_evidence(40),
             },
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/bad"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: bad,
             },
         ];
@@ -351,6 +363,7 @@ mod tests {
             .map(|i| PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject(&format!("metric/{i}")),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: metric_evidence(1),
             })
             .collect();
@@ -368,11 +381,13 @@ mod tests {
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/protected"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: protected,
             },
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/retained"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: retained,
             },
         ];
@@ -386,16 +401,19 @@ mod tests {
             PackInput {
                 check: CheckId::OrphanedPaidAlarms,
                 subject: subject("alarm/b"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: alarm_evidence(1),
             },
             PackInput {
                 check: CheckId::OrphanedPaidAlarms,
                 subject: subject("alarm/a"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: alarm_evidence(1),
             },
             PackInput {
                 check: CheckId::UnusedCustomMetrics,
                 subject: subject("metric/z"),
+                observed_at_ms: 1_735_689_600_000,
                 evidence: metric_evidence(1),
             },
         ];

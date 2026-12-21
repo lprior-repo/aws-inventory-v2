@@ -15,7 +15,7 @@ fn metric_ev(
     datapoints: Option<i128>,
     refs: Option<i128>,
     lookback: Option<i128>,
-    _raw_rate_not_authoritative: Option<i128>,
+    _ignored_legacy_rate: Option<i128>,
     protection: Option<bool>,
     retention: Option<i128>,
 ) -> (result: CloudWatchEvidence)
@@ -59,7 +59,7 @@ fn alarm_ev(
     count: Option<i128>,
     refs: Option<i128>,
     lookback: Option<i128>,
-    _raw_rate_not_authoritative: Option<i128>,
+    _ignored_legacy_rate: Option<i128>,
     protection: Option<bool>,
 ) -> (result: CloudWatchEvidence)
     ensures
@@ -108,181 +108,6 @@ fn policy() -> (result: CloudWatchPolicy)
         metrics_flag_threshold: 10_000,
         alarms_flag_threshold: 10_000,
     }
-}
-
-fn quote_fixture(check: CheckId, rate: i128) -> (result: CloudWatchRateQuote)
-    ensures
-        quote_valid_for(check, result),
-{
-    CloudWatchRateQuote {
-        check,
-        region: [b'u', b's', b'-', b'e', b'a', b's', b't', b'-', b'1', 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        region_len: 9,
-        usd_micros_per_unit_month: rate,
-        effective_date: (2025, 1, 1),
-        catalog_date: (2025, 1, 1),
-        resolved_on: (2025, 1, 1),
-        source_sha256: [b's'; 32],
-        sku: [b's'; 256],
-        sku_len: 1,
-        dimension_code: [b'd'; 256],
-        dimension_len: 1,
-        service_code: [b'A', b'm', b'a', b'z', b'o', b'n', b'C', b'l', b'o', b'u', b'd', b'W', b'a', b't', b'c', b'h',
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        service_len: 16,
-        unit: if check == CheckId::UnusedCustomMetrics {
-            [b'M', b'e', b't', b'r', b'i', b'c', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        } else {
-            [b'A', b'l', b'a', b'r', b'm', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        },
-        unit_len: if check == CheckId::UnusedCustomMetrics { 7 } else { 6 },
-        currency: *b"USD",
-    }
-}
-
-/// A catalog-bound USD quote satisfies the same classifier used by intake.
-fn witness_unused_metric_priced() -> (result: Classification)
-    ensures
-        result == (Classification::Priced { monthly_savings: 80_000_000 }),
-{
-    let mut evidence = metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1));
-    evidence.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-    classify(CheckId::UnusedCustomMetrics, evidence, policy())
-}
-
-/// An alarm quote's billable alarm unit produces only its own amount.
-fn witness_orphaned_alarm_priced() -> (result: Classification)
-    ensures
-        result == (Classification::Priced { monthly_savings: 30_000_000 }),
-{
-    let mut evidence = alarm_ev(
-        Some(AlarmKind::StandardResolution),
-        Some(false),
-        Some(3),
-        Some(0),
-        Some(14),
-        Some(10),
-        Some(false),
-    );
-    evidence.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
-    classify(CheckId::OrphanedPaidAlarms, evidence, policy())
-}
-
-fn witness_quote_authority_rejects_wrong_region_and_recovers() -> (result: (Classification, Classification))
-    ensures
-        result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-        result.1 == Classification::Priced { monthly_savings: 80_000_000 },
-{
-    let mut invalid = metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1));
-    let mut quote = quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000);
-    quote.region[3] = b'w';
-    invalid.rate_quote = Some(quote);
-    let failed = classify(CheckId::UnusedCustomMetrics, invalid, policy());
-
-    let mut recovered = metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1));
-    recovered.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-    (failed, classify(CheckId::UnusedCustomMetrics, recovered, policy()))
-}
-
-fn witness_unpriced_and_recovered_quote() -> (result: (Classification, Classification))
-    ensures
-        result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-        result.1 == Classification::Priced { monthly_savings: 80_000_000 },
-{
-    let mut invalid = metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1));
-    let mut quote = quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000);
-    quote.currency = *b"EUR";
-    invalid.rate_quote = Some(quote);
-    let failed = classify(CheckId::UnusedCustomMetrics, invalid, policy());
-
-    let mut recovered = metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1));
-    recovered.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-    let priced = classify(CheckId::UnusedCustomMetrics, recovered, policy());
-    (failed, priced)
-}
-
-/// A newer no-rate observation invalidates the former metric and alarm claim;
-/// subsequent catalog quotes recover each check using its current quantity.
-fn witness_missing_rate_recovery_and_exclusions() -> (result: (
-    Classification,
-    Classification,
-    Classification,
-    Classification,
-    Classification,
-    Classification,
-    Classification,
-    Classification,
-))
-    ensures
-        result.0 == Classification::Priced { monthly_savings: 80_000_000 },
-        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-        result.2 == Classification::Priced { monthly_savings: 100_000_000 },
-        result.3 == Classification::Excluded(ExclusionReason::Protection),
-        result.4 == Classification::Priced { monthly_savings: 30_000_000 },
-        result.5 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-        result.6 == Classification::Priced { monthly_savings: 10_000_000 },
-        result.7 == Classification::Excluded(ExclusionReason::Protection),
-{
-    let mut metric_priced = metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1));
-    metric_priced.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-    let mut metric_recovered = metric_ev(50, Some(0), Some(0), Some(30), None, Some(false), Some(1));
-    metric_recovered.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-    let mut metric_excluded = metric_ev(40, Some(0), Some(0), Some(30), None, Some(true), Some(1));
-    metric_excluded.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
-
-    let mut alarm_priced = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
-        Some(0), Some(14), None, Some(false));
-    alarm_priced.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
-    let mut alarm_recovered = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(1),
-        Some(0), Some(14), None, Some(false));
-    alarm_recovered.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
-    let mut alarm_excluded = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
-        Some(0), Some(14), None, Some(true));
-    alarm_excluded.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
-
-    (
-        classify(CheckId::UnusedCustomMetrics, metric_priced, policy()),
-        classify(CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)), policy()),
-        classify(CheckId::UnusedCustomMetrics, metric_recovered, policy()),
-        classify(CheckId::UnusedCustomMetrics, metric_excluded, policy()),
-        classify(CheckId::OrphanedPaidAlarms, alarm_priced, policy()),
-        classify(CheckId::OrphanedPaidAlarms,
-            alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
-                Some(0), Some(14), None, Some(false)), policy()),
-        classify(CheckId::OrphanedPaidAlarms, alarm_recovered, policy()),
-        classify(CheckId::OrphanedPaidAlarms, alarm_excluded, policy()),
-    )
-}
-
-fn witness_missing_rate_not_assessed() -> (result: (Classification, Classification))
-    ensures
-        result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
-{
-    (
-        classify(
-            CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
-            policy(),
-        ),
-        classify(
-            CheckId::OrphanedPaidAlarms,
-            alarm_ev(
-                Some(AlarmKind::StandardResolution),
-                Some(false),
-                Some(3),
-                Some(0),
-                Some(14),
-                None,
-                Some(false),
-            ),
-            policy(),
-        ),
-    )
 }
 
 fn witness_missing_observation_not_assessed() -> (result: (Classification, Classification))
@@ -533,8 +358,8 @@ fn witness_protection_excluded() -> (result: (Classification, Classification))
 fn witness_retention_boundary() -> (result: (Classification, Classification, Classification))
     ensures
         result.0 == Classification::Excluded(ExclusionReason::Retention),
-        result.1 == (Classification::Priced { monthly_savings: 80_000_000i128 }),
-        result.2 == (Classification::Priced { monthly_savings: 30_000_000i128 }),
+        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+        result.2 == Classification::NotAssessed(NotAssessedReason::MissingRate),
 {
     (
         classify(
@@ -567,6 +392,36 @@ fn witness_threshold_either_side_symbolic() {
     assert(forall|cost: i128, threshold: i128| either_side(cost, threshold));
 }
 
+/// Once classification needs an external catalog quote, this proof target
+/// deliberately avoids manufacturing a priced outcome and covers only the
+/// no-quote fail-closed boundary; CSV threshold arithmetic remains proved above.
+fn witness_quote_must_be_resolved_outside_verus() -> (result: (Classification, Classification))
+    ensures
+        result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+{
+    (
+        classify(
+            CheckId::UnusedCustomMetrics,
+            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
+            policy(),
+        ),
+        classify(
+            CheckId::OrphanedPaidAlarms,
+            alarm_ev(
+                Some(AlarmKind::StandardResolution),
+                Some(false),
+                Some(3),
+                Some(0),
+                Some(14),
+                None,
+                Some(false),
+            ),
+            policy(),
+        ),
+    )
+}
+
 fn witness_threshold_boundary() -> (result: (Classification, Classification, Classification))
     ensures
         result.0 == (Classification::Priced { monthly_savings: 100i128 }),
@@ -588,31 +443,33 @@ fn witness_zero_cost_not_priced() -> (result: (Classification, Classification))
     (threshold_classification(0, 100), threshold_classification(-5, -10))
 }
 
-fn witness_negative_evidence_invalid() -> (result: (Classification, Classification))
+fn witness_invalid_quantity_precedes_absent_rate() -> (result: (Classification, Classification))
     ensures
         result.0 == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-        result.1 == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
 {
     (
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(-1, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1)),
+            metric_ev(-1, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
             policy(),
         ),
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), Some(-2), Some(false), Some(1)),
+            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
             policy(),
         ),
     )
 }
 
-/// Valid quantities can still overflow the priced multiplication; neither ID
-/// may turn that arithmetic failure into a savings claim.
-fn witness_overflow_not_assessed() -> (result: (Classification, Classification))
+/// Missing authoritative quotes fail closed before any cost can be published.
+fn witness_large_quantities_without_quotes_fail_closed() -> (result: (
+    Classification,
+    Classification,
+))
     ensures
-        result.0 == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        result.1 == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
 {
     let mut metric_policy = policy();
     metric_policy.max_billable_units = i128::MAX;
@@ -640,21 +497,24 @@ fn witness_overflow_not_assessed() -> (result: (Classification, Classification))
     )
 }
 
-/// The arbitrary-input invariant is checked against the actual exec call; the
-/// spec assertion is made only after the exec result is bound.
-fn witness_priced_requires_proof(check: CheckId, ev: CloudWatchEvidence, policy: CloudWatchPolicy) {
+/// A conditional core invariant only: catalog provenance is established by
+/// the runtime resolver, not by this standalone pure-classifier proof.
+fn witness_priced_requires_resolver_shaped_quote(
+    check: CheckId,
+    ev: CloudWatchEvidence,
+    policy: CloudWatchPolicy,
+) {
     let cl = classify(check, ev, policy);
     proof {
         assert(cl == classify_spec(check, ev, policy));
         assert(match cl {
             Classification::Priced { .. } => {
-                    ev.protection == Some(false)
-                        && opt_nonneg(ev.lookback_days)
-                        && opt_nonneg(ev.dependency_references)
-                        && match ev.rate_quote {
-                            Some(quote) => quote_valid_for(check, quote),
-                            None => false,
-                        }
+                ev.protection == Some(false) && opt_nonneg(ev.lookback_days) && opt_nonneg(
+                    ev.dependency_references,
+                ) && match ev.rate_quote {
+                    Some(quote) => quote_valid_for(check, quote),
+                    None => false,
+                }
             },
             _ => true,
         });

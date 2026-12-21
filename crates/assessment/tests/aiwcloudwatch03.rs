@@ -10,7 +10,6 @@ use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
 use inventory_assessment::waste::wcloudwatch03::CloudWatchRateQuote;
-use inventory_fleet_core::Partition;
 use inventory_assessment::waste::wcloudwatch03::pack::{
     Finding, MAX_PACK_ITEMS, PackInput, PackOutcome, PackRejection, SubjectKey, evaluate_pack,
 };
@@ -18,6 +17,7 @@ use inventory_assessment::waste::wcloudwatch03::{
     AlarmKind, CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, ExclusionReason,
     NamespaceClass, NotAssessedReason, ResourceKind, classify, threshold_classification,
 };
+use inventory_fleet_core::Partition;
 
 fn subject(id: &str) -> SubjectKey {
     SubjectKey::new("111122223333", "us-east-1", id).expect("valid subject")
@@ -56,12 +56,18 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
         }}}
     }))
     .expect("CloudWatch price fixture serializes");
-    let region = inventory_core::inventory::Region::parse("us-east-1")
-        .expect("fixture region is valid");
+    let region =
+        inventory_core::inventory::Region::parse("us-east-1").expect("fixture region is valid");
     let index = ingest_offer_file(Partition::Aws, region.clone(), &source)
         .expect("CloudWatch price fixture indexes");
-    let candidates = [RateCandidate { sku, dimension_code: &dimension }];
-    let dimensions = [("regionCode", "us-east-1"), ("servicecode", "AmazonCloudWatch")];
+    let candidates = [RateCandidate {
+        sku,
+        dimension_code: &dimension,
+    }];
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonCloudWatch"),
+    ];
     let term_attributes = [("operation", ""), ("purchaseOption", "Standard")];
     let applicable_to: [&str; 0] = [];
     let query = ItemRateQuery {
@@ -120,6 +126,7 @@ fn alarm_evidence(count: i128) -> CloudWatchEvidence {
 fn policy() -> CloudWatchPolicy {
     CloudWatchPolicy::default_policy()
 }
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn finding(id: &str, check: &'static str, savings: i128) -> bool {
     id == check && savings > 0
@@ -132,6 +139,7 @@ fn unused_custom_metric_id_isolated_through_consumer() {
     let inputs = [PackInput {
         check: CheckId::UnusedCustomMetrics,
         subject: subject("metric/app/latency"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(40),
     }];
     let out = evaluate_pack(&inputs, policy());
@@ -158,6 +166,7 @@ fn orphaned_paid_alarm_id_isolated_through_consumer() {
     let inputs = [PackInput {
         check: CheckId::OrphanedPaidAlarms,
         subject: subject("alarm/orphaned-high"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(3),
     }];
     let out = evaluate_pack(&inputs, policy());
@@ -180,16 +189,19 @@ fn both_ids_in_one_pack_stay_isolated_and_sorted() {
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/a"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: alarm_evidence(2),
         },
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/z"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: metric_evidence(10),
         },
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/a"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: metric_evidence(1),
         },
     ];
@@ -220,18 +232,59 @@ fn both_ids_in_one_pack_stay_isolated_and_sorted() {
 // ---- adverse: removed required field => affected ID unknown, no savings ----
 
 #[test]
+fn dated_quote_must_match_pack_observation_date() {
+    let current_observation = [PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/current"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: metric_evidence(40),
+    }];
+    let PackOutcome::Published(current) = evaluate_pack(&current_observation, policy()) else {
+        panic!("matching observation and catalog date should publish");
+    };
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0].monthly_savings, 80);
+
+    let stale_quote_next_to_valid_item = [
+        current_observation[0].clone(),
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/stale"),
+            observed_at_ms: 1_735_776_000_000,
+            evidence: metric_evidence(40),
+        },
+    ];
+    assert_eq!(
+        evaluate_pack(&stale_quote_next_to_valid_item, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(NotAssessedReason::MissingRate))
+    );
+    let undatable = [PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/undatable"),
+        observed_at_ms: u64::MAX,
+        evidence: metric_evidence(40),
+    }];
+    assert_eq!(
+        evaluate_pack(&undatable, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(NotAssessedReason::MissingRate))
+    );
+}
+
+#[test]
 fn removed_rate_field_fails_whole_pack_after_valid_case() {
     // A valid case first, then a rejected case immediately after: no stale
     // successful result, no partial publication.
     let good = [PackInput {
         check: CheckId::UnusedCustomMetrics,
         subject: subject("metric/good"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(40),
     }];
-    assert!(matches!(
-        evaluate_pack(&good, policy()),
-        PackOutcome::Published(_)
-    ));
+    let PackOutcome::Published(initial) = evaluate_pack(&good, policy()) else {
+        panic!("expected current quote to establish an initial published amount");
+    };
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].monthly_savings, 80);
 
     let mut no_rate = metric_evidence(40);
     no_rate.rate_quote = None;
@@ -239,16 +292,19 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/good"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: metric_evidence(40),
         },
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/bad"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: alarm_evidence(3),
         },
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/no-rate"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: no_rate,
         },
     ];
@@ -256,39 +312,190 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
         evaluate_pack(&mixed, policy()),
         PackOutcome::Rejected(PackRejection::NotAssessed(NotAssessedReason::MissingRate))
     );
+    let recovered = [PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/good"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: metric_evidence(50),
+    }];
+    let PackOutcome::Published(recovered) = evaluate_pack(&recovered, policy()) else {
+        panic!("a fresh quote must recover the same subject after the missing-rate result");
+    };
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].monthly_savings, 100);
 }
 
 #[test]
 fn removed_observation_interval_is_affected_id_unknown() {
-    // Datapoints never observed for the metric check.
+    let valid_baseline = [
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/baseline"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: metric_evidence(40),
+        },
+        PackInput {
+            check: CheckId::OrphanedPaidAlarms,
+            subject: subject("alarm/baseline"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: alarm_evidence(3),
+        },
+    ];
+    let PackOutcome::Published(baseline) = evaluate_pack(&valid_baseline, policy()) else {
+        panic!("both observed check IDs should publish before regression inputs");
+    };
+    assert_eq!(baseline.len(), 2);
+    assert_eq!(baseline[0].monthly_savings, 30);
+    assert_eq!(baseline[1].monthly_savings, 80);
     let mut m = metric_evidence(40);
     m.datapoints = None;
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, m, policy()),
+        classify(CheckId::UnusedCustomMetrics, m.clone(), policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    // Lookback window never observed for the alarm check.
+    let valid_sibling = PackInput {
+        check: CheckId::OrphanedPaidAlarms,
+        subject: subject("alarm/valid-sibling"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: alarm_evidence(3),
+    };
+    assert!(matches!(
+        evaluate_pack(std::slice::from_ref(&valid_sibling), policy()),
+        PackOutcome::Published(_)
+    ));
+    let metric_without_observation = [
+        valid_sibling.clone(),
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/no-observation"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: m,
+        },
+    ];
+    assert_eq!(
+        evaluate_pack(&metric_without_observation, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(
+            NotAssessedReason::MissingObservation
+        ))
+    );
+
     let mut a = alarm_evidence(3);
     a.lookback_days = None;
     assert_eq!(
-        classify(CheckId::OrphanedPaidAlarms, a, policy()),
+        classify(CheckId::OrphanedPaidAlarms, a.clone(), policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    let valid_metric_sibling = PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/valid-sibling"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: metric_evidence(40),
+    };
+    assert!(matches!(
+        evaluate_pack(std::slice::from_ref(&valid_metric_sibling), policy()),
+        PackOutcome::Published(_)
+    ));
+    let alarm_without_observation = [
+        valid_metric_sibling.clone(),
+        PackInput {
+            check: CheckId::OrphanedPaidAlarms,
+            subject: subject("alarm/no-observation"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: a,
+        },
+    ];
+    assert_eq!(
+        evaluate_pack(&alarm_without_observation, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(
+            NotAssessedReason::MissingObservation
+        ))
     );
 }
 
 #[test]
 fn removed_dependency_scope_is_affected_id_unknown() {
+    let valid_baseline = [
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/baseline"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: metric_evidence(40),
+        },
+        PackInput {
+            check: CheckId::OrphanedPaidAlarms,
+            subject: subject("alarm/baseline"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: alarm_evidence(3),
+        },
+    ];
+    let PackOutcome::Published(baseline) = evaluate_pack(&valid_baseline, policy()) else {
+        panic!("both observed check IDs should publish before regression inputs");
+    };
+    assert_eq!(baseline.len(), 2);
+    assert_eq!(baseline[0].monthly_savings, 30);
+    assert_eq!(baseline[1].monthly_savings, 80);
     let mut m = metric_evidence(40);
     m.dependency_references = None;
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, m, policy()),
+        classify(CheckId::UnusedCustomMetrics, m.clone(), policy()),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
+    let valid_alarm_sibling = PackInput {
+        check: CheckId::OrphanedPaidAlarms,
+        subject: subject("alarm/valid-sibling"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: alarm_evidence(3),
+    };
+    assert!(matches!(
+        evaluate_pack(std::slice::from_ref(&valid_alarm_sibling), policy()),
+        PackOutcome::Published(_)
+    ));
+    let metric_without_dependencies = [
+        valid_alarm_sibling.clone(),
+        PackInput {
+            check: CheckId::UnusedCustomMetrics,
+            subject: subject("metric/no-dependencies"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: m,
+        },
+    ];
+    assert_eq!(
+        evaluate_pack(&metric_without_dependencies, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(
+            NotAssessedReason::MissingDependencyScope
+        ))
+    );
+
     let mut a = alarm_evidence(3);
     a.dependency_references = None;
     assert_eq!(
-        classify(CheckId::OrphanedPaidAlarms, a, policy()),
+        classify(CheckId::OrphanedPaidAlarms, a.clone(), policy()),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    let valid_metric_sibling = PackInput {
+        check: CheckId::UnusedCustomMetrics,
+        subject: subject("metric/valid-sibling"),
+        observed_at_ms: OBSERVED_AT_MS,
+        evidence: metric_evidence(40),
+    };
+    assert!(matches!(
+        evaluate_pack(std::slice::from_ref(&valid_metric_sibling), policy()),
+        PackOutcome::Published(_)
+    ));
+    let alarm_without_dependencies = [
+        valid_metric_sibling.clone(),
+        PackInput {
+            check: CheckId::OrphanedPaidAlarms,
+            subject: subject("alarm/no-dependencies"),
+            observed_at_ms: OBSERVED_AT_MS,
+            evidence: a,
+        },
+    ];
+    assert_eq!(
+        evaluate_pack(&alarm_without_dependencies, policy()),
+        PackOutcome::Rejected(PackRejection::NotAssessed(
+            NotAssessedReason::MissingDependencyScope
+        ))
     );
 }
 
@@ -351,6 +558,7 @@ fn active_counterexample_after_valid_case_leaves_no_stale_result() {
     let good = [PackInput {
         check: CheckId::OrphanedPaidAlarms,
         subject: subject("alarm/good"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(3),
     }];
     let PackOutcome::Published(first) = evaluate_pack(&good, policy()) else {
@@ -365,6 +573,7 @@ fn active_counterexample_after_valid_case_leaves_no_stale_result() {
     let bad = [PackInput {
         check: CheckId::OrphanedPaidAlarms,
         subject: subject("alarm/live"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: live,
     }];
     let PackOutcome::Published(second) = evaluate_pack(&bad, policy()) else {
@@ -386,11 +595,13 @@ fn threshold_exact_equality_flags_both_ids() {
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/exact"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: metric_evidence(50),
         },
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/exact"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: alarm_evidence(3),
         },
     ];
@@ -410,6 +621,7 @@ fn threshold_one_below_publishes_no_finding_not_an_error() {
     let inputs = [PackInput {
         check: CheckId::UnusedCustomMetrics,
         subject: subject("metric/below"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(49),
     }];
     let out = evaluate_pack(&inputs, p);
@@ -442,6 +654,7 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
     let entry = PackInput {
         check: CheckId::OrphanedPaidAlarms,
         subject: subject("alarm/dup"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(3),
     };
     let inputs = [entry.clone(), entry.clone(), entry];
@@ -501,21 +714,25 @@ fn exclusions_drop_work_while_irrelevant_alarm_retention_stays_priced() {
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/protected"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: protected,
         },
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/retained"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: retained_metric,
         },
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/protected"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: protected_alarm,
         },
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/kept"),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: retained,
         },
     ];
@@ -525,6 +742,7 @@ fn exclusions_drop_work_while_irrelevant_alarm_retention_stays_priced() {
     kept.push(PackInput {
         check: CheckId::OrphanedPaidAlarms,
         subject: subject("alarm/priced"),
+        observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(2),
     });
     let PackOutcome::Published(findings) = evaluate_pack(&kept, policy()) else {
@@ -575,6 +793,7 @@ fn oversized_pack_is_rejected_not_truncated() {
         .map(|i| PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject(&format!("metric/{i}")),
+            observed_at_ms: OBSERVED_AT_MS,
             evidence: metric_evidence(1),
         })
         .collect();

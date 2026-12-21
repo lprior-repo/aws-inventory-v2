@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "subjects"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcloudwatch03"
@@ -50,7 +50,9 @@ Alarm(kind, present, count, refs, lookback, rate, protection) ==
      protection |-> protection, retention |-> 0,
      rate_failure |-> "none"]
 
-Input(check, ev) == [check |-> check, ev |-> ev, billing_period |-> "monthly"]
+Input(check, ev) == [check |-> check, ev |-> ev, billing_period |-> "monthly",
+                     subject |-> IF check = "unused-custom-metrics"
+                                 THEN "metric-a" ELSE "alarm-a"]
 
 \* Both deployed happy examples with catalog-bound USD-micros rates.
 MetricPricedInput == Input("unused-custom-metrics",
@@ -68,6 +70,7 @@ MetricExcludedInput == Input("unused-custom-metrics",
     Metric(40, 0, 0, 30, 2000000, 1, 1))
 MetricRecoveryInput == Input("unused-custom-metrics",
     Metric(50, 0, 0, 30, 2000000, 0, 1))
+MetricSiblingPricedInput == [MetricPricedInput EXCEPT !.subject = "metric-b"]
 AlarmNoRateInput == [Input("orphaned-paid-alarms",
     Alarm("standard", 0, 3, 0, 14, MissingValue, 0)) EXCEPT !.ev.rate_failure = CurrencyAbsentReason]
 AlarmRecoveryInput == Input("orphaned-paid-alarms",
@@ -117,7 +120,7 @@ AlarmZeroCountInput == Input("orphaned-paid-alarms",
 AlarmBoundaryInput == Input("orphaned-paid-alarms",
     Alarm("standard", 0, 1, 0, 14, 10000, 0))
 
-AllInputs == {MetricPricedInput, AlarmPricedInput, MetricNoRateInput,
+AllInputs == {MetricPricedInput, MetricSiblingPricedInput, AlarmPricedInput, MetricNoRateInput,
                MetricRecoveryInput, MetricExcludedInput, AlarmNoRateInput,
                AlarmRecoveryInput, AlarmExcludedInput, MetricBoundaryInput, MetricBelowBoundaryInput,
                AlarmBoundaryInput, AlarmZeroCountInput, MetricWrongUnitInput,
@@ -228,6 +231,7 @@ Result(input) ==
                ELSE IF input.ev.rate_failure = CurrencyAbsentReason
                     THEN CurrencyAbsentReason ELSE MissingRateReason,
      check |-> input.check,
+     subject |-> input.subject,
      billing_period |-> input.billing_period,
      input |-> input]
 
@@ -241,13 +245,20 @@ Calls ==
                                     MetricRecoveryInput, AlarmPricedInput, AlarmNoRateInput,
                                     AlarmRecoveryInput, AlarmExcludedInput, AlarmRecoveryInput>>
       [] Scenario = "edge" -> <<MetricBoundaryInput, MetricBelowBoundaryInput>>
+      [] Scenario = "subjects" -> <<MetricPricedInput, MetricSiblingPricedInput,
+                                     MetricNoRateInput, MetricPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {Result(i) : i \in AllInputs}
 
+ResourceKeys == {<<"unused-custom-metrics", "metric-a">>,
+                 <<"unused-custom-metrics", "metric-b">>,
+                 <<"orphaned-paid-alarms", "alarm-a">>}
+ResultKey(result) == <<result.check, result.subject>>
+
 VARIABLES phase, call, public_result, consumer_result, history, publication,
-          active_savings, current_results
+          active_savings, current_results, savings_history
 vars == <<phase, call, public_result, consumer_result, history, publication,
-          active_savings, current_results>>
+          active_savings, current_results, savings_history>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -258,23 +269,26 @@ Init ==
     /\ consumer_result = public_result
     /\ history = <<>>
     /\ publication = <<>>
-    /\ active_savings = [check \in Checks |-> 0]
-    /\ current_results = [check \in Checks |-> "none"]
+    /\ active_savings = [key \in ResourceKeys |-> 0]
+    /\ current_results = [key \in ResourceKeys |-> "none"]
+    /\ savings_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
+            nextSavings == [active_savings EXCEPT
+                ![ResultKey(result)] = IF result.classification = "priced"
+                    THEN result.savings ELSE 0]
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ active_savings' = [active_savings EXCEPT
-              ![result.check] = IF result.classification = "priced"
-                  THEN result.savings ELSE 0]
-          /\ current_results' = [current_results EXCEPT ![result.check] = result]
-          /\           publication' = IF CsvPublishable(result)
-                            THEN <<result.savings>>
-                            ELSE <<>>
+          /\ active_savings' = nextSavings
+          /\ savings_history' = Append(savings_history, nextSavings)
+          /\ current_results' = [current_results EXCEPT ![ResultKey(result)] = result]
+          /\ publication' = IF CsvPublishable(result)
+                THEN <<result.savings>>
+                ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -299,8 +313,10 @@ TypeOK ==
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..1000000000000} \cup {<<>>}
-    /\ active_savings \in [Checks -> 0..1000000000000]
-    /\ current_results \in [Checks -> ({"none"} \cup ResultDomain)]
+    /\ active_savings \in [ResourceKeys -> 0..1000000000000]
+    /\ current_results \in [ResourceKeys -> ({"none"} \cup ResultDomain)]
+    /\ savings_history \in Seq([ResourceKeys -> 0..1000000000000])
+    /\ Len(savings_history) = Len(history)
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -381,10 +397,10 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoStaleSavings ==
-    \A check \in Checks :
-        IF current_results[check] = "none" \/ current_results[check].classification # "priced"
-        THEN active_savings[check] = 0
-        ELSE active_savings[check] = current_results[check].savings
+    \A key \in ResourceKeys :
+        IF current_results[key] = "none" \/ current_results[key].classification # "priced"
+        THEN active_savings[key] = 0
+        ELSE active_savings[key] = current_results[key].savings
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
@@ -412,6 +428,32 @@ HappyWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<30000000>>
 
+SubjectWitness ==
+    /\ Scenario = "subjects"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Result(MetricPricedInput)
+    /\ history[1].savings = 80000000
+    /\ history[2] = Result(MetricSiblingPricedInput)
+    /\ history[2].subject = "metric-b"
+    /\ history[2].savings = 80000000
+    /\ history[3] = Result(MetricNoRateInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ history[3].reason = MissingRateReason
+    /\ savings_history[3][<<"unused-custom-metrics", "metric-a">>] = 0
+    /\ savings_history[3][<<"unused-custom-metrics", "metric-b">>] = 80000000
+    /\ active_savings[<<"unused-custom-metrics", "metric-b">>] = 80000000
+    /\ current_results[<<"unused-custom-metrics", "metric-b">>] = Result(MetricSiblingPricedInput)
+    /\ history[4] = Result(MetricPricedInput)
+    /\ history[4].classification = "priced"
+    /\ history[4].savings = 80000000
+    /\ active_savings[<<"unused-custom-metrics", "metric-a">>] = 80000000
+    /\ current_results[<<"unused-custom-metrics", "metric-a">>] = Result(MetricPricedInput)
+
+NotReachedSubjects == ~SubjectWitness
+
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
@@ -424,14 +466,14 @@ FailureWitness ==
     /\ history[2].classification = "not-assessed"
     /\ history[2].reason = MissingRateReason
     /\ history[2].savings = 0
-    /\ active_savings[MetricPricedInput.check] = 0
+    /\ savings_history[2][ResultKey(Result(MetricPricedInput))] = 0
     /\ history[3] = Result(MetricRecoveryInput)
     /\ history[3].classification = "priced"
     /\ history[3].savings = 100000000
-    /\ active_savings[MetricRecoveryInput.check] = 100000000
+    /\ active_savings[ResultKey(Result(MetricRecoveryInput))] = 100000000
     /\ history[4] = Result(MetricExcludedInput)
     /\ history[4].classification = "excluded"
-    /\ active_savings[MetricExcludedInput.check] = 0
+    /\ active_savings[ResultKey(Result(MetricExcludedInput))] = 0
     /\ history[5] = Result(MetricRecoveryInput)
     /\ history[5].classification = "priced"
     /\ history[5].savings = 100000000
@@ -442,18 +484,19 @@ FailureWitness ==
     /\ history[7].classification = "not-assessed"
     /\ history[7].reason = CurrencyAbsentReason
     /\ history[7].savings = 0
-    /\ active_savings[AlarmNoRateInput.check] = 0
+    /\ savings_history[7][<<"orphaned-paid-alarms", "alarm-a">>] = 0
     /\ history[8] = Result(AlarmRecoveryInput)
     /\ history[8].classification = "priced"
     /\ history[8].savings = 10000000
+    /\ active_savings[<<"orphaned-paid-alarms", "alarm-a">>] = 10000000
     /\ history[9] = Result(AlarmExcludedInput)
     /\ history[9].classification = "excluded"
-    /\ active_savings[AlarmExcludedInput.check] = 0
+    /\ active_savings[<<"orphaned-paid-alarms", "alarm-a">>] = 0
     /\ history[10] = Result(AlarmRecoveryInput)
     /\ history[10].classification = "priced"
     /\ history[10].savings = 10000000
-    /\ active_savings[MetricRecoveryInput.check] + active_savings[AlarmRecoveryInput.check]
-          = 110000000
+    /\ active_savings[<<"unused-custom-metrics", "metric-a">>] = 100000000
+    /\ active_savings[<<"orphaned-paid-alarms", "alarm-a">>] = 10000000
     /\ publication = <<10000000>>
 
 EdgeWitness ==
