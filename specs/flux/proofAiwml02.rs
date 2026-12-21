@@ -157,8 +157,17 @@ pub fn production_rate_exact_micro_per_unit() -> bool {
     wml02_flux_core::usage_rate_usd_micros(1, 1) == Some(1_000_000)
 }
 
+#[flux::sig(fn() -> bool[false])]
+pub fn production_rate_rejects_nonintegral_scale() -> bool {
+    wml02_flux_core::usage_rate_usd_micros(1, 3).is_some()
+}
+
 #[flux::sig(fn() -> bool[true])]
-pub fn production_rate_rejects_nonintegral_or_overflowing_scale() -> bool {
-    wml02_flux_core::usage_rate_usd_micros(1, 3).is_none()
-        && wml02_flux_core::usage_rate_usd_micros(i128::MAX, 1).is_none()
+pub fn production_rate_accepts_integral_scale() -> bool {
+    wml02_flux_core::usage_rate_usd_micros(3, 1) == Some(3_000_000)
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn production_rate_rejects_overflowing_scale() -> bool {
+    wml02_flux_core::usage_rate_usd_micros(i128::MAX, 1).is_none()
 }

@@ -102,7 +102,8 @@ RecoveredNotebook == [Notebook EXCEPT !.period = 202603, !.finding_period = 2026
                                                hour |-> 0, minute |-> 0, second |-> 0],
                       !.monthly_range_end = [year |-> 2026, month |-> 4, day |-> 1,
                                              hour |-> 0, minute |-> 0, second |-> 0],
-                      !.monthly_quantity = 12340001, !.monthly_usage_rate_usd_micros = 7]
+                      !.monthly_quantity = 12340001, !.monthly_usage_rate_usd_micros = 100]
+NonIntegralRateNotebook == [RecoveredNotebook EXCEPT !.monthly_usage_rate_usd_micros = 7]
 ForgedRecovery == [RecoveredNotebook EXCEPT !.quantity = 1]
 RepeatAdverse == [AdverseNotebook EXCEPT !.period = 202604, !.finding_period = 202604,
                   !.evidence = "notebook-repeat", !.finding_evidence = "notebook-repeat",
@@ -118,7 +119,8 @@ AllInputs == {Bedrock, BedrockAtThreshold, BedrockBelowThreshold, Notebook, NoSp
               NoUsageObs, NoLookback, ZeroLookback, NoIdentity, Guarded, ActiveBedrock,
               ActiveNotebook, WrongKind, CrossKind, AdverseNotebook, MismatchedDigestNotebook,
               NoMonthlyNotebook, WrongMonthlySubjectNotebook, BadMonthlyRangeNotebook,
-              ZeroMonthlyRateNotebook, RecoveredNotebook, ForgedRecovery, RepeatAdverse,
+              ZeroMonthlyRateNotebook, RecoveredNotebook, NonIntegralRateNotebook,
+              ForgedRecovery, RepeatAdverse,
               BedrockNoUsageObs, BedrockNoMonthly}
 Calls == CASE Scenario = "happy" -> <<Bedrock, Notebook>>
          [] Scenario = "failure" ->
@@ -208,9 +210,23 @@ Bound(input) ==
     /\ input.monthly_quantity > 0
     /\ input.monthly_source_row_number > 0
 \* Monthly evidence is independent input, never a lookback-to-month conversion.
+MonthlyRateConstructible(input) ==
+    LET scaled_amount == input.monthly_quantity * 10000
+        numerator == scaled_amount * 1000000
+        rate == input.monthly_usage_rate_usd_micros
+    IN
+        IF scaled_amount <= 0 \/ rate <= 0
+        THEN FALSE
+        ELSE
+            /\ scaled_amount % 10000 = 0
+            /\ numerator <= 170141183460469231731687303715884105727
+            /\ numerator % rate = 0
+            /\ rate * (numerator / rate) = numerator
+
 MonthlyRowAvailable(input) ==
     /\ Classify(input) = "priced"
     /\ Bound(input)
+    /\ MonthlyRateConstructible(input)
 Publishable(input) ==
     /\ MonthlyRowAvailable(input)
     /\ input.lookback_observation_authoritative
@@ -322,6 +338,11 @@ EvidenceTypes ==
     /\ ConsumerSavings(MismatchedDigestNotebook) = 0
     /\ ~Publishable(RecoveredNotebook)
     /\ MonthlyRowAvailable(RecoveredNotebook)
+    /\ MonthlyRateConstructible(RecoveredNotebook)
+    /\ ~MonthlyRateConstructible(NonIntegralRateNotebook)
+    /\ ~MonthlyRowAvailable(NonIntegralRateNotebook)
+    /\ ConsumerResult(NonIntegralRateNotebook) = NoResult
+    /\ ConsumerSavings(NonIntegralRateNotebook) = 0
     /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
     /\ ConsumerOutput(RecoveredNotebook) = <<"unknown", Missing>>
     /\ ConsumerSavings(RecoveredNotebook) = 0
@@ -501,6 +522,11 @@ AdverseWitness ==
     /\ history[3].classification = "priced"
     /\ ~Publishable(RecoveredNotebook)
     /\ MonthlyRowAvailable(RecoveredNotebook)
+    /\ MonthlyRateConstructible(RecoveredNotebook)
+    /\ ~MonthlyRateConstructible(NonIntegralRateNotebook)
+    /\ ~MonthlyRowAvailable(NonIntegralRateNotebook)
+    /\ ConsumerResult(NonIntegralRateNotebook) = NoResult
+    /\ ConsumerSavings(NonIntegralRateNotebook) = 0
     /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
     /\ ConsumerOutput(RecoveredNotebook) = <<"unknown", Missing>>
     /\ ConsumerSavings(RecoveredNotebook) = 0

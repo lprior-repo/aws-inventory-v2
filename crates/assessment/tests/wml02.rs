@@ -432,6 +432,34 @@ fn external_consumer_only_receives_successfully_assessed_priced_items()
 }
 
 #[test]
+fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn std::error::Error>> {
+    let check = CheckId::InactiveNotebook;
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-rate-0abc1234")?;
+    let finding = ml_finding(check, "notebook-rate-0abc1234", 1_000_000, 61, 202601)?;
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("monthly rate fixture finding missing"))?;
+
+    let error = monthly_evidence(
+        check,
+        finding_view,
+        one(&keys),
+        1_000_000,
+        "3",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )
+    .err()
+    .ok_or_else(|| std::io::Error::other("fractional USD-micro rate was accepted"))?;
+    assert_eq!(error, SavingsProjectionError::MonthlyQuantityNotEstablished);
+    Ok(())
+}
+
+#[test]
 fn finding_bound_consumer_rejects_active_usage_for_both_checks()
 -> Result<(), Box<dyn std::error::Error>> {
     for (check, kind, subject, spend, evidence_byte) in [
