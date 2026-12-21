@@ -478,6 +478,52 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks() {
 }
 
 #[test]
+fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
+    let check = CheckId::UnusedProvisionedBedrockThroughput;
+    let key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")
+        .expect("resource key");
+    let finding =
+        ml_finding(check, "bedrock-0abc1234", 50_000_000, 51, 202601).expect("Bedrock finding");
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys).expect("Bedrock view");
+    let safe = safe_ml_report(&view).expect("safe report");
+    let finding_view = view.findings().next().expect("finding view");
+    let valid = ml_signal(
+        check,
+        finding_view,
+        &keys[0],
+        50_000_000,
+        Some(0),
+        202601,
+        51,
+    );
+
+    let published = project_savings_row(&view, &safe, valid, 100).expect("valid Bedrock row");
+    assert!(published.contains("50.000000"));
+
+    let missing_usage = MlSignal {
+        evidence: MlEvidence {
+            observed_usage_events: None,
+            ..valid.evidence
+        },
+        ..valid
+    };
+    assert_eq!(
+        project_savings_row(&view, &safe, missing_usage, 100),
+        Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
+        )),
+        "missing Bedrock usage must reject publication immediately after success",
+    );
+
+    assert!(
+        project_savings_row(&view, &safe, valid, 100).is_ok(),
+        "a later valid Bedrock observation recovers through the consumer",
+    );
+}
+
+#[test]
 fn finding_bound_consumer_projects_notebook_and_bedrock() {
     let notebook_csv = project_observation(
         CheckId::InactiveNotebook,

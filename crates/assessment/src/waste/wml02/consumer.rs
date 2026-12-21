@@ -1,7 +1,6 @@
 //! Finding-bound projection of the WML02 classifier into the existing savings
 //! consumer. The classifier remains the sole source of eligibility and lookback
 //! price; monthly presentation requires separate source-bound monthly evidence.
-
 #[cfg(inventory_verus)]
 use super::{Classification, MlEvidence};
 #[cfg(inventory_verus)]
@@ -40,105 +39,113 @@ pub struct MonthlyEvidence {
 
 #[cfg(inventory_verus)]
 verus! {
-    impl MonthlyBoundary {
-        /// Closed projections keep native fields private while giving public
-        /// open specs a verified, non-opaque view of the datatype.
-        pub closed spec fn parts(self) -> (u16, u8, u8, u8, u8, u8) {
-            (self.year, self.month, self.day, self.hour, self.minute, self.second)
-        }
 
-        pub closed spec fn from_parts_spec(
-            year: u16,
-            month: u8,
-            day: u8,
-            hour: u8,
-            minute: u8,
-            second: u8,
-        ) -> Self {
-            Self { year, month, day, hour, minute, second }
-        }
-
-        pub(crate) proof fn from_parts_projections(
-            year: u16,
-            month: u8,
-            day: u8,
-            hour: u8,
-            minute: u8,
-            second: u8,
-        )
-            ensures Self::from_parts_spec(year, month, day, hour, minute, second).parts()
-                == (year, month, day, hour, minute, second),
-        {}
+impl MonthlyBoundary {
+    /// Closed projections keep native fields private while giving public
+    /// open specs a verified, non-opaque view of the datatype.
+    pub closed spec fn parts(self) -> (u16, u8, u8, u8, u8, u8) {
+        (self.year, self.month, self.day, self.hour, self.minute, self.second)
     }
 
-    impl MonthlyEvidence {
-        pub closed spec fn parts(
-            self,
-        ) -> (
-            [u8; 32],
-            u16,
-            u8,
-            MonthlyBoundary,
-            MonthlyBoundary,
-            i128,
-            i128,
-            [u8; 32],
-            usize,
-            [u8; 32],
-        ) {
-            (
-                self.deployed_resource_digest,
-                self.period_year,
-                self.period_month,
-                self.range_start,
-                self.range_end,
-                self.usage_rate_usd_micros,
-                self.monthly_spend_usd_micros,
-                self.source_checksum,
-                self.source_row_number,
-                self.source_row_digest,
-            )
-        }
+    pub closed spec fn from_parts_spec(
+        year: u16,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+    ) -> Self {
+        Self { year, month, day, hour, minute, second }
+    }
 
-        pub closed spec fn from_parts_spec(
-            deployed_resource_digest: [u8; 32],
-            period_year: u16,
-            period_month: u8,
-            range_start: MonthlyBoundary,
-            range_end: MonthlyBoundary,
-            usage_rate_usd_micros: i128,
-            monthly_spend_usd_micros: i128,
-            source_checksum: [u8; 32],
-            source_row_number: usize,
-            source_row_digest: [u8; 32],
-        ) -> Self {
-            Self {
-                deployed_resource_digest,
-                period_year,
-                period_month,
-                range_start,
-                range_end,
-                usage_rate_usd_micros,
-                monthly_spend_usd_micros,
-                source_checksum,
-                source_row_number,
-                source_row_digest,
-            }
-        }
+    pub(crate) proof fn from_parts_projections(
+        year: u16,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+    )
+        ensures
+            Self::from_parts_spec(year, month, day, hour, minute, second).parts() == (
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+            ),
+    {
+    }
+}
 
-        pub(crate) proof fn from_parts_projections(
-            deployed_resource_digest: [u8; 32],
-            period_year: u16,
-            period_month: u8,
-            range_start: MonthlyBoundary,
-            range_end: MonthlyBoundary,
-            usage_rate_usd_micros: i128,
-            monthly_spend_usd_micros: i128,
-            source_checksum: [u8; 32],
-            source_row_number: usize,
-            source_row_digest: [u8; 32],
+impl MonthlyEvidence {
+    pub closed spec fn parts(self) -> (
+        [u8; 32],
+        u16,
+        u8,
+        MonthlyBoundary,
+        MonthlyBoundary,
+        i128,
+        i128,
+        [u8; 32],
+        usize,
+        [u8; 32],
+    ) {
+        (
+            self.deployed_resource_digest,
+            self.period_year,
+            self.period_month,
+            self.range_start,
+            self.range_end,
+            self.usage_rate_usd_micros,
+            self.monthly_spend_usd_micros,
+            self.source_checksum,
+            self.source_row_number,
+            self.source_row_digest,
         )
-            ensures Self::from_parts_spec(
+    }
+
+    pub closed spec fn from_parts_spec(
+        deployed_resource_digest: [u8; 32],
+        period_year: u16,
+        period_month: u8,
+        range_start: MonthlyBoundary,
+        range_end: MonthlyBoundary,
+        usage_rate_usd_micros: i128,
+        monthly_spend_usd_micros: i128,
+        source_checksum: [u8; 32],
+        source_row_number: usize,
+        source_row_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            deployed_resource_digest,
+            period_year,
+            period_month,
+            range_start,
+            range_end,
+            usage_rate_usd_micros,
+            monthly_spend_usd_micros,
+            source_checksum,
+            source_row_number,
+            source_row_digest,
+        }
+    }
+
+    pub(crate) proof fn from_parts_projections(
+        deployed_resource_digest: [u8; 32],
+        period_year: u16,
+        period_month: u8,
+        range_start: MonthlyBoundary,
+        range_end: MonthlyBoundary,
+        usage_rate_usd_micros: i128,
+        monthly_spend_usd_micros: i128,
+        source_checksum: [u8; 32],
+        source_row_number: usize,
+        source_row_digest: [u8; 32],
+    )
+        ensures
+            Self::from_parts_spec(
                 deployed_resource_digest,
                 period_year,
                 period_month,
@@ -161,80 +168,69 @@ verus! {
                 source_row_number,
                 source_row_digest,
             ),
-        {}
-    }
-
-    pub open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
-        let parts = boundary.parts();
-        parts.0 > 0
-            && 1 <= parts.1 <= 12
-            && parts.2 == 1
-            && parts.3 == 0
-            && parts.4 == 0
-            && parts.5 == 0
-    }
-
-    /// The source range must be exactly [month start, next month start).
-    pub open spec fn monthly_range_valid_spec(monthly: MonthlyEvidence) -> bool {
-        let parts = monthly.parts();
-        let start = parts.3.parts();
-        let end = parts.4.parts();
-        monthly_boundary_valid_spec(parts.3)
-            && monthly_boundary_valid_spec(parts.4)
-            && start.0 == parts.1
-            && start.1 == parts.2
-            && if start.1 < 12 {
-                end.0 == start.0 && end.1 == start.1 + 1
-            } else {
-                start.0 < 9999 && end.0 == start.0 + 1 && end.1 == 1
-            }
-    }
-
-    /// The finding and classifier still bind the proven lookback amount. The
-    /// returned quantity comes only from independent, source-bound monthly
-    /// evidence; it need not equal the lookback or finding amount.
-    pub open spec fn priced_quantity(
-        classification: Classification,
-        evidence: MlEvidence,
-        finding_quantity: i128,
-        finding_period: u64,
-        monthly: Option<MonthlyEvidence>,
-    ) -> Option<i128> {
-        match (classification, monthly) {
-            (Classification::Priced { monthly_savings }, Some(monthly)) => {
-                let parts = monthly.parts();
-                match (evidence.committed_spend_usd_micros, evidence.deployed_resource_digest) {
-                    (Some(quantity), Some(digest)) => {
-                        if quantity > 0
-                            && monthly_savings == quantity
-                            && finding_quantity == monthly_savings
-                            && parts.1 <= 9999
-                            && 1 <= parts.2 <= 12
-                            && parts.8 > 0
-                            && parts.0 == digest
-                            && monthly_range_valid_spec(monthly)
-                            && parts.5 > 0
-                            && parts.6 > 0
-                            && parts.8 > 0
-                            && parts.7 != [0u8; 32]
-                            && parts.9 != [0u8; 32]
-                            && finding_period == (parts.1 as u64) * 100 + (parts.2 as u64)
-                        {
-                            Some(parts.6)
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+    {
     }
 }
 
+pub open spec fn finding_period_matches_spec(finding_period: u64, year: u16, month: u8) -> bool {
+    year > 0 && year <= 9999 && month > 0 && month <= 12 && finding_period == (year as u64) * 100
+        + (month as u64)
+}
+
+pub open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
+    let parts = boundary.parts();
+    parts.0 > 0 && parts.0 <= 9999 && 1 <= parts.1 <= 12 && parts.2 == 1 && parts.3 == 0 && parts.4
+        == 0 && parts.5 == 0
+}
+
+/// The source range must be exactly [month start, next month start).
+pub open spec fn monthly_range_valid_spec(monthly: MonthlyEvidence) -> bool {
+    let parts = monthly.parts();
+    let start = parts.3.parts();
+    let end = parts.4.parts();
+    monthly_boundary_valid_spec(parts.3) && monthly_boundary_valid_spec(parts.4) && start.0
+        == parts.1 && start.1 == parts.2 && if start.1 < 12 {
+        end.0 == start.0 && end.1 == start.1 + 1
+    } else {
+        start.0 < 9999 && end.0 == start.0 + 1 && end.1 == 1
+    }
+}
+
+/// The finding and classifier still bind the proven lookback amount. The
+/// returned quantity comes only from independent, source-bound monthly
+/// evidence; it need not equal the lookback or finding amount.
+pub open spec fn priced_quantity_spec(
+    classification: Classification,
+    evidence: MlEvidence,
+    finding_quantity: i128,
+    finding_period: u64,
+    monthly: Option<MonthlyEvidence>,
+) -> Option<i128> {
+    match (classification, monthly) {
+        (Classification::Priced { monthly_savings }, Some(monthly)) => {
+            let parts = monthly.parts();
+            match (evidence.committed_spend_usd_micros, evidence.deployed_resource_digest) {
+                (Some(quantity), Some(digest)) => {
+                    if quantity > 0 && monthly_savings == quantity && finding_quantity
+                        == monthly_savings && parts.1 <= 9999 && 1 <= parts.2 <= 12 && parts.8 > 0
+                        && parts.0 == digest && monthly_range_valid_spec(monthly) && parts.5 > 0
+                        && parts.6 > 0 && parts.8 > 0 && parts.7 != [0u8;32] && parts.9 != [0u8;32]
+                        && finding_period_matches_spec(finding_period, parts.1, parts.2) {
+                        Some(parts.6)
+                    } else {
+                        None
+                    }
+                },
+                _ => None,
+            }
+        },
+        _ => None,
+    }
+}
+
+} // verus!
 #[cfg(not(inventory_verus))]
-use super::{CheckId, Classification, MlEvidence, assess_batch};
+use super::{assess_batch, CheckId, Classification, MlEvidence};
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
@@ -245,8 +241,8 @@ use crate::finance::bill::BillFile;
 use crate::prices::p01::Currency;
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsRecommendationInput, encode_savings_csv,
+    encode_savings_csv, BillingPeriod, SavingsRecommendationInput, MAX_SAVINGS_CSV_OUTPUT_BYTES,
+    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
@@ -365,12 +361,15 @@ fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == finding_period_matches_spec(finding_period, year, month),
+))]
 fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
-    u64::from(year)
-        .checked_mul(100)
-        .and_then(|period| period.checked_add(u64::from(month)))
-        == Some(finding_period)
+    year > 0
+        && year <= 9999
+        && (1..=12).contains(&month)
+        && u64::from(year) * 100 + u64::from(month) == finding_period
 }
 
 #[cfg(not(inventory_verus))]
@@ -433,9 +432,13 @@ fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == monthly_boundary_valid_spec(boundary),
+))]
 fn boundary_valid(boundary: MonthlyBoundary) -> bool {
     boundary.year > 0
+        && boundary.year <= 9999
         && (1..=12).contains(&boundary.month)
         && boundary.day == 1
         && boundary.hour == 0
@@ -443,7 +446,10 @@ fn boundary_valid(boundary: MonthlyBoundary) -> bool {
         && boundary.second == 0
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == monthly_range_valid_spec(monthly),
+))]
 fn monthly_range_valid(monthly: MonthlyEvidence) -> bool {
     if !boundary_valid(monthly.range_start)
         || !boundary_valid(monthly.range_end)
@@ -621,9 +627,12 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
-/// Native executable linkage for the Verus contract above. This is used by the
-/// report boundary; it never reclassifies or trusts a caller-supplied amount.
-#[cfg(not(inventory_verus))]
+/// Executable quantity gate used by the report boundary and checked against
+/// the Verus specification; it never reclassifies or trusts a caller-supplied amount.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == priced_quantity_spec(classification, evidence, finding_quantity, finding_period, monthly),
+))]
 fn priced_quantity(
     classification: Classification,
     evidence: MlEvidence,

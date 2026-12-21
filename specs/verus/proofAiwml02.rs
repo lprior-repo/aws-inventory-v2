@@ -338,7 +338,8 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
     reveal(opt_nonneg_spec);
     reveal(bedrock_evidence);
     reveal(notebook_evidence);
-    reveal(consumer::priced_quantity);
+    reveal(consumer::priced_quantity_spec);
+    reveal(consumer::finding_period_matches_spec);
     reveal(consumer::monthly_range_valid_spec);
     reveal(consumer::monthly_boundary_valid_spec);
     reveal(monthly_witness_with_parts);
@@ -422,25 +423,34 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
     let evidence = notebook_evidence(12_340_000, Some(0));
     let valid = classify_spec(CheckId::InactiveNotebook, evidence, 100);
     let monthly = monthly_witness(12_340_000, 12_340_000);
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(monthly)) == Some(
-        12_340_000,
-    ));
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, None) == None);
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, Some(monthly))
+        == Some(12_340_000));
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, None) == None);
 
     // Monthly evidence is independent: a different true month amount and rate
     // are accepted rather than forced to equal lookback/finding spend.
     let distinct_monthly = monthly_witness(12_340_001, 7);
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(distinct_monthly))
-        == Some(12_340_001));
+    assert(consumer::priced_quantity_spec(
+        valid,
+        evidence,
+        12_340_000,
+        202601,
+        Some(distinct_monthly),
+    ) == Some(12_340_001));
 
     let adverse_evidence = notebook_evidence(12_340_000, None);
     let adverse = classify_spec(CheckId::InactiveNotebook, adverse_evidence, 100);
-    assert(consumer::priced_quantity(adverse, adverse_evidence, 12_340_000, 202601, Some(monthly))
-        == None);
+    assert(consumer::priced_quantity_spec(
+        adverse,
+        adverse_evidence,
+        12_340_000,
+        202601,
+        Some(monthly),
+    ) == None);
 
     let recovered_evidence = notebook_evidence(12_340_000, Some(0));
     let recovered = classify_spec(CheckId::InactiveNotebook, recovered_evidence, 100);
-    assert(consumer::priced_quantity(
+    assert(consumer::priced_quantity_spec(
         recovered,
         recovered_evidence,
         12_340_000,
@@ -449,7 +459,8 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
     ) == Some(12_340_000));
 
     let forged_quantity = classify_spec(CheckId::InactiveNotebook, evidence, 100);
-    assert(consumer::priced_quantity(forged_quantity, evidence, 1, 202601, Some(monthly)) == None);
+    assert(consumer::priced_quantity_spec(forged_quantity, evidence, 1, 202601, Some(monthly))
+        == None);
 
     let wrong_subject = monthly_witness_with_parts(
         DEPLOYED_DIGEST_8,
@@ -459,7 +470,7 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
         1,
         DEPLOYED_DIGEST_7,
     );
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(wrong_subject))
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, Some(wrong_subject))
         == None);
 
     let bad_range = monthly_witness_with_parts(
@@ -470,9 +481,11 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
         1,
         DEPLOYED_DIGEST_7,
     );
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(bad_range)) == None);
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, Some(bad_range))
+        == None);
     let zero_rate = monthly_witness(12_340_000, 0);
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(zero_rate)) == None);
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, Some(zero_rate))
+        == None);
     let no_source_row = monthly_witness_with_parts(
         DEPLOYED_DIGEST_7,
         12_340_000,
@@ -489,10 +502,16 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
         1,
         [0u8;32],
     );
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202602, Some(monthly)) == None);
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(zero_source_digest))
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202602, Some(monthly))
         == None);
-    assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(no_source_row))
+    assert(consumer::priced_quantity_spec(
+        valid,
+        evidence,
+        12_340_000,
+        202601,
+        Some(zero_source_digest),
+    ) == None);
+    assert(consumer::priced_quantity_spec(valid, evidence, 12_340_000, 202601, Some(no_source_row))
         == None);
 }
 

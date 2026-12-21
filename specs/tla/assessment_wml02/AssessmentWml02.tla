@@ -54,6 +54,9 @@ NoSpend == Base("inactive-notebook", "notebook",
                 Missing, 0, 744, FALSE)
 NoUsageObs == Base("inactive-notebook", "notebook",
                    12340000, Missing, 744, FALSE)
+BedrockNoUsageObs == [Bedrock EXCEPT !.observed_usage_events = Missing]
+BedrockNoMonthly == [Bedrock EXCEPT !.monthly_quantity = Missing,
+                      !.monthly_source_row_number = Missing]
 NoLookback == Base("bedrock-provisioned-throughput", "bedrock-throughput",
                    50000000, 0, Missing, FALSE)
 ZeroLookback == Base("inactive-notebook", "notebook",
@@ -113,7 +116,8 @@ AllInputs == {Bedrock, BedrockAtThreshold, BedrockBelowThreshold, Notebook, NoSp
               NoUsageObs, NoLookback, ZeroLookback, NoIdentity, Guarded, ActiveBedrock,
               ActiveNotebook, WrongKind, CrossKind, AdverseNotebook, MismatchedDigestNotebook,
               NoMonthlyNotebook, WrongMonthlySubjectNotebook, BadMonthlyRangeNotebook,
-              ZeroMonthlyRateNotebook, RecoveredNotebook, ForgedRecovery, RepeatAdverse}
+              ZeroMonthlyRateNotebook, RecoveredNotebook, ForgedRecovery, RepeatAdverse,
+              BedrockNoUsageObs, BedrockNoMonthly}
 Calls == CASE Scenario = "happy" -> <<Bedrock, Notebook>>
          [] Scenario = "failure" ->
              <<Bedrock, NoUsageObs, NoSpend, NoLookback, ZeroLookback, NoIdentity,
@@ -122,7 +126,8 @@ Calls == CASE Scenario = "happy" -> <<Bedrock, Notebook>>
          [] Scenario = "adverse" ->
              <<Notebook, MismatchedDigestNotebook, RecoveredNotebook, AdverseNotebook,
                ForgedRecovery, RepeatAdverse, WrongMonthlySubjectNotebook,
-               BadMonthlyRangeNotebook, ZeroMonthlyRateNotebook, NoMonthlyNotebook>>
+               BadMonthlyRangeNotebook, ZeroMonthlyRateNotebook, NoMonthlyNotebook,
+               Bedrock, BedrockNoUsageObs, BedrockNoMonthly, Bedrock>>
          [] Scenario = "boundary" -> <<BedrockAtThreshold, BedrockBelowThreshold>>
 CallLimit == Len(Calls)
 
@@ -417,7 +422,25 @@ AdverseWitness ==
     /\ Scenario = "adverse"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 10
+    /\ Len(history) = 14
+    /\ history[11] = Result(Bedrock)
+    /\ history[11].classification = "priced"
+    /\ Publishable(Bedrock)
+    /\ publication = <<50000000>>
+    /\ history[12] = Result(BedrockNoUsageObs)
+    /\ history[12].classification = "not-assessed"
+    /\ history[12].savings = 0
+    /\ ConsumerResult(BedrockNoUsageObs) = NoResult
+    /\ history[13] = Result(BedrockNoMonthly)
+    /\ history[13].classification = "priced"
+    /\ ~Publishable(BedrockNoMonthly)
+    /\ ConsumerResult(BedrockNoMonthly) = NoResult
+    /\ history[14] = Result(Bedrock)
+    /\ history[14].classification = "priced"
+    /\ ConsumerResult(Bedrock) = Result(Bedrock)
+    /\ public_result = history[14]
+    /\ consumer_result = Result(Bedrock)
+    /\ publication = <<50000000>>
     /\ history[1] = Result(Notebook)
     /\ history[1].classification = "priced"
     /\ history[2] = Result(MismatchedDigestNotebook)
@@ -439,6 +462,9 @@ AdverseWitness ==
     /\ ~Bound(ForgedRecovery)
     /\ ConsumerResult(ForgedRecovery) = NoResult
     /\ ConsumerSavings(ForgedRecovery) = 0
+    /\ Classify(BedrockNoUsageObs) = "not-assessed"
+    /\ ConsumerResult(BedrockNoUsageObs) = NoResult
+    /\ ConsumerSavings(BedrockNoUsageObs) = 0
     /\ history[6] = Result(RepeatAdverse)
     /\ history[6].classification = "not-assessed"
     /\ history[7] = Result(WrongMonthlySubjectNotebook)
@@ -453,9 +479,25 @@ AdverseWitness ==
     /\ history[10] = Result(NoMonthlyNotebook)
     /\ ~Publishable(NoMonthlyNotebook)
     /\ ConsumerResult(NoMonthlyNotebook) = NoResult
-    /\ public_result = history[10]
-    /\ consumer_result = NoResult
+    /\ history[11] = Result(Bedrock)
+    /\ history[11].classification = "priced"
+    /\ Publishable(Bedrock)
+    /\ publication = <<50000000>>
+    /\ history[12] = Result(BedrockNoUsageObs)
+    /\ history[12].classification = "not-assessed"
+    /\ history[12].savings = 0
+    /\ ConsumerResult(BedrockNoUsageObs) = NoResult
+    /\ history[13] = Result(BedrockNoMonthly)
+    /\ history[13].classification = "priced"
+    /\ ~Publishable(BedrockNoMonthly)
+    /\ ConsumerResult(BedrockNoMonthly) = NoResult
     /\ publication = <<>>
+    /\ history[14] = Result(Bedrock)
+    /\ history[14].classification = "priced"
+    /\ ConsumerResult(Bedrock) = Result(Bedrock)
+    /\ public_result = history[14]
+    /\ consumer_result = Result(Bedrock)
+    /\ publication = <<50000000>>
 
 BoundaryWitness ==
     /\ Scenario = "boundary"
