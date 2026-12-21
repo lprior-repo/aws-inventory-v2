@@ -6,6 +6,7 @@ use vstd::prelude::*;
 use ws305::amount::{
     exact_classification, priced_amount_micros_from_classification, PricedAmountError,
 };
+use ws305::monthly_usage_numerator;
 use ws305::*;
 
 verus! {
@@ -48,6 +49,41 @@ fn witness_runtime_fixture_component_prices_reach_current_classification() {
     );
     assert(replication_outcome == Classification::Priced { monthly_cents: 123 });
     assert(priced_amount_micros_from_classification(replication_outcome) == Ok(Some(1_230_000)));
+}
+
+fn witness_transition_interval_normalization_matches_monthly_result() {
+    let observation_days: i128 = 365;
+    let observed_usage_numerator: i128 = 12167;
+    let storage_savings_cents: i128 = 5;
+    let normalized_numerator = monthly_usage_numerator(observed_usage_numerator);
+    let monthly_usage_cents = match normalized_numerator {
+        Some(numerator) => numerator / observation_days,
+        None => 0,
+    };
+    assert(normalized_numerator == Some(365010));
+    assert(monthly_usage_numerator(i128::MAX) == None);
+    assert(monthly_usage_cents == 1000);
+    let monthly_cents = monthly_usage_cents - storage_savings_cents;
+    assert(monthly_cents == 995);
+
+    let evidence = BucketEvidence {
+        transition_rule: TransitionRule::Observed,
+        small_object_gib: Some(100),
+        oldest_small_object_age_days: Some(45),
+        replication: ReplicationConfig::NotConfigured,
+        replication_scope: None,
+        cleanup_protected: false,
+        retention_active: false,
+        destination_gib: None,
+        days_unused: None,
+    };
+    let outcome = exact_classification(
+        CheckId::SmallObjectTransitionOverhead,
+        evidence,
+        monthly_cents,
+    );
+    assert(outcome == Classification::Priced { monthly_cents: 995 });
+    assert(priced_amount_micros_from_classification(outcome) == Ok(Some(9_950_000)));
 }
 
 fn witness_transition_priced() {
@@ -250,6 +286,7 @@ fn witness_lookback_has_no_savings() {
 
 fn main() {
     witness_runtime_fixture_component_prices_reach_current_classification();
+    witness_transition_interval_normalization_matches_monthly_result();
     witness_transition_priced();
     witness_replication_priced();
     witness_zero_quantity_componentized_charge_is_priced();

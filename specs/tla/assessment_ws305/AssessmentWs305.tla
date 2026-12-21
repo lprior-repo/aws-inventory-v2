@@ -2,33 +2,41 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery"}
+Scenarios == {"happy", "failure", "edge", "recovery", "replication-recovery"}
 ASSUME Scenario \in Scenarios
 
 Ids == {"transition", "replication"}
 Outcomes == {"priced", "below", "unknown", "ineligible"}
-Amounts == {0, 99, 100, 250, 300}
+Amounts == {0, 99, 100, 123, 250, 300, 995}
 
-Input(id, outcome, amount, complete, evidence, remediation) ==
+Input(id, outcome, amount, complete, evidence, remediation, usageCharge, observationDays, storageSavings) ==
     [id |-> id, outcome |-> outcome, amount |-> amount, complete |-> complete,
-     evidence |-> evidence, remediation |-> remediation]
-TransitionGood == Input("transition", "priced", 300, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition")
-ReplicationGood == Input("replication", "priced", 250, TRUE, "replication-only-destination-GiB", "remove-unused-destination")
-TransitionMissing == Input("transition", "unknown", 0, FALSE, "missing-small-object-GiB", "none")
-ReplicationMissingInterval == Input("replication", "unknown", 0, FALSE, "missing-inactivity-interval", "none")
-ReplicationMissingScope == Input("replication", "unknown", 0, FALSE, "missing-dependency-scope", "none")
-TransitionBoundary == Input("transition", "priced", 100, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition")
-TransitionBelow == Input("transition", "below", 99, TRUE, "transitioned-small-object-GiB", "none")
+     evidence |-> evidence, remediation |-> remediation, usageCharge |-> usageCharge,
+     observationDays |-> observationDays, storageSavings |-> storageSavings]
+TransitionGood == Input("transition", "priced", 995, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition", 12167, 365, 5)
+ReplicationGood == Input("replication", "priced", 123, TRUE, "replication-only-destination-GiB", "remove-unused-destination", 0, 0, 0)
+TransitionMissing == Input("transition", "unknown", 0, FALSE, "missing-small-object-GiB", "none", 0, 0, 0)
+ReplicationMissingInterval == Input("replication", "unknown", 0, FALSE, "missing-inactivity-interval", "none", 0, 0, 0)
+ReplicationMissingScope == Input("replication", "unknown", 0, FALSE, "missing-dependency-scope", "none", 0, 0, 0)
+TransitionBoundary == Input("transition", "priced", 100, TRUE, "transitioned-small-object-GiB", "remove-small-object-transition", 100, 30, 0)
+TransitionBelow == Input("transition", "below", 99, TRUE, "transitioned-small-object-GiB", "none", 99, 30, 0)
 Inputs == {TransitionGood, ReplicationGood, TransitionMissing, ReplicationMissingInterval,
            ReplicationMissingScope, TransitionBoundary, TransitionBelow}
 Calls == CASE Scenario = "happy" -> <<TransitionGood, ReplicationGood>>
           [] Scenario = "failure" -> <<TransitionGood, ReplicationMissingScope>>
           [] Scenario = "edge" -> <<TransitionBoundary, TransitionBelow>>
           [] Scenario = "recovery" -> <<TransitionGood, TransitionMissing, TransitionGood>>
+          [] Scenario = "replication-recovery" -> <<ReplicationGood, ReplicationMissingScope, ReplicationGood>>
 CallLimit == Len(Calls)
 NoCurrent == [id |-> "", outcome |-> "unknown", amount |-> 0, complete |-> FALSE,
-              evidence |-> "none", remediation |-> "none"]
-Published(input) == IF input.complete /\ input.outcome = "priced" THEN input.amount ELSE 0
+              evidence |-> "none", remediation |-> "none", usageCharge |-> 0,
+              observationDays |-> 0, storageSavings |-> 0]
+TransitionMonthly(input) ==
+    ((input.usageCharge * 30) \div input.observationDays) - input.storageSavings
+Published(input) ==
+    IF input.complete /\ input.outcome = "priced"
+    THEN IF input.id = "transition" THEN TransitionMonthly(input) ELSE input.amount
+    ELSE 0
 
 VARIABLES phase, call, current, consumer, history, publication, publicationHistory, duplicates
 vars == <<phase, call, current, consumer, history, publication, publicationHistory, duplicates>>
@@ -89,9 +97,19 @@ CheckIsolation ==
     /\ TransitionGood.id # ReplicationGood.id
     /\ TransitionGood.evidence # ReplicationGood.evidence
     /\ TransitionGood.remediation # ReplicationGood.remediation
-    /\ Published(TransitionGood) = 300
-    /\ Published(ReplicationGood) = 250
+    /\ Published(TransitionGood) = 995
+    /\ Published(ReplicationGood) = 123
     /\ TransitionGood.outcome = "priced" /\ ReplicationGood.outcome = "priced"
+    /\ ((TransitionGood.usageCharge * 30) \div TransitionGood.observationDays)
+        - TransitionGood.storageSavings = TransitionGood.amount
+
+NoAnnualUndercharge ==
+    /\ TransitionGood.observationDays = 365
+    /\ TransitionGood.usageCharge = 12167
+    /\ TransitionGood.storageSavings = 5
+    /\ TransitionMonthly(TransitionGood) = 995
+    /\ Published(TransitionGood) = 995
+    /\ (TransitionGood.amount = TransitionMonthly(TransitionGood))
 
 ThresholdAndUnknown ==
     /\ Published(TransitionBoundary) = 100
@@ -106,7 +124,7 @@ ThresholdAndUnknown ==
 
 NoUnverifiedPublication ==
     /\ (current.outcome # "priced" => publication = 0)
-    /\ (current.outcome = "priced" => publication = current.amount)
+    /\ (current.outcome = "priced" => publication = Published(current))
     /\ (consumer = current)
     /\ (current.complete = FALSE => current.outcome = "unknown")
     /\ (current.outcome = "unknown" => current.remediation = "none")
@@ -134,7 +152,7 @@ NotReachedHappy ==
     ~(/\ Scenario = "happy" /\ phase = "done" /\ Len(history) = 2
       /\ history[1] = TransitionGood /\ history[2] = ReplicationGood
       /\ current = ReplicationGood /\ consumer = ReplicationGood
-      /\ publication = 250)
+      /\ publication = 123)
 NotReachedFailure ==
     ~(/\ Scenario = "failure" /\ phase = "done" /\ Len(history) = 2
       /\ history[1] = TransitionGood /\ history[2] = ReplicationMissingScope
@@ -148,6 +166,12 @@ NotReachedRecovery ==
     ~(/\ Scenario = "recovery" /\ phase = "done" /\ Len(history) = 3
       /\ history[1] = TransitionGood /\ history[2] = TransitionMissing
       /\ history[3] = TransitionGood
-      /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 300
-      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 300)
+      /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 995
+      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 995)
+NotReachedReplicationRecovery ==
+    ~(/\ Scenario = "replication-recovery" /\ phase = "done" /\ Len(history) = 3
+      /\ history[1] = ReplicationGood /\ history[2] = ReplicationMissingScope
+      /\ history[3] = ReplicationGood
+      /\ current = ReplicationGood /\ consumer = ReplicationGood /\ publication = 123
+      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 123)
 ====

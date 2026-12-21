@@ -32,6 +32,15 @@ pub open spec fn policy_for_spec(check: CheckId) -> CheckPolicy {
     }
 }
 
+pub open spec fn monthly_usage_numerator_spec(observed_numerator: int) -> Option<int> {
+    let normalized = observed_numerator * 30;
+    if i128::MIN as int <= normalized && normalized <= i128::MAX as int {
+        Some(normalized)
+    } else {
+        None
+    }
+}
+
 pub open spec fn quantities_valid(ev: BucketEvidence) -> bool {
     (match ev.small_object_gib { Some(value) => value >= 0, None => true })
         && (match ev.oldest_small_object_age_days { Some(value) => value >= 0, None => true })
@@ -370,14 +379,49 @@ pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     }
 }
 
+/// Normalize the numerator of an observed usage charge to the documented
+/// 30-day billing month; the caller retains its checked rational denominator.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == monthly_usage_numerator_spec(observed_numerator as int)))]
+pub(crate) fn monthly_usage_numerator(observed_numerator: i128) -> Option<i128> {
+    match observed_numerator.checked_mul(30) {
+        Some(normalized) => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert((observed_numerator as int) * 30 == normalized as int);
+                assert(i128::MIN as int <= (observed_numerator as int) * 30);
+                assert((observed_numerator as int) * 30 <= i128::MAX as int);
+            }
+            Some(normalized)
+        }
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert((observed_numerator as int) * 30 < i128::MIN as int
+                    || (observed_numerator as int) * 30 > i128::MAX as int);
+            }
+            None
+        }
+    }
+}
+
 /// Every proven quantity must be non-negative; absent means unknown, not zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if quantities_valid(ev) { Ok(()) } else { Err(NotAssessedReason::InvalidQuantity) }))]
 fn validate_quantities(ev: BucketEvidence) -> Result<(), NotAssessedReason> {
-    let invalid = match ev.small_object_gib { Some(value) => value < 0, None => false }
-        || match ev.oldest_small_object_age_days { Some(value) => value < 0, None => false }
-        || match ev.destination_gib { Some(value) => value < 0, None => false }
-        || match ev.days_unused { Some(value) => value < 0, None => false };
+    let invalid = match ev.small_object_gib {
+        Some(value) => value < 0,
+        None => false,
+    } || match ev.oldest_small_object_age_days {
+        Some(value) => value < 0,
+        None => false,
+    } || match ev.destination_gib {
+        Some(value) => value < 0,
+        None => false,
+    } || match ev.days_unused {
+        Some(value) => value < 0,
+        None => false,
+    };
     if invalid {
         Err(NotAssessedReason::InvalidQuantity)
     } else {
@@ -452,9 +496,13 @@ pub fn destination_waste_cents(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(amount as int, threshold as int)))]
 pub fn threshold_classification(amount: i128, threshold: i128) -> Classification {
     if amount > 0 && amount >= threshold {
-        Classification::Priced { monthly_cents: amount }
+        Classification::Priced {
+            monthly_cents: amount,
+        }
     } else {
-        Classification::BelowThreshold { delta_cents: amount }
+        Classification::BelowThreshold {
+            delta_cents: amount,
+        }
     }
 }
 
@@ -488,7 +536,10 @@ pub fn classify_with_policy(
             proof! {
                 assert(check == CheckId::SmallObjectTransitionOverhead);
             }
-            if ev.transition_rule != TransitionRule::Observed || ev.cleanup_protected || ev.retention_active {
+            if ev.transition_rule != TransitionRule::Observed
+                || ev.cleanup_protected
+                || ev.retention_active
+            {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(classify_spec(check, ev, rates, policy) == Classification::NotEligible) by {
@@ -664,8 +715,12 @@ pub fn classify(check: CheckId, ev: BucketEvidence, rates: RateTable) -> Classif
 pub fn cleanup_guidance(classification: Classification, check: CheckId) -> Option<Remediation> {
     match classification {
         Classification::Priced { .. } => match check {
-            CheckId::SmallObjectTransitionOverhead => Some(Remediation::RemoveSmallObjectTransitionRule),
-            CheckId::UnusedReplicationDestination => Some(Remediation::RemoveUnusedReplicationDestination),
+            CheckId::SmallObjectTransitionOverhead => {
+                Some(Remediation::RemoveSmallObjectTransitionRule)
+            }
+            CheckId::UnusedReplicationDestination => {
+                Some(Remediation::RemoveUnusedReplicationDestination)
+            }
         },
         _ => None,
     }

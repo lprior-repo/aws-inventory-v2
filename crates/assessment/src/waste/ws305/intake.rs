@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use super::{
     BucketEvidence, CheckId, Classification,
     amount::{PricedAmountError, exact_classification, priced_amount_micros_from_classification},
+    monthly_usage_numerator,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
@@ -753,13 +754,13 @@ fn transition_monthly_cents(
             .filter(|days| *days > 0)
             .ok_or(BucketIntakeError::IncompletePriceComponents)?,
     );
-    let monthly_usage_charge = request_charge
-        .checked_add(retrieval_charge)?
-        .checked_mul(30)?
-        .checked_div(observation_days)?;
-    monthly_usage_charge
-        .checked_sub(storage_savings)?
-        .round()
+    let observed_usage_charge = request_charge.checked_add(retrieval_charge)?;
+    let monthly_numerator = monthly_usage_numerator(observed_usage_charge.numerator)
+        .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+    let monthly_usage_charge =
+        ChargeFraction::new(monthly_numerator, observed_usage_charge.denominator)?
+            .checked_div(observation_days)?;
+    monthly_usage_charge.checked_sub(storage_savings)?.round()
 }
 
 #[derive(Clone, Copy)]
