@@ -101,11 +101,7 @@ fn is_current(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
 }
 
 fn expected_check(row: BoundDeployedDb<'_>) -> Option<CheckId> {
-    match row.deployed.lifecycle {
-        super::Lifecycle::Available => Some(CheckId::UnmatchedReservedDb),
-        super::Lifecycle::Stopped => Some(CheckId::StoppedRetainedCapacity),
-        super::Lifecycle::Other => None,
-    }
+    super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
 }
 
 fn validate_binding(view: &AssessmentView<'_>, row: BoundDeployedDb<'_>) -> bool {
@@ -175,7 +171,8 @@ pub fn assess_report<'view>(
         let finding = unique
             .iter()
             .find(|row| {
-                expected_check(**row) == Some(check) && row.deployed.subject == result.subject
+                super::decision::report_check_matches(row.deployed.lifecycle, check)
+                    && row.deployed.subject == result.subject
             })
             .map(|row| row.finding)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
@@ -348,6 +345,11 @@ pub(super) mod tests {
             }),
         )?;
         assert_eq!(accepted.items().len(), 2);
+        assert_eq!(accepted.items()[0].check(), CheckId::UnmatchedReservedDb);
+        assert_eq!(
+            accepted.items()[1].check(),
+            CheckId::StoppedRetainedCapacity
+        );
         assert_eq!(
             accepted.items()[0]
                 .finding()
