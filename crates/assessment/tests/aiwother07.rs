@@ -5,6 +5,9 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+use proptest::test_runner::ProptestConfig;
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
 };
@@ -17,7 +20,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother07::{
     CheckId, Classification, DependencyStatus, EvidenceProvenanceInput, Exclusion,
     NotAssessedReason, OtherEvidence, RecommendationError, ResourceKind,
-    batch_recommendation_inputs, consume_batch, prepare_subject,
+    batch_recommendation_inputs, consume_batch, prepare_subject, row_for, threshold_classification,
 };
 use inventory_assessment::waste::wother07::{assessment_view, recommendation_input};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -298,6 +301,101 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
         }
     }
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1A0_0701),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn policy_batch_identity_and_threshold_match_independent_oracle(
+        signal in 0_i128..=2,
+        region_id in 1_i128..=100,
+        threshold_delta in -2_i128..=2,
+    ) {
+        for check in [
+            CheckId::IdleMemoryDbCluster,
+            CheckId::UnusedRoute53HealthCheck,
+        ] {
+            let threshold = row_for(check).savings_threshold_cents;
+            let cost = threshold + threshold_delta;
+            let expected_threshold = if cost > 0 && cost >= threshold {
+                Classification::Priced { monthly_savings: cost }
+            } else {
+                Classification::BelowThreshold { monthly_cost_cents: cost }
+            };
+            prop_assert_eq!(threshold_classification(cost, threshold), expected_threshold);
+
+            let expected_other_region = if check == CheckId::IdleMemoryDbCluster {
+                CheckId::UnusedRoute53HealthCheck
+            } else {
+                CheckId::IdleMemoryDbCluster
+            };
+            let evidence = OtherEvidence {
+                subject_id: 42,
+                region_id,
+                inventory_key: None,
+                kind: check.kind(),
+                observed_signal: Some(signal),
+                lookback_days: Some(if check == CheckId::UnusedRoute53HealthCheck {
+                    7
+                } else {
+                    14
+                }),
+                dependency_scope: Some(DependencyStatus::Complete),
+                monthly_cost_cents: Some(cost),
+                exclusion: None,
+            };
+            let expected = if signal == 0 {
+                Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+            } else {
+                Classification::NotIdle { observed_signal: signal }
+            };
+            let other_region = OtherEvidence {
+                region_id: region_id + 100,
+                ..evidence.clone()
+            };
+            let batch = consume_batch(
+                check,
+                &[evidence.clone(), evidence.clone(), other_region.clone()],
+            ).map_err(|error| TestCaseError::fail(format!("batch failed: {error:?}")))?;
+            prop_assert_eq!(batch.len(), 2);
+            prop_assert_eq!(batch[0].check_id, check.as_str());
+            prop_assert_eq!(batch[0].subject_id, evidence.subject_id);
+            prop_assert_eq!(batch[0].region_id, evidence.region_id);
+            prop_assert_eq!(batch[0].classification, expected);
+            prop_assert_eq!(batch[1].check_id, check.as_str());
+            prop_assert_eq!(batch[1].subject_id, evidence.subject_id);
+            prop_assert_eq!(batch[1].region_id, other_region.region_id);
+            prop_assert_eq!(batch[1].classification, expected);
+
+            let wrong_policy = consume_batch(expected_other_region, &[evidence.clone()])
+                .map_err(|error| TestCaseError::fail(format!("wrong policy batch failed: {error:?}")))?;
+            prop_assert_eq!(wrong_policy.len(), 1);
+            prop_assert_eq!(wrong_policy[0].check_id, expected_other_region.as_str());
+            prop_assert_eq!(wrong_policy[0].classification, Classification::NotEligible);
+            prop_assert_eq!(wrong_policy[0].monthly_savings_cents(), 0);
+            prop_assert_eq!(wrong_policy[0].cleanup_guidance(), None);
+
+            let conflict = OtherEvidence {
+                observed_signal: Some(if signal == 0 { 1 } else { 0 }),
+                ..evidence.clone()
+            };
+            let conflicted = consume_batch(check, &[evidence.clone(), conflict])
+                .map_err(|error| TestCaseError::fail(format!("conflicting batch failed: {error:?}")))?;
+            prop_assert_eq!(conflicted.len(), 1);
+            prop_assert_eq!(conflicted[0].check_id, check.as_str());
+            prop_assert_eq!(
+                conflicted[0].classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            );
+            prop_assert_eq!(conflicted[0].monthly_savings_cents(), 0);
+            prop_assert_eq!(conflicted[0].cleanup_guidance(), None);
+        }
+    }
 }
 
 #[test]
