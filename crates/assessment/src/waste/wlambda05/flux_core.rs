@@ -41,7 +41,13 @@ fn checked_difference(left: i128, right: i128) -> Option<i128> {
         arm: i128{arm >= 0
             && i128::MIN <= (duration * share) * (x86 - arm)
             && (duration * share) * (x86 - arm) <= i128::MAX}
-    ) -> Option<i128[duration * share * (x86 - arm) / 10_000]>[true])
+    ) -> Option<i128[
+        if duration * share * (x86 - arm) >= 0 {
+            duration * share * (x86 - arm) / 10_000
+        } else {
+            0 - ((0 - (duration * share * (x86 - arm))) / 10_000)
+        }
+    ]>[true])
 )]
 pub(super) fn architecture_delta_micros(
     duration: i128,
@@ -52,5 +58,16 @@ pub(super) fn architecture_delta_micros(
     let partial = checked_product(duration, share)?;
     let spread = checked_difference(x86, arm)?;
     let raw = checked_product(partial, spread)?;
-    Some(raw / 10_000)
+    let micros = if raw >= 0 {
+        raw / 10_000
+    } else if raw == i128::MIN {
+        // (-i128::MIN) is unrepresentable; divide MAX and account for the
+        // one-unit magnitude difference without overflowing.
+        let quotient = i128::MAX / 10_000;
+        let increment = if i128::MAX % 10_000 == 9_999 { 1 } else { 0 };
+        -(quotient + increment)
+    } else {
+        -((-raw) / 10_000)
+    };
+    Some(micros)
 }

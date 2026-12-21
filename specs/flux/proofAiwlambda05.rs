@@ -20,7 +20,13 @@ pub fn alias_age_policy(age: i128, threshold: i128, retention: i128) -> bool {
     arm: i128{arm >= 0
         && i128::MIN <= (duration * share) * (x86 - arm)
         && (duration * share) * (x86 - arm) <= i128::MAX}
-) -> Option<i128[duration * share * (x86 - arm) / 10_000]>[true])]
+) -> Option<i128[
+    if duration * share * (x86 - arm) >= 0 {
+        duration * share * (x86 - arm) / 10_000
+    } else {
+        0 - ((0 - (duration * share * (x86 - arm))) / 10_000)
+    }
+]>[true])]
 pub fn architecture_delta_production(
     duration: i128,
     share: i128,
@@ -30,11 +36,20 @@ pub fn architecture_delta_production(
     lambda_flux_core::architecture_delta_micros(duration, share, x86, arm)
 }
 
+/// Rust signed division truncates toward zero; SMT division of a negative
+/// numerator must not turn the production `-1 / 10_000 == 0` result into `-1`.
+#[flux::sig(fn() -> bool[true])]
+pub fn negative_fraction_truncates_toward_zero() -> bool {
+    match architecture_delta_production(1, 1, 0, 1) {
+        Some(value) => value == 0,
+        None => false,
+    }
+}
+
 #[flux::sig(fn() -> bool[true])]
 pub fn shares_at_both_bounds_are_admitted() -> bool {
     architecture_share_policy(0) && architecture_share_policy(10_000)
 }
-
 
 #[flux::sig(fn() -> bool[false])]
 pub fn share_above_basis_point_scale_is_rejected() -> bool {
