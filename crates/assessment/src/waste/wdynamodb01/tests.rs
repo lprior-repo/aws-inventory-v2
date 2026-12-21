@@ -1241,6 +1241,21 @@ fn retention_lookback_boundary_blocks_guidance() {
         ),
         Classification::NotEligible
     );
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            {
+                let mut evidence = index_ev(true, 0, 200, 30);
+                evidence.read_capacity_unit_hours = Some(200);
+                evidence
+            },
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 200
+        }
+    );
 }
 
 #[test]
@@ -1361,6 +1376,97 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
+}
+
+#[test]
+fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+
+    for (quantity, expected) in [
+        (99, Classification::BelowThreshold { monthly_cost: 99 }),
+        (100, Classification::Priced { monthly_savings: 100 }),
+        (101, Classification::Priced { monthly_savings: 101 }),
+    ] {
+        let input = index_input("tb-0indexbound", quantity);
+        let request = DynamoDbRequest {
+            inputs: vec![input.clone(), input.clone()],
+            rates,
+            policy,
+        };
+        let assessment = assess_authoritative(&request);
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.items()[0].check, CheckId::UnusedSecondaryIndex);
+        assert_eq!(assessment.items()[0].binding.stable_id, input.binding.stable_id);
+        assert_eq!(
+            assessment.items()[0].binding.evidence_reference,
+            input.binding.evidence_reference
+        );
+        assert_eq!(assessment.items()[0].evidence, input.evidence);
+        assert_eq!(assessment.items()[0].classification, expected);
+        if quantity == 100 {
+            assert_eq!(assessment.publication().len(), 1);
+            assert_eq!(assessment.priced_total_monthly_savings(), 100);
+        }
+    }
+
+    let valid = index_input("tb-0indexrecovery", 200);
+    let accepted = assess_authoritative(&request(vec![valid.clone()], rates));
+    assert_eq!(accepted.items().len(), 1);
+    assert_eq!(accepted.publication().len(), 1);
+    assert_eq!(accepted.items()[0].check, CheckId::UnusedSecondaryIndex);
+    assert_eq!(
+        accepted.items()[0].binding.evidence_reference,
+        valid.binding.evidence_reference
+    );
+    assert_eq!(
+        accepted.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 200
+        }
+    );
+
+    let mut rejected = valid.clone();
+    rejected.evidence.table_read_units = None;
+    rejected.binding = dynamodb_binding(
+        CheckId::UnusedSecondaryIndex,
+        "AWS::DynamoDB::Table",
+        "tb-0indexrecovery",
+        "cur://dynamodb",
+        20,
+        &mut rejected.evidence,
+    );
+    let rejected = assess_authoritative(&request(vec![rejected], rates));
+    assert_eq!(rejected.items().len(), 1);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
+    );
+
+    let mut active = valid.clone();
+    active.evidence.observed_read_units = Some(1);
+    active.binding = dynamodb_binding(
+        CheckId::UnusedSecondaryIndex,
+        "AWS::DynamoDB::Table",
+        "tb-0indexrecovery",
+        "cur://dynamodb",
+        20,
+        &mut active.evidence,
+    );
+    let active = assess_authoritative(&request(vec![active], rates));
+    assert_eq!(active.items()[0].classification, Classification::NotEligible);
+    assert!(active.publication().is_empty());
+
+    let recovered = assess_authoritative(&request(vec![valid.clone()], rates));
+    assert_eq!(recovered.items().len(), 1);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(
+        recovered.items()[0].binding.evidence_reference,
+        valid.binding.evidence_reference
+    );
+    assert_eq!(recovered.priced_total_monthly_savings(), 200);
 }
 
 #[test]
