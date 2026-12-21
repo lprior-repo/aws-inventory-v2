@@ -423,6 +423,24 @@ mod tests {
                 super::super::decision::NotAssessedReason::MissingInstanceType,
             ))),
         );
+        let missing_oversized_meter_scope = EndpointEvidence {
+            source: None,
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                missing_oversized_meter_scope,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                super::super::decision::NotAssessedReason::MissingSignalSource,
+            ))),
+        );
         assert_eq!(
             project_savings_batch(
                 &view,
