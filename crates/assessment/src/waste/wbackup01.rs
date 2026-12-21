@@ -1679,17 +1679,26 @@ pub fn savings_recommendation<'a>(
         period,
     )
     .map_err(|_| ProjectionRejection::InvalidTerms)?;
-    check_pricing_join(finding_view.finding(), result, amount)?;
+    check_pricing_join(finding_view, result, amount)?;
     Ok(recommendation)
+}
+
+#[cfg(not(inventory_verus))]
+fn expected_resource_kind(id: CheckId) -> &'static str {
+    match id {
+        CheckId::OldManualDbSnapshot => "AWS::RDS::DBSnapshot",
+        CheckId::UnreferencedEbsSnapshot => "AWS::EC2::Snapshot",
+    }
 }
 
 /// The result must be a waste finding bound to the finding's exact rule and
 /// subject identity before any pricing can join it.
 #[cfg(not(inventory_verus))]
 fn check_disposition_binding(
-    finding: &crate::evidence::fact::Finding,
+    finding_view: crate::evidence::view::FindingView<'_>,
     result: &CheckResult,
 ) -> Result<(), ProjectionRejection> {
+    let finding = finding_view.finding();
     let is_current_waste = matches!(
         result.disposition,
         Disposition::Finding {
@@ -1711,6 +1720,9 @@ fn check_disposition_binding(
     if finding.subject_key() != result.evidence.snapshot_id.as_bytes()
         || finding.rule_id() != result.id.as_str().as_bytes()
     {
+        return Err(ProjectionRejection::SubjectIdentityMismatch);
+    }
+    if finding_view.resource().kind.as_str() != expected_resource_kind(result.id) {
         return Err(ProjectionRejection::SubjectIdentityMismatch);
     }
     let provenance = finding.selected_provenance();
@@ -1748,12 +1760,12 @@ fn check_finding_proven_pricing_basis(
 /// Only an explicit unpriced projection can therefore be emitted.
 #[cfg(not(inventory_verus))]
 fn check_pricing_join(
-    finding: &crate::evidence::fact::Finding,
+    finding_view: crate::evidence::view::FindingView<'_>,
     result: &CheckResult,
     amount: Option<&str>,
 ) -> Result<(), ProjectionRejection> {
-    check_disposition_binding(finding, result)?;
-    check_finding_proven_pricing_basis(finding)?;
+    check_disposition_binding(finding_view, result)?;
+    check_finding_proven_pricing_basis(finding_view.finding())?;
     match amount {
         None => Ok(()),
         Some(_) => Err(ProjectionRejection::PriceBindingNotProven),
@@ -1772,6 +1784,7 @@ pub fn savings_recommendation_current_only<'view, 'data>(
     period: BillingPeriod,
 ) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'data>, ProjectionRejection> {
     let mut identity_matched = false;
+    let mut expected_kind_matched = false;
     let mut provenance_matched = None;
     for finding_view in view
         .sections()
@@ -1785,6 +1798,10 @@ pub fn savings_recommendation_current_only<'view, 'data>(
             continue;
         }
         identity_matched = true;
+        if finding_view.resource().kind.as_str() != expected_resource_kind(result.id) {
+            continue;
+        }
+        expected_kind_matched = true;
         let provenance = finding.selected_provenance();
         if provenance.source() == result.evidence_source.as_bytes()
             && provenance.evidence_reference() == result.evidence_reference
@@ -1802,6 +1819,9 @@ pub fn savings_recommendation_current_only<'view, 'data>(
     }
     let matched = match provenance_matched {
         Some(finding) => finding,
+        None if identity_matched && !expected_kind_matched => {
+            return Err(ProjectionRejection::SubjectIdentityMismatch);
+        }
         None if identity_matched => {
             return Err(ProjectionRejection::EvidenceProvenanceMismatch);
         }

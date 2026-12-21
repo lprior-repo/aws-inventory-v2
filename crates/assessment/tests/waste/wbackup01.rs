@@ -824,19 +824,27 @@ fn check_id_literals_are_exact_registered_ids() {
 const SNAPSHOT_SOURCE: &[u8] = b"rds:DescribeDBSnapshots";
 
 fn ebs_snapshot_resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    ebs_snapshot_resource_key_as_kind("AWS::EC2::Snapshot")
+}
+
+fn ebs_snapshot_resource_key_as_kind(kind: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: inventory_core::inventory::AccountId::parse("111122223333")?,
         region: inventory_core::inventory::Region::parse("us-east-1")?,
-        kind: inventory_core::inventory::Kind::parse("AWS::EC2::Snapshot")?,
+        kind: inventory_core::inventory::Kind::parse(kind)?,
         id: inventory_core::inventory::ResourceId::parse(EBS_ARN)?,
     })
 }
 
 fn snapshot_resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    snapshot_resource_key_as_kind("AWS::RDS::DBSnapshot")
+}
+
+fn snapshot_resource_key_as_kind(kind: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: inventory_core::inventory::AccountId::parse("111122223333")?,
         region: inventory_core::inventory::Region::parse("us-east-1")?,
-        kind: inventory_core::inventory::Kind::parse("AWS::RDS::DBSnapshot")?,
+        kind: inventory_core::inventory::Kind::parse(kind)?,
         id: inventory_core::inventory::ResourceId::parse(RDS_ARN)?,
     })
 }
@@ -896,6 +904,28 @@ fn ebs_snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box
         finding,
         ebs_snapshot_resource_key()?,
         b"ec2:DescribeSnapshots",
+    )
+}
+
+fn ebs_snapshot_view_as_kind<'a>(
+    finding: &'a Finding,
+    kind: &'static str,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(
+        finding,
+        ebs_snapshot_resource_key_as_kind(kind)?,
+        b"ec2:DescribeSnapshots",
+    )
+}
+
+fn snapshot_view_as_kind<'a>(
+    finding: &'a Finding,
+    kind: &'static str,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(
+        finding,
+        snapshot_resource_key_as_kind(kind)?,
+        SNAPSHOT_SOURCE,
     )
 }
 
@@ -979,6 +1009,39 @@ fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), 
 }
 
 #[test]
+fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
+-> Result<(), Box<dyn Error>> {
+    let rds_finding = snapshot_finding()?;
+    let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, "AWS::EC2::Snapshot")?;
+    let rds_result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &rds_wrong_kind,
+            &rds_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+
+    let ebs_finding = ebs_snapshot_finding()?;
+    let ebs_wrong_kind = ebs_snapshot_view_as_kind(&ebs_finding, "AWS::RDS::DBSnapshot")?;
+    let ebs_result = evaluate_wbackup01(&ebs_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &ebs_wrong_kind,
+            &ebs_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+
+    Ok(())
+}
+
 fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
     let view = ebs_snapshot_view(&finding)?;
