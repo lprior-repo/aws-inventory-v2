@@ -1,0 +1,6 @@
+# These expect-violation configs must reach the deliberately false transition invariant.
+# Failure and scope recovery each reach their named NotReached* invariant in the finite call sequence.
+AssessmentWec205.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec205.scope-recovery.expect-violation.cfg	12	Invariant NotReachedScopeRecovery is violated.
+# The stale-publication fault retains authority after a rejected result, violating publication authority.
+AssessmentWec205.stale-publication.expect-violation.cfg	12	Invariant PublicationRequiresAuthority is violated.
