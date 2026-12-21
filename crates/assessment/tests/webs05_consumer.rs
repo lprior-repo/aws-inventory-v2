@@ -836,8 +836,8 @@ proptest! {
         };
         prop_assert_eq!(csv, expected_csv);
 
-        // Project both IDs separately against one joint view; exactly one
-        // standalone output may credit the same proven monthly capacity.
+        // Standalone calls project each assessment independently. Only the
+        // paired batch applies the same-subject canonical credit.
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
             standalone_outputs.push(try_case!(savings::project_assessment_csv(
@@ -854,14 +854,23 @@ proptest! {
         let standalone_rows = standalone_outputs.iter()
             .map(|output| output.matches("123456789012,").count())
             .sum::<usize>();
-        prop_assert_eq!(standalone_rows, expected_row_count);
-        if expected_row_count == 1 {
-            let credited_output = standalone_outputs
-                .iter()
-                .find(|output| output.contains("123456789012,"));
-            prop_assert_eq!(credited_output, Some(&expected_csv));
+        let expected_standalone_rows = if observed_days < 14 {
+            0
+        } else if observed_days < 30 {
+            1
         } else {
-            prop_assert!(standalone_outputs.iter().all(|output| output == SAVINGS_CSV_HEADER));
+            2
+        };
+        prop_assert_eq!(standalone_rows, expected_standalone_rows);
+        for (assessment, output) in assessments.iter().zip(&standalone_outputs) {
+            let expected = if (assessment.check == UNCLAIMED && observed_days >= 14)
+                || (assessment.check == STOPPED && observed_days >= 30)
+            {
+                expected_csv.as_str()
+            } else {
+                SAVINGS_CSV_HEADER
+            };
+            prop_assert_eq!(output.as_str(), expected);
         }
         if observed_days >= 14 {
             let unclaimed = assessments

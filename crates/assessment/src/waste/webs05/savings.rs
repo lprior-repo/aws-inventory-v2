@@ -295,38 +295,6 @@ pub enum AssessmentProjectionError {
     Csv(#[from] SavingsProjectionError),
 }
 
-/// A current stopped finding owns the same subject's canonical credit only
-/// when its recorded gross basis matches the stopped assessment amount.
-fn has_same_subject_stopped_credit(
-    finding: &FindingView<'_>,
-    sections: &[SectionView<'_>],
-    section_id: &str,
-    rule_version: &[u8],
-    period: u64,
-    check: CheckId,
-    expected_stopped_micros: Option<i128>,
-) -> bool {
-    if check != CheckId::UnclaimedKubernetesDisk {
-        return false;
-    }
-    let Some(expected_stopped_micros) = expected_stopped_micros else {
-        return false;
-    };
-    let Ok(sibling) = current_finding(
-        sections,
-        section_id,
-        rule_version,
-        finding.finding().subject_key(),
-        period,
-        CheckId::StoppedInstanceRetention,
-    ) else {
-        return false;
-    };
-    u64::try_from(expected_stopped_micros)
-        .ok()
-        .is_some_and(|micros| recorded_gross_micros(&sibling) == Some(micros))
-}
-
 /// Projects one public assessment through the real finding lookup,
 /// recommendation validation and CSV encoder. The USD amount is derived inside
 /// this production boundary and is only borrowed while the CSV is encoded;
@@ -356,20 +324,6 @@ pub fn project_assessment_csv<'data>(
         period,
         assessment.check,
     )?;
-    if has_same_subject_stopped_credit(
-        &finding,
-        view.sections(),
-        section_id,
-        rule_version,
-        period,
-        assessment.check,
-        priced_monthly_micros(classify(
-            CheckId::StoppedInstanceRetention,
-            assessment.evidence,
-        )),
-    ) {
-        return Ok(encode_savings_csv(view, safe_report, &[])?);
-    }
     let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
     let recommendation = recommendation(
         finding,
@@ -442,7 +396,7 @@ pub fn project_observations_csv<'data>(
                         )
                         .ok()
                         .and_then(|finding| recorded_gross_micros(&finding))
-                        == u64::try_from(micros).ok()
+                            == u64::try_from(micros).ok()
                     })
             });
         if has_canonical_priced_sibling {
