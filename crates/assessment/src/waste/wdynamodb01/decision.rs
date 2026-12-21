@@ -528,9 +528,9 @@ fn policy_valid_native(policy: DynamoDbPolicy) -> bool {
         && policy.savings_threshold >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold]))]
+#[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= minimum_lookback_hours && observed_reads <= idle_read_threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= minimum_lookback_hours && observed_reads <= idle_read_threshold),))]
 pub(crate) const fn idle_table_candidate_admitted(
     provisioned_table: bool,
     observations_available: bool,
@@ -545,17 +545,13 @@ pub(crate) const fn idle_table_candidate_admitted(
         && observations_available
         && lookback_complete
         && reads_available
-        && lookback_hours >= 0
-        && minimum_lookback_hours >= 0
         && lookback_hours >= minimum_lookback_hours
-        && observed_reads >= 0
-        && idle_read_threshold >= 0
         && observed_reads <= idle_read_threshold
 }
 
-#[cfg_attr(flux, flux::sig(fn(provisioned_index: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, table_reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads > 0]))]
+#[cfg_attr(flux, flux::sig(fn(provisioned_index: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, table_reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= minimum_lookback_hours && index_reads <= idle_read_threshold && table_reads != 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads > 0),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= minimum_lookback_hours && index_reads <= idle_read_threshold && table_reads != 0),))]
 pub(crate) const fn unused_index_candidate_admitted(
     provisioned_index: bool,
     observations_available: bool,
@@ -573,13 +569,9 @@ pub(crate) const fn unused_index_candidate_admitted(
         && lookback_complete
         && reads_available
         && table_reads_available
-        && lookback_hours >= 0
-        && minimum_lookback_hours >= 0
         && lookback_hours >= minimum_lookback_hours
-        && index_reads >= 0
-        && idle_read_threshold >= 0
         && index_reads <= idle_read_threshold
-        && table_reads > 0
+        && table_reads != 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
