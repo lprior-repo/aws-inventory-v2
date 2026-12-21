@@ -47,11 +47,14 @@ ScenarioBytes == CASE Scenario = "threshold-below" -> Threshold - 1
                      [] Scenario = "threshold-above" -> Threshold + 1
                      [] OTHER -> 2000000000
 ScenarioHasBytes == Scenario # "bytes-missing"
-ScenarioWindowStart == IF Scenario = "interval-stale" THEN 1000
-                     ELSE IF Scenario = "interval-future" THEN AssessmentAt
+ScenarioWindowStart == IF Scenario = "interval-stale" THEN AssessmentAt - Lookback - 60000
+                     ELSE IF Scenario = "interval-future" THEN AssessmentAt - 60000
+                     ELSE IF Scenario = "interval-reversed" THEN AssessmentAt
+                     ELSE IF Scenario = "interval-mismatch" THEN AssessmentAt - Lookback - 1
                      ELSE AssessmentAt - 60000
-ScenarioWindowEnd == IF Scenario = "interval-stale" THEN 61000
+ScenarioWindowEnd == IF Scenario = "interval-stale" THEN AssessmentAt - Lookback
                     ELSE IF Scenario = "interval-future" THEN AssessmentAt + 1
+                    ELSE IF Scenario = "interval-reversed" THEN AssessmentAt - 1
                     ELSE AssessmentAt
 
 CompleteEvidence ==
@@ -439,10 +442,10 @@ MismatchWitness ==
   /\ CASE Scenario = "kind-mismatch" -> phase = "no-match" /\ decision = "no-match" /\ kind = "other"
        [] Scenario = "kind-missing" -> phase = "unknown" /\ decision = "unknown" /\ kind = "missing"
        [] Scenario = "interval-missing" -> phase = "unknown" /\ decision = "unknown" /\ interval = "missing"
-       [] Scenario = "interval-mismatch" -> phase = "unknown" /\ decision = "unknown" /\ interval = "too-long"
-       [] Scenario = "interval-reversed" -> phase = "unknown" /\ decision = "unknown" /\ interval = "reversed"
-       [] Scenario = "interval-stale" -> phase = "unknown" /\ decision = "unknown" /\ interval = "stale" /\ ScenarioWindowStart = 1000 /\ ScenarioWindowEnd = 61000 /\ ScenarioWindowEnd - ScenarioWindowStart <= Lookback
-       [] Scenario = "interval-future" -> phase = "unknown" /\ decision = "unknown" /\ interval = "future" /\ ScenarioWindowStart = AssessmentAt - 60000 /\ ScenarioWindowEnd = AssessmentAt + 1
+       [] Scenario = "interval-mismatch" -> phase = "unknown" /\ decision = "unknown" /\ interval = "too-long" /\ ScenarioWindowStart = AssessmentAt - Lookback - 1 /\ ScenarioWindowEnd = AssessmentAt /\ ScenarioWindowEnd - ScenarioWindowStart > Lookback
+       [] Scenario = "interval-reversed" -> phase = "unknown" /\ decision = "unknown" /\ interval = "reversed" /\ ScenarioWindowStart = AssessmentAt /\ ScenarioWindowEnd = AssessmentAt - 1 /\ ScenarioWindowEnd <= ScenarioWindowStart
+       [] Scenario = "interval-stale" -> phase = "unknown" /\ decision = "unknown" /\ interval = "stale" /\ ScenarioWindowStart = AssessmentAt - Lookback - 60000 /\ ScenarioWindowEnd = AssessmentAt - Lookback /\ ScenarioWindowEnd - ScenarioWindowStart = 60000 /\ ScenarioWindowEnd < AssessmentAt - Lookback
+       [] Scenario = "interval-future" -> phase = "unknown" /\ decision = "unknown" /\ interval = "future" /\ ScenarioWindowStart = AssessmentAt - 60000 /\ ScenarioWindowEnd = AssessmentAt + 1 /\ ScenarioWindowEnd - ScenarioWindowStart = 60001 /\ ScenarioWindowEnd > AssessmentAt
        [] Scenario = "source-missing" -> phase = "unknown" /\ decision = "unknown" /\ source = "missing"
        [] Scenario = "source-mismatch" -> phase = "unknown" /\ decision = "unknown" /\ source = "other"
        [] Scenario = "scope-missing" -> phase = "unknown" /\ decision = "unknown" /\ scope = "missing"
