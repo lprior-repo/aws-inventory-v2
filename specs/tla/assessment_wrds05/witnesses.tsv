@@ -1,0 +1,4 @@
+wrds05.cfg	12	TypeOK, NoUnknownSavings, PriceAuthorityForSavings, AuthorityIdentityPresent, MissingPriceUnknown, SinglePublicationRow, ResetClearsResult safety invariants; future source/effective/quote dates and mismatched finding region yield unknown without savings
+happy.expect-violation.cfg	12	NotReachedHappy violation witness for throughput-valid
+adverse.expect-violation.cfg	12	NotReachedAdverse violation witnesses for missing-observation and missing-price/unresolved-date/future-price/future-quote-date/foreign-finding-region; price mismatch cases are modeled by AdverseNoPrice, with recovery witnesses for both check IDs
+edge.expect-violation.cfg	12	NotReachedEdge violation witness for threshold-equal
