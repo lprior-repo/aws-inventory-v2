@@ -23,7 +23,6 @@ pub(super) fn paginate(lines: &[String]) -> Result<Vec<&[String]>, PdfError> {
 pub(crate) trait PdfLine {
     fn text(&self) -> &str;
     fn style(&self) -> PdfTextStyle;
-    fn position(&self) -> Option<(usize, usize)>;
     fn vector(&self) -> Option<PdfVector>;
 }
 
@@ -35,33 +34,45 @@ pub(crate) enum PdfTextStyle {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PdfVector {
-    Node { x: usize, y: usize, width: usize, height: usize },
-    Edge { x1: usize, y1: usize, x2: usize, y2: usize },
+    Node {
+        x: usize,
+        y: usize,
+        width: usize,
+        height: usize,
+    },
+    Edge {
+        x1: usize,
+        y1: usize,
+        x2: usize,
+        y2: usize,
+    },
 }
 
 pub(crate) struct StyledPdfLine {
     text: String,
     style: PdfTextStyle,
-    position: Option<(usize, usize)>,
     vector: Option<PdfVector>,
 }
 
 impl StyledPdfLine {
     pub(crate) fn regular(text: String) -> Self {
-        Self { text, style: PdfTextStyle::Regular, position: None, vector: None }
+        Self {
+            text,
+            style: PdfTextStyle::Regular,
+            vector: None,
+        }
     }
 
     pub(crate) fn evidence(text: String) -> Self {
-        Self { text, style: PdfTextStyle::Evidence, position: None, vector: None }
+        Self {
+            text,
+            style: PdfTextStyle::Evidence,
+            vector: None,
+        }
     }
 }
 
 impl StyledPdfLine {
-    pub(crate) fn positioned(mut self, x: usize, y: usize) -> Self {
-        self.position = Some((x, y));
-        self
-    }
-
     pub(crate) fn with_vector(mut self, vector: PdfVector) -> Self {
         self.vector = Some(vector);
         self
@@ -69,20 +80,33 @@ impl StyledPdfLine {
 }
 
 impl PdfLine for String {
-    fn text(&self) -> &str { self }
-    fn style(&self) -> PdfTextStyle { PdfTextStyle::Regular }
-    fn position(&self) -> Option<(usize, usize)> { None }
-    fn vector(&self) -> Option<PdfVector> { None }
+    fn text(&self) -> &str {
+        self
+    }
+    fn style(&self) -> PdfTextStyle {
+        PdfTextStyle::Regular
+    }
+    fn vector(&self) -> Option<PdfVector> {
+        None
+    }
 }
 
 impl PdfLine for StyledPdfLine {
-    fn text(&self) -> &str { &self.text }
-    fn style(&self) -> PdfTextStyle { self.style }
-    fn position(&self) -> Option<(usize, usize)> { self.position }
-    fn vector(&self) -> Option<PdfVector> { self.vector }
+    fn text(&self) -> &str {
+        &self.text
+    }
+    fn style(&self) -> PdfTextStyle {
+        self.style
+    }
+    fn vector(&self) -> Option<PdfVector> {
+        self.vector
+    }
 }
 
-pub(crate) fn encode_document<L: PdfLine>(pages: &[&[L]], limit: usize) -> Result<Vec<u8>, PdfError> {
+pub(crate) fn encode_document<L: PdfLine>(
+    pages: &[&[L]],
+    limit: usize,
+) -> Result<Vec<u8>, PdfError> {
     encode_document_with_page_size(pages, limit, (612, 792))
 }
 
@@ -97,13 +121,16 @@ pub(crate) fn encode_document_with_page_size<L: PdfLine>(
     if page_size.0 == 0 || page_size.1 == 0 {
         return Err(PdfError::InvalidDocument);
     }
-    let includes_evidence = pages.iter().flat_map(|page| page.iter())
+    let includes_evidence = pages
+        .iter()
+        .flat_map(|page| page.iter())
         .any(|line| line.style() == PdfTextStyle::Evidence);
     let first_page_id = if includes_evidence { 5usize } else { 4usize };
     let object_count = pages
         .len()
         .checked_mul(2)
-        .and_then(|count| count.checked_add(3 + usize::from(includes_evidence)))
+        .and_then(|count| count.checked_add(3))
+        .and_then(|count| count.checked_add(usize::from(includes_evidence)))
         .ok_or(PdfError::TooManyBytes)?;
     let mut output = PdfBuffer::new(limit);
     output.push(PDF_HEADER)?;
@@ -245,9 +272,10 @@ pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError>
         })?;
         let style_bytes = match line.style() {
             PdfTextStyle::Regular => 0,
-            PdfTextStyle::Evidence => b"0.322 0.400 0.478 rg\n/F2 9 Tf\n0 0 0 rg\n/F1 10 Tf\n".len(),
+            PdfTextStyle::Evidence => {
+                b"0.322 0.400 0.478 rg\n/F2 9 Tf\n0 0 0 rg\n/F1 10 Tf\n".len()
+            }
         };
-        let position_bytes = if line.position().is_some() { 128 } else { 0 };
         let vector_bytes = match line.vector() {
             Some(PdfVector::Node { .. }) => 256,
             Some(PdfVector::Edge { .. }) => 256,
@@ -257,7 +285,6 @@ pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError>
             .checked_add(text.len())
             .and_then(|value| value.checked_add(escaped))
             .and_then(|value| value.checked_add(style_bytes))
-            .and_then(|value| value.checked_add(position_bytes))
             .and_then(|value| value.checked_add(vector_bytes))
             .and_then(|value| value.checked_add(b"() Tj\nT*\n".len()))
             .ok_or(PdfError::TooManyBytes)
@@ -266,23 +293,35 @@ pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError>
     content
         .try_reserve_exact(capacity)
         .map_err(|_| PdfError::Allocation)?;
-    for line in lines.iter().filter(|line| matches!(line.vector(), Some(PdfVector::Edge { .. }))) {
+    for line in lines
+        .iter()
+        .filter(|line| matches!(line.vector(), Some(PdfVector::Edge { .. })))
+    {
         if let Some(PdfVector::Edge { x1, y1, x2, y2 }) = line.vector() {
-            write!(content, "q 0.282 0.400 0.506 RG 1.5 w {x1} {y1} m {x2} {y2} l S Q\n")
+            writeln!(content, "q 0.282 0.400 0.506 RG 1.5 w {x1} {y1} m {x2} {y2} l S Q")
                 .map_err(|_| PdfError::Allocation)?;
         }
     }
-    for line in lines.iter().filter(|line| matches!(line.vector(), Some(PdfVector::Node { .. }))) {
-        if let Some(PdfVector::Node { x, y, width, height }) = line.vector() {
-            write!(content, "q 0.510 0.647 0.757 RG 1.000 1.000 1.000 rg 1 w {x} {y} {width} {height} re B Q\\n")
-                .map_err(|_| PdfError::Allocation)?;
+    for line in lines
+        .iter()
+        .filter(|line| matches!(line.vector(), Some(PdfVector::Node { .. })))
+    {
+        if let Some(PdfVector::Node {
+            x,
+            y,
+            width,
+            height,
+        }) = line.vector()
+        {
+            writeln!(
+                content,
+                "q 0.510 0.647 0.757 RG 1.000 1.000 1.000 rg 1 w {x} {y} {width} {height} re B Q"
+            )
+            .map_err(|_| PdfError::Allocation)?;
         }
     }
     content.extend_from_slice(CONTENT_HEADER);
     for line in lines {
-        if let Some((x, y)) = line.position() {
-            write!(content, "1 0 0 1 {x} {y} Tm\n").map_err(|_| PdfError::Allocation)?;
-        }
         if line.style() == PdfTextStyle::Evidence {
             content.extend_from_slice(b"0.322 0.400 0.478 rg\n/F2 9 Tf\n");
         }

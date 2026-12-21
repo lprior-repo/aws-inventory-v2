@@ -70,7 +70,9 @@ pub enum PdfError {
 /// same stable digest IDs as SVG, while route labels retain resolution status.
 pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
     let layout = layout_graph(graph)?;
-    let line_count =         layout.positions().len()
+    let line_count = layout
+        .positions()
+        .len()
         .checked_add(graph.edges().len())
         .and_then(|count| count.checked_add(graph.evidence().len()))
         .ok_or(PdfError::SizeOverflow)?
@@ -132,7 +134,12 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .checked_mul(20)
             .and_then(|value| 560usize.checked_sub(value))
             .ok_or(PdfError::SizeOverflow)?;
-        let vector = PdfVector::Node { x, y, width: 80, height: 16 };
+        let vector = PdfVector::Node {
+            x,
+            y,
+            width: 80,
+            height: 16,
+        };
         lines.push(StyledPdfLine::regular(line).with_vector(vector));
     }
     for (index, edge) in graph.edges().iter().enumerate() {
@@ -157,9 +164,14 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             let source = layout.positions().get(route.source_index())?;
             let point = |position: &super::layout::Position<'_>| {
                 let column = position.x().checked_rem(8)?;
-                let row = position.x().checked_div(8)?.checked_add(position.y().checked_mul(8)?)?;
+                let row = position
+                    .x()
+                    .checked_div(8)?
+                    .checked_add(position.y().checked_mul(8)?)?;
                 let x = column.checked_mul(100)?.checked_add(64)?;
-                let y = row.checked_mul(20).and_then(|value| 568usize.checked_sub(value))?;
+                let y = row
+                    .checked_mul(20)
+                    .and_then(|value| 568usize.checked_sub(value))?;
                 Some((x, y))
             };
             let (x1, y1) = point(source)?;
@@ -169,7 +181,9 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
                     let (x2, y2) = point(target)?;
                     Some(PdfVector::Edge { x1, y1, x2, y2 })
                 }
-                None => x1.checked_add(18).map(|x2| PdfVector::Edge { x1, y1, x2, y2: y1 }),
+                None => x1
+                    .checked_add(18)
+                    .map(|x2| PdfVector::Edge { x1, y1, x2, y2: y1 }),
             }
         });
         let vector = vector.ok_or(PdfError::SceneLimitExceeded)?;

@@ -35,7 +35,9 @@ RenderRow(row) ==
     THEN [row EXCEPT !.identity =
         IF row.identity = "node-a" THEN "node-b" ELSE "node-a"]
     ELSE IF RenderMode = "wrong-source" /\ row.kind = "EVIDENCE"
-    THEN [row EXCEPT !.source = IF row.source = "source-a" THEN "source-b" ELSE "source-a"]
+    THEN [row EXCEPT
+        !.identity = IF row.identity = "source-a" THEN "source-b" ELSE "source-a",
+        !.source = IF row.source = "source-a" THEN "source-b" ELSE "source-a"]
     ELSE IF RenderMode = "wrong-period" /\ row.kind = "EVIDENCE"
     THEN [row EXCEPT !.period = IF row.period = "period-07" THEN "period-08" ELSE "period-07"]
     ELSE row
@@ -71,7 +73,7 @@ ScenarioRows ==
       [] Witness = "recovery" ->
           IF hadPriorSuccess /\ rejectedAfterSuccess THEN ByteRows ELSE RecoveryRows
       [] Witness = "same-period" -> SamePeriodRows
-      [] Witness = "same-period-duplicate" -> SamePeriodRows
+      [] Witness = "same-period-duplicate" -> DuplicateEvidenceRows
       [] Witness = "duplicate-evidence" -> DuplicateEvidenceRows
 ScenarioPageItems ==
     IF Witness = "page-overflow" THEN PageCap + 1
@@ -263,7 +265,10 @@ ReachedSamePeriodDistinctSources ==
     /\ renderedRows = expectedRows
 ReachedSamePeriodDuplicateReject ==
     /\ phase = "rejected" /\ Witness = "same-period-duplicate"
-    /\ expectedRows = SamePeriodRows
+    /\ expectedRows = DuplicateEvidenceRows
+    /\ EvidenceCount(expectedRows) = 2
+    /\ Cardinality(EvidencePeriods(expectedRows)) = 1
+    /\ Cardinality(EvidenceSources(expectedRows)) = 1
     /\ ~DistinctEvidenceRows(expectedRows)
     /\ ~docPresent /\ outputBytes = 0 /\ renderedRows = <<>>
 ReachedDuplicateEvidenceReject ==
