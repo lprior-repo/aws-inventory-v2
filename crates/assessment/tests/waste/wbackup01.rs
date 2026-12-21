@@ -868,7 +868,7 @@ fn ebs_snapshot_finding() -> Result<Finding, Box<dyn Error>> {
         CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
         b"1",
         EBS_ARN.as_bytes(),
-        b"ec2:DescribeSnapshots",
+        EBS_SCOPE_SOURCE,
         EvidenceReference::from_bytes([8; 32]),
         30,
         envelope,
@@ -903,11 +903,7 @@ fn snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn
 }
 
 fn ebs_snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(
-        finding,
-        ebs_snapshot_resource_key()?,
-        b"ec2:DescribeSnapshots",
-    )
+    snapshot_view_for(finding, ebs_snapshot_resource_key()?, EBS_SCOPE_SOURCE)
 }
 
 fn ebs_snapshot_view_as_kind<'a>(
