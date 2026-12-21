@@ -658,6 +658,63 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     assert_eq!(retention_report.items[0].publication(), None);
 }
 
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0505),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn public_consumer_preserves_each_balancing_policy_identity(
+        id in proptest::prop_oneof![
+            proptest::strategy::Just(Listener),
+            proptest::strategy::Just(Duplicate)
+        ],
+        subject in proptest::prelude::any::<u64>(),
+        quantity in 1i128..=4i128,
+    ) {
+        let region = Region::parse("us-east-1").unwrap();
+        let index = offer_index_in_region("0.0000000025", &region);
+        let mut evidence = observation_in_region(id, subject, &region);
+        evidence.signal.as_mut().unwrap().billable_quantity_scaled =
+            Some(quantity * MONEY_SCALE);
+
+        let report = catalog_report(&[evidence], &index);
+        prop_assert_eq!(report.items.len(), 1);
+        prop_assert_eq!(report.items[0].id(), id);
+        prop_assert_eq!(report.items[0].subject(), &subject);
+        prop_assert_eq!(report.items[0].region(), evidence.region);
+        let assessment = match &report.items[0] {
+            Item::Assessed(assessment) => assessment,
+            _ => return Err(proptest::test_runner::TestCaseError::fail(
+                "eligible evidence must remain an assessed policy result",
+            )),
+        };
+        prop_assert_eq!(assessment.evidence.id, id);
+        prop_assert_eq!(assessment.evidence.subject, subject);
+        prop_assert_eq!(assessment.evidence.signal.unwrap().billable_quantity_scaled,
+                        Some(quantity * MONEY_SCALE));
+
+        match id {
+            Listener => {
+                prop_assert_eq!(assessment.pricing,
+                                Pricing::Unpriced(U::NoAvoidableCharge));
+                prop_assert_eq!(assessment.decision, Decision::NotAssessed);
+                prop_assert_eq!(report.recommended_savings_minor, 0);
+                prop_assert_eq!(report.items[0].publication(), None);
+            }
+            Duplicate => {
+                let expected_minor = quantity * 25;
+                prop_assert_eq!(report.items[0].amount_minor(), Some(expected_minor));
+                prop_assert_eq!(report.recommended_savings_minor, expected_minor);
+                prop_assert_eq!(report.items[0].publication().unwrap().amount_minor,
+                                expected_minor);
+            }
+        }
+    }
+}
+
 #[test]
 fn listener_reference_counts_never_publish_an_unsupported_charge() {
     let evidence = observation(Listener, 7);
