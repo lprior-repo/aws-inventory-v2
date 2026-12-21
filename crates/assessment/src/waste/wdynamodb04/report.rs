@@ -17,14 +17,6 @@ pub enum DynamoDbReportError {
     OutputLimit,
 }
 
-/// Build and encode the complete assessment report with current DynamoDB
-/// hygiene findings. The caller supplies typed observations from its AWS
-/// adapter; each observation must match the current section timestamp and
-/// finding's provenance reference, which commits to the complete typed payload,
-/// period, source, subject and observation time. Hygiene output always carries
-/// an explicit unpriced reason.
-/// This public pure boundary deliberately does not construct observations from
-/// inventory or invent missing service signals or price data.
 pub fn encode_dynamodb_report(
     view: &AssessmentView<'_>,
     observations: &[DynamoDbObservation],

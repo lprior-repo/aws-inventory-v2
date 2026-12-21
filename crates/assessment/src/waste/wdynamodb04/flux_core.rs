@@ -1,11 +1,7 @@
-//! Pure DynamoDB hygiene decisions shared by the production adapter and Flux proofs.
-//! Presence flags keep absent signals distinct from numeric zero; a value is
-//! ignored unless its corresponding presence flag is true.
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable, independent policy IDs.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -21,7 +17,6 @@ impl CheckId {
         }
     }
 
-    /// Service-side signals and their AWS units; neither is a price source.
     pub const fn source_unit(self) -> (&'static str, &'static str) {
         match self {
             Self::StaleGlobalReplica => (
@@ -43,9 +38,6 @@ pub enum ResourceKind {
     Stream,
 }
 
-/// A single source-bound observation. `dependency_scope_complete` means the
-/// producer enumerated every in-scope stream consumer; false is unknown, not
-/// evidence of no consumers. Time fields are milliseconds.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbEvidence {
@@ -59,13 +51,12 @@ pub struct DynamoDbEvidence {
     pub iterator_age_ms: Option<i128>,
 }
 
-/// Fixed policy constants are explicit and bounded; no caller can weaken them.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {
-    pub stale_latency_ms: i128,
-    pub lookback_ms: i128,
-    pub stream_retention_ms: i128,
+    stale_latency_ms: i128,
+    lookback_ms: i128,
+    stream_retention_ms: i128,
 }
 
 impl Policy {
@@ -76,10 +67,20 @@ impl Policy {
             stream_retention_ms: 86_400_000,
         }
     }
+
+    pub const fn stale_latency_ms(self) -> i128 {
+        self.stale_latency_ms
+    }
+
+    pub const fn lookback_ms(self) -> i128 {
+        self.lookback_ms
+    }
+
+    pub const fn stream_retention_ms(self) -> i128 {
+        self.stream_retention_ms
+    }
 }
 
-/// Codes are internal Flux refinements, not wire values. The `NotAssessed`
-/// payload carries its code directly into `Classification`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +99,6 @@ pub enum NotAssessedReason {
     InvalidPolicy,
 }
 
-/// Guidance never implies savings or authorizes deletion by itself.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,9 +116,6 @@ pub enum Classification {
     NotAssessed(NotAssessedReason),
 }
 
-/// Decide the stale-global-replica policy from already unpacked evidence.
-/// This is the production kernel called by `classify`; no service or price
-/// state is hidden in the decision.
 #[cfg_attr(flux, flux::sig(fn(
     kind_matches: bool,
     scope_complete: bool,
@@ -177,8 +174,6 @@ pub fn classify_stale_global_replica(
     }
 }
 
-/// Decide the unconsumed-stream-retention policy from already unpacked evidence.
-/// Active consumers and a disabled stream fail closed before retention review.
 #[cfg_attr(flux, flux::sig(fn(
     kind_matches: bool,
     scope_complete: bool,
@@ -244,7 +239,6 @@ pub fn classify_unconsumed_stream_retention(
     }
 }
 
-/// Deterministic decision; no service calls, pricing, or cleanup effects.
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
@@ -433,4 +427,4 @@ pub open spec fn classify_spec(check: CheckId, e: DynamoDbEvidence, p: Policy) -
     }
 }
 
-} // verus!
+}

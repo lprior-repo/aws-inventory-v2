@@ -1,4 +1,3 @@
-//! Flux checks call the same pure DynamoDB decision kernels used in production.
 
 #[path = "../../crates/assessment/src/waste/wdynamodb04/flux_core.rs"]
 mod dynamodb_core;
@@ -7,7 +6,6 @@ const STALE_MS: i128 = 900_000;
 const LOOKBACK_MS: i128 = 3_600_000;
 const RETENTION_MS: i128 = 86_400_000;
 
-// Stale global replica: exact and adjacent millisecond thresholds.
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[0]))]
 fn replica_exact_stale_threshold_is_review() -> dynamodb_core::Classification {
     dynamodb_core::classify_stale_global_replica(
@@ -104,7 +102,6 @@ fn replica_negative_latency_is_invalid_observation() -> dynamodb_core::Classific
     )
 }
 
-// Stale global replica: absent evidence and fail-closed precedence.
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[3]))]
 fn replica_missing_interval_is_missing_observation() -> dynamodb_core::Classification {
     dynamodb_core::classify_stale_global_replica(
@@ -205,7 +202,6 @@ fn replica_invalid_policy_precedes_invalid_observation() -> dynamodb_core::Class
     dynamodb_core::classify_stale_global_replica(true, true, true, 0, true, 1, true, -1, 0, 0)
 }
 
-// Unconsumed stream retention: exact and adjacent millisecond thresholds.
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[1]))]
 fn stream_exact_retention_threshold_is_review() -> dynamodb_core::Classification {
     dynamodb_core::classify_unconsumed_stream_retention(
@@ -350,7 +346,6 @@ fn stream_negative_iterator_age_is_invalid_observation() -> dynamodb_core::Class
     )
 }
 
-// Unconsumed stream retention: absent evidence and fail-closed precedence.
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[3]))]
 fn stream_missing_interval_is_missing_observation() -> dynamodb_core::Classification {
     dynamodb_core::classify_unconsumed_stream_retention(

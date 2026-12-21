@@ -6,8 +6,6 @@ CONSTANTS StaleID, StreamID, GlobalKind, StreamKind, Missing,
           Success, Unknown, NotEligible, Outcomes,
           TrustMissing, IgnoreID, IgnoreThreshold, IgnoreDuplicates
 
-\* Numeric abstraction of production classification, the bounded batch
-\* consumer, and current-view report publication.
 VARIABLES input, result, published, calls
 vars == <<input, result, published, calls>>
 
@@ -232,8 +230,16 @@ MissingObservationNeverPublished == \A i \in 1..Len(published):
     ~RequiredMissing([check_id |-> published[i].policy_id,
                       subject |-> published[i].subject,
                       evidence |-> published[i].evidence])
-StaleReplicaWitness == Classify(GoodReplica) = Success
-UnconsumedStreamWitness == Classify(GoodStream) = Success
+StaleReplicaWitness ==
+    input = <<GoodReplica>> =>
+        /\ result = Success
+        /\ CurrentFindingMatches(GoodReplica)
+        /\ published = <<Recommendation(GoodReplica)>>
+UnconsumedStreamWitness ==
+    input = <<GoodStream>> =>
+        /\ result = Success
+        /\ CurrentFindingMatches(GoodStream)
+        /\ published = <<Recommendation(GoodStream)>>
 ThresholdWitness ==
     /\ (input = <<BelowReplica>> => result = NotEligible)
     /\ (input = <<BelowStream>> => result = NotEligible)

@@ -1,9 +1,3 @@
-//! DynamoDB stale-global-replica and unconsumed-stream hygiene decisions.
-//!
-//! These signals are not proof of avoidable spend. This slice deliberately
-//! emits no savings amounts: DynamoDB Streams retention and replication lag do
-//! not establish a removable billable quantity. Missing observations, a
-//! partial dependency census, or an active consumer fail closed.
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::EvidenceReference;
 #[cfg(not(inventory_verus))]
@@ -19,9 +13,6 @@ pub use flux_core::{
     CheckId, Classification, DynamoDbEvidence, NotAssessedReason, Policy, ResourceKind, classify,
 };
 
-/// A service observation bound to the exact assessment evidence it describes.
-/// Timestamp must be nonzero and match both the current section snapshot and
-/// selected finding provenance; the period and reference must also match.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbObservation {
@@ -33,8 +24,6 @@ pub struct DynamoDbObservation {
     pub observed_at_ms: u64,
 }
 
-/// Canonical commitment to a DynamoDB observation and its assessed subject.
-/// The finding producer must persist this value with the same observation.
 #[cfg(not(inventory_verus))]
 pub fn dynamodb_evidence_reference(
     check: CheckId,
@@ -89,12 +78,9 @@ fn hash_option_bool(hasher: &mut blake3::Hasher, value: Option<bool>) {
     }
 }
 
-/// The batch consumer is bounded by the maximum findings retained in a view.
 #[cfg(not(inventory_verus))]
 pub const MAX_DYNAMODB_OBSERVATIONS: usize = crate::evidence::view::MAX_FINDINGS;
 
-/// A current finding's identity paired with a decision. No savings component is
-/// represented in this type, preventing hygiene from entering cost exports.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct HygieneRecommendation<'view> {
@@ -108,10 +94,6 @@ pub struct HygieneRecommendation<'view> {
 #[cfg(not(inventory_verus))]
 impl Eq for HygieneRecommendation<'_> {}
 
-/// Join decisions only to a unique current finding for the same resource,
-/// source, stable identity, evidence reference, period, and check rule. Active
-/// counterexamples and incomplete/missing evidence produce no recommendation.
-/// Quantified findings are rejected rather than relabeled as unpriced hygiene.
 #[cfg(not(inventory_verus))]
 fn current_recommendations<'view>(
     view: &'view crate::evidence::view::AssessmentView<'view>,
@@ -214,17 +196,12 @@ fn current_recommendations<'view>(
     out
 }
 
-/// A rejected observation batch cannot produce a partial hygiene report.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HygieneBatchError {
     TooManyObservations { actual: usize, max: usize },
 }
 
-/// Resolve a scoped observation batch against the current view before handing
-/// it to the hygiene consumer. Ambiguous, unbound, stale, wrong-source, or
-/// wrong-rule observations are omitted rather than attached to a guessed finding.
-/// Oversized batches fail before output allocation, never yielding partial data.
 #[cfg(not(inventory_verus))]
 mod report;
 #[cfg(not(inventory_verus))]
@@ -335,7 +312,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms), Some(p.lookback_ms)),
+                global(Some(p.stale_latency_ms()), Some(p.lookback_ms())),
                 p
             ),
             Classification::ReviewReplica
@@ -344,8 +321,8 @@ mod tests {
             classify(
                 CheckId::StaleGlobalReplica,
                 global(
-                    Some(p.stale_latency_ms.saturating_sub(1)),
-                    Some(p.lookback_ms)
+                    Some(p.stale_latency_ms().saturating_sub(1)),
+                    Some(p.lookback_ms())
                 ),
                 p
             ),
@@ -355,8 +332,8 @@ mod tests {
             classify(
                 CheckId::StaleGlobalReplica,
                 global(
-                    Some(p.stale_latency_ms.saturating_add(1)),
-                    Some(p.lookback_ms)
+                    Some(p.stale_latency_ms().saturating_add(1)),
+                    Some(p.lookback_ms())
                 ),
                 p
             ),
@@ -365,18 +342,10 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
-                stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms)),
-                p
-            ),
-            Classification::ReviewStream
-        );
-        assert_eq!(
-            classify(
-                CheckId::UnconsumedStreamRetention,
                 stream(
                     Some(0),
-                    Some(p.stream_retention_ms.saturating_add(1)),
-                    Some(p.lookback_ms)
+                    Some(p.stream_retention_ms()),
+                    Some(p.lookback_ms())
                 ),
                 p
             ),
@@ -387,8 +356,20 @@ mod tests {
                 CheckId::UnconsumedStreamRetention,
                 stream(
                     Some(0),
-                    Some(p.stream_retention_ms.saturating_sub(1)),
-                    Some(p.lookback_ms)
+                    Some(p.stream_retention_ms().saturating_add(1)),
+                    Some(p.lookback_ms())
+                ),
+                p
+            ),
+            Classification::ReviewStream
+        );
+        assert_eq!(
+            classify(
+                CheckId::UnconsumedStreamRetention,
+                stream(
+                    Some(0),
+                    Some(p.stream_retention_ms().saturating_sub(1)),
+                    Some(p.lookback_ms())
                 ),
                 p
             ),
@@ -397,7 +378,11 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
-                stream(Some(1), Some(p.stream_retention_ms), Some(p.lookback_ms)),
+                stream(
+                    Some(1),
+                    Some(p.stream_retention_ms()),
+                    Some(p.lookback_ms())
+                ),
                 p
             ),
             Classification::NotEligible
@@ -405,7 +390,11 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms)),
+                stream(
+                    Some(0),
+                    Some(p.stream_retention_ms()),
+                    Some(p.lookback_ms())
+                ),
                 p
             ),
             Classification::NotEligible
@@ -413,7 +402,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
-                global(Some(p.stale_latency_ms), Some(p.lookback_ms)),
+                global(Some(p.stale_latency_ms()), Some(p.lookback_ms())),
                 p
             ),
             Classification::NotEligible
@@ -426,7 +415,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms), Some(p.lookback_ms)),
+                global(Some(p.stale_latency_ms()), Some(p.lookback_ms())),
                 p
             ),
             Classification::ReviewReplica
@@ -434,7 +423,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(None, Some(p.lookback_ms)),
+                global(None, Some(p.lookback_ms())),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::MissingSignal)
@@ -442,12 +431,16 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms), None),
+                global(Some(p.stale_latency_ms()), None),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        let mut partial = stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms));
+        let mut partial = stream(
+            Some(0),
+            Some(p.stream_retention_ms()),
+            Some(p.lookback_ms()),
+        );
         partial.dependency_scope_complete = false;
         assert_eq!(
             classify(CheckId::UnconsumedStreamRetention, partial, p),
@@ -456,7 +449,11 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
-                stream(Some(-1), Some(p.stream_retention_ms), Some(p.lookback_ms)),
+                stream(
+                    Some(-1),
+                    Some(p.stream_retention_ms()),
+                    Some(p.lookback_ms())
+                ),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidObservation)
@@ -489,7 +486,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(-1), Some(p.lookback_ms)),
+                global(Some(-1), Some(p.lookback_ms())),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidObservation),
@@ -497,7 +494,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnconsumedStreamRetention,
-                stream(Some(0), Some(-1), Some(p.lookback_ms)),
+                stream(Some(0), Some(-1), Some(p.lookback_ms())),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidObservation),
@@ -506,8 +503,8 @@ mod tests {
             classify(
                 CheckId::StaleGlobalReplica,
                 global(
-                    Some(p.stale_latency_ms),
-                    Some(p.lookback_ms.saturating_sub(1))
+                    Some(p.stale_latency_ms()),
+                    Some(p.lookback_ms().saturating_sub(1))
                 ),
                 p
             ),
