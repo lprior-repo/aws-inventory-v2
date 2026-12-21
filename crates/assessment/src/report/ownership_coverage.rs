@@ -12,7 +12,6 @@ use thiserror::Error;
 
 pub const MAX_OWNERSHIP_COVERAGE_BINDINGS: usize = 262_144;
 
-/// Typed service membership and resolved ownership for one exact inventory identity.
 #[derive(Clone, Copy)]
 pub struct OwnershipCoverageBinding<'a> {
     resource: &'a ResourceKey,

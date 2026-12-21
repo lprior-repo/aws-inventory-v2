@@ -732,8 +732,6 @@ pub fn compose_report<'data>(
     compose_report_internal(view, template, filter, metadata, policy, None)
 }
 
-/// Compose the assessment report and its ownership coverage table using
-/// exact resource bindings and typed service membership.
 pub fn compose_report_with_ownership<'data>(
     view: &AssessmentView<'data>,
     template: &Template,
