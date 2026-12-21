@@ -139,14 +139,14 @@ pub proof fn standard_policy_thresholds()
     assert(policy.lookback_ms() == policy_lookback_ms_spec(policy));
     assert(policy.stream_retention_ms() == policy_stream_retention_ms_spec(policy));
     assert(
-        policy_stale_latency_ms_spec(policy) == policy_stale_latency_ms_spec(policy_standard_spec()),
+        policy_stale_latency_ms_spec(policy) == policy_stale_latency_ms_spec(policy_standard_spec())
     );
     assert(
-        policy_lookback_ms_spec(policy) == policy_lookback_ms_spec(policy_standard_spec()),
+        policy_lookback_ms_spec(policy) == policy_lookback_ms_spec(policy_standard_spec())
     );
     assert(
         policy_stream_retention_ms_spec(policy)
-            == policy_stream_retention_ms_spec(policy_standard_spec()),
+            == policy_stream_retention_ms_spec(policy_standard_spec())
     );
 }
 
