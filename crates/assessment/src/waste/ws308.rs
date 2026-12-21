@@ -7,14 +7,14 @@
 #[path = "ws308/core.rs"]
 mod core;
 pub use core::{
-    classify, CheckId, Decision, DecisionReason, DeleteEvidence, DeleteObservation, Eligibility,
-    StorageKind,
+    CheckId, Decision, DecisionReason, DeleteEvidence, DeleteObservation, Eligibility, StorageKind,
+    classify,
 };
 
 #[cfg(not(inventory_verus))]
 use crate::prices::p01::{
-    Currency, DecimalScaled, PriceDate, PriceError, PricedAmount, Rate, Unit,
-    UsageQuantity, price_quantity,
+    Currency, DecimalScaled, PriceDate, PriceError, PricedAmount, Rate, Unit, UsageQuantity,
+    price_quantity,
 };
 
 /// Minimum storage durations documented for the S3 storage classes that incur
@@ -173,13 +173,17 @@ pub fn resolve_storage_rate(
     let mut selected = None;
     for offer in index.products() {
         let dimensions = offer.dimensions();
-        if !dimensions.iter().any(|(key, value)| key == "servicecode" && value == "AmazonS3")
+        if !dimensions
+            .iter()
+            .any(|(key, value)| key == "servicecode" && value == "AmazonS3")
             || offer.product_family() != Some("Storage")
         {
             continue;
         }
         let mut classes = dimensions.iter().filter(|(key, _)| key == "storageClass");
-        let Some((_, class)) = classes.next() else { continue };
+        let Some((_, class)) = classes.next() else {
+            continue;
+        };
         if classes.next().is_some() {
             return None;
         }
@@ -187,14 +191,18 @@ pub fn resolve_storage_rate(
             continue;
         }
         let mut locations = dimensions.iter().filter(|(key, _)| key == "location");
-        let Some((_, location)) = locations.next() else { return None };
+        let Some((_, location)) = locations.next() else {
+            return None;
+        };
         if locations.next().is_some() {
             return None;
         }
         for (position, indexed) in offer.rate_positions_at(price_date) {
             let metadata = offer.rate_metadata(position)?;
             let term_attributes = metadata.term_attributes();
-            let mut term_classes = term_attributes.iter().filter(|(key, _)| key == "storageClass");
+            let mut term_classes = term_attributes
+                .iter()
+                .filter(|(key, _)| key == "storageClass");
             let term_class = term_classes.next().map(|(_, value)| value);
             let mut term_locations = term_attributes.iter().filter(|(key, _)| key == "location");
             let term_location = term_locations.next().map(|(_, value)| value);
@@ -206,7 +214,9 @@ pub fn resolve_storage_rate(
             {
                 return None;
             }
-            let Some(rate) = indexed.as_rate() else { continue };
+            let Some(rate) = indexed.as_rate() else {
+                continue;
+            };
             if indexed.term_type() != "OnDemand" || rate.unit() != Unit::GBMonth {
                 continue;
             }
@@ -300,9 +310,7 @@ impl<'a> ReportItem<'a> {
                     && self.assessment_period_day == Some(cost.assessment_period_day)
                     && self.policy.id == self.check_id
             }
-            Assessment::NoMatch | Assessment::NotAssessed(_) => {
-                self.policy.id == self.check_id
-            }
+            Assessment::NoMatch | Assessment::NotAssessed(_) => self.policy.id == self.check_id,
         }
     }
 }
@@ -422,16 +430,24 @@ pub fn assess<'a>(
 ) -> Assessment<'a> {
     let eligibility = match core::classify(id, evidence) {
         Decision::NoMatch => return Assessment::NoMatch,
-        Decision::NotAssessed(reason) => return Assessment::NotAssessed(match reason {
-            DecisionReason::MissingDependencyScope => NotAssessedReason::MissingDependencyScope,
-            DecisionReason::MissingDeleteObservation => NotAssessedReason::MissingDeleteObservation,
-            DecisionReason::MissingSubject => NotAssessedReason::MissingSubject,
-            DecisionReason::MissingEvidenceReference => NotAssessedReason::MissingEvidenceReference,
-            DecisionReason::MissingObservation => NotAssessedReason::MissingObservation,
-            DecisionReason::InvalidObservationInterval => NotAssessedReason::InvalidObservationInterval,
-            DecisionReason::OutsideLookback => NotAssessedReason::OutsideLookback,
-            DecisionReason::ProtectedOrRetained => NotAssessedReason::ProtectedOrRetained,
-        }),
+        Decision::NotAssessed(reason) => {
+            return Assessment::NotAssessed(match reason {
+                DecisionReason::MissingDependencyScope => NotAssessedReason::MissingDependencyScope,
+                DecisionReason::MissingDeleteObservation => {
+                    NotAssessedReason::MissingDeleteObservation
+                }
+                DecisionReason::MissingSubject => NotAssessedReason::MissingSubject,
+                DecisionReason::MissingEvidenceReference => {
+                    NotAssessedReason::MissingEvidenceReference
+                }
+                DecisionReason::MissingObservation => NotAssessedReason::MissingObservation,
+                DecisionReason::InvalidObservationInterval => {
+                    NotAssessedReason::InvalidObservationInterval
+                }
+                DecisionReason::OutsideLookback => NotAssessedReason::OutsideLookback,
+                DecisionReason::ProtectedOrRetained => NotAssessedReason::ProtectedOrRetained,
+            });
+        }
         Decision::Eligible(eligibility) => eligibility,
     };
     let deleted_at = eligibility.period_day;
@@ -488,13 +504,13 @@ pub fn assess<'a>(
     }
 }
 
-
 #[cfg(kani)]
 mod kani_proofs;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn currency() -> Currency {
         Currency::parse("USD").unwrap()
@@ -583,7 +599,12 @@ mod tests {
             rate: rate(),
         };
         assert_eq!(
-            assess(CheckId::StandardIaEarlyDelete, valid, Some(stale), currency()),
+            assess(
+                CheckId::StandardIaEarlyDelete,
+                valid,
+                Some(stale),
+                currency()
+            ),
             Assessment::NotAssessed(NotAssessedReason::StaleRate)
         );
     }
@@ -706,6 +727,72 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 24,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x5_308_0008),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn assessment_prices_exact_bounded_quantities_for_every_policy(
+            size_gib in 1_u64..=8,
+            shortfall_thirds in 1_i64..=10,
+        ) {
+            for id in CheckId::ALL {
+                let kind = match id {
+                    CheckId::StandardIaEarlyDelete => StorageKind::StandardIa,
+                    CheckId::OneZoneIaEarlyDelete => StorageKind::OneZoneIa,
+                    CheckId::GlacierInstantRetrievalEarlyDelete => {
+                        StorageKind::GlacierInstantRetrieval
+                    }
+                    CheckId::GlacierFlexibleRetrievalEarlyDelete => {
+                        StorageKind::GlacierFlexibleRetrieval
+                    }
+                    CheckId::GlacierDeepArchiveEarlyDelete => StorageKind::GlacierDeepArchive,
+                };
+                let threshold = id.minimum_days();
+                let days_short = shortfall_thirds * 3;
+                let deleted_at = 20 + threshold - days_short;
+                let mut item = evidence(kind);
+                item.object_size_bytes = size_gib * (1_u64 << 30);
+                item.stored_from_day = Some(20);
+                item.deleted_at_day = Some(deleted_at);
+                let storage_rate = StorageRate {
+                    check_id: id,
+                    period_day: deleted_at,
+                    rate: rate(),
+                };
+
+                let actual = assess(id, item, Some(storage_rate), currency());
+                let Assessment::Cost(cost) = actual else {
+                    prop_assert!(
+                        false,
+                        "eligible bounded input was not priced for {id:?}: {actual:?}"
+                    );
+                    continue;
+                };
+                let expected_quantity_scaled =
+                    i128::from(size_gib) * i128::from(days_short) * 1_000_000_000 / 3;
+                let expected_amount_scaled =
+                    i128::from(size_gib) * i128::from(days_short) * 10 / 3;
+                prop_assert_eq!(cost.check_id, id);
+                prop_assert_eq!(cost.days_short, u32::try_from(days_short).unwrap());
+                prop_assert_eq!(
+                    cost.quantity.amount().scaled_units(),
+                    expected_quantity_scaled
+                );
+                prop_assert_eq!(
+                    cost.amount.amount().scaled_units(),
+                    expected_amount_scaled
+                );
+                prop_assert_eq!(cost.amount.amount().currency(), currency());
+                prop_assert_eq!(cost.evidence.storage_kind, kind);
+                prop_assert_eq!(cost.evidence.object_size_bytes, size_gib * (1_u64 << 30));
+            }
+        }
     }
 
     #[test]
