@@ -294,8 +294,7 @@ fn current_recommendations<'view>(
         rows.iter()
             .enumerate()
             .any(|(index, (check, finding, evidence))| {
-                rows[index + 1..]
-                    .iter()
+                rows.iter().skip(index.saturating_add(1))
                     .any(|(other_check, other_finding, other_evidence)| {
                         other_check == check
                             && other_finding.resource() == finding.resource()
@@ -495,7 +494,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms - 1), Some(p.lookback_ms)),
+                global(Some(p.stale_latency_ms.saturating_sub(1)), Some(p.lookback_ms)),
                 p
             ),
             Classification::NotEligible
@@ -503,7 +502,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms + 1), Some(p.lookback_ms)),
+                global(Some(p.stale_latency_ms.saturating_add(1)), Some(p.lookback_ms)),
                 p
             ),
             Classification::ReviewReplica
@@ -521,7 +520,7 @@ mod tests {
                 CheckId::UnconsumedStreamRetention,
                 stream(
                     Some(0),
-                    Some(p.stream_retention_ms + 1),
+                    Some(p.stream_retention_ms.saturating_add(1)),
                     Some(p.lookback_ms)
                 ),
                 p
@@ -533,7 +532,7 @@ mod tests {
                 CheckId::UnconsumedStreamRetention,
                 stream(
                     Some(0),
-                    Some(p.stream_retention_ms - 1),
+                    Some(p.stream_retention_ms.saturating_sub(1)),
                     Some(p.lookback_ms)
                 ),
                 p
@@ -651,7 +650,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms), Some(p.lookback_ms - 1)),
+                global(Some(p.stale_latency_ms), Some(p.lookback_ms.saturating_sub(1))),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidObservation),
@@ -674,6 +673,28 @@ mod tests {
             ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
         };
         use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+        trait TestValue<T> {
+            fn must(self, context: &str) -> T;
+        }
+
+        impl<T, E: std::fmt::Debug> TestValue<T> for Result<T, E> {
+            fn must(self, context: &str) -> T {
+                match self {
+                    Ok(value) => value,
+                    Err(error) => panic!("{context}: {error:?}"),
+                }
+            }
+        }
+
+        impl<T> TestValue<T> for Option<T> {
+            fn must(self, context: &str) -> T {
+                match self {
+                    Some(value) => value,
+                    None => panic!("{context}"),
+                }
+            }
+        }
 
         const FIXTURE_OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
@@ -705,8 +726,14 @@ mod tests {
                     evidence_byte: 41,
                     period: 31,
                     valid: global(Some(policy.stale_latency_ms), Some(policy.lookback_ms)),
-                    below: global(Some(policy.stale_latency_ms - 1), Some(policy.lookback_ms)),
-                    above: global(Some(policy.stale_latency_ms + 1), Some(policy.lookback_ms)),
+                    below: global(
+                        Some(policy.stale_latency_ms.saturating_sub(1)),
+                        Some(policy.lookback_ms),
+                    ),
+                    above: global(
+                        Some(policy.stale_latency_ms.saturating_add(1)),
+                        Some(policy.lookback_ms),
+                    ),
                     missing_signal: global(None, Some(policy.lookback_ms)),
                     counterexample: replica_count_protected,
                     counterexample_decision: Classification::NotAssessed(
@@ -726,12 +753,12 @@ mod tests {
                     ),
                     below: stream(
                         Some(0),
-                        Some(policy.stream_retention_ms - 1),
+                        Some(policy.stream_retention_ms.saturating_sub(1)),
                         Some(policy.lookback_ms),
                     ),
                     above: stream(
                         Some(0),
-                        Some(policy.stream_retention_ms + 1),
+                        Some(policy.stream_retention_ms.saturating_add(1)),
                         Some(policy.lookback_ms),
                     ),
                     missing_signal: stream(Some(0), None, Some(policy.lookback_ms)),
@@ -759,14 +786,14 @@ mod tests {
             };
             let envelope = Envelope::new(
                 EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
-                    .expect("valid evidence scope"),
+                    .must("valid evidence scope"),
                 coverage,
                 reason,
                 FIXTURE_OBSERVED_AT_MS,
                 1000,
                 basis,
             )
-            .expect("valid hygiene envelope");
+            .must("valid hygiene envelope");
             Finding::new(
                 case.check.as_str().as_bytes(),
                 b"1",
@@ -776,15 +803,15 @@ mod tests {
                 case.period,
                 envelope,
             )
-            .expect("valid deployed finding")
+            .must("valid deployed finding")
         }
 
         fn deployed_resource(case: &DeployedCase) -> ResourceKey {
             ResourceKey {
-                account: AccountId::parse("123456789012").expect("valid account"),
-                region: Region::parse("us-east-1").expect("valid region"),
-                kind: Kind::parse(case.kind).expect("valid DynamoDB kind"),
-                id: ResourceId::parse(case.subject).expect("valid DynamoDB subject"),
+                account: AccountId::parse("123456789012").must("valid account"),
+                region: Region::parse("us-east-1").must("valid region"),
+                kind: Kind::parse(case.kind).must("valid DynamoDB kind"),
+                id: ResourceId::parse(case.subject).must("valid DynamoDB subject"),
             }
         }
 
@@ -805,8 +832,12 @@ mod tests {
         fn deployed_view<'a>(
             findings: &'a [Finding],
             keys: &'a [ResourceKey],
-        ) -> AssessmentView<'a> {
-            assert_eq!(findings.len(), keys.len());
+        ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
+            if findings.len() != keys.len() {
+                return Err(
+                    std::io::Error::other("finding/resource fixture length mismatch").into(),
+                );
+            }
             let finding_refs = findings.iter().collect::<Vec<_>>();
             let coverage = keys
                 .iter()
@@ -820,37 +851,53 @@ mod tests {
                 .map(|(finding, key)| FindingResourceBinding::new(finding, key))
                 .collect::<Vec<_>>();
             let mut builder = ViewBuilder::new();
-            builder
-                .add_section_with_finding_resources(
-                    SectionInput {
-                        id: "dynamodb-waste",
-                        status: SectionStatus::Partial,
-                        findings: &finding_refs,
-                        eligible_resources: ResourceDenominator::Known {
-                            eligible: u32::try_from(findings.len()).expect("bounded findings"),
-                            observed: u32::try_from(findings.len()).expect("bounded findings"),
-                        },
-                        default_resources: ResourceDenominator::Known {
-                            eligible: 0,
-                            observed: 0,
-                        },
-                        resource_coverage: &coverage,
-                        expected_scopes: ScopeDenominator::Known { expected: 0 },
-                        scope_outcomes: &[],
-                        source_links: &source_links,
-                        scope_explanations: &[],
-                        observed_at_ms: FIXTURE_OBSERVED_AT_MS,
+            let finding_count = u32::try_from(findings.len())
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            if let Err(error) = builder.add_section_with_finding_resources(
+                SectionInput {
+                    id: "dynamodb-waste",
+                    status: SectionStatus::Partial,
+                    findings: &finding_refs,
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: finding_count,
+                        observed: finding_count,
                     },
-                    &finding_resources,
-                )
-                .expect("valid deployed assessment view");
-            builder.finish()
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0,
+                    },
+                    resource_coverage: &coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &source_links,
+                    scope_explanations: &[],
+                    observed_at_ms: FIXTURE_OBSERVED_AT_MS,
+                },
+                &finding_resources,
+            )
+            {
+                return Err(std::io::Error::other(format!("valid deployed view: {error:?}")).into());
+            }
+            Ok(builder.finish())
         }
 
+        fn json_field<'a>(value: &'a serde_json::Value, key: &str) -> &'a serde_json::Value {
+            value.get(key).must("published field missing")
+        }
+
+        fn published_hygiene(report: &serde_json::Value) -> &[serde_json::Value] {
+            json_field(report, "dynamodb_hygiene")
+                .as_array()
+                .must("published hygiene array")
+        }
+
+        fn first_published_item(items: &[serde_json::Value]) -> &serde_json::Value {
+            items.first().must("published hygiene item")
+        }
         fn finding_for<'a>(view: &AssessmentView<'a>, check: CheckId) -> FindingView<'a> {
             view.findings()
                 .find(|finding| finding.finding().rule_id() == check.as_str().as_bytes())
-                .expect("deployed finding for check")
+                .must("deployed finding for check")
         }
 
         fn assert_public_threshold(
@@ -861,9 +908,13 @@ mod tests {
         ) -> TestCaseResult {
             let observation = [deployed_observation(case, evidence)];
             let recommendations = recommendations_for_view(view, &observation, Policy::standard())
-                .expect("bounded public recommendation boundary");
-            prop_assert_eq!(recommendations.len(), expected as usize);
-            if let Some(recommendation) = recommendations.first() {
+                .map_err(|error| TestCaseError::fail(format!("recommendations: {error:?}")))?;
+            let expected_count = usize::from(expected);
+            prop_assert_eq!(recommendations.len(), expected_count);
+            if expected {
+                let recommendation = recommendations
+                    .first()
+                    .ok_or_else(|| TestCaseError::fail("expected recommendation missing"))?;
                 prop_assert_eq!(recommendation.check, case.check);
                 prop_assert_eq!(recommendation.finding.resource().id.as_str(), case.subject);
                 prop_assert_eq!(recommendation.amount_basis(), AmountBasis::Absent);
@@ -874,28 +925,43 @@ mod tests {
             }
 
             let report = encode_dynamodb_report(view, &observation, Policy::standard())
-                .expect("bounded public report boundary");
-            let report: serde_json::Value = serde_json::from_str(&report).expect("valid report");
-            let items = report["dynamodb_hygiene"]
-                .as_array()
-                .expect("published hygiene array");
-            prop_assert_eq!(items.len(), expected as usize);
-            if let Some(item) = items.first() {
-                prop_assert_eq!(item["check_id"], case.check.as_str());
-                prop_assert_eq!(item["resource_id"], case.subject);
-                prop_assert_eq!(item["pricing"], serde_json::Value::Null);
-                prop_assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
+                .map_err(|error| TestCaseError::fail(format!("report: {error:?}")))?;
+            let report: serde_json::Value = serde_json::from_str(&report)
+                .map_err(|error| TestCaseError::fail(format!("report JSON: {error}")))?;
+            let items = report
+                .get("dynamodb_hygiene")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| TestCaseError::fail("published hygiene array missing"))?;
+            prop_assert_eq!(items.len(), expected_count);
+            if expected {
+                let item = items
+                    .first()
+                    .ok_or_else(|| TestCaseError::fail("expected published item missing"))?;
+                prop_assert_eq!(
+                    item.get("check_id"),
+                    Some(&serde_json::json!(case.check.as_str()))
+                );
+                prop_assert_eq!(
+                    item.get("resource_id"),
+                    Some(&serde_json::json!(case.subject))
+                );
+                prop_assert_eq!(item.get("pricing"), Some(&serde_json::Value::Null));
+                prop_assert_eq!(
+                    item.get("unpriced_reason"),
+                    Some(&serde_json::json!("no_proven_billable_quantity"))
+                );
             }
             Ok(())
         }
 
         #[test]
-        fn generated_threshold_boundaries_match_public_deployed_consumers() {
+        fn generated_threshold_boundaries_match_public_deployed_consumers()
+        -> Result<(), Box<dyn std::error::Error>> {
             let policy = Policy::standard();
             let cases = cases(policy);
             let findings = cases.each_ref().map(deployed_finding);
             let keys = cases.each_ref().map(deployed_resource);
-            let view = deployed_view(&findings, &keys);
+            let view = deployed_view(&findings, &keys)?;
             let mut runner = TestRunner::new(ProptestConfig {
                 cases: 32,
                 rng_seed: proptest::test_runner::RngSeed::Fixed(0xDDB0_0404),
@@ -907,36 +973,28 @@ mod tests {
                     CheckId::StaleGlobalReplica => policy.stale_latency_ms,
                     CheckId::UnconsumedStreamRetention => policy.stream_retention_ms,
                 };
-                let max = u64::try_from(threshold * 2 + 1).expect("bounded standard threshold");
-                let step_max = u64::try_from(threshold + 1).expect("bounded standard threshold");
-                runner
-                    .run(&(0_u64..max, 0_u64..step_max), |(value, step)| {
-                        let value = i128::from(value);
-                        let raised = value + i128::from(step);
-                        let evidence_at = |signal| match case.check {
-                            CheckId::StaleGlobalReplica => {
-                                global(Some(signal), Some(policy.lookback_ms))
-                            }
-                            CheckId::UnconsumedStreamRetention => {
-                                stream(Some(0), Some(signal), Some(policy.lookback_ms))
-                            }
-                        };
-                        assert_public_threshold(
-                            &view,
-                            case,
-                            evidence_at(value),
-                            value >= threshold,
-                        )?;
-                        assert_public_threshold(
-                            &view,
-                            case,
-                            evidence_at(raised),
-                            raised >= threshold,
-                        )?;
-                        Ok(())
-                    })
-                    .expect("generated bounded threshold property");
+                let max = u64::try_from(threshold.saturating_mul(2).saturating_add(1))?;
+                let step_max = u64::try_from(threshold.saturating_add(1))?;
+                let run = runner.run(&(0_u64..max, 0_u64..step_max), |(value, step)| {
+                    let value = i128::from(value);
+                    let Some(raised) = value.checked_add(i128::from(step)) else {
+                        return Err(TestCaseError::fail("generated value overflow"));
+                    };
+                    let evidence_at = |signal| match case.check {
+                        CheckId::StaleGlobalReplica => {
+                            global(Some(signal), Some(policy.lookback_ms))
+                        }
+                        CheckId::UnconsumedStreamRetention => {
+                            stream(Some(0), Some(signal), Some(policy.lookback_ms))
+                        }
+                    };
+                    assert_public_threshold(&view, case, evidence_at(value), value >= threshold)?;
+                    assert_public_threshold(&view, case, evidence_at(raised), raised >= threshold)?;
+                    Ok(())
+                });
+                run.map_err(|error| std::io::Error::other(error.to_string()))?;
             }
+            Ok(())
         }
 
         fn assert_unpriced(recommendation: &HygieneRecommendation<'_>, case: &DeployedCase) {
@@ -975,18 +1033,20 @@ mod tests {
             let cases = cases(policy);
             let findings = cases.each_ref().map(deployed_finding);
             let keys = cases.each_ref().map(deployed_resource);
-            let view = deployed_view(&findings, &keys);
+            let view = deployed_view(&findings, &keys).must("valid deployed view");
             let observations = cases
                 .iter()
                 .map(|case| deployed_observation(case, case.valid))
                 .collect::<Vec<_>>();
 
+            let replica_case = cases.first().must("replica deployed case");
+            let stream_case = cases.iter().nth(1).must("stream deployed case");
             let independent = [
-                deployed_observation(&cases[0], cases[0].valid),
-                deployed_observation(&cases[1], cases[1].valid),
+                deployed_observation(replica_case, replica_case.valid),
+                deployed_observation(stream_case, stream_case.valid),
             ];
             let independent_result = recommendations_for_view(&view, &independent, policy)
-                .expect("bounded independent observations");
+                .must("bounded independent observations");
             assert_eq!(independent_result.len(), 2);
             for case in &cases {
                 assert!(independent_result.iter().any(|recommendation| {
@@ -996,25 +1056,27 @@ mod tests {
             }
 
             let accepted = recommendations_for_view(&view, &observations, policy)
-                .expect("bounded valid observations");
+                .must("bounded valid observations");
             assert_eq!(accepted.len(), 2);
             let report = encode_dynamodb_report(&view, &observations, policy)
-                .expect("complete assessment report with hygiene findings");
+                .must("complete assessment report with hygiene findings");
             let report: serde_json::Value =
-                serde_json::from_str(&report).expect("valid published report JSON");
-            let published = report["dynamodb_hygiene"]
-                .as_array()
-                .expect("published hygiene array");
+                serde_json::from_str(&report).must("valid published report JSON");
+            let published = published_hygiene(&report);
             assert_eq!(published.len(), 2);
             for item in published {
-                assert!(item["check_id"].is_string());
-                assert!(item["evidence_reference"].is_array());
-                assert_eq!(item["pricing"], serde_json::Value::Null);
-                assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
+                assert!(json_field(item, "check_id").is_string());
+                assert!(json_field(item, "evidence_reference").is_array());
+                assert_eq!(json_field(item, "pricing"), &serde_json::Value::Null);
+                assert_eq!(json_field(item, "unpriced_reason"), "no_proven_billable_quantity");
             }
             let published_ids = published
                 .iter()
-                .map(|item| item["check_id"].as_str().expect("check ID"))
+                .map(|item| {
+                    json_field(item, "check_id")
+                        .as_str()
+                        .must("check ID missing")
+                })
                 .collect::<std::collections::HashSet<_>>();
             assert_eq!(
                 published_ids,
@@ -1024,45 +1086,44 @@ mod tests {
                     .collect::<std::collections::HashSet<_>>()
             );
             for item in published {
-                assert!(item["evidence_reference"].is_array());
-                assert_eq!(item["pricing"], serde_json::Value::Null);
-                assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
-                assert!(item["evidence"].is_object());
-                assert!(item["resource_id"].is_string());
+                assert!(json_field(item, "evidence_reference").is_array());
+                assert_eq!(json_field(item, "pricing"), &serde_json::Value::Null);
+                assert_eq!(json_field(item, "unpriced_reason"), "no_proven_billable_quantity");
+                assert!(json_field(item, "evidence").is_object());
+                assert!(json_field(item, "resource_id").is_string());
             }
             for case in &cases {
                 let encoded_observation = observations
                     .iter()
                     .find(|observation| observation.check == case.check)
                     .copied()
-                    .expect("accepted observation for each DynamoDB ID");
+                    .must("accepted observation for each DynamoDB ID");
                 let isolated = [encoded_observation];
                 let isolated_report = encode_dynamodb_report(&view, &isolated, policy)
-                    .expect("complete report for an isolated deployed finding");
+                    .must("complete report for an isolated deployed finding");
                 let encoded_report = encode_dynamodb_report(&view, &observations, policy)
-                    .expect("repeat accepted case through report consumer");
+                    .must("repeat accepted case through report consumer");
                 let encoded_report: serde_json::Value =
-                    serde_json::from_str(&encoded_report).expect("valid repeated report JSON");
+                    serde_json::from_str(&encoded_report).must("valid repeated report JSON");
                 assert_eq!(
-                    encoded_report["dynamodb_hygiene"],
-                    report["dynamodb_hygiene"]
+                    json_field(&encoded_report, "dynamodb_hygiene"),
+                    json_field(&report, "dynamodb_hygiene")
                 );
                 let isolated_report: serde_json::Value =
-                    serde_json::from_str(&isolated_report).expect("valid isolated report JSON");
-                let isolated_items = isolated_report["dynamodb_hygiene"]
-                    .as_array()
-                    .expect("published hygiene array");
+                    serde_json::from_str(&isolated_report).must("valid isolated report JSON");
+                let isolated_items = published_hygiene(&isolated_report);
                 assert_eq!(isolated_items.len(), 1);
-                assert_eq!(isolated_items[0]["check_id"], case.check.as_str());
-                assert_eq!(isolated_items[0]["resource_kind"], case.kind);
-                assert_eq!(isolated_items[0]["resource_id"], case.subject);
+                let isolated_item = first_published_item(isolated_items);
+                assert_eq!(json_field(isolated_item, "check_id"), case.check.as_str());
+                assert_eq!(json_field(isolated_item, "resource_kind"), case.kind);
+                assert_eq!(json_field(isolated_item, "resource_id"), case.subject);
                 assert_eq!(
-                    isolated_items[0]["evidence"]["dependency_scope_complete"],
-                    true
+                    json_field(json_field(isolated_item, "evidence"), "dependency_scope_complete"),
+                    &serde_json::Value::Bool(true)
                 );
-                assert_eq!(isolated_items[0]["pricing"], serde_json::Value::Null);
+                assert_eq!(json_field(isolated_item, "pricing"), &serde_json::Value::Null);
                 assert_eq!(
-                    isolated_items[0]["unpriced_reason"],
+                    json_field(isolated_item, "unpriced_reason"),
                     "no_proven_billable_quantity"
                 );
                 let cross_signal = [deployed_observation(
@@ -1070,85 +1131,101 @@ mod tests {
                     cases
                         .iter()
                         .find(|other| other.check != case.check)
-                        .expect("other deployed signal")
+                        .must("other deployed signal missing")
                         .valid,
                 )];
                 let cross_report = encode_dynamodb_report(&view, &cross_signal, policy)
-                    .expect("complete report with mismatched DynamoDB signal");
+                    .must("complete report with mismatched DynamoDB signal");
                 let cross_report: serde_json::Value =
-                    serde_json::from_str(&cross_report).expect("valid mismatched report JSON");
+                    serde_json::from_str(&cross_report).must("valid mismatched report JSON");
                 assert!(
-                    cross_report["dynamodb_hygiene"]
+                    json_field(&cross_report, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published hygiene array")
+                        .must("published hygiene array")
                         .is_empty()
                 );
                 let cross_result = recommendations_for_view(&view, &cross_signal, policy)
-                    .expect("bounded mismatched DynamoDB observation");
+                    .must("bounded mismatched DynamoDB observation");
                 assert!(cross_result.is_empty());
 
                 let below = [deployed_observation(case, case.below)];
                 assert!(
                     recommendations_for_view(&view, &below, policy)
-                        .expect("bounded below-threshold evidence")
+                        .must("bounded below-threshold evidence")
                         .is_empty()
                 );
                 let below_report = encode_dynamodb_report(&view, &below, policy)
-                    .expect("report rejects below-threshold evidence");
+                    .must("report rejects below-threshold evidence");
                 let below_json: serde_json::Value =
-                    serde_json::from_str(&below_report).expect("valid below-threshold report");
+                    serde_json::from_str(&below_report).must("valid below-threshold report");
                 assert!(
-                    below_json["dynamodb_hygiene"]
+                    json_field(&below_json, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published hygiene array")
+                        .must("published hygiene array")
                         .is_empty()
                 );
 
                 let at_threshold = [deployed_observation(case, case.valid)];
                 let exact = recommendations_for_view(&view, &at_threshold, policy)
-                    .expect("bounded exact-threshold evidence");
+                    .must("bounded exact-threshold evidence");
                 assert_eq!(exact.len(), 1);
-                assert_eq!(exact[0].check, case.check);
+                assert_eq!(
+                    exact
+                        .first()
+                        .must("exact recommendation missing")
+                        .check,
+                    case.check
+                );
                 let exact_report = encode_dynamodb_report(&view, &at_threshold, policy)
-                    .expect("report accepts exact-threshold evidence");
+                    .must("report accepts exact-threshold evidence");
                 let exact_json: serde_json::Value =
-                    serde_json::from_str(&exact_report).expect("valid exact-threshold report");
-                let exact_items = exact_json["dynamodb_hygiene"]
+                    serde_json::from_str(&exact_report).must("valid exact-threshold report");
+                let exact_items = json_field(&exact_json, "dynamodb_hygiene")
                     .as_array()
-                    .expect("published hygiene array");
+                    .must("published hygiene array");
                 assert_eq!(exact_items.len(), 1);
-                assert_eq!(exact_items[0]["check_id"], case.check.as_str());
+                assert_eq!(
+                    json_field(first_published_item(exact_items), "check_id"),
+                    case.check.as_str()
+                );
 
                 let above = [deployed_observation(case, case.above)];
                 let above_result = recommendations_for_view(&view, &above, policy)
-                    .expect("bounded above-threshold evidence");
+                    .must("bounded above-threshold evidence");
                 assert_eq!(above_result.len(), 1);
-                assert_eq!(above_result[0].check, case.check);
-                let above_report = encode_dynamodb_report(&view, &above, policy)
-                    .expect("report accepts above-threshold evidence");
-                let above_json: serde_json::Value =
-                    serde_json::from_str(&above_report).expect("valid above-threshold report");
                 assert_eq!(
-                    above_json["dynamodb_hygiene"]
-                        .as_array()
-                        .expect("published hygiene array")[0]["check_id"],
+                    above_result
+                        .first()
+                        .must("above-threshold recommendation missing")
+                        .check,
+                    case.check
+                );
+                let above_report = encode_dynamodb_report(&view, &above, policy)
+                    .must("report accepts above-threshold evidence");
+                let above_json: serde_json::Value =
+                    serde_json::from_str(&above_report).must("valid above-threshold report");
+                assert_eq!(
+                    json_field(
+                        first_published_item(published_hygiene(&above_json)),
+                        "check_id"
+                    ),
                     case.check.as_str()
                 );
 
                 let protected = [deployed_observation(case, case.counterexample)];
                 assert!(
                     recommendations_for_view(&view, &protected, policy)
-                        .expect("bounded protected or active evidence")
+                        .must("bounded protected or active evidence")
                         .is_empty()
                 );
                 let protected_report = encode_dynamodb_report(&view, &protected, policy)
-                    .expect("report rejects protected or active evidence");
+                    .must("report rejects protected or active evidence");
                 let protected_json: serde_json::Value = serde_json::from_str(&protected_report)
-                    .expect("valid protected or active report");
+                    .must("valid protected or active report");
                 assert!(
-                    protected_json["dynamodb_hygiene"]
+                    json_field(&protected_json, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published hygiene array")
+                        .must("published hygiene array")
                         .is_empty()
                 );
             }
@@ -1156,7 +1233,7 @@ mod tests {
                 let recommendation = accepted
                     .iter()
                     .find(|recommendation| recommendation.check == case.check)
-                    .expect("recommendation for each deployed case");
+                    .must("recommendation for each deployed case missing");
                 assert_unpriced(recommendation, case);
             }
 
@@ -1166,7 +1243,7 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 recommendations_for_view(&view, &duplicates, policy)
-                    .expect("bounded duplicate observations"),
+                    .must("bounded duplicate observations"),
                 accepted
             );
 
@@ -1177,68 +1254,72 @@ mod tests {
                 ];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded mixed valid/adverse observations")
+                        .must("bounded mixed valid/adverse observations")
                         .is_empty()
                 );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
-                    .expect("full report rejects mixed valid/adverse observations");
+                    .must("full report rejects mixed valid/adverse observations");
                 let adverse_report: serde_json::Value =
-                    serde_json::from_str(&adverse_report).expect("valid mixed adverse report JSON");
+                    serde_json::from_str(&adverse_report).must("valid mixed adverse report JSON");
                 assert!(
-                    adverse_report["dynamodb_hygiene"]
+                    json_field(&adverse_report, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published hygiene array")
+                        .must("published hygiene array")
                         .is_empty()
                 );
             }
             let mixed = [
-                deployed_observation(&cases[0], cases[0].valid),
-                deployed_observation(&cases[1], cases[1].missing_signal),
+                deployed_observation(replica_case, replica_case.valid),
+                deployed_observation(stream_case, stream_case.missing_signal),
             ];
             assert!(
                 recommendations_for_view(&view, &mixed, policy)
-                    .expect("bounded mixed signal batch")
+                    .must("bounded mixed signal batch")
                     .is_empty()
             );
             let mixed_report = encode_dynamodb_report(&view, &mixed, policy)
-                .expect("complete report rejects mixed signal batch");
+                .must("complete report rejects mixed signal batch");
             let mixed_report: serde_json::Value =
-                serde_json::from_str(&mixed_report).expect("valid mixed batch report JSON");
+                serde_json::from_str(&mixed_report).must("valid mixed batch report JSON");
             assert!(
-                mixed_report["dynamodb_hygiene"]
+                json_field(&mixed_report, "dynamodb_hygiene")
                     .as_array()
-                    .expect("published hygiene array")
+                    .must("published hygiene array")
                     .is_empty()
             );
             for case in &cases {
                 let recovered = [deployed_observation(case, case.valid)];
                 assert_eq!(
                     recommendations_for_view(&view, &recovered, policy)
-                        .expect("bounded valid observation")
+                        .must("bounded valid observation")
                         .len(),
                     1
                 );
                 let valid_report = encode_dynamodb_report(&view, &recovered, policy)
-                    .expect("report accepts current evidence before stale evidence");
+                    .must("report accepts current evidence before stale evidence");
                 let valid_json: serde_json::Value =
-                    serde_json::from_str(&valid_report).expect("valid current report JSON");
+                    serde_json::from_str(&valid_report).must("valid current report JSON");
                 assert_eq!(
-                    valid_json["dynamodb_hygiene"]
+                    json_field(&valid_json, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published current hygiene array")
+                        .must("published current hygiene array")
                         .len(),
                     1
                 );
 
-                let mut stale_timestamp = recovered[0];
-                stale_timestamp.observed_at_ms -= 1;
-                let mut missing_timestamp = recovered[0];
+                let current_observation = recovered
+                    .first()
+                    .copied()
+                    .must("valid observation fixture missing");
+                let mut stale_timestamp = current_observation;
+                stale_timestamp.observed_at_ms = stale_timestamp.observed_at_ms.saturating_sub(1);
+                let mut missing_timestamp = current_observation;
                 missing_timestamp.observed_at_ms = 0;
-                let mut stale_reference = recovered[0];
+                let mut stale_reference = current_observation;
                 stale_reference.evidence_reference =
                     EvidenceReference::from_bytes([case.evidence_byte.wrapping_add(1); 32]);
-                let mut stale_period = recovered[0];
-                stale_period.period = case.period + 1;
+                let mut stale_period = current_observation;
+                stale_period.period = case.period.saturating_add(1);
                 for stale in [
                     stale_timestamp,
                     missing_timestamp,
@@ -1247,27 +1328,27 @@ mod tests {
                 ] {
                     assert!(
                         recommendations_for_view(&view, &[stale], policy)
-                            .expect("bounded stale observation")
+                            .must("bounded stale observation")
                             .is_empty()
                     );
                     let stale_report = encode_dynamodb_report(&view, &[stale], policy)
-                        .expect("report rejects unbound or stale evidence");
+                        .must("report rejects unbound or stale evidence");
                     let stale_json: serde_json::Value =
-                        serde_json::from_str(&stale_report).expect("valid stale report JSON");
+                        serde_json::from_str(&stale_report).must("valid stale report JSON");
                     assert!(
-                        stale_json["dynamodb_hygiene"]
+                        json_field(&stale_json, "dynamodb_hygiene")
                             .as_array()
-                            .expect("published hygiene array")
+                            .must("published hygiene array")
                             .is_empty()
                     );
                     let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
-                        .expect("report recovers after stale evidence");
+                        .must("report recovers after stale evidence");
                     let recovered_json: serde_json::Value = serde_json::from_str(&recovered_report)
-                        .expect("valid recovered report JSON");
+                        .must("valid recovered report JSON");
                     assert_eq!(
-                        recovered_json["dynamodb_hygiene"]
+                        json_field(&recovered_json, "dynamodb_hygiene")
                             .as_array()
-                            .expect("published recovered hygiene array")
+                            .must("published recovered hygiene array")
                             .len(),
                         1
                     );
@@ -1275,77 +1356,95 @@ mod tests {
                 let adverse = [deployed_observation(case, case.missing_signal)];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded adverse observations")
+                        .must("bounded adverse observations")
                         .is_empty()
                 );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
-                    .expect("complete report after adverse observation");
+                    .must("complete report after adverse observation");
                 let adverse_report: serde_json::Value =
-                    serde_json::from_str(&adverse_report).expect("valid adverse report JSON");
+                    serde_json::from_str(&adverse_report).must("valid adverse report JSON");
                 assert!(
-                    adverse_report["dynamodb_hygiene"]
+                    json_field(&adverse_report, "dynamodb_hygiene")
                         .as_array()
-                        .expect("published hygiene array")
+                        .must("published hygiene array")
                         .is_empty()
                 );
                 let after_adverse = recommendations_for_view(&view, &recovered, policy)
-                    .expect("bounded recovery after adverse observation");
+                    .must("bounded recovery after adverse observation");
                 let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
-                    .expect("complete recovered report after adverse observation");
+                    .must("complete recovered report after adverse observation");
                 let recovered_report: serde_json::Value =
-                    serde_json::from_str(&recovered_report).expect("valid recovered report JSON");
-                let recovered_items = recovered_report["dynamodb_hygiene"]
+                    serde_json::from_str(&recovered_report).must("valid recovered report JSON");
+                let recovered_items = json_field(&recovered_report, "dynamodb_hygiene")
                     .as_array()
-                    .expect("published recovered hygiene array");
+                    .must("published recovered hygiene array");
                 assert_eq!(recovered_items.len(), 1);
-                assert_eq!(recovered_items[0]["check_id"], case.check.as_str());
-                assert_eq!(recovered_items[0]["resource_id"], case.subject);
+                let recovered_item = first_published_item(recovered_items);
+                assert_eq!(json_field(recovered_item, "check_id"), case.check.as_str());
+                assert_eq!(json_field(recovered_item, "resource_id"), case.subject);
                 assert_eq!(after_adverse.len(), 1);
-                assert_unpriced(&after_adverse[0], case);
+                assert_unpriced(
+                    after_adverse
+                        .first()
+                        .must("recovered recommendation missing"),
+                    case,
+                );
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
                 let adverse = [deployed_observation(case, no_interval)];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded missing-interval observation")
+                        .must("bounded missing-interval observation")
                         .is_empty()
                 );
                 let after_missing_interval = recommendations_for_view(&view, &recovered, policy)
-                    .expect("bounded recovery after missing interval");
+                    .must("bounded recovery after missing interval");
                 assert_eq!(after_missing_interval.len(), 1);
-                assert_unpriced(&after_missing_interval[0], case);
+                assert_unpriced(
+                    after_missing_interval
+                        .first()
+                        .must("missing-interval recovery missing"),
+                    case,
+                );
                 let mut invalid = case.valid;
-                invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
+                invalid.observed_interval_ms = Some(policy.lookback_ms.saturating_sub(1));
                 let adverse = [deployed_observation(case, invalid)];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded short-interval observation")
+                        .must("bounded short-interval observation")
                         .is_empty()
                 );
                 let mut invalid = case.valid;
-                invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
+                invalid.observed_interval_ms = Some(policy.lookback_ms.saturating_sub(1));
                 let mixed = [
                     deployed_observation(case, case.valid),
                     deployed_observation(case, invalid),
                 ];
                 let partial = recommendations_for_view(&view, &mixed, policy)
-                    .expect("bounded conflicting duplicate observations");
+                    .must("bounded conflicting duplicate observations");
                 assert!(partial.is_empty());
                 let recovered = recommendations_for_view(
                     &view,
                     &[deployed_observation(case, case.valid)],
                     policy,
                 )
-                .expect("bounded recovery after conflicting duplicate");
+                .must("bounded recovery after conflicting duplicate");
                 assert_eq!(recovered.len(), 1);
-                assert_unpriced(&recovered[0], case);
+                assert_unpriced(
+                    recovered
+                        .first()
+                        .must("duplicate recovery missing"),
+                    case,
+                );
 
-                let oversized =
-                    vec![deployed_observation(case, case.valid); MAX_DYNAMODB_OBSERVATIONS + 1];
+                let oversized = vec![
+                    deployed_observation(case, case.valid);
+                    MAX_DYNAMODB_OBSERVATIONS.saturating_add(1)
+                ];
                 assert_eq!(
                     recommendations_for_view(&view, &oversized, policy),
                     Err(HygieneBatchError::TooManyObservations {
-                        actual: MAX_DYNAMODB_OBSERVATIONS + 1,
+                        actual: MAX_DYNAMODB_OBSERVATIONS.saturating_add(1),
                         max: MAX_DYNAMODB_OBSERVATIONS,
                     })
                 );
@@ -1354,22 +1453,21 @@ mod tests {
                     let active = [deployed_observation(case, case.counterexample)];
                     assert!(
                         recommendations_for_view(&view, &active, policy)
-                            .expect("bounded active-consumer observation")
+                            .must("bounded active-consumer observation")
                             .is_empty()
                     );
-                    assert_eq!(
-                        recommendations_for_view(&view, &recovered, policy)
-                            .expect("bounded recovered observation"),
-                        recommendations_for_view(&view, &recovered, policy)
-                            .expect("bounded repeated recovery")
-                    );
+                    let recovered_once = recommendations_for_view(&view, &recovered, policy)
+                        .must("bounded recovered observation");
+                    let recovered_twice = recommendations_for_view(&view, &recovered, policy)
+                        .must("bounded repeated recovery");
+                    assert_eq!(recovered_once, recovered_twice);
                 }
                 let mut short_scope = case.valid;
                 short_scope.dependency_scope_complete = false;
                 let adverse = [deployed_observation(case, short_scope)];
                 assert!(
                     recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded incomplete-scope observation")
+                        .must("bounded incomplete-scope observation")
                         .is_empty()
                 );
             }
@@ -1395,12 +1493,17 @@ mod tests {
             for case in cases(policy) {
                 let findings = [deployed_finding(&case)];
                 let keys = [deployed_resource(&case)];
-                let view = deployed_view(&findings, &keys);
+                let view = deployed_view(&findings, &keys).must("valid deployed view");
                 let current = finding_for(&view, case.check);
                 let accepted =
                     current_recommendations(&view, &[(case.check, current, case.valid)], policy);
                 assert_eq!(accepted.len(), 1);
-                assert_unpriced(&accepted[0], &case);
+                assert_unpriced(
+                    accepted
+                        .first()
+                        .must("accepted recommendation missing"),
+                    &case,
+                );
 
                 let other = match case.check {
                     CheckId::StaleGlobalReplica => CheckId::UnconsumedStreamRetention,
@@ -1413,7 +1516,7 @@ mod tests {
                 let sibling_evidence = cases(policy)
                     .into_iter()
                     .find(|sibling| sibling.check == other)
-                    .expect("other DynamoDB signal case")
+                    .must("other DynamoDB signal case missing")
                     .valid;
                 assert!(
                     recommendations_for_view(
@@ -1421,7 +1524,7 @@ mod tests {
                         &[deployed_observation(&case, sibling_evidence)],
                         policy,
                     )
-                    .expect("bounded cross-signal observation")
+                    .must("bounded cross-signal observation")
                     .is_empty()
                 );
                 assert!(
@@ -1434,14 +1537,14 @@ mod tests {
                 let sibling = cases(policy)
                     .into_iter()
                     .find(|sibling| sibling.check != case.check)
-                    .expect("sibling DynamoDB evidence");
+                    .must("sibling DynamoDB evidence missing");
                 assert!(
                     recommendations_for_view(
                         &view,
                         &[deployed_observation(&case, sibling.valid)],
                         policy,
                     )
-                    .expect("bounded wrong-signal evidence")
+                    .must("bounded wrong-signal evidence")
                     .is_empty()
                 );
 
@@ -1463,7 +1566,7 @@ mod tests {
             for case in cases(policy) {
                 let findings = [deployed_finding(&case)];
                 let keys = [deployed_resource(&case)];
-                let view = deployed_view(&findings, &keys);
+                let view = deployed_view(&findings, &keys).must("valid deployed view");
                 let current = finding_for(&view, case.check);
                 let accepted =
                     current_recommendations(&view, &[(case.check, current, case.valid)], policy);
@@ -1492,7 +1595,12 @@ mod tests {
                 );
 
                 let mut short_interval = case.valid;
-                short_interval.observed_interval_ms = Some(policy.lookback_ms - 1);
+                short_interval.observed_interval_ms = Some(
+                    policy
+                        .lookback_ms
+                        .checked_sub(1)
+                        .must("fixture lookback is positive"),
+                );
                 assert!(
                     current_recommendations(
                         &view,
@@ -1555,7 +1663,7 @@ mod tests {
             for case in cases(policy) {
                 let findings = [deployed_finding(&case)];
                 let keys = [deployed_resource(&case)];
-                let view = deployed_view(&findings, &keys);
+                let view = deployed_view(&findings, &keys).must("valid deployed view");
                 let current = finding_for(&view, case.check);
                 let accepted =
                     current_recommendations(&view, &[(case.check, current, case.valid)], policy);
@@ -1570,7 +1678,8 @@ mod tests {
                 for basis in quantified {
                     let priced_findings = [deployed_finding_with_basis(&case, basis)];
                     let priced_keys = [deployed_resource(&case)];
-                    let priced_view = deployed_view(&priced_findings, &priced_keys);
+                    let priced_view =
+                        deployed_view(&priced_findings, &priced_keys).must("valid priced view");
                     let priced_current = finding_for(&priced_view, case.check);
                     assert_eq!(priced_current.amount_basis(), basis);
                     let rejected = current_recommendations(

@@ -216,7 +216,7 @@ AdverseWitness == /\ Classify(NoIntervalReplica) = Unknown
                   /\ Classify(WrongKindReplica) = NotEligible
                   /\ Classify(WrongKindStream) = NotEligible
 DuplicateBatchWitness == Len(Publish(DuplicateBatch)) = 2
-DuplicateSuppressionWitness == IgnoreDuplicates => Len(Publish(DuplicateBatch)) = 4
+DuplicateSuppressionWitness == ~IgnoreDuplicates => Len(Publish(DuplicateBatch)) = 2
 DuplicateConflictWitness == Publish(ConflictingDuplicateBatch) = <<>>
 BatchAdverseWitness == /\ BatchOutcome(MixedAdverseBatch) = NotEligible
                      /\ Publish(MixedAdverseBatch) = <<>>

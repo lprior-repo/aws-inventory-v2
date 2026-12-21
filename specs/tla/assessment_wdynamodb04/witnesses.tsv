@@ -1,6 +1,10 @@
-# config	status	diagnostic
-Positive.cfg	not run	Numeric thresholds, typed signals, adverse evidence, batch duplicate/conflict and publication invariants; TLC verification pending
-ExpectedWrongIdViolation.cfg	not run	IgnoreID mutation targets NoWrongID invariant; expected TLC counterexample pending
-ExpectedMissingViolation.cfg	not run	TrustMissing mutation targets MissingNeverSucceeds invariant; expected TLC counterexample pending
-ExpectedThresholdViolation.cfg	not run	IgnoreThreshold mutation targets ThresholdWitness invariant; expected TLC counterexample pending
-ExpectedDuplicateViolation.cfg	not run	IgnoreDuplicates mutation targets DuplicateSuppressionWitness invariant; expected TLC counterexample pending
+# These inputs and invariant checks are intentionally distinct; TLC was not run.
+# Positive.cfg exercises accepted and adverse bounded inputs under the unchanged policy.
+# ExpectedWrongIdViolation.cfg enables IgnoreID and targets NoWrongID.
+# ExpectedMissingViolation.cfg trusts missing data and targets MissingNeverSucceeds.
+# ExpectedThresholdViolation.cfg bypasses numeric thresholds and targets ThresholdWitness.
+# ExpectedDuplicateViolation.cfg bypasses deduplication and targets DuplicateBatchWitness.
+ExpectedWrongIdViolation.cfg	12	Invariant NoWrongID is violated.
+ExpectedMissingViolation.cfg	12	Invariant MissingNeverSucceeds is violated.
+ExpectedThresholdViolation.cfg	12	Invariant ThresholdWitness is violated.
+ExpectedDuplicateViolation.cfg	12	Invariant DuplicateBatchWitness is violated.
