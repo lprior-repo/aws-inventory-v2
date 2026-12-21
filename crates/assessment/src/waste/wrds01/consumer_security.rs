@@ -1,7 +1,7 @@
 fn assert_same_id_transfer_denied<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &RdsAssessment,
-) {
+) -> Result<(), Box<dyn std::error::Error>> {
     assert!(current_recommendations(view, assessment).is_empty());
     let finding = view
         .sections()
@@ -9,7 +9,7 @@ fn assert_same_id_transfer_denied<'view>(
         .flat_map(|section| section.findings().iter())
         .next()
         .copied()
-        .expect("bound victim finding");
+        .ok_or_else(|| std::io::Error::other("bound victim finding missing"))?;
     let forged = SavingsRecommendation {
         check: CheckId::ZeroConnectionInstance,
         finding,
@@ -28,11 +28,12 @@ fn assert_same_id_transfer_denied<'view>(
         ),
         Err(SavingsInputError::InvalidAmount)
     );
+    Ok(())
 }
 
 #[test]
-fn historical_finding_never_prices_even_when_still_current() {
-    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
+fn historical_finding_never_prices_even_when_still_current() -> Result<(), Box<dyn std::error::Error>> {
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let old = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -42,8 +43,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         },
         23,
         17,
-    )
-    .expect("old finding");
+    )?;
     let new = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -53,10 +53,8 @@ fn historical_finding_never_prices_even_when_still_current() {
         },
         24,
         18,
-    )
-    .expect("new finding");
-    let other_key =
-        rds_resource("AWS::RDS::DBInstance", "db-0abc0001").expect("other resource key");
+    )?;
+    let other_key = rds_resource("AWS::RDS::DBInstance", "db-0abc0001")?;
     let other = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc0001",
@@ -66,8 +64,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         },
         25,
         19,
-    )
-    .expect("other finding");
+    )?;
     let keys = [key.clone()];
     let duplicate_keys = [key, other_key];
     let old_findings = [&old];
@@ -76,16 +73,15 @@ fn historical_finding_never_prices_even_when_still_current() {
     let duplicate_findings = [&old, &other];
     let new_findings = [&new];
     let mut builder = ViewBuilder::new();
-    put_section(&mut builder, "rds-a", &old_findings, &keys, false).expect("old current section");
+    put_section(&mut builder, "rds-a", &old_findings, &keys, false)?;
     put_section(
         &mut builder,
         "rds-b",
         &duplicate_findings,
         &duplicate_keys,
         false,
-    )
-    .expect("duplicate current section");
-    put_section(&mut builder, "rds-a", &new_findings, &keys, true).expect("replace old section");
+    )?;
+    put_section(&mut builder, "rds-a", &new_findings, &keys, true)?;
     let view = builder.finish();
     let mut input = zero_connection_input("db-0abc1234", 10);
     input.binding.evidence_reference = EvidenceReference::from_bytes([24; 32]);
@@ -94,31 +90,36 @@ fn historical_finding_never_prices_even_when_still_current() {
 
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
-    assert_eq!(current[0].evidence_period(), 18);
-    assert_eq!(
-        current[0].finding,
-        view.section("rds-a")
-            .expect("replacement section")
-            .findings()[0]
-    );
-    assert_eq!(recommendations(&view, &assessment), current);
+    let current = current
+        .first()
+        .ok_or_else(|| std::io::Error::other("current recommendation missing"))?;
+    assert_eq!(current.evidence_period(), 18);
+    let replacement = view
+        .section("rds-a")
+        .ok_or_else(|| std::io::Error::other("replacement section missing"))?;
+    let replacement_finding = replacement
+        .findings()
+        .first()
+        .ok_or_else(|| std::io::Error::other("replacement finding missing"))?;
+    assert_eq!(current.finding, *replacement_finding);
+    assert_eq!(recommendations(&view, &assessment).as_slice(), std::slice::from_ref(current));
 
     // This exact old FindingView is both historical (from section a) and
     // still current (section b). It must not price in either role.
     let stale_finding = view
         .section("rds-b")
-        .expect("old current section")
+        .ok_or_else(|| std::io::Error::other("old current section missing"))?
         .findings()
         .iter()
         .copied()
         .find(|finding| finding.finding().period() == 17)
-        .expect("old finding remains current");
+        .ok_or_else(|| std::io::Error::other("old finding no longer current"))?;
     let historical_finding = view
         .historical_sections()
         .iter()
         .flat_map(|section| section.findings().iter())
         .find(|finding| finding.finding().period() == 17)
-        .expect("old finding is historical");
+        .ok_or_else(|| std::io::Error::other("old finding is not historical"))?;
     assert_ne!(stale_finding.rank(), historical_finding.rank());
     assert!(is_historical(&view, &stale_finding));
     let stale = SavingsRecommendation {
@@ -137,40 +138,39 @@ fn historical_finding_never_prices_even_when_still_current() {
             stale_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("stale projection is rejected without error")
+        )?
         .is_none()
     );
 
-    let new_amount = priced_amount_text(&current[0]);
+    let new_amount = priced_amount_text(current);
     assert!(
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current,
             new_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("new observation remains priceable")
+        )?
         .is_some()
     );
     assert!(
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current,
             Some("999.00"),
             "USD",
             BillingPeriod::Monthly,
         )
         .is_err()
     );
+    Ok(())
 }
 
 #[test]
-fn bound_production_rate_publishes_only_for_its_bound_resource() {
-    let resource = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource");
+fn bound_production_rate_publishes_only_for_its_bound_resource() -> Result<(), Box<dyn std::error::Error>> {
+    let resource = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
@@ -180,11 +180,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
         },
         23,
         17,
-    )
-    .expect("finding");
+    )?;
     let keys = [resource.clone()];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
     let input = zero_connection_input("db-0abc1234", 10);
     let dimensions = [
         ("instanceType", "db.m6g.large"),
@@ -193,11 +192,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
     let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
     let index = crate::prices::p02::ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
-        inventory_core::inventory::Region::parse("us-east-1").expect("region"),
+        inventory_core::inventory::Region::parse("us-east-1")?,
         bytes,
-    )
-    .expect("price index");
-    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+    )?;
+    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z")?;
     let rates = RdsRates::from_price_index(
         &index,
         &resource,
@@ -205,9 +203,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
         &dimensions,
         "SKU-RDS.term.hourly",
         at,
-    )
-    .expect("resolved rate");
-    let authority = rates.authority().expect("authority");
+    )?;
+    let authority = rates
+        .authority()
+        .ok_or_else(|| std::io::Error::other("resolved rate missing authority"))?;
     assert_eq!(authority.resource(), &resource);
     assert_eq!(authority.region(), "us-east-1");
     assert_eq!(authority.sku(), "SKU-RDS");
@@ -220,30 +219,28 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
             ("regionCode".to_owned(), "us-east-1".to_owned())
         ]
     );
-    assert_eq!(
-        authority.index_date(),
-        crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date")
-    );
+    assert_eq!(authority.index_date(), crate::prices::p01::PriceDate::new(2026, 3, 1)?);
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
     let assessment = assess_rds(&view, &request(vec![input.clone()], rates.clone()));
     assert_eq!(assessment.priced_total_monthly_savings(), 700_800_000);
     assert_eq!(assessment.publication().len(), 1);
-    let accepted_csv = consume_assessment(&view, &assessment, true).expect("accepted consumer");
+    let accepted_csv = consume_assessment(&view, &assessment, true)?;
     assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
-    let other = rds_resource("AWS::RDS::DBInstance", "db-other").expect("other resource");
+    let other = rds_resource("AWS::RDS::DBInstance", "db-other")?;
     let mut foreign = input.clone();
     foreign.binding.resource = other;
     let rejected = assess_rds(&view, &request(vec![foreign], rates.clone()));
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(rejected.publication().is_empty());
-    let rejected_csv = consume_assessment(&view, &rejected, true).expect("rejection consumer");
+    let rejected_csv = consume_assessment(&view, &rejected, true)?;
     assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
     let recovered = assess_rds(&view, &request(vec![input], rates));
     assert_eq!(recovered.priced_total_monthly_savings(), 700_800_000);
     assert_eq!(recovered.publication().len(), 1);
-    let recovered_csv = consume_assessment(&view, &recovered, true).expect("recovery consumer");
+    let recovered_csv = consume_assessment(&view, &recovered, true)?;
     assert_eq!(recovered_csv, accepted_csv);
+    Ok(())
 }
 
 #[test]
@@ -278,7 +275,7 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current,
             authentic_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -346,7 +343,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            &current[0],
+            current,
             stale_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -368,7 +365,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            &current[0],
+            current,
             current_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -379,7 +376,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
 }
 
 #[test]
-fn same_id_cross_account_and_source_cannot_transfer_finding() {
+fn same_id_cross_account_and_source_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -423,12 +420,13 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
         &request(vec![cross_source_input], RdsRates::resolved(1)),
     );
 
-    assert_same_id_transfer_denied(&view, &cross_account);
-    assert_same_id_transfer_denied(&view, &cross_source);
+    assert_same_id_transfer_denied(&view, &cross_account)?;
+    assert_same_id_transfer_denied(&view, &cross_source)?;
+    Ok(())
 }
 
 #[test]
-fn same_id_cross_region_and_kind_cannot_transfer_finding() {
+fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -460,12 +458,13 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() {
         &request(vec![cross_kind_input], RdsRates::resolved(1)),
     );
 
-    assert_same_id_transfer_denied(&view, &cross_region);
-    assert_same_id_transfer_denied(&view, &cross_kind);
+    assert_same_id_transfer_denied(&view, &cross_region)?;
+    assert_same_id_transfer_denied(&view, &cross_kind)?;
+    Ok(())
 }
 
 #[test]
-fn same_id_different_stable_evidence_cannot_transfer_finding() {
+fn same_id_different_stable_evidence_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -516,8 +515,9 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
     );
 
     for assessment in [other_reference, other_period, other_stable] {
-        assert_same_id_transfer_denied(&view, &assessment);
+        assert_same_id_transfer_denied(&view, &assessment)?;
     }
+    Ok(())
 }
 
 #[test]
