@@ -213,6 +213,8 @@ pub enum NotAssessedReason {
     WrongCurrency,
     WrongScope,
     WrongService,
+    MissingUsageInterval,
+    InvalidUsagePeriod,
     InvalidQuoteUnit,
     FractionalCentQuote,
 }
@@ -304,6 +306,40 @@ fn classify_core(
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonthlyUsage {
+    quantity: crate::prices::p01::UsageQuantity,
+    start: crate::prices::p02::PriceInstant,
+    end: crate::prices::p02::PriceInstant,
+}
+
+#[cfg(not(inventory_verus))]
+impl MonthlyUsage {
+    pub const fn quantity(self) -> crate::prices::p01::UsageQuantity {
+        self.quantity
+    }
+
+    pub const fn end(self) -> crate::prices::p02::PriceInstant {
+        self.end
+    }
+
+    pub const fn start(self) -> crate::prices::p02::PriceInstant {
+        self.start
+    }
+
+    pub fn new(
+        quantity: crate::prices::p01::UsageQuantity,
+        start: crate::prices::p02::PriceInstant,
+        end: crate::prices::p02::PriceInstant,
+    ) -> Result<Self, NotAssessedReason> {
+        if !is_calendar_month(start, end) {
+            return Err(NotAssessedReason::InvalidUsagePeriod);
+        }
+        Ok(Self { quantity, start, end })
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StackPriceEvidence<'a> {
     /// Identity of the CloudFormation stack and concrete priced member.
     pub stack_id: &'a str,
@@ -320,8 +356,8 @@ pub struct StackPriceEvidence<'a> {
     pub dimensions: &'a [(&'a str, &'a str)],
     pub term_attributes: &'a [(&'a str, &'a str)],
     pub applicable_to: &'a [&'a str],
-    /// Observed amount for one full month, in the offer's exact rate unit.
-    pub monthly_quantity: crate::prices::p01::UsageQuantity,
+    /// Observed quantity, tied to a complete calendar-month interval.
+    pub monthly_usage: Option<MonthlyUsage>,
     /// Trusted assessment instant; only rates published and effective by this instant are eligible.
     pub assessment_at: crate::prices::p02::PriceInstant,
     pub currency: crate::prices::p01::Currency,
@@ -364,6 +400,66 @@ fn ordinal_day(date: crate::prices::p01::PriceDate) -> i64 {
     let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == (
+    start_month >= 1 && start_month <= 12
+    && end_month >= 1 && end_month <= 12
+    && start_day == 1 && end_day == 1
+    && start_second == 0 && end_second == 0
+    && if start_month < 12 {
+        end_year == start_year && end_month == start_month + 1
+    } else {
+        start_month == 12 && end_month == 1
+            && end_year > start_year && end_year - start_year == 1
+    }
+)))]
+pub(crate) fn monthly_interval_bounds_valid(
+    start_year: u32,
+    start_month: u32,
+    start_day: u32,
+    start_second: u32,
+    end_year: u32,
+    end_month: u32,
+    end_day: u32,
+    end_second: u32,
+) -> bool {
+    start_month >= 1
+        && start_month <= 12
+        && end_month >= 1
+        && end_month <= 12
+        && start_day == 1
+        && end_day == 1
+        && start_second == 0
+        && end_second == 0
+        && if start_month < 12 {
+            end_year == start_year && end_month == start_month + 1
+        } else {
+            start_month == 12
+                && end_month == 1
+                && end_year > start_year
+                && end_year - start_year == 1
+        }
+}
+
+#[cfg(not(inventory_verus))]
+fn is_calendar_month(
+    start: crate::prices::p02::PriceInstant,
+    end: crate::prices::p02::PriceInstant,
+) -> bool {
+    let start_date = start.date();
+    let end_date = end.date();
+    monthly_interval_bounds_valid(
+        u32::from(start_date.year()),
+        u32::from(start_date.month()),
+        u32::from(start_date.day()),
+        start.second_of_day(),
+        u32::from(end_date.year()),
+        u32::from(end_date.month()),
+        u32::from(end_date.day()),
+        end.second_of_day(),
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -465,10 +561,19 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     if quote_age < 0 || quote_age > MAX_PRICE_AGE_DAYS {
         return Err(NotAssessedReason::StaleQuote);
     }
-    if quote.monthly_quantity.unit() == Unit::FixedFee {
+    let Some(monthly_usage) = quote.monthly_usage else {
+        return Err(NotAssessedReason::MissingUsageInterval);
+    };
+    if !is_calendar_month(monthly_usage.start, monthly_usage.end)
+        || monthly_usage.end > quote.assessment_at
+    {
+        return Err(NotAssessedReason::InvalidUsagePeriod);
+    }
+    let monthly_quantity = monthly_usage.quantity;
+    if monthly_quantity.unit() == Unit::FixedFee {
         return Err(NotAssessedReason::InvalidQuoteUnit);
     }
-    if quote.monthly_quantity.amount().scaled_units() <= 0 {
+    if monthly_quantity.amount().scaled_units() <= 0 {
         return Err(NotAssessedReason::InvalidQuote);
     }
     let candidate = [RateCandidate {
@@ -488,7 +593,7 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
         at: quote.assessment_at,
         tier: 0,
     };
-    let priced = price_item_quantity(quote.index, query, quote.monthly_quantity).map_err(
+    let priced = price_item_quantity(quote.index, query, monthly_quantity).map_err(
         |error| match error {
             ItemPricingError::Selection(ItemRateError::Unpriced(
                 UnpricedReason::CurrencyAbsent,
@@ -556,12 +661,6 @@ pub fn assess_table(records: &[Record<'_>], policy: &[PolicyRow]) -> Vec<Assessm
                 if no_price != Classification::Unpriced(NotAssessedReason::MissingCost) {
                     no_price
                 } else {
-                    #[cfg(test)]
-                    let quoted = first
-                        .evidence
-                        .monthly_cost_cents
-                        .ok_or(NotAssessedReason::MissingCost);
-                    #[cfg(not(test))]
                     let quoted = match first.price {
                         None => Err(NotAssessedReason::QuoteUnavailable),
                         Some(quote)

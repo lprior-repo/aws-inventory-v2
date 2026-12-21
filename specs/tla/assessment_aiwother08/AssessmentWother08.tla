@@ -38,6 +38,7 @@ Protections == {"protected", "unprotected", "unobserved"}
 Costs == {-9999, -500, 0, 999, 1000, 2500}
 Currencies == {"USD", "EUR", "unobserved"}
 PriceDates == {-1, 0, 1, 31, 32, 60}
+UsageIntervals == {"full_month", "partial", "missing"}
 PriceUnits == {"Requests", "Hours", "FixedFee", "unobserved"}
 UsageUnits == {"Requests", "Hours", "FixedFee", "unobserved"}
 PriceRates == {1, 100, "unobserved"}  \* millionths of USD per unit
@@ -78,6 +79,7 @@ QuoteValid(ev) ==
       /\ ev.priceUnit \in {"Requests", "Hours"}
       /\ ev.priceUnit = ev.usageUnit
       /\ ev.usagePeriod = "Monthly"
+      /\ ev.usageInterval = "full_month"
       /\ ev.priceRate \in {1, 100} /\ ev.monthlyQuantity \in {25_000_000}
   THEN CurrentQuoteDateValid(ev)
        /\ (ev.priceRate * ev.monthlyQuantity) % 10000 = 0
@@ -106,6 +108,8 @@ Classify(ev, id) ==
   ELSE IF ~ev.termMatches THEN "not_assessed_invalid_quote"
   ELSE IF ~ev.dimensionMatches THEN "not_assessed_invalid_quote"
   ELSE IF ev.usagePeriod # "Monthly" THEN "not_assessed_invalid_quote"
+  ELSE IF ev.usageInterval = "missing" THEN "not_assessed_missing_usage_interval"
+  ELSE IF ev.usageInterval # "full_month" THEN "not_assessed_invalid_usage_period"
   ELSE IF ev.priceUnit # ev.usageUnit THEN "not_assessed_invalid_unit"
   ELSE IF ev.monthlyQuantity = Unobserved THEN "unpriced_missing_cost"
   ELSE IF ev.cost = CostMissing THEN "unpriced_missing_cost"
@@ -123,8 +127,10 @@ EmitsAssessment(outcome) ==
 AssessedFor(ev) ==
   {[id |-> id, outcome |-> Classify(ev, id)] : id \in TableIds}
 
-VARIABLES evidence, assessed, published, phase, adverseSeen, recovered
-vars == <<evidence, assessed, published, phase, adverseSeen, recovered>>
+VARIABLES evidence, assessed, published, phase, adverseSeen, recovered,
+          periodRejected, periodRecovered, periodSubject
+vars == <<evidence, assessed, published, phase, adverseSeen, recovered,
+          periodRejected, periodRecovered, periodSubject>>
 
 Init ==
   /\ phase = "assess"
@@ -135,14 +141,17 @@ Init ==
                                       stackIdentityMatches |-> TRUE,
                                       resourceIdentityMatches |-> TRUE,
                                       termMatches |-> TRUE,
-                                      dimensionMatches |-> TRUE,
-                                      usagePeriod |-> "Monthly",
+                                      dimensionMatches |-> TRUE, usagePeriod |-> "Monthly",
+                                      usageInterval |-> "full_month",
                                       priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
                                       monthlyQuantity |-> 25_000_000]]
   /\ assessed = [s \in Subjects |-> {}]
   /\ published = [s \in Subjects |-> {}]
   /\ adverseSeen = FALSE
   /\ recovered = FALSE
+  /\ periodRejected = FALSE
+  /\ periodRecovered = FALSE
+  /\ periodSubject = "none"
 
 \* assessed carries exact per-ID outcomes, including explicit unpriced and
 \* unknown reasons; it never carries a savings amount, and unknown is never
@@ -151,6 +160,9 @@ Init ==
 Assess ==
   /\ phase \in {"assess", "dirty"}
   /\ phase' = "done"
+  /\ periodRejected' = periodRejected
+  /\ periodRecovered' = periodRecovered
+  /\ periodSubject' = periodSubject
   /\ evidence' = evidence
   /\ LET newAssessed == [s \in Subjects |->
         {a \in AssessedFor(evidence[s]) : EmitsAssessment(a.outcome)}]
@@ -166,7 +178,7 @@ LoseObservation(s) ==
   /\ evidence' = [evidence EXCEPT ![s].status = Unobserved]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Adverse: drop the observation interval (LastUpdateTime) for one subject.
 DropInterval(s) ==
@@ -174,7 +186,20 @@ DropInterval(s) ==
   /\ evidence' = [evidence EXCEPT ![s].age = AgeMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
+
+DropUsageInterval(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].usageInterval = "missing"]
+  /\ phase' = "dirty"
+  /\ adverseSeen' = TRUE
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
+
+SetPartialUsageInterval(s) ==
+  /\ phase = "assess"
+  /\ evidence' = [evidence EXCEPT ![s].usageInterval = "partial"]
+  /\ phase' = "dirty"
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Adverse: the proven cost is not resolved for one subject.
 LoseCost(s) ==
@@ -182,154 +207,183 @@ LoseCost(s) ==
   /\ evidence' = [evidence EXCEPT ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongCurrency(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].quoteCurrency = "EUR", ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetStaleQuote(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].sourceAge = 0, ![s].quoteAge = 60, ![s].effectiveAge = 1, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetFutureEffectiveDate(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].sourceAge = 0, ![s].quoteAge = 1, ![s].effectiveAge = -1, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongScope(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].awsScopeMatches = FALSE, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongStackIdentity(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].stackIdentityMatches = FALSE, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongResourceIdentity(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].resourceIdentityMatches = FALSE, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongDimension(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].dimensionMatches = FALSE, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongUsagePeriod(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].usagePeriod = "Annual", ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongTerm(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].termMatches = FALSE, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetWrongUsageUnit(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].usageUnit = "Hours", ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 LoseQuote(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].quoteCurrency = Unobserved, ![s].cost = CostMissing]
   /\ phase' = "dirty"
   /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered>>
+  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Invalid evidence: a negative proven age is non-success, never a match.
 SetNegativeAge(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].age = - 1]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Invalid evidence: a negative proven cost is non-success, never savings.
 SetNegativeCost(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].cost = - 500]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetActive(s) ==
   /\ phase = "assess"
   /\ phase' = "dirty"
   /\ evidence' = [evidence EXCEPT ![s].status = "in_progress"]
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 SetProduction(s) ==
   /\ phase = "assess"
   /\ phase' = "dirty"
   /\ evidence' = [evidence EXCEPT ![s].env = "production"]
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 LoseProtection(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].protected = Unobserved]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 LoseEnvironment(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].env = Unobserved]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 
 \* Recovery: after an adverse loss, the observation returns; a fresh assess
 \* must republish exactly the correct result, never a stale priced one.
-Recover ==
+RejectPublishedUsagePeriod(s) ==
+  /\ phase = "done"
+  /\ "wother08.sandbox_stack_expired_cleanup" \in published[s]
+  /\ evidence[s].usageInterval = "full_month"
+  /\ LET rejectedEvidence == [evidence EXCEPT ![s].usageInterval = "partial"]
+     rejectedAssessed == {a \in AssessedFor(rejectedEvidence[s]) : EmitsAssessment(a.outcome)}
+     rejectedPublished == {aa.id : aa \in {a \in rejectedAssessed : a.outcome \in {"priced", "retained"}}}
+     IN /\ evidence' = rejectedEvidence
+        /\ assessed' = [assessed EXCEPT ![s] = rejectedAssessed]
+        /\ published' = [published EXCEPT ![s] = rejectedPublished]
+  /\ phase' = "done"
+  /\ periodRejected' = TRUE
+  /\ periodRecovered' = FALSE
+  /\ periodSubject' = s
+  /\ UNCHANGED <<adverseSeen, recovered>>
+
+RecoverPublishedUsagePeriod ==
+  /\ periodRejected
+  /\ phase = "done"
+  /\ LET s == periodSubject
+     recoveredEvidence == [evidence EXCEPT ![s].usageInterval = "full_month"]
+     recoveredAssessed == {a \in AssessedFor(recoveredEvidence[s]) : EmitsAssessment(a.outcome)}
+     recoveredPublished == {aa.id : aa \in {a \in recoveredAssessed : a.outcome \in {"priced", "retained"}}}
+     IN /\ evidence' = recoveredEvidence
+        /\ assessed' = [assessed EXCEPT ![s] = recoveredAssessed]
+        /\ published' = [published EXCEPT ![s] = recoveredPublished]
+  /\ phase' = "done"
+  /\ periodRecovered' = TRUE
+  /\ UNCHANGED <<adverseSeen, recovered, periodRejected, periodSubject>>
+
+Recover(s) ==
   /\ adverseSeen
   /\ phase = "dirty"
-  /\ evidence' = [s \in Subjects |-> [env |-> "sandbox", status |-> "update_complete",
-                                      age |-> 120, protected |-> "unprotected", cost |-> 2500,
-                                      quoteCurrency |-> "USD", sourceAge |-> 0, quoteAge |-> 1, effectiveAge |-> 1,
-                                      awsScopeMatches |-> TRUE,
-                                      stackIdentityMatches |-> TRUE,
-                                      resourceIdentityMatches |-> TRUE,
-                                      termMatches |-> TRUE,
-                                      dimensionMatches |-> TRUE,
-                                      usagePeriod |-> "Monthly",
-                                      priceUnit |-> "Requests", usageUnit |-> "Requests", priceRate |-> 1,
-                                     monthlyQuantity |-> 25_000_000]]
+  /\ evidence' = [evidence EXCEPT ![s] = [@ EXCEPT !.env = "sandbox",
+      !.status = "update_complete", !.age = 120, !.protected = "unprotected",
+      !.cost = 2500, !.quoteCurrency = "USD", !.sourceAge = 0,
+      !.quoteAge = 1, !.effectiveAge = 1, !.awsScopeMatches = TRUE,
+      !.stackIdentityMatches = TRUE, !.resourceIdentityMatches = TRUE,
+      !.termMatches = TRUE, !.dimensionMatches = TRUE, !.usagePeriod = "Monthly",
+      !.usageInterval = "full_month", !.priceUnit = "Requests",
+      !.usageUnit = "Requests", !.priceRate = 1, !.monthlyQuantity = 25_000_000]]
   /\ phase' = "assess"
   /\ recovered' = TRUE
-  /\ UNCHANGED <<assessed, published, adverseSeen>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, periodRejected, periodRecovered, periodSubject>>
 
 Next ==
   Assess
   \/ (\E s \in Subjects :
-        LoseObservation(s) \/ DropInterval(s) \/ LoseCost(s)
+        LoseObservation(s) \/ DropInterval(s) \/ DropUsageInterval(s) \/ SetPartialUsageInterval(s) \/ LoseCost(s)
         \/ SetWrongCurrency(s) \/ SetStaleQuote(s) \/ SetFutureEffectiveDate(s)
         \/ SetWrongScope(s) \/ SetWrongStackIdentity(s) \/ SetWrongResourceIdentity(s)
         \/ SetWrongTerm(s) \/ SetWrongDimension(s) \/ SetWrongUsagePeriod(s)
         \/ SetWrongUsageUnit(s) \/ LoseQuote(s)
         \/ SetNegativeAge(s) \/ SetNegativeCost(s)
         \/ SetProduction(s) \/ SetActive(s) \/ LoseEnvironment(s) \/ LoseProtection(s))
-  \/ Recover
+  \/ (\E s \in Subjects : Recover(s))
+  \/ (\E s \in Subjects : RejectPublishedUsagePeriod(s))
+  \/ RecoverPublishedUsagePeriod
   \/ (phase = "done" /\ UNCHANGED vars)
 
 Spec == Init /\ [][Next]_vars
@@ -340,7 +394,7 @@ SetProtected(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].protected = "protected"]
   /\ phase' = "dirty"
-  /\ UNCHANGED <<assessed, published, adverseSeen, recovered>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 NextWithProtect == Next \/ (\E s \in Subjects : SetProtected(s))
 SpecProtected == Init /\ [][NextWithProtect]_vars
 
@@ -348,6 +402,7 @@ OutcomeValues == {"priced", "retained", "below_threshold", "unpriced_missing_cos
                   "not_assessed_missing_status", "not_assessed_missing_age",
                   "not_assessed_missing_protection", "not_assessed_invalid_age",
                   "not_assessed_invalid_cost", "not_assessed_invalid_quote", "not_assessed_invalid_unit",
+                  "not_assessed_missing_usage_interval", "not_assessed_invalid_usage_period",
                   "not_assessed_wrong_scope",
                   "not_assessed_quote_unavailable", "not_assessed_wrong_currency",
                   "not_assessed_stale_quote",
@@ -368,6 +423,9 @@ TypeOK ==
   /\ phase \in {"assess", "dirty", "done"}
   /\ adverseSeen \in BOOLEAN
   /\ recovered \in BOOLEAN
+  /\ periodRejected \in BOOLEAN
+  /\ periodRecovered \in BOOLEAN
+  /\ periodSubject \in Subjects \cup {"none"}
   /\ \A s \in Subjects :
        evidence[s].env \in EnvTags
        /\ evidence[s].status \in States \cup {Unobserved}
@@ -379,6 +437,7 @@ TypeOK ==
        /\ evidence[s].termMatches \in BOOLEAN
        /\ evidence[s].dimensionMatches \in BOOLEAN
        /\ evidence[s].usagePeriod \in {"Monthly", "Annual"}
+      /\ evidence[s].usageInterval \in UsageIntervals
        /\ evidence[s].sourceAge \in PriceDates
        /\ evidence[s].quoteAge \in PriceDates
        /\ evidence[s].effectiveAge \in PriceDates
@@ -407,6 +466,7 @@ UsageScopeIsExact ==
   \A s \in Subjects :
     ("wother08.sandbox_stack_expired_cleanup" \in published[s]) =>
       (evidence[s].usagePeriod = "Monthly"
+       /\ evidence[s].usageInterval = "full_month"
        /\ evidence[s].priceUnit = evidence[s].usageUnit
        /\ QuoteValid(evidence[s]))
 
@@ -676,12 +736,29 @@ ReachedWrongUsageUnit == \E s \in Subjects : WrongUsageUnit(s)
 NotReachedWrongUsageUnit == ~ReachedWrongUsageUnit
 UsagePeriodMissing(s) ==
   /\ phase = "done"
-  /\ evidence[s].usagePeriod # "Monthly"
+  /\ evidence[s].usageInterval = "missing"
   /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
-                     outcome |-> "not_assessed_invalid_quote"]}
+                     outcome |-> "not_assessed_missing_usage_interval"]}
   /\ published[s] = {}
 ReachedUsagePeriodMissing == \E s \in Subjects : UsagePeriodMissing(s)
 NotReachedUsagePeriodMissing == ~ReachedUsagePeriodMissing
+
+UsagePeriodInvalid(s) ==
+  /\ phase = "done"
+  /\ evidence[s].usageInterval = "partial"
+  /\ assessed[s] = {[id |-> "wother08.sandbox_stack_expired_cleanup",
+                     outcome |-> "not_assessed_invalid_usage_period"]}
+  /\ published[s] = {}
+ReachedUsagePeriodInvalid == \E s \in Subjects : UsagePeriodInvalid(s)
+NotReachedUsagePeriodInvalid == ~ReachedUsagePeriodInvalid
+
+UsagePeriodRecovery ==
+  /\ periodRejected /\ periodRecovered
+  /\ phase = "done"
+  /\ LET s == periodSubject
+     IN /\ evidence[s].usageInterval = "full_month"
+        /\ published[s] = {"wother08.sandbox_stack_expired_cleanup"}
+NotReachedUsagePeriodRecovery == ~UsagePeriodRecovery
 
 WrongDimension(s) ==
   /\ phase = "done"

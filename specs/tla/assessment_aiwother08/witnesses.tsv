@@ -18,4 +18,6 @@ AssessmentWother08.wrong-resource-identity.expect-violation.cfg	12	Invariant Not
 AssessmentWother08.wrong-term.expect-violation.cfg	12	Invariant NotReachedWrongTerm is violated.
 AssessmentWother08.dimension-mismatch.expect-violation.cfg	12	Invariant NotReachedWrongDimension is violated.
 AssessmentWother08.monthly-scope.expect-violation.cfg	12	Invariant NotReachedUsagePeriodMissing is violated.
+AssessmentWother08.usage-period-invalid.expect-violation.cfg	12	Invariant NotReachedUsagePeriodInvalid is violated.
+AssessmentWother08.usage-period-recovery.expect-violation.cfg	12	Invariant NotReachedUsagePeriodRecovery is violated.
 AssessmentWother08.active.expect-violation.cfg	12	Invariant NotReachedExcludedNotEligible is violated.

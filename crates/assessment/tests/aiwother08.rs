@@ -1,8 +1,8 @@
 use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::waste::wother08::{
-    Assessment, CheckId, Classification, Environment, NotAssessedReason, PolicyRow, Record,
-    StackEvidence, StackPriceEvidence, StackState, assess, assess_table,
+    Assessment, CheckId, Classification, Environment, MonthlyUsage, NotAssessedReason, PolicyRow,
+    Record, StackEvidence, StackPriceEvidence, StackState, assess, assess_table,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -111,6 +111,15 @@ fn quote<'a>(
     quote_for(STACK_ID, RESOURCE_ID, "lambda", SERVICE, index, region, currency)
 }
 
+fn monthly_usage(quantity: UsageQuantity) -> MonthlyUsage {
+    MonthlyUsage::new(
+        quantity,
+        PriceInstant::parse("2026-11-01T00:00:00Z").expect("month start is valid"),
+        PriceInstant::parse("2026-12-01T00:00:00Z").expect("month end is valid"),
+    )
+    .expect("fixture contains a complete calendar month")
+}
+
 fn quote_for<'a>(
     stack_id: &'a str,
     resource_id: &'a str,
@@ -133,11 +142,18 @@ fn quote_for<'a>(
         dimensions: &DIMENSIONS,
         term_attributes: &TERM_ATTRIBUTES,
         applicable_to: &APPLICABLE_TO,
-        monthly_quantity: UsageQuantity::new(
-            Unit::Requests,
-            DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
-        )
-        .expect("fixture quantity is nonnegative"),
+        monthly_usage: Some(
+            MonthlyUsage::new(
+                UsageQuantity::new(
+                    Unit::Requests,
+                    DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
+                )
+                .expect("fixture quantity is nonnegative"),
+                PriceInstant::parse("2026-11-01T00:00:00Z").expect("month starts at midnight"),
+                PriceInstant::parse("2026-12-01T00:00:00Z").expect("month ends at midnight"),
+            )
+            .expect("fixture contains a complete calendar month"),
+        ),
         assessment_at: PriceInstant::parse(QUOTE_AT).expect("fixture instant is valid"),
         currency,
     }
@@ -162,6 +178,46 @@ fn stable_check_ids_and_table_rows_are_registered() {
     assert_eq!(PolicyRow::TABLE[1], PolicyRow::RETAINED);
     assert_eq!(PolicyRow::TABLE[0].expiry_days, 90);
     assert_eq!(PolicyRow::TABLE[0].min_savings_cents, 1000);
+}
+
+#[test]
+fn price_evidence_requires_a_complete_past_calendar_month() {
+    let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z", "USD");
+    let mut missing = quote(&index, &region, Currency::USD);
+    missing.monthly_usage = None;
+    assert_eq!(
+        consume(&[record(91, stack_evidence(Some(false)), Some(missing))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingUsageInterval),
+    );
+
+    let valid = quote(&index, &region, Currency::USD)
+        .monthly_usage
+        .expect("fixture usage is supplied");
+    let invalid_start = MonthlyUsage::new(
+        valid.quantity(),
+        PriceInstant::parse("2026-11-02T00:00:00Z").expect("date valid"),
+        valid.end(),
+    );
+    assert_eq!(invalid_start, Err(NotAssessedReason::InvalidUsagePeriod));
+    let invalid_end = MonthlyUsage::new(
+        valid.quantity(),
+        valid.start(),
+        PriceInstant::parse("2026-11-30T00:00:00Z").expect("date valid"),
+    );
+    assert_eq!(invalid_end, Err(NotAssessedReason::InvalidUsagePeriod));
+
+    let future_usage = MonthlyUsage::new(
+        valid.quantity(),
+        PriceInstant::parse("2026-12-01T00:00:00Z").expect("date valid"),
+        PriceInstant::parse("2027-01-01T00:00:00Z").expect("date valid"),
+    )
+    .expect("full calendar month is a valid interval value");
+    let mut future = quote(&index, &region, Currency::USD);
+    future.monthly_usage = Some(future_usage);
+    assert_eq!(
+        consume(&[record(92, stack_evidence(Some(false)), Some(future))])[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
+    );
 }
 
 #[test]
@@ -288,21 +344,25 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut zero_quantity = quote(&index, &region, Currency::USD);
-    zero_quantity.monthly_quantity = UsageQuantity::new(
-        Unit::Requests,
-        DecimalScaled::parse("0").expect("zero fixture is valid"),
-    )
-    .expect("fixture quantity is nonnegative");
+    zero_quantity.monthly_usage = Some(monthly_usage(
+        UsageQuantity::new(
+            Unit::Requests,
+            DecimalScaled::parse("0").expect("zero fixture is valid"),
+        )
+        .expect("fixture quantity is nonnegative"),
+    ));
     assert_eq!(
         consume(&[record(28, stack_evidence(Some(false)), Some(zero_quantity))])[0].classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuote)
     );
     let mut fractional_cent = quote(&index, &region, Currency::USD);
-    fractional_cent.monthly_quantity = UsageQuantity::new(
-        Unit::Requests,
-        DecimalScaled::parse("25000000.0000001").expect("fixture quantity is precise enough"),
-    )
-    .expect("fixture quantity is nonnegative");
+    fractional_cent.monthly_usage = Some(monthly_usage(
+        UsageQuantity::new(
+            Unit::Requests,
+            DecimalScaled::parse("25000000.0000001").expect("fixture quantity is precise enough"),
+        )
+        .expect("fixture quantity is nonnegative"),
+    ));
     assert_eq!(
         consume(&[record(
             19,
@@ -422,11 +482,13 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         Classification::NotAssessed(NotAssessedReason::WrongScope)
     );
     let mut wrong_unit = quote(&index, &region, Currency::USD);
-    wrong_unit.monthly_quantity = UsageQuantity::new(
-        Unit::Hours,
-        DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
-    )
-    .expect("fixture quantity is nonnegative");
+    wrong_unit.monthly_usage = Some(monthly_usage(
+        UsageQuantity::new(
+            Unit::Hours,
+            DecimalScaled::parse("25000000").expect("fixture quantity is valid"),
+        )
+        .expect("fixture quantity is nonnegative"),
+    ));
     assert_eq!(
         consume(&[record(25, stack_evidence(Some(false)), Some(wrong_unit))])[0].classification,
         Classification::NotAssessed(NotAssessedReason::InvalidQuoteUnit)

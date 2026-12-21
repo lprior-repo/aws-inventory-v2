@@ -17,6 +17,7 @@ struct PriceOfferBridge {
     assessment_date_day: i128,
     effective_date_day: i128,
     effective_age_days: i128,
+    usage_interval_valid: bool,
     aws_scope_matches: bool,
     usd: bool,
     unit_matches: bool,
@@ -30,6 +31,7 @@ open spec fn price_offer_bridge_valid(bridge: PriceOfferBridge) -> bool {
         && bridge.effective_date_day <= bridge.assessment_date_day
         && bridge.effective_age_days == bridge.assessment_date_day - bridge.effective_date_day
         && bridge.effective_age_days >= 0
+        && bridge.usage_interval_valid
         && bridge.aws_scope_matches && bridge.usd && bridge.unit_matches
         && bridge.rate_microusd_per_unit >= 0 && bridge.monthly_quantity > 0
         && bridge.rate_microusd_per_unit * bridge.monthly_quantity
@@ -42,6 +44,9 @@ proof fn witness_quote_bridge_contract() {
         assessment_date_day: 20_789,
         effective_date_day: 20_788,
         effective_age_days: 1,
+        usage_interval_valid: wother08::monthly_interval_bounds_valid(
+            2026, 11, 1, 0, 2026, 12, 1, 0,
+        ),
         aws_scope_matches: true,
         usd: true,
         unit_matches: true,
@@ -50,6 +55,13 @@ proof fn witness_quote_bridge_contract() {
         monthly_cost_cents: 2500,
     };
     assert(price_offer_bridge_valid(offer));
+    assert(offer.usage_interval_valid);
+    assert(!wother08::monthly_interval_bounds_valid(
+        2026, 11, 2, 0, 2026, 12, 1, 0,
+    ));
+    assert(!wother08::monthly_interval_bounds_valid(
+        2026, 12, 1, 0, 2027, 1, 1, 1,
+    ));
     assert(offer.rate_microusd_per_unit * offer.monthly_quantity
         == offer.monthly_cost_cents * 10_000);
     assert(policy_cleanup().min_savings_cents == 1000);
