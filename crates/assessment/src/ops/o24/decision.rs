@@ -116,8 +116,17 @@ pub(crate) fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end:
     result == instant_key_result(julian_day, second_of_day),
 ))]
 pub(crate) fn instant_key(julian_day: i64, second_of_day: i64) -> Option<i64> {
-    let day_seconds = julian_day.checked_mul(86_400)?;
-    day_seconds.checked_add(second_of_day)
+    let day_seconds = julian_day as i128 * 86_400;
+    if day_seconds < i64::MIN as i128 || day_seconds > i64::MAX as i128 {
+        return None;
+    }
+
+    let total_seconds = day_seconds + second_of_day as i128;
+    if total_seconds < i64::MIN as i128 || total_seconds > i64::MAX as i128 {
+        return None;
+    }
+
+    Some(total_seconds as i64)
 }
 
 #[cfg(test)]
