@@ -137,6 +137,22 @@ pub open spec fn excluded_by_protection_spec(e: RdsEvidence) -> bool {
         }
 }
 
+/// Observation identity is accepted only when the complete measurement
+/// fingerprint has been selected by the finding; otherwise no classification
+/// or price can be published from caller-controlled values.
+pub open spec fn classify_bound_spec(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+    observation_binding_valid: bool,
+) -> Classification {
+    if observation_binding_valid {
+        classify_spec(check, e, cost, threshold)
+    } else {
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    }
+}
 /// The resolved, non-negative component cost, if proven.
 pub open spec fn resolved_cost_spec(cost: ComponentCost) -> Option<i128> {
     match cost.usd_micros_per_month {
@@ -265,6 +281,25 @@ pub open spec fn classify_spec(
 
 } // verus!
 
+/// Classify evidence only after the consuming boundary has authenticated the
+/// observation against its selected current finding.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_bound_spec(check, e, cost, threshold, observation_binding_valid),
+))]
+pub fn classify_bound(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+    observation_binding_valid: bool,
+) -> Classification {
+    if !observation_binding_valid {
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    } else {
+        classify(check, e, cost, threshold)
+    }
+}
 // =====================================================================
 // Production decision implementation.
 // =====================================================================

@@ -6,9 +6,7 @@
 //! observation; an invalid duplicate cannot suppress a later authentic one, so
 //! recovery cannot leave a stale rejected result behind.
 
-use super::{
-    CheckId, Classification, ComponentCost, NotAssessedReason, RdsEvidence, classify, rds_policy,
-};
+use super::{CheckId, Classification, ComponentCost, NotAssessedReason, RdsEvidence, rds_policy};
 use crate::evidence::fact::{EvidenceReference, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
@@ -41,7 +39,53 @@ pub enum RdsPricingError {
     IncompleteClusterPricingScope,
 }
 
+impl RdsEvidence {
+    /// Fingerprint the measurements together with the check and deployed
+    /// resource. The finding's selected evidence reference must carry this
+    /// value before the measurements can participate in a decision.
+    pub fn evidence_reference(self, check: CheckId, resource: &ResourceKey) -> EvidenceReference {
+        let mut hash =
+            blake3::Hasher::new_derive_key("aws-inventory-v2 RDS measurement observation v1");
+        hash.update(&resource.digest().as_bytes()[..]);
+        hash.update(&[match check {
+            CheckId::OverprovisionedProxyCapacity => 0,
+            CheckId::IdleAuroraCluster => 1,
+        }]);
+        hash.update(&[match self.kind {
+            super::EligibleKind::RdsProxy => 0,
+            super::EligibleKind::AuroraCluster => 1,
+        }]);
+        hash_option_i128(&mut hash, self.proxy_capacity_units);
+        hash_option_i128(&mut hash, self.observed_needed_capacity_units);
+        hash_option_i128(&mut hash, self.connection_count);
+        hash_option_i128(&mut hash, self.lookback_hours);
+        hash_option_i128(&mut hash, self.backup_retention_days);
+        match self.deletion_protection {
+            None => hash.update(&[0]),
+            Some(value) => hash.update(&[1, u8::from(value)]),
+        };
+        EvidenceReference::from_bytes(*hash.finalize().as_bytes())
+    }
+}
+
+fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<i128>) {
+    match value {
+        None => hash.update(&[0]),
+        Some(value) => {
+            hash.update(&[1]);
+            hash.update(&value.to_le_bytes())
+        }
+    };
+}
 impl RdsInput {
+    fn observation_matches_finding(&self, finding: FindingView<'_>) -> bool {
+        finding_matches_binding(self.check, &self.binding, finding)
+            && self.binding.evidence_reference
+                == self
+                    .evidence
+                    .evidence_reference(self.check, &self.binding.resource)
+    }
+
     /// Reject a single managed-DB instance quote: it does not establish the
     /// complete monthly cost of every instance in the Aurora cluster.
     pub fn with_managed_db_price(
@@ -49,6 +93,9 @@ impl RdsInput {
         price: crate::prices::p07::ManagedDbPrice<'_>,
         finding: FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
+        if !self.observation_matches_finding(finding) {
+            return Err(RdsPricingError::InvalidFinding);
+        }
         self.cost = cost_from_managed_db_price(self.check, &self.binding, price, finding)?;
         Ok(self)
     }
@@ -60,6 +107,9 @@ impl RdsInput {
         price: crate::prices::quote::PricedItemRate<'_, '_>,
         finding: FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
+        if !self.observation_matches_finding(finding) {
+            return Err(RdsPricingError::InvalidFinding);
+        }
         self.cost = cost_from_proxy_item_price(self.check, &self.binding, price, finding)?;
         Ok(self)
     }
@@ -349,6 +399,10 @@ fn result_evidence_matches(result: &RdsResult, finding: &FindingView<'_>) -> boo
     result_identity_matches(result, finding)
         && result.binding.evidence_reference
             == finding.finding().selected_provenance().evidence_reference()
+        && result.binding.evidence_reference
+            == result
+                .evidence
+                .evidence_reference(result.check, &result.binding.resource)
         && result.binding.period == finding.finding().period()
 }
 
@@ -376,75 +430,95 @@ fn finding_for_result<'view>(
 ) -> Option<FindingView<'view>> {
     let mut matches = view.sections().iter().flat_map(|section| {
         section.findings().iter().copied().filter(move |finding| {
-            result_identity_matches(result, finding)
+            result_evidence_matches(result, finding)
                 && source_link_matches(section, finding, result.binding.source.as_bytes())
                 && !is_historical(view, finding)
         })
     });
     let finding = matches.next()?;
-    if matches.next().is_some() || !result_evidence_matches(result, &finding) {
+    if matches.next().is_some() {
         return None;
     }
     Some(finding)
 }
 
 /// Evaluate each input against the authoritative current view before
-/// deduplicating by full resource, check, source and stable identity. The first
-/// authentic observation wins, and an invalid duplicate cannot suppress a later
-/// authentic one. Without an authentic observation, the first invalid result is
-/// retained. Invalid identities are `InvalidBinding`, never priced or published.
+/// deduplicating by subject and check. A malformed or mismatched measurement
+/// fingerprint is invalid, even when identity and pricing provenance match. The
+/// first authentic observation wins; an invalid duplicate cannot suppress it.
+/// Conflicting current observations for one subject/check are rejected.
 pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsResult> {
     let mut results: Vec<RdsResult> = Vec::new();
     let mut binding_validity: Vec<bool> = Vec::new();
+    let mut conflicting_observations: Vec<bool> = Vec::new();
     for input in inputs {
         let mut result = RdsResult {
             binding: input.binding.clone(),
             check: input.check,
             evidence: input.evidence,
-            classification: classify(
-                input.check,
-                input.evidence,
-                input.cost,
-                rds_policy(input.check).threshold_usd_micros_per_month,
-            ),
+            classification: Classification::NotAssessed(NotAssessedReason::InvalidBinding),
         };
         let finding = finding_for_result(view, &result);
-        let binding_valid = finding.is_some()
-            && (input.cost.usd_micros_per_month.is_none()
-                || pricing_binding_matches(input.cost, &result));
-        if !binding_valid {
-            if finding.is_none() {
-                result.classification =
-                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-            } else if input.check == CheckId::OverprovisionedProxyCapacity
-                && input.cost.usd_micros_per_month.is_some()
-                && matches!(
-                    result.classification,
-                    Classification::Priced { .. } | Classification::BelowThreshold { .. }
-                )
-            {
-                result.classification =
-                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-            }
+        let observation_valid = finding.is_some()
+            && result.binding.evidence_reference
+                == result
+                    .evidence
+                    .evidence_reference(result.check, &result.binding.resource);
+        result.classification = super::classify_bound(
+            input.check,
+            input.evidence,
+            input.cost,
+            rds_policy(input.check).threshold_usd_micros_per_month,
+            observation_valid,
+        );
+        if !observation_valid {
+            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+        } else if input.check == CheckId::OverprovisionedProxyCapacity
+            && input.cost.usd_micros_per_month.is_some()
+            && !pricing_binding_matches(input.cost, &result)
+            && matches!(
+                result.classification,
+                Classification::Priced { .. } | Classification::BelowThreshold { .. }
+            )
+        {
+            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
-        if let Some((existing, existing_valid)) = results
+        let binding_valid = observation_valid
+            && (input.check != CheckId::OverprovisionedProxyCapacity
+                || input.cost.usd_micros_per_month.is_none()
+                || pricing_binding_matches(input.cost, &result));
+        if let Some((existing, existing_valid, conflicted)) = results
             .iter_mut()
             .zip(binding_validity.iter_mut())
-            .find(|(existing, _)| {
-                existing.check == input.check
-                    && existing.binding.resource == input.binding.resource
-                    && existing.binding.source == input.binding.source
-                    && existing.binding.stable_id == input.binding.stable_id
+            .zip(conflicting_observations.iter_mut())
+            .find_map(|((existing, valid), conflicted)| {
+                (existing.check == input.check
+                    && existing.binding.resource == input.binding.resource)
+                    .then_some((existing, valid, conflicted))
             })
         {
+            if *conflicted {
+                continue;
+            }
             if binding_valid && !*existing_valid {
                 *existing = result;
                 *existing_valid = true;
+            } else if binding_valid
+                && *existing_valid
+                && (existing.binding.evidence_reference != result.binding.evidence_reference
+                    || existing.binding.period != result.binding.period
+                    || existing.evidence != result.evidence)
+            {
+                existing.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+                *existing_valid = false;
+                *conflicted = true;
             }
             continue;
         }
         results.push(result);
         binding_validity.push(binding_valid);
+        conflicting_observations.push(false);
     }
     results
 }

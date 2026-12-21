@@ -62,10 +62,13 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
             let Some(monthly_cost) = input.cost.usd_micros_per_month else {
                 return input.clone();
             };
-            let Some(finding) = view
-                .findings()
-                .find(|finding| finding.resource() == &input.binding.resource)
-            else {
+            let Some(finding) = view.findings().find(|finding| {
+                finding.resource() == &input.binding.resource
+                    && finding.stable_id() == input.binding.stable_id
+                    && finding.finding().selected_provenance().evidence_reference()
+                        == input.binding.evidence_reference
+                    && finding.finding().period() == input.binding.period
+            }) else {
                 return input.clone();
             };
             let index = offer_index(input.check, monthly_cost);
@@ -214,6 +217,13 @@ fn rds_binding(
     }
 }
 
+fn rebind_evidence(input: &mut RdsInput) {
+    input.binding.evidence_reference = input
+        .evidence
+        .evidence_reference(input.check, &input.binding.resource);
+    let finding = rds_finding_for_input(input).expect("valid observation finding");
+    input.binding.stable_id = finding.stable_id();
+}
 fn proxy_input(subject: &str, capacity: i128, needed: i128, unit_cost: Option<i128>) -> RdsInput {
     let evidence = RdsEvidence {
         kind: EligibleKind::RdsProxy,
@@ -306,6 +316,16 @@ fn put_section_with_mode<'a>(
     keys: &'a [ResourceKey],
     replace: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    put_section_named(builder, "rds-waste", findings, keys, replace)
+}
+
+fn put_section_named<'a>(
+    builder: &mut ViewBuilder<'a>,
+    id: &'a str,
+    findings: &[&'a Finding],
+    keys: &'a [ResourceKey],
+    replace: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let coverage: Vec<ResourceCoverageEvidence> = keys
         .iter()
         .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds"))
@@ -321,7 +341,7 @@ fn put_section_with_mode<'a>(
         .map(|(finding, key)| FindingResourceBinding::new(finding, key))
         .collect();
     let input = SectionInput {
-        id: "rds-waste",
+        id,
         status: SectionStatus::Complete,
         findings,
         eligible_resources: ResourceDenominator::Known {
@@ -569,6 +589,35 @@ fn aurora_single_instance_quote_cannot_price_whole_cluster() {
 }
 
 #[test]
+fn caller_measurement_tampering_is_rejected_until_authentic_observation_recovers() {
+    let original = proxy_input("proxy-measurement-tamper", 20, 5, Some(18));
+    let mut forged = original.clone();
+    forged.evidence.proxy_capacity_units = Some(40);
+    forged.evidence.observed_needed_capacity_units = Some(0);
+    with_view(&[original.clone()], |view| {
+        let prior_success = assess_rds(view, &[original.clone()]);
+        assert_eq!(prior_success.publication().len(), 1);
+        assert_eq!(prior_success.priced_total_monthly_savings(), 270);
+
+        let fabricated = assess_rds(view, &[forged.clone()]);
+        assert!(fabricated.publication().is_empty());
+        assert_eq!(fabricated.priced_total_monthly_savings(), 0);
+        assert_eq!(fabricated.items()[0].priced_monthly_savings_micros(), None);
+        assert_eq!(
+            fabricated.items()[0].unpriced_reason(),
+            Some(NotAssessedReason::InvalidBinding)
+        );
+
+        let recovered = assess_rds(view, &[original.clone()]);
+        assert_eq!(recovered.publication().len(), 1);
+        assert_eq!(recovered.priced_total_monthly_savings(), 270);
+        assert_eq!(
+            recovered.items()[0].priced_monthly_savings_micros(),
+            Some(270)
+        );
+    });
+}
+#[test]
 fn price_binding_is_required_after_manual_cost_replacement() {
     let input = valid_input(CheckId::OverprovisionedProxyCapacity, "manual-replacement");
     with_view(&[input.clone()], |view| {
@@ -684,17 +733,20 @@ fn short_lookback_is_not_published_and_720_hour_evidence_recovers() {
             for hours in [1, 719] {
                 let mut adverse = valid.clone();
                 adverse.evidence.lookback_hours = Some(hours);
-                let rejected = assess_rds(view, &[adverse]);
-                assert!(rejected.publication().is_empty());
-                assert_eq!(rejected.priced_total_monthly_savings(), 0);
-                assert_eq!(
-                    rejected.items()[0].unpriced_reason(),
-                    Some(NotAssessedReason::InsufficientLookbackHours)
-                );
-                assert_eq!(rejected.items()[0].priced_monthly_savings_micros(), None);
-                let recommendations = current_recommendations(view, &rejected);
-                assert_eq!(recommendations.len(), 1);
-                assert_eq!(recommendations[0].priced_monthly_savings_micros(), None);
+                rebind_evidence(&mut adverse);
+                with_view(&[adverse.clone()], |adverse_view| {
+                    let rejected = assess_rds(adverse_view, &[adverse]);
+                    assert!(rejected.publication().is_empty());
+                    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+                    assert_eq!(
+                        rejected.items()[0].unpriced_reason(),
+                        Some(NotAssessedReason::InsufficientLookbackHours)
+                    );
+                    assert_eq!(rejected.items()[0].priced_monthly_savings_micros(), None);
+                    let recommendations = current_recommendations(adverse_view, &rejected);
+                    assert_eq!(recommendations.len(), 1);
+                    assert_eq!(recommendations[0].priced_monthly_savings_micros(), None);
+                });
             }
 
             let recovered = assess_rds(view, &[valid.clone()]);
@@ -726,9 +778,10 @@ fn missing_required_field_and_dependency_scope_are_not_published() {
             }
             CheckId::IdleAuroraCluster => missing_field.evidence.connection_count = None,
         }
+        rebind_evidence(&mut missing_field);
         let mut missing_scope = valid.clone();
         missing_scope.binding.source = "cur://missing".to_string();
-        with_view(&[valid.clone()], |view| {
+        with_view(&[valid.clone(), missing_field.clone()], |view| {
             let baseline = assess_rds(view, &[valid.clone()]);
             assert_eq!(
                 baseline.publication().len(),
@@ -786,7 +839,8 @@ fn active_counterexample_has_no_match_and_recovery_is_clean() {
             }
             CheckId::IdleAuroraCluster => adverse.evidence.connection_count = Some(1),
         }
-        with_view(&[valid.clone()], |view| {
+        rebind_evidence(&mut adverse);
+        with_view(&[valid.clone(), adverse.clone()], |view| {
             let baseline = assess_rds(view, &[valid.clone()]);
             assert_eq!(
                 baseline.publication().len(),
@@ -907,7 +961,8 @@ fn protection_and_retention_block_public_cleanup_guidance() {
             }
             CheckId::IdleAuroraCluster => protected.evidence.backup_retention_days = Some(30),
         }
-        with_view(&[valid.clone()], |view| {
+        rebind_evidence(&mut protected);
+        with_view(&[protected.clone()], |view| {
             let assessment = assess_rds(view, &[protected]);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -931,8 +986,8 @@ fn historical_observation_cannot_republish_and_current_observation_recovers() {
     ] {
         let old = valid_input(check, "historical-recovery");
         let mut current = old.clone();
-        current.binding.evidence_reference = EvidenceReference::from_bytes([40; 32]);
         current.binding.period = 19;
+        rebind_evidence(&mut current);
         let old_finding = rds_finding_for_input(&old).expect("old finding");
         let current_finding = rds_finding_for_input(&current).expect("current finding");
         let keys = [old.binding.resource.clone()];
@@ -999,6 +1054,42 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
 }
 
 #[test]
+fn distinct_current_observations_for_one_subject_check_are_rejected() {
+    let first = proxy_input("proxy-conflicting-observations", 20, 5, Some(18));
+    let second = proxy_input("proxy-conflicting-observations", 12, 1, Some(18));
+    let first_finding = rds_finding_for_input(&first).expect("first observation");
+    let second_finding = rds_finding_for_input(&second).expect("second observation");
+    let resource = first.binding.resource.clone();
+    let findings = [&first_finding, &second_finding];
+    let keys = [resource.clone(), resource.clone()];
+    let mut builder = ViewBuilder::new();
+    put_section_named(&mut builder, "rds-first", &findings[..1], &keys[..1], false)
+        .expect("first current section");
+    put_section_named(
+        &mut builder,
+        "rds-second",
+        &findings[1..],
+        &keys[1..],
+        false,
+    )
+    .expect("second current section");
+    let view = builder.finish();
+
+    let assessment = assess_rds(&view, &[first.clone(), second]);
+    assert_eq!(assessment.items().len(), 1);
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+    assert_eq!(
+        assessment.items()[0].unpriced_reason(),
+        Some(NotAssessedReason::InvalidBinding)
+    );
+
+    let recovered = assess_rds(&view, &[first]);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 270);
+}
+#[test]
 fn public_missing_required_fields_are_unpriced_then_recover() {
     let cases = [
         (
@@ -1029,7 +1120,8 @@ fn public_missing_required_fields_are_unpriced_then_recover() {
             }
             _ => unreachable!("unexpected test reason"),
         }
-        with_view(&[valid.clone()], |view| {
+        rebind_evidence(&mut adverse);
+        with_view(&[valid.clone(), adverse.clone()], |view| {
             assert_eq!(
                 assess_rds(view, &[valid.clone()]).publication().len(),
                 usize::from(check == CheckId::OverprovisionedProxyCapacity)

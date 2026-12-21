@@ -58,6 +58,82 @@ proof fn witness_proxy_priced()
     assert(result == (Classification::Priced { monthly_savings: 6_000 }));
 }
 
+proof fn witness_tampered_measurement_never_prices()
+    ensures
+        wrds03::classify_bound_spec(
+            CheckId::OverprovisionedProxyCapacity,
+            RdsEvidence {
+                proxy_capacity_units: some_units(40),
+                observed_needed_capacity_units: some_units(0),
+                ..witness_proxy_evidence()
+            },
+            witness_resolved_cost(1_000),
+            100,
+            false,
+        ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+{
+    assert(wrds03::classify_bound_spec(
+        CheckId::OverprovisionedProxyCapacity,
+        RdsEvidence {
+            proxy_capacity_units: some_units(40),
+            observed_needed_capacity_units: some_units(0),
+            ..witness_proxy_evidence()
+        },
+        witness_resolved_cost(1_000),
+        100,
+        false,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
+}
+
+proof fn witness_unbound_observation_never_prices()
+    ensures
+        wrds03::classify_bound_spec(
+            CheckId::OverprovisionedProxyCapacity,
+            witness_proxy_evidence(),
+            witness_resolved_cost(1_000),
+            100,
+            false,
+        ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+{
+    assert(wrds03::classify_bound_spec(
+        CheckId::OverprovisionedProxyCapacity,
+        witness_proxy_evidence(),
+        witness_resolved_cost(1_000),
+        100,
+        false,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
+}
+
+proof fn witness_bound_observation_classifies_proxy()
+    ensures
+        wrds03::classify_bound_spec(
+            CheckId::OverprovisionedProxyCapacity,
+            witness_proxy_evidence(),
+            witness_resolved_cost(1_000),
+            100,
+            true,
+        ) == (Classification::Priced { monthly_savings: 6_000 }),
+{
+    assert(wrds03::classify_bound_spec(
+        CheckId::OverprovisionedProxyCapacity,
+        witness_proxy_evidence(),
+        witness_resolved_cost(1_000),
+        100,
+        true,
+    ) == wrds03::classify_spec(
+        CheckId::OverprovisionedProxyCapacity,
+        witness_proxy_evidence(),
+        witness_resolved_cost(1_000),
+        100,
+    ));
+    assert(wrds03::classify_spec(
+        CheckId::OverprovisionedProxyCapacity,
+        witness_proxy_evidence(),
+        witness_resolved_cost(1_000),
+        100,
+    ) == (Classification::Priced { monthly_savings: 6_000 }));
+}
+
 pub open spec fn witness_proxy_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,

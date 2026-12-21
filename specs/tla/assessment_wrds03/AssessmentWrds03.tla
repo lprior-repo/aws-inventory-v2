@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "conflict"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwrds03"
@@ -34,20 +34,24 @@ FullCosts == Costs(1000, 5000)
 NoClusterCost == Costs(1000, MissingRate)
 BoundaryCosts == Costs(100, 5000)
 
-Input(check, res, costs, priceBound, partition) ==
+Input(check, res, costs, priceBound, partition, subject, observation, measurementBound) ==
     [check |-> check, res |-> res, costs |-> costs, priceBound |-> priceBound,
-     partition |-> partition, threshold |-> Threshold]
+     partition |-> partition, subject |-> subject, observation |-> observation,
+     measurementBound |-> measurementBound, threshold |-> Threshold]
 
-ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws")
-BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts, TRUE, "aws")
-AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "aws")
-NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost, TRUE, "aws")
-UnboundProxyCostInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, FALSE, "aws")
-UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE, "aws")
-NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none")
-AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws")
-ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws")
-AllInputs == {ProxyInput, BoundaryInput, AuroraInput, NoClusterCostInput,
+ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+TamperedProxyInput == Input("proxy-overprovisioned", Proxy(40, 0, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", FALSE)
+ProxyAlternateObservation == Input("proxy-overprovisioned", Proxy(12, 1, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-2", TRUE)
+BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts, TRUE, "aws", "proxy-b", "proxy-b-ref", TRUE)
+AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "aws", "aurora-a", "aurora-a-ref", TRUE)
+NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost, TRUE, "aws", "aurora-b", "aurora-b-ref", TRUE)
+UnboundProxyCostInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, FALSE, "aws", "proxy-c", "proxy-c-ref", TRUE)
+UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE, "aws", "aurora-c", "aurora-c-ref", TRUE)
+NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none", "aurora-d", "aurora-d-ref", TRUE)
+AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws", "aurora-e", "aurora-e-ref", TRUE)
+ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws", "cluster-a", "cluster-a-ref", TRUE)
+AllInputs == {ProxyInput, TamperedProxyInput, ProxyAlternateObservation, BoundaryInput,
+              AuroraInput, NoClusterCostInput,
               UnboundProxyCostInput, UnboundAuroraCostInput, NonAwsInput,
               AuroraActiveInput, ProxyOnAuroraInput}
 
@@ -84,11 +88,13 @@ Delta(input) ==
     ELSE 0
 
 Classify(input) ==
-    IF ~Eligible(input)
+    IF ~input.measurementBound
+    THEN "not-assessed"
+    ELSE IF ~Eligible(input)
     THEN "not-eligible"
     ELSE IF ~QuantitiesValid(input)
-         THEN "not-assessed"
-         ELSE IF ~SignalPresent(input)
+    THEN "not-assessed"
+    ELSE IF ~SignalPresent(input)
               THEN "not-assessed"
               ELSE IF /\ input.check = "aurora-idle"
                         /\ input.res.connections > 0
@@ -101,21 +107,58 @@ Classify(input) ==
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 
-Result(input) ==
-    [classification |-> Classify(input),
-     savings |-> PricedSavings(input),
+ClassifyBound(input) ==
+    IF input.measurementBound THEN Classify(input) ELSE "not-assessed"
+
+BoundResult(input) ==
+    [classification |-> ClassifyBound(input),
+     savings |-> IF ClassifyBound(input) = "priced" THEN Delta(input) ELSE 0,
      input |-> input]
+
+Result(input) ==
+    [classification |-> ClassifyBound(input),
+     savings |-> IF ClassifyBound(input) = "priced" THEN Delta(input) ELSE 0,
+     input |-> input]
+
+SubjectCheckKey(input) == <<input.subject, input.check>>
+
+InputConflict(first, later) ==
+    SubjectCheckKey(first) = SubjectCheckKey(later)
+        /\ first.measurementBound
+        /\ later.measurementBound
+        /\ (first.observation # later.observation \/ first.res # later.res)
+
+ModelAssessment(calls) ==
+    LET latestIndex(key) == CHOOSE index \in 1..Len(calls) :
+            SubjectCheckKey(calls[index]) = key
+        keys == {SubjectCheckKey(calls[index]) : index \in 1..Len(calls)}
+        HasConflict(key) ==
+            \E earlier \in 1..(Len(calls) - 1), later \in (earlier + 1)..Len(calls) :
+                /\ SubjectCheckKey(calls[earlier]) = key
+                /\ InputConflict(calls[earlier], calls[later])
+    IN {IF HasConflict(key)
+        THEN [classification |-> "not-assessed", savings |-> 0,
+              input |-> calls[latestIndex(key)]]
+        ELSE Result(calls[latestIndex(key)])
+        : key \in keys}
+
+BoundScenarioInput ==
+    [check |-> "proxy-overprovisioned", res |-> Proxy(40, 0, 720),
+     costs |-> FullCosts, priceBound |-> TRUE, partition |-> "aws",
+     subject |-> "proxy-z", observation |-> "proxy-z-ref", measurementBound |-> FALSE,
+     threshold |-> Threshold]
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none", FALSE)]
+     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none", "", "", FALSE)]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProxyInput, AuroraInput, ProxyInput, AuroraInput>>
-      [] Scenario = "failure" -> <<ProxyInput, AuroraInput, UnboundProxyCostInput,
-                                      ProxyInput, AuroraActiveInput>>
+      [] Scenario = "failure" -> <<ProxyInput, AuroraInput, TamperedProxyInput,
+                                      UnboundProxyCostInput, ProxyInput, AuroraActiveInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
+      [] Scenario = "conflict" -> <<ProxyInput, ProxyAlternateObservation>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -138,7 +181,7 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
+          /\             publication' = IF result.classification = "priced"
                             THEN <<result.savings>>
                             ELSE <<>>
     /\ IF call < CallLimit
@@ -177,6 +220,7 @@ EvidenceTypes ==
          /\ input.costs.proxyUnit \in CostDomain
          /\ input.costs.cluster \in CostDomain
          /\ input.priceBound \in BOOLEAN
+         /\ input.measurementBound \in BOOLEAN
          /\ input.partition \in {"aws", "none"}
          /\ input.threshold = Threshold
 
@@ -190,8 +234,8 @@ EligibilityIsolatesCheck ==
 \* Only fully evidenced proxy inputs with a modeled price scope participate in
 \* scalar delta-threshold comparison; Aurora cluster pricing remains unpriced.
 Decides(input) ==
-    Eligible(input) /\ QuantitiesValid(input) /\ PriceCanPublish(input)
-        /\ SignalPresent(input)
+    Eligible(input) /\ input.measurementBound /\ QuantitiesValid(input)
+        /\ PriceCanPublish(input) /\ SignalPresent(input)
         /\ ~(/\ input.check = "aurora-idle" /\ input.res.connections > 0)
 
 ThresholdEitherSide ==
@@ -203,6 +247,25 @@ ThresholdEitherSide ==
     /\ Delta(UnboundProxyCostInput) = 6000
     /\ Delta(BoundaryInput) = 100
     /\ Classify(BoundaryInput) = "priced"
+
+CallerMeasurementsRequireFindingBinding ==
+    ClassifyBound(TamperedProxyInput) = "not-assessed"
+    /\ Result(TamperedProxyInput).classification = "not-assessed"
+    /\ Result(TamperedProxyInput).savings = 0
+
+OneResultPerSubjectCheck ==
+    Cardinality(ModelAssessment(Calls)) =
+        Cardinality({SubjectCheckKey(Calls[index]) : index \in 1..CallLimit})
+
+ConflictingCurrentObservationsFailClosed ==
+    LET conflictingBatch == <<ProxyInput, ProxyAlternateObservation>>
+        results == ModelAssessment(conflictingBatch)
+    IN /\ Cardinality(results) = 1
+       /\ \E result \in results :
+            /\ result.classification = "not-assessed"
+            /\ result.savings = 0
+            /\ result.input.subject = ProxyInput.subject
+            /\ result.input.check = ProxyInput.check
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
@@ -242,7 +305,8 @@ ConsumerBoundaryMatchesPublic ==
 
 NoUnverifiedPublication ==
     /\ \A input \in AllInputs :
-         ((input.priceBound = FALSE \/ input.partition # "aws") =>
+         ((input.priceBound = FALSE \/ input.partition # "aws"
+             \/ input.measurementBound = FALSE) =>
              Classify(input) # "priced" /\ PricedSavings(input) = 0)
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
@@ -280,26 +344,29 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 5
+    /\ Len(history) = 6
     /\ history[1] = Result(ProxyInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 6000
     /\ history[2] = Result(AuroraInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ history[3] = Result(UnboundProxyCostInput)
+    /\ history[3] = Result(TamperedProxyInput)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
-    /\ history[4] = Result(ProxyInput)
-    /\ history[4].input.priceBound = TRUE
-    /\ history[4].classification = "priced"
-    /\ history[4].savings = 6000
-    /\ history[5] = Result(AuroraActiveInput)
-    /\ history[5].classification = "below-threshold"
-    /\ history[5].savings = 0
+    /\ history[4] = Result(UnboundProxyCostInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
+    /\ history[5] = Result(ProxyInput)
+    /\ history[5].input.priceBound = TRUE
+    /\ history[5].classification = "priced"
+    /\ history[5].savings = 6000
+    /\ history[6] = Result(AuroraActiveInput)
+    /\ history[6].classification = "below-threshold"
+    /\ history[6].savings = 0
     /\ publication = <<>>
-    /\ public_result = history[5]
-    /\ consumer_result = history[5]
+    /\ public_result = history[6]
+    /\ consumer_result = history[6]
 
 EdgeWitness ==
     /\ Scenario = "edge"
