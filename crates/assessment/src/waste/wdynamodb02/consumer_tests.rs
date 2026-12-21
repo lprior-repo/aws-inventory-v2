@@ -1,0 +1,248 @@
+#[test]
+fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
+    let rates = DynamoDbRates::resolved(1);
+    let missing_rates = DynamoDbRates {
+        usd_micros_per_unit_hour: None,
+    };
+    for (check, subject, evidence, wrong_dimension) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-read-recovery",
+            read_ev(10, 0, 1, 1),
+            write_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-write-recovery",
+            write_ev(10, 0, 1, 1),
+            read_ev(10, 0, 1, 1),
+        ),
+    ] {
+        let valid_input = input(check, subject, evidence);
+        let view_inputs = [valid_input.clone()];
+        let findings = view_findings(&view_inputs);
+        let keys = view_keys(&view_inputs);
+        let refs: Vec<_> = findings.iter().collect();
+        let view = view_for(&refs, &keys).expect("view");
+        let missing_field = input(
+            check,
+            subject,
+            DynamoDbEvidence {
+                provisioned_units: None,
+                ..evidence
+            },
+        );
+        let missing_interval = input(
+            check,
+            subject,
+            DynamoDbEvidence {
+                observation_hours: None,
+                ..evidence
+            },
+        );
+        let active = input(
+            check,
+            subject,
+            DynamoDbEvidence {
+                on_demand_billing: true,
+                ..evidence
+            },
+        );
+        let wrong_dimension = input(check, subject, wrong_dimension);
+        let adverse = [
+            (
+                missing_field,
+                rates,
+                Some(NotAssessedReason::MissingProvisionedUnits),
+            ),
+            (
+                missing_interval,
+                rates,
+                Some(NotAssessedReason::MissingObservationHours),
+            ),
+            (
+                valid_input.clone(),
+                missing_rates,
+                Some(NotAssessedReason::MissingRate),
+            ),
+            (active, rates, None),
+            (wrong_dimension, rates, None),
+        ];
+        for (rejected_input, rejected_rates, reason) in adverse {
+            let valid = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
+            assert_eq!(valid.publication().len(), 1);
+            assert_eq!(valid.priced_total_monthly_savings(), 7_300);
+            let valid_recs = current_recommendations(&view, &valid);
+            assert_eq!(valid_recs.len(), 1);
+
+            let rejected = assess_dynamodb(&view, &request(vec![rejected_input], rejected_rates));
+            assert!(rejected.publication().is_empty());
+            assert_eq!(rejected.priced_total_monthly_savings(), 0);
+            let rejected_recs = current_recommendations(&view, &rejected);
+            if let Some(reason) = reason {
+                assert_eq!(
+                    rejected.items()[0].classification,
+                    Classification::NotAssessed(reason)
+                );
+                assert_eq!(rejected_recs.len(), 1);
+                assert_eq!(
+                    rejected_recs[0].outcome,
+                    SavingsOutcome::NotPriced { reason }
+                );
+                assert!(
+                    savings_input(
+                        &view,
+                        &rejected,
+                        &rejected_recs[0],
+                        None,
+                        "USD",
+                        BillingPeriod::Monthly,
+                    )
+                    .expect("explicit unpriced reason is not a CSV savings row")
+                    .is_none()
+                );
+            } else {
+                assert_eq!(
+                    rejected.items()[0].classification,
+                    Classification::NotEligible
+                );
+                assert!(rejected_recs.is_empty());
+            }
+
+            let recovered = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
+            assert_eq!(recovered, valid);
+            assert_eq!(current_recommendations(&view, &recovered), valid_recs);
+        }
+    }
+}
+
+#[test]
+fn protection_and_retention_block_consumer_guidance_for_both_ids() {
+    for (check, subject, evidence) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-protected-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-protected-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ] {
+        for (deletion_protected, point_in_time_recovery_enabled) in [(true, false), (false, true)] {
+            let mut protected = input(check, subject, evidence);
+            protected.deletion_protected = deletion_protected;
+            protected.point_in_time_recovery_enabled = point_in_time_recovery_enabled;
+            let inputs = [protected];
+            let findings = view_findings(&inputs);
+            let keys = view_keys(&inputs);
+            let refs: Vec<_> = findings.iter().collect();
+            let view = view_for(&refs, &keys).expect("view");
+            let assessment =
+                assess_dynamodb(&view, &request(inputs.to_vec(), DynamoDbRates::resolved(1)));
+            assert_eq!(
+                assessment.items()[0].classification,
+                Classification::NotEligible
+            );
+            assert!(assessment.publication().is_empty());
+            assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            assert!(current_recommendations(&view, &assessment).is_empty());
+        }
+
+        let unprotected = input(check, subject, evidence);
+        let mut protected = unprotected.clone();
+        protected.deletion_protected = true;
+        for duplicate_inputs in [
+            vec![unprotected.clone(), protected.clone()],
+            vec![protected, unprotected.clone()],
+        ] {
+            let assessment =
+                assess_authoritative(&request(duplicate_inputs, DynamoDbRates::resolved(1)));
+            assert_eq!(assessment.items().len(), 1);
+            assert_eq!(
+                assessment.items()[0].classification,
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+            );
+            assert!(assessment.publication().is_empty());
+            assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
+    }
+}
+
+#[test]
+fn consumer_publishes_only_priced_and_reports_explicit_unpriced_reasons() {
+    let inputs = vec![
+        input(CheckId::ExcessReadUnits, "tbl-1", read_ev(10, 0, 1, 1)),
+        input(CheckId::ExcessWriteUnits, "tbl-1", write_ev(10, 0, 1, 1)),
+        input(
+            CheckId::ExcessWriteUnits,
+            "tbl-2",
+            DynamoDbEvidence {
+                on_demand_billing: true,
+                ..write_ev(10, 0, 1, 1)
+            },
+        ),
+    ];
+    let assessment = assess_authoritative(&request(inputs, DynamoDbRates::resolved(1)));
+    assert_eq!(assessment.items().len(), 3);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 14_600);
+    assert!(
+        assessment
+            .publication()
+            .iter()
+            .all(|r| matches!(r.classification, Classification::Priced { .. }))
+    );
+    let mixed_inputs = vec![
+        input(CheckId::ExcessReadUnits, "tbl-1", read_ev(10, 0, 1, 1)),
+        input(CheckId::ExcessWriteUnits, "tbl-1", write_ev(5, 0, 1, 1)),
+        input(CheckId::ExcessReadUnits, "tbl-2", write_ev(10, 0, 1, 1)),
+    ];
+    let mixed_findings = view_findings(&mixed_inputs);
+    let mixed_keys = view_keys(&mixed_inputs);
+    let mixed_refs: Vec<_> = mixed_findings.iter().collect();
+    let mixed_view = view_for(&mixed_refs, &mixed_keys).expect("mixed view");
+    let mixed = assess_dynamodb(
+        &mixed_view,
+        &request(
+            mixed_inputs,
+            DynamoDbRates {
+                usd_micros_per_unit_hour: None,
+            },
+        ),
+    );
+    assert_eq!(mixed.publication().len(), 0);
+    assert_eq!(mixed.priced_total_monthly_savings(), 0);
+    assert!(matches!(
+        mixed.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    ));
+    assert_eq!(
+        mixed.items()[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(mixed.items()[2].classification, Classification::NotEligible);
+    let unpriced = current_recommendations(&mixed_view, &mixed);
+    assert_eq!(unpriced.len(), 2);
+    for recommendation in &unpriced {
+        assert_eq!(
+            recommendation.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingRate
+            }
+        );
+        assert!(
+            savings_input(
+                &mixed_view,
+                &mixed,
+                recommendation,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unpriced recommendation has an explicit reason, not savings")
+            .is_none()
+        );
+    }
+}
