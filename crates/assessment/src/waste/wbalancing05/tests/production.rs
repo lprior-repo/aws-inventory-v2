@@ -512,7 +512,13 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
         25
     );
 
-    let listener = observation_in_region(Listener, 92, &region);
+    // Reuse the duplicate's local subject ID: the consumer must reject listener
+    // pricing rather than leak the valid load-balancer quote across policy IDs.
+    let listener = observation_in_region(Listener, 91, &region);
+    assert_eq!(
+        adapt(&listener, &index),
+        Err(ProvenPriceError::NoAvoidableCharge)
+    );
     let listener_report = catalog_report(&[listener], &index);
     assert_eq!(listener_report.recommended_savings_minor, 0);
     assert_eq!(listener_report.items.len(), 1);
@@ -526,6 +532,19 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
 
     let mut missing_interval = valid;
     missing_interval.interval = None;
+    let rejected_after_listener = catalog_report(&[listener, missing_interval], &index);
+    assert_eq!(rejected_after_listener.recommended_savings_minor, 0);
+    assert_eq!(rejected_after_listener.items.len(), 2);
+    assert!(
+        rejected_after_listener
+            .items
+            .iter()
+            .all(|item| item.publication().is_none())
+    );
+    assert!(rejected_after_listener.items.iter().any(|item| matches!(
+        item,
+        Item::Unknown { id, reason: N::MissingInterval, .. } if *id == Duplicate
+    )));
     let rejected = catalog_report(&[missing_interval], &index);
     assert_eq!(rejected.recommended_savings_minor, 0);
     assert_eq!(rejected.items.len(), 1);
@@ -540,7 +559,7 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
     assert_eq!(
         catalog_report(&[valid], &index),
         valid_report,
-        "rejected input must not poison or partially publish a subsequent report"
+        "the duplicate price must be independently resolved after listener rejection"
     );
 
     let mut active = valid;
