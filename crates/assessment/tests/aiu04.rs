@@ -12,6 +12,33 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 use std::error::Error;
 
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(std::io::Error::other("test condition failed").into());
+        }
+    };
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!($($message)+)).into());
+        }
+    };
+}
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&$left, &$right) {
+            (left, right) if left != right => {
+                return Err(std::io::Error::other(format!(
+                    "test equality failed: left={left:?}, right={right:?}"
+                ))
+                .into());
+            }
+            _ => {}
+        }
+    };
+}
+
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("111122223333")?,
@@ -75,7 +102,7 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
         &policy,
     )?;
     let result = resolve_repository_ownership(&accepted, &resource, Some("app:tag"), Some("alice"));
-    assert!(matches!(
+    ensure!(matches!(
         result,
         RepositoryOwnership::Assigned {
             application_id: "app:payments",
@@ -83,7 +110,7 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
             ..
         }
     ));
-    assert_eq!(
+    ensure_eq!(
         result,
         resolve_repository_ownership(&accepted, &resource, Some("app:tag"), Some("alice")),
     );
@@ -106,7 +133,7 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
         EvidenceCoverage::Complete,
     )?;
     let adverse = group_applications(&[adverse_input], &catalog, &[], &[], &policy)?;
-    assert_eq!(
+    ensure_eq!(
         resolve_repository_ownership(&adverse, &resource, Some("app:tag"), Some("alice")),
         RepositoryOwnership::Unknown {
             tag: Some("app:tag"),
@@ -114,7 +141,7 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
         },
     );
     let missing = group_applications(&[], &catalog, &[], &[], &policy)?;
-    assert_eq!(
+    ensure_eq!(
         resolve_repository_ownership(&missing, &resource, None, None),
         RepositoryOwnership::Unknown {
             tag: None,
@@ -167,7 +194,7 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
         &policy()?,
     )?;
     let assigned = accepted.repository_ownership_for(&resource, Some("app:tag"), Some("alice"));
-    assert!(matches!(
+    ensure!(matches!(
         assigned,
         Some(RepositoryOwnership::Assigned {
             application_id: "app:payments",
@@ -176,7 +203,7 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
         }) if mapping_id == "mapping:view-reviewed"
             && source_ref.as_str() == "doc://mapping/view-reviewed"
     ));
-    assert_eq!(
+    ensure_eq!(
         assigned,
         accepted.repository_ownership_for(&resource, Some("app:tag"), Some("alice")),
     );
@@ -207,14 +234,14 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
         &[],
         &policy()?,
     )?;
-    assert_eq!(
+    ensure_eq!(
         adverse.repository_ownership_for(&resource, None, Some("alice")),
         Some(RepositoryOwnership::Unknown {
             tag: None,
             author: Some("alice"),
         }),
     );
-    assert_eq!(
+    ensure_eq!(
         adverse.repository_ownership_for(&resource, None, None),
         Some(RepositoryOwnership::Unknown {
             tag: None,
@@ -273,15 +300,15 @@ fn group_member_ownership_uses_member_specific_evidence() -> Result<(), Box<dyn 
         .groups()
         .first()
         .ok_or("shared application group was not formed")?;
-    assert_eq!(group.members().len(), 2);
-    assert!(matches!(
+    ensure_eq!(group.members().len(), 2);
+    ensure!(matches!(
         resolve_repository_ownership(&grouped, &stack_member, None, None),
         RepositoryOwnership::Assigned {
             provenance: ApplicationProvenance::ApprovedTagMapping { .. },
             ..
         }
     ));
-    assert!(matches!(
+    ensure!(matches!(
         resolve_repository_ownership(&grouped, &catalog_member, Some("app:tag"), Some("alice")),
         RepositoryOwnership::Unknown {
             tag: Some("app:tag"),
@@ -336,19 +363,19 @@ fn verified_stack_precedes_catalog_in_mixed_group() -> Result<(), Box<dyn Error>
         .groups()
         .first()
         .ok_or("mixed group was not formed")?;
-    assert!(
+    ensure!(
         group
             .provenance()
             .iter()
             .any(|item| matches!(item, ApplicationProvenance::DeclaredServiceCatalog { .. }))
     );
-    assert!(
+    ensure!(
         group
             .provenance()
             .iter()
             .any(|item| matches!(item, ApplicationProvenance::StackRelation { .. }))
     );
-    assert!(matches!(
+    ensure!(matches!(
         resolve_repository_ownership(&accepted, &resource, None, None),
         RepositoryOwnership::Assigned {
             application_id: "app:payments",
@@ -405,7 +432,7 @@ fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Er
         .groups()
         .first()
         .ok_or("mixed group was not formed")?;
-    assert!(matches!(
+    ensure!(matches!(
         group
             .members()
             .first()
@@ -415,19 +442,19 @@ fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Er
             if mapping_id == "mapping:reviewed"
                 && source_ref.as_str() == "doc://mapping/reviewed"
     ));
-    assert!(
+    ensure!(
         group
             .provenance()
             .iter()
             .any(|item| matches!(item, ApplicationProvenance::ApprovedTagMapping { .. }))
     );
-    assert!(
+    ensure!(
         group
             .provenance()
             .iter()
             .any(|item| matches!(item, ApplicationProvenance::StackRelation { .. }))
     );
-    assert!(matches!(
+    ensure!(matches!(
         resolve_repository_ownership(&accepted, &resource, None, None),
         RepositoryOwnership::Assigned {
             application_id: "app:payments",
@@ -442,7 +469,7 @@ fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Er
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 24,
-        rng_seed: RngSeed::Fixed(0xA1_04_2026),
+        rng_seed: RngSeed::Fixed(0xA104_2026),
         ..ProptestConfig::default()
     })]
 

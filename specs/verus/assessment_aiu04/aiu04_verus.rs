@@ -53,15 +53,13 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
 {
     if !mapping && !stack {
         let class = ownership::u04::decision::evidence_class_spec(mapping, stack, tag, author);
-        assert(
-            ownership::u04::decision::evidence_class_rank_spec(class) == if tag {
-                2
-            } else if author {
-                3
-            } else {
-                4
-            },
-        );
+        assert(ownership::u04::decision::evidence_class_rank_spec(class) == if tag {
+            2
+        } else if author {
+            3
+        } else {
+            4
+        });
         assert(
             ownership::u04::decision::evidence_class_rank_spec(class)
                 > ownership::u04::decision::evidence_class_rank_spec(

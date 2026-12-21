@@ -210,7 +210,7 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         )?,
         membership_input(
             nodes[1].clone(),
-            vec![app],
+            vec![app.clone()],
             EvidenceCoverage::Complete,
             EvidenceCoverage::Complete,
         )?,
