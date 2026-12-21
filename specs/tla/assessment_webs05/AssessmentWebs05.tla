@@ -7,9 +7,6 @@ ASSUME Scenario \in Scenarios
 
 Checks == {"stopped-instance-retention", "unclaimed-kubernetes-disk"}
 MissingInt == -1
-\* Representative published savings amounts (USD micros): the exact priced
-\* results (100 GiB * 5,000 = 500,000) and the mismatched recorded basis
-\* (5,000,000). Threshold edges are checked separately at 30/29 and 14/13 days.
 PublicationAmounts == {500000, 5000000}
 
 Threshold(check) ==
@@ -414,8 +411,6 @@ HistoryMatchesCalls ==
     /\ \A i \in 1..Len(history) : history[i] = InputResult(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
-    \* Each priced history entry carries its own check ID: a priced result for
-    \* one ID can never be re-attributed to the other.
     /\ \A i \in 1..Len(history) :
          (history[i].classification = "match" /\ history[i].component = "priced")
              => history[i].check = InputResult(Calls[i]).check
@@ -608,8 +603,6 @@ RecoveryWitness ==
     /\ history[4].classification = "match"
     /\ history[4].component = "priced"
     /\ history[4].savings = 500000
-    \* The mismatch is rejected (no publication); a later exact recorded
-    \* amount recovers using fresh current input, not the rejected amount.
     /\ public_result = history[4]
     /\ consumer_result = history[4]
     /\ publication = <<500000>>

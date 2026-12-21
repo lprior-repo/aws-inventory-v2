@@ -1,8 +1,3 @@
-//! Consumer-level coverage for the two webs05 EBS policies. Observations go
-//! through the public pure assessment adapter, then the existing finding view,
-//! current recommendation and CSV encoder. Expected amounts are calculated
-//! independently from the fixture quantity and rate, never from a success
-//! output constructed by the classifier.
 
 use std::error::Error;
 
@@ -1052,12 +1047,6 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         )?;
         assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
 
-        // Standalone calls receive one assessment each, not the paired source
-        // observations. The unclaimed assessment's 80-GiB evidence implies a
-        // 640,000-micro stopped candidate, which does not match the current
-        // stopped finding's 320,000-micro basis; do not suppress this genuine
-        // mismatch. Only the paired batch can use the actual 40-GiB stopped
-        // observation to deduplicate the unclaimed claim.
         for assessment in &assessments {
             let csv = savings::project_assessment_csv(
                 assessment,
@@ -1195,8 +1184,6 @@ proptest! {
         };
         prop_assert_eq!(csv, expected_csv);
 
-        // Standalone calls project each assessment independently. Only the
-        // paired batch applies the same-resource canonical credit.
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
             standalone_outputs.push(try_case!(savings::project_assessment_csv(

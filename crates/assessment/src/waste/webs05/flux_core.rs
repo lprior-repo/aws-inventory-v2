@@ -23,8 +23,6 @@ pub const fn unclaimed_lookback_days() -> i128 {
     30
 }
 
-/// Signal decision codes are consumed directly by the production adapter:
-/// 0 admitted, 1 missing instance, 2 missing claim, 3 active counterexample.
 #[cfg_attr(flux, flux::sig(fn(
     check: i32{check == 0 || check == 1},
     instance: i32{instance == -1 || instance == 0 || instance == 1},
@@ -60,9 +58,6 @@ pub fn signal_decision(check: i32, instance: i32, claim: i32) -> i32 {
     }
 }
 
-/// Interval validation and lookback decision shared by the production gates.
-/// Codes: 0 admitted; 1 missing window; 2 missing observations; 3 invalid;
-/// 4 inconsistent; 5 short lookback.
 #[cfg_attr(flux, flux::sig(fn(
     window_present: bool,
     window: i128,

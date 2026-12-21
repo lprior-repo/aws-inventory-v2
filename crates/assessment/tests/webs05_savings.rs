@@ -1,17 +1,3 @@
-//! End-to-end projection of the webs05 EBS retention checks through the
-//! production `waste::webs05::savings` module and the existing public
-//! savings boundary (`report::csv::savings`).
-//!
-//! The pure classifier in `waste::webs05` decides valid, rejected and
-//! recovered states; the production `recommendation` fn fails closed on
-//! unpriced/excluded/unknown outcomes, rejects an outcome whose micros
-//! differ from the finding's recorded `AmountBasis` (overt mispricing), and
-//! binds the exact identity (registered rule ID + version + subject +
-//! period) in the current sections only; `encode_savings_csv` performs all
-//! CSV projection. The priced micros are USD micros (six fractional digits),
-//! so 40 GiB at 8,000 USD-micros per GiB-month is 320,000 micros = exactly
-//! `0.320000` USD — asserted to that precision, never rounded. No second
-//! engine and no CSV is written here.
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
@@ -45,11 +31,8 @@ use inventory_fleet_core::Partition;
 const STOPPED: CheckId = CheckId::StoppedInstanceRetention;
 const UNCLAIMED: CheckId = CheckId::UnclaimedKubernetesDisk;
 const RULE_VERSION: &[u8] = b"1";
-/// 8,000 USD-micros per GiB-month (0.008 USD/GiB-month), the resolved rate
-/// the fixtures price from.
 const USD_MICROS_PER_GIB_MONTH: i128 = 8_000;
 const PROVISIONED_GIB: i128 = 40;
-/// 320,000 USD-micros: 40 GiB x 8,000 micros — exactly `0.320000` USD.
 const MONTHLY_MICROS: i128 = PROVISIONED_GIB * USD_MICROS_PER_GIB_MONTH;
 const MONTHLY_MICROS_U64: u64 = 320_000;
 const EXPECTED_AMOUNT_TEXT: &str = "0.320000";
@@ -211,11 +194,6 @@ fn volume_key() -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-/// Projects one classifier match through the production `recommendation` fn
-/// and the public CSV encoder. The recommendation binds the real
-/// `FindingView`; the amount is the exact rendering of the classifier's own
-/// micros; the currency and monthly period are the terms the resolved
-/// GiB-month rate was proven in.
 fn project_priced(view: &AssessmentView<'_>, outcome: Outcome) -> Result<String, Box<dyn Error>> {
     let finding = view.findings().next().ok_or("view has no finding")?;
     let amount = priced_amount(outcome)?;
@@ -243,8 +221,6 @@ fn valid_unclaimed_evidence(observed_days: i128) -> Result<Evidence, Box<dyn Err
 
 #[test]
 fn micros_render_as_exact_usd_decimals() {
-    // 320,000 micros is exactly 0.320000 USD — six fractional digits, no
-    // rounding, no unit conversion drift.
     assert_eq!(
         savings_amount_text(MONTHLY_MICROS).as_deref(),
         Some("0.320000")
@@ -252,15 +228,10 @@ fn micros_render_as_exact_usd_decimals() {
     assert_eq!(savings_amount_text(1_000_000).as_deref(), Some("1.000000"));
     assert_eq!(savings_amount_text(1).as_deref(), Some("0.000001"));
     assert_eq!(savings_amount_text(1_500_000).as_deref(), Some("1.500000"));
-    // Zero and negative amounts are never silently rendered; fractional
-    // micros are rendered exactly by padding the remainder (1_500_001 micros
-    // is exactly 1.500001, never rounded away).
     assert_eq!(savings_amount_text(0), None);
     assert_eq!(savings_amount_text(-1), None);
     assert_eq!(savings_amount_text(1_500_001).as_deref(), Some("1.500001"));
     assert_eq!(savings_amount_text(320_001).as_deref(), Some("0.320001"));
-    // A priced classifier outcome never carries zero; the projection reports
-    // no priced micros rather than a fabricated claim.
     assert_eq!(
         priced_monthly_micros(Outcome::Match {
             check: STOPPED,
@@ -333,8 +304,6 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
         outcome,
         Outcome::NotAssessed(Unknown::MissingDependencyScope)
     );
-    // The production recommendation fn yields no recommendation for an
-    // unknown outcome — it cannot be talked into fabricating one.
     let key = volume_key()?;
     let finding = finding_for(b"cur://webs05-adverse", 0)?;
     let view = view_for(
@@ -354,8 +323,6 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
         ),
         Ok(None)
     );
-    // Even a wrongly-prepared amount text is rejected: the outcome has no
-    // priced component, so no recommendation is ever formed.
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[])?;
     assert_eq!(csv, SAVINGS_CSV_HEADER);
@@ -396,8 +363,6 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
         ),
         Ok(None)
     );
-    // An explicit unknown-coverage recommendation (amount None) still
-    // projects the coverage text, never a zero amount.
     let unknown_recommendation =
         SavingsRecommendationInput::new(view_finding, None, "USD", BillingPeriod::Monthly)?;
     let safe = safe_report(&view)?;
@@ -438,8 +403,6 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
     let valid_csv = project_priced(&view, first)?;
     assert_eq!(valid_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
 
-    // Adverse: dependency-scope proof withdrawn; the production fn yields no
-    // recommendation, so nothing stale is published.
     let mut adverse = valid;
     adverse.dependency_scope_complete = None;
     let adverse_outcome = classify(STOPPED, adverse);
@@ -469,8 +432,6 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
     assert_eq!(adverse_csv, SAVINGS_CSV_HEADER);
     assert!(!adverse_csv.contains(EXPECTED_AMOUNT_TEXT));
 
-    // Recovery: fresh proven evidence at a later observation day prices a new
-    // exact match; the projection binds the new finding's provenance.
     let recovered = valid_stopped_evidence(30)?;
     let recovery_outcome = classify(STOPPED, recovered);
     let recovery_finding = finding_for(b"cur://webs05-recovery-restored", test_micros!())?;
@@ -601,8 +562,6 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
         BillingPeriod::Monthly,
     )?
     .ok_or("priced outcome produced no recommendation")?;
-    // The recommendation binds to the finding actually in the view: stable
-    // subject, evidence reference and period all come from that finding.
     assert_eq!(bound.evidence_period(), view_finding.finding().period());
     assert_eq!(
         bound.evidence_reference(),
@@ -628,7 +587,6 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    // An unpriced outcome yields Ok(None), even if amount text was prepared.
     assert_eq!(
         recommendation(
             view_finding,
@@ -658,9 +616,6 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Overt mispricing through the identity-bound entry point: the same gate
-/// applies after an exact identity bind, so a sibling-rule price or an
-/// inflated outcome can never reach the CSV through `current_recommendation`.
 #[test]
 fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
@@ -702,7 +657,6 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
         ),
         Err(ProjectionError::AmountMismatch)
     );
-    // The exact recorded micros price through the same bound entry point.
     let bound = savings::current_recommendation(
         view.sections(),
         "webs05-savings",
@@ -723,10 +677,6 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Overt mispricing: the finding's own recorded `AmountBasis` micros are the
-/// authoritative price. A priced classifier outcome whose monthly micros do
-/// not match that recorded basis is rejected — the projection never publishes
-/// a price detached from the finding's provenance.
 #[test]
 fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
@@ -738,8 +688,6 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    // The finding records 320,000 micros; the classifier outcome claims a
-    // different (inflated) amount for the same scoped resource and period.
     let inflated = Outcome::Match {
         check: STOPPED,
         observed_days: 30,
@@ -757,7 +705,6 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
         ),
         Err(ProjectionError::AmountMismatch)
     );
-    // The finding's own recorded micros price exactly as recorded.
     let honest = Outcome::Match {
         check: STOPPED,
         observed_days: 30,
@@ -786,8 +733,6 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
     assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
-    // A finding recorded at zero (unpriced basis) never prices: a zero
-    // recorded basis cannot back a positive recommendation.
     let zero_finding = finding_for(b"cur://webs05-misprice-zero", 0)?;
     let zero_view = view_for(
         &zero_finding,
@@ -831,9 +776,6 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    // The view's finding is stamped with the stopped-retention rule id, but
-    // the projection is asked to price the unclaimed-disk check: the
-    // registered rule ids differ, so the identity must not bind.
     let sections = view.sections();
     assert_eq!(
         savings::current_finding(
@@ -847,8 +789,6 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    // A wrong period, subject, or rule version equally fails to bind; the
-    // generic matcher's history search is never consulted here.
     assert_eq!(
         savings::current_finding(
             sections,
@@ -958,8 +898,6 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
     assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
-    // An unpriced outcome bound to the same exact identity yields no
-    // recommendation, never a fabricated one from another rule's price.
     assert_eq!(
         savings::current_recommendation(
             view.sections(),

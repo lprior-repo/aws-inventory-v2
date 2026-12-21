@@ -1,18 +1,3 @@
-//! webs05 — EBS retention waste checks: stopped-instance retention and
-//! unclaimed Kubernetes disks.
-//!
-//! Pure, deterministic, table-driven; no I/O. Two stable IDs share one policy
-//! table and one pure core. Pricing is joined only on proven quantities: a
-//! resolved per-GiB monthly rate and a priced quantity equal to the proven
-//! provisioned size. Missing evidence yields [`Outcome::NotAssessed`] — never a
-//! zero, a negative, or a savings claim. A hygiene flag alone (stopped instance
-//! or unclaimed claim with no resolved rate) is a match with an explicit
-//! [`Unpriced`] reason, never a billing claim. Protection and retention are
-//! exclusions: they yield no match and therefore no cleanup guidance.
-//!
-//! Each ID is isolated: the stopped-instance check reads only instance state,
-//! the Kubernetes check reads only claim state, and both emit only their own
-//! ID, evidence and priced component.
 
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
@@ -38,24 +23,16 @@ pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
 #[path = "webs05/flux_core.rs"]
 pub(crate) mod flux_core;
 
-// =====================================================================
-// Cargo-native definitions.
-// =====================================================================
 
-/// Stable check IDs — one per EBS retention waste signal.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Volume attached to an instance proven stopped for the rule's days.
     StoppedInstanceRetention,
-    /// Volume whose Kubernetes claim is proven released or unbound for the
-    /// rule's days.
     UnclaimedKubernetesDisk,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::StoppedInstanceRetention => "webs05.stopped_instance_retention",
@@ -64,8 +41,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes; only EBS volumes are subject to
-/// these checks, and snapshots are a wrong-kind exclusion.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -78,7 +53,6 @@ pub enum ResourceKind {
 pub struct MonthlyRateEvidence {
     rate: crate::prices::p01::Rate,
     volume_api_name: VolumeApiName,
-    /// Exact region of the resolved offer, retained for resource-scope binding.
     region_bytes: [u8; 64],
     region_len: u8,
 }
@@ -112,8 +86,6 @@ impl VolumeApiName {
 
 #[cfg(not(inventory_verus))]
 impl MonthlyRateEvidence {
-    /// Admits a monthly rate only when its resolved AWS offer matches the
-    /// EBS volume SKU and API name, region, unit, term, and effective instant.
     pub fn from_resolved(
         resolved: crate::prices::rate::ResolvedRate<'_>,
         region: &Region,
@@ -186,7 +158,6 @@ impl MonthlyRateEvidence {
     }
 }
 
-/// Proven instance attachment state; `None` means not observed.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceState {
@@ -194,7 +165,6 @@ pub enum InstanceState {
     Stopped,
 }
 
-/// Proven Kubernetes claim state; `None` means not observed.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimState {
@@ -203,60 +173,36 @@ pub enum ClaimState {
     Unbound,
 }
 
-/// Proven per-volume evidence. Absent means unknown, never zero. Each check
-/// reads only the state field its ID owns.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub resource_kind: ResourceKind,
-    /// Instance attachment state proven by the stopped-instance check.
     pub instance_state: Option<InstanceState>,
-    /// Kubernetes claim state proven by the unclaimed-disk check.
     pub claim_state: Option<ClaimState>,
-    /// Complete observation window in whole days; `None` means unavailable.
     pub observation_window_days: Option<i128>,
-    /// Proven consecutive days satisfying the check's signal.
     pub observed_days: Option<i128>,
-    /// Join with the instance or claim inventory proven complete.
     pub dependency_scope_complete: Option<bool>,
-    /// Deletion protection or an equivalent protection flag.
     pub protected: bool,
-    /// Backup or compliance retention hold.
     pub retained: bool,
-    /// Provisioned size in whole GiB; `None` means not proven.
     pub provisioned_gib: Option<i128>,
-    /// Quantity the resolved rate was proven for; must equal the provisioned
-    /// size for a priced join.
     pub priced_gib: Option<i128>,
-    /// EBS volume class proven by the inventory and used to bind its meter.
     pub volume_api_name: Option<VolumeApiName>,
-    /// Rate admitted from the regional price index; callers cannot invent an amount or currency.
     pub monthly_rate: Option<MonthlyRateEvidence>,
-    /// The price was resolved for the volume's region/term scope.
     pub price_scope_complete: bool,
 }
 
-/// Rule table row: one per registered ID.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub id: &'static str,
     pub check: CheckId,
-    /// Eligible resource kind and deployment state.
     pub eligible_kind: &'static str,
-    /// AWS APIs the evidence must come from.
     pub aws_source: &'static str,
-    /// Unit of the priced quantity and rate.
     pub unit: &'static str,
-    /// The evidenced signal this ID matches.
     pub signal: &'static str,
-    /// Proven days at or above this threshold match.
     pub threshold_days: i128,
-    /// The observation window must cover this many days.
     pub lookback_days: i128,
-    /// Conditions that exclude a match.
     pub exclusion: &'static str,
-    /// Remediation guidance; guidance is suppressed by any exclusion.
     pub remediation: &'static str,
 }
 
@@ -288,11 +234,9 @@ pub const UNCLAIMED_RULE: Rule = Rule {
     remediation: "review archiving and deleting the unclaimed disk; do not modify automatically",
 };
 
-/// Registration order is stable; callers must not filter or reorder it.
 #[cfg(not(inventory_verus))]
 pub const RULES: [Rule; 2] = [STOPPED_RULE, UNCLAIMED_RULE];
 
-/// Rule lookup by check ID; the table is the single source of thresholds.
 #[cfg(not(inventory_verus))]
 pub const fn rule(check: CheckId) -> &'static Rule {
     match check {
@@ -301,52 +245,32 @@ pub const fn rule(check: CheckId) -> &'static Rule {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unknown {
-    /// The check's state field (instance or claim) was not observed.
     MissingInstanceState,
     MissingClaimState,
-    /// The observation window is unavailable.
     MissingObservationWindow,
-    /// The signal observation is unavailable.
     MissingObservations,
-    /// The observation window covers less than the rule's lookback.
     ShortLookback,
-    /// Observations exceed the window they belong to.
     InconsistentObservation,
-    /// Dependency-scope completeness was not observed.
     MissingDependencyScope,
-    /// The dependency join is proven incomplete.
     IncompleteDependencyScope,
-    /// A quantity (window, observations, GiB) is negative.
     InvalidQuantity,
-    /// A resolved rate is negative.
     InvalidRate,
-    /// A required multiply would overflow i128.
     ArithmeticOverflow,
 }
 
-/// Why an otherwise matching ID carries no priced component.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unpriced {
-    /// Provisioned size or priced quantity was not proven.
     MissingQuantity,
-    /// The rate was not resolved for the volume's scope.
     MissingPriceScope,
-    /// The per-GiB rate was not resolved.
     MissingRate,
-    /// The resolved rate is not denominated in USD.
     UnsupportedCurrency,
-    /// The priced quantity differs from the proven provisioned size.
     QuantityMismatch,
 }
 
-/// The priced component of a match: proven monthly cost, or an explicit
-/// unpriced reason. A hygiene flag alone is a match with an explicit unpriced
-/// reason, never a billing claim.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Component {
@@ -354,22 +278,16 @@ pub enum Component {
     Unpriced(Unpriced),
 }
 
-/// Exclusions: no match, and therefore no cleanup guidance.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exclusion {
     Protected,
     Retained,
-    /// The resource kind is not an EBS volume.
     WrongKind,
-    /// The check's signal is actively contradicted (running instance or bound
-    /// claim).
     ActiveCounterexample,
-    /// Proven days are below the rule threshold (near-miss).
     BelowThreshold,
 }
 
-/// The outcome for one (check, volume) pair.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -382,8 +300,6 @@ pub enum Outcome {
     NotAssessed(Unknown),
 }
 
-/// Per-check signal gate; reads only the field its ID owns. Returns `None`
-/// when the signal neither excludes nor blocks assessment.
 #[cfg(not(inventory_verus))]
 fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     let instance = match ev.instance_state {
@@ -404,8 +320,6 @@ fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     }
 }
 
-/// Observation interval gate: a complete window covering the rule's lookback
-/// and observations that fit inside it.
 #[cfg(not(inventory_verus))]
 fn interval_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     let (window_present, window) = ev.observation_window_days.map_or((false, 0), |v| (true, v));
@@ -426,7 +340,6 @@ fn interval_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     }
 }
 
-/// Dependency scope gate: the inventory join must be proven complete.
 #[cfg(not(inventory_verus))]
 fn scope_gate(ev: &Evidence) -> Option<Outcome> {
     match flux_core::scope_decision(
@@ -439,7 +352,6 @@ fn scope_gate(ev: &Evidence) -> Option<Outcome> {
     }
 }
 
-/// Threshold gate: strictly fewer than the rule's proven days is a near-miss.
 #[cfg(not(inventory_verus))]
 fn threshold_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     match flux_core::threshold_decision(
@@ -453,10 +365,6 @@ fn threshold_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
     }
 }
 
-/// Pricing join. The priced quantity must equal the proven provisioned size and
-/// the rate scope must be complete; otherwise the match carries an explicit
-/// unpriced reason. Negative quantities or rates are not assessed. The checked
-/// multiply is the only overflow-checked step; it fails closed.
 #[cfg(not(inventory_verus))]
 fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, Unknown> {
     let quantity = match ev.provisioned_gib {
@@ -511,7 +419,6 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     })
 }
 
-/// A matching ID whose component could not be priced; the reason is explicit.
 #[cfg(not(inventory_verus))]
 fn unpriced(check: CheckId, observed_days: i128, reason: Unpriced) -> Outcome {
     Outcome::Match {
@@ -521,10 +428,6 @@ fn unpriced(check: CheckId, observed_days: i128, reason: Unpriced) -> Outcome {
     }
 }
 
-/// Classify one volume against one check. Returns `NoMatch` for exclusions,
-/// `NotAssessed` when required evidence is missing, otherwise the threshold
-/// comparison decides whether the ID matches, and the pricing join decides the
-/// component.
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
     classify_for_resource(check, ev, region)

@@ -139,7 +139,6 @@ fn unbound_evidence(observed: i128) -> Evidence {
 
 #[test]
 fn stopped_priced_when_proven_days_meet_threshold() {
-    // 100 GiB @5,000 micros = 500,000 micros/month, 30 days proven.
     let o = classify(STOPPED, stopped_evidence(30));
     assert_eq!(
         o,
@@ -546,7 +545,6 @@ fn quantity_mismatch_never_prices_partial() {
     );
 }
 
-// ---- adverse: removed fields, windows and scope are unknown ----
 
 #[test]
 fn missing_instance_state_is_unknown_for_stopped_check() {
@@ -640,7 +638,6 @@ fn incomplete_dependency_scope_is_unknown() {
     );
 }
 
-// ---- exclusions: no match, no guidance ----
 
 #[test]
 fn protection_blocks_cleanup_guidance() {
@@ -692,7 +689,6 @@ fn bound_claim_is_active_counterexample() {
 
 #[test]
 fn adjacent_and_invalid_observations_fail_closed() {
-    // Observations above the window are inconsistent, never trusted.
     let ev = Evidence {
         observation_window_days: Some(90),
         observed_days: Some(91),
@@ -702,7 +698,6 @@ fn adjacent_and_invalid_observations_fail_closed() {
         classify(STOPPED, ev),
         Outcome::NotAssessed(Unknown::InconsistentObservation)
     );
-    // Negative observations are invalid quantities.
     let ev = Evidence {
         observed_days: Some(-1),
         ..stopped_evidence(-1)
@@ -713,7 +708,6 @@ fn adjacent_and_invalid_observations_fail_closed() {
     );
 }
 
-// ---- invalid pricing evidence is not a savings claim ----
 
 #[test]
 fn negative_quantity_is_invalid_not_priced() {
@@ -764,7 +758,6 @@ fn overflow_is_not_assessed_not_panicked() {
     );
 }
 
-// ---- ID isolation and no double counting ----
 
 #[test]
 fn wrong_kind_never_matches_either_check() {
@@ -798,8 +791,6 @@ fn each_volume_matches_exactly_one_id() {
             ..
         }
     ));
-    // The stopped fixture carries no claim evidence: the other ID is
-    // unknown, not a second match.
     assert_eq!(b, Outcome::NotAssessed(Unknown::MissingClaimState));
     let unclaimed = unclaimed_evidence(20);
     let a = classify(STOPPED, unclaimed);
@@ -845,7 +836,6 @@ fn rejected_case_after_success_leaves_no_stale_savings() {
     assert_eq!(third, Outcome::NoMatch(Exclusion::ActiveCounterexample));
 }
 
-// ---- rule table and stable IDs ----
 
 #[test]
 fn check_id_strings_are_stable() {

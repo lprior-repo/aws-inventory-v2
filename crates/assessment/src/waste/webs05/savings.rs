@@ -1,16 +1,3 @@
-//! Production-bound projection of [`crate::waste::webs05::Outcome`]s into the
-//! existing savings report boundary
-//! ([`crate::report::csv::savings`]).
-//!
-//! Fail-closed: only a proven priced match yields a recommendation.
-//! Unpriced matches, exclusions and unknown outcomes yield `Ok(None)` —
-//! never a zero, a fabricated amount, or a recommendation without proven
-//! price. The monthly micros the classifier computed are rendered as exact
-//! six-fractional-digit USD text (quotient dollars + remainder zero-padded
-//! to six digits); a non-positive amount is rejected rather than rounded.
-//! A priced outcome is published only when its micros equal the finding's
-//! own recorded `AmountBasis` gross micros — an overtly mispriced outcome is
-//! rejected, never published.
 
 use crate::evidence::fact::AmountBasis;
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
@@ -22,39 +9,24 @@ use crate::report::redaction::ShareSafeReport;
 use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, rule};
 use inventory_core::inventory::ResourceKey;
 
-/// Why a classifier outcome could not be projected into the savings boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectionError {
-    /// The priced micros cannot be rendered exactly as bounded decimal text.
     #[error("priced amount cannot be represented exactly")]
     AmountNotRepresentable,
-    /// The currency code was rejected by the savings input validation.
     #[error("invalid savings currency")]
     InvalidCurrency,
-    /// USD micros cannot be published under a different currency label.
     #[error("currency does not match the assessment's USD price basis")]
     CurrencyMismatch,
-    /// A monthly GiB rate cannot be published under another billing period.
     #[error("billing period does not match the monthly GiB rate")]
     BillingPeriodMismatch,
-    /// Assessment projection exceeded its bounded row capacity.
     #[error("assessment projection exceeds the supported row limit")]
     AssessmentLimit,
-    /// The finding's recorded `AmountBasis` micros differ from the outcome's
-    /// priced monthly micros, the finding records no positive price, or the
-    /// caller's amount text differs from the exact classifier rendering. The
-    /// recorded basis is authoritative; a price detached from provenance is
-    /// never published.
     #[error("priced amount does not match the finding's recorded basis")]
     AmountMismatch,
-    /// The finding carries a different rule ID, version, subject or period
-    /// than the identity the projection was asked to bind. A sibling rule's
-    /// price must never leak to another check.
     #[error("finding identity is not bound to this check")]
     IdentityNotBound,
 }
 
-/// One deployed EBS observation submitted to the pure consumer boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation<'a> {
     pub subject_key: &'a [u8],
@@ -63,7 +35,6 @@ pub struct Observation<'a> {
     pub evidence: Evidence,
 }
 
-/// The stable identity, source evidence and decision for one scoped resource and check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
     pub subject_key: &'a [u8],
@@ -78,8 +49,6 @@ impl Assessment<'_> {
         self.check.as_str()
     }
 
-    /// Cleanup guidance exists only for a match; exclusions and unknowns have
-    /// no remediation, and unpriced matches still have no billing component.
     pub fn remediation(&self) -> Option<&'static str> {
         match self.outcome {
             Outcome::Match { .. } => Some(rule(self.check).remediation),
@@ -88,7 +57,6 @@ impl Assessment<'_> {
     }
 }
 
-/// Why a batch of observations could not be assessed without ambiguity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AssessmentError {
     #[error("conflicting evidence for the same scoped resource and check")]
@@ -101,9 +69,6 @@ pub enum AssessmentError {
     CapacityOverflow,
 }
 
-/// Assesses each distinct `(ResourceKey, check)` once, preserving first-seen
-/// order. Exact duplicate evidence is idempotent. Conflicting duplicates reject
-/// the whole batch, so a caller cannot publish a prefix or choose a stale winner.
 pub fn assess_observations<'a>(
     observations: &[Observation<'a>],
 ) -> Result<Vec<Assessment<'a>>, AssessmentError> {
@@ -146,9 +111,6 @@ pub fn assess_observations<'a>(
     Ok(assessments)
 }
 
-/// The proven priced monthly micros of a match. `None` for unpriced matches,
-/// exclusions and unknown outcomes; a priced amount is always strictly
-/// positive, so `None` is never a silently-zeroed claim.
 pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
     match outcome {
         Outcome::Match {
@@ -165,10 +127,6 @@ pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
     }
 }
 
-/// Exact USD decimal text for a whole-micro USD amount: the quotient in
-/// whole dollars joined to the remainder zero-padded to exactly six
-/// fractional digits (1 micro = `0.000001`). Fails closed on zero or
-/// negative amounts, which a priced match never emits.
 pub fn savings_amount_text(micros: i128) -> Option<String> {
     if micros <= 0 {
         return None;
@@ -178,9 +136,6 @@ pub fn savings_amount_text(micros: i128) -> Option<String> {
     Some(format!("{whole}.{fraction:06}"))
 }
 
-/// The finding's own recorded price, in USD micros, when it carries exactly
-/// one positive `Gross` amount. `None` for zero, absent, incremental or
-/// uncertain bases, none of which can back a priced recommendation.
 fn recorded_gross_micros(finding: &FindingView<'_>) -> Option<u64> {
     match finding.amount_basis() {
         AmountBasis::Gross { usd_micros } if usd_micros > 0 => Some(usd_micros),
@@ -205,13 +160,6 @@ fn require_monthly_period(period: BillingPeriod) -> Result<(), ProjectionError> 
     }
 }
 
-/// Builds a savings recommendation for a priced outcome from the current
-/// view's own finding. `Ok(None)` when the outcome carries no priced
-/// component: no recommendation is fabricated for unpriced matches,
-/// exclusions or unknowns. The caller owns `amount` storage; it must be the
-/// exact [`savings_amount_text`] rendering of the outcome's micros. The
-/// currency and period are the terms the resolved rate was proven in
-/// (GiB-month rates are `BillingPeriod::Monthly`).
 pub fn recommendation<'a>(
     finding: FindingView<'a>,
     outcome: Outcome,
@@ -231,9 +179,6 @@ pub fn recommendation<'a>(
     if finding.finding().rule_id() != registered.as_bytes() {
         return Err(ProjectionError::IdentityNotBound);
     }
-    // The finding's recorded basis is authoritative: the classifier's micros
-    // must equal it exactly, and the basis itself must carry a positive
-    // gross price. Otherwise the projection refuses to publish.
     let recorded = recorded_gross_micros(&finding).ok_or(ProjectionError::AmountMismatch)?;
     if recorded != u64::try_from(micros).map_err(|_| ProjectionError::AmountMismatch)? {
         return Err(ProjectionError::AmountMismatch);
@@ -251,9 +196,6 @@ pub fn recommendation<'a>(
         })
 }
 
-/// The registered rule ID of one webs05 check. Every check is registered, so
-/// an unregistered check has no rule ID to price under and yields `None`
-/// rather than a guessed identity.
 fn rule_id(check: CheckId) -> Option<&'static str> {
     RULES
         .iter()
@@ -261,11 +203,6 @@ fn rule_id(check: CheckId) -> Option<&'static str> {
         .map(|rule| rule.id)
 }
 
-/// Locates the finding for one exact identity in the current assessment's
-/// current sections only — history is never searched, so a withdrawn or
-/// superseded finding cannot adopt a prior price. The section must exist once
-/// and carry exactly that finding; missing or ambiguous identities both yield
-/// [`ProjectionError::IdentityNotBound`].
 pub fn current_finding<'a>(
     sections: &[SectionView<'a>],
     section_id: &str,
@@ -304,7 +241,6 @@ pub fn current_finding<'a>(
     matched.ok_or(ProjectionError::IdentityNotBound)
 }
 
-/// Error from the owned, end-to-end assessment projection API.
 #[derive(Debug, thiserror::Error)]
 pub enum AssessmentProjectionError {
     #[error(transparent)]
@@ -315,12 +251,6 @@ pub enum AssessmentProjectionError {
     Csv(#[from] SavingsProjectionError),
 }
 
-/// Projects one public assessment through the real finding lookup,
-/// recommendation validation and CSV encoder. The USD amount is derived inside
-/// this production boundary and is only borrowed while the CSV is encoded;
-/// the returned CSV owns its storage. Unpriced and adverse outcomes therefore
-/// produce the header-only report without requiring a finding. Since the
-/// recorded basis is USD micros, priced outcomes reject non-USD currency labels.
 pub fn project_assessment_csv<'data>(
     assessment: &Assessment<'_>,
     view: &AssessmentView<'data>,
@@ -359,14 +289,6 @@ pub fn project_assessment_csv<'data>(
     }
 }
 
-/// Assesses and projects one bounded observation batch through the production
-/// current-finding and savings CSV boundary. Duplicate identical observations
-/// collapse; conflicting duplicates reject the entire batch. Each priced row
-/// must bind its own unique current finding, whose recorded USD micros match
-/// the calculated monthly rate product. Multiple priced checks on one subject
-/// are assessed independently, but a priced stopped-instance check is the
-/// canonical charge credit for that scoped resource even if observations
-/// disagree on capacity. No historical finding can supply it.
 pub fn project_observations_csv<'data>(
     observations: &[Observation<'_>],
     view: &AssessmentView<'data>,
@@ -448,10 +370,6 @@ pub fn project_observations_csv<'data>(
     Ok(encode_savings_csv(view, safe_report, &recommendations)?)
 }
 
-/// Full current-only projection for one priced outcome: binds the exact
-/// identity (rule ID + version + subject + period) in the current sections,
-/// then builds the recommendation through [`recommendation`]. The generic CSV
-/// matcher may search history downstream; this lookup never does.
 pub fn current_recommendation<'a>(
     sections: &[SectionView<'a>],
     section_id: &str,
