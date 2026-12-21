@@ -1,8 +1,6 @@
-//! Verus root proof for wrds02. It imports the real production module
-//! (`crates/assessment/src/waste/wrds02/decision.rs`) unchanged — the same
-//! executable functions the tests and consumers call — and proves the slice
-//! contract on it: per-ID deployed witnesses, exclusion of adverse cases, and
-//! the either-side threshold property.
+//! Verus root proof for wrds02. It imports the real decision module and the
+//! verifier-only numeric projection; production Price List resolution is not
+//! represented by this proof and is covered by consumer tests.
 #![feature(proc_macro_hygiene, verus_keep_ghost)]
 
 #[path = "../../crates/assessment/src/waste/wrds02/consumer.rs"]
@@ -26,6 +24,8 @@ pub open spec fn spec_reader_evidence(connections: i128, digest: [u8; 32]) -> Rd
         lookback_hours: Some(744),
         protection: None,
         deployed_resource_digest: Some(digest),
+        price_identity_digest: None,
+        proxy_class_digest: None,
     }
 }
 
@@ -37,6 +37,8 @@ pub open spec fn spec_proxy_evidence(connections: i128, digest: [u8; 32]) -> Rds
         lookback_hours: Some(744),
         protection: None,
         deployed_resource_digest: Some(digest),
+        price_identity_digest: None,
+        proxy_class_digest: None,
     }
 }
 
@@ -377,6 +379,8 @@ fn reader_evidence(connections: i128, digest: [u8; 32]) -> RdsEvidence {
         lookback_hours: Some(744),
         protection: None,
         deployed_resource_digest: Some(digest),
+        price_identity_digest: None,
+        proxy_class_digest: None,
     }
 }
 
@@ -387,6 +391,8 @@ fn proxy_evidence(connections: i128, digest: [u8; 32]) -> RdsEvidence {
         lookback_hours: Some(744),
         protection: None,
         deployed_resource_digest: Some(digest),
+        price_identity_digest: None,
+        proxy_class_digest: None,
     }
 }
 

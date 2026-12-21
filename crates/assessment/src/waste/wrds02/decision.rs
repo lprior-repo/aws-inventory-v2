@@ -83,6 +83,11 @@ pub struct RdsEvidence {
     pub protection: Option<Protection>,
     /// Digest binding the evidence to the exact deployed resource.
     pub deployed_resource_digest: Option<[u8; 32]>,
+    /// Hash of the observed database engine and instance type used to bind a
+    /// reader's Price List product to this deployed resource.
+    pub price_identity_digest: Option<[u8; 32]>,
+    /// Hash of the observed RDS Proxy class used to bind a proxy's hourly offer.
+    pub proxy_class_digest: Option<[u8; 32]>,
 }
 
 /// Proven monthly run-rate in USD micros, resolved from the price index for

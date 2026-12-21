@@ -23,7 +23,9 @@ use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 
 /// An exact, scoped AWS Price List query associated with one deployed resource.
-/// The evidence digest must match before the quote can be used.
+/// The evidence digest and the reader's engine/instance dimensions must match
+/// before the quote can be used. Proxy pricing is deliberately not accepted:
+/// proxy charges are request-based and this policy has no proven request count.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug)]
 pub struct RdsPricingRequest<'a> {
@@ -194,7 +196,76 @@ fn project_classification(
     }
 }
 
+/// Digest the RDS Price List's resource attributes that distinguish reader
+/// instance prices. Scope and all other dimensions are separately verified by
+/// the Price List index query.
 #[cfg(not(inventory_verus))]
+pub(super) fn request_price_identity_digest(dimensions: &[(&str, &str)]) -> Option<[u8; 32]> {
+    if dimensions.len() != 4 {
+        return None;
+    }
+    let mut engine = None;
+    let mut instance_type = None;
+    let mut region = None;
+    let mut service = None;
+    for &(key, value) in dimensions {
+        let slot = match key {
+            "databaseEngine" => &mut engine,
+            "instanceType" => &mut instance_type,
+            "regionCode" => &mut region,
+            "servicecode" => &mut service,
+            _ => return None,
+        };
+        if slot.replace(value).is_some() {
+            return None;
+        }
+    }
+    let (Some(engine), Some(instance_type), Some(region), Some("AmazonRDS")) =
+        (engine, instance_type, region, service)
+    else {
+        return None;
+    };
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wrds02/price-identity/v1\0");
+    for value in [engine, instance_type, region] {
+        hasher.update(value.as_bytes());
+        hasher.update(b"\0");
+    }
+    Some(*hasher.finalize().as_bytes())
+}
+
+#[cfg(not(inventory_verus))]
+fn offer_dimensions_match(
+    offer: &crate::prices::p02::SkuOffer,
+    dimensions: &[(&str, &str)],
+) -> bool {
+    let indexed = offer.dimensions();
+    indexed.len() == dimensions.len()
+        && dimensions.iter().all(|(key, value)| {
+            indexed
+                .iter()
+                .any(|(indexed_key, indexed_value)| indexed_key == key && indexed_value == value)
+        })
+}
+
+#[cfg(not(inventory_verus))]
+fn unique_database_instance_offer_matches(request: RdsPricingRequest<'_>) -> bool {
+    let mut matching_offers = 0usize;
+    let mut selected_sku_matches = false;
+    for offer in request.price_index.products() {
+        if offer.product_family() == Some("Database Instance")
+            && offer_dimensions_match(offer, request.dimensions)
+        {
+            matching_offers += 1;
+            selected_sku_matches = offer.sku() == request.sku;
+            if matching_offers > 1 {
+                return false;
+            }
+        }
+    }
+    matching_offers == 1 && selected_sku_matches
+}
+
 fn resolve_monthly_rate(
     evidence: RdsEvidence,
     request: RdsPricingRequest<'_>,
@@ -202,10 +273,24 @@ fn resolve_monthly_rate(
     if evidence.deployed_resource_digest != Some(request.resource_digest) {
         return Err(NotAssessedReason::PriceResourceMismatch);
     }
+    if evidence.kind != super::decision::ResourceKind::ReaderInstance {
+        return Err(NotAssessedReason::PriceQuoteUnavailable);
+    }
+    let expected_identity = evidence
+        .price_identity_digest
+        .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
+    let request_identity = request_price_identity_digest(request.dimensions)
+        .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
+    if request_identity != expected_identity {
+        return Err(NotAssessedReason::PriceQuoteUnavailable);
+    }
     if request.currency != Currency::USD {
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
     if request.partition != Partition::Aws || request.region.as_str() == "global" {
+        return Err(NotAssessedReason::PriceQuoteUnavailable);
+    }
+    if !unique_database_instance_offer_matches(request) {
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
     let candidates = [RateCandidate {

@@ -22,7 +22,7 @@ use std::sync::LazyLock;
 const CEILING: i128 = 5;
 const THRESHOLD: i128 = 100;
 const RATE: i128 = 730_000; // $0.001/hour x 730 hours, in USD micros.
-const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}}}}}"#;
+const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}}"#;
 
 static PRICE_INDEX: LazyLock<PriceIndex> = LazyLock::new(|| {
     ingest_offer_file(Partition::Aws, Region::parse("us-east-1").unwrap(), OFFER)
@@ -40,11 +40,24 @@ fn pricing(resource_digest: [u8; 32]) -> RdsPricingRequest<'static> {
         resource_digest,
         sku: "RDS-SKU",
         dimension_code: "RDS-SKU.T1.Hourly",
-        dimensions: &[("regionCode", "us-east-1"), ("servicecode", "AmazonRDS")],
+        dimensions: &[
+            ("databaseEngine", "MySQL"),
+            ("instanceType", "db.t3.micro"),
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AmazonRDS"),
+        ],
         term_type: "OnDemand",
         term_attributes: &[],
         applicable_to: &[],
     }
+}
+
+fn deployed_reader() -> RdsEvidence {
+    reader(Some(2), Some(744))
+}
+
+fn deployed_proxy() -> RdsEvidence {
+    proxy(Some(0), Some(744))
 }
 
 fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
@@ -54,12 +67,24 @@ fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
         lookback_hours: lookback,
         protection: None,
         deployed_resource_digest: Some([7; 32]),
+        price_identity_digest: super::consumer::request_price_identity_digest(&[
+            ("databaseEngine", "MySQL"),
+            ("instanceType", "db.t3.micro"),
+        ]),
+        proxy_class_digest: None,
     }
 }
+
+const READER_DIMENSIONS: &[(&str, &str)] = &[
+    ("databaseEngine", "MySQL"),
+    ("instanceType", "db.t3.micro"),
+];
 
 fn proxy(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::Proxy,
+        price_identity_digest: None,
+        proxy_class_digest: None,
         ..reader(connections, lookback)
     }
 }
@@ -293,16 +318,20 @@ fn rejection_then_recovery_recomputes_for_both_ids() {
     for (check, valid, invalid) in cases {
         let good = row(check, valid, resolved());
         let bad = row(check, invalid, resolved());
-        assert_eq!(project_row_public(&good).monthly_savings(), Some(RATE));
-        assert_eq!(project_row_public(&bad).monthly_savings(), None);
-        assert_eq!(
-            project_row_public(&good),
+        let expected = if check == CheckId::IdleReader {
             BoundaryOutcome::Priced {
                 check,
                 deployed_resource_digest: [7; 32],
                 monthly_savings: RATE,
             }
-        );
+        } else {
+            BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            }
+        };
+        assert_eq!(project_row_public(&good), expected);
+        assert_eq!(project_row_public(&bad).monthly_savings(), None);
     }
 }
 
@@ -414,6 +443,18 @@ fn unpriced_price_row(check: CheckId, evidence: RdsEvidence) -> BoundaryRow<'sta
 #[test]
 fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
     let evidence = reader(Some(2), Some(744));
+    assert_eq!(
+        project_row_public(&row(
+            CheckId::UnusedProxy,
+            proxy(Some(0), Some(744)),
+            resolved(),
+        )),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+
     let mut missing_sku = row(CheckId::IdleReader, evidence, resolved());
     missing_sku.pricing.sku = "ABSENT-SKU";
     let mut wrong_currency = row(CheckId::IdleReader, evidence, resolved());
@@ -426,6 +467,9 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
     wrong_scope.pricing.region = &Region::Global;
     let mut wrong_unit = row(CheckId::IdleReader, evidence, resolved());
     wrong_unit.pricing.dimension_code = "RDS-SKU.T1.Storage";
+    let mut unrelated_sku = row(CheckId::IdleReader, evidence, resolved());
+    unrelated_sku.pricing.sku = "OTHER-RDS-SKU";
+    unrelated_sku.pricing.dimension_code = "OTHER-RDS-SKU.T1.Hourly";
     let mut missing_term = row(CheckId::IdleReader, evidence, resolved());
     missing_term.pricing.term_type = "Reserved";
 
@@ -437,6 +481,7 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
         wrong_scope,
         wrong_unit,
         missing_term,
+        unrelated_sku,
     ] {
         assert_eq!(
             project_row_public(&adverse),
@@ -471,8 +516,8 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
 
 #[test]
 fn boundary_projects_each_id_with_its_own_evidence() {
-    let reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
-    let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let reader_row = row(CheckId::IdleReader, deployed_reader(), resolved());
+    let proxy_row = row(CheckId::UnusedProxy, deployed_proxy(), resolved());
     let outcomes = project_batch(&[reader_row, proxy_row]).expect("batch projects");
     assert_eq!(
         outcomes,
@@ -482,10 +527,9 @@ fn boundary_projects_each_id_with_its_own_evidence() {
                 deployed_resource_digest: [7; 32],
                 monthly_savings: RATE,
             },
-            BoundaryOutcome::Priced {
+            BoundaryOutcome::NotPriced {
                 check: CheckId::UnusedProxy,
-                deployed_resource_digest: [7; 32],
-                monthly_savings: RATE,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
             },
         ]
     );
@@ -573,7 +617,7 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
         );
         let recovered = project_batch(&[valid]).expect("repeated key is allowed across calls");
         assert_eq!(recovered, first);
-        assert_eq!(recovered[0].monthly_savings(), Some(RATE));
+        assert_eq!(recovered[0].monthly_savings(), if check == CheckId::IdleReader { Some(RATE) } else { None });
     }
 }
 
