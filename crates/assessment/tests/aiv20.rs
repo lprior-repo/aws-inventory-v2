@@ -108,7 +108,7 @@ fn try_reserve_within_budget(buffer: &mut Vec<u8>, additional: usize) -> Result<
 
 fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
     if bytes.get(..8) != Some(&b"\x89PNG\r\n\x1a\n"[..]) {
-        return Err("PNG signature");
+        return Err("PNG signature".into());
     }
     let mut cursor = 8usize;
     let mut dimensions = None;
@@ -144,14 +144,14 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
         );
         let expected_crc = png_crc32(bytes.get(length_end..data_end).ok_or("chunk CRC data")?);
         if actual_crc != expected_crc {
-            return Err("chunk CRC mismatch");
+            return Err("chunk CRC mismatch".into());
         }
         match &kind {
             b"IHDR" if dimensions.is_none() && data.len() == 13 => {
                 let width = u32::from_be_bytes(data[..4].try_into().map_err(|_| "width")?);
                 let height = u32::from_be_bytes(data[4..8].try_into().map_err(|_| "height")?);
                 if data[8..] != [8, 6, 0, 0, 0] {
-                    return Err("unsupported PNG format");
+                    return Err("unsupported PNG format".into());
                 }
                 let width_usize = usize::try_from(width).map_err(|_| "width")?;
                 let height_usize = usize::try_from(height).map_err(|_| "height")?;
@@ -166,12 +166,12 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
                 ended = true;
                 break;
             }
-            _ => return Err("unexpected PNG chunk"),
+            _ => return Err("unexpected PNG chunk".into()),
         }
         cursor = crc_end;
     }
     if !ended || cursor != bytes.len() {
-        return Err("PNG end marker or trailing bytes");
+        return Err("PNG end marker or trailing bytes".into());
     }
     let dimensions = dimensions.ok_or("missing IHDR")?;
     let width = dimensions.width();
@@ -183,11 +183,11 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
     let expected_len = row_bytes.checked_mul(height).ok_or("decoded size")?;
     let data = inflate_stored_zlib(&compressed, expected_len)?;
     if data.len() != expected_len {
-        return Err("decoded scanline length mismatch");
+        return Err("decoded scanline length mismatch".into());
     }
     for row in 0..height {
         if data.get(row.checked_mul(row_bytes).ok_or("row offset")?) != Some(&0) {
-            return Err("unsupported row filter");
+            return Err("unsupported row filter".into());
         }
     }
     Ok(DecodedPng {
