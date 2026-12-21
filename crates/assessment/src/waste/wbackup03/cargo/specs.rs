@@ -1,7 +1,8 @@
 use vstd::prelude::*;
 
 use super::{
-    CoreOutcome, Observed, ProtectionState, DUPLICATE_SCHEDULE_COUNT, STALE_AMI_AGE_DAYS,
+    CoreOutcome, DUPLICATE_SCHEDULE_COUNT, DUPLICATE_SCHEDULE_LOOKBACK_DAYS, Observed,
+    ProtectionState, STALE_AMI_AGE_DAYS,
 };
 
 verus! {
