@@ -488,7 +488,7 @@ fn public_projection_binds_each_policy_result_to_current_report_findings() {
     let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
     let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
     let findings = [&reader_finding, &proxy_finding];
-    let resources = [reader_resource, proxy_resource];
+    let resources = [reader_resource.clone(), proxy_resource.clone()];
     let view = report_view(&findings, &resources);
     let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
@@ -716,7 +716,7 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
     let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
     let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
     let findings = [&reader_finding, &proxy_finding];
-    let resources = [reader_resource, proxy_resource];
+    let resources = [reader_resource.clone(), proxy_resource.clone()];
     let view = report_view(&findings, &resources);
     let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
