@@ -198,10 +198,7 @@ impl ResolvedRates {
                 return Err(RateResolutionError::Currency);
             }
             let scaled = amount.scaled_units();
-            if scaled % 10_000 != 0 {
-                return Err(RateResolutionError::InexactMicros);
-            }
-            Ok(scaled / 10_000)
+            flux_core::exact_usd_micros(scaled).ok_or(RateResolutionError::InexactMicros)
         }
 
         Ok(Self {
@@ -269,10 +266,10 @@ pub enum Classification {
     NotEligible,
 }
 
-pub const UNATTACHED_STALE_DAYS: i128 = 7;
-pub const STALE_IOPS_STALE_DAYS: i128 = 14;
+pub const UNATTACHED_STALE_DAYS: i128 = flux_core::UNATTACHED_STALE_DAYS;
+pub const STALE_IOPS_STALE_DAYS: i128 = flux_core::STALE_IOPS_STALE_DAYS;
 pub const LOOKBACK_DAYS: i128 = 30;
-pub const GP3_FREE_IOPS: i128 = 3000;
+pub const GP3_FREE_IOPS: i128 = flux_core::GP3_FREE_IOPS;
 
 /// Specification predicates only: arithmetic bounds, eligibility and result
 /// shape. The executable decision remains the single native function below.
@@ -376,32 +373,23 @@ pub const fn spec_for(check: CheckId) -> CheckSpec {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result as int == iops_baseline(volume_type),
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == iops_baseline(volume_type)))]
+#[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType) -> i128[if volume_type == VolumeType::Gp3 { GP3_FREE_IOPS } else { 0 }]))]
 pub const fn free_iops_baseline(volume_type: VolumeType) -> i128 {
-    match volume_type {
-        VolumeType::Gp3 => GP3_FREE_IOPS,
-        VolumeType::Io1
-        | VolumeType::Io2
-        | VolumeType::Gp2
-        | VolumeType::Standard
-        | VolumeType::Sc1
-        | VolumeType::St1 => 0,
-    }
+    flux_core::iops_baseline(matches!(volume_type, VolumeType::Gp3))
 }
-
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == bills_iops(volume_type),
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == bills_iops(volume_type)))]
+#[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType) -> bool[
+    volume_type == VolumeType::Io1 || volume_type == VolumeType::Io2 || volume_type == VolumeType::Gp3
+]))]
 pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
-    match volume_type {
-        VolumeType::Io1 | VolumeType::Io2 | VolumeType::Gp3 => true,
-        VolumeType::Gp2 | VolumeType::Standard | VolumeType::Sc1 | VolumeType::St1 => false,
-    }
+    flux_core::bills_iops(
+        matches!(volume_type, VolumeType::Gp3),
+        matches!(volume_type, VolumeType::Io1),
+        matches!(volume_type, VolumeType::Io2),
+    )
 }
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if check == CheckId::UnattachedVolume {
@@ -410,27 +398,23 @@ pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
         STALE_IOPS_STALE_DAYS
     },
 ))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId) -> i128[if check == CheckId::UnattachedVolume { UNATTACHED_STALE_DAYS } else { STALE_IOPS_STALE_DAYS }]))]
 pub const fn stale_threshold(check: CheckId) -> i128 {
-    match check {
-        CheckId::UnattachedVolume => UNATTACHED_STALE_DAYS,
-        CheckId::DetachedStaleIops => STALE_IOPS_STALE_DAYS,
-    }
+    flux_core::stale_threshold(matches!(check, CheckId::DetachedStaleIops))
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == LOOKBACK_DAYS))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId) -> i128[LOOKBACK_DAYS]))]
 pub const fn lookback_days(_check: CheckId) -> i128 {
     LOOKBACK_DAYS
 }
+#[cfg_attr(flux, flux::sig(fn(days: i128, threshold: i128) -> bool[days >= threshold]))]
+pub(crate) const fn threshold_met(days: i128, threshold: i128) -> bool {
+    flux_core::threshold_met(days, threshold)
+}
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if check == CheckId::UnattachedVolume {
-        Remediation::DeleteVolume
-    } else {
-        Remediation::ReduceIopsToBaseline
-    },
-))]
+#[cfg_attr(flux, flux::sig(fn(scope: DependencyScope) -> bool[scope == DependencyScope::Ec2DescribeVolumes]))]
+
+#[cfg_attr(flux, flux::sig(fn(check: CheckId) -> Remediation[if check == CheckId::UnattachedVolume { Remediation::DeleteVolume } else { Remediation::ReduceIopsToBaseline }]))]
 pub const fn remediation_for(check: CheckId) -> Remediation {
     match check {
         CheckId::UnattachedVolume => Remediation::DeleteVolume,
@@ -438,53 +422,25 @@ pub const fn remediation_for(check: CheckId) -> Remediation {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (days >= threshold)))]
-const fn threshold_met(days: i128, threshold: i128) -> bool {
-    days >= threshold
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match vol.provisioned_iops {
-        Some(iops) => iops < 0,
-        None => false,
-    },
-))]
-fn neg_iops(vol: VolumeEvidence) -> bool {
-    match vol.provisioned_iops {
-        Some(iops) => iops < 0,
-        None => false,
-    }
-}
-
+#[path = "webs01/flux_core.rs"]
+pub(crate) mod flux_core;
 /// Shared evidence-to-savings adapter for this slice; see [`intake`] docs.
 #[cfg(not(inventory_verus))]
 pub mod intake;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == !invalid_quantity(vol)))]
-fn quantities_valid(vol: VolumeEvidence) -> bool {
-    vol.provisioned_gib >= 0 && !neg_iops(vol)
+#[cfg_attr(flux, flux::sig(fn(vol: VolumeEvidence) -> bool[vol.provisioned_gib >= 0 && match vol.provisioned_iops { Some(value) => value >= 0, None => true }]))]
+pub(crate) fn quantities_valid(vol: VolumeEvidence) -> bool {
+    flux_core::valid_quantities(vol.provisioned_gib, vol.provisioned_iops)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Some) == product_fits(left as int, right as int),
-    result is Some ==> result->Some_0 as int == left as int * right as int,
-))]
-fn checked_product(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128[left * right]>[
+    i128::MIN <= left * right && left * right <= i128::MAX
+]))]
+pub(crate) fn checked_product(left: i128, right: i128) -> Option<i128> {
+    flux_core::checked_product(left, right)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Some) == difference_fits(left as int, right as int),
-    result is Some ==> result->Some_0 as int == left as int - right as int,
-))]
-fn checked_difference(left: i128, right: i128) -> Option<i128> {
-    left.checked_sub(right)
-}
+
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -517,7 +473,7 @@ pub fn classify_unattached(
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
     };
-    if storage_rate < 0 {
+    if flux_core::invalid_storage_inputs(vol.provisioned_gib, storage_rate) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     if !threshold_met(days, stale_threshold(CheckId::UnattachedVolume)) {
@@ -584,8 +540,10 @@ pub fn classify_stale_iops(
     if days < 0 || !quantities_valid(vol) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let baseline = free_iops_baseline(vol.volume_type);
-    let excess = match checked_difference(iops, baseline) {
+    let excess = match flux_core::stale_iops_excess(
+        matches!(vol.volume_type, VolumeType::Gp3),
+        iops,
+    ) {
         Some(excess) => excess,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -598,7 +556,7 @@ pub fn classify_stale_iops(
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
     };
-    if rate < 0 {
+    if flux_core::invalid_iops_inputs(iops, rate) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     if !threshold_met(days, stale_threshold(CheckId::DetachedStaleIops)) {
