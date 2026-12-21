@@ -353,7 +353,7 @@ pub fn evaluate_observations(
             at: selection.at,
             tier: selection.tier,
         };
-        append_report_entry(&mut entries, &mut seen, observation, || {
+        append_report_entry(&mut entries, &mut seen, observation, query, || {
             evaluate_with_quote(policy, observation, threshold, index, query)
         });
     }
@@ -365,8 +365,8 @@ pub fn evaluate_observations(
 
 /// Build one policy report from deployed observations and typed price queries.
 /// The report is returned only after the finite request batch has been fully
-/// evaluated. A repeated identity is emitted once; conflicting observations
-/// suppress any quote and savings for that identity.
+/// evaluated. A repeated identity is emitted once; conflicting observations or
+/// typed price queries suppress any quote and savings for that identity.
 pub fn evaluate_report(
     policy: PolicyId,
     requests: &[QuoteRequest<'_>],
@@ -374,11 +374,15 @@ pub fn evaluate_report(
     index: &PriceIndex,
 ) -> PolicyReport {
     let mut entries: Vec<ReportEntry> = Vec::new();
-    let mut seen: Vec<(ScopedEvidence, bool)> = Vec::new();
+    let mut seen: Vec<(ScopedEvidence, ItemRateQuery<'_>, bool)> = Vec::new();
     for &request in requests {
-        append_report_entry(&mut entries, &mut seen, request.observation, || {
-            evaluate_with_quote(policy, request.observation, threshold, index, request.query)
-        });
+        append_report_entry(
+            &mut entries,
+            &mut seen,
+            request.observation,
+            request.query,
+            || evaluate_with_quote(policy, request.observation, threshold, index, request.query),
+        );
     }
     PolicyReport {
         policy_id: policy.as_str(),
@@ -388,19 +392,20 @@ pub fn evaluate_report(
 
 fn append_report_entry(
     entries: &mut Vec<ReportEntry>,
-    seen: &mut Vec<(ScopedEvidence, bool)>,
+    seen: &mut Vec<(ScopedEvidence, ItemRateQuery<'_>, bool)>,
     observation: ScopedEvidence,
+    query: ItemRateQuery<'_>,
     evaluate: impl FnOnce() -> QuoteEvaluation,
 ) {
     let identity = observation.dependency.zip(observation.subject);
     let duplicate_position = identity.and_then(|identity| {
         seen.iter()
-            .position(|(prior, _)| prior.dependency.zip(prior.subject) == Some(identity))
+            .position(|(prior, _, _)| prior.dependency.zip(prior.subject) == Some(identity))
     });
     if let Some(position) = duplicate_position {
-        let (prior, conflicted) = seen[position];
-        if conflicted || prior != observation {
-            seen[position].1 = true;
+        let (prior, prior_query, conflicted) = seen[position];
+        if conflicted || prior != observation || prior_query != query {
+            seen[position].2 = true;
             let entry = &mut entries[position];
             entry.result.classification =
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
@@ -411,7 +416,7 @@ fn append_report_entry(
         return;
     }
     let evaluated = evaluate();
-    seen.push((observation, false));
+    seen.push((observation, query, false));
     entries.push(ReportEntry {
         result: evaluated.result,
         quote: evaluated.quote,
@@ -1191,6 +1196,29 @@ mod tests {
                 }
             );
             assert!(duplicate_report.entries[0].quote.is_some());
+
+            let missing_candidates = [RateCandidate {
+                sku: "missing-sku",
+                dimension_code: dimension,
+            }];
+            let failed_request = QuoteRequest {
+                query: ItemRateQuery {
+                    candidates: &missing_candidates,
+                    ..request.query
+                },
+                ..request
+            };
+            for mixed_requests in [[failed_request, request], [request, failed_request]] {
+                let mixed = evaluate_report(policy, &mixed_requests, threshold, &index);
+                assert_eq!(mixed.entries.len(), 1);
+                assert_eq!(mixed.entries[0].quote, None);
+                assert_eq!(mixed.entries[0].quote_failure, None);
+                assert_eq!(
+                    mixed.entries[0].result.classification,
+                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+                );
+                assert_eq!(mixed.entries[0].result.guidance, Guidance::NotRecommended);
+            }
 
             let conflicting_observation = ScopedEvidence {
                 evidence: ResourceEvidence {

@@ -506,7 +506,7 @@ pub open spec fn scope_failure_view(check: CheckId, scope: EvidenceScope) -> Opt
     } else if scope.signal_source == AwsSource::Unspecified || scope.signal == SignalKind::Unspecified {
         Some(NotAssessedReason::MissingSignalSource)
     } else if scope.deployment_source != expected_source(check)
-        || scope.signal_source != specification.signal_source
+        || scope.signal_source != AwsSource::CloudWatchGetMetricData
         || scope.signal != expected_signal(check) {
         Some(NotAssessedReason::SourceMismatch)
     } else {
