@@ -326,6 +326,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         );
         let accepted = consume_batch(case.check, &[case.evidence.clone()])?;
         assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].check_id, case.check.as_str());
         assert_eq!(
             accepted[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
