@@ -222,8 +222,8 @@ pub struct PriceEvidence {
 }
 
 impl PriceEvidence {
-    /// Capture a quote only from a rate resolved from the loaded, dated AWS
-    /// price index. All product dimensions are checked against the resource facts.
+    /// Trusted producer boundary: resolve and validate a quote against the loaded,
+    /// dated AWS price index before constructing this evidence.
     #[cfg(not(inventory_verus))]
     pub fn from_resolved_rate(
         evidence: RdsEvidence,
@@ -419,8 +419,10 @@ impl PriceEvidence {
             && effective_date_not_after_source(self.effective_date, self.source_date)
     }
 
+    /// Fabricated verifier-only witness. Its fields model an accepted quote for
+    /// classification proofs; this does not prove the runtime AWS resolver or its producer.
     #[cfg(inventory_verus)]
-    pub const fn proof_witness() -> Self {
+    pub const fn trusted_quote_witness() -> Self {
         Self {
             resource_digest: [7; 32], region_digest: [8; 32], source_digest: [9; 32],
             source_date: (2026, 1, 1), effective_date: (2026, 1, 1),
@@ -746,6 +748,18 @@ pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
         }
     }
     ConsumerAssessment { items, publication }
+}
+
+/// Resolve one observed RDS subject against a loaded regional AWS price index,
+/// then return its consumer projection. An absent or rejected quote remains unpriced.
+#[cfg(not(inventory_verus))]
+pub fn assess_resolved_observation(
+    evidence: RdsEvidence,
+    region: &Region,
+    resolved: Option<ResolvedRate<'_>>,
+) -> ConsumerAssessment {
+    let price = resolved.and_then(|rate| PriceEvidence::from_resolved_rate(evidence, region, rate));
+    project_consumer(&[AssessmentInput { evidence, price }])
 }
 
 #[cfg(test)]

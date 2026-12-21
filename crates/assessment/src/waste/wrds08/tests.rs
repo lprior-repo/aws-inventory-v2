@@ -6,10 +6,10 @@ const SUBJECT: [u8; 32] = [7; 32];
 const BASE_TIME: i64 = 1_800_000_000;
 
 #[cfg(not(inventory_verus))]
-fn resolved_quote(
+fn resolved_consumer(
     input: AssessmentInput,
     currency: crate::prices::p01::Currency,
-) -> Option<PriceEvidence> {
+) -> ConsumerAssessment {
     use crate::prices::p01::PriceDate;
     use crate::prices::p02::{PriceInstant, ingest_offer_file};
     use crate::prices::rate::{RateQuery, resolve_rate};
@@ -48,12 +48,12 @@ fn resolved_quote(
         },
     )
     .unwrap();
-    PriceEvidence::from_resolved_rate(input.evidence, &region, resolved)
+    assess_resolved_observation(input.evidence, &region, Some(resolved))
 }
 
 #[cfg(not(inventory_verus))]
-fn valid() -> AssessmentInput {
-    let mut input = AssessmentInput {
+fn evidence_only() -> AssessmentInput {
+    let input = AssessmentInput {
         evidence: RdsEvidence {
             kind: ResourceKind::TemporaryRdsClone,
             resource_digest: Some(SUBJECT),
@@ -94,8 +94,19 @@ fn valid() -> AssessmentInput {
         },
         price: None,
     };
-    input.price = Some(resolved_quote(input, crate::prices::p01::Currency::USD).unwrap());
     input
+}
+
+#[cfg(not(inventory_verus))]
+fn valid() -> AssessmentInput {
+    evidence_only()
+}
+
+fn priced_valid() -> AssessmentInput {
+    let input = evidence_only();
+    let result = resolved_consumer(input, crate::prices::p01::Currency::USD);
+    assert_eq!(result.publication().len(), 1);
+    AssessmentInput { evidence: input.evidence, price: result.items()[0].price }
 }
 
 fn priced() -> Classification {
@@ -107,7 +118,7 @@ fn priced() -> Classification {
 
 #[test]
 fn public_boundary_prices_only_the_expired_clone_and_repeats_stably() {
-    let accepted = valid();
+    let accepted = priced_valid();
     assert_eq!(classify(accepted.evidence, accepted.price), priced());
     let quote = accepted.price.unwrap();
     assert_ne!(quote.source_digest(), [0; 32]);
@@ -314,11 +325,8 @@ fn each_missing_policy_fact_fails_closed_without_publication() {
 
 #[test]
 fn non_usd_resolved_quote_is_unpriced() {
-    let mut input = valid();
-    assert!(resolved_quote(input, crate::prices::p01::Currency::EUR).is_none());
-    input.price = None;
-
-    let result = project_consumer(&[input]);
+    let input = evidence_only();
+    let result = resolved_consumer(input, crate::prices::p01::Currency::EUR);
     assert!(result.publication().is_empty());
     assert_eq!(
         result.items()[0].classification,
@@ -432,8 +440,26 @@ fn boundary_duplicate_and_protection_keep_claims_isolated() {
 }
 
 #[test]
+fn resolved_consumer_rejects_quote_then_recovers_with_indexed_usd_rate() {
+    let input = evidence_only();
+    let initial = resolved_consumer(input, crate::prices::p01::Currency::USD);
+    assert_eq!(initial.publication().len(), 1);
+
+    let rejected = resolved_consumer(input, crate::prices::p01::Currency::EUR);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+
+    let recovered = resolved_consumer(input, crate::prices::p01::Currency::USD);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.publication()[0].classification, priced());
+}
+
+#[test]
 fn consumer_projection_has_no_stale_publication_and_recovers_after_rejection() {
-    let accepted = valid();
+    let accepted = priced_valid();
     let published = project_consumer(&[accepted]);
     assert_eq!(published.items().len(), 1);
     assert_eq!(published.publication(), published.items());
@@ -472,8 +498,8 @@ fn consumer_projection_has_no_stale_publication_and_recovers_after_rejection() {
 
 #[test]
 fn consumer_projection_isolates_unpriced_subjects_from_priced_publication() {
-    let accepted = valid();
-    let mut missing = valid();
+    let accepted = priced_valid();
+    let mut missing = priced_valid();
     missing.evidence.resource_digest = Some([70; 32]);
     missing.evidence.dependency_scope = None;
     if let Some(price) = missing.price.as_mut() {
@@ -492,7 +518,7 @@ fn consumer_projection_isolates_unpriced_subjects_from_priced_publication() {
 
 #[test]
 fn indexed_quote_evidence_retains_provenance_and_exact_resource_scope() {
-    let quote = valid().price.unwrap();
+    let quote = priced_valid().price.unwrap();
     assert_ne!(quote.source_digest(), [0; 32]);
     assert_eq!(quote.source_date(), (2026, 3, 1));
     assert!(quote.effective_date() <= quote.source_date());

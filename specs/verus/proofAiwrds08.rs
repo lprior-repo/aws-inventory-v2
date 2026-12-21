@@ -49,16 +49,16 @@ pub open spec fn valid_evidence() -> RdsEvidence {
     }
 }
 
-pub open spec fn valid_price() -> PriceEvidence {
-    PriceEvidence::proof_witness()
+pub open spec fn trusted_price_witness() -> PriceEvidence {
+    PriceEvidence::trusted_quote_witness()
 }
 
 fn accepted_clone_has_only_its_evidenced_priced_component() {
-    let price = valid_price();
+    let price = trusted_price_witness();
     assert(price.resource_bound_to(valid_evidence()));
     assert(price.exact_scope_bound_to(valid_evidence()));
     assert(price.quote_metadata_valid());
-    assert(wrds08::classify(valid_evidence(), Some(valid_price())) == Classification::Priced {
+    assert(wrds08::classify(valid_evidence(), Some(trusted_price_witness())) == Classification::Priced {
         monthly_savings_micros: 10_000_000,
         guidance: Guidance::ReviewAndCleanupEligible,
     });
@@ -67,22 +67,22 @@ fn accepted_clone_has_only_its_evidenced_priced_component() {
 fn missing_storage_contract_facts_are_unknown() {
     assert(wrds08::classify(
         RdsEvidence { storage_type: None, ..valid_evidence() },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotAssessed(wrds08::NotAssessedReason::MissingStorageType));
     assert(wrds08::classify(
         RdsEvidence { database_engine: None, ..valid_evidence() },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotAssessed(wrds08::NotAssessedReason::PriceBindingMismatch));
     assert(wrds08::classify(
         RdsEvidence { deployment: None, ..valid_evidence() },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotAssessed(wrds08::NotAssessedReason::PriceBindingMismatch));
 }
 
 fn missing_scope_after_acceptance_is_unknown_and_unpriced() {
     assert(wrds08::classify(
         RdsEvidence { dependency_scope: None, ..valid_evidence() },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotAssessed(wrds08::NotAssessedReason::MissingDependencyScope));
 }
 
@@ -99,7 +99,7 @@ fn active_counterexample_is_not_eligible() {
             ),
             ..valid_evidence()
         },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotEligible);
 }
 
@@ -107,6 +107,9 @@ fn production_price_decisions_are_linked_to_verifiable_policy_guards() {
     assert(wrds08::effective_date_not_after_source((2026, 1, 1), (2026, 1, 1)));
     assert(!wrds08::effective_date_not_after_source((2026, 1, 2), (2026, 1, 1)));
     assert(wrds08::effective_interval_covers_observation(None, 100));
+    assert(!wrds08::effective_interval_covers_observation(Some(100), 100));
+    assert(wrds08::resolved_identity_matches(true, true, true, true, true, true, true));
+    assert(!wrds08::resolved_identity_matches(true, true, true, true, true, true, false));
     assert(wrds08::effective_interval_covers_observation(Some(101), 100));
     assert(!wrds08::effective_interval_covers_observation(Some(100), 100));
     assert(wrds08::resolved_identity_matches(true, true, true, true, true, true, true));
@@ -114,7 +117,7 @@ fn production_price_decisions_are_linked_to_verifiable_policy_guards() {
 }
 
 fn quote_currency_date_unit_and_dimensions_match_authenticated_index_contract() {
-    let price = PriceEvidence::proof_witness();
+    let price = trusted_price_witness();
     assert(price.quote_metadata_valid());
     assert(price.resource_bound_to(valid_evidence()));
     assert(price.region_bound_to(valid_evidence()));
@@ -132,7 +135,7 @@ fn quote_currency_date_unit_and_dimensions_match_authenticated_index_contract() 
 fn missing_interval_is_unknown() {
     assert(wrds08::classify(
         RdsEvidence { observation: None, ..valid_evidence() },
-        Some(valid_price()),
+        Some(trusted_price_witness()),
     ) == Classification::NotAssessed(wrds08::NotAssessedReason::MissingObservationInterval));
 }
 
