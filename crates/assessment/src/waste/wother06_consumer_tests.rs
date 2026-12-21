@@ -362,9 +362,9 @@ fn unknown_scope_rejects_publication_then_recovers() -> Result<(), Box<dyn Error
     Ok(())
 }
 
-
 #[test]
-fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers() -> Result<(), Box<dyn Error>> {
+fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers()
+-> Result<(), Box<dyn Error>> {
     let key = cluster_key()?;
     let (provenance, observations, start) = proven_daily_series(DOCDB, &key, 1)?;
     let mut active_observations = observations.clone();
@@ -372,10 +372,18 @@ fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers() 
         observation.value_milli = 1001;
     }
     let (evidence, source) = observation::evidence_from_daily_series(
-        DOCDB, &provenance, key.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+        DOCDB,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
     )?;
-    let finding = finding_for(DOCDB, SUBJECT_DOCDB, &evidence, source)?
-        .ok_or("DocDB finding absent")?;
+    let finding =
+        finding_for(DOCDB, SUBJECT_DOCDB, &evidence, source)?.ok_or("DocDB finding absent")?;
     let keys = [key];
     let findings = [&finding];
     let resource = keys.first().ok_or("DocDB key absent")?;
@@ -483,7 +491,11 @@ fn docdb_unknown_scope_has_no_consumable_savings_then_recovers() -> Result<(), B
         SAVINGS_CSV_HEADER,
     );
     assert!(matches!(
-        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, unknown_candidate]),
+        projection::encode_current_savings_csv(
+            &view,
+            &safe_report,
+            &[candidate, unknown_candidate]
+        ),
         Err(projection::CurrentProjectionError::ConflictingObservation),
     ));
     let (active_provenance, active_observations, active_start) =
@@ -495,19 +507,11 @@ fn docdb_unknown_scope_has_no_consumable_savings_then_recovers() -> Result<(), B
         ..candidate
     };
     assert!(matches!(
-        projection::encode_current_savings_csv(
-            &view,
-            &safe_report,
-            &[candidate, active_candidate],
-        ),
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, active_candidate],),
         Err(projection::CurrentProjectionError::ConflictingObservation),
     ));
     assert!(matches!(
-        projection::encode_current_savings_csv(
-            &view,
-            &safe_report,
-            &[active_candidate, candidate],
-        ),
+        projection::encode_current_savings_csv(&view, &safe_report, &[active_candidate, candidate],),
         Err(projection::CurrentProjectionError::ConflictingObservation),
     ));
     assert_eq!(
@@ -516,9 +520,18 @@ fn docdb_unknown_scope_has_no_consumable_savings_then_recovers() -> Result<(), B
     );
 
     let (recovered_evidence, recovered_finding) = series_finding(DOCDB, &key, 1)?;
-    assert_eq!(classify(DOCDB, recovered_evidence), Classification::FindingUnpriced);
     assert_eq!(
-        publish_one(DOCDB, SUBJECT_DOCDB, &recovered_evidence, &recovered_finding, &key)?,
+        classify(DOCDB, recovered_evidence),
+        Classification::FindingUnpriced
+    );
+    assert_eq!(
+        publish_one(
+            DOCDB,
+            SUBJECT_DOCDB,
+            &recovered_evidence,
+            &recovered_finding,
+            &key
+        )?,
         expected_csv(1),
     );
     Ok(())
@@ -636,6 +649,91 @@ fn missing_interval_publishes_no_savings_row() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         encode_savings_csv(&assessment, &safe_report, &none)?,
         SAVINGS_CSV_HEADER
+    );
+    Ok(())
+}
+
+#[test]
+fn docdb_missing_interval_after_success_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
+    let key = cluster_key()?;
+    let (provenance, observations, start) = proven_daily_series(DOCDB, &key, 1)?;
+    let (evidence, source) = observation::evidence_from_daily_series(
+        DOCDB,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
+    )?;
+    let finding =
+        finding_for(DOCDB, SUBJECT_DOCDB, &evidence, source)?.ok_or("DocDB finding absent")?;
+    let keys = [key.clone()];
+    let findings = [&finding];
+    let key_ref = keys.first().ok_or("DocDB key absent")?;
+    let bindings = [FindingResourceBinding::new(&finding, key_ref)];
+    let (view, safe_report) = bound_report(&keys, &findings, &bindings)?;
+    let candidate = projection::CurrentObservation {
+        check: DOCDB,
+        provenance: &provenance,
+        resource: key_ref,
+        period: PERIOD,
+        window_start_ms: start,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        cleanup_blocked: false,
+        observations: &observations,
+    };
+    let partial_observations = observations.get(..29).ok_or("short DocDB fixture")?;
+    let missing_interval = projection::CurrentObservation {
+        observations: partial_observations,
+        ..candidate
+    };
+    let (missing_evidence, _) = observation::evidence_from_daily_series(
+        DOCDB,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        partial_observations,
+    )?;
+    assert_eq!(
+        classify(DOCDB, missing_evidence),
+        Classification::NotAssessed(NotAssessedReason::MissingInterval),
+    );
+    let (recovered_provenance, recovered_observations, recovered_start) =
+        proven_daily_series(DOCDB, &key, 1)?;
+    let recovered = projection::CurrentObservation {
+        provenance: &recovered_provenance,
+        observations: &recovered_observations,
+        period: PERIOD.checked_add(1).ok_or("period overflow")?,
+        window_start_ms: recovered_start,
+        ..candidate
+    };
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[missing_interval])?,
+        SAVINGS_CSV_HEADER,
+    );
+    assert!(matches!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, missing_interval]),
+        Err(projection::CurrentProjectionError::ConflictingObservation),
+    ));
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[recovered])?,
+        expected_csv(1),
     );
     Ok(())
 }
