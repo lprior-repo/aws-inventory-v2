@@ -220,6 +220,116 @@ fn witness_wrong_class_not_eligible() {
     assert(classify(CheckId::UnderusedIo2Iops, gp3) == Disposition::NotEligible);
 }
 
+/// The verified conversion used by the production index resolver retains the
+/// IOPS-month versus GiB-month unit and USD-micro amount.
+proof fn witness_production_quote_conversion() {
+    assert(monthly_quote_from_usd_micros(8, Unit::GBMonth) == Ok(
+        EbsMonthlyQuote {
+            amount_micros_per_unit_month: 8,
+            unit: EbsQuoteUnit::GibMonth,
+            currency_is_usd: true,
+        },
+    ));
+    assert(monthly_quote_from_usd_micros(1, Unit::MonthlyIOPS) == Ok(
+        EbsMonthlyQuote {
+            amount_micros_per_unit_month: 1,
+            unit: EbsQuoteUnit::IopsMonth,
+            currency_is_usd: true,
+        },
+    ));
+}
+
+/// The production quote conversion is consumed by the same classifier the
+/// Price List resolver calls for both pricing units.
+proof fn witness_production_quote_bridge_both_eligible_units() {
+    let io2 = io2_vol(Some(16_000), Some(obs(4_000)), None, ProtectionState::Unprotected, None);
+    let io2_quote = monthly_quote_from_usd_micros(1, Unit::MonthlyIOPS);
+    assert(io2_quote == Ok(
+        EbsMonthlyQuote {
+            amount_micros_per_unit_month: 1,
+            unit: EbsQuoteUnit::IopsMonth,
+            currency_is_usd: true,
+        },
+    ));
+    let io2_accepted = match io2_quote {
+        Ok(value) => value,
+        Err(_) => EbsMonthlyQuote {
+            amount_micros_per_unit_month: 0,
+            unit: EbsQuoteUnit::IopsMonth,
+            currency_is_usd: false,
+        },
+    };
+    assert(classify_with_monthly_quote(CheckId::UnderusedIo2Iops, &io2, Some(io2_accepted))
+        == classify_with_rates(CheckId::UnderusedIo2Iops, &io2, Some(1)));
+    let bad_unit = EbsMonthlyQuote { unit: EbsQuoteUnit::GibMonth, ..io2_accepted };
+    assert(classify_with_monthly_quote(CheckId::UnderusedIo2Iops, &io2, Some(bad_unit))
+        == Disposition::NotAssessed(NotAssessedReason::InvalidPriceUnitOrCurrency));
+    let bad_currency = EbsMonthlyQuote { currency_is_usd: false, ..io2_accepted };
+    assert(classify_with_monthly_quote(CheckId::UnderusedIo2Iops, &io2, Some(bad_currency))
+        == Disposition::NotAssessed(NotAssessedReason::InvalidPriceUnitOrCurrency));
+
+    let available = available_vol(Some(100), Some(7), ProtectionState::Unprotected);
+    let capacity_quote = monthly_quote_from_usd_micros(8, Unit::GBMonth);
+    assert(capacity_quote == Ok(
+        EbsMonthlyQuote {
+            amount_micros_per_unit_month: 8,
+            unit: EbsQuoteUnit::GibMonth,
+            currency_is_usd: true,
+        },
+    ));
+    let capacity_accepted = match capacity_quote {
+        Ok(value) => value,
+        Err(_) => EbsMonthlyQuote {
+            amount_micros_per_unit_month: 0,
+            unit: EbsQuoteUnit::GibMonth,
+            currency_is_usd: false,
+        },
+    };
+    assert(classify_with_monthly_quote(
+        CheckId::UnmountedProvisionedCapacity,
+        &available,
+        Some(capacity_accepted),
+    ) == classify_with_rates(CheckId::UnmountedProvisionedCapacity, &available, Some(8)));
+    assert(classify_with_monthly_quote(
+        CheckId::UnderusedIo2Iops,
+        &available,
+        Some(capacity_accepted),
+    ) == Disposition::NotEligible);
+}
+
+/// An unmounted item rejected for missing quote never carries stale savings;
+/// a later accepted GiB-month quote recovers using this production helper.
+proof fn witness_unmounted_quote_rejection_and_recovery() {
+    let vol = available_vol(Some(100), Some(7), ProtectionState::Unprotected);
+    assert(classify_with_monthly_quote(CheckId::UnmountedProvisionedCapacity, &vol, None)
+        == Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence));
+    let quote_result = monthly_quote_from_usd_micros(8, Unit::GBMonth);
+    assert(quote_result == Ok(
+        EbsMonthlyQuote {
+            amount_micros_per_unit_month: 8,
+            unit: EbsQuoteUnit::GibMonth,
+            currency_is_usd: true,
+        },
+    ));
+    let accepted = match quote_result {
+        Ok(value) => value,
+        Err(_) => EbsMonthlyQuote {
+            amount_micros_per_unit_month: 0,
+            unit: EbsQuoteUnit::GibMonth,
+            currency_is_usd: false,
+        },
+    };
+    assert(accepted.amount_micros_per_unit_month == 8);
+    assert(accepted.unit == EbsQuoteUnit::GibMonth);
+    assert(accepted.currency_is_usd);
+    assert(classify_with_monthly_quote(CheckId::UnmountedProvisionedCapacity, &vol, Some(accepted))
+        == Disposition::Finding {
+        removable_quantity: 100,
+        monthly_savings: 800,
+        guidance: Guidance::Available,
+    });
+}
+
 /// A positive removable quantity without a resolved rate is NoEconomicClaim
 /// (MissingPriceQuote) — no savings figure is guessed.
 fn witness_unresolved_rate_no_economic_claim() {

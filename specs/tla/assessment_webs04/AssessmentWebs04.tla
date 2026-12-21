@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "recovery", "conflict"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwebs04"
@@ -82,7 +82,8 @@ AllInputs == {Io2Priced, Gp3Unmounted, Io2NoUsage, Io2Boundary,
               Io2OneAbove, Io2LowUse, Io2Active, Io2ZeroRate, Io2MissingInterval,
               Io2MissingRequiredField, Io2MissingDependency, Io2MissingRate, UnmountedProtected,
               UnmountedMissingCapacity, UnmountedMissingInterval,
-              WrongClass, UnknownState}
+              WrongClass, UnknownState, ConflictingIo2Duplicate,
+              UnmountedNoQuote, UnmountedRecovered}
 
 Eligible(input) ==
     IF input.check = "underused-io2-iops"
@@ -148,9 +149,15 @@ Guidance(input) ==
          THEN "actionable"
          ELSE "blocked"
 
+ConflictedResult ==
+    [classification |-> "not-assessed", savings |-> NoSavings,
+     guidance |-> "actionable", input |-> ConflictingIo2Duplicate]
+
 Result(input) ==
-    [classification |-> Classify(input), savings |-> Savings(input),
-     guidance |-> Guidance(input), input |-> input]
+    IF input = ConflictingIo2Duplicate
+    THEN ConflictedResult
+    ELSE [classification |-> Classify(input), savings |-> Savings(input),
+          guidance |-> Guidance(input), input |-> input]
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> NoSavings,
@@ -159,10 +166,20 @@ NoResult ==
                          MissingObservation, 0, FALSE, "unobserved",
                          MissingObservation, "unobserved"), MissingRate)]
 
+ConflictingIo2Duplicate == Input("underused-io2-iops",
+    Volume("io2", 100, 7500, 6000, 30, TRUE, "attached",
+           MissingObservation, "unprotected"), 1)
+UnmountedNoQuote == Input("unmounted-provisioned",
+    Volume("gp3", 100, MissingQuantity, MissingObservation, 0, FALSE,
+           "detached", 7, "unprotected"), MissingRate)
+UnmountedRecovered == Gp3Unmounted
+
 Calls ==
     CASE Scenario = "happy" -> <<Io2Priced, Gp3Unmounted>>
       [] Scenario = "failure" -> <<Io2Priced, Io2NoUsage>>
       [] Scenario = "edge" -> <<Io2Boundary, Io2OneAbove, Io2Active>>
+      [] Scenario = "recovery" -> <<UnmountedNoQuote, UnmountedRecovered>>
+      [] Scenario = "conflict" -> <<Io2Priced, ConflictingIo2Duplicate, Io2Priced>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -270,6 +287,8 @@ EligibilityIsolatesCheck ==
     /\ Classify(Io2ZeroRate) = "no-economic-claim"
     /\ Savings(Io2ZeroRate) = NoSavings
     /\ Classify(WrongClass) = "not-eligible"
+    /\ Result(ConflictingIo2Duplicate).classification = "not-assessed"
+    /\ Result(ConflictingIo2Duplicate).savings = NoSavings
     /\ \A input \in AllInputs :
          (Classify(input) = "priced" => Savings(input) > 0)
     /\ Io2Priced.check # Gp3Unmounted.check
@@ -297,6 +316,11 @@ NotAssessedHasNoSavings ==
     /\ Savings(UnmountedMissingInterval) = NoSavings
     /\ Classify(UnknownState) = "not-assessed"
     /\ Savings(UnknownState) = NoSavings
+    /\ Classify(UnmountedNoQuote) = "not-assessed"
+    /\ Savings(UnmountedNoQuote) = NoSavings
+    /\ Result(ConflictingIo2Duplicate).classification = "not-assessed"
+    /\ Result(ConflictingIo2Duplicate).savings = NoSavings
+    /\ UnmountedNoQuote.rate = MissingRate
 
 PricedSavingsEqualsQuantityAndRate ==
     /\ Savings(Io2Priced) = 11000
@@ -328,6 +352,8 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced"
         => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 2 => publication = <<>>)
+    /\ (Scenario = "conflict" /\ phase = "ready" /\ call = 2 => publication = <<>>)
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -358,6 +384,36 @@ FailureWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<>>
 
+UnmountedRecoveryWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "done"
+    /\ Len(history) = 2
+    /\ history[1] = Result(UnmountedNoQuote)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = NoSavings
+    /\ history[2] = Result(UnmountedRecovered)
+    /\ history[2].classification = "priced"
+    /\ history[2].savings = 800
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<800>>
+
+ConflictRecoveryWitness ==
+    /\ Scenario = "conflict"
+    /\ phase = "done"
+    /\ Len(history) = 3
+    /\ history[1] = Result(Io2Priced)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 11000
+    /\ history[2] = Result(ConflictingIo2Duplicate)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = NoSavings
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 11000
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<11000>>
+
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
@@ -379,4 +435,6 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedRecovery == ~UnmountedRecoveryWitness
+NotReachedConflictRecovery == ~ConflictRecoveryWitness
 ====

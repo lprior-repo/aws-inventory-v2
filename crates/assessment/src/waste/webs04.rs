@@ -163,6 +163,8 @@ pub enum NotAssessedReason {
     UnrepresentablePrice,
     /// A required multiply/subtract would overflow i128.
     ArithmeticOverflow,
+    /// Multiple non-identical observations were supplied for this volume.
+    ConflictingObservations,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -459,6 +461,60 @@ pub struct EbsPricingContext<'a> {
     pub capacity: EbsRateSource<'a>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EbsQuoteUnit {
+    IopsMonth,
+    GibMonth,
+}
+
+/// The validated monthly component quote passed from the AWS index resolver
+/// into the same verified classifier used by production.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EbsMonthlyQuote {
+    amount_micros_per_unit_month: i128,
+    unit: EbsQuoteUnit,
+    currency_is_usd: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn monthly_quote_from_usd_micros(
+    amount_micros_per_unit_month: i128,
+    unit: Unit,
+) -> Result<EbsMonthlyQuote, NotAssessedReason> {
+    let quote_unit = match unit {
+        Unit::MonthlyIOPS => EbsQuoteUnit::IopsMonth,
+        Unit::GBMonth => EbsQuoteUnit::GibMonth,
+        _ => return Err(NotAssessedReason::InvalidPriceUnitOrCurrency),
+    };
+    Ok(EbsMonthlyQuote {
+        amount_micros_per_unit_month,
+        unit: quote_unit,
+        currency_is_usd: true,
+    })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn classify_with_monthly_quote(
+    check: CheckId,
+    ev: &VolumeEvidence,
+    quote: Option<EbsMonthlyQuote>,
+) -> Disposition {
+    let quote = match quote {
+        Some(quote) => quote,
+        None => return classify_with_rates(check, ev, None),
+    };
+    let expected_unit = match check {
+        CheckId::UnderusedIo2Iops => EbsQuoteUnit::IopsMonth,
+        CheckId::UnmountedProvisionedCapacity => EbsQuoteUnit::GibMonth,
+    };
+    if quote.unit != expected_unit || !quote.currency_is_usd {
+        return Disposition::NotAssessed(NotAssessedReason::InvalidPriceUnitOrCurrency);
+    }
+    classify_with_rates(check, ev, Some(quote.amount_micros_per_unit_month))
+}
+
 #[cfg(not(inventory_verus))]
 fn resolve_ebs_monthly_unit_price(
     index: &PriceIndex,
@@ -466,7 +522,7 @@ fn resolve_ebs_monthly_unit_price(
     volume_type: VolumeType,
     source: EbsRateSource<'_>,
     unit: Unit,
-) -> Result<i128, NotAssessedReason> {
+) -> Result<EbsMonthlyQuote, NotAssessedReason> {
     if index.partition() != context.partition
         || index.region() != context.region
         || index.source_date() > context.at.date()
@@ -525,7 +581,7 @@ fn resolve_ebs_monthly_unit_price(
     if priced.amount().currency() != Currency::USD || scaled_usd % 10_000 != 0 {
         return Err(NotAssessedReason::UnrepresentablePrice);
     }
-    Ok(scaled_usd / 10_000)
+    monthly_quote_from_usd_micros(scaled_usd / 10_000, unit)
 }
 
 #[cfg(not(inventory_verus))]
@@ -579,67 +635,56 @@ pub fn classify_with_price_index(
         CheckId::UnderusedIo2Iops => (context.iops, Unit::MonthlyIOPS),
         CheckId::UnmountedProvisionedCapacity => (context.capacity, Unit::GBMonth),
     };
-    let rate = match resolve_ebs_monthly_unit_price(index, context, ev.volume_type, source, unit) {
-        Ok(rate) => Some(rate),
+    let quote = match resolve_ebs_monthly_unit_price(index, context, ev.volume_type, source, unit) {
+        Ok(quote) => quote,
         Err(reason) => return Disposition::NotAssessed(reason),
     };
-    classify_with_rates(check, ev, rate)
+    classify_with_monthly_quote(check, ev, Some(quote))
 }
 
 /// Evaluate each volume once against both IDs using the regional, dated price
-/// index for every required EBS component. Missing or mismatched price evidence
-/// is emitted as `NotAssessed`; it never becomes a guessed scalar.
+/// index for every required EBS component. Conflicting duplicate observations
+/// are rejected as not assessed instead of allowing one observation to win.
 #[cfg(not(inventory_verus))]
-pub fn evaluate_webs04_with_price_index(
+pub fn evaluate_webs04(
     volumes: &[VolumeEvidence],
     index: &PriceIndex,
     context: EbsPricingContext<'_>,
 ) -> Vec<Finding> {
-    let mut items = Vec::with_capacity(volumes.len().saturating_mul(2));
-    for (position, ev) in volumes.iter().enumerate() {
-        if volumes[..position]
-            .iter()
-            .any(|previous| previous.volume_id == ev.volume_id)
-        {
-            continue;
-        }
-        for check in [
-            CheckId::UnderusedIo2Iops,
-            CheckId::UnmountedProvisionedCapacity,
-        ] {
-            let disposition = classify_with_price_index(check, ev, index, context);
-            if disposition != Disposition::NotEligible {
-                items.push(Finding {
-                    volume_id: ev.volume_id,
-                    check,
-                    disposition,
-                });
-            }
+    use std::collections::HashMap;
+
+    let mut unique = Vec::with_capacity(volumes.len());
+    let mut positions = HashMap::with_capacity(volumes.len());
+    for evidence in volumes {
+        let eligible_iops = classify_with_rates(CheckId::UnderusedIo2Iops, evidence, None)
+            != Disposition::NotEligible;
+        let eligible_capacity =
+            classify_with_rates(CheckId::UnmountedProvisionedCapacity, evidence, None)
+                != Disposition::NotEligible;
+        if let Some(position) = positions.get(evidence.volume_id.0).copied() {
+            let group = &mut unique[position];
+            group.1 |= group.0 != *evidence;
+            group.2 |= eligible_iops;
+            group.3 |= eligible_capacity;
+        } else {
+            positions.insert(evidence.volume_id.0, unique.len());
+            unique.push((*evidence, false, eligible_iops, eligible_capacity));
         }
     }
-    items
-}
 
-/// Evaluate each volume once against both IDs, emitting only eligible check
-/// results (including not-assessed evidence) and at most one item per
-/// (volume, check). Duplicate evidence for the same subject collapses to its
-/// first occurrence, so repeated observations cannot double-count savings.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg(not(any(inventory_verus, test)))]
-pub fn evaluate_webs04(volumes: &[VolumeEvidence]) -> Vec<Finding> {
-    let mut items: Vec<Finding> = Vec::with_capacity(volumes.len().saturating_mul(2));
-    for (index, ev) in volumes.iter().enumerate() {
-        if volumes[..index]
-            .iter()
-            .any(|previous| previous.volume_id == ev.volume_id)
-        {
-            continue;
-        }
-        for check in [
-            CheckId::UnderusedIo2Iops,
-            CheckId::UnmountedProvisionedCapacity,
+    let mut items = Vec::with_capacity(unique.len().saturating_mul(2));
+    for (ev, conflict, eligible_iops, eligible_capacity) in unique {
+        for (check, eligible) in [
+            (CheckId::UnderusedIo2Iops, eligible_iops),
+            (CheckId::UnmountedProvisionedCapacity, eligible_capacity),
         ] {
-            let disposition = classify(check, ev);
+            let disposition = if conflict && eligible {
+                Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+            } else if eligible {
+                classify_with_price_index(check, &ev, index, context)
+            } else {
+                Disposition::NotEligible
+            };
             if disposition != Disposition::NotEligible {
                 items.push(Finding {
                     volume_id: ev.volume_id,
@@ -794,6 +839,86 @@ impl SavingsProjection {
         .map_err(|_| Webs04ProjectionError::InvalidAmount)?;
         Ok(input)
     }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Debug, thiserror::Error)]
+pub enum Webs04ReportError {
+    #[error("webs04 results exceed the savings recommendation limit")]
+    TooManyResults,
+    #[error("webs04 result has no exact current report finding")]
+    MissingReportFinding,
+    #[error("webs04 result matches multiple current report findings")]
+    AmbiguousReportFinding,
+    #[error("webs04 batch repeats a check and volume")]
+    DuplicateResult,
+    #[error("unable to allocate webs04 report projection")]
+    Allocation,
+    #[error(transparent)]
+    Projection(#[from] Webs04ProjectionError),
+    #[error(transparent)]
+    Savings(#[from] crate::report::csv::savings::SavingsProjectionError),
+}
+
+/// Bind evaluator results to current findings in the live report and publish
+/// only recommendations whose evidence amount agrees with the report. The
+/// share-safe CSV encoder remains the final identity and consent boundary.
+#[cfg(not(inventory_verus))]
+pub fn encode_webs04_savings_csv(
+    results: &[Finding],
+    period: u64,
+    view: &crate::evidence::view::AssessmentView<'_>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'_>,
+) -> Result<String, Webs04ReportError> {
+    use crate::evidence::view::FindingView;
+    use crate::report::csv::savings::{
+        MAX_SAVINGS_RECOMMENDATIONS, SavingsRecommendationInput, encode_savings_csv,
+    };
+
+    if results.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(Webs04ReportError::TooManyResults);
+    }
+    let mut bindings = Vec::<(FindingView<'_>, SavingsProjection)>::new();
+    bindings
+        .try_reserve_exact(results.len())
+        .map_err(|_| Webs04ReportError::Allocation)?;
+    for (position, result) in results.iter().enumerate() {
+        if results[..position].iter().any(|previous| {
+            previous.check == result.check && previous.volume_id == result.volume_id
+        }) {
+            return Err(Webs04ReportError::DuplicateResult);
+        }
+        let mut candidates = view.findings().filter(|finding| {
+            finding.finding().rule_id() == result.check.finding_rule_id()
+                && finding.finding().subject_key() == result.volume_id.0.as_bytes()
+                && finding.finding().period() == period
+                && finding.resource().id.as_str() == result.volume_id.0
+                && finding.resource().kind.as_str() == "AWS::EC2::Volume"
+        });
+        let finding = candidates
+            .next()
+            .ok_or(Webs04ReportError::MissingReportFinding)?;
+        if candidates.next().is_some() {
+            return Err(Webs04ReportError::AmbiguousReportFinding);
+        }
+        bindings.push((
+            finding,
+            SavingsProjection::from_disposition(
+                result.check,
+                result.volume_id,
+                period,
+                &result.disposition,
+            ),
+        ));
+    }
+    let mut recommendations = Vec::<SavingsRecommendationInput<'_>>::new();
+    recommendations
+        .try_reserve_exact(results.len())
+        .map_err(|_| Webs04ReportError::Allocation)?;
+    for (finding, projection) in &bindings {
+        recommendations.push(projection.recommendation(*finding)?);
+    }
+    encode_savings_csv(view, safe_report, &recommendations).map_err(Into::into)
 }
 
 #[cfg(test)]

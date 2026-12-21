@@ -194,17 +194,126 @@ fn price_index_scopes_currency_units_effective_date_and_publication() {
 }
 
 #[test]
+fn production_batch_prices_iops_and_available_capacity() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = indexed_ebs_prices(region.clone());
+    let context = pricing_context(&region);
+    let io2 = io2_vol(100, Some(6000), Some(1000));
+    let available = gp3_vol(100);
+    let findings = evaluate_webs04(&[io2, available], &index, context);
+    assert_eq!(findings.len(), 2);
+    assert_eq!(findings[0].check, CheckId::UnderusedIo2Iops);
+    assert_eq!(
+        findings[0].disposition,
+        Disposition::Finding {
+            removable_quantity: 4750,
+            monthly_savings: 4750,
+            guidance: Guidance::Available,
+        }
+    );
+    assert_eq!(findings[1].check, CheckId::UnmountedProvisionedCapacity);
+    assert_eq!(
+        findings[1].disposition,
+        Disposition::Finding {
+            removable_quantity: 100,
+            monthly_savings: 800,
+            guidance: Guidance::Available,
+        }
+    );
+}
+
+#[test]
+fn production_batch_rejects_missing_unmounted_quote_and_recovers() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = indexed_ebs_prices(region.clone());
+    let context = pricing_context(&region);
+    let volume = gp3_vol(100);
+    let missing = EbsPricingContext {
+        capacity: EbsRateSource {
+            sku: "MISSING-SKU",
+            dimension_code: "MISSING-RATE",
+        },
+        ..context
+    };
+    let rejected = evaluate_webs04(&[volume], &index, missing);
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+    );
+    assert!(monthly_savings_usd_text(&rejected[0].disposition).is_none());
+
+    let recovered = evaluate_webs04(&[volume], &index, context);
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(
+        recovered[0].disposition,
+        Disposition::Finding {
+            removable_quantity: 100,
+            monthly_savings: 800,
+            guidance: Guidance::Available,
+        }
+    );
+}
+
+#[test]
+fn production_batch_rejects_conflicting_duplicate_volume_observations() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = indexed_ebs_prices(region.clone());
+    let context = pricing_context(&region);
+    let first = io2_vol(100, Some(6000), Some(1000));
+    let conflicting = VolumeEvidence {
+        provisioned_iops: Some(7500),
+        observed_iops_p95: Some(obs(6000)),
+        ..first
+    };
+    let recovered = io2_vol(100, Some(6000), Some(1000));
+    let rejected = evaluate_webs04(&[first, conflicting], &index, context);
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+    );
+    let recovered = evaluate_webs04(&[recovered], &index, context);
+    assert_eq!(recovered.len(), 1);
+    assert!(matches!(
+        recovered[0].disposition,
+        Disposition::Finding {
+            monthly_savings: 4750,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn production_batch_keeps_identical_duplicate_observations_single() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = indexed_ebs_prices(region.clone());
+    let context = pricing_context(&region);
+    let vol = io2_vol(100, Some(6000), Some(1000));
+    let findings = evaluate_webs04(&[vol, vol], &index, context);
+    assert_eq!(findings.len(), 1);
+    assert!(matches!(
+        findings[0].disposition,
+        Disposition::Finding {
+            monthly_savings: 4750,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn price_index_batch_preserves_separate_positive_checks_and_active_no_match() {
     let region = Region::parse("us-east-1").unwrap();
     let index = indexed_ebs_prices(region.clone());
     let context = pricing_context(&region);
     let io2 = io2_vol(100, Some(6000), Some(1000));
     let mut active = io2;
+    active.volume_id = VolumeId("vol-active-webs04");
     active.provisioned_iops = Some(7500);
     active.observed_iops_p95 = Some(obs(6000));
     let unmounted = gp3_vol(100);
-    let findings = evaluate_webs04_with_price_index(&[io2, unmounted, active], &index, context);
-    assert_eq!(findings.len(), 3);
+    let findings = evaluate_webs04(&[io2, unmounted, active], &index, context);
+    assert_eq!(findings.len(), 4);
     assert!(matches!(
         findings[0].disposition,
         Disposition::Finding {
@@ -223,6 +332,8 @@ fn price_index_batch_preserves_separate_positive_checks_and_active_no_match() {
         findings[2].disposition,
         Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
+    assert_eq!(findings[2].volume_id, active.volume_id);
+    assert_eq!(findings[3].disposition, Disposition::NotEligible);
 }
 
 #[test]
@@ -774,10 +885,31 @@ fn unmounted_protected_volume_is_priced_but_guidance_blocked() {
 // ---- item surface: one item per subject and ID ----
 
 #[test]
+fn duplicate_conflicting_evidence_never_keeps_first_savings() {
+    let first = io2_vol(100, Some(6000), Some(1000));
+    let conflicting = VolumeEvidence {
+        provisioned_iops: Some(7500),
+        observed_iops_p95: Some(obs(6000)),
+        ..first
+    };
+    let region = Region::parse("us-east-1").unwrap();
+    let items = evaluate_webs04(
+        &[first, conflicting],
+        &indexed_ebs_prices(region.clone()),
+        pricing_context(&region),
+    );
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+    );
+}
+
+#[test]
 fn duplicate_evidence_yields_one_item_per_subject_and_id() {
     let vol = io2_vol(100, Some(6000), Some(1000));
     let region = Region::parse("us-east-1").unwrap();
-    let items = evaluate_webs04_with_price_index(
+    let items = evaluate_webs04(
         &[vol, vol],
         &indexed_ebs_prices(region.clone()),
         pricing_context(&region),
@@ -797,7 +929,7 @@ fn each_check_is_independent_and_single() {
     let io2 = io2_vol(100, Some(6000), Some(1000));
     let gp3 = gp3_vol(100);
     let region = Region::parse("us-east-1").unwrap();
-    let items = evaluate_webs04_with_price_index(
+    let items = evaluate_webs04(
         &[io2, gp3],
         &indexed_ebs_prices(region.clone()),
         pricing_context(&region),
