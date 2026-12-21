@@ -18,6 +18,19 @@ pub enum EvidenceClass {
 }
 
 impl EvidenceClass {
+    #[cfg(inventory_verus)]
+    verus! {
+        pub open spec fn evidence_class_rank_spec(class: EvidenceClass) -> u8 {
+            match class {
+                EvidenceClass::VerifiedMapping => 0,
+                EvidenceClass::VerifiedStack => 1,
+                EvidenceClass::Tag => 2,
+                EvidenceClass::Author => 3,
+                EvidenceClass::Missing => 4,
+            }
+        }
+    }
+
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(evidence_class_rank_spec))]
     #[cfg_attr(flux, flux::sig(fn(self: EvidenceClass[@rank]) -> u8[rank]))]
@@ -42,23 +55,8 @@ impl EvidenceClass {
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn evidence_class_rank_spec(
-        class: EvidenceClass,
-    ) -> u8 {
-        match class {
-            EvidenceClass::VerifiedMapping => 0,
-            EvidenceClass::VerifiedStack => 1,
-            EvidenceClass::Tag => 2,
-            EvidenceClass::Author => 3,
-            EvidenceClass::Missing => 4,
-        }
-    }
-}
-
-/// Return true only when verified provenance authorizes repository assignment.
-/// Tag and author claims are retained as context but cannot authorize it.
+// Return true only when verified provenance authorizes repository assignment.
+// Tag and author claims are retained as context but cannot authorize it.
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn evidence_class_spec(
@@ -77,8 +75,8 @@ verus! {
     }
 
     pub open spec fn assignment_admitted_spec(class: EvidenceClass) -> bool {
-        evidence_class_rank_spec(class)
-            <= evidence_class_rank_spec(EvidenceClass::VerifiedStack)
+        EvidenceClass::evidence_class_rank_spec(class)
+            <= EvidenceClass::evidence_class_rank_spec(EvidenceClass::VerifiedStack)
     }
 }
 
@@ -105,7 +103,7 @@ pub(crate) fn evidence_class(
     }
 }
 
-/// Adapt the production mapping-verification predicate without duplicating it.
+// Adapt the production mapping-verification predicate without duplicating it.
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn trusted_mapping_spec(

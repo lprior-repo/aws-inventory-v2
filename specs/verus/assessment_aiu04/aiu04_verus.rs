@@ -31,16 +31,16 @@ proof fn mapping_authority_is_production_linked(valid: bool, same: bool, verifie
 
 proof fn verified_mapping_precedes_verified_stack()
     ensures
-        ownership::u04::decision::evidence_class_rank_spec(
+        ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
             ownership::u04::decision::EvidenceClass::VerifiedMapping,
-        ) < ownership::u04::decision::evidence_class_rank_spec(
+        ) < ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
             ownership::u04::decision::EvidenceClass::VerifiedStack,
         ),
 {
-    assert(ownership::u04::decision::evidence_class_rank_spec(
+    assert(ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
         ownership::u04::decision::EvidenceClass::VerifiedMapping,
     ) == 0);
-    assert(ownership::u04::decision::evidence_class_rank_spec(
+    assert(ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
         ownership::u04::decision::EvidenceClass::VerifiedStack,
     ) == 1);
 }
@@ -53,15 +53,15 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
 {
     if !mapping && !stack {
         let class = ownership::u04::decision::evidence_class_spec(mapping, stack, tag, author);
-        assert(ownership::u04::decision::evidence_class_rank_spec(class) == if tag {
+        assert(ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class) == if tag {
             2
         } else if author {
             3
         } else {
             4
         });
-        let class_rank = ownership::u04::decision::evidence_class_rank_spec(class);
-        let verified_stack_rank = ownership::u04::decision::evidence_class_rank_spec(
+        let class_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class);
+        let verified_stack_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
             ownership::u04::decision::EvidenceClass::VerifiedStack,
         );
         assert(class_rank > verified_stack_rank);
@@ -71,21 +71,21 @@ proof fn accepted_classes_are_verified(mapping: bool, stack: bool, tag: bool, au
 
 proof fn every_evidence_rank_is_bounded(class: ownership::u04::decision::EvidenceClass)
     ensures
-        ownership::u04::decision::evidence_class_rank_spec(class) <= 4,
+        ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class) <= 4,
 {
-    let rank = ownership::u04::decision::evidence_class_rank_spec(class);
+    let rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(class);
     assert(rank <= 4);
 }
 
 proof fn missing_class_is_the_typed_missing_rank()
     ensures
-        ownership::u04::decision::evidence_class_rank_spec(
+        ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
             ownership::u04::decision::evidence_class_spec(false, false, false, false),
         ) == 4,
 {
     let missing_class = ownership::u04::decision::evidence_class_spec(false, false, false, false);
     assert(missing_class == ownership::u04::decision::EvidenceClass::Missing);
-    let missing_rank = ownership::u04::decision::evidence_class_rank_spec(
+    let missing_rank = ownership::u04::decision::EvidenceClass::evidence_class_rank_spec(
         ownership::u04::decision::EvidenceClass::Missing,
     );
     assert(missing_rank == 4);
