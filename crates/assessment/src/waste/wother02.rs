@@ -682,6 +682,9 @@ pub(crate) fn measurement_proven(
         .measurement
         .unused_quantity
         .ok_or(NotAssessedReason::MissingMeasurement)?;
+    if unused < 0 {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
     let deployed =
         deployed_quantity(check, ev).ok_or(NotAssessedReason::MissingDeployedQuantity)?;
     if !flux_core::measurement_quantity_admissible(unused, deployed) {

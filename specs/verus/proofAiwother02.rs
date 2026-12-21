@@ -598,6 +598,19 @@ fn witness_efs_exact_lookback_and_measurement_boundary() {
         threshold(0),
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 
+    let negative_without_deployed = ResourceEvidence {
+        deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: None },
+        measurement: Measurement { unused_quantity: Some(-1), ..exact.measurement },
+        ..exact
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        negative_without_deployed,
+        efs_scope(),
+        mbps_rate(),
+        threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+
     let over_bound_measurement = ResourceEvidence {
         measurement: Measurement { unused_quantity: Some(65), ..exact.measurement },
         ..exact
