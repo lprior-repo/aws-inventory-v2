@@ -370,7 +370,11 @@ fn exercise_transitions(
             Classification::NotAssessed(NotAssessedReason::MissingRate),
         ),
         (retained, policy(), Classification::NotEligible),
-        (boundary, policy(), Classification::NotAssessed(NotAssessedReason::MissingRate)),
+        (
+            boundary,
+            policy(),
+            Classification::NotAssessed(NotAssessedReason::MissingRate),
+        ),
         (
             WmlEvidence {
                 age_days: 30,
@@ -480,26 +484,27 @@ fn exercise_transitions(
             };
             let recovered = assess_wml(&recovery_view, &recovery_request);
             ensure_eq!(
-                recovered.items()[0].classification,
+                recovered
+                    .items()
+                    .first()
+                    .ok_or("recovered assessment item missing")?
+                    .classification,
                 Classification::NotAssessed(NotAssessedReason::MissingRate)
             );
             let recovered_recommendations = current_recommendations(&recovery_view, &recovered);
             ensure_eq!(recovered_recommendations.len(), 1);
             ensure_eq!(
-                recovered_recommendations[0].outcome,
+                recovered_recommendations
+                    .first()
+                    .ok_or("recovered recommendation missing")?
+                    .outcome,
                 SavingsOutcome::NotPriced {
                     reason: NotAssessedReason::MissingRate,
                 }
             );
         }
         let current = current_recommendations(&view, &assessment);
-        if matches!(
-            expected,
-            Classification::NotEligible
-                | Classification::NotAssessed(
-                    NotAssessedReason::InvalidQuantity | NotAssessedReason::InvalidPolicy
-                )
-        ) {
+        if expected == Classification::NotEligible {
             ensure!(current.is_empty());
         } else {
             ensure_eq!(current.len(), 1);

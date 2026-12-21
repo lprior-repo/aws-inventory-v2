@@ -461,14 +461,19 @@ InvalidBindingStaysUnpublished ==
          /\ publication = {}
 
 UnknownInvalidPricingRemainsVisible ==
-    (phase \in {"complete", "done"}
+    (phase = "complete"
      /\ request \in {"ComponentInvalidRate", "VectorInvalidRate",
                        "ComponentPriceOverflow", "VectorPriceOverflow"})
-      => \E r \in recommendations :
-           r.status = "unknown"
-           /\ r.reason = IF request \in {"ComponentInvalidRate", "VectorInvalidRate"}
-                          THEN "InvalidRate" ELSE "ArithmeticOverflow"
-           /\ r.quote = "unsupported"
+      => /\ Len(items) = 1
+         /\ Head(items).status = "unknown"
+         /\ Head(items).reason = (IF request \in {"ComponentInvalidRate", "VectorInvalidRate"}
+                                  THEN "InvalidRate" ELSE "ArithmeticOverflow")
+         /\ Head(items).amount = 0
+         /\ Head(items).quote = "unsupported"
+         /\ \E r \in recommendations :
+              r.evidence = Head(items).evidence
+              /\ r.status = "unknown" /\ r.reason = Head(items).reason
+              /\ r.amount = 0 /\ r.quote = "unsupported"
 
 ProtectedRateWitnesses ==
     (phase \in {"consume", "complete", "done"}
