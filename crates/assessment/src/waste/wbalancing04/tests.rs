@@ -263,13 +263,13 @@ fn verify(control: &Control) {
             assert_eq!(item.amount(), Some(actual), "{}", control.name);
             assert_eq!(
                 item.subject,
-                control.observation.subject.unwrap(),
+                control.observation.subject.as_deref().unwrap(),
                 "{}",
                 control.name
             );
             assert_eq!(
                 item.evidence_id,
-                control.observation.evidence_id.unwrap(),
+                control.observation.evidence_id.as_deref().unwrap(),
                 "{}",
                 control.name
             );
