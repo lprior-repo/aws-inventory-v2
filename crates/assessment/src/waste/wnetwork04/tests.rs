@@ -27,10 +27,21 @@ use proptest::prelude::*;
 use std::error::Error;
 
 const HOUR: i128 = 10_000_000_000;
+const HOUR_U128: u128 = 10_000_000_000;
 const START_MS: i64 = 1_767_225_600_000;
 const START: &str = "2026-01-01T00:00:00Z";
 const FIREWALL_END: &str = "2026-01-02T00:00:00Z";
 const ACCELERATOR_END: &str = "2026-01-08T00:00:00Z";
+
+fn required<T>(value: Option<T>, message: &'static str) -> Result<T, Box<dyn Error>> {
+    value.ok_or_else(|| std::io::Error::other(message).into())
+}
+
+fn at<T>(values: &[T], index: usize) -> Result<&T, Box<dyn Error>> {
+    values
+        .get(index)
+        .ok_or_else(|| std::io::Error::other("missing test result").into())
+}
 
 fn decimal(scaled: i128) -> String {
     let negative = scaled < 0;
@@ -38,8 +49,8 @@ fn decimal(scaled: i128) -> String {
     format!(
         "{}{}.{:010}",
         if negative { "-" } else { "" },
-        magnitude / HOUR as u128,
-        magnitude % HOUR as u128
+        magnitude / HOUR_U128,
+        magnitude % HOUR_U128
     )
 }
 
@@ -97,11 +108,11 @@ fn service(policy: Policy) -> &'static str {
     }
 }
 
-fn unit_text(unit: Unit) -> &'static str {
+fn unit_text(unit: Unit) -> Option<&'static str> {
     match unit {
-        Unit::Hours => "Hrs",
-        Unit::Requests => "Requests",
-        _ => panic!("unsupported test unit"),
+        Unit::Hours => Some("Hrs"),
+        Unit::Requests => Some("Requests"),
+        _ => None,
     }
 }
 
@@ -116,14 +127,16 @@ fn price_with_service(
     quantity_unit: Unit,
     effective_date: &str,
 ) -> PriceEvidence<'static> {
+    let Some(rate_unit) = unit_text(rate_unit) else {
+        return PriceEvidence::Rejected(PriceRejection::InvalidUnit);
+    };
     let result = (|| -> Result<PriceEvidence<'static>, Box<dyn Error>> {
         let region = Region::parse("us-east-1")?;
         let rate_text = decimal(rate_scaled);
         let quantity_text = decimal(quantity_scaled);
         let offer = format!(
             "{{\"formatVersion\":\"v1.0\",\"publicationDate\":\"2026-02-01T00:00:00Z\",\"products\":{{\"S\":{{\"sku\":\"S\",\"attributes\":{{\"regionCode\":\"us-east-1\",\"servicecode\":\"{}\"}}}}}},\"terms\":{{\"OnDemand\":{{\"S\":{{\"S.T\":{{\"offerTermCode\":\"T\",\"sku\":\"S\",\"effectiveDate\":\"{effective_date}\",\"termAttributes\":{{}},\"priceDimensions\":{{\"S.T.RATE\":{{\"rateCode\":\"S.T.RATE\",\"description\":\"hourly\",\"unit\":\"{}\",\"beginRange\":\"0\",\"endRange\":\"Inf\",\"appliesTo\":[],\"pricePerUnit\":{{\"USD\":\"{rate_text}\"}}}}}}}}}}}}}}}}",
-            service_code,
-            unit_text(rate_unit),
+            service_code, rate_unit,
         );
         let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes())?;
         let (start, end) = interval_text(policy);
@@ -254,7 +267,7 @@ fn observation_with(
     provenance_byte: u8,
     reverse: bool,
     forged: bool,
-) -> ObservationEvidence<'static> {
+) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
     observation_with_service_override(
         policy,
         subject,
@@ -276,11 +289,14 @@ fn observation_with_service_override(
     reverse: bool,
     forged: bool,
     override_scope: Option<ScopeOverride>,
-) -> ObservationEvidence<'static> {
-    let region = Region::parse(subject.region).unwrap();
+) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
+    let region = Region::parse(subject.region)
+        .map_err(|error| std::io::Error::other(format!("invalid test region: {error}")))?;
     let mut scopes = Vec::new();
     for source in policy.sources() {
-        let (source_service, operation) = source.split_once(':').unwrap();
+        let (source_service, operation) = source
+            .split_once(':')
+            .ok_or_else(|| std::io::Error::other("policy source missing operation separator"))?;
         let mutation = override_scope.filter(|item| item.operation == operation);
         if policy.id == CheckId::Accelerator
             && operation == "ListEndpointGroups"
@@ -315,25 +331,39 @@ fn observation_with_service_override(
                 "AWS::GlobalAccelerator::Listener",
                 subject.related.listener_id.unwrap_or("missing-related"),
             ),
-            _ => panic!("unsupported test operation"),
+            _ => {
+                return Err(Box::new(std::io::Error::other(
+                    "unsupported test operation",
+                )));
+            }
         };
         let kind = mutation.and_then(|item| item.kind).unwrap_or(default_kind);
         let id = mutation.and_then(|item| item.id).unwrap_or(default_id);
         let parent = ResourceKey {
-            account: AccountId::parse(subject.account).unwrap(),
+            account: AccountId::parse(subject.account)
+                .map_err(|error| std::io::Error::other(format!("invalid test account: {error}")))?,
             region: region.clone(),
-            kind: Kind::parse(kind).unwrap(),
-            id: ResourceId::parse(id).unwrap(),
+            kind: Kind::parse(kind)
+                .map_err(|error| std::io::Error::other(format!("invalid test kind: {error}")))?,
+            id: ResourceId::parse(id).map_err(|error| {
+                std::io::Error::other(format!("invalid test resource: {error}"))
+            })?,
         };
         scopes.push(
             ScopeKey::new(
-                AccountId::parse(subject.account).unwrap(),
+                AccountId::parse(subject.account).map_err(|error| {
+                    std::io::Error::other(format!("invalid test account: {error}"))
+                })?,
                 region.clone(),
-                ServiceId::parse(service).unwrap(),
-                OperationId::parse(operation).unwrap(),
+                ServiceId::parse(service).map_err(|error| {
+                    std::io::Error::other(format!("invalid test service: {error}"))
+                })?,
+                OperationId::parse(operation).map_err(|error| {
+                    std::io::Error::other(format!("invalid test operation: {error}"))
+                })?,
                 Some(parent),
             )
-            .unwrap()
+            .map_err(|error| std::io::Error::other(format!("invalid test scope: {error}")))?
             .with_context(ContentHash::from_bytes([provenance_byte; 32])),
         );
     }
@@ -350,14 +380,16 @@ fn observation_with_service_override(
     if reverse {
         rows.reverse();
     }
-    ObservationEvidence::from_scopes(policy.id, subject, interval, &rows)
+    Ok(ObservationEvidence::from_scopes(
+        policy.id, subject, interval, &rows,
+    ))
 }
 
 fn observation(
     policy: Policy,
     subject: Subject<'static>,
     interval: Interval,
-) -> ObservationEvidence<'static> {
+) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
     observation_with_service_override(
         policy,
         subject,
@@ -370,29 +402,29 @@ fn observation(
     )
 }
 
-fn evidence(policy: Policy) -> NetworkEvidence<'static> {
+fn evidence(policy: Policy) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
     let subject = subject(policy);
     let interval = interval(policy);
     let signal = match policy.id {
         CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Unattached),
         CheckId::Accelerator => Signal::Accelerator(AcceleratorState::Unused),
     };
-    NetworkEvidence {
+    Ok(NetworkEvidence {
         check_id: policy.id,
         subject: Some(subject),
         signal: Some(signal),
-        observation: Some(observation(policy, subject, interval)),
+        observation: Some(observation(policy, subject, interval)?),
         interval: Some(interval),
         protection: Some(Protection::Unprotected),
         price: Some(price(policy, subject, interval, 100)),
-    }
+    })
 }
 
-fn firewall() -> NetworkEvidence<'static> {
+fn firewall() -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
     evidence(FIREWALL_POLICY)
 }
 
-fn accelerator() -> NetworkEvidence<'static> {
+fn accelerator() -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
     evidence(ACCELERATOR_POLICY)
 }
 
@@ -403,13 +435,13 @@ fn rebuild_price(
     rate_unit: Unit,
     quantity_unit: Unit,
     effective_date: &str,
-) {
+) -> Result<(), Box<dyn Error>> {
     let policy = policy(evidence.check_id);
     let Some(subject) = evidence.subject else {
-        return;
+        return Ok(());
     };
     let Some(interval) = evidence.interval else {
-        return;
+        return Ok(());
     };
     evidence.price = Some(price_with(
         policy,
@@ -421,9 +453,10 @@ fn rebuild_price(
         quantity_unit,
         effective_date,
     ));
+    Ok(())
 }
 
-fn set_amount(evidence: &mut NetworkEvidence<'static>, amount: i128) {
+fn set_amount(evidence: &mut NetworkEvidence<'static>, amount: i128) -> Result<(), Box<dyn Error>> {
     rebuild_price(
         evidence,
         amount,
@@ -431,7 +464,8 @@ fn set_amount(evidence: &mut NetworkEvidence<'static>, amount: i128) {
         Unit::Hours,
         Unit::Hours,
         "2025-12-31",
-    );
+    )?;
+    Ok(())
 }
 
 fn current_rate(evidence: &NetworkEvidence<'static>) -> i128 {
@@ -787,13 +821,17 @@ const CONTROLS: [Control; 80] = [
     control(101, NegativeRate, Unknown(NotAssessedReason::InvalidPrice)),
 ];
 
-fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'static>) {
+fn apply(
+    policy: Policy,
+    mutation: Mutation,
+    evidence: &mut NetworkEvidence<'static>,
+) -> Result<(), Box<dyn Error>> {
     match mutation {
         None => {}
-        ZeroRate => set_amount(evidence, 0),
+        ZeroRate => set_amount(evidence, 0)?,
         ZeroQuantity => {
             let rate = current_rate(evidence);
-            rebuild_price(evidence, rate, 0, Unit::Hours, Unit::Hours, "2025-12-31");
+            rebuild_price(evidence, rate, 0, Unit::Hours, Unit::Hours, "2025-12-31")?;
         }
         HalfQuantity => {
             let rate = current_rate(evidence);
@@ -804,7 +842,7 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 Unit::Hours,
                 Unit::Hours,
                 "2025-12-31",
-            );
+            )?;
         }
         QuantityTwo => {
             let rate = current_rate(evidence);
@@ -815,13 +853,13 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 Unit::Hours,
                 Unit::Hours,
                 "2025-12-31",
-            );
+            )?;
         }
         Protected => evidence.protection = Some(Protection::Protected),
         Retained => evidence.protection = Some(Protection::Retained),
         ReverseSources => {
-            let subject = evidence.subject.unwrap();
-            let interval = evidence.interval.unwrap();
+            let subject = required(evidence.subject, "fixture missing subject")?;
+            let interval = required(evidence.interval, "fixture missing interval")?;
             evidence.observation = Some(observation_with(
                 policy,
                 subject,
@@ -830,11 +868,11 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 7,
                 true,
                 false,
-            ));
+            )?);
         }
         DifferentProvenance => {
-            let subject = evidence.subject.unwrap();
-            let interval = evidence.interval.unwrap();
+            let subject = required(evidence.subject, "fixture missing subject")?;
+            let interval = required(evidence.interval, "fixture missing interval")?;
             evidence.observation = Some(observation_with(
                 policy,
                 subject,
@@ -843,7 +881,7 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 7,
                 false,
                 true,
-            ));
+            )?);
         }
         EmptyProvenance => {
             evidence.observation = Some(ObservationEvidence::Rejected(
@@ -858,7 +896,7 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
         }
         DifferentPriceDate => {
             let rate = current_rate(evidence);
-            rebuild_price(evidence, rate, HOUR, Unit::Hours, Unit::Hours, "2026-01-02");
+            rebuild_price(evidence, rate, HOUR, Unit::Hours, Unit::Hours, "2026-01-02")?;
         }
         DifferentPriceSource => {
             evidence.price = Some(PriceEvidence::Rejected(PriceRejection::InvalidPrice));
@@ -912,8 +950,8 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
             ));
         }
         PartialScope | UnknownScope => {
-            let subject = evidence.subject.unwrap();
-            let interval = evidence.interval.unwrap();
+            let subject = required(evidence.subject, "fixture missing subject")?;
+            let interval = required(evidence.interval, "fixture missing interval")?;
             let outcome = if matches!(mutation, PartialScope) {
                 ScopeOutcome::Partial
             } else {
@@ -921,7 +959,7 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
             };
             evidence.observation = Some(observation_with(
                 policy, subject, interval, outcome, 7, false, false,
-            ));
+            )?);
         }
         MissingProtection => evidence.protection = None,
         MissingQuantity => evidence.price = Some(PriceEvidence::MissingQuantity),
@@ -934,7 +972,7 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 Unit::Hours,
                 Unit::Requests,
                 "2025-12-31",
-            );
+            )?;
         }
         MissingPrice => evidence.price = Some(PriceEvidence::MissingPrice),
         WrongPriceUnit => {
@@ -946,12 +984,13 @@ fn apply(policy: Policy, mutation: Mutation, evidence: &mut NetworkEvidence<'sta
                 Unit::Requests,
                 Unit::Requests,
                 "2025-12-31",
-            );
+            )?;
         }
         NegativeRate => {
-            rebuild_price(evidence, -1, HOUR, Unit::Hours, Unit::Hours, "2025-12-31");
+            rebuild_price(evidence, -1, HOUR, Unit::Hours, Unit::Hours, "2025-12-31")?;
         }
     }
+    Ok(())
 }
 
 fn expected_decision(expected: Expected) -> CoreDecision {
@@ -965,13 +1004,13 @@ fn expected_decision(expected: Expected) -> CoreDecision {
 }
 
 #[test]
-fn independent_control_matrix_160() {
+fn independent_control_matrix_160() -> Result<(), Box<dyn Error>> {
     let mut executed = 0;
     for policy in POLICIES {
         for (index, control) in CONTROLS.iter().copied().enumerate() {
-            let mut input = evidence(policy);
-            set_amount(&mut input, control.amount);
-            apply(policy, control.mutation, &mut input);
+            let mut input = evidence(policy)?;
+            set_amount(&mut input, control.amount)?;
+            apply(policy, control.mutation, &mut input)?;
             let result = assess(&input);
             let expected = if policy.id == CheckId::FirewallEndpoint {
                 match control.mutation {
@@ -997,7 +1036,8 @@ fn independent_control_matrix_160() {
             assert_eq!(
                 result.decision(),
                 expected_decision(expected),
-                "control {index} for {}",
+                "control {} for {}",
+                index,
                 policy.id.stable_id()
             );
             assert_eq!(result.check_id(), policy.id);
@@ -1033,6 +1073,7 @@ fn independent_control_matrix_160() {
         }
     }
     assert_eq!(executed, 160);
+    Ok(())
 }
 
 fn report_finding<'a>(
@@ -1087,10 +1128,8 @@ fn live_network_report<'a>(
         .iter()
         .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"aws:network"))
         .collect();
-    let source_links: Vec<_> = keys
-        .iter()
-        .map(|key| (key, b"aws:network" as &[u8]))
-        .collect();
+    let source: &[u8] = b"aws:network";
+    let source_links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
     let bindings: Vec<_> = findings
         .iter()
         .copied()
@@ -1147,20 +1186,41 @@ proptest! {
         let subject = subject(policy);
         let interval = interval(policy);
         let outcome = if partial_scope { ScopeOutcome::Partial } else { ScopeOutcome::Complete };
-        let mut canonical = evidence(policy);
-        canonical.observation = Some(observation_with(
+        let mut canonical = match evidence(policy) {
+            Ok(evidence) => evidence,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        };
+        canonical.observation = Some(match observation_with(
             policy, subject, interval, outcome, provenance_byte, false, false,
-        ));
-        let mut reordered = evidence(policy);
-        reordered.observation = Some(observation_with(
+        ) {
+            Ok(observation) => observation,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        });
+        let mut reordered = match evidence(policy) {
+            Ok(evidence) => evidence,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        };
+        reordered.observation = Some(match observation_with(
             policy, subject, interval, outcome, provenance_byte, true, false,
-        ));
-        let mut changed_source = evidence(policy);
-        changed_source.observation = Some(observation_with(
+        ) {
+            Ok(observation) => observation,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        });
+        let mut changed_source = match evidence(policy) {
+            Ok(evidence) => evidence,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        };
+        changed_source.observation = Some(match observation_with(
             policy, subject, interval, outcome, provenance_byte.wrapping_add(1), false, false,
-        ));
-        let mut changed_outcome = evidence(policy);
-        changed_outcome.observation = Some(observation_with(
+        ) {
+            Ok(observation) => observation,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        });
+        let mut changed_outcome = match evidence(policy) {
+            Ok(evidence) => evidence,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        };
+        changed_outcome.observation = Some(match observation_with(
             policy,
             subject,
             interval,
@@ -1168,7 +1228,10 @@ proptest! {
             provenance_byte,
             false,
             false,
-        ));
+        ) {
+            Ok(observation) => observation,
+            Err(error) => return Err(proptest::test_runner::TestCaseError::fail(error.to_string())),
+        });
 
         let expected_decision = match (policy.id, partial_scope) {
             (CheckId::FirewallEndpoint, false) => {
@@ -1202,12 +1265,21 @@ proptest! {
         } else {
             evaluate(&[canonical, reordered])
         };
-        let batch = batch.unwrap();
+        let batch = match batch {
+            Ok(batch) => batch,
+            Err(error) => {
+                return Err(proptest::test_runner::TestCaseError::fail(error.to_string()));
+            }
+        };
+        let result = match batch.get(0) {
+            Some(result) => result,
+            None => return Err(proptest::test_runner::TestCaseError::fail("missing batch result")),
+        };
         prop_assert_eq!(batch.len(), 1);
-        prop_assert_eq!(batch[0].stable_id(), expected_id);
-        prop_assert_eq!(batch[0].decision(), expected_decision);
-        prop_assert_eq!(batch[0].savings(), expected_savings);
-        prop_assert_eq!(batch[0].provenance(), canonical_assessment.provenance());
+        prop_assert_eq!(result.stable_id(), expected_id);
+        prop_assert_eq!(result.decision(), expected_decision);
+        prop_assert_eq!(result.savings(), expected_savings);
+        prop_assert_eq!(result.provenance(), canonical_assessment.provenance());
         prop_assert!(matches!(
             evaluate(&[canonical, changed_source]),
             Err(BatchError::ConflictingEvidence { check_id, .. }) if check_id == policy.id
@@ -1236,53 +1308,59 @@ proptest! {
 }
 
 #[test]
-fn deployed_accelerator_projects_through_share_safe_library_report() {
-    let mut accelerator = accelerator();
-    set_amount(&mut accelerator, 10_000_000_000);
-    let subject = accelerator.subject.unwrap();
-    let finding = report_finding(CheckId::Accelerator, &accelerator, subject).unwrap();
+fn deployed_accelerator_projects_through_share_safe_library_report() -> Result<(), Box<dyn Error>> {
+    let mut accelerator = accelerator()?;
+    set_amount(&mut accelerator, 10_000_000_000)?;
+    let subject = required(accelerator.subject, "fixture missing accelerator subject")?;
+    let finding = report_finding(CheckId::Accelerator, &accelerator, subject)?;
     let key = ResourceKey {
-        account: AccountId::parse(subject.account).unwrap(),
-        region: Region::parse(subject.region).unwrap(),
-        kind: Kind::parse(subject.kind.aws_kind()).unwrap(),
-        id: ResourceId::parse(subject.resource_id).unwrap(),
+        account: AccountId::parse(subject.account)?,
+        region: Region::parse(subject.region)?,
+        kind: Kind::parse(subject.kind.aws_kind())?,
+        id: ResourceId::parse(subject.resource_id)?,
     };
     let findings = [&finding];
     let keys = [key];
-    let (view, safe) = live_network_report(&findings, &keys).unwrap();
+    let (view, safe) = live_network_report(&findings, &keys)?;
 
-    let csv = evaluate_savings_batch(&view, &safe, &[accelerator, accelerator]).unwrap();
+    let csv = evaluate_savings_batch(&view, &safe, &[accelerator, accelerator])?;
     assert!(csv.starts_with(SAVINGS_CSV_HEADER));
     assert_eq!(csv.lines().count(), 2);
     assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
     assert!(!csv.contains("daily"));
 
     assert_eq!(
-        assess(&firewall()).decision(),
+        assess(&firewall()?).decision(),
         CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
     );
-    assert_eq!(assess(&firewall()).savings(), None);
+    assert_eq!(assess(&firewall()?).savings(), None);
 
     let mut missing_scope = accelerator;
     missing_scope.observation = Some(ObservationEvidence::Rejected(
         ObservationRejection::MissingScope,
     ));
     assert!(evaluate_savings_batch(&view, &safe, &[missing_scope]).is_err());
+    Ok(())
 }
 
 #[test]
-fn deployed_examples_are_isolated_through_public_consumer() {
-    let deployed_batch = evaluate(&[firewall(), accelerator()]).unwrap();
+fn deployed_examples_are_isolated_through_public_consumer() -> Result<(), Box<dyn Error>> {
+    let deployed_batch = evaluate(&[firewall()?, accelerator()?])?;
+    let first = at(&deployed_batch, 0)?;
+    let second = at(&deployed_batch, 1)?;
     assert_eq!(deployed_batch.len(), 2);
-    assert_eq!(deployed_batch[0].check_id(), CheckId::Accelerator);
-    assert_eq!(deployed_batch[1].check_id(), CheckId::FirewallEndpoint);
-    assert_eq!(deployed_batch[0].savings(), Some(100));
-    assert_eq!(deployed_batch[1].savings(), None);
-    assert_eq!(deployed_batch[0].component().unwrap().amount(), 100);
-    assert_eq!(deployed_batch[1].component(), None);
+    assert_eq!(first.check_id(), CheckId::Accelerator);
+    assert_eq!(second.check_id(), CheckId::FirewallEndpoint);
+    assert_eq!(first.savings(), Some(100));
+    assert_eq!(second.savings(), None);
+    assert_eq!(
+        required(first.component(), "missing priced component")?.amount(),
+        100
+    );
+    assert_eq!(second.component(), None);
 
     for policy in POLICIES {
-        let input = evidence(policy);
+        let input = evidence(policy)?;
         let own = assess(&input);
         let other_id = match policy.id {
             CheckId::FirewallEndpoint => CheckId::Accelerator,
@@ -1310,14 +1388,15 @@ fn deployed_examples_are_isolated_through_public_consumer() {
         );
         assert_eq!(other.component(), None);
 
-        let consumed = evaluate(&[input]).unwrap();
+        let consumed = evaluate(&[input])?;
+        let result = at(&consumed, 0)?;
         assert_eq!(consumed.len(), 1);
-        assert_eq!(consumed[0], own);
+        assert_eq!(result, &own);
         if policy.id == CheckId::FirewallEndpoint {
-            assert_eq!(consumed[0].component(), None);
-            assert_eq!(consumed[0].savings(), None);
+            assert_eq!(result.component(), None);
+            assert_eq!(result.savings(), None);
         } else {
-            let component = consumed[0].component().unwrap();
+            let component = required(result.component(), "missing priced component")?;
             assert_eq!(component.amount(), 100);
             assert_eq!(component.quantity_scaled(), HOUR);
             assert_eq!(component.rate_scaled(), 100);
@@ -1326,36 +1405,40 @@ fn deployed_examples_are_isolated_through_public_consumer() {
             assert!(component.effective_start_ms() <= START_MS);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn unpriced_deployed_examples_have_explicit_reason_and_only_own_id() {
+fn unpriced_deployed_examples_have_explicit_reason_and_only_own_id() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let mut input = evidence(policy);
+        let mut input = evidence(policy)?;
         input.price = None;
-        let consumed = evaluate(&[input]).unwrap();
+        let consumed = evaluate(&[input])?;
+        let result = at(&consumed, 0)?;
         assert_eq!(consumed.len(), 1);
-        assert_eq!(consumed[0].check_id(), policy.id);
+        assert_eq!(result.check_id(), policy.id);
         assert_eq!(
-            consumed[0].decision(),
+            result.decision(),
             if policy.id == CheckId::FirewallEndpoint {
                 CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
             } else {
                 CoreDecision::NotAssessed(NotAssessedReason::MissingPrice)
             }
         );
-        assert_eq!(consumed[0].component(), None);
-        assert_eq!(consumed[0].savings(), None);
+        assert_eq!(result.component(), None);
+        assert_eq!(result.savings(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn threshold_and_zero_boundaries_survive_the_consuming_boundary() {
+fn threshold_and_zero_boundaries_survive_the_consuming_boundary() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
         for amount in [0, 99, 100, 101] {
-            let mut input = evidence(policy);
-            set_amount(&mut input, amount);
-            let consumed = evaluate(&[input]).unwrap();
+            let mut input = evidence(policy)?;
+            set_amount(&mut input, amount)?;
+            let consumed = evaluate(&[input])?;
+            let result = at(&consumed, 0)?;
             assert_eq!(consumed.len(), 1);
             let expected = if policy.id == CheckId::FirewallEndpoint {
                 CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
@@ -1366,13 +1449,13 @@ fn threshold_and_zero_boundaries_survive_the_consuming_boundary() {
                     _ => CoreDecision::Priced { amount },
                 }
             };
-            assert_eq!(consumed[0].decision(), expected);
+            assert_eq!(result.decision(), expected);
             assert_eq!(
-                consumed[0].component().map(|component| component.amount()),
+                result.component().map(|component| component.amount()),
                 (policy.id == CheckId::Accelerator).then_some(amount)
             );
             assert_eq!(
-                consumed[0].savings(),
+                result.savings(),
                 if policy.id == CheckId::Accelerator && amount >= 100 {
                     Some(amount)
                 } else {
@@ -1381,37 +1464,42 @@ fn threshold_and_zero_boundaries_survive_the_consuming_boundary() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn exact_duplicates_and_source_reordering_publish_once_without_double_counting() {
-    let first = firewall();
-    let mut reordered = firewall();
-    apply(FIREWALL_POLICY, ReverseSources, &mut reordered);
-    let second = accelerator();
-    let consumed = evaluate(&[first, reordered, second, second]).unwrap();
+fn exact_duplicates_and_source_reordering_publish_once_without_double_counting()
+-> Result<(), Box<dyn Error>> {
+    let first = firewall()?;
+    let mut reordered = firewall()?;
+    apply(FIREWALL_POLICY, ReverseSources, &mut reordered)?;
+    let second = accelerator()?;
+    let consumed = evaluate(&[first, reordered, second, second])?;
+    let first_result = at(&consumed, 0)?;
+    let second_result = at(&consumed, 1)?;
     assert_eq!(consumed.len(), 2);
-    assert_eq!(consumed[0].check_id(), CheckId::Accelerator);
-    assert_eq!(consumed[1].check_id(), CheckId::FirewallEndpoint);
+    assert_eq!(first_result.check_id(), CheckId::Accelerator);
+    assert_eq!(second_result.check_id(), CheckId::FirewallEndpoint);
     let total: i128 = consumed.iter().filter_map(Assessment::savings).sum();
     assert_eq!(total, 100);
+    Ok(())
 }
 
 #[test]
-fn same_subject_keeps_explicit_ids_independent() {
-    let own = firewall();
+fn same_subject_keeps_explicit_ids_independent() -> Result<(), Box<dyn Error>> {
+    let own = firewall()?;
     let mut other_id = own;
     other_id.check_id = CheckId::Accelerator;
-    let consumed = evaluate(&[own, other_id]).unwrap();
+    let consumed = evaluate(&[own, other_id])?;
     assert_eq!(consumed.len(), 2);
     let firewall_result = consumed
         .iter()
         .find(|result| result.check_id() == CheckId::FirewallEndpoint)
-        .unwrap();
+        .ok_or_else(|| std::io::Error::other("missing firewall result"))?;
     let accelerator_result = consumed
         .iter()
         .find(|result| result.check_id() == CheckId::Accelerator)
-        .unwrap();
+        .ok_or_else(|| std::io::Error::other("missing accelerator result"))?;
     assert_eq!(
         firewall_result.decision(),
         CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
@@ -1422,13 +1510,15 @@ fn same_subject_keeps_explicit_ids_independent() {
         CoreDecision::NoMatch(NoMatchReason::IneligibleKind)
     );
     assert_eq!(accelerator_result.savings(), None);
+    Ok(())
 }
 
 #[test]
-fn conflicts_reject_the_whole_batch_and_reordering_is_deterministic() {
-    let first = firewall();
-    let mut conflict = firewall();
-    set_amount(&mut conflict, 101);
+fn conflicts_reject_the_whole_batch_and_reordering_is_deterministic() -> Result<(), Box<dyn Error>>
+{
+    let first = firewall()?;
+    let mut conflict = firewall()?;
+    set_amount(&mut conflict, 101)?;
     assert!(matches!(
         evaluate(&[first, conflict]),
         Err(BatchError::ConflictingEvidence {
@@ -1437,11 +1527,8 @@ fn conflicts_reject_the_whole_batch_and_reordering_is_deterministic() {
         })
     ));
 
-    let mut related_conflict = firewall();
-    related_conflict
-        .subject
-        .as_mut()
-        .unwrap()
+    let mut related_conflict = firewall()?;
+    required(related_conflict.subject.as_mut(), "fixture missing subject")?
         .related
         .firewall_id = Some("firewall-2");
     assert!(matches!(
@@ -1459,19 +1546,19 @@ fn conflicts_reject_the_whole_batch_and_reordering_is_deterministic() {
         })
     ));
 
-    let mut other = firewall();
+    let mut other = firewall()?;
     if let Some(subject) = &mut other.subject {
         subject.resource_id = "fw-endpoint-2";
     }
-    let forward = evaluate(&[first, other]).unwrap();
-    let reverse = evaluate(&[other, first]).unwrap();
+    let forward = evaluate(&[first, other])?;
+    let reverse = evaluate(&[other, first])?;
     assert_eq!(forward, reverse);
 
-    let mut repeated_source = firewall();
+    let mut repeated_source = firewall()?;
     repeated_source.observation = Some(ObservationEvidence::Rejected(
         ObservationRejection::InvalidSource,
     ));
-    let mut distinct_source = firewall();
+    let mut distinct_source = firewall()?;
     distinct_source.observation = Some(ObservationEvidence::Rejected(
         ObservationRejection::InvalidProvenance,
     ));
@@ -1480,12 +1567,13 @@ fn conflicts_reject_the_whole_batch_and_reordering_is_deterministic() {
         evaluate(&[repeated_source, distinct_source]),
         Err(BatchError::ConflictingEvidence { .. })
     ));
+    Ok(())
 }
 
 #[test]
-fn missing_sources_are_not_echoed_as_observed_evidence() {
+fn missing_sources_are_not_echoed_as_observed_evidence() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let mut input = evidence(policy);
+        let mut input = evidence(policy)?;
         input.observation = None;
         let result = assess(&input);
         assert_eq!(
@@ -1497,13 +1585,14 @@ fn missing_sources_are_not_echoed_as_observed_evidence() {
         assert_eq!(result.component(), None);
         assert_eq!(result.savings(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn empty_subject_fields_are_missing_not_deployed_identities() {
+fn empty_subject_fields_are_missing_not_deployed_identities() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
         for field in 0..3 {
-            let mut input = evidence(policy);
+            let mut input = evidence(policy)?;
             if let Some(subject) = &mut input.subject {
                 match field {
                     0 => subject.account = "",
@@ -1520,87 +1609,95 @@ fn empty_subject_fields_are_missing_not_deployed_identities() {
             assert_eq!(result.savings(), None);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn adverse_input_immediately_clears_success_and_recovery_is_fresh() {
+fn adverse_input_immediately_clears_success_and_recovery_is_fresh() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let valid = evidence(policy);
-        let published = evaluate(&[valid]).unwrap();
+        let valid = evidence(policy)?;
+        let published = evaluate(&[valid])?;
+        let published_result = at(&published, 0)?;
         assert_eq!(published.len(), 1);
         assert_eq!(
-            published[0].savings(),
+            published_result.savings(),
             (policy.id == CheckId::Accelerator).then_some(100)
         );
-        let restore = || {
-            let recovered = evaluate(&[valid]).unwrap();
+        let restore = || -> Result<(), Box<dyn Error>> {
+            let recovered = evaluate(&[valid])?;
             assert_eq!(recovered, published);
+            Ok(())
         };
 
         let mut missing_subject = valid;
         missing_subject.subject = None;
-        let unknown = evaluate(&[missing_subject]).unwrap();
+        let unknown = evaluate(&[missing_subject])?;
+        let unknown_result = at(&unknown, 0)?;
         assert_eq!(
-            unknown[0].decision(),
+            unknown_result.decision(),
             CoreDecision::NotAssessed(NotAssessedReason::MissingSubject)
         );
-        assert_eq!(unknown[0].component(), None);
-        assert_eq!(unknown[0].savings(), None);
-        restore();
+        assert_eq!(unknown_result.component(), None);
+        assert_eq!(unknown_result.savings(), None);
+        restore()?;
 
         let mut removed = valid;
         removed.interval = None;
-        let adverse = evaluate(&[removed]).unwrap();
+        let adverse = evaluate(&[removed])?;
+        let adverse_result = at(&adverse, 0)?;
         assert_eq!(
-            adverse[0].decision(),
+            adverse_result.decision(),
             if policy.id == CheckId::FirewallEndpoint {
                 CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
             } else {
                 CoreDecision::NotAssessed(NotAssessedReason::MissingInterval)
             }
         );
-        assert_eq!(adverse[0].component(), None);
-        assert_eq!(adverse[0].savings(), None);
-        restore();
+        assert_eq!(adverse_result.component(), None);
+        assert_eq!(adverse_result.savings(), None);
+        restore()?;
 
         let mut missing_scope = valid;
         missing_scope.observation = Some(ObservationEvidence::Rejected(
             ObservationRejection::MissingScope,
         ));
-        let unknown_scope = evaluate(&[missing_scope]).unwrap();
+        let unknown_scope = evaluate(&[missing_scope])?;
+        let unknown_scope_result = at(&unknown_scope, 0)?;
         assert_eq!(
-            unknown_scope[0].decision(),
+            unknown_scope_result.decision(),
             CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
-        assert_eq!(unknown_scope[0].component(), None);
-        assert_eq!(unknown_scope[0].savings(), None);
-        restore();
+        assert_eq!(unknown_scope_result.component(), None);
+        assert_eq!(unknown_scope_result.savings(), None);
+        restore()?;
 
         let mut active = valid;
-        apply(policy, Active, &mut active);
-        let counterexample = evaluate(&[active]).unwrap();
+        apply(policy, Active, &mut active)?;
+        let counterexample = evaluate(&[active])?;
+        let counterexample_result = at(&counterexample, 0)?;
         assert_eq!(
-            counterexample[0].decision(),
+            counterexample_result.decision(),
             if policy.id == CheckId::FirewallEndpoint {
                 CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
             } else {
                 CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
             }
         );
-        assert_eq!(counterexample[0].component(), None);
-        assert_eq!(counterexample[0].savings(), None);
-        restore();
+        assert_eq!(counterexample_result.component(), None);
+        assert_eq!(counterexample_result.savings(), None);
+        restore()?;
     }
+    Ok(())
 }
 
 #[test]
-fn protection_and_retention_block_only_cleanup_guidance() {
+fn protection_and_retention_block_only_cleanup_guidance() -> Result<(), Box<dyn Error>> {
     for (protection, block) in [
         (Protection::Protected, ProtectionBlock::Protected),
         (Protection::Retained, ProtectionBlock::Retained),
     ] {
         for policy in POLICIES {
-            let mut input = evidence(policy);
+            let mut input = evidence(policy)?;
             input.protection = Some(protection);
             let result = assess(&input);
             assert_eq!(
@@ -1626,7 +1723,7 @@ fn protection_and_retention_block_only_cleanup_guidance() {
         }
     }
     for policy in POLICIES {
-        let mut input = evidence(policy);
+        let mut input = evidence(policy)?;
         input.protection = Some(Protection::Unknown);
         let result = assess(&input);
         assert_eq!(
@@ -1641,15 +1738,16 @@ fn protection_and_retention_block_only_cleanup_guidance() {
         assert_eq!(result.component(), None);
         assert_eq!(result.savings(), None);
     }
-    let mut input = firewall();
+    let mut input = firewall()?;
     input.protection = Some(Protection::Unprotected);
     assert_eq!(assess(&input).cleanup_guidance(), CleanupGuidance::Withheld);
+    Ok(())
 }
 
 #[test]
-fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
+fn invalid_prices_overflow_and_inexact_amounts_never_publish() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let mut overflow = evidence(policy);
+        let mut overflow = evidence(policy)?;
         rebuild_price(
             &mut overflow,
             i128::MAX,
@@ -1657,7 +1755,7 @@ fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
             Unit::Hours,
             Unit::Hours,
             "2025-12-31",
-        );
+        )?;
         assert_eq!(
             assess(&overflow).decision(),
             if policy.id == CheckId::FirewallEndpoint {
@@ -1667,8 +1765,8 @@ fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
             }
         );
 
-        let mut inexact = evidence(policy);
-        rebuild_price(&mut inexact, 1, 1, Unit::Hours, Unit::Hours, "2025-12-31");
+        let mut inexact = evidence(policy)?;
+        rebuild_price(&mut inexact, 1, 1, Unit::Hours, Unit::Hours, "2025-12-31")?;
         let result = assess(&inexact);
         assert_eq!(
             result.decision(),
@@ -1681,14 +1779,15 @@ fn invalid_prices_overflow_and_inexact_amounts_never_publish() {
         assert_eq!(result.component(), None);
         assert_eq!(result.savings(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn forged_detached_and_stale_records_never_publish() {
+fn forged_detached_and_stale_records_never_publish() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let valid = evidence(policy);
-        let subject = valid.subject.unwrap();
-        let interval = valid.interval.unwrap();
+        let valid = evidence(policy)?;
+        let subject = required(valid.subject, "fixture missing subject")?;
+        let interval = required(valid.interval, "fixture missing interval")?;
 
         let mut forged = valid;
         forged.observation = Some(observation_with(
@@ -1699,7 +1798,7 @@ fn forged_detached_and_stale_records_never_publish() {
             7,
             false,
             true,
-        ));
+        )?);
         assert_eq!(
             assess(&forged).decision(),
             CoreDecision::NotAssessed(NotAssessedReason::InvalidProvenance)
@@ -1723,7 +1822,7 @@ fn forged_detached_and_stale_records_never_publish() {
         };
         let mut detached_price = valid;
         detached_price.subject = Some(detached_subject);
-        detached_price.observation = Some(observation(policy, detached_subject, interval));
+        detached_price.observation = Some(observation(policy, detached_subject, interval)?);
         assert_eq!(
             assess(&detached_price).decision(),
             if policy.id == CheckId::FirewallEndpoint {
@@ -1742,7 +1841,7 @@ fn forged_detached_and_stale_records_never_publish() {
             Unit::Hours,
             Unit::Hours,
             "2026-01-02",
-        );
+        )?;
         assert_eq!(
             assess(&stale).decision(),
             if policy.id == CheckId::FirewallEndpoint {
@@ -1790,15 +1889,16 @@ fn forged_detached_and_stale_records_never_publish() {
         );
         assert_eq!(assess(&wrong_service).savings(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn ec2_scope_service_is_validated_per_operation() {
+fn ec2_scope_service_is_validated_per_operation() -> Result<(), Box<dyn Error>> {
     let policy = FIREWALL_POLICY;
     let subject = subject(policy);
     let interval = interval(policy);
     assert!(matches!(
-        observation(policy, subject, interval),
+        observation(policy, subject, interval)?,
         ObservationEvidence::Bound(_)
     ));
 
@@ -1816,29 +1916,30 @@ fn ec2_scope_service_is_validated_per_operation() {
             kind: None,
             id: None,
         }),
-    );
+    )?;
     assert_eq!(
         wrong,
         ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
     );
-    let mut input = evidence(policy);
+    let mut input = evidence(policy)?;
     input.observation = Some(wrong);
     assert_eq!(
         assess(&input).decision(),
         CoreDecision::NotAssessed(NotAssessedReason::InvalidSource)
     );
     assert_eq!(assess(&input).savings(), None);
+    Ok(())
 }
 
 #[test]
-fn operation_parent_types_and_related_ids_are_enforced() {
+fn operation_parent_types_and_related_ids_are_enforced() -> Result<(), Box<dyn Error>> {
     let empty_accelerator = subject(ACCELERATOR_POLICY);
     assert!(matches!(
         observation(
             ACCELERATOR_POLICY,
             empty_accelerator,
             interval(ACCELERATOR_POLICY)
-        ),
+        )?,
         ObservationEvidence::Bound(_)
     ));
     let present_accelerator = present_accelerator_subject();
@@ -1847,7 +1948,7 @@ fn operation_parent_types_and_related_ids_are_enforced() {
             ACCELERATOR_POLICY,
             present_accelerator,
             interval(ACCELERATOR_POLICY)
-        ),
+        )?,
         ObservationEvidence::Bound(_)
     ));
 
@@ -1933,36 +2034,38 @@ fn operation_parent_types_and_related_ids_are_enforced() {
                 kind: Some(kind),
                 id: Some(id),
             }),
-        );
+        )?;
         assert_eq!(
             wrong,
             ObservationEvidence::Rejected(ObservationRejection::InvalidSource),
             "{operation}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn missing_firewall_related_links_are_invalid() {
+fn missing_firewall_related_links_are_invalid() -> Result<(), Box<dyn Error>> {
     for operation in ["ListFirewalls", "DescribeVpcEndpoints"] {
         let mut subject = subject(FIREWALL_POLICY);
         match operation {
             "ListFirewalls" => subject.related.firewall_id = None,
             "DescribeVpcEndpoints" => subject.related.vpc_endpoint_id = None,
-            _ => unreachable!(),
+            _ => return Err(std::io::Error::other("unexpected fixture operation").into()),
         }
-        let wrong = observation(FIREWALL_POLICY, subject, interval(FIREWALL_POLICY));
+        let wrong = observation(FIREWALL_POLICY, subject, interval(FIREWALL_POLICY))?;
         assert_eq!(
             wrong,
             ObservationEvidence::Rejected(ObservationRejection::InvalidSource),
             "{operation}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn complete_firewall_scope_without_bound_response_is_unknown() {
-    let input = firewall();
+fn complete_firewall_scope_without_bound_response_is_unknown() -> Result<(), Box<dyn Error>> {
+    let input = firewall()?;
     let result = assess(&input);
     assert_eq!(
         result.signal(),
@@ -1978,24 +2081,26 @@ fn complete_firewall_scope_without_bound_response_is_unknown() {
 
     let partial = observation_with_service_override(
         FIREWALL_POLICY,
-        input.subject.unwrap(),
+        required(input.subject, "fixture missing subject")?,
         interval(FIREWALL_POLICY),
         ScopeOutcome::Partial,
         7,
         false,
         false,
         None,
-    );
+    )?;
     let mut incomplete = input;
     incomplete.observation = Some(partial);
     assert_eq!(assess(&incomplete).component(), None);
     assert_eq!(assess(&incomplete).savings(), None);
+    Ok(())
 }
 
 #[test]
-fn complete_empty_accelerator_inventory_is_eligible_without_child_ids() {
-    let input = accelerator();
-    let subject = input.subject.unwrap();
+fn complete_empty_accelerator_inventory_is_eligible_without_child_ids() -> Result<(), Box<dyn Error>>
+{
+    let input = accelerator()?;
+    let subject = required(input.subject, "fixture missing subject")?;
     assert_eq!(subject.related.listener_id, None);
     assert_eq!(subject.related.endpoint_group_id, None);
     assert!(matches!(
@@ -2003,13 +2108,22 @@ fn complete_empty_accelerator_inventory_is_eligible_without_child_ids() {
         Some(ObservationEvidence::Bound(_))
     ));
     let assessment = assess(&input);
-    assert_eq!(assessment.sources(), &ACCELERATOR_POLICY.sources()[..3]);
+    let actual_sources = assessment
+        .sources()
+        .get(..3)
+        .ok_or_else(|| std::io::Error::other("assessment missing required sources"))?;
+    let expected_sources = ACCELERATOR_POLICY
+        .sources()
+        .get(..3)
+        .ok_or_else(|| std::io::Error::other("policy missing required sources"))?;
+    assert_eq!(actual_sources, expected_sources);
     assert_eq!(assessment.decision(), CoreDecision::Priced { amount: 100 });
     assert_eq!(assessment.savings(), Some(100));
+    Ok(())
 }
 
 #[test]
-fn endpoint_group_evidence_requires_an_actual_listener() {
+fn endpoint_group_evidence_requires_an_actual_listener() -> Result<(), Box<dyn Error>> {
     let subject = subject(ACCELERATOR_POLICY);
     let interval = interval(ACCELERATOR_POLICY);
     let injected = observation_with_service_override(
@@ -2026,7 +2140,7 @@ fn endpoint_group_evidence_requires_an_actual_listener() {
             kind: Some("AWS::GlobalAccelerator::Listener"),
             id: Some("listener-1"),
         }),
-    );
+    )?;
     assert_eq!(
         injected,
         ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
@@ -2035,18 +2149,19 @@ fn endpoint_group_evidence_requires_an_actual_listener() {
     let mut orphaned = subject;
     orphaned.related.endpoint_group_id = Some("endpoint-group-1");
     assert_eq!(
-        observation(ACCELERATOR_POLICY, orphaned, interval),
+        observation(ACCELERATOR_POLICY, orphaned, interval)?,
         ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
     );
+    Ok(())
 }
 
 #[test]
-fn complete_present_accelerator_path_rejects_asserted_unused() {
-    let mut input = accelerator();
+fn complete_present_accelerator_path_rejects_asserted_unused() -> Result<(), Box<dyn Error>> {
+    let mut input = accelerator()?;
     let subject = present_accelerator_subject();
     let interval = interval(ACCELERATOR_POLICY);
     input.subject = Some(subject);
-    input.observation = Some(observation(ACCELERATOR_POLICY, subject, interval));
+    input.observation = Some(observation(ACCELERATOR_POLICY, subject, interval)?);
     input.price = Some(price(ACCELERATOR_POLICY, subject, interval, 100));
     input.signal = Some(Signal::Accelerator(AcceleratorState::Unused));
     let assessment = assess(&input);
@@ -2056,13 +2171,14 @@ fn complete_present_accelerator_path_rejects_asserted_unused() {
         CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
     assert_eq!(assessment.savings(), None);
+    Ok(())
 }
 
 #[test]
-fn observation_identity_includes_related_resources() {
+fn observation_identity_includes_related_resources() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
-        let mut input = evidence(policy);
-        let mut changed = input.subject.unwrap();
+        let mut input = evidence(policy)?;
+        let mut changed = required(input.subject, "fixture missing subject")?;
         match policy.id {
             CheckId::FirewallEndpoint => changed.related.firewall_id = Some("firewall-2"),
             CheckId::Accelerator => changed.related.listener_id = Some("listener-2"),
@@ -2074,37 +2190,44 @@ fn observation_identity_includes_related_resources() {
         );
         assert_eq!(assess(&input).savings(), None);
     }
+    Ok(())
 }
 
 #[test]
-fn batch_publishes_unknown_and_no_match_and_rejects_oversized_inputs() {
-    let mut missing = firewall();
+fn batch_publishes_unknown_and_no_match_and_rejects_oversized_inputs() -> Result<(), Box<dyn Error>>
+{
+    let mut missing = firewall()?;
     missing.subject = None;
-    let unknown = evaluate(&[missing]).unwrap();
+    let unknown = evaluate(&[missing])?;
+    let unknown_result = at(&unknown, 0)?;
     assert_eq!(unknown.len(), 1);
     assert_eq!(
-        unknown[0].decision(),
+        unknown_result.decision(),
         CoreDecision::NotAssessed(NotAssessedReason::MissingSubject)
     );
-    assert_eq!(unknown[0].savings(), None);
+    assert_eq!(unknown_result.savings(), None);
 
-    let mut unsupported = firewall();
+    let mut unsupported = firewall()?;
     if let Some(subject) = &mut unsupported.subject {
         subject.kind = NetworkKind::Other;
     }
-    let no_match = evaluate(&[unsupported]).unwrap();
+    let no_match = evaluate(&[unsupported])?;
+    let no_match_result = at(&no_match, 0)?;
     assert_eq!(
-        no_match[0].decision(),
+        no_match_result.decision(),
         CoreDecision::NoMatch(NoMatchReason::IneligibleKind)
     );
-    assert_eq!(no_match[0].savings(), None);
+    assert_eq!(no_match_result.savings(), None);
 
-    let rows = vec![firewall(); MAX_BATCH_EVIDENCE + 1];
+    let fixture = firewall()?;
+    let rows = vec![fixture; MAX_BATCH_EVIDENCE + 1];
     assert_eq!(evaluate(&rows), Err(BatchError::TooManyEvidence));
+    Ok(())
 }
 
 #[test]
-fn policy_table_binds_kind_source_units_lookback_exclusions_and_remediation() {
+fn policy_table_binds_kind_source_units_lookback_exclusions_and_remediation()
+-> Result<(), Box<dyn Error>> {
     assert_ne!(
         FIREWALL_POLICY.id.stable_id(),
         ACCELERATOR_POLICY.id.stable_id()
@@ -2122,10 +2245,12 @@ fn policy_table_binds_kind_source_units_lookback_exclusions_and_remediation() {
     }
     assert_eq!(FIREWALL_POLICY.lookback_ms, 86_400_000);
     assert_eq!(ACCELERATOR_POLICY.lookback_ms, 604_800_000);
+    Ok(())
 }
 
 #[test]
-fn core_distinguishes_missing_amount_negative_amount_and_credible_zero() {
+fn core_distinguishes_missing_amount_negative_amount_and_credible_zero()
+-> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
         assert_eq!(
             finish(policy, PriceState::Valid, None),
@@ -2145,4 +2270,5 @@ fn core_distinguishes_missing_amount_negative_amount_and_credible_zero() {
             None
         );
     }
+    Ok(())
 }
