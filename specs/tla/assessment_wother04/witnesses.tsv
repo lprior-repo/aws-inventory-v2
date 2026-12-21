@@ -1,6 +1,6 @@
 AssessmentWother04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWother04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWother04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-# Edge witness: terminal exact-threshold state is reachable and distinct.
-# Failure witness: recovery after missing-hours and missing-period steps is reached; invalid evidence does not publish.
-# Happy witness: the stable public assessment is reached.
+# Edge witness: terminal exact-threshold state publishes an aligned amount.
+# Failure witness: unaligned and invalid results do not publish; aligned recovery does.
+# Happy witness: the stable public assessment publishes an aligned amount.

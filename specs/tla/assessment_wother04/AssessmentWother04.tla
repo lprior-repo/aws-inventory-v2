@@ -10,6 +10,8 @@ CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 \* Refinement: classify/check-specific priced quantity -> public Assessment; Evaluation history -> assess_other output;
 \* publication -> project_assessment_csv's existing SavingsRecommendationInput/encode_savings_csv path.
+\* Only positive u64-representable USD-micros amounts divisible by 10000 publish;
+\* an unaligned raw priced result remains an assessment with empty publication.
 
 Checks == {"idle-workspace", "unused-directory"}
 WorkspaceStates == {"stopped", "running", "unknown"}
@@ -30,6 +32,7 @@ MissingPeriod == -1
 \* without imposing an artificial savings cap or enumerating the i128 range.
 I128Min == -170141183460469231731687303715884105728
 I128Max == 170141183460469231731687303715884105727
+U64Max == 18446744073709551615
 RepresentableI128(value) == value >= I128Min /\ value <= I128Max
 RateDomain == {MissingRate, InvalidRate, 0, 25, 40, 1000, 1500, 10000, I128Max}
 DaysDomain == {MissingDays, InvalidDays} \cup 0..60
@@ -71,6 +74,7 @@ MissingSourceRates == [FullRates EXCEPT !.source_sha = ""]
 WrongAccountScopeRates == [FullRates EXCEPT !.price_scope = "other-account-region"]
 UnresolvedRates == [FullRates EXCEPT !.quote_resolved = FALSE]
 FullRates == Rates(40, 25, 1500)
+PublishableRates == Rates(40, 1000, 1500)
 NoHoursRates == Rates(MissingRate, 25, 1500)
 NoFeeRates == Rates(40, 25, MissingRate)
 MismatchedEditionRates == [Rates(40, 25, 1500) EXCEPT !.edition = "simple-ad"]
@@ -139,6 +143,11 @@ WrongAccountScopeInput ==
 IdlePricedInput ==
     Input("idle-workspace",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+PublishableInput ==
+    Input("idle-workspace",
+          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), PublishableRates)
+PublishableExactWindowInput ==
+    [PublishableInput EXCEPT !.evidence.days = IdleThreshold]
 DirectoryMissingEditionOfferInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 45, 0, FALSE, "directory-scope"), FullRates)
@@ -237,7 +246,8 @@ ZeroPeriodInput ==
         EXCEPT !.period = 0]
 AllInputs == {
     MissingPriceScopeInput, MissingPricingDateInput, MissingQuoteSourceDateInput,
-    IdlePricedInput,     DirectoryMissingEditionOfferInput, UnresolvedQuoteInput, WrongCurrencyInput, StaleQuoteInput,
+    IdlePricedInput, PublishableInput, PublishableExactWindowInput,
+    DirectoryMissingEditionOfferInput, UnresolvedQuoteInput, WrongCurrencyInput, StaleQuoteInput,
     WrongUnitInput, WrongServiceInput, WrongQuantityScopeInput, WrongQuotePeriodInput, WrongFeeUnitInput, WrongQuoteAsOfInput,
     StaleEffectiveQuoteInput, FutureSourceQuoteInput,
     WrongPriceScopeInput, MissingSourceInput, WrongAccountScopeInput, RunningWorkspaceInput,
@@ -379,6 +389,15 @@ Result(input) ==
      remediation |-> PricedRemediation(input),
      input |-> input]
 
+PublicationAllowed(result) ==
+    /\ result.classification = "priced"
+    /\ result.savings > 0
+    /\ result.savings <= U64Max
+    /\ result.savings \mod 10000 = 0
+
+PublishedSavings(result) ==
+    IF PublicationAllowed(result) THEN <<result.savings>> ELSE <<>>
+
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> NoSavings,
@@ -388,11 +407,11 @@ NoResult ==
                      Rates(MissingRate, MissingRate, MissingRate))]
 
 Calls ==
-    CASE Scenario = "happy" -> <<IdlePricedInput, IdlePricedInput>>
+    CASE Scenario = "happy" -> <<PublishableInput, PublishableInput>>
       [] Scenario = "failure" ->
            <<IdlePricedInput, NoHoursInput, MissingPeriodInput,
-             DirectoryAfterPricedWorkspaceInput, IdlePricedInput>>
-      [] Scenario = "edge" -> <<ExactWindowInput>>
+             DirectoryAfterPricedWorkspaceInput, PublishableInput>>
+      [] Scenario = "edge" -> <<PublishableExactWindowInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -424,11 +443,8 @@ Consume ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(public_result.input)
        IN /\ consumer_result' = result
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
-          /\ publication_history' = Append(publication_history,
-                IF result.classification = "priced" THEN <<result.savings>> ELSE <<>>)
+          /\ publication' = PublishedSavings(result)
+          /\ publication_history' = Append(publication_history, PublishedSavings(result))
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -615,8 +631,7 @@ HistoryMatchesCalls ==
           IF phase = "ready" THEN call - 1 ELSE
           IF phase = "consume" THEN call - 1 ELSE call)
     /\ \A i \in 1..Len(publication_history) :
-          publication_history[i] = IF Result(Calls[i]).classification = "priced"
-                                   THEN <<Result(Calls[i]).savings>> ELSE <<>>
+          publication_history[i] = PublishedSavings(Result(Calls[i]))
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
@@ -633,23 +648,29 @@ NoUnverifiedPublication ==
     /\ (consumer_result.savings # NoSavings => consumer_result.classification = "priced")
     /\ (consumer_result.classification = "not-eligible" => publication = <<>>)
     /\ (consumer_result.classification = "below-threshold" => publication = <<>>)
-    /\ (consumer_result.classification = "priced" => publication = <<consumer_result.savings>>)
+    /\ (PublicationAllowed(consumer_result) => publication = <<consumer_result.savings>>)
+    /\ (~PublicationAllowed(consumer_result) => publication = <<>>)
     /\ (consumer_result = NoResult => publication = <<>>)
+    /\ ~PublicationAllowed(Result(IdlePricedInput))
+    /\ PublishedSavings(Result(IdlePricedInput)) = <<>>
+    /\ PublicationAllowed(Result(PublishableInput))
+    /\ PublishedSavings(Result(PublishableInput)) = <<40000>>
+    /\ PublicationAllowed(Result(PublishableExactWindowInput))
 
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(IdlePricedInput)
-    /\ history[2] = Result(IdlePricedInput)
+    /\ history[1] = Result(PublishableInput)
+    /\ history[2] = Result(PublishableInput)
     /\ history[1] = history[2]
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1000
+    /\ history[1].savings = 40000
     /\ history[1].remediation = "stop-workspace"
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<1000>>
+    /\ publication = <<40000>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -670,31 +691,31 @@ FailureWitness ==
     /\ history[4].classification = "not-assessed"
     /\ history[4].savings = NoSavings
     /\ history[4] # history[1]
-    /\ history[5] = Result(IdlePricedInput)
-    /\ history[5] = history[1]
+    /\ history[5] = Result(PublishableInput)
+    /\ history[5] # history[1]
     /\ public_result = history[5]
     /\ consumer_result = history[5]
-    /\ publication = <<1000>>
+    /\ publication = <<40000>>
     /\ publication # <<>>
-    /\ publication_history = <<<<1000>>, <<>>, <<>>, <<>>, <<1000>>>>
-    /\ publication_history[1] = <<1000>>
+    /\ publication_history = <<PublishedSavings(Result(IdlePricedInput)), <<>>, <<>>, <<>>, PublishedSavings(Result(PublishableInput))>>
+    /\ publication_history[1] = <<>>
     /\ publication_history[2] = <<>>
     /\ publication_history[3] = <<>>
     /\ publication_history[4] = <<>>
-    /\ publication_history[5] = <<1000>>
+    /\ publication_history[5] = <<40000>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
-    /\ history[1] = Result(ExactWindowInput)
+    /\ history[1] = Result(PublishableExactWindowInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1000
-    /\ ExactWindowInput.evidence.days = IdleThreshold
+    /\ history[1].savings = 40000
+    /\ PublishableExactWindowInput.evidence.days = IdleThreshold
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<1000>>
+    /\ publication = <<40000>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
