@@ -1434,9 +1434,10 @@ proptest! {
     fn public_batch_consumes_and_publishes_once_per_policy_id_and_subject(
         duplicates in prop::collection::vec((any::<bool>(), 0_u8..4), 0..=16)
     ) {
-        use std::collections::BTreeSet;
+        use std::collections::{BTreeMap, BTreeSet};
 
-        let mut keys = BTreeSet::new();
+        let resource_ids = [RESOURCE, OTHER_RESOURCE, "tg-0abc125", "tg-0abc126"];
+        let mut expected_requests = BTreeMap::new();
         let mut inputs = vec![(false, 0_u8), (true, 0_u8)];
         inputs.extend(duplicates);
         let mut requests = Vec::with_capacity(inputs.len());
@@ -1449,25 +1450,45 @@ proptest! {
                 target(24 * SCALE)
             };
             let subject_id = 10_000 + u64::from(subject_index);
-            request.evidence.subject.as_mut().unwrap().id = subject_id;
-            keys.insert((request.check, subject_id));
+            let resource_id = resource_ids[usize::from(subject_index)];
+            let subject = request.evidence.subject.as_mut().unwrap();
+            subject.id = subject_id;
+            subject.resource = resource_identity(resource_id);
+            expected_requests.insert((request.check, subject_id), (request, resource_id));
             prices.push(Some(price(request, SCALE)));
             requests.push(request);
             contexts.push(PublicationContext {
                 account: ACCOUNT,
                 region: REGION,
-                resource_id: RESOURCE,
+                resource_id,
                 evidence_reference: evidence_reference(),
             });
         }
 
         let result = consume_batch_and_publish(&requests, &prices, &contexts).unwrap();
-        prop_assert_eq!(result.assessments.len(), keys.len());
-        prop_assert_eq!(result.publications.len(), keys.len());
+        prop_assert_eq!(result.assessments.len(), expected_requests.len());
+        prop_assert_eq!(result.publications.len(), expected_requests.len());
         let observed: BTreeSet<_> = result.assessments.iter().map(|assessment| {
             (assessment.id, assessment.subject.unwrap().id)
         }).collect();
-        prop_assert_eq!(observed, keys);
+        prop_assert_eq!(observed, expected_requests.keys().copied().collect());
+        let actual_finding_ids: BTreeSet<_> = result.publications.iter()
+            .map(|publication| publication.finding_id)
+            .collect();
+        let expected_finding_ids: BTreeSet<_> = expected_requests.values()
+            .map(|(request, resource_id)| {
+                consume_and_publish(
+                    *request,
+                    Some(price(*request, SCALE)),
+                    ACCOUNT,
+                    REGION,
+                    resource_id,
+                    evidence_reference(),
+                ).unwrap().finding_id
+            })
+            .collect();
+        prop_assert_eq!(actual_finding_ids.len(), expected_requests.len());
+        prop_assert_eq!(actual_finding_ids, expected_finding_ids);
         for assessment in &result.assessments {
             prop_assert!(matches!(
                 assessment.decision,
