@@ -535,7 +535,7 @@ fn negative_quantities_are_invalid_not_priced() {
 fn observation_interval_below_minimum_is_not_assessed_for_both_checks() {
     let short_idle = EndpointEvidence {
         lookback_minutes: Some(MIN_LOOKBACK_MINUTES - 1),
-        ..evidence(Some(0), 168, 2)
+        ..evidence(Some(0), 167, 2)
     };
     let idle = classify(
         CheckId::IdleEndpoint,
@@ -549,7 +549,7 @@ fn observation_interval_below_minimum_is_not_assessed_for_both_checks() {
     );
     let short_oversized = EndpointEvidence {
         lookback_minutes: Some(MIN_LOOKBACK_MINUTES - 1),
-        ..evidence(Some(5), 168, 3)
+        ..evidence(Some(5), 167, 3)
     };
     let oversized = classify(
         CheckId::OversizedInferenceMinimum,

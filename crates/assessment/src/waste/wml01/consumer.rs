@@ -352,6 +352,11 @@ mod tests {
             Err(ProjectionError::MissingAuthoritativeEvidence),
         );
         let cross_check_evidence = EndpointEvidence {
+            invocations_per_minute: Some(0),
+            deployed_instances: Some(3),
+            ..evidence
+        };
+        let priced_oversized_evidence = EndpointEvidence {
             invocations_per_minute: Some(5),
             deployed_instances: Some(3),
             ..evidence
@@ -593,7 +598,7 @@ mod tests {
                     (
                         CheckId::OversizedInferenceMinimum,
                         oversized,
-                        cross_check_evidence,
+                        priced_oversized_evidence,
                         super::super::decision::RateQuote::unbound(Some(1_000)),
                         336_000,
                     ),

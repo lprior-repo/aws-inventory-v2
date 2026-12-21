@@ -1,5 +1,3 @@
-use std::error::Error;
-
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -185,18 +183,19 @@ fn public_classifier_isolates_ids_and_preserves_recovery() {
 }
 
 #[test]
-fn public_projection_rejects_reachable_overflow_without_partial_publication()
--> Result<(), Box<dyn Error>> {
-    let account = AccountId::parse("123456789012")?;
+fn public_projection_rejects_reachable_overflow_without_partial_publication() {
+    let account = AccountId::parse("123456789012").expect("valid account fixture");
     let key = ResourceKey {
         account,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse(ELIGIBLE_KIND)?,
-        id: ResourceId::parse("ep-0abc1234")?,
+        region: Region::parse("us-east-1").expect("valid region fixture"),
+        kind: Kind::parse(ELIGIBLE_KIND).expect("valid endpoint kind fixture"),
+        id: ResourceId::parse("ep-0abc1234").expect("valid endpoint id fixture"),
     };
     let source = b"cloudwatch://invocations";
-    let idle_finding = finding(CheckId::IdleEndpoint, [17; 32])?;
-    let oversized_finding = finding(CheckId::OversizedInferenceMinimum, [18; 32])?;
+    let idle_finding =
+        finding(CheckId::IdleEndpoint, [17; 32]).expect("valid idle finding fixture");
+    let oversized_finding = finding(CheckId::OversizedInferenceMinimum, [18; 32])
+        .expect("valid oversized finding fixture");
     let coverage = [ResourceCoverageEvidence::new(
         &key,
         Eligibility::Eligible,
@@ -206,38 +205,40 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
     let findings = [&idle_finding, &oversized_finding];
     let source_links = [(&key, source.as_slice())];
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "wml01",
-        status: SectionStatus::Complete,
-        findings: &findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    })?;
+    builder
+        .add_section(SectionInput {
+            id: "wml01",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })
+        .expect("valid assessment view fixture");
     let view = builder.finish();
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let safe = share_view(&view, &policy)?;
+    let safe = share_view(&view, &policy).expect("valid share-safe view fixture");
     let current = view
         .findings()
         .find(|candidate| candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id())
-        .ok_or("idle fixture finding absent")?;
+        .expect("idle fixture finding present");
     let oversized = view
         .findings()
         .find(|candidate| {
             candidate.finding().rule_id() == CheckId::OversizedInferenceMinimum.finding_rule_id()
         })
-        .ok_or("oversized fixture finding absent")?;
+        .expect("oversized fixture finding present");
     let idle_valid = bound_evidence(current, 0, 168, 2);
     let oversized_valid = bound_evidence(oversized, 5, 168, 3);
     let rate = RateQuote::unbound(Some(RATE));
@@ -504,5 +505,4 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
         ),
         Err(ProjectionError::MissingAuthoritativeEvidence)
     );
-    Ok(())
 }

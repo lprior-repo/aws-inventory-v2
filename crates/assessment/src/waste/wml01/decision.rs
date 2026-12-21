@@ -551,7 +551,7 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
 ))]
 #[cfg_attr(flux, flux::sig(fn(instances: u64{instances > 0}) -> u64[instances - 1]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
-    instances - 1
+    instances.saturating_sub(1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -667,7 +667,7 @@ fn classify_oversized(e: &EndpointEvidence, rate: i128, threshold: i128) -> Clas
     }
     match e.deployed_instances {
         None => Classification::NotAssessed(NotAssessedReason::MissingInstanceCount),
-        Some(count) if count <= 1 => Classification::NotEligible,
+        Some(count) if !oversized_can_reduce(count) => Classification::NotEligible,
         Some(count) => match e.instance_hours_per_instance {
             None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
             Some(hours) => {
