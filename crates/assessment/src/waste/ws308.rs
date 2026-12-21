@@ -97,12 +97,13 @@ pub const POLICIES: [Policy; 5] = [
 #[cfg(not(inventory_verus))]
 impl CheckId {
     pub const fn policy(self) -> &'static Policy {
+        let [standard, one_zone, instant, flexible, deep] = &POLICIES;
         match self {
-            Self::StandardIaEarlyDelete => &POLICIES[0],
-            Self::OneZoneIaEarlyDelete => &POLICIES[1],
-            Self::GlacierInstantRetrievalEarlyDelete => &POLICIES[2],
-            Self::GlacierFlexibleRetrievalEarlyDelete => &POLICIES[3],
-            Self::GlacierDeepArchiveEarlyDelete => &POLICIES[4],
+            Self::StandardIaEarlyDelete => standard,
+            Self::OneZoneIaEarlyDelete => one_zone,
+            Self::GlacierInstantRetrievalEarlyDelete => instant,
+            Self::GlacierFlexibleRetrievalEarlyDelete => flexible,
+            Self::GlacierDeepArchiveEarlyDelete => deep,
         }
     }
 
@@ -349,15 +350,18 @@ pub fn assess_batch<'a>(
         let key = (observed.subject, id);
         if !observed.subject.is_empty() {
             if let Some(position) = seen.get(&key).copied() {
-                items[position].result =
-                    Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
+                let Some(item) = items.get_mut(position) else {
+                    return Err(BatchError::AllocationFailed);
+                };
+                item.result = Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
                 continue;
             }
         }
         let position = items.len();
+        let rate = rates.get(policy_index(id)).copied().flatten();
         items.push(BatchItem {
             check_id: Some(id),
-            result: assess(id, *observed, rates[policy_index(id)], currency),
+            result: assess(id, *observed, rate, currency),
         });
         if !observed.subject.is_empty() {
             seen.insert(key, position);
@@ -513,14 +517,14 @@ mod tests {
     use proptest::prelude::*;
 
     fn currency() -> Currency {
-        Currency::parse("USD").unwrap()
+        Currency::USD
     }
 
     fn rate() -> Rate {
         Rate::new(
             crate::prices::p01::Money::new(100, currency()),
             Unit::GBMonth,
-            PriceDate::new(2026, 1, 1).unwrap(),
+            PriceDate { year: 2026, month: 1, day: 1 },
         )
     }
 
@@ -539,7 +543,7 @@ mod tests {
         }
     }
 
-    fn indexed_s3_prices() -> crate::prices::p02::PriceIndex {
+    fn indexed_s3_prices() -> Option<crate::prices::p02::PriceIndex> {
         use crate::prices::p02::ingest_offer_file;
         use inventory_core::inventory::Region;
         use inventory_fleet_core::Partition;
@@ -602,13 +606,13 @@ mod tests {
             "products": products,
             "terms": {"OnDemand": sku_terms}
         }))
-        .expect("fixed price fixture serializes");
+        .ok()?;
         ingest_offer_file(
             Partition::Aws,
-            Region::parse("us-east-1").expect("fixed fixture region is valid"),
+            Region::parse("us-east-1").ok()?,
             &source,
         )
-        .expect("fixed price fixture indexes")
+        .ok()
     }
 
     #[test]
@@ -782,23 +786,23 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_evidence_is_not_double_counted_and_result_is_subject_bound() {
+    fn duplicate_evidence_is_not_double_counted_and_result_is_subject_bound() -> Result<(), BatchError> {
         let item = evidence(StorageKind::StandardIa);
-        let items = assess_batch(&[item, item], [Some(rate()); 5], currency()).unwrap();
+        let items = assess_batch(&[item, item], [Some(rate()); 5], currency())?;
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].check_id, Some(CheckId::StandardIaEarlyDelete));
-        assert_eq!(
-            items[0].result,
-            Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence)
-        );
-        let one = assess_batch(&[item], [Some(rate()); 5], currency()).unwrap();
+        assert!(matches!(items.first(), Some(BatchItem {
+            check_id: Some(CheckId::StandardIaEarlyDelete),
+            result: Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence),
+        })));
+        let one = assess_batch(&[item], [Some(rate()); 5], currency())?;
         assert!(matches!(
-            one[0].result,
-            Assessment::Cost(CostComponent {
+            one.first().map(|item| item.result),
+            Some(Assessment::Cost(CostComponent {
                 subject: "bucket-a/key-1/version-7",
                 ..
-            })
+            }))
         ));
+        Ok(())
     }
 
     proptest! {
@@ -813,7 +817,11 @@ mod tests {
             size_gib in 1_u64..=8,
             shortfall_thirds in 1_i64..=10,
         ) {
-            let price_index = indexed_s3_prices();
+            let Some(price_index) = indexed_s3_prices() else {
+                return Err(proptest::test_runner::TestCaseError::fail(
+                    "fixed S3 price fixture must index successfully",
+                ));
+            };
             for id in CheckId::ALL {
                 let kind = match id {
                     CheckId::StandardIaEarlyDelete => StorageKind::StandardIa,
@@ -834,24 +842,47 @@ mod tests {
                 item.stored_from_day = Some(20);
                 item.deleted_at_day = Some(deleted_at);
                 let indexed_rate = resolve_storage_rate(&price_index, id, deleted_at);
-                prop_assert!(indexed_rate.is_some(), "fixed indexed S3 rate resolves for {id:?}");
+                let Some(indexed_rate) = indexed_rate else {
+                    return Err(proptest::test_runner::TestCaseError::fail(format!(
+                        "fixed indexed S3 rate resolves for {id:?}"
+                    )));
+                };
                 let mut rates = [None; 5];
-                rates[policy_index(id)] = indexed_rate;
-                let batch = assess_batch(&[item], rates, currency())
-                    .expect("one bounded evidence item fits the public batch limit");
-                let report = assess_report(&[item], &price_index, deleted_at, currency())
-                    .expect("one bounded evidence item fits the public report limit");
+                let Some(rate_slot) = rates.get_mut(policy_index(id)) else {
+                    prop_assert!(false, "every policy has a rate slot");
+                    continue;
+                };
+                *rate_slot = Some(indexed_rate);
+                let Ok(batch) = assess_batch(&[item], rates, currency()) else {
+                    return Err(proptest::test_runner::TestCaseError::fail(
+                        "one bounded evidence item fits the public batch limit",
+                    ));
+                };
+                let Ok(report) = assess_report(&[item], &price_index, deleted_at, currency()) else {
+                    return Err(proptest::test_runner::TestCaseError::fail(
+                        "one bounded evidence item fits the public report limit",
+                    ));
+                };
                 prop_assert_eq!(report.len(), 1);
-                prop_assert_eq!(report[0].policy().id, id);
-                prop_assert!(report[0].binds_result());
-                prop_assert_eq!(report[0].subject(), item.subject);
-                prop_assert_eq!(report[0].evidence_reference(), item.evidence_reference);
-                let Assessment::Cost(report_cost) = report[0].result() else {
+                let Some(reported) = report.first() else {
+                    prop_assert!(false, "one report item exists");
+                    continue;
+                };
+                prop_assert_eq!(reported.policy().id, id);
+                prop_assert!(reported.binds_result());
+                prop_assert_eq!(reported.subject(), item.subject);
+                prop_assert_eq!(reported.evidence_reference(), item.evidence_reference);
+                let Assessment::Cost(report_cost) = reported.result() else {
                     prop_assert!(false, "public report did not retain the eligible cost for {id:?}");
                     continue;
                 };
+                let Ok(expected_days_short) = u32::try_from(days_short) else {
+                    return Err(proptest::test_runner::TestCaseError::fail(
+                        "bounded shortfall fits the report day field",
+                    ));
+                };
                 prop_assert_eq!(report_cost.check_id, id);
-                prop_assert_eq!(report_cost.days_short, u32::try_from(days_short).unwrap());
+                prop_assert_eq!(report_cost.days_short, expected_days_short);
                 prop_assert_eq!(
                     report_cost.quantity.amount().scaled_units(),
                     i128::from(size_gib) * i128::from(days_short) * 1_000_000_000 / 3
@@ -861,12 +892,16 @@ mod tests {
                     i128::from(size_gib) * i128::from(days_short) * 10 / 3
                 );
                 prop_assert_eq!(batch.len(), 1);
-                prop_assert_eq!(batch[0].check_id, Some(id));
-                let Assessment::Cost(cost) = batch[0].result else {
+                let Some(batch_item) = batch.first() else {
+                    prop_assert!(false, "one batch item exists");
+                    continue;
+                };
+                prop_assert_eq!(batch_item.check_id, Some(id));
+                let Assessment::Cost(cost) = batch_item.result else {
                     prop_assert!(
                         false,
                         "eligible bounded input was not priced for {id:?}: {:?}",
-                        batch[0].result
+                        batch_item.result
                     );
                     continue;
                 };
@@ -875,7 +910,7 @@ mod tests {
                 let expected_amount_scaled =
                     i128::from(size_gib) * i128::from(days_short) * 10 / 3;
                 prop_assert_eq!(cost.check_id, id);
-                prop_assert_eq!(cost.days_short, u32::try_from(days_short).unwrap());
+                prop_assert_eq!(cost.days_short, expected_days_short);
                 prop_assert_eq!(
                     cost.quantity.amount().scaled_units(),
                     expected_quantity_scaled
