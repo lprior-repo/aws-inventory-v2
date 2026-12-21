@@ -47,6 +47,7 @@ Evidence(ws, dir, days, deps, locked, scope) ==
 
 Rates(hours, hourly, fee) ==
     [hours |-> hours, hourly |-> hourly, fee |-> fee,
+     fee_edition_bound |-> FALSE,
      edition |-> "microsoft-ad",
      quote_resolved |-> TRUE, source_sha |-> "sha256:published-index",
      source_date |-> 110, effective_date |-> 100, currency |-> "USD",
@@ -138,9 +139,13 @@ WrongAccountScopeInput ==
 IdlePricedInput ==
     Input("idle-workspace",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
-DirectoryPricedInput ==
+DirectoryMissingEditionOfferInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 45, 0, FALSE, "directory-scope"), FullRates)
+DirectoryRetentionLockedInput ==
+    Input("unused-directory",
+          Evidence("stopped", "active", 45, 0, TRUE, "directory-scope"), FullRates)
+DirectoryAfterPricedWorkspaceInput == DirectoryMissingEditionOfferInput
 DirectoryMismatchedEditionInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 45, 0, FALSE, "directory-scope"),
@@ -232,13 +237,13 @@ ZeroPeriodInput ==
         EXCEPT !.period = 0]
 AllInputs == {
     MissingPriceScopeInput, MissingPricingDateInput, MissingQuoteSourceDateInput,
-    IdlePricedInput,     DirectoryPricedInput, UnresolvedQuoteInput, WrongCurrencyInput, StaleQuoteInput,
+    IdlePricedInput,     DirectoryMissingEditionOfferInput, UnresolvedQuoteInput, WrongCurrencyInput, StaleQuoteInput,
     WrongUnitInput, WrongServiceInput, WrongQuantityScopeInput, WrongQuotePeriodInput, WrongFeeUnitInput, WrongQuoteAsOfInput,
     StaleEffectiveQuoteInput, FutureSourceQuoteInput,
     WrongPriceScopeInput, MissingSourceInput, WrongAccountScopeInput, RunningWorkspaceInput,
     ActiveDependencyInput, MissingObservationInput, MissingScopeInput,
     BelowWindowInput, ExactWindowInput, DirectoryBelowWindowInput,
-    RetentionLockedInput, NoHoursInput, NoFeeInput, ZeroFeeInput,
+    RetentionLockedInput, DirectoryRetentionLockedInput, NoHoursInput, NoFeeInput, ZeroFeeInput,
     LargePricedInput, OverflowInput,
     DirectoryMismatchedEditionInput, DirectoryMissingEditionInput,
     NegativeRateInput, NegativeFeeInput,
@@ -268,6 +273,7 @@ QuoteValid(input) ==
             /\ input.rates.hourly_service = "workspaces"
        ELSE input.rates.fee_unit = "directory-month"
             /\ input.rates.fee_service = "directory-service"
+            /\ input.rates.fee_edition_bound
 UnresolvedRates == [FullRates EXCEPT !.quote_resolved = FALSE]
 RatesPresent(input) ==
     /\ CASE input.check
@@ -384,7 +390,8 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<IdlePricedInput, IdlePricedInput>>
       [] Scenario = "failure" ->
-           <<IdlePricedInput, NoHoursInput, MissingPeriodInput, IdlePricedInput>>
+           <<IdlePricedInput, NoHoursInput, MissingPeriodInput,
+             DirectoryAfterPricedWorkspaceInput, IdlePricedInput>>
       [] Scenario = "edge" -> <<ExactWindowInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -473,6 +480,7 @@ EvidenceTypes ==
          /\ input.rates.currency \in {"USD", "EUR"}
          /\ input.rates.hourly_unit \in {"bundle-hour", "directory-month"}
          /\ input.rates.fee_unit \in {"directory-month"}
+         /\ input.rates.fee_edition_bound \in {TRUE, FALSE}
          /\ input.rates.quantity_scope \in {"account-region-period"}
          /\ input.rates.price_scope \in {"account-region-period", "another-scope"}
 
@@ -483,7 +491,7 @@ EligibilityIsolatesCheck ==
     /\ Classify(ActiveDependencyInput) = "not-eligible"
     /\ Classify(DeletedDirectoryInput) = "not-eligible"
     /\ Classify(IdlePricedInput) = "priced"
-    /\ Classify(DirectoryPricedInput) = "priced"
+    /\ Classify(DirectoryMissingEditionOfferInput) = "not-assessed"
     /\ Classify(DirectoryMismatchedEditionInput) = "not-assessed"
     /\ Classify(DirectoryMissingEditionInput) = "not-assessed"
     /\ Classify(UnknownStateInput) = "not-assessed"
@@ -520,7 +528,7 @@ ThresholdEitherSide ==
             /\ (Classify(input) = "below-threshold" <=>
                 input.evidence.days < IdleThreshold \/ Delta(input) <= 0))
     /\ Delta(IdlePricedInput) = 1000
-    /\ Delta(DirectoryPricedInput) = 1500
+    /\ Delta(DirectoryMissingEditionOfferInput) = 1500
     /\ Delta(ExactWindowInput) = 1000
     /\ Delta(BelowWindowInput) = 1000
     /\ Delta(DirectoryBelowWindowInput) = 1500
@@ -541,7 +549,7 @@ MissingEvidenceAndNoSavings ==
     /\ Classify(Input("idle-workspace",
           Evidence("stopped", "active", 60, 0, FALSE, "unknown"), FullRates)) = "priced"
     /\ Classify(NoHoursInput) = "not-assessed"
-    /\ Classify(NoFeeInput) = "not-assessed"
+    /\ Classify(ZeroFeeInput) = "below-threshold"
     /\ Classify(NegativeRateInput) = "not-assessed"
     /\ Classify(NegativeFeeInput) = "not-assessed"
     /\ Classify(OverflowInput) = "not-assessed"
@@ -565,7 +573,7 @@ PricedSavingsEqualsDelta ==
     \A input \in AllInputs :
         Classify(input) = "priced" => PricedSavings(input) = Delta(input)
     /\ PricedSavings(IdlePricedInput) = 1000
-    /\ PricedSavings(DirectoryPricedInput) = 1500
+    /\ PricedSavings(DirectoryMissingEditionOfferInput) = NoSavings
     /\ PricedSavings(LargePricedInput) = 10000000
 
 RetentionLocksGuidanceNotPrice ==
@@ -573,7 +581,9 @@ RetentionLocksGuidanceNotPrice ==
     /\ PricedSavings(RetentionLockedInput) = 1000
     /\ PricedRemediation(RetentionLockedInput) = "none"
     /\ PricedRemediation(IdlePricedInput) = "stop-workspace"
-    /\ PricedRemediation(DirectoryPricedInput) = "delete-directory"
+    /\ Classify(DirectoryMissingEditionOfferInput) = "not-assessed"
+    /\ PricedSavings(DirectoryMissingEditionOfferInput) = NoSavings
+    /\ PricedRemediation(DirectoryMissingEditionOfferInput) = "none"
 
 ZeroSavingsNeverPriced ==
     \A input \in AllInputs :
@@ -620,7 +630,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 5
     /\ history[1] = Result(IdlePricedInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 1000
@@ -631,10 +641,14 @@ FailureWitness ==
     /\ history[3] = Result(MissingPeriodInput)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = NoSavings
-    /\ history[4] = Result(IdlePricedInput)
-    /\ history[4] = history[1]
-    /\ public_result = history[4]
-    /\ consumer_result = history[4]
+    /\ history[4] = Result(DirectoryAfterPricedWorkspaceInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = NoSavings
+    /\ history[4] # history[1]
+    /\ history[5] = Result(IdlePricedInput)
+    /\ history[5] = history[1]
+    /\ public_result = history[5]
+    /\ consumer_result = history[5]
     /\ publication = <<1000>>
     /\ publication # <<>>
 
@@ -669,29 +683,25 @@ PricingAuthorityBound ==
     /\ Classify(WrongFeeUnitInput) = "not-assessed"
     /\ Classify(IdlePricedInput) = "priced"
     /\ PricedSavings(IdlePricedInput) = 1000
-    /\ Classify(DirectoryPricedInput) = "priced"
+    /\ Classify(DirectoryMissingEditionOfferInput) = "not-assessed"
     /\ Classify(DirectoryMismatchedEditionInput) = "not-assessed"
     /\ Classify(DirectoryMissingEditionInput) = "not-assessed"
+    /\ Classify(DirectoryRetentionLockedInput) = "not-assessed"
+    /\ PricedSavings(DirectoryRetentionLockedInput) = NoSavings
+    /\ PricedRemediation(DirectoryRetentionLockedInput) = "none"
     /\ Delta(DirectoryMismatchedEditionInput) = 1500
     /\ Delta(DirectoryMissingEditionInput) = 1500
     /\ PricedSavings(DirectoryMismatchedEditionInput) = NoSavings
     /\ PricedSavings(DirectoryMissingEditionInput) = NoSavings
 
 DirectoryWindowEitherSide ==
-    \A input \in AllInputs :
-        (input.check = "unused-directory"
-         /\ input.rates.fee # MissingRate /\ input.rates.fee # InvalidRate
-         /\ input.evidence.days # MissingDays
-         /\ input.evidence.days >= 0
-         /\ input.evidence.deps >= 0 /\ input.evidence.deps = 0
-         /\ input.evidence.scope # "unknown"
-         /\ input.evidence.edition # "missing-edition"
-         /\ input.evidence.edition = input.rates.edition
-         /\ input.evidence.dir_state = "active"
-         => (Classify(input) = "priced"
-             <=> input.evidence.days >= IdleThreshold /\ input.rates.fee > 0)
-            /\ (Classify(input) = "below-threshold"
-                <=> input.evidence.days < IdleThreshold \/ input.rates.fee <= 0))
+    /\ Classify(DirectoryMissingEditionOfferInput) = "not-assessed"
+    /\ PricedSavings(DirectoryMissingEditionOfferInput) = NoSavings
+    /\ Classify(DirectoryBelowWindowInput) = "below-threshold"
+    /\ PricedSavings(DirectoryBelowWindowInput) = NoSavings
+    /\ Classify(DirectoryRetentionLockedInput) = "not-assessed"
+    /\ PricedSavings(DirectoryRetentionLockedInput) = NoSavings
+    /\ PricedRemediation(DirectoryRetentionLockedInput) = "none"
 
 \* A mathematical product outside i128 stays unpriced; large representable
 \* products remain priced. TLC's arbitrary-precision integers do not weaken this.

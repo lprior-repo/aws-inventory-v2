@@ -102,6 +102,7 @@ mod tests {
     fn directory_quote(amount: i128) -> PriceQuote {
         let mut quote = PriceQuote::witnessed(amount, *b"USD", PriceUnit::DirectoryMonth, PriceService::DirectoryService,
             [3; 32], PriceDate::new(110).unwrap(), PriceDate::new(100).unwrap(), PriceDate::new(120).unwrap(), [9; 32], 1);
+        quote.directory_edition = Some(DirectoryEdition::MicrosoftAd);
         quote
     }
     fn priced(savings: i128, remediation: Option<Remediation>) -> Classification {
@@ -147,10 +148,10 @@ mod tests {
         );
     }
     #[test]
-    fn unused_directory_without_published_edition_offer_is_not_priced() {
+    fn unused_directory_with_published_edition_offer_is_priced() {
         assert_eq!(
             classify(DIR, unused_directory(45), rates()),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -259,7 +260,12 @@ mod tests {
     fn batch_report_keeps_unpriced_directory_reason_and_emits_no_savings() {
         let evidence = unused_directory(60);
         let rows = [("dir-1", evidence)];
-        let rates = rates();
+        let mut rates = rates();
+        let mut pricing = rates.pricing_evidence.unwrap();
+        let mut quote = directory_quote(1500);
+        quote.directory_edition = None;
+        pricing.directory_monthly_rate = Some(quote);
+        rates.pricing_evidence = Some(pricing);
         let assessments = assess_other(&rows, rates).expect("directory assessment");
         let finding = finding_for(&assessments[0], 15_000_000);
         let key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
@@ -282,6 +288,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
         );
         assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert!(!report.csv.contains("15.00"));
     }
 
     #[test]
@@ -472,7 +479,7 @@ mod tests {
         );
         assert_eq!(
             classify(DIR, unused_directory(30), rates()),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -519,7 +526,7 @@ mod tests {
         );
         assert_eq!(
             classify(DIR, unused_directory(60), workspace_rates),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -531,7 +538,7 @@ mod tests {
         );
         assert_eq!(
             classify(DIR, unused_directory(60), workspace_rates),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -601,7 +608,7 @@ mod tests {
         };
         assert_eq!(
             classify(DIR, locked_dir, rates()),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+            priced(1500, None),
         );
     }
     #[test]
@@ -614,7 +621,7 @@ mod tests {
         );
         assert_eq!(
             classify(DIR, directory, rates()),
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -649,7 +656,7 @@ mod tests {
         assert_eq!(directory.check.as_str(), "wother04.unused_directory");
         assert_eq!(
             directory.classification,
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+            priced(1500, Some(Remediation::DeleteDirectory))
         );
     }
     #[test]
@@ -722,12 +729,12 @@ mod tests {
         assert_eq!(report.assessments.len(), 2);
         assert_eq!(report.assessments[0].check.as_str(), "wother04.idle_workspace");
         assert_eq!(report.assessments[1].check.as_str(), "wother04.unused_directory");
-        assert_eq!(report.csv.matches("\r\n").count(), 2);
+        assert_eq!(report.csv.matches("\r\n").count(), 3);
         assert!(report.csv.contains("10.00"));
-        assert!(!report.csv.contains("20.00"));
+        assert!(report.csv.contains("20.00"));
         assert_eq!(
             report.assessments[1].classification,
-            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+            priced(20_000_000, Some(Remediation::DeleteDirectory)),
         );
         assert!(report.csv.contains("USD"));
         assert!(report.csv.contains("monthly"));
@@ -911,12 +918,16 @@ mod tests {
     }
 
     #[test]
-    fn directory_consumer_rejects_unscoped_or_wrong_edition_then_recovers() {
+    fn directory_consumer_publishes_only_edition_bound_quote_and_recovers_after_rejection() {
         let evidence = unused_directory(60);
-        let rates = ResolvedRates {
-            directory_fee: Some(DirectoryRate { edition: DirectoryEdition::MicrosoftAd, fee_per_month: 10_000_000 }),
-            ..rates()
-        };
+        let rates = with_pricing(
+            rates(),
+            Some(40),
+            Some(25),
+            Some(10_000_000),
+            Some(workspace_quote(25)),
+            Some(directory_quote(10_000_000)),
+        );
         let assessments = assess_other(&[("dir-1", evidence)], rates).expect("assessment");
         let Some(assessment) = assessments.first().copied() else {
             assert!(false, "directory emits one scoped assessment");
