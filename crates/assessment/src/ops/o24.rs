@@ -3,6 +3,7 @@ use super::rds_exposure::RdsDeployment;
 use super::rds_lifecycle::RdsMilestone;
 use crate::prices::p01::{Currency, Money, PriceDate, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p05::CUR_USAGE_TYPE_ATTRIBUTE;
 use crate::prices::quote::{
     ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
     price_item_quantity,
@@ -214,7 +215,7 @@ impl<'a> SupportRateItem<'a> {
             ("databaseEngine", "MySQL"),
             ("engineMajorVersion", "5.7"),
             ("extendedSupportPricingYear", year.dimension_value()),
-            ("usageType", year.usage_type()),
+            (CUR_USAGE_TYPE_ATTRIBUTE, year.usage_type()),
             ("operation", "CreateDBInstance:0002"),
         ];
         is_mysql57

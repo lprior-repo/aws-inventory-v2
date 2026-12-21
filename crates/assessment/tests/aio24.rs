@@ -13,6 +13,7 @@ use inventory_assessment::prices::p01::{
     Currency, DecimalScaled, Money, PriceDate, Unit, UsageQuantity,
 };
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p05::CUR_USAGE_TYPE_ATTRIBUTE;
 use inventory_assessment::prices::quote::{
     ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, price_item_quantity,
     resolve_item_rate_for_quantity,
@@ -70,7 +71,7 @@ const FIRST_DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 1, Year 2"),
-    ("usageType", FIRST_USAGE),
+    (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
     ("operation", "CreateDBInstance:0002"),
 ];
 
@@ -81,18 +82,7 @@ const THIRD_DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 3"),
-    ("usageType", THIRD_USAGE),
-    ("operation", "CreateDBInstance:0002"),
-];
-
-const OFFICIAL_THIRD_DIMENSIONS: [(&str, &str); 8] = [
-    ("regionCode", REGION),
-    ("servicecode", "AmazonRDS"),
-    ("engineCode", "2"),
-    ("databaseEngine", "MySQL"),
-    ("engineMajorVersion", "5.7"),
-    ("extendedSupportPricingYear", "Year 3"),
-    ("usagetype", THIRD_USAGE),
+    (CUR_USAGE_TYPE_ATTRIBUTE, THIRD_USAGE),
     ("operation", "CreateDBInstance:0002"),
 ];
 
@@ -111,7 +101,7 @@ fn source_with_effective_dates(
                 "databaseEngine": "MySQL",
                 "engineMajorVersion": "5.7",
                 "extendedSupportPricingYear": year,
-                "usageType": usage,
+                "usagetype": usage,
                 "operation": "CreateDBInstance:0002"
             }
         })
@@ -426,12 +416,7 @@ fn captured_official_rds_year_three_rate_prices_with_source_provenance()
     )?;
     let enrollment =
         SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:db-prod")?;
-    let official_third_item = SupportRateItem {
-        partition: Partition::Aws,
-        region: &region,
-        dimensions: &OFFICIAL_THIRD_DIMENSIONS,
-        currency: Currency::USD,
-    };
+    let official_third_item = item(THIRD_USAGE, &region)?;
     let windows = [
         SupportTierWindow::new(
             ExtendedSupportTier::YearsOneAndTwo,
@@ -1081,6 +1066,56 @@ fn no_cost_at_and_after_exclusive_support_end_boundary() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn conflicting_rds_usage_type_alias_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    with_fixture(|fixture| {
+        let conflict = [
+            ("regionCode", REGION),
+            ("servicecode", "AmazonRDS"),
+            ("engineCode", "2"),
+            ("databaseEngine", "MySQL"),
+            ("engineMajorVersion", "5.7"),
+            ("extendedSupportPricingYear", "Year 1, Year 2"),
+            (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
+            ("usageType", "ExtendedSupport:Yr3:MySQL5.7"),
+            ("operation", "CreateDBInstance:0002"),
+        ];
+        let region = Region::parse(REGION)?;
+        let base = item(FIRST_USAGE, &region)?;
+        let bad_item = SupportRateItem {
+            dimensions: &conflict,
+            ..base
+        };
+        let first_window = SupportTierWindow::new(
+            ExtendedSupportTier::YearsOneAndTwo,
+            instant(SUPPORT_START)?,
+            instant(FIRST_TIER_END)?,
+            FIRST_USAGE,
+            "pricing-tier:conflicting-alias",
+            bad_item,
+        )?;
+        let second_window = *fixture.windows.get(1).ok_or("missing year-three tier")?;
+        let windows = [first_window, second_window];
+        let segments = usage_segments(fixture.deployment, &windows)?;
+        check_eq!(
+            assess_extended_support(ExtendedSupportRequest {
+                deployment: fixture.deployment,
+                lifecycle: fixture.lifecycle,
+                enrollment: fixture.enrollment,
+                tier_windows: &windows,
+                usage_window: fixture.usage_window,
+                segments: &segments,
+                index: fixture.index,
+            })?,
+            ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::TierUnproven,
+                source_id: "support:db-prod",
+            },
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
 -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
@@ -1091,7 +1126,7 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
             ("databaseEngine", "MySQL"),
             ("engineMajorVersion", "5.7"),
             ("extendedSupportPricingYear", "Year 1, Year 2"),
-            ("usageType", FIRST_USAGE),
+            (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
             ("operation", "CreateDBInstance:0002"),
         ];
         let region = Region::parse(REGION)?;
