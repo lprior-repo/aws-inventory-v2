@@ -14,6 +14,8 @@ AssessmentWcontainers02.reservation-safety.safety.cfg	12	Protection-enabled and 
 AssessmentWcontainers02.reservation-safety.expect-violation.cfg	12	Invariant NotReachedReservationSafety is violated.
 AssessmentWcontainers02.reservation-safety-recovery.safety.cfg	12	A protected reservation is excluded, unknown safety immediately withholds output, and clear recovery stays unpriced at consumer boundary.
 AssessmentWcontainers02.reservation-safety-recovery.expect-violation.cfg	12	Invariant NotReachedReservationSafetyRecovery is violated.
+AssessmentWcontainers02.memory-projection-recovery.safety.cfg	12	A priced classification whose price identity fails is withheld, then current zero-rate evidence recovers with a successful zero-amount projection.
+AssessmentWcontainers02.memory-projection-recovery.expect-violation.cfg	12	Invariant NotReachedProjectionRecovery is violated.
 AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
 AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcontainers02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
