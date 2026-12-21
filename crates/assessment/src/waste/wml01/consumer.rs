@@ -405,6 +405,24 @@ mod tests {
             ),
             Err(ProjectionError::MissingAuthoritativeEvidence),
         );
+        let missing_oversized_instance_type = EndpointEvidence {
+            instance_type_digest: None,
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                missing_oversized_instance_type,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotAssessed(
+                super::super::decision::NotAssessedReason::MissingInstanceType,
+            ))),
+        );
         assert_eq!(
             project_savings_batch(
                 &view,
