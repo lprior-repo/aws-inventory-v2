@@ -102,7 +102,7 @@ fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoD
     let mut evidence = index_ev(true, 0, 1, 45);
     evidence.capacity_unit_hours = Some(quantity);
     evidence.index_identity = Some(index_identity(subject, index_name));
-    let mut binding = dynamodb_binding(
+    let binding = dynamodb_binding(
         CheckId::UnusedSecondaryIndex,
         "AWS::DynamoDB::Table",
         subject,
@@ -110,19 +110,6 @@ fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoD
         20,
         &mut evidence,
     );
-    let evidence_reference = binding.evidence_reference;
-    let stable_id = consumer::dynamodb_finding_with_reference(
-        CheckId::UnusedSecondaryIndex.as_str().as_bytes(),
-        index_name,
-        b"cur://dynamodb",
-        AmountBasis::Gross { usd_micros: 1 },
-        evidence_reference,
-        binding.period,
-    )
-    .expect("valid GSI finding identity")
-    .stable_id();
-    binding.index_identity = Some(index_name.to_owned());
-    binding.stable_id = stable_id;
     DynamoDbInput {
         binding,
         check: CheckId::UnusedSecondaryIndex,
@@ -236,7 +223,7 @@ mod consumer {
     pub(super) fn dynamodb_finding_for_input(input: &DynamoDbInput) -> Result<Finding, FactError> {
         dynamodb_finding_with_reference(
             input.check.as_str().as_bytes(),
-            input.binding.index_identity.as_deref().unwrap_or(input.binding.resource.id.as_str()),
+            input.binding.resource.id.as_str(),
             input.binding.source.as_bytes(),
             AmountBasis::Gross { usd_micros: 1 },
             input.binding.evidence_reference,
@@ -251,15 +238,23 @@ mod consumer {
         keys: &'a [ResourceKey],
         replace: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let coverage: Vec<ResourceCoverageEvidence> = keys
+        let unique_keys = keys
+            .iter()
+            .fold(Vec::<&ResourceKey>::new(), |mut unique, key| {
+                if !unique.contains(&key) {
+                    unique.push(key);
+                }
+                unique
+            });
+        let coverage: Vec<ResourceCoverageEvidence> = unique_keys
             .iter()
             .map(|key| {
                 ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://dynamodb")
             })
             .collect();
-        let source_links: Vec<_> = keys
+        let source_links: Vec<_> = unique_keys
             .iter()
-            .map(|key| (key, b"cur://dynamodb" as &[u8]))
+            .map(|key| (*key, b"cur://dynamodb" as &[u8]))
             .collect();
         let finding_resources: Vec<_> = findings
             .iter()
@@ -272,8 +267,10 @@ mod consumer {
             status: SectionStatus::Complete,
             findings,
             eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-                observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+                eligible: u32::try_from(unique_keys.len())
+                    .map_err(|_| FactError::AllocationFailed)?,
+                observed: u32::try_from(unique_keys.len())
+                    .map_err(|_| FactError::AllocationFailed)?,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -668,13 +665,9 @@ mod consumer {
             current_finding,
         )
         .expect("input remains bound");
-        let price_index = quoted_test_index(
-            current_finding,
-            "DatabaseThroughput",
-            "USD",
-            "2024-01-01",
-        )
-        .expect("regional quote index");
+        let price_index =
+            quoted_test_index(current_finding, "DatabaseThroughput", "USD", "2024-01-01")
+                .expect("regional quote index");
         let selectors = [DynamoDbQuoteSelector {
             check: CheckId::IdleProvisionedTable,
             stable_id: rebound.binding.stable_id,
@@ -1025,7 +1018,10 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
         consumer::dynamodb_finding_for_input(&first).expect("first GSI finding"),
         consumer::dynamodb_finding_for_input(&second).expect("second GSI finding"),
     ];
-    let keys = [first.binding.resource.clone(), second.binding.resource.clone()];
+    let keys = [
+        first.binding.resource.clone(),
+        second.binding.resource.clone(),
+    ];
     let finding_refs = findings.iter().collect::<Vec<_>>();
     let view = view_for(&finding_refs, &keys).expect("two GSI findings on parent table");
     let request = request(vec![first, second], DynamoDbRates::resolved(1));
@@ -1038,12 +1034,12 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
         assessment.items()[1].binding.resource,
     );
     assert_eq!(
-        assessment.items()[0].binding.index_identity.as_deref(),
-        Some("gsi-by-customer"),
+        assessment.items()[0].binding.index_identity,
+        Some(index_identity(table_id, "gsi-by-customer")),
     );
     assert_eq!(
-        assessment.items()[1].binding.index_identity.as_deref(),
-        Some("gsi-by-status"),
+        assessment.items()[1].binding.index_identity,
+        Some(index_identity(table_id, "gsi-by-status")),
     );
     assert_ne!(
         assessment.items()[0].binding.evidence_reference,

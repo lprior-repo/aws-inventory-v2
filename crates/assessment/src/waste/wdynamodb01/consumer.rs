@@ -207,8 +207,8 @@ pub struct DynamoDbBinding {
     pub evidence_reference: EvidenceReference,
     /// Exact observation period of the finding this binding claims.
     pub period: u64,
-    /// Human-readable secondary index name, distinct for each GSI on a table.
-    pub index_identity: Option<String>,
+    /// Parent-table-scoped digest of the specific secondary index.
+    pub index_identity: Option<[u8; 32]>,
 }
 
 impl DynamoDbInput {
@@ -224,20 +224,11 @@ impl DynamoDbInput {
         }
         let resource = finding.resource().clone();
         let subject = finding.finding().subject_key();
-        let index_name = match evidence.resource_kind {
-            super::ResourceKind::Table
-                if resource.id.as_str().as_bytes() == subject
-                    && evidence.index_identity.is_none() => None,
-            super::ResourceKind::SecondaryIndex => {
-                let name = std::str::from_utf8(subject).ok()?;
-                (evidence.index_identity
-                    == Some(index_identity_digest(resource.id.as_str().as_bytes(), subject)))
-                    .then(|| name.to_owned())
-            }
-            _ => None,
-        };
-        if evidence.resource_kind == super::ResourceKind::SecondaryIndex
-            && index_name.is_none()
+        if resource.id.as_str().as_bytes() != subject
+            || (evidence.resource_kind == super::ResourceKind::Table
+                && evidence.index_identity.is_some())
+            || (evidence.resource_kind == super::ResourceKind::SecondaryIndex
+                && evidence.index_identity.is_none())
         {
             return None;
         }
@@ -269,7 +260,7 @@ impl DynamoDbInput {
                 stable_id: finding.stable_id(),
                 evidence_reference,
                 period,
-                index_identity: index_name,
+                index_identity: evidence.index_identity,
             },
             check,
             evidence,
@@ -280,12 +271,8 @@ impl DynamoDbInput {
 impl DynamoDbBinding {
     fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
         let subject = finding.finding().subject_key();
-        let subject_matches = match self.index_identity.as_deref() {
-            None => self.resource.id.as_str().as_bytes() == subject,
-            Some(index_name) => index_name.as_bytes() == subject,
-        };
         &self.resource == finding.resource()
-            && subject_matches
+            && self.resource.id.as_str().as_bytes() == subject
             && self.source.as_bytes() == finding.finding().evidence_source()
             && self.stable_id == finding.stable_id()
             && self.period == finding.finding().period()
@@ -295,9 +282,7 @@ impl DynamoDbBinding {
 
     fn matches_observation(&self, finding: &FindingView<'_>, evidence: DynamoDbEvidence) -> bool {
         self.period == finding.finding().period()
-            && evidence.index_identity == self.index_identity.as_deref().map(|index_name| {
-                index_identity_digest(self.resource.id.as_str().as_bytes(), index_name.as_bytes())
-            })
+            && evidence.index_identity == self.index_identity
             && finding_scope(finding).is_some_and(|scope| scope.as_bytes() == self.scope)
             && evidence_reference(
                 &evidence,
@@ -309,15 +294,6 @@ impl DynamoDbBinding {
             && self.evidence_reference
                 == finding.finding().selected_provenance().evidence_reference()
     }
-}
-
-fn index_identity_digest(table_id: &[u8], index_name: &[u8]) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"aws-inventory/wdynamodb01/gsi/v1\0");
-    hasher.update(table_id);
-    hasher.update(&[0]);
-    hasher.update(index_name);
-    *hasher.finalize().as_bytes()
 }
 
 /// Canonical content commitment for one DynamoDB observation.

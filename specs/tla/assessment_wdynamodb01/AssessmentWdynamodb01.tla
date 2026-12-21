@@ -96,6 +96,8 @@ TableNoObs == Input(TableEv(FALSE, 336, 0, 100, 0), FullRates,
                     "idle-provisioned-table")
 TableShortLookback == Input(TableEv(TRUE, 24, 0, 100, 0), FullRates,
                             "idle-provisioned-table")
+TableNoLookback == Input(TableEv(TRUE, "missing", 0, 100, 0), FullRates,
+                         "idle-provisioned-table")
 TableOnDemand ==
     Input([TableEv(TRUE, 336, 0, 100, 45) EXCEPT !.mode = |-> "on-demand"],
           FullRates, "idle-provisioned-table")
@@ -164,7 +166,7 @@ BindingCalls ==
 
 AllInputs == {TablePriced, IndexPriced, TableBoundary, TableBelow, TableAbove,
               TableNoRate, TableInvalidQty, TableActiveReads, TableYoung,
-              TableNoObs, TableShortLookback, TableOnDemand, IndexOnDemand,
+              TableNoObs, TableShortLookback, TableNoLookback, TableOnDemand, IndexOnDemand,
               IndexRunning, IndexNoTableObs, IndexTableIdle, IndexYoung}
              \cup BindingAdverseInputs
 
@@ -185,6 +187,8 @@ Signal(input) ==
          THEN "not-eligible"
          ELSE IF ~input.ev.observations
          THEN "not-assessed"
+         ELSE IF input.ev.lookback = "missing"
+         THEN "not-assessed"
          ELSE IF input.ev.lookback < input.policy.min_lookback_hours
          THEN "not-assessed"
          ELSE IF input.ev.reads < 0
@@ -195,6 +199,8 @@ Signal(input) ==
     ELSE IF input.ev.kind # "index" \/ input.ev.mode # "provisioned"
          THEN "not-eligible"
          ELSE IF ~input.ev.observations
+         THEN "not-assessed"
+         ELSE IF input.ev.lookback = "missing"
          THEN "not-assessed"
          ELSE IF input.ev.lookback < input.policy.min_lookback_hours
          THEN "not-assessed"
@@ -232,6 +238,8 @@ Reason(input) ==
     THEN IF Signal(input) = "not-assessed"
          THEN IF ~input.ev.observations THEN "missing-observation"
               ELSE IF ~QuoteValid(input) THEN "missing-rate"
+              ELSE IF input.ev.lookback = "missing"
+              THEN "missing-lookback"
               ELSE IF input.ev.lookback < input.policy.min_lookback_hours
               THEN "invalid-observation"
               ELSE "invalid-observation"
@@ -261,8 +269,9 @@ Calls ==
     CASE Scenario = "happy" -> <<TablePriced, IndexPriced>>
       [] Scenario = "failure" ->
            <<TablePriced, TableNoRate, TableWrongUnit, TableWrongCurrency,
-             TableWrongDate, TablePriced, TableNoObs, TableShortLookback,
-             TableInvalidQty, TableActiveReads, IndexRunning, IndexNoTableObs,
+              TableWrongDate, TablePriced, TableNoObs, TableShortLookback,
+             TableNoLookback, TablePriced, TableInvalidQty, TableActiveReads,
+             IndexRunning, IndexNoTableObs,
              TableOnDemand, IndexTableIdle>>
       [] Scenario = "binding" -> BindingCalls
       [] Scenario = "ondemand" -> <<IndexOnDemand>>
@@ -362,6 +371,9 @@ NotAssessedHasNoSavings ==
     /\ Classify(TableShortLookback) = "not-assessed"
     /\ Reason(TableShortLookback) = "invalid-observation"
     /\ PricedSavings(TableShortLookback) = 0
+    /\ Classify(TableNoLookback) = "not-assessed"
+    /\ Reason(TableNoLookback) = "missing-lookback"
+    /\ PricedSavings(TableNoLookback) = 0
     /\ Classify(IndexNoTableObs) = "not-assessed"
     /\ PricedSavings(IndexNoTableObs) = 0
 
@@ -428,7 +440,7 @@ HappyWitness ==
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ Len(history) = 14
+    /\ Len(history) = 16
     /\ \A i \in 1..Len(history) : history[i].binding = Calls[i].binding
     /\ history[1].classification = "priced"
     /\ history[1].savings = 100
@@ -455,16 +467,23 @@ FailureWitness ==
     /\ history[8].reason = "invalid-observation"
     /\ history[8].savings = 0
     /\ history[9].classification = "not-assessed"
+    /\ history[9].reason = "missing-lookback"
     /\ history[9].savings = 0
-    /\ history[10].classification = "not-eligible"
-    /\ history[11].classification = "not-eligible"
-    /\ history[12].classification = "not-assessed"
-    /\ history[12].reason = "invalid-observation"
-    /\ history[12].savings = 0
+    /\ history[10] = Result(TablePriced)
+    /\ history[10].classification = "priced"
+    /\ history[10].savings = 100
+    /\ publication_history[10] = <<Publication(TablePriced)>>
+    /\ history[11].classification = "not-assessed"
+    /\ history[11].savings = 0
+    /\ history[12].classification = "not-eligible"
     /\ history[13].classification = "not-eligible"
-    /\ history[14].classification = "not-eligible"
-    /\ public_result = history[14]
-    /\ consumer_result = history[14]
+    /\ history[14].classification = "not-assessed"
+    /\ history[14].reason = "invalid-observation"
+    /\ history[14].savings = 0
+    /\ history[15].classification = "not-eligible"
+    /\ history[16].classification = "not-eligible"
+    /\ public_result = history[16]
+    /\ consumer_result = history[16]
     /\ publication = <<>>
 OnDemandIndexWitness ==
     /\ Scenario = "ondemand"
