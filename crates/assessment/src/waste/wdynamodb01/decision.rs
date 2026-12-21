@@ -135,11 +135,21 @@ pub(super) struct RateComponentAuthority {
 }
 
 impl RateAuthority {
-    pub(super) fn matches(&self, input: &super::DynamoDbInput, finding: &crate::evidence::view::FindingView<'_>) -> bool {
-        self.region_digest == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
+    pub(super) fn matches(
+        &self,
+        input: &super::DynamoDbInput,
+        finding: &crate::evidence::view::FindingView<'_>,
+    ) -> bool {
+        self.region_digest
+            == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
             && self.resource_digest == *finding.resource().digest().as_bytes()
             && self.stable_id == *finding.stable_id().as_bytes()
-            && self.evidence_reference == *finding.finding().selected_provenance().evidence_reference().as_bytes()
+            && self.evidence_reference
+                == *finding
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
+                    .as_bytes()
             && self.period == finding.finding().period()
             && self.check == input.check
             && self.currency == QuoteCurrency::Usd
@@ -168,7 +178,8 @@ impl RateAuthority {
                     && rate.dimension_digest != [0; 32]
             })
             && self.source_partition == inventory_fleet_core::Partition::Aws
-            && self.region_digest == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
+            && self.region_digest
+                == *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes()
             && input.binding.resource == *finding.resource()
             && input.binding.stable_id == finding.stable_id()
             && input.binding.evidence_reference.as_bytes() == &self.evidence_reference
@@ -438,7 +449,9 @@ pub open spec fn classify_spec(
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if cost > 0 && cost >= threshold {
-        Classification::Priced { monthly_savings: cost }
+        Classification::Priced {
+            monthly_savings: cost,
+        }
     } else {
         Classification::BelowThreshold { monthly_cost: cost }
     };
@@ -509,8 +522,64 @@ fn priced_gate(
     result == policy_valid(policy),
 ))]
 fn policy_valid_native(policy: DynamoDbPolicy) -> bool {
-    policy.idle_read_threshold >= 0 && policy.min_lookback_hours >= 0
-        && policy.retention_days >= 0 && policy.savings_threshold >= 0
+    policy.idle_read_threshold >= 0
+        && policy.min_lookback_hours >= 0
+        && policy.retention_days >= 0
+        && policy.savings_threshold >= 0
+}
+
+#[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold),))]
+pub(crate) const fn idle_table_candidate_admitted(
+    provisioned_table: bool,
+    observations_available: bool,
+    lookback_complete: bool,
+    reads_available: bool,
+    lookback_hours: i128,
+    minimum_lookback_hours: i128,
+    observed_reads: i128,
+    idle_read_threshold: i128,
+) -> bool {
+    provisioned_table
+        && observations_available
+        && lookback_complete
+        && reads_available
+        && lookback_hours >= 0
+        && minimum_lookback_hours >= 0
+        && lookback_hours >= minimum_lookback_hours
+        && observed_reads >= 0
+        && idle_read_threshold >= 0
+        && observed_reads <= idle_read_threshold
+}
+
+#[cfg_attr(flux, flux::sig(fn(provisioned_index: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, table_reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads > 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads > 0),))]
+pub(crate) const fn unused_index_candidate_admitted(
+    provisioned_index: bool,
+    observations_available: bool,
+    lookback_complete: bool,
+    reads_available: bool,
+    table_reads_available: bool,
+    lookback_hours: i128,
+    minimum_lookback_hours: i128,
+    index_reads: i128,
+    table_reads: i128,
+    idle_read_threshold: i128,
+) -> bool {
+    provisioned_index
+        && observations_available
+        && lookback_complete
+        && reads_available
+        && table_reads_available
+        && lookback_hours >= 0
+        && minimum_lookback_hours >= 0
+        && lookback_hours >= minimum_lookback_hours
+        && index_reads >= 0
+        && idle_read_threshold >= 0
+        && index_reads <= idle_read_threshold
+        && table_reads > 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -523,7 +592,8 @@ fn classify_idle_table(
     rates: DynamoDbRates,
 ) -> Classification {
     let result = if ev.resource_kind != ResourceKind::Table
-        || ev.billing_mode != BillingMode::ProvisionedOnly {
+        || ev.billing_mode != BillingMode::ProvisionedOnly
+    {
         Classification::NotEligible
     } else if !ev.observations_available {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -535,7 +605,16 @@ fn classify_idle_table(
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if ev.lookback_hours.unwrap() < policy.min_lookback_hours {
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if ev.observed_read_units.unwrap() > policy.idle_read_threshold {
+    } else if !idle_table_candidate_admitted(
+        ev.resource_kind == ResourceKind::Table && ev.billing_mode == BillingMode::ProvisionedOnly,
+        ev.observations_available,
+        ev.lookback_hours.is_some(),
+        ev.observed_read_units.is_some(),
+        ev.lookback_hours.unwrap(),
+        policy.min_lookback_hours,
+        ev.observed_read_units.unwrap(),
+        policy.idle_read_threshold,
+    ) {
         Classification::NotEligible
     } else {
         priced_gate(ev, policy, rates, policy.savings_threshold)
@@ -574,9 +653,19 @@ fn classify_unused_index(
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if ev.lookback_hours.unwrap() < policy.min_lookback_hours {
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if ev.observed_read_units.unwrap() > policy.idle_read_threshold {
-        Classification::NotEligible
-    } else if ev.table_read_units.unwrap() == 0 {
+    } else if !unused_index_candidate_admitted(
+        ev.resource_kind == ResourceKind::SecondaryIndex
+            && ev.billing_mode == BillingMode::ProvisionedOnly,
+        ev.observations_available,
+        ev.lookback_hours.is_some(),
+        ev.observed_read_units.is_some(),
+        ev.table_read_units.is_some(),
+        ev.lookback_hours.unwrap(),
+        policy.min_lookback_hours,
+        ev.observed_read_units.unwrap(),
+        ev.table_read_units.unwrap(),
+        policy.idle_read_threshold,
+    ) {
         Classification::NotEligible
     } else {
         priced_gate(ev, policy, rates, policy.savings_threshold)
@@ -596,8 +685,10 @@ fn classify_unused_index(
 ))]
 fn quantities_valid_native(ev: DynamoDbEvidence) -> bool {
     let nonnegative = |value: Option<i128>| value.is_none_or(|amount| amount >= 0);
-    nonnegative(ev.lookback_hours) && nonnegative(ev.observed_read_units)
-        && nonnegative(ev.table_read_units) && ev.age_days >= 0
+    nonnegative(ev.lookback_hours)
+        && nonnegative(ev.observed_read_units)
+        && nonnegative(ev.table_read_units)
+        && ev.age_days >= 0
         && nonnegative(ev.read_capacity_unit_hours)
         && nonnegative(ev.write_capacity_unit_hours)
 }
