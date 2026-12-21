@@ -12,7 +12,6 @@ use crate::report::redaction::ShareSafeReport;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(not(inventory_verus))]
 #[path = "wec206/flux_core.rs"]
 mod flux_core;
 
@@ -168,7 +167,7 @@ mod specs {
     }
 
     pub open spec fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
-        peak_milli < 200 && windows >= 6
+        peak_milli >= 0 && peak_milli < 200 && windows >= 6
     }
 
     pub open spec fn price_or_unprice(
@@ -243,7 +242,7 @@ mod specs {
                                             }
                                             #[cfg(inventory_verus)]
                                             {
-                                                total_versions - 1
+                                                (total_versions - 1) as i128
                                             }
                                         },
                                     )
@@ -326,7 +325,10 @@ pub use specs::{
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
-
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == stale_lt_signal_spec(age_days, total_versions),
+))]
+#[cfg_attr(flux, flux::sig(fn(age_days: i128, total_versions: i128) -> bool[flux_core::stale_lt_signal(true, age_days, total_versions, false)]))]
 pub fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     #[cfg(not(inventory_verus))]
     {
@@ -334,7 +336,7 @@ pub fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     }
     #[cfg(inventory_verus)]
     {
-        flux_core::stale_lt_signal(true, age_days, total_versions, false)
+        age_days >= 0 && age_days > 180i128 && total_versions >= 2i128
     }
 }
 
@@ -350,7 +352,7 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     }
     #[cfg(inventory_verus)]
     {
-        flux_core::underused_is_signal(true, peak_milli, windows, false)
+        peak_milli >= 0 && peak_milli < 200i128 && windows >= 6i128
     }
 }
 
@@ -416,11 +418,18 @@ pub fn classify(
                 return Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity);
             }
             match version_in_use_age_days {
-                Some(age) if stale_lt_signal(age, total_versions) => price_or_unprice(
-                    true,
-                    rates.stale_version_monthly_micros,
-                    stale_version_count(total_versions),
-                ),
+                Some(age) if stale_lt_signal(age, total_versions) => {
+                    price_or_unprice(true, rates.stale_version_monthly_micros, {
+                        #[cfg(not(inventory_verus))]
+                        {
+                            flux_core::stale_version_count(total_versions)
+                        }
+                        #[cfg(inventory_verus)]
+                        {
+                            (total_versions - 1) as i128
+                        }
+                    })
+                }
                 _ => Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
             }
         }

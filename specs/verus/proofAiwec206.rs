@@ -1,4 +1,6 @@
 #![feature(proc_macro_hygiene)]
+#[path = "../../crates/assessment/src/waste/wec206/flux_core.rs"]
+mod flux_core;
 #[path = "../../crates/assessment/src/waste/wec206.rs"]
 mod wec206;
 

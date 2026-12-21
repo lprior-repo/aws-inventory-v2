@@ -456,13 +456,12 @@ MissingAgeBoundIsAdmissible ==
     /\ PricedSavings(LtMissingAgeInput) = 0
 
 NotAssessedHasNoSavings ==
-    /\ NoResult.savings = 0
+    /\ public_result.savings = 0
+    /\ consumer_result.savings = 0
     /\ \A result \in ResultDomain : ResultHasNoSavings(result)
-    /\ ResultHasNoSavings(public_result)
-    /\ ResultHasNoSavings(consumer_result)
     /\ \A input \in AllInputs :
-        Classify(input) \in {"not-assessed", "not-eligible", "unpriced"} =>
-            PricedSavings(input) = 0
+        (Classify(input) \in {"not-assessed", "not-eligible", "unpriced"} =>
+            PricedSavings(input) = 0)
     /\ Classify(LtMissingAgeInput) = "not-assessed"
     /\ PricedSavings(LtMissingAgeInput) = 0
     /\ EvidenceBound(LtMissingAgeInput)
