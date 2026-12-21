@@ -213,25 +213,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
                 .evaluated_resources()
                 .binary_search(resource)
                 .is_err()
-            || (self.grouping.group_for(resource).is_none()
-                && self
-                    .grouping
-                    .rejected()
-                    .iter()
-                    .any(|rejection| match rejection {
-                        ApplicationRejection::ConflictingCatalogDeclaration {
-                            resource: conflicted,
-                            ..
-                        }
-                        | ApplicationRejection::ConflictingMembershipCandidates {
-                            resource: conflicted,
-                            ..
-                        } => conflicted == resource,
-                        ApplicationRejection::ConflictingServiceMembership {
-                            resources, ..
-                        } => resources.iter().any(|conflicted| conflicted == resource),
-                        _ => false,
-                    }))
+            || self.grouping.is_conflicting(resource)
         {
             return None;
         }
@@ -417,7 +399,12 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
     }
 
     fn group_for(&self, resource: &ResourceKey) -> Option<&ApplicationGroup> {
-        self.grouping.group_for(resource)
+        let group = self.grouping.group_for(resource)?;
+        let admitted = decision::membership_edge_admitted(
+            group.contains_resource(resource),
+            !self.grouping.is_conflicting(resource),
+        );
+        admitted.then_some(group)
     }
 }
 

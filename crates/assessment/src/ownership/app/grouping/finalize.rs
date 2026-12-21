@@ -97,8 +97,10 @@ pub(super) fn finish_groups(
     let mut group_indices = vec![None; evaluated_resources.len()];
     for (group_index, group) in groups.iter().enumerate() {
         for member in &group.members {
-            if let Ok(resource_index) = evaluated_resources.binary_search(&member.resource) {
-                group_indices[resource_index] = Some(group_index);
+            if let Ok(resource_index) = evaluated_resources.binary_search(&member.resource)
+                && let Some(group_slot) = group_indices.get_mut(resource_index)
+            {
+                *group_slot = Some(group_index);
             }
         }
     }

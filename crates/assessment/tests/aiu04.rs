@@ -173,7 +173,7 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
         )?,
         &[],
         &[],
-        &policy()?,
+        &policy,
     )?;
     ensure_eq!(
         resolve_repository_ownership(

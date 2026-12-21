@@ -3,9 +3,6 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 
 mod decision;
-pub(super) use decision::mapping_authorized;
-#[cfg(inventory_verus)]
-pub(super) use decision::mapping_authorized_spec;
 mod grouping;
 mod inventory_binding;
 
@@ -607,7 +604,14 @@ pub struct ApplicationGroupingOutcome {
 }
 
 impl ApplicationGroupingOutcome {
+    pub(crate) fn is_conflicting(&self, resource: &ResourceKey) -> bool {
+        self.conflicting_resources.binary_search(resource).is_ok()
+    }
+
     pub(crate) fn group_for(&self, resource: &ResourceKey) -> Option<&ApplicationGroup> {
+        if self.is_conflicting(resource) {
+            return None;
+        }
         let resource_index = self.evaluated_resources.binary_search(resource).ok()?;
         let group_index = self.group_indices.get(resource_index).copied().flatten()?;
         self.groups.get(group_index)
@@ -626,14 +630,8 @@ impl ApplicationGroupingOutcome {
         left: &ResourceKey,
         right: &ResourceKey,
     ) -> ApplicationMatch<'a> {
-        let left_conflicted = self
-            .conflicting_resources
-            .iter()
-            .any(|resource| resource == left);
-        let right_conflicted = self
-            .conflicting_resources
-            .iter()
-            .any(|resource| resource == right);
+        let left_conflicted = self.is_conflicting(left);
+        let right_conflicted = self.is_conflicting(right);
         if left_conflicted || right_conflicted {
             return ApplicationMatch::Unresolved {
                 left: left_conflicted || self.unresolved_resource(left),
@@ -644,14 +642,7 @@ impl ApplicationGroupingOutcome {
             decision::group_contains_both(
                 group.contains_resource(left),
                 group.contains_resource(right),
-                !self
-                    .conflicting_resources
-                    .iter()
-                    .any(|resource| resource == left)
-                    && !self
-                        .conflicting_resources
-                        .iter()
-                        .any(|resource| resource == right),
+                !self.is_conflicting(left) && !self.is_conflicting(right),
             )
         }) {
             return ApplicationMatch::ProvenanceBackedGroup(group);
