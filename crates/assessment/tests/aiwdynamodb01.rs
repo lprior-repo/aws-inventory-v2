@@ -408,10 +408,10 @@ fn assess_public(inputs: Vec<DynamoDbInput>) -> Result<PublicOutcome, Box<dyn Er
             .findings()
             .find(|candidate| candidate.finding() == &finding)
             .ok_or("current finding missing for DynamoDB input")?;
-        bound_inputs.push(
-            DynamoDbInput::from_finding(input.check, input.evidence, current)
-                .ok_or("DynamoDB input did not rebind to its current finding")?,
-        );
+        if DynamoDbInput::from_finding(input.check, input.evidence, current).is_none() {
+            return Err("DynamoDB input did not bind to its current finding".into());
+        }
+        bound_inputs.push(input.clone());
     }
     let index = quote_index()?;
     let selectors = bound_inputs.iter().map(quote_selector).collect::<Vec<_>>();
