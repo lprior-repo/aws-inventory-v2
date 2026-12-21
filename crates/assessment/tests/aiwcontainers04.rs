@@ -34,11 +34,12 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wcontainers04::{
     AssessmentItem, CheckId, Classification, ContainerEvidence, ContainerPolicy, ContainerRates,
-    NotAssessedReason, Observation, ResourceKind, assess_with_price_index,
+    NotAssessedReason, Observation, ResourceKind, assess, assess_with_price_index,
 };
 use inventory_assessment::waste::wcontainers04::{BoundObservation, assess_to_report};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000_u64;
 const PERIOD: u64 = 202603;
@@ -1175,6 +1176,80 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     assert!(inputs.is_empty());
     assert_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC04_2026),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_batch_preserves_policy_results_and_deduplicates_each_check_id(
+        cases in prop::collection::vec((0_u8..=100, 0_u8..=64), 1..=8),
+    ) {
+        let account = *b"123456789012";
+        let mut observations = Vec::with_capacity(cases.len() * 4);
+        let mut expected = Vec::with_capacity(cases.len() * 2);
+        let mut expected_total = 0_i128;
+
+        for (position, (hours, idle_days)) in cases.iter().copied().enumerate() {
+            let cluster_id = position as u64 + 1;
+            let cluster_cost = i128::from(hours) * 2;
+            let cluster_classification = if cluster_cost > 0 && cluster_cost >= 100 {
+                expected_total += cluster_cost;
+                Classification::Priced {
+                    monthly_savings: cluster_cost,
+                }
+            } else {
+                Classification::BelowThreshold {
+                    monthly_cost: cluster_cost,
+                }
+            };
+            let mut cluster = cluster_observation(Some(i128::from(hours)), account);
+            cluster.evidence.subject_id = cluster_id;
+            cluster.rates = ContainerRates {
+                extended_support_premium_per_hour: Some(2),
+            };
+            observations.extend([cluster, cluster]);
+            expected.push((
+                CheckId::ExtendedSupportPremium,
+                cluster_id,
+                cluster.evidence,
+                cluster_classification,
+            ));
+
+            let mut profile = profile_observation_at_idle_days(account, i128::from(idle_days));
+            profile.evidence.subject_id = cluster_id + 1_000;
+            observations.extend([profile, profile]);
+            if idle_days > 30 {
+                expected.push((
+                    CheckId::IdleFargateProfile,
+                    profile.evidence.subject_id,
+                    profile.evidence,
+                    Classification::HygieneOnly,
+                ));
+            }
+        }
+
+        let report = assess(&observations)
+            .map_err(|error| TestCaseError::fail(format!("public assessment failed: {error:?}")))?;
+        prop_assert_eq!(report.items.len(), expected.len());
+        prop_assert_eq!(report.total_savings, expected_total);
+        for (actual, (check, subject_id, evidence, classification)) in
+            report.items.iter().zip(&expected)
+        {
+            prop_assert_eq!(actual.check, *check);
+            prop_assert_eq!(actual.subject_id, *subject_id);
+            prop_assert_eq!(actual.account_id, account);
+            prop_assert_eq!(actual.evidence, *evidence);
+            prop_assert_eq!(actual.classification, *classification);
+            if *check == CheckId::IdleFargateProfile {
+                prop_assert_eq!(actual.remediation, "delete the idle Fargate profile after confirming no dependents");
+            }
+        }
+    }
 }
 
 #[test]
