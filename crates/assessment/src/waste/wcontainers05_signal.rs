@@ -224,7 +224,7 @@ pub fn classify_underutilized_service_signal(
         return SignalClassification::NoMatch;
     }
     SignalClassification::Eligible {
-        vcpu_milli: production_service_reduction_amount(allocated, target),
+        vcpu_milli: flux_core::reducible_vcpu_milli(allocated, target),
         memory_milli_mib: None,
     }
 }
