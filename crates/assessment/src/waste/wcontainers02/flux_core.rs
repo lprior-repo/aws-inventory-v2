@@ -1,0 +1,91 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn checked_mul_fits(left: i128, right: i128) -> bool {
+        i128::MIN as int <= left as int * right as int
+            && left as int * right as int <= i128::MAX as int
+    }
+
+    pub open spec fn checked_sub_fits(left: i128, right: i128) -> bool {
+        i128::MIN as int <= left as int - right as int
+            && left as int - right as int <= i128::MAX as int
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128{v: v == left * right}>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == checked_mul_fits(left, right),
+    result.is_some() ==> result->Some_0 as int == left as int * right as int,
+))]
+pub(super) fn checked_mul_i128(left: i128, right: i128) -> Option<i128> {
+    left.checked_mul(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128{v: v == left - right}>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == checked_sub_fits(left, right),
+    result.is_some() ==> result->Some_0 as int == left as int - right as int,
+))]
+pub(super) fn checked_sub_i128(left: i128, right: i128) -> Option<i128> {
+    left.checked_sub(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(quantity: i128) -> bool[quantity >= 0]))]
+pub(super) fn quantity_admissible(quantity: i128) -> bool {
+    quantity >= 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(scaled_p95: i128, requested: i128, delta: i128) -> bool[
+    scaled_p95 <= requested && delta > 0
+]))]
+pub(super) fn memory_threshold(scaled_p95: i128, requested: i128, delta: i128) -> bool {
+    scaled_p95 <= requested && delta > 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(revision_known: bool, window_complete: bool) -> bool[
+    revision_known && window_complete
+]))]
+pub(super) fn memory_evidence_admitted(revision_known: bool, window_complete: bool) -> bool {
+    revision_known && window_complete
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(schedule_complete: bool, history_complete: bool) -> bool[
+    schedule_complete && history_complete
+]))]
+pub(super) fn reservation_evidence_admitted(
+    schedule_complete: bool,
+    history_complete: bool,
+) -> bool {
+    schedule_complete && history_complete
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(units: i128, assigned: i128) -> bool[
+    units > 0 && assigned == 0
+]))]
+pub(super) fn reservation_threshold(units: i128, assigned: i128) -> bool {
+    units > 0 && assigned == 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(rate: i128) -> bool[rate >= 0]))]
+pub(super) fn rate_admissible(rate: i128) -> bool {
+    rate >= 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(amount: i128{amount >= 0}, rate: i128{rate >= 0}) -> Option<i128{v: v == amount * rate}>))]
+pub(super) fn price_nonnegative(amount: i128, rate: i128) -> Option<i128> {
+    checked_mul_i128(amount, rate)
+}

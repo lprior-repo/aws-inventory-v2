@@ -14,6 +14,8 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[path = "wcontainers02/flux_core.rs"]
+mod flux_core;
 
 // The executable types and cores are shared by Cargo and Verus. The Verus
 // specifications below describe the same checked operations, not a separate
@@ -104,16 +106,6 @@ pub enum Classification {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn checked_mul_fits(left: i128, right: i128) -> bool {
-        i128::MIN as int <= left as int * right as int
-            && left as int * right as int <= i128::MAX as int
-    }
-
-    pub open spec fn checked_sub_fits(left: i128, right: i128) -> bool {
-        i128::MIN as int <= left as int - right as int
-            && left as int - right as int <= i128::MAX as int
-    }
-
     pub open spec fn p95_within_25pct(p95: int, requested: int) -> bool {
         p95 * 4 <= requested
     }
@@ -140,9 +132,9 @@ verus! {
                                     Observed::Known(_) => {
                                         if !ev.memory_window_complete {
                                             Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
-                                        } else if !checked_sub_fits(requested, p95) {
+                                        } else if !flux_core::checked_sub_fits(requested, p95) {
                                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                                        } else if !checked_mul_fits(p95, 4) {
+                                        } else if !flux_core::checked_mul_fits(p95, 4) {
                                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                                         } else {
                                             let delta = requested as int - p95 as int;
@@ -154,7 +146,7 @@ verus! {
                                                     Some(rate) => {
                                                         if rate < 0 {
                                                             Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                                        } else if !checked_mul_fits(delta as i128, rate) {
+                                                        } else if !flux_core::checked_mul_fits(delta as i128, rate) {
                                                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                                                         } else {
                                                             Classification::Priced { monthly_savings: (delta * rate as int) as i128 }
@@ -195,13 +187,13 @@ verus! {
                             } else {
                                 match ev.cleanup_safety {
                                     CleanupSafety::Clear => {
-                                        if units > 0 && assigned == 0 {
+                                        if flux_core::reservation_threshold(units, assigned) {
                                             match ev.reserved_unit_rate_per_month {
                                                 None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
                                                 Some(rate) => {
                                                     if rate < 0 {
                                                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                                    } else if !checked_mul_fits(units, rate) {
+                                                    } else if !flux_core::checked_mul_fits(units, rate) {
                                                         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                                                     } else {
                                                         Classification::Priced { monthly_savings: (units as int * rate as int) as i128 }
@@ -242,24 +234,6 @@ verus! {
             }
         }
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == checked_mul_fits(left, right),
-    result.is_some() ==> result->Some_0 as int == left as int * right as int,
-))]
-fn checked_mul_i128(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == checked_sub_fits(left, right),
-    result.is_some() ==> result->Some_0 as int == left as int - right as int,
-))]
-fn checked_sub_i128(left: i128, right: i128) -> Option<i128> {
-    left.checked_sub(right)
 }
 
 /// Table row specifying the identity and evidence contract for one policy.
@@ -352,7 +326,7 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
             return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
         }
     };
-    if requested < 0 {
+    if !flux_core::quantity_admissible(requested) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let p95 = match ev.p95_used_mib {
@@ -364,7 +338,7 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
             return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
         }
     };
-    if p95 < 0 {
+    if !flux_core::quantity_admissible(p95) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     match ev.task_definition_revision {
@@ -376,27 +350,30 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
         }
         Observed::Known(_) => {}
     }
-    if !ev.memory_window_complete {
+    if !flux_core::memory_evidence_admitted(
+        matches!(ev.task_definition_revision, Observed::Known(_)),
+        ev.memory_window_complete,
+    ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
     }
-    let delta = match checked_sub_i128(requested, p95) {
+    let delta = match flux_core::checked_sub_i128(requested, p95) {
         Some(d) => d,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
-    let scaled = match checked_mul_i128(p95, 4) {
+    let scaled = match flux_core::checked_mul_i128(p95, 4) {
         Some(s) => s,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
-    if scaled > requested || delta <= 0 {
+    if !flux_core::memory_threshold(scaled, requested, delta) {
         return Classification::BelowThreshold { delta };
     }
     match ev.memory_rate_per_mib_month {
         None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
         Some(rate) => {
-            if rate < 0 {
+            if !flux_core::rate_admissible(rate) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);
             }
-            match checked_mul_i128(delta, rate) {
+            match flux_core::price_nonnegative(delta, rate) {
                 Some(savings) => Classification::Priced {
                     monthly_savings: savings,
                 },
@@ -415,7 +392,7 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
         Observed::Missing => Classification::NotAssessed(NotAssessedReason::MissingReservedUnits),
         Observed::Partial => Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
         Observed::Known(units) => {
-            if units < 0 {
+            if !flux_core::quantity_admissible(units) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
             match ev.assigned_tasks {
@@ -426,10 +403,13 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
                     Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
                 }
                 Observed::Known(assigned) => {
-                    if assigned < 0 {
+                    if !flux_core::quantity_admissible(assigned) {
                         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
                     }
-                    if !ev.schedule_window_complete || !ev.task_history_complete {
+                    if !flux_core::reservation_evidence_admitted(
+                        ev.schedule_window_complete,
+                        ev.task_history_complete,
+                    ) {
                         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
                     }
                     if ev.standby {
@@ -455,16 +435,16 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
                         }
                         CleanupSafety::Clear => {}
                     }
-                    if units > 0 && assigned == 0 {
+                    if flux_core::reservation_threshold(units, assigned) {
                         return match ev.reserved_unit_rate_per_month {
                             None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
                             Some(rate) => {
-                                if rate < 0 {
+                                if !flux_core::rate_admissible(rate) {
                                     return Classification::NotAssessed(
                                         NotAssessedReason::InvalidRate,
                                     );
                                 }
-                                match checked_mul_i128(units, rate) {
+                                match flux_core::price_nonnegative(units, rate) {
                                     Some(savings) => Classification::Priced {
                                         monthly_savings: savings,
                                     },
