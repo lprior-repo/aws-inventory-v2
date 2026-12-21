@@ -101,7 +101,13 @@ fn reserved_controls() -> [ControlRow; 16] {
     let missing_scope = na(NotAssessedReason::MissingDependencyScope);
     let not_eligible = Classification::NotEligible;
     [
-        control(reserved(), na(NotAssessedReason::UnpricedCost), na(NotAssessedReason::UnpricedCost), not_eligible, short),
+        control(
+            reserved(),
+            na(NotAssessedReason::UnpricedCost),
+            na(NotAssessedReason::UnpricedCost),
+            not_eligible,
+            short,
+        ),
         control(
             Wec204Evidence {
                 end_days_away: None,
@@ -264,7 +270,13 @@ fn host_controls() -> [ControlRow; 16] {
     let missing_scope = na(NotAssessedReason::MissingDependencyScope);
     let not_eligible = Classification::NotEligible;
     [
-        control(host(), na(NotAssessedReason::UnpricedCost), na(NotAssessedReason::UnpricedCost), na(NotAssessedReason::UnpricedCost), short),
+        control(
+            host(),
+            na(NotAssessedReason::UnpricedCost),
+            na(NotAssessedReason::UnpricedCost),
+            na(NotAssessedReason::UnpricedCost),
+            short,
+        ),
         control(
             Wec204Evidence {
                 hours_used_over_lookback: None,

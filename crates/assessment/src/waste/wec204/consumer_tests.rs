@@ -10,13 +10,10 @@ use crate::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use crate::report::csv::savings::{SAVINGS_CSV_HEADER, SavingsProjectionError, encode_savings_csv};
+use crate::report::csv::savings::SAVINGS_CSV_HEADER;
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 
-use super::savings::{
-    SavingsAmountBuffer, recommendation_for_row, render_classified, render_publication,
-    render_savings_amount,
-};
+use super::savings::{ConsumedBatch, ConsumerError, consume_batch, consume_publications};
 use super::*;
 
 fn cfg() -> Wec204Config {
@@ -67,24 +64,34 @@ fn host() -> Wec204Evidence {
     }
 }
 
-fn csv_resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+fn source(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::ExpiringReservedCapacity => b"ec2://DescribeReservedInstances",
+        CheckId::IdleDedicatedHost => b"ec2://DescribeHosts",
+    }
+}
+
+fn key(check: CheckId, subject: &[u8]) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse("i-0abc1234")?,
+        kind: Kind::parse(match check {
+            CheckId::ExpiringReservedCapacity => "AWS::ApiOnly::Ec2ReservedInstance",
+            CheckId::IdleDedicatedHost => "AWS::EC2::Host",
+        })?,
+        id: ResourceId::parse(std::str::from_utf8(subject)?)?,
     })
 }
 
-fn csv_finding_for(
+fn finding(
     check: CheckId,
-    evidence_source: &[u8],
     subject: &[u8],
     period: u64,
-    evidence_reference: EvidenceReference,
+    reference: EvidenceReference,
+    scope: &[u8],
 ) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        EvidenceContext::known(Eligibility::Eligible, scope)?,
         CoverageClass::Fresh,
         ReasonCode::None,
         1_735_689_600_000,
@@ -97,43 +104,29 @@ fn csv_finding_for(
         check.as_str().as_bytes(),
         b"1",
         subject,
-        evidence_source,
-        evidence_reference,
+        source(check),
+        reference,
         period,
         envelope,
     )?)
 }
 
-fn csv_finding(
-    subject: &[u8],
-    period: u64,
-    evidence_reference: EvidenceReference,
-) -> Result<Finding, Box<dyn Error>> {
-    csv_finding_for(
-        CheckId::ExpiringReservedCapacity,
-        b"wec204://reserved",
-        subject,
-        period,
-        evidence_reference,
-    )
-}
-
-fn csv_view<'a>(
-    finding: &'a Finding,
-    key: &'a ResourceKey,
+fn view<'a>(
+    fact: &'a Finding,
+    resource: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let source = finding.evidence_source();
+    let evidence_source = fact.evidence_source();
     let coverage = [ResourceCoverageEvidence::new(
-        key,
+        resource,
         Eligibility::Eligible,
         true,
-        source,
+        evidence_source,
     )];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "wec204",
         status: SectionStatus::Complete,
-        findings: &[finding],
+        findings: &[fact],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
@@ -145,376 +138,313 @@ fn csv_view<'a>(
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(key, source)],
+        source_links: &[(resource, evidence_source)],
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_000,
     })?;
     Ok(builder.finish())
 }
 
-fn csv_safe_report<'data>(
-    view: &AssessmentView<'data>,
-) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+fn safe<'a>(report: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    Ok(share_view(view, &policy)?)
+    Ok(share_view(report, &policy)?)
 }
 
-fn encode_row<'data>(
-    view: &AssessmentView<'data>,
-    safe: &ShareSafeReport<'data>,
-    publication: Publication<'_>,
-    expected_amount: &str,
-    buffer: &mut SavingsAmountBuffer,
-) -> Result<String, Box<dyn Error>> {
-    let Some(row) = render_publication(publication, buffer) else {
-        return Ok(encode_savings_csv(view, safe, &[])?);
+fn current_finding(
+    check: CheckId,
+    subject: &[u8],
+    period: u64,
+    reference: EvidenceReference,
+) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
+    let fact = finding(check, subject, period, reference, b"aws/123456789012")?;
+    let resource = key(check, subject)?;
+    Ok((fact, resource))
+}
+
+fn assert_unpriced_bound(
+    batch: &ConsumedBatch<'_>,
+    check: CheckId,
+    subject: &[u8],
+    period: u64,
+    reference: EvidenceReference,
+    evidence: Wec204Evidence,
+    reason: UnpricedReason,
+) {
+    let [Publication::Unpriced(row)] = batch.publications() else {
+        panic!("consumer must retain an explicit unpriced outcome");
     };
-    let recommendation = recommendation_for_row(view, &row, expected_amount)
-        .ok_or("rendered row did not bind to the exact finding and amount")?;
-    Ok(encode_savings_csv(view, safe, &[recommendation])?)
+    assert_eq!(row.check(), check);
+    assert_eq!(row.subject(), subject);
+    assert_eq!(row.period(), period);
+    assert_eq!(row.evidence_reference(), reference);
+    assert_eq!(row.evidence(), evidence);
+    assert_eq!(row.reason(), reason);
+    assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
 }
 
 #[test]
-fn unpriced_signals_never_emit_savings_csv_and_missing_signal_stays_unpriced()
--> Result<(), Box<dyn Error>> {
-    let key = csv_resource_key()?;
-    let evidence_reference = EvidenceReference::from_bytes([29; 32]);
-    let finding = csv_finding(b"csv-consumer", 70, evidence_reference)?;
-    let view = csv_view(&finding, &key)?;
-    let safe = csv_safe_report(&view)?;
-    let mut buffer = SavingsAmountBuffer::new();
-    let matching = ClassifiedResource::new(
-        b"csv-consumer",
-        70,
-        CheckId::ExpiringReservedCapacity,
-        reserved(),
-        evidence_reference,
-        cfg(),
-    );
-    assert_eq!(
-        matching.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
-    assert_eq!(
-        encode_row(&view, &safe, matching.publish(), "400", &mut buffer)?,
-        SAVINGS_CSV_HEADER,
-    );
-    assert_eq!(buffer.as_str(), "");
-
-    let missing_signal = ClassifiedResource::new(
-        b"csv-consumer",
-        70,
-        CheckId::ExpiringReservedCapacity,
-        Wec204Evidence { end_days_away: None, ..reserved() },
-        evidence_reference,
-        cfg(),
-    );
-    assert_eq!(
-        missing_signal.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingSignal),
-    );
-    assert_eq!(
-        encode_row(&view, &safe, missing_signal.publish(), "400", &mut buffer)?,
-        SAVINGS_CSV_HEADER,
-    );
-    assert_eq!(buffer.as_str(), "");
-    Ok(())
-}
-
-#[test]
-fn swapped_reference_cannot_bind_an_otherwise_identical_row_at_csv() -> Result<(), Box<dyn Error>> {
-    let key = csv_resource_key()?;
-    let reference_a = EvidenceReference::from_bytes([41; 32]);
-    let reference_b = EvidenceReference::from_bytes([42; 32]);
-    let finding_a = csv_finding(b"swapped-consumer", 80, reference_a)?;
-    let finding_b = csv_finding(b"swapped-consumer", 80, reference_b)?;
-    let view_a = csv_view(&finding_a, &key)?;
-    let view_b = csv_view(&finding_b, &key)?;
-    let safe_a = csv_safe_report(&view_a)?;
-    let safe_b = csv_safe_report(&view_b)?;
-    let publication_a = ClassifiedResource::new(
-        b"swapped-consumer",
-        80,
-        CheckId::ExpiringReservedCapacity,
-        reserved(),
-        reference_a,
-        cfg(),
-    )
-    .publish();
-    let mut buffer = SavingsAmountBuffer::new();
-    assert_eq!(
-        encode_row(&view_a, &safe_a, publication_a, "400", &mut buffer)?,
-        SAVINGS_CSV_HEADER,
-    );
-    assert_eq!(buffer.as_str(), "");
-    assert_eq!(
-        encode_row(&view_b, &safe_b, publication_a, "400", &mut buffer)?,
-        SAVINGS_CSV_HEADER,
-    );
-    assert_eq!(encode_savings_csv(&view_b, &safe_b, &[])?, SAVINGS_CSV_HEADER);
-    Ok(())
-}
-
-#[test]
-fn both_policy_ids_preserve_identity_and_reason_when_prices_are_unbound()
+fn both_policy_ids_reach_the_public_batch_consumer_without_inventing_prices()
 -> Result<(), Box<dyn Error>> {
     let cases = [
-        (CheckId::ExpiringReservedCapacity, b"reservation-consumer".as_slice(), 70, reserved()),
-        (CheckId::IdleDedicatedHost, b"host-consumer".as_slice(), 71, host()),
+        (
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0fed1234".as_slice(),
+            70,
+            reserved(),
+        ),
+        (
+            CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef0".as_slice(),
+            71,
+            host(),
+        ),
     ];
     for (check, subject, period, evidence) in cases {
-        let reference = EvidenceReference::from_bytes([7; 32]);
-        let classified = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
-        assert_eq!(classified.classification(), Classification::NotAssessed(NotAssessedReason::UnpricedCost));
-        let accepted = intake_publications(&[classified.publish()]).expect("unpriced outcome retains identity");
-        let [Publication::Unpriced(row)] = accepted.as_slice() else { panic!("unpriced result changed in intake"); };
-        assert_eq!(row.check(), check);
-        assert_eq!(row.subject(), subject);
-        assert_eq!(row.period(), period);
-        assert_eq!(row.evidence(), evidence);
-        assert_eq!(row.evidence_reference(), reference);
-        assert_eq!(row.reason(), UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost));
-        let mut buffer = SavingsAmountBuffer::new();
-        assert!(render_publication(accepted[0], &mut buffer).is_none());
-        assert_eq!(buffer.as_str(), "");
-
-        let finding = csv_finding_for(check, b"wec204://signal", subject, period, reference)?;
-        let key = csv_resource_key()?;
-        let view = csv_view(&finding, &key)?;
-        let safe = csv_safe_report(&view)?;
-        assert_eq!(encode_row(&view, &safe, accepted[0], "999999", &mut buffer)?, SAVINGS_CSV_HEADER);
+        let reference = EvidenceReference::from_bytes([period as u8; 32]);
+        let (fact, resource) = current_finding(check, subject, period, reference)?;
+        let report = view(&fact, &resource)?;
+        let safe_report = safe(&report)?;
+        let classified =
+            ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let batch = consume_batch(&report, &safe_report, &[classified])?;
+        assert_unpriced_bound(
+            &batch,
+            check,
+            subject,
+            period,
+            reference,
+            evidence,
+            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        );
     }
     Ok(())
 }
 
 #[test]
-fn direct_classified_consumer_rejects_unbound_positive_price_scalars() {
-    let classified = ClassifiedResource::new(
-        b"direct-consumer",
-        72,
-        CheckId::ExpiringReservedCapacity,
-        Wec204Evidence {
-            reserved_monthly_cents: Some(0),
-            on_demand_monthly_cents: Some(i128::MAX),
-            ..reserved()
-        },
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    );
-    let mut buffer = SavingsAmountBuffer::new();
-    assert!(render_classified(&classified, &mut buffer).is_none());
-    assert_eq!(buffer.as_str(), "");
+fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
+-> Result<(), Box<dyn Error>> {
+    let cases = [
+        (
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0f00ba12".as_slice(),
+            79,
+            reserved(),
+            200,
+        ),
+        (
+            CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef4".as_slice(),
+            80,
+            host(),
+            500,
+        ),
+    ];
+    for (check, subject, period, evidence, monthly_savings) in cases {
+        let reference = EvidenceReference::from_bytes([period as u8; 32]);
+        let (fact, resource) = current_finding(check, subject, period, reference)?;
+        let report = view(&fact, &resource)?;
+        let safe_report = safe(&report)?;
+        // This legacy publication shape cannot carry price source, effective date,
+        // currency or offer identity, so the boundary must reject every scalar row.
+        let publication = Publication::Priced(Wec204SavingsRow {
+            subject,
+            period,
+            check,
+            evidence,
+            evidence_reference: reference,
+            monthly_savings,
+        });
+        assert!(matches!(
+            consume_publications(&report, &safe_report, &[publication]),
+            Err(ConsumerError::MissingPriceAuthority),
+        ));
+    }
+    Ok(())
 }
 
 #[test]
-fn rejected_case_after_unpriced_has_no_stale_or_partial_publication()
+fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
 -> Result<(), Box<dyn Error>> {
-    let valid = ClassifiedResource::new(
-        b"stale-check",
-        73,
-        CheckId::ExpiringReservedCapacity,
+    let cases = [
+        (
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0cafe1234".as_slice(),
+            75,
+            Wec204Evidence {
+                end_days_away: None,
+                ..reserved()
+            },
+            NotAssessedReason::MissingSignal,
+        ),
+        (
+            CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef1".as_slice(),
+            76,
+            Wec204Evidence {
+                utilization_lookback_days: Some(7),
+                ..host()
+            },
+            NotAssessedReason::MismatchedObservationWindow,
+        ),
+        (
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0cafed01".as_slice(),
+            77,
+            Wec204Evidence {
+                observation: ObservationEvidence {
+                    lookback_days: None,
+                    dependency_scope: Some(DependencyScope::AccountRegion),
+                },
+                ..reserved()
+            },
+            NotAssessedReason::MissingObservation,
+        ),
+        (
+            CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef3".as_slice(),
+            78,
+            Wec204Evidence {
+                observation: ObservationEvidence {
+                    lookback_days: Some(14),
+                    dependency_scope: None,
+                },
+                ..host()
+            },
+            NotAssessedReason::MissingDependencyScope,
+        ),
+    ];
+    for (check, subject, period, evidence, reason) in cases {
+        let reference = EvidenceReference::from_bytes([period as u8; 32]);
+        let (fact, resource) = current_finding(check, subject, period, reference)?;
+        let report = view(&fact, &resource)?;
+        let safe_report = safe(&report)?;
+        let missing = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let batch = consume_batch(&report, &safe_report, &[missing])?;
+        assert_unpriced_bound(
+            &batch,
+            check,
+            subject,
+            period,
+            reference,
+            evidence,
+            UnpricedReason::NotAssessed(reason),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::ExpiringReservedCapacity;
+    let subject = b"ri-0a1b2c3d";
+    let reference = EvidenceReference::from_bytes([87; 32]);
+    let wrong_scope_fact = finding(check, subject, 87, reference, b"service/global")?;
+    let resource = key(check, subject)?;
+    assert!(view(&wrong_scope_fact, &resource).is_err());
+    let classified = ClassifiedResource::new(subject, 87, check, reserved(), reference, cfg());
+
+    let wrong_source_fact = Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        subject,
+        b"ec2://DescribeInstances",
+        reference,
+        87,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross {
+                usd_micros: 4_000_000,
+            },
+        )?,
+    )?;
+    let wrong_source_view = view(&wrong_source_fact, &resource)?;
+    let safe_report = safe(&wrong_source_view)?;
+    assert!(matches!(
+        consume_batch(&wrong_source_view, &safe_report, &[classified]),
+        Err(ConsumerError::UnboundFinding),
+    ));
+    Ok(())
+}
+
+#[test]
+fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
+-> Result<(), Box<dyn Error>> {
+    let check = CheckId::ExpiringReservedCapacity;
+    let subject = b"ri-0def4321";
+    let period = 94;
+    let reference = EvidenceReference::from_bytes([94; 32]);
+    let (fact, resource) = current_finding(check, subject, period, reference)?;
+    let report = view(&fact, &resource)?;
+    let safe_report = safe(&report)?;
+    let valid = ClassifiedResource::new(subject, period, check, reserved(), reference, cfg());
+    let duplicate = consume_batch(&report, &safe_report, &[valid, valid])?;
+    assert_eq!(duplicate.publications().len(), 1);
+    assert_unpriced_bound(
+        &duplicate,
+        check,
+        subject,
+        period,
+        reference,
         reserved(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
-    assert_eq!(
-        intake_publications(&[valid]).expect("unpriced first case"),
-        vec![valid]
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
     );
 
-    let rejected = ClassifiedResource::new(
-        b"stale-check",
-        73,
-        CheckId::ExpiringReservedCapacity,
-        Wec204Evidence {
-            end_days_away: None,
-            ..reserved()
-        },
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
-    let mut buffer = SavingsAmountBuffer::new();
-    assert_eq!(
-        render_publication(valid, &mut buffer),
-        None,
-    );
-    assert!(render_publication(rejected, &mut buffer).is_none());
-    assert_eq!(buffer.as_str(), "");
-    let result = intake_publications(&[valid, rejected]);
-    assert_eq!(result, Err(IntakeError::ConflictingPublication));
-    assert!(
-        result
-            .expect_err("batch must fail closed")
-            .eq(&IntakeError::ConflictingPublication)
-    );
-
-    let active = ClassifiedResource::new(
-        b"stale-check",
-        73,
-        CheckId::ExpiringReservedCapacity,
+    let adverse = ClassifiedResource::new(
+        subject,
+        period,
+        check,
         Wec204Evidence {
             end_days_away: Some(31),
             ..reserved()
         },
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
-    assert_eq!(
-        intake_publications(&[valid, active]),
-        Err(IntakeError::ConflictingPublication),
-    );
-
-    let evidence_reference = EvidenceReference::from_bytes([7; 32]);
-    let host = ClassifiedResource::new(
-        b"stale-host",
-        73,
-        CheckId::IdleDedicatedHost,
-        host(),
-        evidence_reference,
+        reference,
         cfg(),
     );
-    let finding = csv_finding_for(
-        CheckId::IdleDedicatedHost,
-        b"wec204://host",
-        b"stale-host",
-        73,
-        evidence_reference,
-    )?;
-    let key = csv_resource_key()?;
-    let view = csv_view(&finding, &key)?;
-    let safe = csv_safe_report(&view)?;
-    let mut buffer = SavingsAmountBuffer::new();
-    assert_eq!(encode_row(&view, &safe, host.publish(), "500", &mut buffer)?, SAVINGS_CSV_HEADER);
-    for rejected in [
-        Wec204Evidence {
-            hours_used_over_lookback: None,
-            ..host()
-        },
-        Wec204Evidence {
-            hours_used_over_lookback: Some(1),
-            ..host()
-        },
-    ] {
-        let publication = ClassifiedResource::new(
-            b"stale-host",
-            73,
-            CheckId::IdleDedicatedHost,
-            rejected,
-            evidence_reference,
-            cfg(),
-        )
-        .publish();
-        assert_eq!(
-            encode_row(&view, &safe, publication, "500", &mut buffer)?,
-            SAVINGS_CSV_HEADER
-        );
-        assert_eq!(buffer.as_str(), "");
-    }
-    Ok(())
-}
+    assert!(matches!(
+        consume_batch(&report, &safe_report, &[valid, adverse]),
+        Err(ConsumerError::Intake(IntakeError::ConflictingPublication)),
+    ));
 
-#[test]
-fn duplicate_unpriced_retry_preserves_identity_and_conflicts_fail_closed() {
-    let publication = ClassifiedResource::new(
-        b"duplicate-consumer",
-        74,
-        CheckId::ExpiringReservedCapacity,
+    let active = consume_batch(&report, &safe_report, &[adverse])?;
+    assert_unpriced_bound(
+        &active,
+        check,
+        subject,
+        period,
+        reference,
+        Wec204Evidence {
+            end_days_away: Some(31),
+            ..reserved()
+        },
+        UnpricedReason::NotEligible,
+    );
+    let recovered = consume_batch(&report, &safe_report, &[valid])?;
+    assert_unpriced_bound(
+        &recovered,
+        check,
+        subject,
+        period,
+        reference,
         reserved(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
-    let accepted = intake_publications(&[publication, publication]).expect("exact duplicate");
-    assert_eq!(accepted.len(), 1);
-    let mut buffer = SavingsAmountBuffer::new();
-    assert!(render_publication(accepted[0], &mut buffer).is_none());
-
-    let conflicting = ClassifiedResource::new(
-        b"duplicate-consumer",
-        74,
-        CheckId::ExpiringReservedCapacity,
-        Wec204Evidence {
-            on_demand_monthly_cents: Some(301),
-            ..reserved()
-        },
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
-    assert_eq!(
-        intake_publications(&[publication, conflicting]),
-        Err(IntakeError::ConflictingPublication),
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
     );
-}
-
-#[test]
-fn missing_cost_then_unbound_scalar_recovery_never_produces_csv_savings() -> Result<(), Box<dyn Error>> {
-    let key = csv_resource_key()?;
-    let reference = EvidenceReference::from_bytes([53; 32]);
-    let finding = csv_finding(b"recovery-consumer", 75, reference)?;
-    let view = csv_view(&finding, &key)?;
-    let safe = csv_safe_report(&view)?;
-    for evidence in [
-        Wec204Evidence {
-            reserved_monthly_cents: None,
-            on_demand_monthly_cents: None,
-            ..reserved()
-        },
-        Wec204Evidence {
-            reserved_monthly_cents: Some(0),
-            on_demand_monthly_cents: Some(i128::MAX),
-            ..reserved()
-        },
-    ] {
-        let publication = ClassifiedResource::new(
-            b"recovery-consumer",
-            75,
-            CheckId::ExpiringReservedCapacity,
-            evidence,
-            reference,
-            cfg(),
-        )
-        .publish();
-        let Publication::Unpriced(row) = publication else {
-            panic!("unbound price value became a priced publication");
-        };
-        assert_eq!(row.reason(), UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost));
-        let mut buffer = SavingsAmountBuffer::new();
-        assert_eq!(
-            encode_row(&view, &safe, publication, "i128::MAX", &mut buffer)?,
-            SAVINGS_CSV_HEADER,
-        );
-        assert_eq!(buffer.as_str(), "");
-    }
     Ok(())
 }
 
-fn unpriced_and_excluded_results_never_render_a_savings_amount() {
-    for (check, evidence, expected) in [
+#[test]
+fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
+    let cases = [
         (
             CheckId::ExpiringReservedCapacity,
-            Wec204Evidence {
-                on_demand_monthly_cents: None,
-                ..reserved()
-            },
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        ),
-        (
-            CheckId::IdleDedicatedHost,
-            Wec204Evidence {
-                host_monthly_cents: None,
-                ..host()
-            },
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        ),
-        (
-            CheckId::ExpiringReservedCapacity,
+            b"ri-0eee1234".as_slice(),
+            101,
             Wec204Evidence {
                 exclusion: Some(Exclusion::Protection),
                 ..reserved()
@@ -523,77 +453,73 @@ fn unpriced_and_excluded_results_never_render_a_savings_amount() {
         ),
         (
             CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef2".as_slice(),
+            102,
             Wec204Evidence {
                 exclusion: Some(Exclusion::Retention),
                 ..host()
             },
             UnpricedReason::Excluded(Exclusion::Retention),
         ),
-        (
-            CheckId::IdleDedicatedHost,
-            Wec204Evidence {
-                hours_used_over_lookback: Some(1),
-                ..host()
-            },
-            UnpricedReason::NotEligible,
-        ),
-    ] {
-        let publication = ClassifiedResource::new(
-            b"unpriced",
-            75,
-            check,
-            evidence,
-            EvidenceReference::from_bytes([7; 32]),
-            cfg(),
-        )
-        .publish();
-        let Publication::Unpriced(unpriced) = publication else {
-            panic!("unverified evidence became priced");
-        };
-        assert_eq!(unpriced.reason(), expected);
-        let mut buffer = SavingsAmountBuffer::new();
-        assert!(render_publication(publication, &mut buffer).is_none());
-        assert_eq!(buffer.as_str(), "");
+    ];
+    for (check, subject, period, evidence, reason) in cases {
+        let reference = EvidenceReference::from_bytes([period as u8; 32]);
+        let (fact, resource) = current_finding(check, subject, period, reference)?;
+        let report = view(&fact, &resource)?;
+        let safe_report = safe(&report)?;
+        let classified =
+            ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
+        let batch = consume_batch(&report, &safe_report, &[classified])?;
+        assert_unpriced_bound(&batch, check, subject, period, reference, evidence, reason);
     }
+
+    Ok(())
 }
 
 #[test]
-fn missing_identity_never_crosses_the_consumer_boundary() {
-    for (check, evidence) in [
-        (CheckId::ExpiringReservedCapacity, reserved()),
-        (CheckId::IdleDedicatedHost, host()),
-    ] {
-        let publication = ClassifiedResource::new(
-            b"",
-            76,
-            check,
-            evidence,
-            EvidenceReference::from_bytes([7; 32]),
-            cfg(),
-        )
-        .publish();
-        let Publication::Unpriced(unpriced) = publication else {
-            panic!("missing identity became priced");
-        };
-        assert_eq!(
-            unpriced.reason(),
-            UnpricedReason::NotAssessed(NotAssessedReason::MissingResourceIdentity),
-        );
-        let mut buffer = SavingsAmountBuffer::new();
-        assert!(render_publication(publication, &mut buffer).is_none());
-        assert_eq!(buffer.as_str(), "");
-    }
-}
-
-#[test]
-fn amount_projection_rejects_non_claims_and_covers_i128_bound() {
-    for invalid in [0, -1, i128::MIN] {
-        let mut buffer = SavingsAmountBuffer::new();
-        assert_eq!(render_savings_amount(invalid, &mut buffer), None);
-        assert_eq!(buffer.as_str(), "");
-    }
-    let mut buffer = SavingsAmountBuffer::new();
-    let maximum = render_savings_amount(i128::MAX, &mut buffer).expect("i128 maximum fits buffer");
-    assert_eq!(maximum, i128::MAX.to_string());
-    assert_eq!(maximum.len(), 39);
+fn idle_host_active_counterexample_does_not_reuse_prior_result() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::IdleDedicatedHost;
+    let subject = b"h-0123456789abcdef5";
+    let period = 103;
+    let reference = EvidenceReference::from_bytes([103; 32]);
+    let (fact, resource) = current_finding(check, subject, period, reference)?;
+    let report = view(&fact, &resource)?;
+    let safe_report = safe(&report)?;
+    let valid = ClassifiedResource::new(subject, period, check, host(), reference, cfg());
+    let first = consume_batch(&report, &safe_report, &[valid])?;
+    assert_unpriced_bound(
+        &first,
+        check,
+        subject,
+        period,
+        reference,
+        host(),
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    let active_evidence = Wec204Evidence {
+        hours_used_over_lookback: Some(1),
+        ..host()
+    };
+    let active = ClassifiedResource::new(subject, period, check, active_evidence, reference, cfg());
+    let rejected = consume_batch(&report, &safe_report, &[active])?;
+    assert_unpriced_bound(
+        &rejected,
+        check,
+        subject,
+        period,
+        reference,
+        active_evidence,
+        UnpricedReason::NotEligible,
+    );
+    let recovered = consume_batch(&report, &safe_report, &[valid])?;
+    assert_unpriced_bound(
+        &recovered,
+        check,
+        subject,
+        period,
+        reference,
+        host(),
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    Ok(())
 }

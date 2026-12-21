@@ -3,9 +3,8 @@
 use vstd::prelude::*;
 
 use super::{
-    classification_view, classify, CheckId, ClassificationView,
-    DependencyScope, Exclusion, NotAssessedReason, ObservationEvidence, ResourceKind, Wec204Config,
-    Wec204Evidence,
+    CheckId, ClassificationView, DependencyScope, Exclusion, NotAssessedReason,
+    ObservationEvidence, ResourceKind, Wec204Config, Wec204Evidence, classification_view, classify,
 };
 
 verus! {

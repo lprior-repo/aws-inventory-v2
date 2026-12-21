@@ -371,6 +371,14 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
     }
+    let horizon = Wec204Evidence {
+        end_days_away: Some(30),
+        ..reserved()
+    };
+    assert_eq!(
+        classify(CheckId::ExpiringReservedCapacity, horizon, cfg()),
+        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
     for days in [31, 32, i128::MAX] {
         let active = Wec204Evidence {
             end_days_away: Some(days),
@@ -424,7 +432,11 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
 #[test]
 fn every_matching_signal_stays_unpriced_regardless_of_unbound_cost_values() {
     let threshold_cases = [0, 249, 250, 251, i128::MAX];
-    for (reserved_rate, on_demand_rate) in threshold_cases.into_iter().zip([0, 249, 250, 251, i128::MAX]) {
+    for (reserved_rate, on_demand_rate) in
+        threshold_cases
+            .into_iter()
+            .zip([0, 249, 250, 251, i128::MAX])
+    {
         let evidence = Wec204Evidence {
             reserved_monthly_cents: Some(reserved_rate),
             on_demand_monthly_cents: Some(on_demand_rate),
@@ -612,7 +624,10 @@ fn duplicate_evidence_is_one_item_and_conflicts_publish_nothing() {
         assert_eq!(row.subject(), b"duplicate");
         assert_eq!(row.period(), period);
         assert_eq!(row.check(), CheckId::ExpiringReservedCapacity);
-        assert_eq!(row.reason(), UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost));
+        assert_eq!(
+            row.reason(),
+            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+        );
     }
 
     let other_id = ClassifiedResource::new(

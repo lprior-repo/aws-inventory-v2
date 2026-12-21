@@ -233,7 +233,6 @@ verus! {
     }
 }
 
-
 /// Classify only the supplied resource observation. No I/O, pricing lookup, or
 /// cross-resource aggregation occurs here. Matching signals remain unpriced
 /// until bound to an authoritative quote.
@@ -608,6 +607,8 @@ pub fn recommendation_amount(row: &Wec204SavingsRow<'_>) -> Option<i128> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntakeError {
     ConflictingPublication,
+    TooManyPublications,
+    AllocationFailed,
 }
 
 #[cfg(not(inventory_verus))]
@@ -633,7 +634,13 @@ fn same_recommendation_key(left: &Publication<'_>, right: &Publication<'_>) -> b
 pub fn intake_publications<'a>(
     publications: &[Publication<'a>],
 ) -> Result<Vec<Publication<'a>>, IntakeError> {
+    if publications.len() > crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(IntakeError::TooManyPublications);
+    }
     let mut accepted: Vec<Publication<'a>> = Vec::new();
+    accepted
+        .try_reserve_exact(publications.len())
+        .map_err(|_| IntakeError::AllocationFailed)?;
     for &publication in publications {
         if let Some(existing) = accepted
             .iter()
