@@ -27,7 +27,7 @@ use inventory_assessment::waste::wec204::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
-const OBSERVED_AT_MS: i64 = 1_735_689_600_000;
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn config() -> Wec204Config {
     Wec204Config {
@@ -156,7 +156,7 @@ fn assessment_view<'a>(
         scope_outcomes: &[],
         source_links: &[(resource, source)],
         scope_explanations: &[],
-        observed_at_ms: OBSERVED_AT_MS as u64,
+        observed_at_ms: OBSERVED_AT_MS,
     })?;
     Ok(builder.finish())
 }
