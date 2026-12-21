@@ -1,0 +1,237 @@
+//! Public, pure consumer boundary for the expired-preview policy.
+//!
+//! [`publish`] classifies real [`PreviewEvidence`], deduplicates identical
+//! observations by `(check ID, subject)`, and returns one complete publication
+//! or an error. It never retains a prior successful result. Conflicting
+//! observations for the same subject and ID reject the whole batch, so a
+//! caller cannot observe a partially published report.
+
+use super::{
+    CheckId, Classification, NotAssessedReason, PolicyDefinition, PreviewEvidence, classify,
+};
+use std::fmt;
+
+/// Maximum number of observations accepted by one atomic publication.
+pub const MAX_OBSERVATIONS: usize = 256;
+
+/// One deployed Containers observation at the public waste boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Observation<'a> {
+    /// Stable policy ID under which this observation is assessed.
+    pub check_id: CheckId,
+    /// Stable identity of the deployed preview environment.
+    pub subject: &'a str,
+    /// Proven dependency scope; absent or empty scope makes the result unknown.
+    pub dependency_scope: Option<&'a str>,
+    /// Observed lifecycle, interval, protection, and pricing evidence.
+    pub evidence: PreviewEvidence,
+}
+
+/// Why an expired environment has no joined price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnpricedReason {
+    /// No proven monthly cost was supplied by the pricing evidence.
+    MissingProvenMonthlyCost,
+}
+
+/// Why the affected subject and ID could not be assessed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnknownReason {
+    /// The required dependency scope was not observed.
+    MissingDependencyScope,
+    /// The policy evidence was absent or invalid.
+    Evidence(NotAssessedReason),
+}
+
+/// Observable outcome projected from the shared policy classifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The proven monthly component in USD cents; never an inferred price.
+    Priced {
+        /// Proven monthly savings component in USD cents.
+        monthly_savings_usd_cents: i128,
+    },
+    /// The environment matched, but its price is explicitly unavailable.
+    Unpriced(UnpricedReason),
+    /// Evidence is insufficient; this is not a zero savings claim.
+    NotAssessed(UnknownReason),
+    /// Protection or retention excludes the subject from cleanup guidance.
+    Excluded,
+    /// The observation is inside the grace threshold.
+    BelowThreshold {
+        /// Proven elapsed observation interval in milliseconds.
+        expired_ms: i128,
+    },
+}
+
+/// One published result for exactly one subject and stable policy ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Item<'a> {
+    /// The only policy ID that produced this result.
+    pub check_id: CheckId,
+    /// Deployed Containers subject identity.
+    pub subject: &'a str,
+    /// Source evidence used for this result.
+    pub evidence: PreviewEvidence,
+    /// Priced component, explicit unpriced reason, or non-priced outcome.
+    pub outcome: Outcome,
+    /// Cleanup remediation, or `None` when guidance is blocked or unknown.
+    pub remediation: Option<&'static str>,
+}
+
+impl Item<'_> {
+    /// Stable external registration key for this item's only policy ID.
+    pub fn check_key(&self) -> &'static str {
+        self.check_id.as_str()
+    }
+}
+
+/// A complete atomic result returned to the caller.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Publication<'a> {
+    items: Vec<Item<'a>>,
+}
+
+impl<'a> Publication<'a> {
+    /// Published items, with at most one per `(check ID, subject)` pair.
+    pub fn items(&self) -> &[Item<'a>] {
+        &self.items
+    }
+}
+
+/// Why an atomic publication was rejected in full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PublishError<'a> {
+    /// The input exceeds the fixed publication bound.
+    TooManyObservations {
+        /// Number of supplied observations.
+        actual: usize,
+    },
+    /// A subject identity is required for aggregation.
+    EmptySubject,
+    /// Different evidence was supplied for the same subject and policy ID.
+    ConflictingEvidence {
+        /// Policy ID with conflicting observations.
+        check_id: CheckId,
+        /// Subject with conflicting observations.
+        subject: &'a str,
+    },
+    /// The bounded result buffer could not be allocated.
+    AllocationFailed,
+}
+
+impl fmt::Display for PublishError<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PublishError::TooManyObservations { actual } => write!(
+                formatter,
+                "observation count {actual} exceeds limit {MAX_OBSERVATIONS}"
+            ),
+            PublishError::EmptySubject => formatter.write_str("subject must not be empty"),
+            PublishError::ConflictingEvidence { check_id, subject } => write!(
+                formatter,
+                "conflicting evidence for {} and subject {subject}",
+                check_id.as_str()
+            ),
+            PublishError::AllocationFailed => {
+                formatter.write_str("publication buffer allocation failed")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PublishError<'_> {}
+
+/// Return the table-driven policy row for a stable check ID.
+pub const fn policy_for(check_id: CheckId) -> PolicyDefinition {
+    match check_id {
+        CheckId::ExpiredPreviewEnvironment => PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW,
+    }
+}
+
+/// Assess and atomically publish a bounded batch of Containers observations.
+///
+/// Identical duplicates collapse to one item. Active/terminated
+/// counterexamples produce no match. Any conflicting duplicate or invalid
+/// subject rejects the entire batch rather than exposing partial output.
+pub fn publish<'a>(observations: &[Observation<'a>]) -> Result<Publication<'a>, PublishError<'a>> {
+    if observations.len() > MAX_OBSERVATIONS {
+        return Err(PublishError::TooManyObservations {
+            actual: observations.len(),
+        });
+    }
+    let mut items = Vec::new();
+    items
+        .try_reserve(observations.len())
+        .map_err(|_| PublishError::AllocationFailed)?;
+    for (index, observation) in observations.iter().enumerate() {
+        if observation.subject.is_empty() {
+            return Err(PublishError::EmptySubject);
+        }
+        if duplicate_or_conflict(observations, index, observation)? {
+            continue;
+        }
+        if let Some(item) = project(observation) {
+            items.push(item);
+        }
+    }
+    Ok(Publication { items })
+}
+
+fn duplicate_or_conflict<'a>(
+    observations: &[Observation<'a>],
+    index: usize,
+    current: &Observation<'a>,
+) -> Result<bool, PublishError<'a>> {
+    let prior = observations.iter().take(index).find(|candidate| {
+        candidate.subject == current.subject && candidate.check_id == current.check_id
+    });
+    match prior {
+        None => Ok(false),
+        Some(prior) if prior == current => Ok(true),
+        Some(_) => Err(PublishError::ConflictingEvidence {
+            check_id: current.check_id,
+            subject: current.subject,
+        }),
+    }
+}
+
+fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
+    let policy = policy_for(observation.check_id);
+    let classification = classify(observation.evidence, policy.threshold_ms);
+    if classification == Classification::NotEligible {
+        return None;
+    }
+    let scope_missing = observation
+        .dependency_scope
+        .is_none_or(|scope| scope.is_empty());
+    let outcome = if scope_missing {
+        Outcome::NotAssessed(UnknownReason::MissingDependencyScope)
+    } else {
+        match classification {
+            Classification::Priced { monthly_savings } => Outcome::Priced {
+                monthly_savings_usd_cents: monthly_savings,
+            },
+            Classification::ExpiredUnpriced => {
+                Outcome::Unpriced(UnpricedReason::MissingProvenMonthlyCost)
+            }
+            Classification::NotAssessed(reason) => {
+                Outcome::NotAssessed(UnknownReason::Evidence(reason))
+            }
+            Classification::Excluded => Outcome::Excluded,
+            Classification::BelowThreshold { expired_ms } => Outcome::BelowThreshold { expired_ms },
+            Classification::NotEligible => return None,
+        }
+    };
+    let remediation = match outcome {
+        Outcome::Priced { .. } | Outcome::Unpriced(_) => Some(policy.remediation),
+        _ => None,
+    };
+    Some(Item {
+        check_id: observation.check_id,
+        subject: observation.subject,
+        evidence: observation.evidence,
+        outcome,
+        remediation,
+    })
+}
