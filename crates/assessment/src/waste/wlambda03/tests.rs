@@ -12,6 +12,8 @@ use crate::prices::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use serde_json::{Map, json};
 
 const THRESHOLD: i128 = 100;
@@ -1207,6 +1209,49 @@ fn public_boundary_keys_duplicates_by_subject_and_id() {
                 .count(),
             1
         );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, rng_seed: RngSeed::Fixed(31003), ..ProptestConfig::default() })]
+
+    #[test]
+    fn public_policy_ids_price_bounded_measured_deltas(
+        memory_check in any::<bool>(),
+        allocated in 1_i16..=32,
+        delta in 8_i16..=32,
+        billed in 1_000_i16..=10_000,
+    ) {
+        let check = if memory_check {
+            CheckId::LowMeasuredMemory
+        } else {
+            CheckId::OverallocatedEphemeralStorage
+        };
+        let measured = allocated;
+        let allocated = i128::from(allocated) + i128::from(delta);
+        let billed = i128::from(billed);
+        let mut input = deployed_input("fn-bounded-property", check);
+        input.evidence.billed_gb_seconds = Some(billed);
+        input.evidence.observation_seconds = Some(LOOKBACK_SECONDS);
+        match check {
+            CheckId::LowMeasuredMemory => {
+                input.evidence.allocated_memory_mb = Some(allocated);
+                input.evidence.measured_memory_mb = Some(i128::from(measured));
+            }
+            CheckId::OverallocatedEphemeralStorage => {
+                input.evidence.allocated_storage_mb = Some(allocated);
+                input.evidence.measured_storage_mb = Some(i128::from(measured));
+            }
+        }
+
+        let assessment = assess_lambda([input]);
+        // The fixture's USD rate is 0.000001 per GB-second (one micros), so
+        // the independent integer oracle is billed * unused / allocated.
+        let expected = billed * i128::from(delta) / allocated;
+        prop_assert!(expected >= THRESHOLD);
+        prop_assert_eq!(assessment.items().len(), 1);
+        prop_assert_eq!(sole(&assessment).classification(), Classification::Priced { monthly_savings: expected });
+        prop_assert_eq!(assessment.publication().count(), 1);
     }
 }
 
