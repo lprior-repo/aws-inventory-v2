@@ -70,6 +70,7 @@ fn volume_evidence(
         provisioned_gib: Some(PROVISIONED_GIB),
         priced_gib: Some(PROVISIONED_GIB),
         rate_micros_per_gib_month: Some(USD_MICROS_PER_GIB_MONTH),
+        rate_currency: Some(crate::waste::webs05::RateCurrency::Usd),
         price_scope_complete: true,
     }
 }

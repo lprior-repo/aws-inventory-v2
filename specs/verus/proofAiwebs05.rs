@@ -22,6 +22,7 @@ pub open spec fn stopped_priced_evidence() -> Evidence {
         provisioned_gib: Some(100),
         priced_gib: Some(100),
         rate_micros_per_gib_month: Some(5_000),
+        rate_currency: Some(RateCurrency::Usd),
         price_scope_complete: true,
     }
 }
@@ -42,6 +43,7 @@ pub open spec fn unclaimed_priced_evidence() -> Evidence {
         provisioned_gib: Some(100),
         priced_gib: Some(100),
         rate_micros_per_gib_month: Some(5_000),
+        rate_currency: Some(RateCurrency::Usd),
         price_scope_complete: true,
     }
 }
@@ -211,10 +213,30 @@ fn witness_unpriced_explicit() {
     });
 }
 
+/// A price without explicit USD currency cannot produce a USD savings claim.
+proof fn witness_currency_must_be_usd() {
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { rate_currency: Some(RateCurrency::Other), ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::UnsupportedCurrency),
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { rate_currency: None, ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::MissingCurrency),
+    });
+}
+
 /// Invalid pricing evidence fails closed: negative, zero rate is
 /// InvalidRate; negative, zero quantity is InvalidQuantity; never a priced
 /// match. Zero matches the cargo `price` fn's `<= 0` gates exactly.
-fn witness_invalid_pricing_fails_closed() {
+proof fn witness_invalid_pricing_fails_closed() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
         Evidence { rate_micros_per_gib_month: Some(-1i128), ..stopped_priced_evidence() },
@@ -246,7 +268,7 @@ fn witness_invalid_pricing_fails_closed() {
 /// gone), then fresh proven evidence prices a new exact match. The
 /// recovered classification is a fresh Match, never the stale earlier
 /// result.
-fn witness_recovery_publishes_fresh_match() {
+proof fn witness_recovery_publishes_fresh_match() {
     let valid = classify(CheckId::StoppedInstanceRetention, stopped_priced_evidence());
     assert(valid == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
@@ -274,7 +296,7 @@ fn witness_recovery_publishes_fresh_match() {
 /// micros must equal the classified priced micros exactly; an absent,
 /// zero, or divergent recorded price is rejected by the production
 /// `priced_amount_matches_recorded` predicate in `webs05.rs`.
-fn witness_amount_mismatch_rejected() {
+proof fn witness_amount_mismatch_rejected() {
     let outcome = classify(CheckId::StoppedInstanceRetention, stopped_priced_evidence());
     assert(priced_amount_matches_recorded(outcome, Some(500_000)));
     assert(!priced_amount_matches_recorded(outcome, Some(5_000_000)));
@@ -291,7 +313,7 @@ fn witness_amount_mismatch_rejected() {
 /// mismatched recorded basis (rejected), then a later finding with the
 /// exact recorded amount is accepted. The rejected claim cannot remain
 /// published or be adopted during recovery.
-fn witness_mismatch_recovery_publishes_only_exact_price() {
+proof fn witness_mismatch_recovery_publishes_only_exact_price() {
     let valid = classify(CheckId::StoppedInstanceRetention, stopped_priced_evidence());
     assert(priced_amount_matches_recorded(valid, Some(500_000)));
     assert(!priced_amount_matches_recorded(valid, Some(5_000_000)));
@@ -309,7 +331,7 @@ fn witness_mismatch_recovery_publishes_only_exact_price() {
 
 /// Component exclusivity on the concrete witnesses: every match carries
 /// exactly one component, and exclusions/unknowns carry none.
-fn witness_component_is_exclusive() {
+proof fn witness_component_is_exclusive() {
     assert(component_is_exclusive(
         classify(CheckId::StoppedInstanceRetention, stopped_priced_evidence()),
     ));

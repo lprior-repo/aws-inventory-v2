@@ -361,8 +361,21 @@ pub fn project_observations_csv<'data>(
     recommendations
         .try_reserve_exact(assessments.len())
         .map_err(|_| ProjectionError::AssessmentLimit)?;
-    for assessment in assessments.iter() {
-        let Some(micros) = priced_monthly_micros(assessment.outcome) else {
+    let mut amounts = Vec::new();
+    amounts
+        .try_reserve_exact(assessments.len())
+        .map_err(|_| ProjectionError::AssessmentLimit)?;
+    for assessment in &assessments {
+        let amount = match priced_monthly_micros(assessment.outcome) {
+            Some(micros) => Some(
+                savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?,
+            ),
+            None => None,
+        };
+        amounts.push(amount);
+    }
+    for (assessment, amount) in assessments.iter().zip(&amounts) {
+        let Some(amount) = amount.as_deref() else {
             continue;
         };
         require_usd_currency(currency)?;
@@ -375,11 +388,10 @@ pub fn project_observations_csv<'data>(
             period,
             assessment.check,
         )?;
-        let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
         if let Some(recommendation) = recommendation(
             finding,
             assessment.outcome,
-            &amount,
+            amount,
             currency,
             billing_period,
         )? {

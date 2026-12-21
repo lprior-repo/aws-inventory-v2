@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "recovery", "edge"}
+Scenarios == {"happy", "failure", "recovery", "unclaimed-recovery", "edge"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"stopped-instance-retention", "unclaimed-kubernetes-disk"}
@@ -30,6 +30,7 @@ Ev(kind, instance, claim, window, observed, depScope, protected, retained,
      quantity |-> quantity,
      priced |-> priced,
      rate |-> rate,
+     currency |-> "USD",
      priceScope |-> priceScope,
      billingPeriod |-> "monthly",
      recorded |-> IF quantity = MissingInt \/ rate = MissingInt THEN 0 ELSE quantity * rate]
@@ -73,6 +74,7 @@ PriceOutcome(ev) ==
     ELSE IF ev.priced = MissingInt THEN "unpriced-missing-quantity"
     ELSE IF ev.priced < 0 THEN "invalid-quantity"
     ELSE IF ev.priced /= ev.quantity THEN "unpriced-quantity-mismatch"
+    ELSE IF ev.currency /= "USD" THEN "unpriced-unsupported-currency"
     ELSE IF ev.rate = MissingInt THEN "unpriced-missing-rate"
     ELSE IF ev.rate <= 0 THEN "invalid-rate"
     ELSE "priced"
@@ -124,6 +126,12 @@ Publication(r, ev) ==
     THEN <<r.savings>>
     ELSE <<>>
 
+UnclaimedInput == [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]
+UnclaimedRecoveryInput ==
+    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(20)]
+NonUsdInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> [StoppedEv(40) EXCEPT !.currency = "EUR"]]
 StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
 AnnualInput ==
     [check |-> "stopped-instance-retention",
@@ -136,7 +144,6 @@ RemovedWindowInput ==
     [check |-> "stopped-instance-retention",
      ev |-> Ev("ebs-volume", "stopped", "missing", MissingInt, 30, "complete",
                FALSE, FALSE, 100, 100, 5000, "complete")]
-UnclaimedInput == [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]
 UnclaimedNearMissInput ==
     [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(13)]
 UnpricedInput ==
@@ -163,7 +170,8 @@ RetainedInput ==
 AllInputs ==
     {StoppedInput, StoppedNearMissInput, RemovedWindowInput, UnclaimedInput,
      UnpricedInput, RunningInput, SnapshotInput, ProtectedInput, RetainedInput,
-     UnclaimedNearMissInput, MispricedInput, AnnualInput}
+     UnclaimedNearMissInput, MispricedInput, AnnualInput, NonUsdInput,
+     UnclaimedRecoveryInput}
 
 InputResult(input) == Result(input.check, input.ev)
 
@@ -172,6 +180,8 @@ Calls ==
       [] Scenario = "failure" -> <<StoppedInput, RemovedWindowInput>>
       [] Scenario = "recovery" ->
            <<StoppedInput, MispricedInput, AnnualInput, StoppedInput>>
+      [] Scenario = "unclaimed-recovery" ->
+           <<UnclaimedInput, RetainedInput, UnclaimedRecoveryInput>>
       [] Scenario = "edge" -> <<StoppedInput>>
 CallLimit == Len(Calls)
 ResultDomain ==
@@ -239,9 +249,10 @@ EvidenceTypes ==
          /\ input.ev.depScope \in {"missing", "incomplete", "complete"}
          /\ input.ev.quantity \in {-1, 100}
          /\ input.ev.priced \in {-1, 100}
-         /\ input.ev.rate \in {-1, 5000}
+         /\          input.ev.rate \in {-1, 5000}
          /\ input.ev.recorded \in {0, 500000, 5000000}
-         /\ input.ev.billingPeriod \in {"monthly", "annual"}
+         /\          input.ev.billingPeriod \in {"monthly", "annual"}
+         /\ input.ev.currency \in {"USD", "EUR"}
 
 EligibilityIsolatesCheck ==
     /\ \A i \in AllInputs :
@@ -275,6 +286,14 @@ ThresholdEitherSide ==
     /\ (InputResult(UnclaimedInput)).observed = Threshold(UnclaimedInput.check)
     /\ (InputResult(UnclaimedNearMissInput)).classification = "no-match"
     /\ (InputResult(UnclaimedNearMissInput)).reason = "below-threshold"
+
+UnsupportedCurrencyNeverPriced ==
+    /\ (InputResult(NonUsdInput)).classification = "match"
+    /\ (InputResult(NonUsdInput)).component = "unpriced"
+    /\ (InputResult(NonUsdInput)).reason = "unpriced-unsupported-currency"
+    /\ Publication(InputResult(NonUsdInput), NonUsdInput.ev) = <<>>
+    /\ \A i \in AllInputs :
+         i.ev.currency /= "USD" => (Result(i.check, i.ev)).component /= "priced"
 
 NotAssessedHasNoSavings ==
     /\ \A i \in AllInputs :
@@ -386,6 +405,29 @@ EdgeWitness ==
     /\ consumer_result = history[1]
     /\ publication = <<500000>>
 
+UnclaimedRecoveryWitness ==
+    /\ Scenario = "unclaimed-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = InputResult(UnclaimedInput)
+    /\ history[1].check = "unclaimed-kubernetes-disk"
+    /\ history[1].classification = "match"
+    /\ history[1].component = "priced"
+    /\ history[1].savings = 500000
+    /\ history[2] = InputResult(RetainedInput)
+    /\ history[2].classification = "no-match"
+    /\ history[2].reason = "retained"
+    /\ history[3] = InputResult(UnclaimedRecoveryInput)
+    /\ history[3].classification = "match"
+    /\ history[3].component = "priced"
+    /\ history[3].observed = 20
+    /\ history[3].savings = 500000
+    /\ publication_history = <<<<500000>>, <<>>, <<500000>>>>
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<500000>>
+
 RecoveryWitness ==
     /\ Scenario = "recovery"
     /\ ProvenanceMismatchRejected
@@ -396,7 +438,7 @@ RecoveryWitness ==
     /\ publication_history[4] = <<500000>>
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 4
     /\ history[1] = InputResult(StoppedInput)
     /\ history[1].classification = "match"
     /\ history[1].component = "priced"
@@ -415,12 +457,13 @@ RecoveryWitness ==
     /\ history[4].savings = 500000
     \* The mismatch is rejected (no publication); a later exact recorded
     \* amount recovers using fresh current input, not the rejected amount.
-    /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ public_result = history[4]
+    /\ consumer_result = history[4]
     /\ publication = <<500000>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedRecovery == ~RecoveryWitness
+NotReachedUnclaimedRecovery == ~UnclaimedRecoveryWitness
 NotReachedEdge == ~EdgeWitness
 ====

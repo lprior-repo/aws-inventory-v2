@@ -21,8 +21,8 @@ use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
-    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
-    Unknown, Unpriced,
+    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, RateCurrency,
+    ResourceKind, Unknown, Unpriced,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -66,6 +66,7 @@ fn evidence(
         provisioned_gib: Some(PROVISIONED_GIB),
         priced_gib: Some(PROVISIONED_GIB),
         rate_micros_per_gib_month: Some(RATE_MICROS),
+        rate_currency: Some(RateCurrency::Usd),
         price_scope_complete: true,
     }
 }
@@ -689,8 +690,7 @@ fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<()
 }
 
 #[test]
-fn usd_price_cannot_be_published_under_another_currency_and_recovers() -> Result<(), Box<dyn Error>>
-{
+fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn Error>> {
     for case in cases() {
         let assessment = one(&case, case.valid)?;
         let key = volume_key(assessment.subject_key)?;
@@ -712,6 +712,35 @@ fn usd_price_cannot_be_published_under_another_currency_and_recovers() -> Result
                 ProjectionError::CurrencyMismatch
             ))
         ));
+        for (currency, reason) in [
+            (Some(RateCurrency::Other), Unpriced::UnsupportedCurrency),
+            (None, Unpriced::MissingCurrency),
+        ] {
+            let mut unsupported = case.valid;
+            unsupported.rate_currency = currency;
+            let unpriced = one(&case, unsupported)?;
+            assert_eq!(
+                unpriced.outcome,
+                Outcome::Match {
+                    check: case.check,
+                    observed_days: case.threshold,
+                    component: Component::Unpriced(reason),
+                }
+            );
+            assert_eq!(
+                savings::project_assessment_csv(
+                    &unpriced,
+                    &view,
+                    &safe,
+                    "webs05-consumer",
+                    RULE_VERSION,
+                    PERIOD,
+                    "USD",
+                    BillingPeriod::Monthly,
+                )?,
+                SAVINGS_CSV_HEADER
+            );
+        }
         assert_eq!(
             project(&assessment, &view)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")

@@ -22,6 +22,7 @@ fn stopped_evidence(observed: i128) -> Evidence {
         provisioned_gib: Some(100),
         priced_gib: Some(100),
         rate_micros_per_gib_month: Some(5_000),
+        rate_currency: Some(RateCurrency::Usd),
         price_scope_complete: true,
     }
 }
@@ -154,6 +155,35 @@ fn incomplete_price_scope_is_explicitly_unpriced() {
             check: STOPPED,
             observed_days: 40,
             component: Component::Unpriced(Unpriced::MissingPriceScope),
+        }
+    );
+}
+
+#[test]
+fn non_usd_rate_stays_explicitly_unpriced() {
+    let ev = Evidence {
+        rate_currency: Some(RateCurrency::Other),
+        ..stopped_evidence(40)
+    };
+    assert_eq!(
+        classify(STOPPED, ev),
+        Outcome::Match {
+            check: STOPPED,
+            observed_days: 40,
+            component: Component::Unpriced(Unpriced::UnsupportedCurrency),
+        }
+    );
+
+    let ev = Evidence {
+        rate_currency: None,
+        ..stopped_evidence(40)
+    };
+    assert_eq!(
+        classify(STOPPED, ev),
+        Outcome::Match {
+            check: STOPPED,
+            observed_days: 40,
+            component: Component::Unpriced(Unpriced::MissingCurrency),
         }
     );
 }
