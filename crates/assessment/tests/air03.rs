@@ -748,3 +748,74 @@ proptest! {
         prop_assert_eq!(actual.get(), if selected == "123456789012" { 4 } else { 1 });
     }
 }
+
+#[test]
+fn missing_metadata_across_many_large_sections_projects_quickly() -> Result<(), Box<dyn Error>> {
+    const SECTIONS: usize = 16;
+    const RESOURCES: usize = 4096;
+    let keys = (0..RESOURCES)
+        .map(|index| key("123456789012", "us-east-1", &format!("i-{index:08x}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let source: &[u8] = b"inventory://scale";
+    let coverage = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source))
+        .collect::<Vec<_>>();
+    let links = keys.iter().map(|key| (key, source)).collect::<Vec<_>>();
+    let ids = (0..SECTIONS)
+        .map(|index| format!("section-{index:02}"))
+        .collect::<Vec<_>>();
+    let outcomes: [ScopeOutcomeEvidence<'_>; 0] = [];
+    let mut builder = ViewBuilder::new();
+    for id in &ids {
+        builder.add_section(SectionInput {
+            id,
+            status: SectionStatus::Partial,
+            findings: &[],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 4096,
+                observed: 4096,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Unknown,
+            scope_outcomes: &outcomes,
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: 18,
+        })?;
+    }
+    let view = builder.finish();
+    let started = std::time::Instant::now();
+    let filtered = ReportFilter::new(None, None, Some("ec2"), None)?.project(&view, &[])?;
+    let elapsed = started.elapsed();
+    eprintln!("projection of {SECTIONS}x{RESOURCES} unknown resources took {elapsed:?}");
+    let unknowns = filtered.unknown_resources();
+    if filtered.sections().len() != SECTIONS || unknowns.len() != 65_536 {
+        return Err(format!(
+            "{} sections with {} unknown resources",
+            filtered.sections().len(),
+            unknowns.len()
+        )
+        .into());
+    }
+    let expected = ids
+        .iter()
+        .flat_map(|id| keys.iter().map(move |key| (id.as_str(), key)));
+    let all_match = unknowns.iter().zip(expected).all(|(unknown, (id, key))| {
+        unknown.section_id() == id
+            && unknown.resource() == key
+            && unknown.dimensions().contains(FilterDimension::Service)
+            && unknown.dimensions().contains(FilterDimension::Lifecycle)
+    });
+    if !all_match {
+        return Err("unknown resources must stay in section then coverage order".into());
+    }
+    if elapsed >= std::time::Duration::from_secs(30) {
+        return Err(format!("projection took {elapsed:?}").into());
+    }
+    Ok(())
+}

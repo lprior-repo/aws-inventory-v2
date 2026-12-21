@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use inventory_core::inventory::{AccountId, Region, ResourceKey, ScopeKey, ServiceId};
 use thiserror::Error;
 
@@ -476,6 +478,78 @@ impl<'view, 'data> FilteredReport<'view, 'data> {
     }
 }
 
+/// Unknown-metadata rows shared by every projected section, with hash indexes
+/// from (section id, key) to their position so repeated rows merge in O(1).
+#[derive(Default)]
+struct UnknownRows<'data> {
+    resources: Vec<UnknownResource<'data>>,
+    resource_positions: HashMap<(&'data str, &'data ResourceKey), usize>,
+    scopes: Vec<UnknownScope<'data>>,
+    scope_positions: HashMap<(&'data str, &'data ScopeKey), usize>,
+}
+
+impl<'data> UnknownRows<'data> {
+    fn add_resource(
+        &mut self,
+        section_id: &'data str,
+        resource: &'data ResourceKey,
+        dimensions: UnknownDimensions,
+    ) -> Result<(), FilterError> {
+        if let Some(existing) = self
+            .resource_positions
+            .get(&(section_id, resource))
+            .and_then(|position| self.resources.get_mut(*position))
+        {
+            existing.dimensions.extend(dimensions);
+            return Ok(());
+        }
+        self.resources
+            .try_reserve(1)
+            .map_err(|_| FilterError::Allocation)?;
+        self.resource_positions
+            .try_reserve(1)
+            .map_err(|_| FilterError::Allocation)?;
+        self.resource_positions
+            .insert((section_id, resource), self.resources.len());
+        self.resources.push(UnknownResource {
+            section_id,
+            resource,
+            dimensions,
+        });
+        Ok(())
+    }
+
+    fn add_scope(
+        &mut self,
+        section_id: &'data str,
+        scope: &'data ScopeKey,
+        dimensions: UnknownDimensions,
+    ) -> Result<(), FilterError> {
+        if let Some(existing) = self
+            .scope_positions
+            .get(&(section_id, scope))
+            .and_then(|position| self.scopes.get_mut(*position))
+        {
+            existing.dimensions.extend(dimensions);
+            return Ok(());
+        }
+        self.scopes
+            .try_reserve(1)
+            .map_err(|_| FilterError::Allocation)?;
+        self.scope_positions
+            .try_reserve(1)
+            .map_err(|_| FilterError::Allocation)?;
+        self.scope_positions
+            .insert((section_id, scope), self.scopes.len());
+        self.scopes.push(UnknownScope {
+            section_id,
+            scope,
+            dimensions,
+        });
+        Ok(())
+    }
+}
+
 pub fn project_report<'view, 'data>(
     view: &'view AssessmentView<'data>,
     filter: ReportFilter<'_>,
@@ -498,15 +572,13 @@ pub(super) fn project_report_with_ordered_metadata<'view, 'data>(
     historical_sections
         .try_reserve_exact(view.historical_sections().len())
         .map_err(|_| FilterError::Allocation)?;
-    let mut unknown_resources = Vec::new();
-    let mut unknown_scopes = Vec::new();
+    let mut unknown = UnknownRows::default();
     for section in view.sections() {
         sections.push(project_section(
             section,
             filter,
             ordered_metadata,
-            &mut unknown_resources,
-            &mut unknown_scopes,
+            &mut unknown,
         )?);
     }
     for section in view.historical_sections() {
@@ -514,8 +586,7 @@ pub(super) fn project_report_with_ordered_metadata<'view, 'data>(
             section,
             filter,
             ordered_metadata,
-            &mut unknown_resources,
-            &mut unknown_scopes,
+            &mut unknown,
         )?);
     }
     Ok(FilteredReport {
@@ -523,8 +594,8 @@ pub(super) fn project_report_with_ordered_metadata<'view, 'data>(
         historical_sections,
         source_was_green: view.is_green(),
         had_rejected_sections: view.has_rejected_sections(),
-        unknown_resources,
-        unknown_scopes,
+        unknown_resources: unknown.resources,
+        unknown_scopes: unknown.scopes,
     })
 }
 
@@ -623,7 +694,7 @@ fn project_links<'view, 'data>(
     section: &'view SectionView<'data>,
     filter: ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
-    unknown: &mut Vec<UnknownResource<'data>>,
+    unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<&'view SourceLink<'data>>, FilterError> {
     let mut links = Vec::new();
     links
@@ -634,21 +705,7 @@ fn project_links<'view, 'data>(
         let outcome = filter.resource_matches(resource, metadata_for(metadata, resource));
         if outcome.retained {
             if !outcome.unknown.is_empty() {
-                if let Some(existing) = unknown
-                    .iter_mut()
-                    .find(|item| item.section_id == section.id() && item.resource == resource)
-                {
-                    existing.dimensions.extend(outcome.unknown);
-                } else {
-                    unknown
-                        .try_reserve(1)
-                        .map_err(|_| FilterError::Allocation)?;
-                    unknown.push(UnknownResource {
-                        section_id: section.id(),
-                        resource,
-                        dimensions: outcome.unknown,
-                    });
-                }
+                unknown.add_resource(section.id(), resource, outcome.unknown)?;
             }
             links.push(link);
         }
@@ -660,7 +717,7 @@ fn project_resources<'data>(
     section: &SectionView<'data>,
     filter: ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
-    unknown: &mut Vec<UnknownResource<'data>>,
+    unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ResourceCoverageEvidence<'data>>, FilterError> {
     let mut retained = Vec::new();
     retained
@@ -671,21 +728,7 @@ fn project_resources<'data>(
         let outcome = filter.resource_matches(resource, metadata_for(metadata, resource));
         if outcome.retained {
             if !outcome.unknown.is_empty() {
-                if let Some(existing) = unknown
-                    .iter_mut()
-                    .find(|item| item.section_id == section.id() && item.resource == resource)
-                {
-                    existing.dimensions.extend(outcome.unknown);
-                } else {
-                    unknown
-                        .try_reserve(1)
-                        .map_err(|_| FilterError::Allocation)?;
-                    unknown.push(UnknownResource {
-                        section_id: section.id(),
-                        resource,
-                        dimensions: outcome.unknown,
-                    });
-                }
+                unknown.add_resource(section.id(), resource, outcome.unknown)?;
             }
             retained.push(*evidence);
         }
@@ -697,7 +740,7 @@ fn project_scopes<'data>(
     section: &SectionView<'data>,
     filter: ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
-    unknown: &mut Vec<UnknownScope<'data>>,
+    unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ScopeOutcomeEvidence<'data>>, FilterError> {
     let mut retained = Vec::new();
     retained
@@ -711,21 +754,7 @@ fn project_scopes<'data>(
         let outcome = filter.scope_matches(scope, binding);
         if outcome.retained {
             if !outcome.unknown.is_empty() {
-                if let Some(existing) = unknown
-                    .iter_mut()
-                    .find(|item| item.section_id == section.id() && item.scope == scope)
-                {
-                    existing.dimensions.extend(outcome.unknown);
-                } else {
-                    unknown
-                        .try_reserve(1)
-                        .map_err(|_| FilterError::Allocation)?;
-                    unknown.push(UnknownScope {
-                        section_id: section.id(),
-                        scope,
-                        dimensions: outcome.unknown,
-                    });
-                }
+                unknown.add_scope(section.id(), scope, outcome.unknown)?;
             }
             retained.push(*evidence);
         }
@@ -760,14 +789,13 @@ fn project_section<'view, 'data>(
     section: &'view SectionView<'data>,
     filter: ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
-    unknown_resources: &mut Vec<UnknownResource<'data>>,
-    unknown_scopes: &mut Vec<UnknownScope<'data>>,
+    unknown: &mut UnknownRows<'data>,
 ) -> Result<FilteredSection<'view, 'data>, FilterError> {
-    let resource_coverage = project_resources(section, filter, metadata, unknown_resources)?;
-    let scope_outcomes = project_scopes(section, filter, metadata, unknown_scopes)?;
+    let resource_coverage = project_resources(section, filter, metadata, unknown)?;
+    let scope_outcomes = project_scopes(section, filter, metadata, unknown)?;
     let findings = project_findings(section, filter, metadata)?;
     let scope_explanations = project_explanations(section, &scope_outcomes)?;
-    let source_links = project_links(section, filter, metadata, unknown_resources)?;
+    let source_links = project_links(section, filter, metadata, unknown)?;
     Ok(FilteredSection {
         source: section,
         findings,
