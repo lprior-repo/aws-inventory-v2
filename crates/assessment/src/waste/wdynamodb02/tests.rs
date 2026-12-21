@@ -194,6 +194,53 @@ fn assess_authoritative(request: &DynamoDbRequest) -> DynamoDbAssessment {
     assess_dynamodb(&view, request)
 }
 
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xDDB0_2002),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn public_assessment_preserves_independent_priced_component_for_each_policy_id(
+        read_provisioned in 2i128..=40,
+        read_consumed in 0i128..=1,
+        read_rate in 1i128..=17,
+        write_provisioned in 2i128..=40,
+        write_consumed in 0i128..=1,
+        write_rate in 1i128..=17,
+    ) {
+        let inputs = vec![
+            input(CheckId::ExcessReadUnits, "tbl-property-read", read_ev(read_provisioned, read_consumed, 1, 1)),
+            input(CheckId::ExcessWriteUnits, "tbl-property-write", write_ev(write_provisioned, write_consumed, 1, 1)),
+        ];
+        let findings = view_findings(&inputs);
+        let keys = view_keys(&inputs);
+        let finding_refs: Vec<_> = findings.iter().collect();
+        let view = view_for(&finding_refs, &keys).expect("deterministic DynamoDB assessment view");
+        let rates = DynamoDbRates::resolved_dimensions(read_rate, write_rate);
+        let request = request(inputs, rates);
+        let assessment = assess_dynamodb(&view, &request);
+
+        let expected_read = (read_provisioned - read_consumed) * 730 * read_rate;
+        let expected_write = (write_provisioned - write_consumed) * 730 * write_rate;
+        prop_assert_eq!(assessment.items().len(), 2);
+        prop_assert_eq!(assessment.publication().len(), 2);
+        prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_read + expected_write);
+        prop_assert_eq!(assessment.items()[0].check, CheckId::ExcessReadUnits);
+        prop_assert_eq!(assessment.items()[0].evidence.dimension, CapacityDimension::Read);
+        prop_assert_eq!(assessment.items()[0].classification, Classification::Priced { monthly_savings: expected_read });
+        prop_assert_eq!(assessment.items()[1].check, CheckId::ExcessWriteUnits);
+        prop_assert_eq!(assessment.items()[1].evidence.dimension, CapacityDimension::Write);
+        prop_assert_eq!(assessment.items()[1].classification, Classification::Priced { monthly_savings: expected_write });
+
+        let recommendations = current_recommendations(&view, &assessment);
+        prop_assert_eq!(recommendations.len(), 2);
+        prop_assert!(recommendations.iter().any(|item| item.check == CheckId::ExcessReadUnits && item.finding.finding().subject_key() == b"tbl-property-read" && item.outcome == SavingsOutcome::Priced { monthly_savings_micros: expected_read }));
+        prop_assert!(recommendations.iter().any(|item| item.check == CheckId::ExcessWriteUnits && item.finding.finding().subject_key() == b"tbl-property-write" && item.outcome == SavingsOutcome::Priced { monthly_savings_micros: expected_write }));
+    }
+}
+
 // ---------------------------------------------------------------------
 // Positive isolation: each check ID prices only its own dimension
 // ---------------------------------------------------------------------
