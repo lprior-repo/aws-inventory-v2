@@ -1,4 +1,6 @@
 use super::*;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 const UNATTACHED_THRESHOLD: i128 = 7;
 const STALE_IOPS_THRESHOLD: i128 = 14;
@@ -33,7 +35,10 @@ fn available(volume_type: VolumeType, gib: i128, iops: Option<i128>, days: i128)
     )
 }
 
-fn rates(storage_usd_micros_per_gib_month: Option<i128>, iops_usd_micros_per_unit_month: Option<i128>) -> ResolvedRates {
+fn rates(
+    storage_usd_micros_per_gib_month: Option<i128>,
+    iops_usd_micros_per_unit_month: Option<i128>,
+) -> ResolvedRates {
     ResolvedRates::from_usd_micros(
         storage_usd_micros_per_gib_month,
         iops_usd_micros_per_unit_month,
@@ -74,29 +79,17 @@ fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
         }
     );
 
-    let wrong_currency = Rate::new(
-        Money::new(100_000_000, Currency::EUR),
-        Unit::GBMonth,
-        date,
-    );
+    let wrong_currency = Rate::new(Money::new(100_000_000, Currency::EUR), Unit::GBMonth, date);
     assert_eq!(
         ResolvedRates::from_price_rates(Some(wrong_currency), Some(iops)),
         Err(RateResolutionError::Currency)
     );
-    let wrong_unit = Rate::new(
-        Money::new(100_000_000, Currency::USD),
-        Unit::Hours,
-        date,
-    );
+    let wrong_unit = Rate::new(Money::new(100_000_000, Currency::USD), Unit::Hours, date);
     assert_eq!(
         ResolvedRates::from_price_rates(Some(wrong_unit), Some(iops)),
         Err(RateResolutionError::Unit)
     );
-    let inexact_micros = Rate::new(
-        Money::new(1, Currency::USD),
-        Unit::GBMonth,
-        date,
-    );
+    let inexact_micros = Rate::new(Money::new(1, Currency::USD), Unit::GBMonth, date);
     assert_eq!(
         ResolvedRates::from_price_rates(Some(inexact_micros), Some(iops)),
         Err(RateResolutionError::InexactMicros)
@@ -425,12 +418,20 @@ fn missing_iops_rate_is_not_assessed_for_stale_id_only() {
 fn negative_rates_are_invalid_rate_not_savings() {
     let v = available(VolumeType::Gp3, 100, None, 7);
     assert_eq!(
-        classify(CheckId::UnattachedVolume, v, rates(Some(-8_000_000), Some(1_000_000))),
+        classify(
+            CheckId::UnattachedVolume,
+            v,
+            rates(Some(-8_000_000), Some(1_000_000))
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     let v2 = available(VolumeType::Io2, 100, Some(5000), 14);
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v2, rates(Some(8_000_000), Some(-1_000_000))),
+        classify(
+            CheckId::DetachedStaleIops,
+            v2,
+            rates(Some(8_000_000), Some(-1_000_000))
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
 }
@@ -569,11 +570,48 @@ fn only_io1_io2_gp3_bill_provisioned_iops() {
 fn zero_iops_rate_never_claims_savings() {
     let v = available(VolumeType::Io2, 100, Some(5000), 14);
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v, rates(Some(8_000_000), Some(0))),
+        classify(
+            CheckId::DetachedStaleIops,
+            v,
+            rates(Some(8_000_000), Some(0))
+        ),
         Classification::BelowThreshold {
             unattached_days: 14
         }
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, rng_seed: RngSeed::Fixed(5101), ..ProptestConfig::default() })]
+    #[test]
+    fn consumer_prices_both_policy_ids_from_independent_bounded_components(
+        gib in 1i128..=1_000,
+        iops in 1i128..=10_000,
+        days in 14i128..=365,
+        storage_rate in 1i128..=10_000,
+        iops_rate in 1i128..=10_000,
+        retention_locked in any::<bool>(),
+    ) {
+        let evidence = available(VolumeType::Io2, gib, Some(iops), days);
+        let evidence = VolumeEvidence { retention_locked, ..evidence };
+        let result = assess_ebs(
+            &[("vol-property", evidence)],
+            rates(Some(storage_rate), Some(iops_rate)),
+        ).expect("one bounded evidence row is accepted");
+        prop_assert_eq!(result.len(), 2);
+        prop_assert_eq!(result[0].subject, "vol-property");
+        prop_assert_eq!(result[0].check, CheckId::UnattachedVolume);
+        prop_assert_eq!(result[0].classification, Classification::Priced {
+            monthly_savings: gib * storage_rate,
+            remediation: if retention_locked { None } else { Some(Remediation::DeleteVolume) },
+        });
+        prop_assert_eq!(result[1].subject, "vol-property");
+        prop_assert_eq!(result[1].check, CheckId::DetachedStaleIops);
+        prop_assert_eq!(result[1].classification, Classification::Priced {
+            monthly_savings: iops * iops_rate,
+            remediation: if retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
+        });
+    }
 }
 
 #[test]
