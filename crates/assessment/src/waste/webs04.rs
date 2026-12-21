@@ -22,6 +22,8 @@
 //! proven quantities; missing required evidence yields [`Disposition::NotAssessed`],
 //! never a zero, a negative, or a savings claim.
 
+mod flux_core;
+
 use crate::prices::p01::{Currency, Unit};
 #[cfg(not(inventory_verus))]
 use crate::prices::p02::{PriceIndex, PriceInstant};
@@ -285,27 +287,6 @@ pub const fn free_iops_baseline(volume_type: VolumeType) -> i128 {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-const fn threshold_days(check: CheckId) -> i128 {
-    match check {
-        CheckId::UnderusedIo2Iops => 30,
-        CheckId::UnmountedProvisionedCapacity => 7,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-fn headroom(p95: i128) -> Option<i128> {
-    p95.checked_mul(5)
-        .and_then(|scaled| scaled.checked_add(3))
-        .map(|numerator| numerator / 4)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-fn target(p95: i128, floor: i128) -> Option<i128> {
-    let head = headroom(p95)?;
-    Some(if head > floor { head } else { floor })
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 pub fn guidance_for(protection: ProtectionState) -> Guidance {
     match protection {
         ProtectionState::Unprotected => Guidance::Available,
@@ -329,14 +310,14 @@ fn classify_iops(ev: &VolumeEvidence, rate: Option<i128>) -> Disposition {
     if prov < 0 || obs.p95 < 0 {
         return Disposition::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let target = match target(obs.p95, free_iops_baseline(ev.volume_type)) {
+    let target = match flux_core::target(obs.p95, free_iops_baseline(ev.volume_type)) {
         Some(t) => t,
         None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
-    if prov <= target {
+    if !flux_core::io2_has_removable_quantity(prov, target) {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
-    let removable = match prov.checked_sub(target) {
+    let removable = match flux_core::checked_difference(prov, target) {
         Some(quantity) => quantity,
         None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -345,7 +326,7 @@ fn classify_iops(ev: &VolumeEvidence, rate: Option<i128>) -> Disposition {
         Some(_) => return Disposition::NotAssessed(NotAssessedReason::InvalidRate),
         None => return Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence),
     };
-    match removable.checked_mul(rate) {
+    match flux_core::checked_product(removable, rate) {
         Some(0) => Disposition::NoEconomicClaim(NoEconomicReason::ZeroMonthlySavings),
         Some(savings) => Disposition::Finding {
             removable_quantity: removable,
@@ -375,10 +356,7 @@ fn classify_unmounted(ev: &VolumeEvidence, rate: Option<i128>) -> Disposition {
         Some(g) => g,
         None => return Disposition::NotAssessed(NotAssessedReason::MissingRequiredField),
     };
-    if days < threshold_days(CheckId::UnmountedProvisionedCapacity) {
-        return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
-    }
-    if gib <= 0 {
+    if !flux_core::unmounted_capacity_qualifies(gib, days) {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
     let rate = match rate {
@@ -386,7 +364,7 @@ fn classify_unmounted(ev: &VolumeEvidence, rate: Option<i128>) -> Disposition {
         Some(_) => return Disposition::NotAssessed(NotAssessedReason::InvalidRate),
         None => return Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence),
     };
-    match gib.checked_mul(rate) {
+    match flux_core::checked_product(gib, rate) {
         Some(0) => Disposition::NoEconomicClaim(NoEconomicReason::ZeroMonthlySavings),
         Some(savings) => Disposition::Finding {
             removable_quantity: gib,
@@ -530,10 +508,11 @@ fn monthly_quote_from_indexed_rate(
     if actual_unit != expected_unit || !currency_is_usd {
         return Err(NotAssessedReason::InvalidPriceUnitOrCurrency);
     }
-    if scaled_amount < 0 || scaled_amount % 10_000 != 0 {
-        return Err(NotAssessedReason::UnrepresentablePrice);
-    }
-    monthly_quote_from_usd_micros(scaled_amount / 10_000, expected_unit)
+    let amount_micros_per_unit_month = match flux_core::scaled_usd_micros(scaled_amount) {
+        Some(amount) => amount,
+        None => return Err(NotAssessedReason::UnrepresentablePrice),
+    };
+    monthly_quote_from_usd_micros(amount_micros_per_unit_month, expected_unit)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -623,20 +602,18 @@ fn resolve_ebs_monthly_unit_price(
 #[cfg(not(inventory_verus))]
 fn should_resolve_price(check: CheckId, ev: &VolumeEvidence) -> bool {
     match check {
-        CheckId::UnderusedIo2Iops => matches!(
-            (ev.provisioned_iops, ev.observed_iops_p95),
-            (Some(provisioned), Some(observation))
-                if provisioned >= 0
-                    && observation.p95 >= 0
-                    && observation.window_complete_30d
-                    && target(observation.p95, free_iops_baseline(ev.volume_type))
-                        .is_some_and(|target| provisioned > target)
-        ),
-        CheckId::UnmountedProvisionedCapacity => matches!(
-            (ev.provisioned_gib, ev.unattached_days),
-            (Some(gib), Some(days))
-                if gib > 0 && days >= threshold_days(check)
-        ),
+        CheckId::UnderusedIo2Iops => match ev.observed_iops_p95 {
+            Some(observation) => flux_core::io2_price_gate(
+                ev.provisioned_iops,
+                Some(observation.p95),
+                observation.window_complete_30d,
+                free_iops_baseline(ev.volume_type),
+            ),
+            None => false,
+        },
+        CheckId::UnmountedProvisionedCapacity => {
+            flux_core::unmounted_price_gate(ev.provisioned_gib, ev.unattached_days)
+        }
     }
 }
 
