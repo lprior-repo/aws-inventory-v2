@@ -187,6 +187,7 @@ pub struct SavingsRow<'row, 'view> {
     recommendation: &'row SavingsRecommendationInput<'view>,
     safe_account: Option<&'view str>,
     cost_consent: bool,
+    current_finding: bool,
 }
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
@@ -220,12 +221,14 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         recommendation: &'row SavingsRecommendationInput<'view>,
         safe_account: Option<&'view str>,
         cost_consent: bool,
+        current_finding: bool,
     ) -> Self {
         Self {
             finding,
             recommendation,
             safe_account,
             cost_consent,
+            current_finding,
         }
     }
 
@@ -249,10 +252,12 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
     }
 
     pub fn amount(&self) -> Option<SavingsAmount<'view>> {
-        if decision::recommendation_amount_is_visible(
-            self.recommendation.amount().is_some(),
-            self.cost_consent,
-        ) {
+        if self.current_finding
+            && decision::recommendation_amount_is_visible(
+                self.recommendation.amount().is_some(),
+                self.cost_consent,
+            )
+        {
             self.recommendation.amount()
         } else {
             None
@@ -295,18 +300,26 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
 fn matching_view_finding<'data>(
     view: &AssessmentView<'data>,
     recommendation: &SavingsRecommendationInput<'data>,
-) -> Option<(usize, FindingView<'data>)> {
+) -> Option<(usize, FindingView<'data>, bool)> {
     view.sections()
         .iter()
-        .flat_map(|section| section.findings().iter().copied())
-        .chain(
-            view.historical_sections()
+        .flat_map(|section| {
+            section
+                .findings()
                 .iter()
-                .flat_map(|section| section.findings().iter().copied()),
-        )
+                .copied()
+                .map(|finding| (finding, true))
+        })
+        .chain(view.historical_sections().iter().flat_map(|section| {
+            section
+                .findings()
+                .iter()
+                .copied()
+                .map(|finding| (finding, false))
+        }))
         .take(MAX_FINDING_SCAN)
         .enumerate()
-        .find(|(_, finding)| {
+        .find(|(_, (finding, _))| {
             decision::recommendation_matches_finding(
                 finding.stable_id() == recommendation.finding_id(),
                 finding.finding().selected_provenance().evidence_reference()
@@ -317,6 +330,7 @@ fn matching_view_finding<'data>(
                 finding.rank() == recommendation.finding.rank(),
             )
         })
+        .map(|(ordinal, (finding, is_current))| (ordinal, finding, is_current))
 }
 
 fn safe_finding_at_ordinal<'report, 'data>(
@@ -357,7 +371,7 @@ where
         .map_err(|_| SavingsProjectionError::Allocation)?;
     let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
     for recommendation in recommendations {
-        let (finding_index, finding) = matching_view_finding(view, recommendation)
+        let (finding_index, finding, current_finding) = matching_view_finding(view, recommendation)
             .ok_or(SavingsProjectionError::UnboundEvidence)?;
         let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
             return Err(SavingsProjectionError::UnboundEvidence);
@@ -380,6 +394,7 @@ where
             recommendation,
             safe_account,
             safe_report.cost_consent(),
+            current_finding,
         ));
     }
     Ok(projected.into_iter())
