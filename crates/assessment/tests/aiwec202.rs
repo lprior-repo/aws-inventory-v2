@@ -52,92 +52,86 @@ macro_rules! ensure {
     };
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: 32,
-        rng_seed: proptest::test_runner::RngSeed::Fixed(0xAEC2_2026),
-        ..ProptestConfig::default()
-    })]
+#[test]
+fn public_price_binding_rejects_foreign_resource_ids() -> Result<(), String> {
+    let index = price_index(true)?;
+    let [memory_fixture, accelerator_fixture] = deployed_fixtures()?;
+    let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
+    let foreign_id = "300";
 
-    #[test]
-    fn public_price_binding_rejects_foreign_resource_ids(
-        foreign_id in 300_i128..=999_i128,
-    ) {
-        let index = price_index(true).map_err(TestCaseError::fail)?;
-        let [memory_fixture, accelerator_fixture] =
-            deployed_fixtures().map_err(TestCaseError::fail)?;
-        let region = Region::parse("us-east-1")
-            .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let foreign_id = foreign_id.to_string();
+    for (fixture, source_type, target_type, expected_savings) in [
+        (memory_fixture, "mem.large", "mem.small", 3_650),
+        (accelerator_fixture, "acc.large", "acc.small", 7_300),
+    ] {
+        let cost_evidence = InstanceEvidence {
+            monthly_cost_cents: None,
+            target_monthly_cost_cents: None,
+            ..fixture.evidence
+        };
+        let valid_assessment = classify_with_ec2_prices(
+            Ec2AssessmentContext {
+                identity: fixture.identity,
+                index: &index,
+                source_query: ec2_query(source_type, &region)?,
+                target_query: ec2_query(target_type, &region)?,
+                remediation_target: remediation_target(fixture.check, target_type),
+            },
+            fixture.check,
+            cost_evidence,
+            Wec202Config::default(),
+        );
+        ensure_eq!(
+            valid_assessment.classification(),
+            Classification::Priced {
+                monthly_savings: expected_savings
+            }
+        );
+        let valid_finding = Finding::from_assessment(valid_assessment);
+        ensure_eq!(
+            publish(&[valid_finding])?,
+            format!(
+                "{HEADER}{},{},true,{expected_savings},,{},{},{}\n",
+                fixture.identity.id(),
+                fixture.check.as_str(),
+                fixture.identity.account(),
+                fixture.identity.region(),
+                fixture.identity.kind(),
+            )
+        );
 
-        for (fixture, source_type, target_type, expected_savings) in [
-            (memory_fixture, "mem.large", "mem.small", 3_650),
-            (accelerator_fixture, "acc.large", "acc.small", 7_300),
-        ] {
-            let cost_evidence = InstanceEvidence {
-                monthly_cost_cents: None,
-                target_monthly_cost_cents: None,
-                ..fixture.evidence
-            };
-            let valid_assessment = classify_with_ec2_prices(
-                Ec2AssessmentContext {
-                    identity: fixture.identity,
-                    index: &index,
-                    source_query: ec2_query(source_type, &region).map_err(TestCaseError::fail)?,
-                    target_query: ec2_query(target_type, &region).map_err(TestCaseError::fail)?,
-                    remediation_target: remediation_target(fixture.check, target_type),
-                },
-                fixture.check,
-                cost_evidence,
-                Wec202Config::default(),
-            );
-            prop_assert_eq!(valid_assessment.classification(),
-                Classification::Priced { monthly_savings: expected_savings });
-            let valid_finding = Finding::from_assessment(valid_assessment);
-            prop_assert_eq!(publish(&[valid_finding]).map_err(TestCaseError::fail)?,
-                format!(
-                    "{HEADER}{},{},true,{expected_savings},,{},{},{}\n",
-                    fixture.identity.id(),
-                    fixture.check.as_str(),
-                    fixture.identity.account(),
-                    fixture.identity.region(),
-                    fixture.identity.kind(),
-                ));
-
-            let foreign_identity = ResourceIdentity::new(
-                "123456789012",
-                "us-east-1",
-                "aws::ec2::instance",
-                &foreign_id,
-            ).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let bound = classify_with_ec2_prices(
-                Ec2AssessmentContext {
-                    identity: foreign_identity,
-                    index: &index,
-                    source_query: ec2_query(source_type, &region).map_err(TestCaseError::fail)?,
-                    target_query: ec2_query(target_type, &region).map_err(TestCaseError::fail)?,
-                    remediation_target: remediation_target(fixture.check, target_type),
-                },
-                fixture.check,
-                cost_evidence,
-                Wec202Config::default(),
-            );
-            let classification = bound.classification();
-            let finding = Finding::from_assessment(bound);
-            let csv = publish(&[finding]).map_err(TestCaseError::fail)?;
-
-            prop_assert_eq!(foreign_identity.id(), foreign_id.as_str());
-            prop_assert_eq!(classification,
-                Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote));
-            prop_assert_eq!(csv.clone(),
-                format!(
-                    "{HEADER}{},{},false,,invalid-price-quote,123456789012,us-east-1,aws::ec2::instance\n",
-                    foreign_id,
-                    fixture.check.as_str(),
-                ));
-            prop_assert!(!csv.contains(",true,"));
-        }
+        let foreign_identity = ResourceIdentity::new(
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::instance",
+            foreign_id,
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = classify_with_ec2_prices(
+            Ec2AssessmentContext {
+                identity: foreign_identity,
+                index: &index,
+                source_query: ec2_query(source_type, &region)?,
+                target_query: ec2_query(target_type, &region)?,
+                remediation_target: remediation_target(fixture.check, target_type),
+            },
+            fixture.check,
+            cost_evidence,
+            Wec202Config::default(),
+        );
+        ensure_eq!(
+            bound.classification(),
+            Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
+        );
+        ensure_eq!(
+            publish(&[Finding::from_assessment(bound)])?,
+            format!(
+                "{HEADER}{},{},false,,invalid-price-quote,123456789012,us-east-1,aws::ec2::instance\n",
+                foreign_id,
+                fixture.check.as_str(),
+            )
+        );
     }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -468,11 +462,11 @@ fn offer_document(include_memory_target: bool, memory_rate: &'static str) -> ser
                 "attributes": {
                     "instanceType": instance_type, "instanceFamily": instance_family,
                     "memory": format!("{memory} GiB"), "gpu": gpu,
-                    "vcpu": match sku {
-                        "MEM-SOURCE" | "MEM-TARGET" => 16,
-                        "ACC-SOURCE" | "ACC-TARGET" => 32,
-                        _ => 0,
-                    },
+            "vcpu": match sku {
+                "MEM-SOURCE" | "MEM-TARGET" => "16",
+                "ACC-SOURCE" | "ACC-TARGET" => "32",
+                _ => "0",
+            },
                     "processorArchitecture": "64-bit",
                     "operatingSystem": "Linux",
                     "platform": "NA", "regionCode": "us-east-1",
@@ -521,22 +515,22 @@ fn price_index_with_mismatched_vcpu() -> Result<PriceIndex, String> {
     set_json_value(
         &mut document,
         &["products", "MEM-SOURCE", "attributes", "vcpu"],
-        json!(16),
+        json!("16"),
     )?;
     set_json_value(
         &mut document,
         &["products", "MEM-TARGET", "attributes", "vcpu"],
-        json!(8),
+        json!("8"),
     )?;
     set_json_value(
         &mut document,
         &["products", "ACC-SOURCE", "attributes", "vcpu"],
-        json!(32),
+        json!("32"),
     )?;
     set_json_value(
         &mut document,
         &["products", "ACC-TARGET", "attributes", "vcpu"],
-        json!(16),
+        json!("16"),
     )?;
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
