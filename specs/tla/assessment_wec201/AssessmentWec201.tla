@@ -38,7 +38,11 @@ Input(check, state, gib, rate, eip, cpu, mem, window, cur, tgt, prot) ==
       resource_kind |-> "AWS::EC2::Instance",
       resource_id |-> IF state = "stopped" THEN "i-stopped" ELSE "i-running",
       evidence_id |-> IF state = "stopped" THEN "stop-evidence" ELSE "run-evidence",
-      billing_period |-> "2026-12"]
+      billing_period |-> "2026-12",
+      target_instance_type |-> IF check = CpuCheck THEN "m6i.large" ELSE Missing,
+      account_scope |-> "complete", region_scope |-> "complete",
+      resource_scope |-> "complete", evidence_scope |-> "complete",
+      period_scope |-> "complete"]
 
 StoppedCheck == "stopped-attached-charges"
 CpuCheck == "low-peak-cpu-memory-headroom"
@@ -67,6 +71,8 @@ CpuPriced == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, Window
 CpuNoMatchHighCpu == Input(CpuCheck, "running", Missing, Missing, Missing, 80, 40, WindowHours, 1000, 600, "unprotected")
 CpuNoMatchLowHeadroom == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 70, WindowHours, 1000, 600, "unprotected")
 CpuMissingWindow == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, Missing, 1000, 600, "unprotected")
+CpuMissingTargetType == [CpuPriced EXCEPT !.target_instance_type = Missing]
+CpuMissingScope == [CpuPriced EXCEPT !.resource_scope = "missing"]
 CpuWrongState == Input(CpuCheck, "stopped", Missing, Missing, Missing, 5, 40, WindowHours, 1000, 600, "unprotected")
 AllInputs == {StoppedPriced, StoppedBoundary, StoppedNoEvidence, StoppedWrongState,
               StoppedProtected, StoppedLargeCost, MissingAttachedRate, CpuPriced,
@@ -74,9 +80,14 @@ AllInputs == {StoppedPriced, StoppedBoundary, StoppedNoEvidence, StoppedWrongSta
               MissingCpu, MissingMemory, MissingCurrentCost, MissingTargetCost,
               CpuBoundary, CpuAboveBoundary, NegativeStoppedRate, NegativeEip,
               NegativeStoppedGib, NegativeCpuCost, InvalidWindow, ProtectedCpu,
-              OrphanedRateWithEip}
+              OrphanedRateWithEip, CpuMissingTargetType, CpuMissingScope}
 
 RequiredState(check) == IF check = StoppedCheck THEN "stopped" ELSE "running"
+
+DependencyScope(input) ==
+    input.account_scope = "complete" /\ input.region_scope = "complete"
+        /\ input.resource_scope = "complete" /\ input.evidence_scope = "complete"
+        /\ input.period_scope = "complete"
 
 AttachedEvidence(input) == input.gib # Missing \/ input.eip # Missing
 
@@ -114,7 +125,13 @@ ArithmeticClassify(input) ==
                         ELSE OldClassify(input)
 
 Classify(input) ==
-    IF input.priceBinding = "unbound"
+    IF input.state # RequiredState(input.check)
+    THEN "not-eligible"
+    ELSE IF ~DependencyScope(input)
+    THEN "not-assessed"
+    ELSE IF input.check = CpuCheck /\ input.target_instance_type = Missing
+    THEN "not-assessed"
+    ELSE IF input.priceBinding = "unbound"
          /\ ArithmeticClassify(input) \in {"priced", "below-threshold"}
     THEN "not-assessed"
     ELSE ArithmeticClassify(input)
@@ -125,6 +142,10 @@ Classify(input) ==
 ConsumerReason(input, classification) ==
     IF input.state # RequiredState(input.check)
     THEN ""
+    ELSE IF ~DependencyScope(input)
+    THEN "missing-dependency-scope"
+    ELSE IF input.check = CpuCheck /\ input.target_instance_type = Missing
+    THEN "missing-target-instance-type"
     ELSE IF input.priceBinding = "unbound"
          /\ ArithmeticClassify(input) \in {"priced", "below-threshold"}
          THEN "unbound-price-evidence"
@@ -163,6 +184,10 @@ ConsumerReason(input, classification) ==
 ConsumerClassify(input) ==
     IF input.state # RequiredState(input.check)
     THEN "not-eligible"
+    ELSE IF ~DependencyScope(input)
+    THEN "not-assessed"
+    ELSE IF input.check = CpuCheck /\ input.target_instance_type = Missing
+    THEN "not-assessed"
     ELSE IF input.priceBinding = "unbound"
          /\ ArithmeticClassify(input) \in {"priced", "below-threshold"}
          THEN "not-assessed"
@@ -171,6 +196,10 @@ ConsumerClassify(input) ==
 Reason(input, classification) ==
     IF input.state # RequiredState(input.check)
     THEN ""
+    ELSE IF ~DependencyScope(input)
+    THEN "missing-dependency-scope"
+    ELSE IF input.check = CpuCheck /\ input.target_instance_type = Missing
+    THEN "missing-target-instance-type"
     ELSE IF input.priceBinding = "unbound"
          /\ ArithmeticClassify(input) \in {"priced", "below-threshold"}
          THEN "unbound-price-evidence"
@@ -255,44 +284,6 @@ Guidance(input) ==
     THEN "clean-up"
     ELSE ""
 
-Reason(input, classification) ==
-    IF input.state # RequiredState(input.check)
-    THEN ""
-    ELSE IF input.priceBinding = "unbound"
-         /\ ArithmeticClassify(input) \in {"priced", "below-threshold"}
-         THEN "unbound-price-evidence"
-    ELSE IF classification # "not-assessed"
-         THEN ""
-    ELSE IF input.check = StoppedCheck
-         THEN IF input.gib = Missing /\ input.rate # Missing
-              THEN "invalid-rate"
-              ELSE IF ~AttachedEvidence(input)
-                   THEN "missing-attached-charge"
-                   ELSE IF input.gib # Missing /\ input.gib < 0
-                        THEN "invalid-quantity"
-                        ELSE IF input.gib # Missing /\ input.rate = Missing
-                             THEN "missing-attached-charge"
-                             ELSE IF (input.gib # Missing /\ input.rate # Missing /\ input.rate < 0)
-                                      \/ (input.eip # Missing /\ input.eip < 0)
-                                  THEN "invalid-rate"
-                                  ELSE "unbound-price-evidence"
-    ELSE IF input.cpu = Missing
-         THEN "missing-peak-cpu"
-         ELSE IF input.mem = Missing
-              THEN "missing-memory-percent"
-              ELSE IF input.window = Missing
-                   THEN "missing-observation-window"
-                   ELSE IF input.cur = Missing
-                        THEN "missing-current-cost"
-                        ELSE IF input.tgt = Missing
-                             THEN "missing-target-cost"
-                             ELSE IF input.cpu < 0 \/ input.cpu > 100 \/ input.mem < 0
-                                      \/ input.mem > 100 \/ input.window <= 0
-                                  THEN "invalid-quantity"
-                                  ELSE IF input.cur < 0 \/ input.tgt < 0
-                                       THEN "invalid-rate"
-                                       ELSE "unbound-price-evidence"
-
 Result(input) ==
     [check_id |-> CheckID(input),
      account |-> input.account,
@@ -365,7 +356,7 @@ NoConsumerResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<StoppedPriced, CpuPriced>>
-      [] Scenario = "failure" -> <<StoppedPriced, StoppedNoEvidence, MissingAttachedRate, MissingCpu, MissingMemory, CpuMissingWindow, MissingCurrentCost, MissingTargetCost, NegativeStoppedRate, NegativeEip, NegativeStoppedGib, NegativeCpuCost, InvalidWindow, StoppedPriced>>
+      [] Scenario = "failure" -> <<StoppedPriced, StoppedNoEvidence, MissingAttachedRate, MissingCpu, MissingMemory, CpuMissingWindow, MissingCurrentCost, MissingTargetCost, NegativeStoppedRate, NegativeEip, NegativeStoppedGib, NegativeCpuCost, InvalidWindow, CpuMissingTargetType, CpuMissingScope, StoppedPriced>>
       [] Scenario = "edge" -> <<StoppedBoundary, StoppedLargeCost, ProtectedCpu, CpuAboveBoundary>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -436,6 +427,12 @@ TypeOK ==
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
+         /\ input.target_instance_type = Missing \/ input.target_instance_type = "m6i.large"
+         /\ input.account_scope \in {"complete", "missing"}
+         /\ input.region_scope \in {"complete", "missing"}
+         /\ input.resource_scope \in {"complete", "missing"}
+         /\ input.evidence_scope \in {"complete", "missing"}
+         /\ input.period_scope \in {"complete", "missing"}
          /\ input.check \in Checks
          /\ input.state \in States
          /\ input.prot \in Protections
@@ -474,6 +471,7 @@ CpuGatesAreExact ==
         (input.check = CpuCheck /\ input.state = "running"
          /\ input.cpu # Missing /\ input.mem # Missing
          /\ input.window # Missing /\ input.cur # Missing /\ input.tgt # Missing
+         /\ input.target_instance_type # Missing /\ DependencyScope(input)
          /\ input.cpu \in 0..100 /\ input.mem \in 0..100 /\ input.window > 0
          /\ input.cur >= 0 /\ input.tgt >= 0
          => (Classify(input) = "not-matched" <=> input.cpu > CpuCeiling \/ input.mem > MemCeiling))
@@ -486,6 +484,8 @@ CpuGatesAreExact ==
     /\ Classify(MissingMemory) = "not-assessed"
     /\ Classify(MissingCurrentCost) = "not-assessed"
     /\ Classify(MissingTargetCost) = "not-assessed"
+    /\ Classify(CpuMissingTargetType) = "not-assessed"
+    /\ Classify(CpuMissingScope) = "not-assessed"
     /\ Classify(MissingAttachedRate) = "not-assessed"
 
 ThresholdEitherSide ==
@@ -541,8 +541,12 @@ ProtectionBlocksGuidance ==
     /\ Classify(NegativeCpuCost) = "not-assessed"
     /\ Classify(InvalidWindow) = "not-assessed"
     /\ Classify(StoppedLargeCost) = "not-assessed"
+    /\ Classify(CpuMissingTargetType) = "not-assessed"
+    /\ Classify(CpuMissingScope) = "not-assessed"
     /\ Classify(ProtectedCpu) = "not-assessed"
     /\ Guidance(ProtectedCpu) = ""
+    /\ Reason(CpuMissingTargetType, Classify(CpuMissingTargetType)) = "missing-target-instance-type"
+    /\ Reason(CpuMissingScope, Classify(CpuMissingScope)) = "missing-dependency-scope"
     /\ PricedSavings(StoppedLargeCost) = Missing
 
 HistoryMatchesCalls ==
@@ -640,7 +644,7 @@ FailureWitness ==
     /\ PublicScalarInputsAreUnpriced
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 14
+    /\ Len(history) = 16
     /\ history[1] = Result(StoppedPriced)
     /\ history[1].classification = "not-assessed"
     /\ history[1].reason = "unbound-price-evidence"
@@ -675,10 +679,20 @@ FailureWitness ==
     /\ history[13] = Result(InvalidWindow)
     /\ history[13].classification = "not-assessed"
     /\ history[13].savings = Missing
-    /\ history[14] = Result(StoppedPriced)
-    /\ history[14].check_id = "wec201.stopped_with_attached_charges"
+    /\ history[14] = Result(CpuMissingTargetType)
+    /\ history[14].check_id = "wec201.low_peak_cpu_memory_headroom"
     /\ history[14].classification = "not-assessed"
-    /\ history[14].reason = "unbound-price-evidence"
+    /\ history[14].reason = "missing-target-instance-type"
+    /\ history[14].savings = Missing
+    /\ history[15] = Result(CpuMissingScope)
+    /\ history[15].check_id = "wec201.low_peak_cpu_memory_headroom"
+    /\ history[15].classification = "not-assessed"
+    /\ history[15].reason = "missing-dependency-scope"
+    /\ history[15].input.resource_scope = "missing"
+    /\ history[15].savings = Missing
+    /\ history[16].check_id = "wec201.stopped_with_attached_charges"
+    /\ history[16].classification = "not-assessed"
+    /\ history[16].reason = "unbound-price-evidence"
     /\ history[2].reason = "missing-attached-charge"
     /\ history[3].reason = "missing-attached-charge"
     /\ history[9].reason = "invalid-rate"
@@ -689,8 +703,8 @@ FailureWitness ==
     /\ history[4].reason = "missing-peak-cpu"
     /\ history[5].reason = "missing-memory-percent"
     /\ history[6].reason = "missing-observation-window"
-    /\ history[14].savings = Missing
-    /\ public_result = history[14]
+    /\ history[16].savings = Missing
+    /\ public_result = history[16]
     /\ consumer_result = ConsumerProjection(StoppedPriced)
     /\ consumer_result.check_id = "wec201.stopped_with_attached_charges"
     /\ consumer_result.account = "123456789012"

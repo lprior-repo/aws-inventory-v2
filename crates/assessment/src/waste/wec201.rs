@@ -3,7 +3,7 @@
 //!
 //! Pure, deterministic, table-driven; no I/O. Utilization and attachment
 //! quantities are evaluated here, but scalar costs are not bound to an
-//! authoritative dated price quote. The public slice therefore returns
+//! authoritative dated price quote. The public consumer therefore returns
 //! `UnboundPriceEvidence` instead of publishing scalar-derived savings. A
 //! hygiene flag alone never produces a billing claim; protection or retention
 //! also blocks cleanup guidance.
@@ -1011,6 +1011,81 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
     items
 }
 
+/// Consumer-facing projection of one current EC2 policy result. This boundary
+/// carries source identity and provenance separately from the policy result;
+/// no currencyless scalar amount is promoted into savings.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ec2ConsumerItem<'a> {
+    pub check_id: &'static str,
+    pub identity: Ec2ResourceIdentity<'a>,
+    pub evidence_id: &'a str,
+    pub billing_period: &'a str,
+    pub evidence: Ec2Evidence,
+    pub classification: Classification,
+    pub reason: Option<NotAssessedReason>,
+    pub priced_component: Option<PricedComponent>,
+    pub savings: Option<i128>,
+    pub guidance: Option<&'static str>,
+}
+
+/// Stateful snapshot consumer for live EC2 observations. Each call replaces the
+/// previously visible assessment so rejected or absent evidence cannot leave
+/// stale results available to report callers.
+#[cfg(not(inventory_verus))]
+pub struct Ec2AssessmentConsumer<'a> {
+    current: Vec<Ec2ConsumerItem<'a>>,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> Ec2AssessmentConsumer<'a> {
+    pub fn new() -> Self {
+        Self {
+            current: Vec::new(),
+        }
+    }
+
+    pub fn current(&self) -> &[Ec2ConsumerItem<'a>] {
+        &self.current
+    }
+
+    /// Consume one complete observation snapshot, replacing the visible result
+    /// set and retaining only independently materialized consumer fields.
+    pub fn consume(
+        &mut self,
+        subjects: &[SubjectEvidence<'a>],
+        thresholds: &Thresholds,
+    ) -> &[Ec2ConsumerItem<'a>] {
+        let policy_items = run_slice(subjects, thresholds);
+        self.current = policy_items
+            .into_iter()
+            .map(|item| Ec2ConsumerItem {
+                check_id: item.check.as_str(),
+                identity: item.identity,
+                evidence_id: item.evidence_id,
+                billing_period: item.billing_period,
+                evidence: item.evidence,
+                classification: item.classification,
+                reason: item.reason,
+                // This evidence shape has no dated, currency-bound quote;
+                // scalar values cannot form a public component or savings.
+                priced_component: None,
+                // SubjectEvidence has no dated, currency-bound quote; its
+                // scalar inputs cannot support any public savings amount.
+                savings: None,
+                guidance: None,
+            })
+            .collect();
+        &self.current
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl Default for Ec2AssessmentConsumer<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 #[cfg(all(not(inventory_verus), kani))]
 mod kani_proofs;
 

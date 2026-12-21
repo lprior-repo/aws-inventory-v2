@@ -1,6 +1,7 @@
 use inventory_assessment::waste::wec201::{
-    CheckId, Classification, Ec2Evidence, Ec2ResourceIdentity, InstanceState, NotAssessedReason,
-    PricedComponent, Protection, SubjectEvidence, Thresholds, WasteItem, run_slice,
+    CheckId, Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity,
+    InstanceState, NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds,
+    run_slice,
 };
 use std::error::Error;
 
@@ -64,8 +65,108 @@ fn running() -> Ec2Evidence {
     }
 }
 
-fn first<'a, 'b>(items: &'a [WasteItem<'b>]) -> Result<&'a WasteItem<'b>, Box<dyn Error>> {
+fn first<'a, T>(items: &'a [T]) -> Result<&'a T, Box<dyn Error>> {
     Ok(items.first().ok_or("expected one public assessment item")?)
+}
+
+#[test]
+fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results()
+-> Result<(), Box<dyn Error>> {
+    let valid = subject(identity("i-running"), "run-valid", running());
+    let mut consumer = Ec2AssessmentConsumer::new();
+
+    let success = first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), &[success]);
+    assert_eq!(success.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(success.identity, identity("i-running"));
+    assert_eq!(success.evidence_id, "run-valid");
+    assert_eq!(success.billing_period, "2026-12");
+    assert_eq!(success.savings, None);
+    assert_eq!(success.priced_component, None);
+    assert_eq!(
+        success.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(success.priced_component, None);
+    assert_eq!(success.guidance, None);
+
+    let missing_target = subject(
+        identity("i-running"),
+        "run-missing-target-type",
+        Ec2Evidence {
+            target_instance_type: None,
+            ..running()
+        },
+    );
+    let rejected = first(consumer.consume(&[missing_target], &THRESHOLDS))?;
+    assert_eq!(rejected.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(rejected.identity, identity("i-running"));
+    assert_eq!(rejected.evidence_id, "run-missing-target-type");
+    assert_eq!(rejected.billing_period, "2026-12");
+    assert_eq!(
+        rejected.evidence,
+        Ec2Evidence {
+            target_instance_type: None,
+            ..running()
+        }
+    );
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType)
+    );
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(
+        rejected.reason,
+        Some(NotAssessedReason::MissingTargetInstanceType)
+    );
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.guidance, None);
+
+    assert!(consumer.consume(&[], &THRESHOLDS).is_empty());
+    assert!(consumer.current().is_empty());
+    let recovered = first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered.evidence_id, "run-valid");
+    assert_eq!(
+        recovered.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(recovered.priced_component, None);
+    assert_eq!(recovered.guidance, None);
+
+    let ambiguous = SubjectEvidence {
+        billing_period: "",
+        ..valid
+    };
+    let rejected = first(consumer.consume(&[valid, ambiguous], &THRESHOLDS))?;
+    assert_eq!(rejected.identity, identity("i-running"));
+    assert_eq!(rejected.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(rejected.evidence_id, "run-valid");
+    assert_eq!(rejected.billing_period, "2026-12");
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(
+        rejected.reason,
+        Some(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.guidance, None);
+
+    let recovered = first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(recovered.identity, identity("i-running"));
+    assert_eq!(recovered.evidence_id, "run-valid");
+    assert_eq!(
+        recovered.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(recovered.priced_component, None);
+    assert_eq!(recovered.guidance, None);
+    Ok(())
 }
 
 #[test]
