@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"shared", "adverse", "boundary", "unassigned"}
+Scenarios == {"shared", "adverse", "boundary", "unassigned", "conflict"}
 ASSUME Scenario \in Scenarios
 Status == {"empty", "assigned", "conflicting", "unavailable", "not-assigned", "na"}
 VARIABLES phase, coverage, prior, published, publishedTeam, publishedGrouped, team, denominator, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned
@@ -60,29 +60,34 @@ AcceptShared ==
   /\ UNCHANGED <<coverage, known, knownAttributed, conflicting, unmapped, unavailable, notAssigned>>
 
 ReadConflict ==
-  /\ Scenario = "adverse"
-  /\ phase = "accepted"
+  /\ Scenario = "conflict"
+  /\ phase = "ready"
   /\ coverage' = "complete"
   /\ published' = "conflicting"
   /\ publishedTeam' = "none"
   /\ publishedGrouped' = FALSE
-  /\ denominator' = 2
+  /\ denominator' = 1
   /\ conflicting' = 1
   /\ phase' = "conflict"
   /\ UNCHANGED <<prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, unmapped, unavailable, notAssigned>>
 
 ReadFailedTag ==
   /\ Scenario = "adverse"
-  /\ phase = "conflict"
+  /\ phase = "accepted"
   /\ prior = "assigned"
   /\ coverage' = "failed"
   /\ published' = "unavailable"
   /\ publishedTeam' = "none"
   /\ publishedGrouped' = FALSE
-  /\ denominator' = 3
+  /\ denominator' = 1
+  /\ grouped' = FALSE
+  /\ team' = "none"
+  /\ inferred' = 0
+  /\ inferredAttributed' = 0
+  /\ conflicting' = 0
   /\ unavailable' = 1
   /\ phase' = "rejected"
-  /\ UNCHANGED <<prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, notAssigned>>
+  /\ UNCHANGED <<prior, known, knownAttributed, unmapped, notAssigned>>
 
 ReadNotAssigned ==
   /\ Scenario = "unassigned"
@@ -93,7 +98,7 @@ ReadNotAssigned ==
         /\ publishedTeam' = "none"
         /\ publishedGrouped' = FALSE
         /\ team' = AttributedTeam(assets)
-        /\ grouped' = AttributedTeam(assets) # "none"
+        /\ grouped' = (AttributedTeam(assets) # "none")
         /\ denominator' = Len(assets)
         /\ known' = ClassCount(assets, "known")
         /\ knownAttributed' = AttributedClassCount(assets, "known")
@@ -203,13 +208,37 @@ MixedCoverageDerived ==
     /\ team = AttributedTeam(MixedAssets)
     /\ grouped = (AttributedTeam(MixedAssets) # "none")
 ReachedShared == Scenario = "shared" /\ phase = "repeated" /\ published = "assigned" /\ publishedTeam = "team-blue" /\ publishedGrouped /\ team = "team-blue" /\ grouped
-ReachedAdverse == phase = "rejected" /\ published = "unavailable" /\ publishedTeam = "none" /\ ~publishedGrouped /\ denominator = 3 /\ inferred = 1 /\ inferredAttributed = 1 /\ conflicting = 1 /\ unavailable = 1
+ReachedAdverse == Scenario = "adverse" /\ phase = "rejected" /\ published = "unavailable" /\ publishedTeam = "none" /\ ~publishedGrouped /\ denominator = 1 /\ inferred = 0 /\ inferredAttributed = 0 /\ team = "none" /\ ~grouped /\ conflicting = 0 /\ unavailable = 1
 ReachedNotAssigned == phase = "not-assigned" /\ denominator = 4 /\ notAssigned = 1 /\ inferred = 1 /\ inferredAttributed = 1 /\ team = "team-blue" /\ grouped /\ publishedTeam = "none" /\ ~publishedGrouped /\ conflicting = 1 /\ unavailable = 1
 ReachedBoundary == phase = "boundary" /\ denominator = 0 /\ published = "na"
 NotReachedShared == ~ReachedShared
 NotReachedAdverse == ~ReachedAdverse
+
+ValidThenFailedWithoutStaleSuccess ==
+  phase = "rejected" =>
+    /\ prior = "assigned"
+    /\ published = "unavailable"
+    /\ publishedTeam = "none"
+    /\ ~publishedGrouped
+    /\ coverage = "failed"
+    /\ denominator = 1
+    /\ inferred = 0
+    /\ inferredAttributed = 0
+    /\ conflicting = 0
+    /\ unavailable = 1
+    /\ team = "none"
+    /\ ~grouped
+
+RecoveryReplacesFailedPublication ==
+  phase = "recovered" =>
+    /\ coverage = "complete"
+    /\ published = "assigned"
+    /\ publishedTeam = "team-blue"
+    /\ publishedGrouped
+    /\ unavailable = 0
+    /\ inferred = 1
 NotReachedNotAssigned == ~ReachedNotAssigned
-NotReachedConflict == ~(Scenario = "adverse" /\ phase = "conflict" /\ published = "conflicting" /\ publishedTeam = "none" /\ denominator = 2)
+NotReachedConflict == ~(Scenario = "conflict" /\ phase = "conflict" /\ published = "conflicting" /\ publishedTeam = "none" /\ denominator = 1)
 NotReachedBoundary == ~ReachedBoundary
 
 THEOREM Spec => []TypeOK

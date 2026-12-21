@@ -14,6 +14,8 @@ use super::redaction::{
 };
 use super::sections::{ReportSections, SectionSelectionError};
 use super::template::{SectionId, Template};
+use crate::maps::inherited_ownership::InheritedOwnershipView;
+use crate::ownership::{app::{ApplicationGroup, ServiceId}, u05::{CoverageAsset, CoverageReport}};
 
 mod decision;
 
@@ -565,6 +567,7 @@ pub struct ReportPresentation {
     evidence_kinds: Vec<EvidenceRefKind>,
     sections: Vec<PresentationSection>,
     safe_json: Value,
+    ownership_coverage: Option<CoverageReport>,
     redactions: AppliedRedactions,
 }
 
@@ -578,6 +581,9 @@ impl ReportPresentation {
     }
     pub fn safe_json(&self) -> &Value {
         &self.safe_json
+    }
+    pub fn ownership_coverage(&self) -> Option<&CoverageReport> {
+        self.ownership_coverage.as_ref()
     }
     pub fn redactions(&self) -> AppliedRedactions {
         self.redactions
@@ -710,6 +716,122 @@ pub enum ComposeError {
     ReferenceLimit,
     #[error("report selection repeats a section")]
     DuplicateSection,
+    #[error("ownership evidence belongs to a different resource")]
+    OwnershipResourceMismatch,
+    #[error("ownership service group does not contain its bound resource")]
+    OwnershipResourceOutsideGroup,
+    #[error("ownership service metadata disagrees with the service group")]
+    OwnershipServiceMismatch,
+    #[error("inventory resource is missing ownership service-group input")]
+    MissingOwnershipBinding,
+    #[error("ownership coverage repeats a resource binding")]
+    DuplicateOwnershipBinding,
+    #[error("ownership binding is outside selected inventory")]
+    OwnershipBindingOutsideInventory,
+}
+
+/// Compose the normal offline report with coverage computed from resolved, typed ownership inputs.
+/// Each binding couples an inventory resource to a matching ownership view and application group;
+/// rows without observed eligible inventory evidence contribute no denominator.
+pub fn compose_report_with_ownership<'data>(
+    view: &AssessmentView<'data>,
+    template: &Template,
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    bindings: &[OwnershipReportBinding<'data>],
+) -> Result<ReportPresentation, ComposeError> {
+    compose_report_internal(view, template, filter, metadata, policy, Some(bindings))
+}
+
+/// Exact resolved service membership and ownership association for a report resource.
+#[derive(Clone, Copy)]
+pub struct OwnershipReportBinding<'a> {
+    resource: &'a ResourceKey,
+    group: &'a ApplicationGroup,
+    deployed: bool,
+    ownership: Option<&'a InheritedOwnershipView>,
+}
+
+impl<'a> OwnershipReportBinding<'a> {
+    pub fn new(
+        resource: &'a ResourceKey,
+        group: &'a ApplicationGroup,
+        deployed: bool,
+        ownership: Option<&'a InheritedOwnershipView>,
+    ) -> Result<Self, ComposeError> {
+        if !group.contains_resource(resource) {
+            return Err(ComposeError::OwnershipResourceOutsideGroup);
+        }
+        if ownership.is_some_and(|evidence| evidence.resource() != resource) {
+            return Err(ComposeError::OwnershipResourceMismatch);
+        }
+        Ok(Self { resource, group, deployed, ownership })
+    }
+}
+
+fn compose_ownership_coverage(
+    view: &AssessmentView<'_>,
+    selected: &ReportSections<'_, '_>,
+    filtered: &FilteredReport<'_, '_>,
+    metadata: &[ResourceMetadata<'_>],
+    bindings: &[OwnershipReportBinding<'_>],
+) -> Result<CoverageReport, ComposeError> {
+    const MAX_BINDINGS: usize = 262_144;
+    if bindings.len() > MAX_BINDINGS {
+        return Err(ComposeError::ReferenceLimit);
+    }
+    let inventory = selected.sections().iter().filter(|section| section.id() == "inventory").count();
+    if inventory > 1 {
+        return Err(ComposeError::DuplicateSection);
+    }
+    let mut ordered = Vec::new();
+    ordered.try_reserve_exact(bindings.len()).map_err(|_| ComposeError::Allocation)?;
+    ordered.extend(bindings.iter());
+    ordered.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
+    if ordered.windows(2).any(|pair| pair[0].resource == pair[1].resource) {
+        return Err(ComposeError::DuplicateOwnershipBinding);
+    }
+    let mut assets = Vec::new();
+    if let (Some(section), Some(projected)) = (
+        selected.sections().iter().find(|section| section.id() == "inventory"),
+        filtered.sections().iter().find(|section| section.id() == "inventory"),
+    ) {
+        let mut inventory_resources = Vec::new();
+        inventory_resources.try_reserve_exact(section.resource_coverage().len()).map_err(|_| ComposeError::Allocation)?;
+        inventory_resources.extend(section.resource_coverage().iter().map(|row| row.resource()));
+        inventory_resources.sort_unstable();
+        if inventory_resources.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(ComposeError::ProjectionMismatch);
+        }
+        if ordered.iter().any(|binding| inventory_resources.binary_search(&binding.resource).is_err()) {
+            return Err(ComposeError::OwnershipBindingOutsideInventory);
+        }
+        assets.try_reserve_exact(projected.resource_coverage().len()).map_err(|_| ComposeError::Allocation)?;
+        for row in projected.resource_coverage() {
+            let index = ordered.binary_search_by(|binding| binding.resource.cmp(row.resource()))
+                .map_err(|_| ComposeError::MissingOwnershipBinding)?;
+            let binding = ordered.get(index).ok_or(ComposeError::MissingOwnershipBinding)?;
+            let service = metadata.iter()
+                .find(|entry| entry.resource() == row.resource())
+                .and_then(ResourceMetadata::service)
+                .ok_or(ComposeError::OwnershipServiceMismatch)?;
+            if binding.group.service_id().as_str() != service.as_str() {
+                return Err(ComposeError::OwnershipServiceMismatch);
+            }
+            if row.observed() && row.eligibility() == Eligibility::Eligible && binding.deployed {
+                assets.push(CoverageAsset {
+                    service: binding.group.service_id(),
+                    deployed: true,
+                    eligible: true,
+                    ownership: binding.ownership,
+                });
+            }
+        }
+    } else if !bindings.is_empty() {
+        return Err(ComposeError::OwnershipBindingOutsideInventory);
+    }
+    Ok(CoverageReport::compute(&assets))
 }
 
 pub fn compose_report<'data>(
@@ -718,6 +840,17 @@ pub fn compose_report<'data>(
     filter: ReportFilter<'_>,
     metadata: &[ResourceMetadata<'data>],
     policy: &RedactionPolicy<'_>,
+) -> Result<ReportPresentation, ComposeError> {
+    compose_report_internal(view, template, filter, metadata, policy, None)
+}
+
+fn compose_report_internal<'data>(
+    view: &AssessmentView<'data>,
+    template: &Template,
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    policy: &RedactionPolicy<'_>,
+    ownership_bindings: Option<&[OwnershipReportBinding<'data>]>,
 ) -> Result<ReportPresentation, ComposeError> {
     if template.sections().len() > crate::evidence::view::MAX_SECTIONS {
         return Err(ComposeError::ReferenceLimit);
@@ -733,6 +866,9 @@ pub fn compose_report<'data>(
         }
     }
     let filtered = filter.project(view, metadata)?;
+    let ownership_coverage = ownership_bindings
+        .map(|bindings| compose_ownership_coverage(view, &selected, &filtered, metadata, bindings))
+        .transpose()?;
     let shared = share_view(view, policy)?;
     let identity = Arc::new(());
     let resources = collect_resources(&selected, &filtered)?;
@@ -773,6 +909,7 @@ pub fn compose_report<'data>(
         evidence_kinds,
         sections,
         safe_json,
+        ownership_coverage,
         redactions: shared.applied_redactions(),
     })
 }

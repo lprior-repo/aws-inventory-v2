@@ -44,7 +44,7 @@ impl Counts {
     }
 
     pub fn rate(&self, class: CoverageClass) -> Option<Rate> {
-        (self.denominator != 0).then(|| Rate {
+        (self.denominator != 0).then_some(Rate {
             numerator: match class {
                 CoverageClass::Known => self.known,
                 CoverageClass::Inferred => self.inferred,
@@ -54,7 +54,7 @@ impl Counts {
                 CoverageClass::NotAssigned => self.not_assigned,
             },
             denominator: self.denominator,
-        })
+        });
     }
 }
 
@@ -170,7 +170,7 @@ fn class_from_code(code: u8) -> CoverageClass {
 }
 
 fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) {
-    let _ = writeln!(
+    writeln!(
         output,
         "{group}\t{name:?}\tdenominator={}\tknown={}\tinferred={}\tconflicting={}\tunmapped={}\tunavailable={}\tnot_assigned={}",
         counts.denominator,
@@ -180,13 +180,20 @@ fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) 
         render_rate(counts.rate(CoverageClass::Unmapped)),
         render_rate(counts.rate(CoverageClass::Unavailable)),
         render_rate(counts.rate(CoverageClass::NotAssigned)),
-    );
+    )
+    .expect("writing to a String is infallible");
 }
 
 fn render_rate(rate: Option<Rate>) -> String {
     let Some(rate) = rate else { return "N/A".to_owned() };
     // Integer percentage to two decimal places, without floating-point drift.
-    let hundredths = ((rate.numerator as u128) * 10_000 / (rate.denominator as u128)) as usize;
+    let numerator = u128::from(rate.numerator);
+    let denominator = u128::from(rate.denominator);
+    let hundredths = numerator
+        .checked_mul(10_000)
+        .and_then(|scaled| scaled.checked_div(denominator))
+        .expect("non-empty coverage rate is representable");
+    let hundredths = usize::try_from(hundredths).expect("percentage fits in usize");
     format!("{}/{}({}.{:02}%)", rate.numerator, rate.denominator, hundredths / 100, hundredths % 100)
 }
 
