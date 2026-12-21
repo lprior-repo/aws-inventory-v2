@@ -88,12 +88,12 @@ fn exact_lookback_end_is_admitted(lookback_ms: i128) -> bool {
     flux_core::elapsed_within_lookback(lookback_ms, lookback_ms)
 }
 
-#[cfg_attr(flux, flux::sig(fn(lookback_ms: i128{0 <= lookback_ms && lookback_ms <= 2592000000}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(lookback_ms: i128{0 <= lookback_ms && lookback_ms <= 2592000000}) -> bool[true]))]
 fn negative_expiry_interval_is_rejected(lookback_ms: i128) -> bool {
     !flux_core::elapsed_within_lookback(-1, lookback_ms)
 }
 
-#[cfg_attr(flux, flux::sig(fn(lookback_ms: i128{0 <= lookback_ms && lookback_ms < 2592000000}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(lookback_ms: i128{0 <= lookback_ms && lookback_ms < 2592000000}) -> bool[true]))]
 fn one_after_lookback_is_rejected(lookback_ms: i128) -> bool {
     !flux_core::elapsed_within_lookback(lookback_ms + 1, lookback_ms)
 }
@@ -103,7 +103,7 @@ fn exact_threshold_is_included(threshold_ms: i128) -> bool {
     flux_core::threshold_reached(threshold_ms, threshold_ms)
 }
 
-#[cfg_attr(flux, flux::sig(fn(threshold_ms: i128{0 < threshold_ms && threshold_ms <= 9223372036854775807}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(threshold_ms: i128{0 < threshold_ms && threshold_ms <= 9223372036854775807}) -> bool[true]))]
 fn one_before_threshold_is_not_included(threshold_ms: i128) -> bool {
     !flux_core::threshold_reached(threshold_ms - 1, threshold_ms)
 }
@@ -128,7 +128,7 @@ fn price_staleness_is_exact(evaluated_ms: i64, observed_ms: i64, lookback_ms: i6
     flux_core::price_timestamp_stale(evaluated_ms, observed_ms, lookback_ms)
 }
 
-#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i64{0 <= evaluated_ms}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i64{0 <= evaluated_ms}) -> bool[true]))]
 fn current_price_timestamp_is_admitted(evaluated_ms: i64) -> bool {
     !flux_core::price_timestamp_invalid(evaluated_ms, evaluated_ms)
 }
@@ -138,7 +138,7 @@ fn negative_price_timestamp_is_rejected(evaluated_ms: i64) -> bool {
     flux_core::price_timestamp_invalid(evaluated_ms, -1)
 }
 
-#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i64, lookback_ms: i64{0 <= lookback_ms && lookback_ms <= evaluated_ms}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i64, lookback_ms: i64{0 <= lookback_ms && lookback_ms <= evaluated_ms}) -> bool[true]))]
 fn exact_price_lookback_end_is_admitted(evaluated_ms: i64, lookback_ms: i64) -> bool {
     !flux_core::price_timestamp_stale(evaluated_ms, evaluated_ms - lookback_ms, lookback_ms)
 }

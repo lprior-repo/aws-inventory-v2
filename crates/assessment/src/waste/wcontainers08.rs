@@ -21,6 +21,7 @@
 use vstd::prelude::*;
 
 const LOOKBACK_DAYS: i64 = 30;
+const DAY_MS: i64 = 86_400_000;
 const LOOKBACK_MS: i64 = flux_core::days_to_milliseconds(LOOKBACK_DAYS);
 
 #[path = "wcontainers08/flux_core.rs"]
@@ -322,14 +323,14 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
 mod tests {
     use super::*;
 
-    const THRESHOLD_MS: i64 = 7 * DAY_MS;
+    const THRESHOLD_MS: i64 = flux_core::days_to_milliseconds(7);
 
     fn expired_env(days_expired: i64, cost: Option<i128>) -> PreviewEvidence {
         PreviewEvidence {
             kind: PreviewKind::PreviewNamespace,
             state: Some(PreviewState::Expired),
             expired_at_ms: Some(1_000),
-            evaluated_ms: 1_000 + days_expired * DAY_MS,
+            evaluated_ms: 1_000 + days_expired * flux_core::days_to_milliseconds(1),
             monthly_cost: cost,
             price_observed_at_ms: cost.map(|_| 1_000),
             protected: Some(false),
