@@ -816,6 +816,32 @@ fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<
         );
     }
 
+    for gib in [99, 100, 101] {
+        let evidence = Ec2Evidence {
+            attached_ebs_gib: Some(gib),
+            attached_ebs_rate_per_gib_month: Some(1),
+            attached_eip_monthly: None,
+            ..stopped()
+        };
+        let items = run_slice(
+            &[subject(
+                identity("i-stopped-savings-boundary"),
+                "stop-savings-boundary",
+                evidence,
+            )],
+            &THRESHOLDS,
+        );
+        let item = first(&items)?;
+        assert_eq!(item.evidence.attached_ebs_gib, Some(gib));
+        assert_eq!(
+            item.classification,
+            Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+        );
+        assert_eq!(item.reason, Some(NotAssessedReason::UnboundPriceEvidence));
+        assert_eq!(item.priced_component, None);
+        assert_eq!(item.guidance, None);
+    }
+
     for peak_cpu in [9, 10, 11] {
         let evidence = Ec2Evidence {
             peak_cpu_percent: Some(peak_cpu),
@@ -902,5 +928,245 @@ fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<
         assert_eq!(first(&running_items)?.priced_component, None);
         assert_eq!(first(&running_items)?.guidance, None);
     }
+    Ok(())
+}
+
+#[test]
+fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let evidence = Ec2Evidence {
+        attached_ebs_gib: Some(10),
+        attached_ebs_rate_per_gib_month: Some(2),
+        attached_eip_monthly: Some(1),
+        ..stopped()
+    };
+    let valid = subject(
+        identity("i-stopped-exact-witness"),
+        "stop-exact-witness",
+        evidence,
+    );
+    let mut consumer = Ec2AssessmentConsumer::new();
+
+    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(accepted.check_id, "wec201.stopped_with_attached_charges");
+    assert_eq!(accepted.identity, identity("i-stopped-exact-witness"));
+    assert_eq!(accepted.evidence_id, "stop-exact-witness");
+    assert_eq!(accepted.billing_period, "2026-12");
+    assert_eq!(accepted.evidence, evidence);
+    assert_eq!(
+        accepted.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        accepted.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(accepted.priced_component, None);
+    assert_eq!(accepted.savings, None);
+    assert_eq!(accepted.guidance, None);
+
+    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(repeated, accepted);
+    assert_eq!(consumer.current(), &[accepted]);
+
+    let missing_rate = subject(
+        identity("i-stopped-exact-witness"),
+        "stop-exact-witness-missing-rate",
+        Ec2Evidence {
+            attached_ebs_rate_per_gib_month: None,
+            ..evidence
+        },
+    );
+    let rejected = *first(consumer.consume(&[missing_rate], &THRESHOLDS))?;
+    assert_eq!(rejected.identity, accepted.identity);
+    assert_eq!(rejected.evidence_id, "stop-exact-witness-missing-rate");
+    assert_eq!(
+        rejected.evidence,
+        Ec2Evidence {
+            attached_ebs_rate_per_gib_month: None,
+            ..evidence
+        }
+    );
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(
+        rejected.reason,
+        Some(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.guidance, None);
+    assert_eq!(consumer.current(), &[rejected]);
+
+    assert!(consumer.consume(&[], &THRESHOLDS).is_empty());
+    assert!(consumer.current().is_empty());
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered, accepted);
+    assert_eq!(consumer.current(), &[accepted]);
+
+    let duplicate = subject(
+        identity("i-stopped-exact-witness"),
+        "stop-exact-witness-other-evidence",
+        evidence,
+    );
+    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS);
+    assert_eq!(duplicates.len(), 1);
+    let duplicate_item = first(duplicates)?;
+    assert_eq!(duplicate_item.identity, accepted.identity);
+    assert_eq!(duplicate_item.evidence_id, "stop-exact-witness");
+    assert_eq!(duplicate_item.evidence, evidence);
+    assert_eq!(
+        duplicate_item.classification,
+        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+    );
+    assert_eq!(duplicate_item.priced_component, None);
+    assert_eq!(duplicate_item.savings, None);
+    assert_eq!(duplicate_item.guidance, None);
+    assert_eq!(consumer.current(), duplicates);
+
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered, accepted);
+    Ok(())
+}
+
+#[test]
+fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let evidence = Ec2Evidence {
+        peak_cpu_percent: Some(10),
+        peak_memory_percent: Some(60),
+        observation_window_hours: Some(1),
+        current_instance_monthly: Some(200),
+        target_instance_monthly: Some(100),
+        target_instance_type: Some("m6i.large"),
+        ..running()
+    };
+    let valid = subject(
+        identity("i-running-exact-witness"),
+        "run-exact-witness",
+        evidence,
+    );
+    let mut consumer = Ec2AssessmentConsumer::new();
+
+    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(accepted.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(accepted.identity, identity("i-running-exact-witness"));
+    assert_eq!(accepted.evidence_id, "run-exact-witness");
+    assert_eq!(accepted.billing_period, "2026-12");
+    assert_eq!(accepted.evidence, evidence);
+    assert_eq!(
+        accepted.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        accepted.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(accepted.priced_component, None);
+    assert_eq!(accepted.savings, None);
+    assert_eq!(accepted.guidance, None);
+
+    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(repeated, accepted);
+    assert_eq!(consumer.current(), &[accepted]);
+
+    let missing_window = subject(
+        identity("i-running-exact-witness"),
+        "run-exact-witness-missing-window",
+        Ec2Evidence {
+            observation_window_hours: None,
+            ..evidence
+        },
+    );
+    let rejected = *first(consumer.consume(&[missing_window], &THRESHOLDS))?;
+    assert_eq!(rejected.identity, accepted.identity);
+    assert_eq!(rejected.evidence_id, "run-exact-witness-missing-window");
+    assert_eq!(
+        rejected.evidence,
+        Ec2Evidence {
+            observation_window_hours: None,
+            ..evidence
+        }
+    );
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+    );
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.guidance, None);
+    assert_eq!(consumer.current(), &[rejected]);
+
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered, accepted);
+
+    let below_threshold = subject(
+        identity("i-running-exact-witness"),
+        "run-exact-witness-below-threshold",
+        Ec2Evidence {
+            peak_cpu_percent: Some(9),
+            peak_memory_percent: Some(59),
+            ..evidence
+        },
+    );
+    let below = *first(consumer.consume(&[below_threshold], &THRESHOLDS))?;
+    assert_eq!(below.check_id, "wec201.low_peak_cpu_memory_headroom");
+    assert_eq!(below.evidence.peak_cpu_percent, Some(9));
+    assert_eq!(below.evidence.peak_memory_percent, Some(59));
+    assert_eq!(
+        below.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(below.priced_component, None);
+    assert_eq!(below.savings, None);
+    assert_eq!(below.guidance, None);
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered, accepted);
+
+    for active_evidence in [
+        Ec2Evidence {
+            peak_cpu_percent: Some(11),
+            ..evidence
+        },
+        Ec2Evidence {
+            peak_memory_percent: Some(61),
+            ..evidence
+        },
+    ] {
+        let active = subject(
+            identity("i-running-exact-witness"),
+            "run-exact-witness-active-counterexample",
+            active_evidence,
+        );
+        assert!(consumer.consume(&[active], &THRESHOLDS).is_empty());
+        assert!(consumer.current().is_empty());
+        let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+        assert_eq!(recovered, accepted);
+    }
+
+    let duplicate = subject(
+        identity("i-running-exact-witness"),
+        "run-exact-witness-other-evidence",
+        evidence,
+    );
+    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS);
+    assert_eq!(duplicates.len(), 1);
+    let duplicate_item = first(duplicates)?;
+    assert_eq!(duplicate_item.identity, accepted.identity);
+    assert_eq!(duplicate_item.evidence_id, "run-exact-witness");
+    assert_eq!(duplicate_item.evidence, evidence);
+    assert_eq!(
+        duplicate_item.classification,
+        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+    );
+    assert_eq!(duplicate_item.priced_component, None);
+    assert_eq!(duplicate_item.savings, None);
+    assert_eq!(duplicate_item.guidance, None);
+    assert_eq!(consumer.current(), duplicates);
+
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(recovered, accepted);
     Ok(())
 }
