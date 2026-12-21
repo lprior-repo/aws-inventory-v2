@@ -78,6 +78,80 @@ fn with_report<T>(
     run(&view)
 }
 
+fn with_conflicting_findings<T>(
+    run: impl FnOnce(&AssessmentView<'_>) -> Result<T, Box<dyn std::error::Error>>,
+) -> Result<T, Box<dyn std::error::Error>> {
+    let account = AccountId::parse("123456789012")?;
+    let key = ResourceKey {
+        account,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::S3::Bucket")?,
+        id: ResourceId::parse("shared-bucket")?,
+    };
+    let first = Finding::new(
+        CheckId::InventoryDestination.as_str().as_bytes(),
+        b"1",
+        key.id.as_str().as_bytes(),
+        b"aws-config://s3-bucket",
+        EvidenceReference::from_bytes([21; 32]),
+        7,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?,
+    )?;
+    let second = Finding::new(
+        CheckId::InventoryDestination.as_str().as_bytes(),
+        b"2",
+        key.id.as_str().as_bytes(),
+        b"aws-config://s3-bucket",
+        EvidenceReference::from_bytes([22; 32]),
+        7,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?,
+    )?;
+    let findings = [&first, &second];
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        b"aws-config://s3-bucket",
+    )];
+    let links = [(&key, b"aws-config://s3-bucket".as_slice())];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "s3",
+        status: crate::evidence::view::SectionStatus::Partial,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    run(&view)
+}
+
 #[test]
 fn public_assessment_without_authoritative_price_has_no_savings() {
     for check in [CheckId::InventoryDestination, CheckId::AnalyticsExport] {
@@ -117,6 +191,11 @@ fn report_consumer_keeps_each_policy_for_one_shared_resource()
         assert_eq!(view.findings().count(), 2);
         let consumed = assess_report(view)?;
         assert_eq!(consumed.len(), 2);
+        assert!(consumed.iter().all(|item| {
+            item.resource.id.as_str() == "shared-bucket"
+                && item.resource.account.as_str() == "123456789012"
+                && item.resource.region.as_str() == "us-east-1"
+        }));
         for check in checks {
             let item = consumed
                 .iter()
@@ -158,6 +237,8 @@ fn report_consumer_deduplicates_only_within_policy_and_period()
                 .find(|item| matches!(item.outcome, Consumed::Deduplicated { result, .. } if result.check() == check))
                 .ok_or("missing policy outcome for shared resource")?;
             assert_eq!(item.period, 7);
+            assert_eq!(item.findings.len(), 2);
+            assert_eq!(item.findings[0], item.findings[1]);
             let Consumed::Deduplicated {
                 result,
                 duplicates: 1,
@@ -176,6 +257,52 @@ fn report_consumer_deduplicates_only_within_policy_and_period()
                 Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
             );
         }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn report_consumer_retains_distinct_provenance_as_conflict()
+-> Result<(), Box<dyn std::error::Error>> {
+    with_conflicting_findings(|view| {
+        let consumed = assess_report(view)?;
+        assert_eq!(consumed.len(), 1);
+        let item = &consumed[0];
+        assert_eq!(item.resource.id.as_str(), "shared-bucket");
+        assert_eq!(item.resource.account.as_str(), "123456789012");
+        assert_eq!(item.resource.region.as_str(), "us-east-1");
+        assert_eq!(item.period, 7);
+        assert_eq!(item.findings.len(), 2);
+        assert_eq!(
+            item.findings[0].evidence_source(),
+            b"aws-config://s3-bucket"
+        );
+        assert_eq!(
+            item.findings[1].evidence_source(),
+            b"aws-config://s3-bucket"
+        );
+        assert_ne!(
+            item.findings[0].evidence_reference(),
+            item.findings[1].evidence_reference()
+        );
+        assert_eq!(item.findings[0].rule_id(), item.findings[1].rule_id());
+        assert_eq!(item.findings[0].period(), item.findings[1].period());
+        assert!(item.findings.iter().any(|finding| finding.rule_version() == b"1"));
+        assert!(item.findings.iter().any(|finding| finding.rule_version() == b"2"));
+        for finding in &item.findings {
+            assert_eq!(
+                finding.rule_id(),
+                CheckId::InventoryDestination.as_str().as_bytes()
+            );
+            assert!(finding.rule_version() == b"1" || finding.rule_version() == b"2");
+            assert_eq!(finding.subject_key(), b"shared-bucket");
+        }
+        assert_ne!(
+            item.findings[0].stable_id(),
+            item.findings[1].stable_id()
+        );
+        assert!(matches!(item.outcome, Consumed::Conflict { count: 2 }));
         Ok(())
     })?;
     Ok(())
