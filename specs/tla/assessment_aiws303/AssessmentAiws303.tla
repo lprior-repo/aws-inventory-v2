@@ -1,206 +1,237 @@
 ---- MODULE AssessmentAiws303 ----
-EXTENDS Integers, Sequences, FiniteSets
-
-\* Bounded ws303 observation model. It models the policy evidence state and
-\* unpriced public outcome only; it does not model or verify the Rust CSV
-\* consumer boundary.
+EXTENDS Naturals, Sequences
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
-ASSUME Scenario \in Scenarios
+ASSUME Scenario \in {"happy", "failure", "edge", "recovery"}
 
-Checks == {"version-accumulation", "cold-standard-objects"}
-Classifications == {"not-assessed", "not-eligible"}
-DaysThreshold == 90
-ColdLookbackCoverage == 90
+\* Public policy thresholds and the production unresolved-rate boundary.
+VersionThreshold == 10000
+ColdThreshold == 90
+UnresolvedRates == [authoritative_s3_scope |-> FALSE,
+                    noncurrent_per_gib_month |-> "missing",
+                    standard_per_gib_month |-> "missing",
+                    cold_per_gib_month |-> "missing"]
+InvalidColdRates == [UnresolvedRates EXCEPT
+  ![authoritative_s3_scope] = TRUE,
+  ![standard_per_gib_month] = 23,
+  ![cold_per_gib_month] = -1]
 
-VersionBucket == [check |-> "version-accumulation",
-                  rule |-> FALSE, ruleKnown |-> TRUE, retention |-> FALSE,
-                  versioningKnown |-> TRUE, days |-> 0, daysKnown |-> FALSE,
-                  lookbackCoverage |-> 0, signalKnown |-> TRUE,
-                  quantityKnown |-> TRUE]
-ColdBucket == [check |-> "cold-standard-objects",
-               rule |-> FALSE, ruleKnown |-> TRUE, retention |-> FALSE,
-               versioningKnown |-> TRUE, days |-> DaysThreshold,
-               daysKnown |-> TRUE, lookbackCoverage |-> ColdLookbackCoverage,
-               signalKnown |-> TRUE, quantityKnown |-> TRUE]
-UnknownColdRuleBucket == [ColdBucket EXCEPT !.ruleKnown = FALSE]
-UnmanagedVersion == [VersionBucket EXCEPT !.rule = TRUE]
-ProtectedVersion == [VersionBucket EXCEPT !.retention = TRUE]
+VersionInput == [check |-> "version", versioning |-> "enabled",
+                 versionCount |-> VersionThreshold, versionBytes |-> 1000,
+                 expirationRule |-> FALSE, retention |-> FALSE,
+                 rates |-> UnresolvedRates]
+MissingVersionSignal == [VersionInput EXCEPT ![versionCount] = "missing"]
+NegativeVersionCount == [VersionInput EXCEPT ![versionCount] = -1]
+ColdInput == [check |-> "cold", days |-> ColdThreshold,
+              lookback |-> ColdThreshold, coldBytes |-> 1000,
+              coldRule |-> FALSE, retention |-> FALSE,
+              rates |-> UnresolvedRates]
+MissingColdDays == [ColdInput EXCEPT ![days] = "missing"]
+MissingColdRule == [ColdInput EXCEPT ![coldRule] = "missing"]
+ShortLookback == [ColdInput EXCEPT ![lookback] = 30]
+MissingColdQuantity == [ColdInput EXCEPT ![coldBytes] = "missing"]
+UnknownColdRule == [ColdInput EXCEPT ![coldRule] = TRUE]
+NegativeColdDays == [ColdInput EXCEPT ![days] = -1]
+NegativeColdRate == [ColdInput EXCEPT ![rates] = InvalidColdRates]
 
-Input(bucket) == [bucket |-> bucket]
-VersionInput == Input(VersionBucket)
-ColdInput == Input(ColdBucket)
-MissingVersionSignalInput == Input([VersionBucket EXCEPT !.signalKnown = FALSE])
-MissingVersionQuantityInput == Input([VersionBucket EXCEPT !.quantityKnown = FALSE])
-MissingColdDaysInput == Input([ColdBucket EXCEPT !.daysKnown = FALSE])
-UnknownColdSignalInput == Input([ColdBucket EXCEPT !.signalKnown = FALSE])
-MissingColdQuantityInput == Input([ColdBucket EXCEPT !.quantityKnown = FALSE])
-ShortColdLookbackInput == Input([ColdBucket EXCEPT !.lookbackCoverage = 30])
-MissingColdLookbackInput == Input([ColdBucket EXCEPT !.lookbackCoverage = -1])
-UnknownColdRuleInput == Input(UnknownColdRuleBucket)
-UnmanagedInput == Input(UnmanagedVersion)
-ProtectedInput == Input(ProtectedVersion)
-AllInputs == {VersionInput, ColdInput, MissingVersionSignalInput,
-              MissingVersionQuantityInput, MissingColdDaysInput,
-              UnknownColdSignalInput, MissingColdQuantityInput,
-              ShortColdLookbackInput, MissingColdLookbackInput,
-              UnknownColdRuleInput, UnmanagedInput, ProtectedInput}
+AllInputs == {VersionInput, MissingVersionSignal, NegativeVersionCount,
+              ColdInput, MissingColdDays, MissingColdRule, ShortLookback,
+              MissingColdQuantity, UnknownColdRule, NegativeColdDays,
+              NegativeColdRate}
+MissingInputs == {MissingVersionSignal, MissingColdDays, MissingColdRule,
+                  ShortLookback, MissingColdQuantity, UnknownColdRule}
 
-SignalPresent(bucket) ==
-    IF bucket.check = "cold-standard-objects"
-    THEN bucket.daysKnown /\ bucket.signalKnown /\ bucket.ruleKnown
-         /\ bucket.lookbackCoverage >= DaysThreshold
-    ELSE bucket.signalKnown /\ bucket.versioningKnown /\ bucket.ruleKnown
+HappyCalls == <<VersionInput, VersionInput>>
+FailureCalls == <<VersionInput, MissingVersionSignal, VersionInput>>
+\* Keep all eight adverse edge calls; the three-call cold recovery witness is
+\* checked separately below through the same public merge operation.
+EdgeCalls == <<ColdInput, MissingColdDays, MissingColdRule, ShortLookback,
+               MissingColdQuantity, UnknownColdRule, NegativeColdDays,
+               ColdInput>>
+ColdRecoveryCalls == <<ColdInput, ShortLookback, ColdInput>>
+Calls == IF Scenario = "happy" THEN HappyCalls
+         ELSE IF Scenario = "failure" THEN FailureCalls
+         ELSE IF Scenario = "recovery" THEN ColdRecoveryCalls
+         ELSE EdgeCalls
 
-QuantityPresent(bucket) == bucket.quantityKnown
-Eligible(bucket) ==
-    /\ SignalPresent(bucket)
-    /\ ~bucket.retention
-    /\ (bucket.check = "version-accumulation" =>
-            ~bucket.rule /\ bucket.versioningKnown)
-    /\ (bucket.check = "cold-standard-objects" => ~bucket.rule)
+Classifications == {"not-assessed", "not-eligible", "below-threshold"}
+Reasons == {"none", "retention-protected", "missing-versioning-state",
+            "missing-signal", "missing-quantity", "invalid-quantity",
+            "missing-rate", "invalid-rate"}
+Coverages == {"partial", "no-coverage"}
 
-Classify(input) ==
-    IF input.bucket.retention
-    THEN "not-assessed"
-    ELSE IF ~SignalPresent(input.bucket)
-    THEN "not-assessed"
-    ELSE IF ~Eligible(input.bucket)
-    THEN "not-eligible"
-    ELSE IF ~QuantityPresent(input.bucket)
-         THEN "not-assessed"
-    ELSE "not-assessed"
+\* MissingRate is partial public evidence, not a priced result. Every other
+\* absent outcome uses the public no-coverage envelope and Absent basis.
+Outcome(classification, reason, at) ==
+  [classification |-> classification, reason |-> reason,
+   coverage |-> IF reason = "missing-rate" THEN "partial" ELSE "no-coverage",
+   reasonCode |-> IF reason = "missing-rate" THEN "partial-coverage"
+                  ELSE "field-absent",
+   amountBasis |-> "absent", observedAt |-> at]
+NoResult == [classification |-> "none", reason |-> "none",
+             coverage |-> "none", reasonCode |-> "none",
+             amountBasis |-> "none", observedAt |-> 0]
 
-Result(input) == [classification |-> Classify(input), input |-> input]
-NoResult == [classification |-> "not-eligible", input |-> Input(ProtectedVersion)]
+NegativeNumber(value) == IF value = "missing" THEN FALSE ELSE value < 0
+BelowThreshold(value, threshold) == IF value = "missing" THEN FALSE ELSE value < threshold
 
-Calls ==
-    CASE Scenario = "happy" -> <<VersionInput, VersionInput>>
-      [] Scenario = "failure" -> <<VersionInput, MissingVersionSignalInput,
-                                     VersionInput>>
-      [] Scenario = "edge" -> <<ColdInput, MissingColdDaysInput,
-                                 UnknownColdSignalInput, ShortColdLookbackInput,
-                                 MissingColdLookbackInput, UnknownColdRuleInput,
-                                 MissingColdQuantityInput, ColdInput>>
-CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
+VersionClassify(input, at) ==
+  IF input.retention THEN Outcome("not-assessed", "retention-protected", at)
+  ELSE IF input.versioning = "unknown" THEN
+    Outcome("not-assessed", "missing-versioning-state", at)
+  ELSE IF input.versioning # "enabled" THEN Outcome("not-eligible", "none", at)
+  ELSE IF input.expirationRule = "missing" THEN
+    Outcome("not-assessed", "missing-signal", at)
+  ELSE IF input.expirationRule THEN Outcome("not-eligible", "none", at)
+  ELSE IF NegativeNumber(input.versionCount) \/ NegativeNumber(input.versionBytes) THEN
+    Outcome("not-assessed", "invalid-quantity", at)
+  ELSE IF input.versionCount = "missing" THEN
+    Outcome("not-assessed", "missing-signal", at)
+  ELSE IF input.versionBytes = "missing" THEN
+    Outcome("not-assessed", "missing-quantity", at)
+  ELSE IF input.versionCount < VersionThreshold THEN
+    Outcome("below-threshold", "none", at)
+  ELSE IF input.rates.authoritative_s3_scope = FALSE THEN
+    Outcome("not-assessed", "missing-rate", at)
+  ELSE IF NegativeNumber(input.rates.noncurrent_per_gib_month) THEN
+    Outcome("not-assessed", "invalid-rate", at)
+  ELSE Outcome("not-assessed", "missing-rate", at)
+
+ColdClassify(input, at) ==
+  IF input.retention THEN Outcome("not-assessed", "retention-protected", at)
+  ELSE IF NegativeNumber(input.days) \/ NegativeNumber(input.lookback)
+          \/ NegativeNumber(input.coldBytes) THEN
+    Outcome("not-assessed", "invalid-quantity", at)
+  ELSE IF input.days = "missing" THEN Outcome("not-assessed", "missing-signal", at)
+  ELSE IF input.lookback = "missing" \/ BelowThreshold(input.lookback, ColdThreshold) THEN
+    Outcome("not-assessed", "missing-signal", at)
+  ELSE IF BelowThreshold(input.days, ColdThreshold) THEN Outcome("below-threshold", "none", at)
+  ELSE IF input.coldRule = "missing" THEN
+    Outcome("not-assessed", "missing-signal", at)
+  ELSE IF input.coldRule THEN Outcome("not-eligible", "none", at)
+  ELSE IF input.coldBytes = "missing" THEN
+    Outcome("not-assessed", "missing-quantity", at)
+  ELSE IF input.rates.authoritative_s3_scope = FALSE THEN
+    Outcome("not-assessed", "missing-rate", at)
+  ELSE IF NegativeNumber(input.rates.standard_per_gib_month)
+          \/ NegativeNumber(input.rates.cold_per_gib_month) THEN
+    Outcome("not-assessed", "invalid-rate", at)
+  ELSE Outcome("not-assessed", "missing-rate", at)
+
+Classify(input, at) ==
+  IF input.check = "version" THEN VersionClassify(input, at)
+  ELSE ColdClassify(input, at)
+
+\* The log retains an adverse public envelope after a later partial recovery.
+\* Equal adverse envelopes prefer the earlier observation; a partial recovery
+\* cannot erase that envelope or change its timestamp.
+MergeObservation(stored, incoming) ==
+  IF stored.classification = "none" THEN incoming
+  ELSE IF stored.coverage = "no-coverage" /\ incoming.coverage = "partial" THEN stored
+  ELSE IF stored.coverage = "partial" /\ incoming.coverage = "no-coverage" THEN incoming
+  ELSE IF stored.coverage = incoming.coverage /\ stored.reason = incoming.reason THEN
+    IF incoming.observedAt < stored.observedAt THEN incoming ELSE stored
+  ELSE stored
+
+ObservedAt(i) == IF Scenario = "happy" THEN 1 ELSE i
+ColdRecoveryResult ==
+  MergeObservation(
+    MergeObservation(
+      Classify(ColdRecoveryCalls[1], 1), Classify(ColdRecoveryCalls[2], 2)),
+    Classify(ColdRecoveryCalls[3], 3))
+
+ExpectedPublicResult ==
+  CASE Scenario = "happy" -> Classify(VersionInput, 1)
+       [] Scenario = "failure" -> Classify(MissingVersionSignal, 2)
+       [] Scenario = "edge" -> Classify(MissingColdDays, 2)
+       [] Scenario = "recovery" -> Classify(ShortLookback, 2)
 
 VARIABLES phase, call, public_result, history
 vars == <<phase, call, public_result, history>>
-
 Init ==
-    /\ Scenario \in Scenarios
-    /\ phase = "ready"
-    /\ call = 1
-    /\ public_result = NoResult
-    /\ history = <<>>
+  /\ phase = "calls"
+  /\ call = 0
+  /\ public_result = NoResult
+  /\ history = <<>>
 
-Evaluate ==
-    /\ phase = "ready"
-    /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ history' = Append(history, result)
-    /\ IF call < CallLimit
-       THEN /\ phase' = "ready"
-            /\ call' = call + 1
-       ELSE /\ phase' = "done"
-            /\ call' = call
-
-Terminal == /\ phase = "done" /\ UNCHANGED vars
-Next == Evaluate \/ Terminal
+Call ==
+  /\ call < Len(Calls)
+  /\ history' = Append(history, Classify(Calls[call + 1], ObservedAt(call + 1)))
+  /\ public_result' = MergeObservation(
+        public_result, Classify(Calls[call + 1], ObservedAt(call + 1)))
+  /\ call' = call + 1
+  /\ phase' = IF call + 1 = Len(Calls) THEN "final" ELSE "calls"
+Next == Call
 Spec == Init /\ [][Next]_vars
 
+ResultOK(r) ==
+  /\ r.classification \in (Classifications \cup {"none"})
+  /\ r.reason \in (Reasons \cup {"none"})
+  /\ r.coverage \in (Coverages \cup {"none"})
+  /\ r.reasonCode \in {"partial-coverage", "field-absent", "none"}
+  /\ r.amountBasis \in {"absent", "none"}
+  /\ r.observedAt \in 0..8
 TypeOK ==
-    /\ Scenario \in Scenarios
-    /\ phase \in {"ready", "done"}
-    /\ call \in 1..CallLimit
-    /\ Calls \in Seq(AllInputs)
-    /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
-    /\ Len(history) <= CallLimit
+  /\ phase \in {"calls", "final"}
+  /\ call \in 0..Len(Calls)
+  /\ ResultOK(public_result)
+  /\ history \in Seq({NoResult} \cup {Classify(input, i) : input \in AllInputs, i \in 1..8})
+  /\ Len(history) = call
 
 EvidenceTypes ==
-    \A input \in AllInputs :
-        /\ input.bucket.check \in Checks
-        /\ input.bucket.rule \in BOOLEAN
-        /\ input.bucket.ruleKnown \in BOOLEAN
-        /\ input.bucket.retention \in BOOLEAN
-        /\ input.bucket.versioningKnown \in BOOLEAN
-        /\ input.bucket.days \in Int
-        /\ input.bucket.daysKnown \in BOOLEAN
-        /\ input.bucket.lookbackCoverage \in Int
-        /\ input.bucket.signalKnown \in BOOLEAN
-        /\ input.bucket.quantityKnown \in BOOLEAN
+  \A input \in AllInputs :
+    /\ (Classify(input, 1)).classification \in Classifications
+    /\ (Classify(input, 1)).amountBasis = "absent"
+    /\ (Classify(input, 1)).coverage \in Coverages
 
 EligibilityIsolatesCheck ==
-    \A input \in AllInputs :
-        (Classify(input) = "not-eligible" => ~Eligible(input.bucket))
-    /\ (Eligible(VersionBucket) => Classify(VersionInput) # "not-eligible")
-    /\ (Eligible(ColdBucket) => Classify(ColdInput) # "not-eligible")
-    /\ Classify(UnmanagedInput) = "not-eligible"
-    /\ Classify(ProtectedInput) = "not-assessed"
-    /\ Classify(UnknownColdRuleInput) = "not-assessed"
+  \A input \in AllInputs :
+    (input.check = "version" => Classify(input, 1) = VersionClassify(input, 1))
+    /\ (input.check = "cold" => Classify(input, 1) = ColdClassify(input, 1))
 
 MissingObservationsFailClosed ==
-    /\ Classify(MissingVersionSignalInput) = "not-assessed"
-    /\ Classify(MissingVersionQuantityInput) = "not-assessed"
-    /\ Classify(MissingColdDaysInput) = "not-assessed"
-    /\ Classify(UnknownColdSignalInput) = "not-assessed"
-    /\ Classify(MissingColdQuantityInput) = "not-assessed"
-    /\ Classify(ShortColdLookbackInput) = "not-assessed"
-    /\ Classify(MissingColdLookbackInput) = "not-assessed"
+  /\ \A input \in MissingInputs :
+       (Classify(input, 1)).classification = "not-assessed"
+  /\ (Classify(VersionInput, 1)).reason = "missing-rate"
+  /\ (Classify(ColdInput, 1)).reason = "missing-rate"
+  /\ (Classify(VersionInput, 1)).coverage = "partial"
+  /\ (Classify(ColdInput, 1)).coverage = "partial"
 
 NoPricedOutcome ==
-    \A input \in AllInputs : Classify(input) \in Classifications
+  \A input \in AllInputs :
+    /\ (Classify(input, 1)).classification # "priced"
+    /\ (Classify(input, 1)).amountBasis = "absent"
 
+\* history contains call outcomes; public_result is the merged public finding.
 HistoryMatchesCalls ==
-    /\ (phase = "ready" => Len(history) = call - 1)
-    /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
-    /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
+  /\ Len(history) = call
+  /\ \A i \in 1..Len(history) :
+       history[i] = Classify(Calls[i], ObservedAt(i))
+  /\ (Len(history) = 0 => public_result = NoResult)
+  /\ (phase = "final" => public_result = ExpectedPublicResult)
+  /\ (Scenario = "failure" /\ phase = "final") =>
+       /\ public_result.coverage = "no-coverage"
+       /\ public_result.reason = "missing-signal"
+       /\ public_result.observedAt = 2
+  /\ (Scenario = "edge" /\ phase = "final") =>
+       /\ public_result.coverage = "no-coverage"
+       /\ public_result.reason = "missing-signal"
+       /\ public_result.observedAt = 2
+  /\ (Scenario = "recovery" /\ phase = "final") =>
+       /\ public_result = ColdRecoveryResult
+       /\ public_result.coverage = "no-coverage"
+       /\ public_result.reason = "missing-signal"
+       /\ public_result.observedAt = 2
+  /\ ColdRecoveryResult.coverage = "no-coverage"
+  /\ ColdRecoveryResult.reason = "missing-signal"
+  /\ ColdRecoveryResult.observedAt = 2
 
-
-HappyWitness ==
-    /\ Scenario = "happy"
-    /\ phase = "done"
-    /\ Len(history) = 2
-    /\ history[1] = Result(VersionInput)
-    /\ history[2] = Result(VersionInput)
-    /\ history[1] = history[2]
-    /\ public_result = history[2]
-
-FailureWitness ==
-    /\ Scenario = "failure"
-    /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1] = Result(VersionInput)
-    /\ history[2] = Result(MissingVersionSignalInput)
-    /\ history[3] = Result(VersionInput)
-    /\ history[1] = history[3]
-    /\ Classify(MissingVersionSignalInput) = "not-assessed"
-    /\ public_result = history[3]
-
-EdgeWitness ==
-    /\ Scenario = "edge"
-    /\ phase = "done"
-    /\ Len(history) = 8
-    /\ history[1] = Result(ColdInput)
-    /\ history[2] = Result(MissingColdDaysInput)
-    /\ history[3] = Result(UnknownColdSignalInput)
-    /\ history[4] = Result(ShortColdLookbackInput)
-    /\ history[5] = Result(MissingColdLookbackInput)
-    /\ history[6] = Result(UnknownColdRuleInput)
-    /\ history[7] = Result(MissingColdQuantityInput)
-    /\ history[8] = Result(ColdInput)
-    /\ history[1] = history[8]
-    /\ \A i \in 2..7 : history[i].classification = "not-assessed"
-    /\ public_result = history[8]
-
-NotReachedHappy == ~HappyWitness
-NotReachedFailure == ~FailureWitness
-NotReachedEdge == ~EdgeWitness
+ReachedHappy == Scenario = "happy" /\ phase = "final" /\ Len(history) = 2
+ReachedFailure == Scenario = "failure" /\ phase = "final" /\ Len(history) = 3
+ReachedEdge == Scenario = "edge" /\ phase = "final" /\ Len(history) = 8
+ReachedRecovery == Scenario = "recovery" /\ phase = "final" /\ Len(history) = 3
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
+NotReachedRecovery == ~ReachedRecovery
 ====

@@ -2,3 +2,4 @@
 AssessmentAiws303.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentAiws303.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentAiws303.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiws303.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
