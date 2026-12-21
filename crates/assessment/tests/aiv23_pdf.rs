@@ -52,6 +52,14 @@ fn finding(source: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
     )?)
 }
 
+fn ensure(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
 fn evidence_line(index: usize, finding: &Finding) -> String {
     let id = finding.stable_id();
     let encoded: String = id
@@ -86,48 +94,69 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         .nth(2)
         .and_then(|tail| tail.split('-').next())
         .ok_or("second SVG resource identity missing")?;
-    assert!(text.contains(identity));
-    assert!(text.contains(second_identity));
-    assert!(text.contains("123456789012 / us-east-1 / aws::ec2::Instance / i-12345678"));
-    assert!(text.contains("/Count 1"));
+    ensure(text.contains(identity), "first SVG identity missing")?;
+    ensure(text.contains(second_identity), "second SVG identity missing")?;
+    ensure(
+        text.contains("123456789012 / us-east-1 / aws::ec2::Instance / i-12345678"),
+        "resource details missing",
+    )?;
+    ensure(text.contains("/Count 1"), "PDF page count missing")?;
 
     let empty = graph(&[])?;
-    assert!(matches!(
-        PdfLimits::new(1024, 0),
-        Err(PdfError::InvalidLimits)
-    ));
+    ensure(
+        matches!(PdfLimits::new(1024, 0), Err(PdfError::InvalidLimits)),
+        "zero page limit must be rejected",
+    )?;
     let mut publication = PdfPublication::default();
     publication.replace(&canonical, PdfLimits::maximum())?;
-    assert!(publication.bytes().is_some());
-    assert!(matches!(
-        publication.replace(&canonical, PdfLimits::new(1024, 1)?),
-        Err(PdfError::PageLimitExceeded {
-            actual: 2,
-            limit: 1
-        })
-    ));
-    assert!(publication.bytes().is_none());
+    ensure(publication.bytes().is_some(), "successful render missing")?;
+    ensure(
+        matches!(
+            publication.replace(&canonical, PdfLimits::new(1024, 1)?),
+            Err(PdfError::PageLimitExceeded {
+                actual: 2,
+                limit: 1
+            })
+        ),
+        "page-limit rejection expected",
+    )?;
+    ensure(
+        publication.bytes().is_none(),
+        "failed page-limit render retained stale bytes",
+    )?;
     let long_nodes = [key("i-12345678")?, key(&"x".repeat(1024))?];
     let oversized = graph(&long_nodes)?;
     publication.replace(&oversized, PdfLimits::maximum())?;
     let required = publication.bytes().ok_or("oversized PDF missing")?.len();
-    assert!(required > 1024);
+    ensure(required > 1024, "oversized PDF did not exceed minimum limit")?;
     let one_byte_short = required.checked_sub(1).ok_or("PDF size underflow")?;
-    assert!(matches!(
-        publication.replace(&oversized, PdfLimits::new(one_byte_short, 2)?),
-        Err(PdfError::OutputLimitExceeded {
-            limit: one_byte_short
-        })
-    ));
-    assert!(publication.bytes().is_none());
+    let rejection = publication.replace(&oversized, PdfLimits::new(one_byte_short, 2)?);
+    ensure(
+        matches!(
+            rejection,
+            Err(PdfError::OutputLimitExceeded { limit }) if limit == one_byte_short
+        ),
+        "one-byte-short output limit must reject with the configured limit",
+    )?;
+    ensure(
+        publication.bytes().is_none(),
+        "failed output-limit render retained stale bytes",
+    )?;
     publication.replace(&oversized, PdfLimits::new(required, 2)?)?;
-    assert_eq!(publication.bytes().map(<[u8]>::len), Some(required));
+    ensure(
+        publication.bytes().map(<[u8]>::len) == Some(required),
+        "exact-size output limit did not recover",
+    )?;
     publication.replace(&empty, PdfLimits::maximum())?;
-    assert!(
+    ensure(
         String::from_utf8_lossy(publication.bytes().ok_or("empty PDF missing")?)
-            .contains("EMPTY INVENTORY MAP")
-    );
-    assert!(MAX_MAP_PDF_BYTES >= bytes.len());
+            .contains("EMPTY INVENTORY MAP"),
+        "empty map marker missing",
+    )?;
+    ensure(
+        MAX_MAP_PDF_BYTES >= bytes.len(),
+        "maximum PDF limit smaller than successful output",
+    )?;
     Ok(())
 }
 
@@ -164,8 +193,16 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
         &["edge-evidence"],
     )?];
     let evidence = [finding(b"snapshot", 8)?, finding(b"snapshot", 7)?];
-    assert_eq!(evidence[0].stable_id(), evidence[1].stable_id());
-    assert_ne!(evidence[0].observation_key(), evidence[1].observation_key());
+    let first_finding = evidence.first().ok_or("first finding missing")?;
+    let second_finding = evidence.get(1).ok_or("second finding missing")?;
+    ensure(
+        first_finding.stable_id() == second_finding.stable_id(),
+        "same stable identity expected",
+    )?;
+    ensure(
+        first_finding.observation_key() != second_finding.observation_key(),
+        "observation periods should remain distinct",
+    )?;
 
     let canonical = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
@@ -175,8 +212,10 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
     })?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
     let text = String::from_utf8_lossy(&bytes);
-    let first_line = evidence_line(0, &evidence[1]);
-    let second_line = evidence_line(1, &evidence[0]);
+    let earlier = evidence.get(1).ok_or("earlier finding missing")?;
+    let later = evidence.first().ok_or("later finding missing")?;
+    let first_line = evidence_line(0, earlier);
+    let second_line = evidence_line(1, later);
     let node = text.find("NODE ").ok_or("node row missing")?;
     let edge = text.find("EDGE ").ok_or("edge row missing")?;
     let first_evidence = text
@@ -185,15 +224,26 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
     let second_evidence = text
         .find(second_line.as_str())
         .ok_or("period 8 stable identity missing")?;
-    assert!(node < edge && edge < first_evidence && first_evidence < second_evidence);
+    ensure(
+        node < edge && edge < first_evidence && first_evidence < second_evidence,
+        "PDF rows are not in canonical order",
+    )?;
     Ok(())
 }
 
 #[test]
 fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn Error>> {
     let evidence = [finding(b"source-b", 0)?, finding(b"source-a", 0)?];
-    assert_eq!(evidence[0].observation_key(), evidence[1].observation_key());
-    assert_ne!(evidence[0].stable_id(), evidence[1].stable_id());
+    let first_finding = evidence.first().ok_or("first finding missing")?;
+    let second_finding = evidence.get(1).ok_or("second finding missing")?;
+    ensure(
+        first_finding.observation_key() == second_finding.observation_key(),
+        "matching observations expected",
+    )?;
+    ensure(
+        first_finding.stable_id() != second_finding.stable_id(),
+        "source-specific stable IDs expected",
+    )?;
 
     let canonical = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
@@ -202,17 +252,19 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
         evidence: &evidence,
     })?;
     let rows = canonical.evidence();
-    assert_eq!(rows.len(), 2);
+    ensure(rows.len() == 2, "two canonical evidence rows expected")?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
     let text = String::from_utf8_lossy(&bytes);
-    let first_line = evidence_line(0, &rows[0]);
-    let second_line = evidence_line(1, &rows[1]);
+    let first_row = rows.first().ok_or("first evidence row missing")?;
+    let second_row = rows.get(1).ok_or("second evidence row missing")?;
+    let first_line = evidence_line(0, first_row);
+    let second_line = evidence_line(1, second_row);
     let first = text
         .find(first_line.as_str())
         .ok_or("first source stable identity missing")?;
     let second = text
         .find(second_line.as_str())
         .ok_or("second source stable identity missing")?;
-    assert!(first < second);
+    ensure(first < second, "source identities are not ordered")?;
     Ok(())
 }

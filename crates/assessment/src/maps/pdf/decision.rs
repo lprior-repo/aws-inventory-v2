@@ -24,7 +24,19 @@ pdf_limits! {
         && lines >= 1 && lines <= MAX_MAP_PDF_LINES)
 ))]
 pub(crate) fn limits_valid(bytes: usize, lines: usize) -> bool {
-    bytes >= 1024 && bytes <= MAX_MAP_PDF_BYTES && lines >= 1 && lines <= MAX_MAP_PDF_LINES
+    if bytes < 1024 {
+        return false;
+    }
+    if bytes > MAX_MAP_PDF_BYTES {
+        return false;
+    }
+    if lines < 1 {
+        return false;
+    }
+    if lines > MAX_MAP_PDF_LINES {
+        return false;
+    }
+    true
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
