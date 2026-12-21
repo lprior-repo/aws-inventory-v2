@@ -1162,3 +1162,26 @@ async fn cancellation_is_terminal_and_asof_miss_recovers() -> TestResult {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn ungrouped_aggregate_ordered_by_its_aggregate_returns_one_row() -> TestResult {
+    let tables = fixture("r1", 10)?;
+    let compiled = plan(
+        "SELECT COUNT(*) AS n FROM resources ORDER BY COUNT(*)",
+        &tables,
+    )?;
+    match q03::execute_snapshot(
+        &tables,
+        &compiled,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    {
+        QueryOutcome::Complete { rows, .. } => {
+            check_eq!(rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
+        }
+        other => return Err(format!("unexpected aggregate order: {other:?}").into()),
+    }
+    Ok(())
+}

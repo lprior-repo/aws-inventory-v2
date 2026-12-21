@@ -439,13 +439,16 @@ pub(super) fn evaluate_controlled(
     if state.reason.is_none() {
         rows = filter_rows(rows, plan.selection.as_ref(), plan, tables, &mut state)?;
     }
-    if state.reason.is_none() && !plan.order_by.is_empty() && plan.group_by.is_empty() {
+    // Grouped and aggregate queries order their projected output rows: an
+    // aggregate ORDER BY key cannot be evaluated against a single source row.
+    let order_projected = !plan.group_by.is_empty() || plan.has_aggregates();
+    if state.reason.is_none() && !plan.order_by.is_empty() && !order_projected {
         stable_order(&mut rows, plan, tables, &mut state)?;
     }
     if state.reason.is_none() {
         rows = project_rows(rows, plan, tables, &mut state)?;
     }
-    if state.reason.is_none() && !plan.order_by.is_empty() && !plan.group_by.is_empty() {
+    if state.reason.is_none() && !plan.order_by.is_empty() && order_projected {
         stable_order_projected(&mut rows, plan, &mut state)?;
     }
     state.check()?;
