@@ -391,6 +391,40 @@ fn missing_billing_dependencies_are_not_assessed_for_each_id() {
 }
 
 #[test]
+fn publication_rejects_mislabeled_period_without_prior_finding_records_unknown() {
+    let (resource, hours) = fixture();
+    let price = priced(&price_index(), hours);
+    let valid = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    let id = CheckId::ComputePlanUnscopedCoverage;
+    let mut log = FindingLog::new();
+    let mut mislabeled = publication(12, 2);
+    mislabeled.period = 202611;
+
+    assert_eq!(
+        publish(id, &valid, mislabeled, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.len(), 1);
+    let unknown = log.entries()[0];
+    assert_eq!(unknown.rule_id(), id.finding_rule_id());
+    assert_eq!(unknown.period(), 202612);
+    assert_eq!(unknown.envelope().observed_at_ms(), 2);
+    assert_eq!(
+        unknown.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(unknown.envelope().amount_basis(), AmountBasis::Absent);
+    assert_eq!(unknown.envelope().next_action(), NextAction::CollectMissing);
+    assert_eq!(
+        unknown.envelope().context().eligibility(),
+        Eligibility::Eligible
+    );
+}
+
+#[test]
 fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     let (resource, hours) = fixture();
     let index = price_index();
@@ -1119,6 +1153,25 @@ fn positive_counterexamples_and_exclusions_do_not_flag() {
         assess(CheckId::ComputePlanUnscopedCoverage, &adjacent).outcome,
         Outcome::BelowThreshold
     );
+
+    let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
+    let mut instance_boundary = evidence(&resource, hours, None, PlanKind::Ec2Instance);
+    instance_boundary.coverage_permille = Some(949);
+    assert!(matches!(
+        assess(instance_id, &instance_boundary).outcome,
+        Outcome::Flagged { .. }
+    ));
+    instance_boundary.coverage_permille = Some(950);
+    assert_eq!(
+        assess(instance_id, &instance_boundary).outcome,
+        Outcome::BelowThreshold
+    );
+    instance_boundary.coverage_permille = Some(951);
+    assert_eq!(
+        assess(instance_id, &instance_boundary).outcome,
+        Outcome::BelowThreshold
+    );
+
     let mut active_counterexample = evidence(&resource, hours, None, PlanKind::Compute);
     active_counterexample.coverage_scope = CoverageScope::SubjectScoped;
     assert_eq!(

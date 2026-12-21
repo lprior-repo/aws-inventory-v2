@@ -71,7 +71,7 @@ AllInputs == {Compute, Ec2, MissingScope, ShortInterval, MissingUsage,
               AtThreshold, BelowThreshold, QuotedHoursMismatch, Protected, Retained}
 Identities == {<<input.id, Subject>> : input \in AllInputs}
 TimedInputs == {At(input, observedAt, reference) :
-                input \in AllInputs, observedAt \in 0..7, reference \in 0..7}
+                input \in AllInputs, observedAt \in 0..8, reference \in 0..9}
 InvalidatedInputs == {InvalidatedInput(input) : input \in TimedInputs}
 
 ExpectedPlan(id) == IF id = "compute-plan-unscoped" THEN "compute" ELSE "ec2-instance"

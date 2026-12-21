@@ -580,17 +580,15 @@ fn invalidate_mislabeled_observation<'a>(
                 && finding.period() == coverage_period
         })
         .map(|finding| finding.envelope().observed_at_ms());
-    let Some(prior_observed_at) = prior_observed_at else {
-        return Ok(());
-    };
-    if observation.observed_at_ms <= prior_observed_at {
+    if prior_observed_at.is_some_and(|prior| observation.observed_at_ms <= prior) {
         return Ok(());
     }
     let mut unknown = *evidence;
     unknown.coverage_period = None;
     observation.period = coverage_period;
     match publish(id, &unknown, observation, log) {
-        Ok(_) | Err(PublicationError::DuplicateObservation(_))
+        Ok(_)
+        | Err(PublicationError::DuplicateObservation(_))
         | Err(PublicationError::Fact(FactError::RevokedObservation)) => Ok(()),
         Err(error) => Err(error),
     }
