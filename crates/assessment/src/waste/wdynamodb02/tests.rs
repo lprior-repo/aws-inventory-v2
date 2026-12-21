@@ -93,8 +93,13 @@ fn input(check: CheckId, subject: &str, evidence: DynamoDbEvidence) -> DynamoDbI
         CheckId::ExcessReadUnits => (31, 17),
         CheckId::ExcessWriteUnits => (37, 18),
     };
+    let binding = binding(check, subject, evidence_byte, period);
+    let evidence = DynamoDbEvidence {
+        deployed_resource_digest: Some(*binding.resource.digest().as_bytes()),
+        ..evidence
+    };
     DynamoDbInput {
-        binding: binding(check, subject, evidence_byte, period),
+        binding,
         check,
         evidence,
         deletion_protected: false,

@@ -25,14 +25,8 @@ fn missing_deployed_digest_blocks_pricing_then_same_subject_recovers_through_con
         let valid_recs = current_recommendations(&view, &valid);
         assert_eq!(valid_recs.len(), 1);
 
-        let missing_digest = input(
-            check,
-            subject,
-            DynamoDbEvidence {
-                deployed_resource_digest: None,
-                ..valid_evidence
-            },
-        );
+        let mut missing_digest = input(check, subject, valid_evidence);
+        missing_digest.evidence.deployed_resource_digest = None;
         let rejected = assess_dynamodb(&view, &request(vec![missing_digest], rates));
         assert_eq!(
             rejected.items()[0].classification,

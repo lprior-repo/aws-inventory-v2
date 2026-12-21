@@ -178,6 +178,28 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
             .expect("current priced finding reaches the real savings CSV input")
             .is_some()
         );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                &recs[0],
+                Some(expected_amount),
+                "EUR",
+                BillingPeriod::Annual,
+            ),
+            Err(crate::report::csv::savings::SavingsInputError::InvalidCurrency)
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                &recs[0],
+                Some(expected_amount),
+                "USD",
+                BillingPeriod::Annual,
+            ),
+            Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+        );
         let mut csv_inputs = Vec::new();
         for recommendation in &recs {
             let amount = priced_amount_text(recommendation);
@@ -251,4 +273,38 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         .expect("recovered read/write finding reaches the public CSV encoder");
         assert_eq!(recovered_csv, csv);
     }
+}
+
+#[test]
+fn assessment_rejects_digest_mismatch_with_current_finding() {
+    let check = CheckId::ExcessReadUnits;
+    let deployed = input(check, "tbl-digest-boundary", read_ev(100, 0, 744, 744));
+    let view_inputs = [deployed.clone()];
+    let findings = view_findings(&view_inputs);
+    let keys = view_keys(&view_inputs);
+    let refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&refs, &keys).expect("current deployed view");
+    let rates = DynamoDbRates::resolved(1);
+    let mut mismatched = deployed.clone();
+    mismatched.evidence.deployed_resource_digest = Some([0xA5; 32]);
+
+    let rejected = assess_dynamodb(&view, &request(vec![mismatched], rates));
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    let rejected_recommendations = current_recommendations(&view, &rejected);
+    assert_eq!(rejected_recommendations.len(), 1);
+    assert_eq!(
+        rejected_recommendations[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::InvalidBinding,
+        }
+    );
+
+    let recovered = assess_dynamodb(&view, &request(vec![deployed], rates));
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 730_000);
 }

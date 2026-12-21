@@ -18,12 +18,11 @@
 //! Production-facing projection: `recommendations` joins each assessed result
 //! to the real evidence `FindingView` for its full resource key, account,
 //! source, stable identity and exact observation. Amounts stay `None` unless
-//! the check actually priced the subject with a proven quantity and resolved
-//! rate; the existing report::csv::savings consumer gates them behind cost
-//! consent.
+//! the supplied quantity passes policy validation and a rate resolves; the
+//! existing report::csv::savings consumer gates them behind cost consent.
 //!
-//! Policy slice: the eligible kind is `AWS::DynamoDB::Table`; evidence comes
-//! from CloudWatch `GetMetricStatistics`, in RCU-hours or WCU-hours by ID. The
+//! Policy slice: the eligible kind is `AWS::DynamoDB::Table`; callers provide
+//! CloudWatch `GetMetricStatistics` evidence in RCU-hours or WCU-hours by ID. The
 //! evidenced signal is provisioned minus consumed units over the supplied
 //! observation interval. A positive normalized monthly cost at or above the
 //! request threshold is priced; the interval must meet the supplied lookback.
@@ -547,6 +546,12 @@ where
     if expected_amount.is_none() {
         return Ok(None);
     }
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
     SavingsRecommendationInput::new(recommendation.finding, amount, currency, billing_period)
         .map(Some)
 }
@@ -744,6 +749,8 @@ pub fn classify_batch(
             classification,
         };
         let binding_valid = supported_kind
+            && result.evidence.deployed_resource_digest
+                == Some(*result.binding.resource.digest().as_bytes())
             && view
                 .map(|view| finding_for_result(view, &result).is_some())
                 .unwrap_or(true);
