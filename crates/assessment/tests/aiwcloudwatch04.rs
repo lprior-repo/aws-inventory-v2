@@ -474,16 +474,16 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         }
     );
     let observation_at_noon = OBSERVED_AT_MS + 12 * 60 * 60 * 1000;
-    let future_publication = STREAM_OFFER.replace(
-        "2025-01-01T00:00:00Z",
-        "2025-01-01T23:59:00Z",
-    );
+    let future_publication = STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2025-01-01T23:59:00Z");
     assert_eq!(
         stream_rate_with_offer(&key, observation_at_noon, &future_publication),
         StreamRates::unresolved()
     );
-    let future_publication_index =
-        ingest_offer_file(Partition::Aws, key.region.clone(), future_publication.as_bytes())?;
+    let future_publication_index = ingest_offer_file(
+        Partition::Aws,
+        key.region.clone(),
+        future_publication.as_bytes(),
+    )?;
     assert_eq!(
         StreamRates::resolve(
             &future_publication_index,
@@ -498,10 +498,8 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         ),
         StreamRates::unresolved()
     );
-    let same_instant_publication = STREAM_OFFER.replace(
-        "2025-01-01T00:00:00Z",
-        "2025-01-01T12:00:00Z",
-    );
+    let same_instant_publication =
+        STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
     assert_ne!(
         stream_rate_with_offer(&key, observation_at_noon, &same_instant_publication),
         StreamRates::unresolved()
@@ -520,16 +518,11 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     future_publication_input.observed_at_ms = observation_at_noon;
     future_publication_input.rates =
         stream_rate_with_offer(&key, observation_at_noon, &future_publication);
-    let future_publication_assessment = assess(future_publication_input)?;
-    assert_eq!(
-        future_publication_assessment.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
-    );
-    assert_eq!(future_publication_assessment.amount(), None);
-    assert_eq!(
-        publish(&[&future_publication_assessment])?,
-        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
-    );
+    assert_rejected_after_valid(
+        future_publication_input,
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
+        &expected_row(None, UNKNOWN_SAVINGS_COVERAGE),
+    )?;
     let mut wrong_currency_input = input(
         CheckId::UnusedMetricStream,
         &key,

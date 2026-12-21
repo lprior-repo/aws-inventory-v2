@@ -7,8 +7,11 @@ use wcloudwatch04::*;
 
 verus! {
 
-/// Witnesses invoke executable functions from the production module.
-pub fn witness_production_classifications() {
+/// This proof constrains the production classifier only. `resolved_for_test`
+/// is deliberately synthetic and establishes no claim about offer resolution,
+/// resource/time binding, or the public observation-to-result path. The latter
+/// is covered by consumer tests, not this Verus target.
+pub fn witness_classifier_only_with_test_rates() {
     let dashboard = CloudWatchResourceEvidence {
         resource_kind: ResourceKind::Dashboard,
         last_update_days_ago: Some(91),
@@ -37,7 +40,9 @@ pub fn witness_production_classifications() {
     ) == (Classification::Priced { monthly_savings: 3_000_000_000 }));
 }
 
-pub fn witness_publication_time_rejects_future_offer() {
+/// Proves the extracted production comparison helper, not the cfg-excluded
+/// price-index resolver that calls it.
+pub fn witness_publication_time_helper_only() {
     assert(!wcloudwatch04::publication_time_available(true, 86_399, 43_200));
     assert(wcloudwatch04::publication_time_available(true, 43_200, 43_200));
     assert(wcloudwatch04::publication_time_available(true, 43_199, 43_200));

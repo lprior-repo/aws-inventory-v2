@@ -37,7 +37,9 @@ use std::fmt::Write as _;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// Verus proof functions exercise the executable production classifier below.
+// Verus proof functions exercise only the executable production classifier
+// below. Offer resolution, resource/time binding, and public assessment are
+// excluded from this verifier build and require independent Rust consumer tests.
 
 /// Stable check IDs — one per CloudWatch waste signal.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -480,6 +482,8 @@ impl StreamRates {
         }
     }
 
+    /// Synthetic rate for classifier tests and Verus classifier witnesses only;
+    /// it is deliberately not bound to a resource or observation.
     #[cfg(any(test, inventory_verus))]
     pub(super) const fn resolved_for_test(per_1000_records_month: i128) -> Self {
         Self {
@@ -624,7 +628,6 @@ verus! {
             observation_second_of_day,
         ) == false);
     }
-}
 }
 
 #[cfg(not(inventory_verus))]
