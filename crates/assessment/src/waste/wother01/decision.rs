@@ -203,14 +203,14 @@ fn validate_series_from(
     end: i64,
     all_zero: bool,
 ) -> Result<bool, NotAssessedReason> {
-    if index >= samples.len() {
+    let Some(sample) = samples.get(index).copied() else {
         return Ok(all_zero);
-    }
-    let sample = samples[index];
+    };
     if sample.timestamp_ms < start || sample.timestamp_ms >= end {
         return Err(NotAssessedReason::TimestampOutOfRange);
     }
-    let day_offset = (index as i64)
+    let day_index = i64::try_from(index).map_err(|_| NotAssessedReason::InvalidWindow)?;
+    let day_offset = day_index
         .checked_mul(DAY_MS)
         .ok_or(NotAssessedReason::InvalidWindow)?;
     let expected = start

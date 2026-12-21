@@ -3,7 +3,7 @@ EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "active", "combined", "missing-window",
-              "partial-first", "partial-last"}
+              "partial-first", "partial-last", "periodless-first", "periodless-last"}
 ASSUME Scenario \in Scenarios
 
 CacheCheck == "wother01.idle_elasticache_cluster"
@@ -251,6 +251,8 @@ Calls ==
       [] Scenario = "missing-window" -> <<"cache-missing-window">>
       [] Scenario = "partial-first" -> <<"cache-active", "cache-idle">>
       [] Scenario = "partial-last" -> <<"cache-idle", "cache-active">>
+      [] Scenario = "periodless-first" -> <<"cache-missing-window", "cache-idle">>
+      [] Scenario = "periodless-last" -> <<"cache-idle", "cache-missing-window">>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(c) : c \in Cases}
 
@@ -280,15 +282,23 @@ Evaluate ==
                    publication,
                    LAMBDA item : item.check = result.check /\ item.subject = result.subject)
              IN publication' =
-                  IF result.classification \in {"idle", "no-finding"}
-                     \/ result.case = "cache-missing-window"
-                  THEN Append(current,
-                       IF Len(existing) > 0
-                          /\ existing[1].state = "unknown"
-                          /\ result.classification = "idle"
-                       THEN existing[1]
-                       ELSE Published(result))
-                  ELSE current
+                  IF Scenario \in {"periodless-first", "periodless-last"}
+                  THEN IF Scenario = "periodless-first"
+                       THEN IF call = CallLimit
+                            THEN Append(<<>>, PeriodlessAdversePublication)
+                            ELSE current
+                       ELSE IF call = CallLimit
+                            THEN Append(current, PeriodlessAdversePublication)
+                            ELSE Append(current, Published(result))
+                  ELSE IF result.classification \in {"idle", "no-finding"}
+                          \/ result.case = "cache-missing-window"
+                       THEN Append(current,
+                            IF Len(existing) > 0
+                               /\ existing[1].state = "unknown"
+                               /\ result.classification = "idle"
+                            THEN existing[1]
+                            ELSE Published(result))
+                       ELSE current
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -481,9 +491,48 @@ PartialReplacementInvariant ==
     /\ publication[1].savings = "none"
     /\ publication[1].unpriced_reason = "partial-coverage"
 
+PeriodlessAdversePublication ==
+    [Published(Result("cache-missing-window")) EXCEPT
+        !.state = "unknown",
+        !.evidence = [coverage |-> "partial", reason |-> "partial-coverage"],
+        !.savings = "none",
+        !.unpriced_reason = "partial-coverage",
+        !.finding_count = 1,
+        !.unknown_resources = 0,
+        !.source_links = 1,
+        !.resource_observed = TRUE,
+        !.resource_eligibility_unknown = TRUE,
+        !.eligible_resources_unknown = TRUE,
+        !.eligible_denominator = "known"]
+
+PeriodlessReplacementInvariant ==
+    /\ Scenario \in {"periodless-first", "periodless-last"}
+    /\ phase = "done"
+    /\ Len(history) = 2
+    /\ IF Scenario = "periodless-first"
+       THEN /\ history[1] = Result("cache-missing-window")
+            /\ history[2] = Result("cache-idle")
+       ELSE /\ history[1] = Result("cache-idle")
+            /\ history[2] = Result("cache-missing-window")
+    /\ history[1].check = CacheCheck
+    /\ history[2].check = CacheCheck
+    /\ history[1].subject = "cache-1"
+    /\ history[2].subject = history[1].subject
+    /\ history[1].classification = IF Scenario = "periodless-first" THEN "not-assessed" ELSE "idle"
+    /\ history[2].classification = IF Scenario = "periodless-first" THEN "idle" ELSE "not-assessed"
+    /\ Len(publication) = 1
+    /\ publication[1].check = CacheCheck
+    /\ publication[1].subject = "cache-1"
+    /\ publication[1].resource_id = publication[1].subject
+    /\ publication[1] = PeriodlessAdversePublication
+    /\ publication[1].resource_observed = TRUE
+    /\ publication[1].source_links = 1
+
 NoUnverifiedPublication ==
     IF Scenario \in {"partial-first", "partial-last"} /\ phase = "done"
     THEN PartialReplacementInvariant
+    ELSE IF Scenario \in {"periodless-first", "periodless-last"} /\ phase = "done"
+    THEN PeriodlessReplacementInvariant
     ELSE OrdinaryNoUnverifiedPublication
 
 HistoryMatchesCalls ==
@@ -712,5 +761,6 @@ MissingWindowWitness ==
 
 NotReachedMissingWindow == ~MissingWindowWitness
 NotReachedPartialReplacement == ~PartialReplacementInvariant
+NotReachedPeriodlessReplacement == ~PeriodlessReplacementInvariant
 
 ====

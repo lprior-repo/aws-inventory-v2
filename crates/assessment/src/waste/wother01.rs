@@ -167,24 +167,25 @@ const REDSHIFT_SIGNALS: &[MetricRule] = &[
 // The daily fixture window is a 30-day lookback; any nonzero value means
 // active. Missing/partial points, resource/scope mismatch, unsupported cache
 // engines, protection, and retention locks exclude a cleanup recommendation.
-pub const POLICIES: &[PolicyDefinition] = &[
-    PolicyDefinition {
-        check: CheckId::IdleElastiCacheCluster,
-        resource: ResourceKind::ElastiCacheCacheCluster,
-        eligible_engines: CACHE_ENGINES,
-        signals: CACHE_SIGNALS,
-        lookback_days: 30,
-        remediation: Remediation::OwnerReviewBeforeCacheResizeOrRetirement,
-    },
-    PolicyDefinition {
-        check: CheckId::IdleRedshiftCluster,
-        resource: ResourceKind::RedshiftCluster,
-        eligible_engines: &[],
-        signals: REDSHIFT_SIGNALS,
-        lookback_days: 30,
-        remediation: Remediation::OwnerReviewBeforeRedshiftSuspendOrResize,
-    },
-];
+static CACHE_POLICY: PolicyDefinition = PolicyDefinition {
+    check: CheckId::IdleElastiCacheCluster,
+    resource: ResourceKind::ElastiCacheCacheCluster,
+    eligible_engines: CACHE_ENGINES,
+    signals: CACHE_SIGNALS,
+    lookback_days: 30,
+    remediation: Remediation::OwnerReviewBeforeCacheResizeOrRetirement,
+};
+
+static REDSHIFT_POLICY: PolicyDefinition = PolicyDefinition {
+    check: CheckId::IdleRedshiftCluster,
+    resource: ResourceKind::RedshiftCluster,
+    eligible_engines: &[],
+    signals: REDSHIFT_SIGNALS,
+    lookback_days: 30,
+    remediation: Remediation::OwnerReviewBeforeRedshiftSuspendOrResize,
+};
+
+pub const POLICIES: &[PolicyDefinition] = &[CACHE_POLICY, REDSHIFT_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,8 +313,8 @@ pub const LOOKBACK_DAYS: u16 = 30;
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == spec::policy_spec(check)))]
 pub fn policy(check: CheckId) -> &'static PolicyDefinition {
     match check {
-        CheckId::IdleElastiCacheCluster => &POLICIES[0],
-        CheckId::IdleRedshiftCluster => &POLICIES[1],
+        CheckId::IdleElastiCacheCluster => &CACHE_POLICY,
+        CheckId::IdleRedshiftCluster => &REDSHIFT_POLICY,
     }
 }
 
@@ -450,10 +451,13 @@ fn validate_series_metadata(
         return Err(NotAssessedReason::PartialWindow);
     }
     for pair in series.samples.windows(2) {
-        if pair[0].timestamp_ms == pair[1].timestamp_ms {
+        let [previous, current] = pair else {
+            continue;
+        };
+        if previous.timestamp_ms == current.timestamp_ms {
             return Err(NotAssessedReason::DuplicateSample);
         }
-        if pair[0].timestamp_ms > pair[1].timestamp_ms {
+        if previous.timestamp_ms > current.timestamp_ms {
             return Err(NotAssessedReason::OutOfOrderSample);
         }
     }
@@ -785,14 +789,17 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
     {
         return not_assessed(check, NotAssessedReason::InvalidIdentifier);
     }
-    if definition.signals.len() != 2 {
+    let Some(cpu_rule) = definition.signals.first().copied() else {
         return not_assessed(check, NotAssessedReason::WrongMetric);
-    }
+    };
+    let Some(connections_rule) = definition.signals.get(1).copied() else {
+        return not_assessed(check, NotAssessedReason::WrongMetric);
+    };
     let cpu_zero = match classify_series_for_resource(
         check,
         decision::classify_decision(validate_series_metadata(
             &input.cpu,
-            definition.signals[0],
+            cpu_rule,
             &input.cluster_id,
             &input.region_id,
             &input.cluster_id,
@@ -807,7 +814,7 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
         check,
         decision::classify_decision(validate_series_metadata(
             &input.connections,
-            definition.signals[1],
+            connections_rule,
             &input.cluster_id,
             &input.region_id,
             &input.cluster_id,

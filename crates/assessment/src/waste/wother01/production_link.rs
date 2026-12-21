@@ -525,6 +525,7 @@ fn find_batch_period(
                         && candidate.account_id() == classification.account_id()
                         && candidate.region_id() == classification.region_id()
                         && candidate.classification().check() == check
+                        && candidate.period().is_some()
                 })
                 .and_then(BoundClassification::period)
         })
@@ -579,6 +580,7 @@ fn record_batch_outcome(
                 && log.entries().iter().any(|recorded| {
                     recorded.rule_id() == check.as_str().as_bytes()
                         && recorded.subject_key() == finding.resource_id.as_bytes()
+                        && recorded.period() == period
                         && recorded.envelope().amount_basis()
                             == crate::evidence::fact::AmountBasis::KnownZero
                 })

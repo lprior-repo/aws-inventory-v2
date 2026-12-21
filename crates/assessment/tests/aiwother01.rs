@@ -119,8 +119,19 @@ fn redshift() -> RedshiftInput {
 #[test]
 fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
     assert_eq!(wother01::POLICIES.len(), 2);
-    let [cache_policy, redshift_policy] = wother01::POLICIES else {
-        panic!("expected exactly two independent rules");
+    let Some(cache_policy) = wother01::POLICIES
+        .iter()
+        .find(|policy| policy.check == CheckId::IdleElastiCacheCluster)
+    else {
+        assert!(false, "cache policy missing");
+        return;
+    };
+    let Some(redshift_policy) = wother01::POLICIES
+        .iter()
+        .find(|policy| policy.check == CheckId::IdleRedshiftCluster)
+    else {
+        assert!(false, "Redshift policy missing");
+        return;
     };
     assert_eq!(cache_policy.check, CheckId::IdleElastiCacheCluster);
     assert_eq!(cache_policy.resource, ResourceKind::ElastiCacheCacheCluster);
@@ -128,16 +139,17 @@ fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
         cache_policy.eligible_engines,
         &[CloudEngine::RedisOss, CloudEngine::Valkey]
     );
-    assert_eq!(cache_policy.lookback_days, 30);
     assert_eq!(cache_policy.signals.len(), 1);
-    assert_eq!(
-        cache_policy.signals[0].identity,
-        MetricIdentity::ProcessedCommands
-    );
-    assert_eq!(cache_policy.signals[0].source, "AWS/ElastiCache");
-    assert_eq!(cache_policy.signals[0].unit, MetricUnit::Count);
-    assert_eq!(cache_policy.signals[0].threshold, MetricReading::Count(0));
-    assert_eq!(cache_policy.signals[0].statistic, MetricStatistic::Sum);
+    assert_eq!(cache_policy.lookback_days, 30);
+    let Some(cache_signal) = cache_policy.signals.first() else {
+        assert!(false, "cache signal missing");
+        return;
+    };
+    assert_eq!(cache_signal.identity, MetricIdentity::ProcessedCommands);
+    assert_eq!(cache_signal.source, "AWS/ElastiCache");
+    assert_eq!(cache_signal.unit, MetricUnit::Count);
+    assert_eq!(cache_signal.threshold, MetricReading::Count(0));
+    assert_eq!(cache_signal.statistic, MetricStatistic::Sum);
     assert_eq!(
         cache_policy.remediation,
         Remediation::OwnerReviewBeforeCacheResizeOrRetirement
@@ -148,20 +160,24 @@ fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
     assert!(redshift_policy.eligible_engines.is_empty());
     assert_eq!(redshift_policy.lookback_days, 30);
     assert_eq!(redshift_policy.signals.len(), 2);
-    assert_eq!(
-        redshift_policy.signals[0].identity,
-        MetricIdentity::CpuUtilization
-    );
-    assert_eq!(redshift_policy.signals[0].source, "AWS/Redshift");
-    assert_eq!(redshift_policy.signals[0].unit, MetricUnit::Percent);
-    assert_eq!(redshift_policy.signals[0].threshold, MetricReading::PercentMilli(0));
-    assert_eq!(
-        redshift_policy.signals[1].identity,
-        MetricIdentity::DatabaseConnections
-    );
-    assert_eq!(redshift_policy.signals[1].source, "AWS/Redshift");
-    assert_eq!(redshift_policy.signals[1].unit, MetricUnit::Count);
-    assert_eq!(redshift_policy.signals[1].threshold, MetricReading::Count(0));
+    let mut redshift_signals = redshift_policy.signals.iter();
+    let Some(cpu_signal) = redshift_signals.next() else {
+        assert!(false, "Redshift CPU signal missing");
+        return;
+    };
+    assert_eq!(cpu_signal.identity, MetricIdentity::CpuUtilization);
+    assert_eq!(cpu_signal.source, "AWS/Redshift");
+    assert_eq!(cpu_signal.unit, MetricUnit::Percent);
+    assert_eq!(cpu_signal.threshold, MetricReading::PercentMilli(0));
+    let Some(connections_signal) = redshift_signals.next() else {
+        assert!(false, "Redshift connections signal missing");
+        return;
+    };
+    assert_eq!(connections_signal.identity, MetricIdentity::DatabaseConnections);
+    assert_eq!(connections_signal.source, "AWS/Redshift");
+    assert_eq!(connections_signal.unit, MetricUnit::Count);
+    assert_eq!(connections_signal.threshold, MetricReading::Count(0));
+    assert!(redshift_signals.next().is_none());
     assert_eq!(
         redshift_policy.remediation,
         Remediation::OwnerReviewBeforeRedshiftSuspendOrResize
@@ -674,8 +690,12 @@ fn mixed_evidence_never_duplicates_subject_or_check() {
         node(CACHE_NODE_A, &zeros_count()),
         node(CACHE_NODE_B, &zeros_count()),
     ]));
-    let Classification::Idle { finding } = result else {
-        panic!("complete idle cache evidence should match");
+    let Some(finding) = (match result {
+        Classification::Idle { finding } => Some(finding),
+        _ => None,
+    }) else {
+        assert!(false, "complete idle cache evidence should match");
+        return;
     };
     assert_eq!(finding.check, CheckId::IdleElastiCacheCluster);
     assert_eq!(finding.resource_id, CACHE_ID);

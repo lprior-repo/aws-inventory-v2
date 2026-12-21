@@ -739,26 +739,63 @@ proptest! {
                 observed_at_ms: OBSERVED + adverse_offset,
             },
         ];
-        let order = if reverse { [1, 0] } else { [0, 1] };
-        let ordered_caches = order.map(|index| cache_inputs[index].clone());
-        let ordered_cache_evidence = order.map(|index| cache_evidence[index]);
-        let ordered_redshifts = order.map(|index| redshift_inputs[index].clone());
-        let ordered_redshift_evidence = order.map(|index| redshift_evidence[index]);
+        let [valid_cache, periodless_cache] = cache_inputs;
+        let [valid_redshift, periodless_redshift] = redshift_inputs;
+        let [valid_cache_evidence, periodless_cache_evidence] = cache_evidence;
+        let [valid_redshift_evidence, periodless_redshift_evidence] = redshift_evidence;
+        let ordered_caches = if reverse {
+            [periodless_cache, valid_cache]
+        } else {
+            [valid_cache, periodless_cache]
+        };
+        let ordered_cache_evidence = if reverse {
+            [periodless_cache_evidence, valid_cache_evidence]
+        } else {
+            [valid_cache_evidence, periodless_cache_evidence]
+        };
+        let ordered_redshifts = if reverse {
+            [periodless_redshift, valid_redshift]
+        } else {
+            [valid_redshift, periodless_redshift]
+        };
+        let ordered_redshift_evidence = if reverse {
+            [periodless_redshift_evidence, valid_redshift_evidence]
+        } else {
+            [valid_redshift_evidence, periodless_redshift_evidence]
+        };
 
-        let report = wother01::assess_idle_batch(
+        let report = match wother01::assess_idle_batch(
             &ordered_caches,
             &ordered_cache_evidence,
             &ordered_redshifts,
             &ordered_redshift_evidence,
-        ).expect("valid same-subject batches classify");
+        ) {
+            Ok(report) => report,
+            Err(error) => {
+                prop_assert!(false, "same-subject batch failed: {error:?}");
+                return Ok(());
+            }
+        };
 
         prop_assert!(report.unpriced_findings.is_empty());
         prop_assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
-        let public: Value = serde_json::from_str(&report.assessment_json)
-            .expect("assessment output is valid JSON");
-        let findings = public["sections"][0]["findings"]
-            .as_array()
-            .expect("public policy findings exist");
+        let public: Value = match serde_json::from_str(&report.assessment_json) {
+            Ok(public) => public,
+            Err(error) => {
+                prop_assert!(false, "assessment output was invalid JSON: {error}");
+                return Ok(());
+            }
+        };
+        let findings = public
+            .get("sections")
+            .and_then(Value::as_array)
+            .and_then(|sections| sections.first())
+            .and_then(|section| section.get("findings"))
+            .and_then(Value::as_array);
+        let Some(findings) = findings else {
+            prop_assert!(false, "public policy findings missing");
+            return Ok(());
+        };
         prop_assert_eq!(findings.len(), 2);
         for (check, resource_id, reference) in [
             (CheckId::IdleElastiCacheCluster, CACHE_ID, 82_u8),
@@ -771,18 +808,37 @@ proptest! {
                 resource_id.as_bytes().iter().copied().map(Value::from).collect()
             );
             let matches: Vec<_> = findings.iter()
-                .filter(|finding| finding["rule_id"] == expected_rule)
+                .filter(|finding| finding.get("rule_id") == Some(&expected_rule))
                 .collect();
             prop_assert_eq!(matches.len(), 1);
-            prop_assert_eq!(matches[0]["resource"]["id"], resource_id);
-            prop_assert_eq!(matches[0]["subject_key"], expected_subject);
-            prop_assert_eq!(matches[0]["envelope"]["coverage"], "partial");
-            prop_assert_eq!(matches[0]["envelope"]["amount_basis"]["state"], "absent");
-            prop_assert_eq!(matches[0]["envelope"]["context"]["eligibility"], "unknown");
-            prop_assert_eq!(matches[0]["provenance"][0]["observation"]["observed_at_ms"], OBSERVED + adverse_offset);
-            prop_assert_eq!(matches[0]["provenance"][0]["evidence_reference"], Value::Array(
-                [reference; 32].iter().copied().map(Value::from).collect()
-            ));
+            let Some(finding) = matches.first() else {
+                prop_assert!(false, "policy finding missing");
+                return Ok(());
+            };
+            prop_assert_eq!(
+                finding.get("resource").and_then(|resource| resource.get("id")).and_then(Value::as_str),
+                Some(resource_id),
+            );
+            prop_assert_eq!(finding.get("subject_key"), Some(&expected_subject));
+            let envelope = finding.get("envelope");
+            prop_assert_eq!(envelope.and_then(|value| value.get("coverage")).and_then(Value::as_str), Some("partial"));
+            prop_assert_eq!(envelope.and_then(|value| value.get("amount_basis")).and_then(|value| value.get("state")).and_then(Value::as_str), Some("absent"));
+            prop_assert_eq!(envelope.and_then(|value| value.get("context")).and_then(|value| value.get("eligibility")).and_then(Value::as_str), Some("unknown"));
+            let provenance = finding.get("provenance").and_then(Value::as_array);
+            let Some(provenance) = provenance.and_then(|items| items.first()) else {
+                prop_assert!(false, "policy finding provenance missing");
+                return Ok(());
+            };
+            prop_assert_eq!(
+                provenance.get("observation")
+                    .and_then(|observation| observation.get("observed_at_ms"))
+                    .and_then(Value::as_u64),
+                Some(OBSERVED + adverse_offset),
+            );
+            prop_assert_eq!(
+                provenance.get("evidence_reference"),
+                Some(&Value::Array([reference; 32].iter().copied().map(Value::from).collect())),
+            );
         }
     }
 }
