@@ -298,8 +298,11 @@ pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError>
         .filter(|line| matches!(line.vector(), Some(PdfVector::Edge { .. })))
     {
         if let Some(PdfVector::Edge { x1, y1, x2, y2 }) = line.vector() {
-            writeln!(content, "q 0.282 0.400 0.506 RG 1.5 w {x1} {y1} m {x2} {y2} l S Q")
-                .map_err(|_| PdfError::Allocation)?;
+            writeln!(
+                content,
+                "q 0.282 0.400 0.506 RG 1.5 w {x1} {y1} m {x2} {y2} l S Q"
+            )
+            .map_err(|_| PdfError::Allocation)?;
         }
     }
     for line in lines

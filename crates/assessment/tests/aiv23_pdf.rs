@@ -310,12 +310,14 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
         b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
         first_line.as_bytes(),
         b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
-    ].concat();
+    ]
+    .concat();
     let second_styled = [
         b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
         second_line.as_bytes(),
         b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
-    ].concat();
+    ]
+    .concat();
     ensure(
         bytes
             .windows(first_styled.len())
