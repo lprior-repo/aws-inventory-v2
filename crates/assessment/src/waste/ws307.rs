@@ -73,30 +73,31 @@ pub struct Policy {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const POLICIES: [Policy; 2] = [
-    Policy {
-        id: CheckId::InventoryDestination,
-        eligible_kind: ResourceKind::S3Bucket,
-        aws_source: "AWS S3 Inventory destination configuration and delivery records",
-        units: "retained GiB × resolved monthly rate per GiB",
-        signal: HygieneSignal::SuccessfulDeliveries,
-        threshold_monthly_savings: 10,
-        lookback_days: 14,
-        exclusions: "non-S3 subjects, active deliveries, retention locks, incomplete scope or observation window",
-        remediation: "Repair the inventory destination and verify a successful delivery; retention protection blocks cleanup guidance.",
-    },
-    Policy {
-        id: CheckId::AnalyticsExport,
-        eligible_kind: ResourceKind::S3Bucket,
-        aws_source: "AWS S3 analytics export configuration and export read records",
-        units: "retained GiB × resolved monthly rate per GiB",
-        signal: HygieneSignal::ExportReads,
-        threshold_monthly_savings: 10,
-        lookback_days: 14,
-        exclusions: "non-S3 subjects, active export reads, retention locks, incomplete scope or observation window",
-        remediation: "Repair or consume the analytics export and verify its reads; retention protection blocks cleanup guidance.",
-    },
-];
+const INVENTORY_DESTINATION_POLICY: Policy = Policy {
+    id: CheckId::InventoryDestination,
+    eligible_kind: ResourceKind::S3Bucket,
+    aws_source: "AWS S3 Inventory destination configuration and delivery records",
+    units: "retained GiB × resolved monthly rate per GiB",
+    signal: HygieneSignal::SuccessfulDeliveries,
+    threshold_monthly_savings: 10,
+    lookback_days: 14,
+    exclusions: "non-S3 subjects, active deliveries, retention locks, incomplete scope or observation window",
+    remediation: "Repair the inventory destination and verify a successful delivery; retention protection blocks cleanup guidance.",
+};
+
+const ANALYTICS_EXPORT_POLICY: Policy = Policy {
+    id: CheckId::AnalyticsExport,
+    eligible_kind: ResourceKind::S3Bucket,
+    aws_source: "AWS S3 analytics export configuration and export read records",
+    units: "retained GiB × resolved monthly rate per GiB",
+    signal: HygieneSignal::ExportReads,
+    threshold_monthly_savings: 10,
+    lookback_days: 14,
+    exclusions: "non-S3 subjects, active export reads, retention locks, incomplete scope or observation window",
+    remediation: "Repair or consume the analytics export and verify its reads; retention protection blocks cleanup guidance.",
+};
+
+pub const POLICIES: [Policy; 2] = [INVENTORY_DESTINATION_POLICY, ANALYTICS_EXPORT_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -111,8 +112,8 @@ pub fn policy(check: CheckId) -> &'static Policy {
         reveal(lookback_spec);
     }
     match check {
-        CheckId::InventoryDestination => &POLICIES[0],
-        CheckId::AnalyticsExport => &POLICIES[1],
+        CheckId::InventoryDestination => &INVENTORY_DESTINATION_POLICY,
+        CheckId::AnalyticsExport => &ANALYTICS_EXPORT_POLICY,
     }
 }
 

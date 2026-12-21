@@ -42,7 +42,9 @@ pub fn assess_report(
             }
             let digest = finding.resource().digest();
             let mut subject_key = [0; 16];
-            subject_key.copy_from_slice(&digest.as_bytes()[..16]);
+            for (target, source) in subject_key.iter_mut().zip(digest.as_bytes()) {
+                *target = *source;
+            }
             if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
                 continue;
             }
@@ -112,29 +114,45 @@ pub fn assess_report(
         .try_reserve_exact(results.len())
         .map_err(|_| ReportAssessmentError::Allocation)?;
     let mut start = 0;
-    while start < results.len() {
-        let resource = results[start].1;
-        let period = results[start].2;
-        let result = results[start].3;
-        let mut end = start + 1;
-        while end < results.len()
-            && results[end].3.subject_key() == result.subject_key()
-            && results[end].3.check() == result.check()
-            && results[end].1 == resource
-            && results[end].2 == period
+    while let Some((_, resource, period, result, _)) = results.get(start) {
+        let resource = *resource;
+        let period = *period;
+        let result = *result;
+        let mut end = start
+            .checked_add(1)
+            .ok_or(ReportAssessmentError::Allocation)?;
+        while let Some((_, candidate_resource, candidate_period, candidate_result, _)) =
+            results.get(end)
         {
-            end += 1;
+            if candidate_result.subject_key() != result.subject_key()
+                || candidate_result.check() != result.check()
+                || *candidate_resource != resource
+                || *candidate_period != period
+            {
+                break;
+            }
+            end = end
+                .checked_add(1)
+                .ok_or(ReportAssessmentError::Allocation)?;
         }
         period_results.clear();
-        let grouped = &results[start..end];
-        let mut distinct_findings = 0;
-        for (index, (_, _, _, collected, finding)) in grouped.iter().enumerate() {
+        let group_len = end
+            .checked_sub(start)
+            .ok_or(ReportAssessmentError::Allocation)?;
+        let mut distinct_findings = 0usize;
+        for (index, (_, _, _, collected, finding)) in
+            results.iter().skip(start).take(group_len).enumerate()
+        {
             period_results.push(*collected);
-            if !grouped[..index]
+            let has_prior_equal = results
                 .iter()
-                .any(|(_, _, _, _, prior)| prior == finding)
-            {
-                distinct_findings += 1;
+                .skip(start)
+                .take(index)
+                .any(|(_, _, _, _, prior)| prior == finding);
+            if !has_prior_equal {
+                distinct_findings = distinct_findings
+                    .checked_add(1)
+                    .ok_or(ReportAssessmentError::Allocation)?;
             }
         }
         let outcome = if distinct_findings <= 1 {
@@ -146,9 +164,15 @@ pub fn assess_report(
         };
         let mut originals = Vec::new();
         originals
-            .try_reserve_exact(end - start)
+            .try_reserve_exact(group_len)
             .map_err(|_| ReportAssessmentError::Allocation)?;
-        originals.extend(results[start..end].iter().map(|(_, _, _, _, finding)| *finding));
+        originals.extend(
+            results
+                .iter()
+                .skip(start)
+                .take(group_len)
+                .map(|(_, _, _, _, finding)| *finding),
+        );
         consumed.push(ReportAssessment {
             resource: resource.clone(),
             period,

@@ -12,6 +12,13 @@ use crate::evidence::view::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
+fn two_findings(findings: &[Finding]) -> Result<(&Finding, &Finding), Box<dyn std::error::Error>> {
+    match findings {
+        [first, second] => Ok((first, second)),
+        _ => Err("expected exactly two findings".into()),
+    }
+}
+
 fn with_report<T>(
     checks: &[CheckId],
     periods: &[u64],
@@ -28,12 +35,21 @@ fn with_report<T>(
     let mut findings = Vec::new();
     for check in checks {
         for period in periods {
+            let check_code = match check {
+                CheckId::InventoryDestination => 1u8,
+                CheckId::AnalyticsExport => 2u8,
+            };
+            let reference_byte = u8::try_from(*period)
+                .ok()
+                .and_then(|period_byte| period_byte.checked_add(check_code))
+                .and_then(|value| value.checked_add(1))
+                .ok_or("test period reference is out of range")?;
             findings.push(Finding::new(
                 check.as_str().as_bytes(),
                 b"1",
                 key.id.as_str().as_bytes(),
                 source,
-                EvidenceReference::from_bytes([*period as u8 + *check as u8 + 1; 32]),
+                EvidenceReference::from_bytes([reference_byte; 32]),
                 *period,
                 Envelope::new(
                     EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
@@ -169,7 +185,10 @@ fn public_assessment_without_authoritative_price_has_no_savings() {
         let result = assess(
             check,
             AssessmentInput {
-                subject_key: [check as u8; 16],
+                subject_key: [match check {
+                    CheckId::InventoryDestination => 1,
+                    CheckId::AnalyticsExport => 2,
+                }; 16],
                 kind: ResourceKind::S3Bucket,
                 dependency_scope,
                 evidence,
@@ -238,7 +257,8 @@ fn report_consumer_deduplicates_only_within_policy_and_period()
                 .ok_or("missing policy outcome for shared resource")?;
             assert_eq!(item.period, 7);
             assert_eq!(item.findings.len(), 2);
-            assert_eq!(item.findings[0], item.findings[1]);
+            let (first, second) = two_findings(&item.findings)?;
+            assert_eq!(first, second);
             let Consumed::Deduplicated {
                 result,
                 duplicates: 1,
@@ -268,30 +288,21 @@ fn report_consumer_retains_distinct_provenance_as_conflict()
     with_conflicting_findings(|view| {
         let consumed = assess_report(view)?;
         assert_eq!(consumed.len(), 1);
-        let item = &consumed[0];
+        let item = consumed.first().ok_or("missing report assessment")?;
+        let (first, second) = two_findings(&item.findings)?;
         assert_eq!(item.resource.id.as_str(), "shared-bucket");
         assert_eq!(item.resource.account.as_str(), "123456789012");
         assert_eq!(item.resource.region.as_str(), "us-east-1");
         assert_eq!(item.period, 7);
         assert_eq!(item.findings.len(), 2);
-        assert_eq!(
-            item.findings[0].evidence_source(),
-            b"aws-config://s3-bucket"
-        );
-        assert_eq!(
-            item.findings[1].evidence_source(),
-            b"aws-config://s3-bucket"
-        );
+        assert_eq!(first.evidence_source(), b"aws-config://s3-bucket");
+        assert_eq!(second.evidence_source(), b"aws-config://s3-bucket");
         assert_ne!(
-            item.findings[0]
-                .selected_provenance()
-                .evidence_reference(),
-            item.findings[1]
-                .selected_provenance()
-                .evidence_reference()
+            first.selected_provenance().evidence_reference(),
+            second.selected_provenance().evidence_reference()
         );
-        assert_eq!(item.findings[0].rule_id(), item.findings[1].rule_id());
-        assert_eq!(item.findings[0].period(), item.findings[1].period());
+        assert_eq!(first.rule_id(), second.rule_id());
+        assert_eq!(first.period(), second.period());
         assert!(item.findings.iter().any(|finding| finding.rule_version() == b"1"));
         assert!(item.findings.iter().any(|finding| finding.rule_version() == b"2"));
         for finding in &item.findings {
@@ -302,10 +313,7 @@ fn report_consumer_retains_distinct_provenance_as_conflict()
             assert!(finding.rule_version() == b"1" || finding.rule_version() == b"2");
             assert_eq!(finding.subject_key(), b"shared-bucket");
         }
-        assert_ne!(
-            item.findings[0].stable_id(),
-            item.findings[1].stable_id()
-        );
+        assert_ne!(first.stable_id(), second.stable_id());
         assert!(matches!(item.outcome, Consumed::Conflict { count: 2 }));
         Ok(())
     })?;
@@ -320,7 +328,11 @@ fn report_consumer_preserves_distinct_periods_for_same_resource_and_policy()
         assert_eq!(view.findings().count(), 2);
         let consumed = assess_report(view)?;
         assert_eq!(consumed.len(), 2);
-        assert_eq!((consumed[0].period, consumed[1].period), (11, 12));
+        let mut periods = consumed.iter().map(|item| item.period);
+        assert_eq!(
+            (periods.next(), periods.next()),
+            (Some(11), Some(12))
+        );
         for item in consumed {
             let Consumed::Deduplicated {
                 result,

@@ -47,10 +47,10 @@ fn input_for(subject_key: [u8; 16], check: CheckId, evidence: HygieneEvidence) -
     }
 }
 
-fn published(consumed: Consumed) -> CollectedResult {
+fn published(consumed: Consumed) -> Option<CollectedResult> {
     match consumed {
-        Consumed::Deduplicated { result, .. } => result,
-        other => panic!("expected one published result, got {other:?}"),
+        Consumed::Deduplicated { result, .. } => Some(result),
+        Consumed::Conflict { .. } | Consumed::Absent => None,
     }
 }
 
@@ -207,8 +207,8 @@ fn protected_subject_is_never_priced() {
         let expected = Classification::NotEligible(NotEligibleReason::Protected);
         assert_eq!(result.classification(), expected);
         assert_eq!(
-            published(consume(&[result], subject, check)).classification(),
-            expected
+            published(consume(&[result], subject, check)).map(|result| result.classification()),
+            Some(expected)
         );
     }
 }
@@ -278,10 +278,10 @@ fn sibling_active_signal_does_not_activate_other_check() {
             }
         );
         assert_eq!(
-            published(consume(&[result], subject, check)).classification(),
-            Classification::Priced {
+            published(consume(&[result], subject, check)).map(|result| result.classification()),
+            Some(Classification::Priced {
                 monthly_savings: 60
-            }
+            })
         );
     }
 }
@@ -389,8 +389,7 @@ fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
 fn no_rate_public_assessment_consumes_each_id_as_unknown() {
     let subject = [10u8; 16];
     let batch = CHECKS.map(|check| assess(check, input_for(subject, check, evidence_for(check))));
-    for (index, check) in CHECKS.into_iter().enumerate() {
-        let result = batch[index];
+    for (check, result) in CHECKS.into_iter().zip(batch) {
         let unknown = Classification::NotAssessed(NotAssessedReason::MissingRate);
         assert_eq!(result.subject_key(), subject);
         assert_eq!(result.check(), check);
@@ -398,7 +397,7 @@ fn no_rate_public_assessment_consumes_each_id_as_unknown() {
         assert_eq!(result.evidence(), evidence_for(check));
         assert_eq!(result.rate_per_gib_month(), None);
         assert_eq!(result.classification(), unknown);
-        assert_eq!(published(consume(&batch, subject, check)), result);
+        assert_eq!(published(consume(&batch, subject, check)), Some(result));
         assert_eq!(
             consume(&[result], subject, other_check(check)),
             Consumed::Absent
@@ -425,13 +424,14 @@ fn public_assess_and_consume_reject_then_recover_without_stale_results() {
             Consumed::Conflict { count: 2 }
         );
         assert_eq!(
-            published(consume(&[rejected], subject, check)).classification(),
-            active
+            published(consume(&[rejected], subject, check))
+                .map(|result| result.classification()),
+            Some(active)
         );
 
         let recovered = assess(check, valid_input);
         assert_eq!(recovered, valid);
-        assert_eq!(published(consume(&[recovered], subject, check)), recovered);
+        assert_eq!(published(consume(&[recovered], subject, check)), Some(recovered));
     }
 }
 
@@ -448,14 +448,14 @@ fn public_assess_no_rate_keeps_each_check_and_evidence_through_consume() {
     let results = CHECKS.map(|check| assess(check, input_for(subject, check, evidence_for(check))));
     for check in CHECKS {
         let result = published(consume(&results, subject, check));
-        assert_eq!(result.subject_key(), subject);
-        assert_eq!(result.check(), check);
-        assert_eq!(result.id(), check.as_str());
-        assert_eq!(result.evidence(), evidence_for(check));
-        assert_eq!(result.rate_per_gib_month(), None);
+        assert_eq!(result.map(|result| result.subject_key()), Some(subject));
+        assert_eq!(result.map(|result| result.check()), Some(check));
+        assert_eq!(result.map(|result| result.id()), Some(check.as_str()));
+        assert_eq!(result.map(|result| result.evidence()), Some(evidence_for(check)));
+        assert_eq!(result.map(|result| result.rate_per_gib_month()), Some(None));
         assert_eq!(
-            result.classification(),
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            result.map(|result| result.classification()),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingRate))
         );
     }
 }
@@ -480,10 +480,10 @@ fn public_assess_adverse_result_after_success_conflicts_and_recovers_by_consumin
             consume(&[valid, active], subject, check),
             Consumed::Conflict { count: 2 }
         );
-        assert_eq!(published(consume(&[active], subject, check)), active);
+        assert_eq!(published(consume(&[active], subject, check)), Some(active));
         let recovered = assess(check, input_for(subject, check, evidence_for(check)));
         assert_eq!(recovered, valid);
-        assert_eq!(published(consume(&[recovered], subject, check)), recovered);
+        assert_eq!(published(consume(&[recovered], subject, check)), Some(recovered));
     }
 }
 
@@ -497,8 +497,7 @@ fn public_assessment_preserves_each_id_through_the_consumer() {
             Some(RATE),
         )
     });
-    for (index, check) in CHECKS.into_iter().enumerate() {
-        let result = batch[index];
+    for (check, result) in CHECKS.into_iter().zip(batch) {
         assert_eq!(result.subject_key(), subject);
         assert_eq!(result.check(), check);
         assert_eq!(result.id(), check.as_str());
@@ -525,7 +524,7 @@ fn public_assessment_preserves_each_id_through_the_consumer() {
         assert!(!result.policy().units.is_empty());
         assert!(!result.policy().exclusions.is_empty());
         assert!(!result.policy().remediation.is_empty());
-        assert_eq!(published(consume(&batch, subject, check)), result);
+        assert_eq!(published(consume(&batch, subject, check)), Some(result));
         let other = match check {
             CheckId::InventoryDestination => CheckId::AnalyticsExport,
             CheckId::AnalyticsExport => CheckId::InventoryDestination,
@@ -582,8 +581,9 @@ fn public_adverse_cases_never_reuse_a_prior_success() {
                 Consumed::Conflict { count: 2 }
             );
             assert_eq!(
-                published(consume(&[rejected], subject, check)).classification(),
-                unknown
+                published(consume(&[rejected], subject, check))
+                    .map(|result| result.classification()),
+                Some(unknown)
             );
 
             let recovered = assess_with_rate(check, valid_input, Some(RATE));
@@ -592,10 +592,11 @@ fn public_adverse_cases_never_reuse_a_prior_success() {
                 Consumed::Conflict { count: 2 }
             );
             assert_eq!(
-                published(consume(&[recovered], subject, check)).classification(),
-                Classification::Priced {
+                published(consume(&[recovered], subject, check))
+                    .map(|result| result.classification()),
+                Some(Classification::Priced {
                     monthly_savings: 60
-                }
+                })
             );
         }
     }
@@ -619,8 +620,8 @@ fn public_adverse_cases_are_unknown_for_each_id() {
             Consumed::Conflict { count: 2 }
         );
         assert_eq!(
-            published(consume(&[active], subject, check)).classification(),
-            not_eligible
+            published(consume(&[active], subject, check)).map(|result| result.classification()),
+            Some(not_eligible)
         );
 
         let recovered = assess_with_rate(check, valid_input, Some(RATE));
@@ -629,10 +630,10 @@ fn public_adverse_cases_are_unknown_for_each_id() {
             Consumed::Conflict { count: 2 }
         );
         assert_eq!(
-            published(consume(&[recovered], subject, check)).classification(),
-            Classification::Priced {
+            published(consume(&[recovered], subject, check)).map(|result| result.classification()),
+            Some(Classification::Priced {
                 monthly_savings: 60
-            }
+            })
         );
     }
 }
@@ -717,8 +718,8 @@ fn public_threshold_is_exact_on_either_side() {
             let result = assess_with_rate(check, input, Some(1));
             assert_eq!(result.classification(), expected);
             assert_eq!(
-                published(consume(&[result], subject, check)).classification(),
-                expected
+                published(consume(&[result], subject, check)).map(|result| result.classification()),
+                Some(expected)
             );
         }
     }
@@ -871,7 +872,7 @@ proptest! {
             assert_eq!(result.id(), check.as_str());
             assert_eq!(result.evidence(), input.evidence);
             assert_eq!(result.classification(), expected);
-            assert_eq!(published(consume(&[result], subject, check)), result);
+            assert_eq!(published(consume(&[result], subject, check)), Some(result));
             assert_eq!(consume(&[result], subject, other_check), Consumed::Absent);
         }
     }
