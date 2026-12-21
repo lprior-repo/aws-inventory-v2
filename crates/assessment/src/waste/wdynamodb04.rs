@@ -997,6 +997,71 @@ mod tests {
                 let cross_result = recommendations_for_view(&view, &cross_signal, policy)
                     .expect("bounded mismatched DynamoDB observation");
                 assert!(cross_result.is_empty());
+
+                let below = [deployed_observation(case, case.below)];
+                assert!(
+                    recommendations_for_view(&view, &below, policy)
+                        .expect("bounded below-threshold evidence")
+                        .is_empty()
+                );
+                let below_report = encode_dynamodb_report(&view, &below, policy)
+                    .expect("report rejects below-threshold evidence");
+                let below_json: serde_json::Value =
+                    serde_json::from_str(&below_report).expect("valid below-threshold report");
+                assert!(
+                    below_json["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")
+                        .is_empty()
+                );
+
+                let at_threshold = [deployed_observation(case, case.valid)];
+                let exact = recommendations_for_view(&view, &at_threshold, policy)
+                    .expect("bounded exact-threshold evidence");
+                assert_eq!(exact.len(), 1);
+                assert_eq!(exact[0].check, case.check);
+                let exact_report = encode_dynamodb_report(&view, &at_threshold, policy)
+                    .expect("report accepts exact-threshold evidence");
+                let exact_json: serde_json::Value =
+                    serde_json::from_str(&exact_report).expect("valid exact-threshold report");
+                let exact_items = exact_json["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array");
+                assert_eq!(exact_items.len(), 1);
+                assert_eq!(exact_items[0]["check_id"], case.check.as_str());
+
+                let above = [deployed_observation(case, case.above)];
+                let above_result = recommendations_for_view(&view, &above, policy)
+                    .expect("bounded above-threshold evidence");
+                assert_eq!(above_result.len(), 1);
+                assert_eq!(above_result[0].check, case.check);
+                let above_report = encode_dynamodb_report(&view, &above, policy)
+                    .expect("report accepts above-threshold evidence");
+                let above_json: serde_json::Value =
+                    serde_json::from_str(&above_report).expect("valid above-threshold report");
+                assert_eq!(
+                    above_json["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")[0]["check_id"],
+                    case.check.as_str()
+                );
+
+                let protected = [deployed_observation(case, case.counterexample)];
+                assert!(
+                    recommendations_for_view(&view, &protected, policy)
+                        .expect("bounded protected or active evidence")
+                        .is_empty()
+                );
+                let protected_report = encode_dynamodb_report(&view, &protected, policy)
+                    .expect("report rejects protected or active evidence");
+                let protected_json: serde_json::Value = serde_json::from_str(&protected_report)
+                    .expect("valid protected or active report");
+                assert!(
+                    protected_json["dynamodb_hygiene"]
+                        .as_array()
+                        .expect("published hygiene array")
+                        .is_empty()
+                );
             }
             for case in &cases {
                 let recommendation = accepted
