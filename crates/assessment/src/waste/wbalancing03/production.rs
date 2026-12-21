@@ -50,10 +50,11 @@ pub struct ProductionPrice {
     source_sha256: [u8; 32],
 }
 fn source_authority(digest: [u8; 32]) -> u64 {
-    u64::from_be_bytes([
-        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
-    ])
-    .max(1)
+    digest
+        .iter()
+        .take(8)
+        .fold(0_u64, |authority, byte| (authority << 8) | u64::from(*byte))
+        .max(1)
 }
 
 /// Resolve an actual indexed offer for this finding, region and requested date.
@@ -410,7 +411,8 @@ fn kind_name(kind: ResourceKind) -> Option<&'static str> {
 fn usd_amount_text(usd_micros: u64) -> String {
     let fraction = format!("{:06}", usd_micros % 1_000_000);
     let significant = fraction.trim_end_matches('0').len().max(2);
-    format!("{}.{}", usd_micros / 1_000_000, &fraction[..significant])
+    let fraction = fraction.chars().take(significant).collect::<String>();
+    format!("{}.{}", usd_micros / 1_000_000, fraction)
 }
 
 fn unit_name(unit: Unit) -> Option<&'static str> {

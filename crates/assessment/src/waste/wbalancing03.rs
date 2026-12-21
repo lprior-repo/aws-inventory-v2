@@ -133,7 +133,9 @@ impl InstanceType {
     }
 
     pub fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..usize::from(self.length)]).unwrap_or("")
+        std::str::from_utf8(&self.bytes)
+            .unwrap_or("")
+            .trim_end_matches('\0')
     }
 }
 
@@ -422,9 +424,10 @@ impl Signal {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(check)))]
 pub const fn policy(check: CheckId) -> Policy {
+    let [target_group, capacity_reservation] = POLICIES;
     match check {
-        CheckId::UnattachedTargetGroup => POLICIES[0],
-        CheckId::UnusedCapacityReservation => POLICIES[1],
+        CheckId::UnattachedTargetGroup => target_group,
+        CheckId::UnusedCapacityReservation => capacity_reservation,
     }
 }
 
@@ -619,7 +622,7 @@ verus! {
                             Err(unknown_spec(request, UnknownReason::MissingSignal))
                         }
                         (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) => {
-                            let maximum = available as i128 * LOOKBACK_SCALED_HOURS;
+                            let maximum = i128::from(available) * LOOKBACK_SCALED_HOURS;
                             if total == 0 || available > total || hours < 0 || hours > maximum {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if (available == 0) != (hours == 0) {
@@ -865,7 +868,7 @@ fn validate_complete(
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            let maximum = available as i128 * LOOKBACK_SCALED_HOURS;
+            let maximum = i128::from(available) * LOOKBACK_SCALED_HOURS;
             if total == 0 || available > total || !quantity_within(hours, maximum) {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
