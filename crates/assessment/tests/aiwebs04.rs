@@ -929,8 +929,14 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
     assert!(!adverse_csv.contains(",0,"));
 
     let missing_capacity = VolumeEvidence {
+        volume_id: VolumeId(SUBJECT_STR),
+        volume_type: VolumeType::Gp3,
+        state: VolumeState::Available,
         provisioned_gib: None,
-        ..gp3_vol(100)
+        provisioned_iops: None,
+        observed_iops_p95: None,
+        unattached_days: Some(7),
+        protection: ProtectionState::Unprotected,
     };
     let capacity_results = evaluate_webs04(
         &[ebs_volume(missing_capacity, "us-east-1")],
