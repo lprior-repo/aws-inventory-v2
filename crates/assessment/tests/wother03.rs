@@ -517,9 +517,10 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         POLICIES.map(|policy| policy.id),
         [CheckId::FsxStaleCapacity, CheckId::KinesisEmptyStream]
     );
+    let [fsx_policy, _] = POLICIES;
     let (finding, key) = setup(
         "AWS::FSx::FileSystem",
-        POLICIES[0].id.as_str(),
+        fsx_policy.id.as_str(),
         PERIOD,
         b"cloudwatch:AWS/FSx/FreeStorageCapacity",
         [8; 32],
@@ -1301,7 +1302,11 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
     );
     ensure!(batch.savings_csv().contains(UNKNOWN_SAVINGS_COVERAGE));
     ensure!(!batch.savings_csv().contains(",0,"));
-    let malformed_frames = &partial.iter().map(Vec::as_slice).collect::<Vec<_>>()[..29];
+    let malformed_frames = partial
+        .iter()
+        .take(4)
+        .map(Vec::as_slice)
+        .collect::<Vec<_>>();
     ensure!(matches!(
         capture(malformed_frames),
         Err(Wother03ReportError::Meter(
