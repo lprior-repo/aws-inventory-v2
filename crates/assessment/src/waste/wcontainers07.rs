@@ -243,7 +243,8 @@ verus! {
 
 }
 
-const GIB: i128 = 1_073_741_824;
+#[path = "wcontainers07/flux_core.rs"]
+mod flux_core;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -261,7 +262,7 @@ fn opt_nonneg(value: Option<i128>) -> bool {
     result == config_valid_spec(config),
 ))]
 fn config_valid(config: ThresholdConfig) -> bool {
-    config.ecr_min_monthly_savings > 0 && config.lookback_ms > 0
+    flux_core::ecr_config_valid(config.ecr_min_monthly_savings, config.lookback_ms)
 }
 
 /// Capacity providers only: dependency scope, association, and active-reference
@@ -271,9 +272,11 @@ fn config_valid(config: ThresholdConfig) -> bool {
     result == provider_scope_observed_spec(subject),
 ))]
 fn provider_scope_observed(subject: SubjectEvidence) -> bool {
-    subject.scope_observed == Some(true)
-        && subject.associated_clusters.is_some()
-        && subject.provider_referenced.is_some()
+    flux_core::provider_scope_ready(
+        subject.scope_observed == Some(true),
+        subject.associated_clusters.is_some(),
+        subject.provider_referenced.is_some(),
+    )
 }
 
 /// An empty capacity provider has a known positive association, no tasks, and
@@ -288,7 +291,9 @@ fn provider_is_empty(subject: SubjectEvidence) -> bool {
         subject.running_tasks,
         subject.provider_referenced,
     ) {
-        (Some(clusters), Some(0), Some(false)) => clusters > 0,
+        (Some(clusters), Some(tasks), Some(referenced)) => {
+            flux_core::provider_is_empty(clusters, tasks, referenced)
+        }
         _ => false,
     }
 }
@@ -467,7 +472,7 @@ pub fn classify(
             if !provider_scope_observed(subject) {
                 return Classification::NotAssessed(NotAssessedReason::MissingScope);
             }
-            if subject.running_tasks.is_none() {
+            if !flux_core::provider_task_count_present(subject.running_tasks.is_some()) {
                 return Classification::NotAssessed(NotAssessedReason::MissingTaskCount);
             }
             if !opt_nonneg(subject.running_tasks) || !opt_nonneg(subject.associated_clusters) {
@@ -482,16 +487,25 @@ pub fn classify(
             if subject.kind != SubjectKind::EcrRepository {
                 return Classification::NotEligible;
             }
-            if subject.scope_observed != Some(true) {
+            if !flux_core::ecr_scope_ready(
+                subject.scope_observed.is_some(),
+                subject.scope_observed == Some(true),
+            ) {
                 return Classification::NotAssessed(NotAssessedReason::MissingScope);
             }
-            if !config_valid(config) {
+            if !flux_core::ecr_config_valid(config.ecr_min_monthly_savings, config.lookback_ms) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidConfig);
             }
-            if subject.retention_governed == Some(true) {
+            if flux_core::ecr_retention_blocks_cleanup(
+                subject.retention_governed.is_some(),
+                subject.retention_governed == Some(true),
+            ) {
                 return Classification::Unpriced(UnpricedReason::RetentionBlocksCleanup);
             }
-            if subject.protected == Some(true) {
+            if flux_core::ecr_protection_blocks_cleanup(
+                subject.protected.is_some(),
+                subject.protected == Some(true),
+            ) {
                 return Classification::Unpriced(UnpricedReason::ProtectionBlocksCleanup);
             }
             if subject.retention_governed.is_none() {
@@ -509,13 +523,30 @@ pub fn classify(
             if !opt_nonneg(Some(bytes)) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
-            if bytes == 0 || !outside {
+            if !flux_core::ecr_quantity_eligible(
+                subject.scope_observed == Some(true),
+                config_valid(config),
+                subject.retention_governed.is_some(),
+                subject.retention_governed == Some(false),
+                subject.protected.is_some(),
+                subject.protected == Some(false),
+                subject.unreferenced_bytes.is_some(),
+                subject.outside_lookback.is_some(),
+                bytes,
+                outside,
+            ) {
                 return Classification::NotEligible;
             }
             // No production quote is linked to this policy. The classifier
             // deliberately ignores injected rate values, positive or negative.
-            let _ = rates;
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+            if flux_core::ecr_rate_authorizes_pricing(
+                rates.ecr_per_gib_month.is_some(),
+                rates.ecr_per_gib_month.unwrap_or(0),
+            ) {
+                Classification::NotEligible
+            } else {
+                Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+            }
         }
     }
 }
