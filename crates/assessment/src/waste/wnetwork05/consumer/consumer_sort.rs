@@ -14,7 +14,10 @@ use super::{compare_assessments_spec, insert_to_spec, insertion_sort_spec, swapp
         old(rows)@, old(subjects)@, old(rows)@.len(),
     ),
 ))]
-pub fn sort_assessments<'a>(rows: &mut [Assessment<'a>], subjects: &mut [Option<&'a str>]) {
+pub fn sort_assessments<'a>(
+    rows: &mut [Assessment<'a>],
+    subjects: &mut [Option<(&'a str, &'a str, &'a str)>],
+) {
     let len = rows.len();
     if len == 0 {
         #[cfg(inventory_verus)]

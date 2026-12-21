@@ -278,6 +278,7 @@ pub enum Signal<'a> {
 pub struct NetworkObservation<'a> {
     pub(crate) id: PolicyId,
     pub(crate) subject: Option<&'a str>,
+    pub(crate) resource_identity: Option<(&'a str, &'a str, &'a str)>,
     pub(crate) kind: Option<NetworkKind>,
     pub(crate) source: Option<AwsSource>,
     pub(crate) interval: Option<Interval>,
@@ -649,10 +650,18 @@ impl<'a> NetworkObservation<'a> {
                     state,
                     network_interface_ids,
                 },
-            ) => native_endpoint_evidence(resource, endpoint_type, state, network_interface_ids)?,
+            ) => {
+                let (signal, quantity) = native_endpoint_evidence(
+                    resource,
+                    endpoint_type,
+                    state,
+                    network_interface_ids,
+                )?;
+                (signal, Some(quantity))
+            }
             _ => return Err(EvidenceError::FieldPolicyMismatch),
         };
-        if price.is_some_and(|price| price.unit != quantity.unit) {
+        if price.is_some_and(|price| quantity.is_some_and(|quantity| price.unit != quantity.unit)) {
             return Err(EvidenceError::PriceUnitMismatch);
         }
         if price.is_some_and(|price| !price_covers_interval(price, interval)) {
@@ -660,13 +669,18 @@ impl<'a> NetworkObservation<'a> {
         }
         Ok(Self {
             id,
-            subject: Some(quantity.subject),
+            subject: Some(resource.key.id.as_str()),
+            resource_identity: Some((
+                resource.key.account.as_str(),
+                resource.key.region.as_str(),
+                resource.key.id.as_str(),
+            )),
             kind: Some(spec.kind),
             source: Some(spec.source),
             interval: Some(interval),
             dependency_scope_complete: Some(dependency_scope_complete),
             signal: Some(signal),
-            quantity: Some(quantity),
+            quantity,
             price,
             protected,
             retention_blocks_cleanup,
@@ -708,11 +722,13 @@ fn native_interval(
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
+/// Missing CIDR evidence is kept as an absent quantity so assessment can publish an
+/// explicit `MissingQuantity` unknown without suppressing sibling observations.
 fn native_ipam_evidence<'a>(
     resource: &'a StoredResource,
     resource_id_field: FieldId,
     cidr_field: FieldId,
-) -> Result<(Signal<'a>, ProvenQuantity<'a>), EvidenceError> {
+) -> Result<(Signal<'a>, Option<ProvenQuantity<'a>>), EvidenceError> {
     let root = resource.record.root();
     let resource_id = match root.get_field(resource_id_field)? {
         None => None,
@@ -723,16 +739,15 @@ fn native_ipam_evidence<'a>(
         }
         Some(_) => return Err(EvidenceError::InvalidNativeField("IPAM ResourceId")),
     };
-    let cidr = match root.get_field(cidr_field)? {
-        Some(ValueRef::Text(cidr)) => cidr,
+    let quantity = match root.get_field(cidr_field)? {
+        Some(ValueRef::Text(cidr)) => Some(ProvenQuantity::from_observed_subject(
+            PolicyId::UnassociatedIpamAllocationCost,
+            resource.key.id.as_str(),
+            allocation_addresses(cidr)?,
+        )),
         Some(_) => return Err(EvidenceError::InvalidCidr),
-        None => return Err(EvidenceError::MissingCidrField),
+        None => None,
     };
-    let quantity = ProvenQuantity::from_observed_subject(
-        PolicyId::UnassociatedIpamAllocationCost,
-        resource.key.id.as_str(),
-        allocation_addresses(cidr)?,
-    );
     Ok((Signal::IpamAllocation { resource_id }, quantity))
 }
 

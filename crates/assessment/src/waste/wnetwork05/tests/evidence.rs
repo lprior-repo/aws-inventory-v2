@@ -798,6 +798,13 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     assert_eq!(rejected.items().len(), 1);
 
     let duplicate_endpoint = assess_inventory_report(&[inputs[1], inputs[1]]).unwrap();
+    let mut other_account_endpoint = endpoint.clone();
+    other_account_endpoint.key.account = AccountId::parse("210987654321").unwrap();
+    let other_account_input = NetworkInventoryInput {
+        resource: &other_account_endpoint,
+        ..inputs[1]
+    };
+    let distinct_accounts = assess_inventory_report(&[inputs[1], other_account_input]).unwrap();
     let duplicate_ipam = assess_inventory_report(&[inputs[0], inputs[0]]).unwrap();
     assert_eq!(duplicate_ipam.items().len(), 1);
     assert_eq!(duplicate_ipam.priced_total_micro_usd(), 0);
@@ -813,6 +820,13 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     ));
     assert_eq!(duplicate_endpoint.items().len(), 1);
     assert_eq!(duplicate_endpoint.priced_total_micro_usd(), 2_000_000);
+    assert_eq!(distinct_accounts.items().len(), 2);
+    assert_ne!(
+        distinct_accounts.items()[0].subject(),
+        distinct_accounts.items()[1].subject(),
+    );
+    assert_eq!(distinct_accounts.priced_items().count(), 2);
+    assert_eq!(distinct_accounts.priced_total_micro_usd(), 4_000_000);
     assert!(matches!(
         &duplicate_endpoint.items()[0],
         Assessment::Match {
@@ -838,11 +852,25 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             ..inputs[0]
         },
     ];
+    let incomplete_report = assess_inventory_report(&incomplete).unwrap();
+    assert_eq!(incomplete_report.items().len(), 2);
+    assert_eq!(incomplete_report.priced_total_micro_usd(), 2_000_000);
+    assert_eq!(incomplete_report.priced_items().count(), 1);
     assert!(matches!(
-        assess_inventory_report(&incomplete),
-        Err(NetworkInventoryReportError::Evidence(
-            EvidenceError::MissingCidrField
-        ))
+        incomplete_report.items(),
+        [
+            Assessment::Unknown {
+                id: PolicyId::UnassociatedIpamAllocationCost,
+                reason: UnknownReason::MissingQuantity,
+            },
+            Assessment::Match {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                decision: CostDecision::Priced {
+                    amount_micro_usd: 2_000_000,
+                },
+                ..
+            },
+        ]
     ));
     assert_eq!(rejected.priced_total_micro_usd(), 0);
     assert!(matches!(

@@ -1,9 +1,8 @@
 //! Stateless consuming boundary for the Network policy slice.
 //!
-//! Conflict detection is completed before the first item for a subject is
-//! emitted. Thus a valid observation followed by contradictory evidence can
-//! never leave a priced item in the returned publication.
-
+//! Conflict detection is completed before the first item for a native resource
+//! identity is emitted. Thus contradictory evidence cannot leave a priced item
+//! in the returned publication.
 use std::cmp::Ordering;
 
 mod consumer_sort;
@@ -14,7 +13,7 @@ use super::assess_spec;
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
-use super::{Assessment, NetworkObservation, NoMatchReason, PolicyId, UnknownReason, assess};
+use super::{assess, Assessment, NetworkObservation, NoMatchReason, PolicyId, UnknownReason};
 #[cfg(not(any(inventory_verus, flux)))]
 use super::{EvidenceError, NetworkEvidenceFields};
 #[cfg(not(any(inventory_verus, flux)))]
@@ -58,16 +57,14 @@ pub fn assess_report<'a>(
     observations: &[NetworkObservation<'a>],
 ) -> Result<NetworkReport<'a>, NetworkReportError> {
     let items = consume(observations);
-    let priced_total_micro_usd = items.iter().try_fold(0_u128, |total, item| {
-        match item {
-            Assessment::Match {
-                decision: super::CostDecision::Priced { amount_micro_usd },
-                ..
-            } => total
-                .checked_add(u128::from(*amount_micro_usd))
-                .ok_or(NetworkReportError::SavingsOverflow),
-            _ => Ok(total),
-        }
+    let priced_total_micro_usd = items.iter().try_fold(0_u128, |total, item| match item {
+        Assessment::Match {
+            decision: super::CostDecision::Priced { amount_micro_usd },
+            ..
+        } => total
+            .checked_add(u128::from(*amount_micro_usd))
+            .ok_or(NetworkReportError::SavingsOverflow),
+        _ => Ok(total),
     })?;
     Ok(NetworkReport {
         items,
@@ -90,9 +87,9 @@ pub struct NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames> {
     pub active_counterexample: bool,
 }
 
-/// Convert every deployed inventory input and publish one conflict-resolved report.
-/// Construction fails atomically on invalid native evidence; callers never receive a
-/// partially published report.
+/// Convert deployed inventory inputs and publish one conflict-resolved report.
+/// Invalid native evidence aborts construction; missing policy evidence remains an
+/// explicit unknown assessment and does not suppress valid siblings.
 #[cfg(not(any(inventory_verus, flux)))]
 pub fn assess_inventory_report<'resource, 'snapshot, 'manifest, 'frames>(
     inputs: &[NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames>],
@@ -128,138 +125,182 @@ pub enum NetworkInventoryReportError {
     Report(#[from] NetworkReportError),
 }
 
-
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn missing_subject_spec<'a>(observation: NetworkObservation<'a>) -> bool {
-        match observation.subject {
-            None => true,
-            Some(subject) => subject@.len() == 0,
-        }
+
+pub open spec fn missing_subject_spec<'a>(observation: NetworkObservation<'a>) -> bool {
+    match observation.subject {
+        None => true,
+        Some(subject) => subject@.len() == 0,
     }
-    pub open spec fn same_key_spec<'a>(
-        left: NetworkObservation<'a>, right: NetworkObservation<'a>,
-    ) -> bool {
-        left.id == right.id
-            && !missing_subject_spec(left) && !missing_subject_spec(right)
-            && left.subject == right.subject
+}
+
+pub open spec fn same_key_spec<'a>(
+    left: NetworkObservation<'a>,
+    right: NetworkObservation<'a>,
+) -> bool {
+    left.id == right.id && !missing_subject_spec(left) && !missing_subject_spec(right) && match (
+        left.resource_identity,
+        right.resource_identity,
+    ) {
+        (Some(left_identity), Some(right_identity)) => left_identity == right_identity,
+        (None, None) => left.subject == right.subject,
+        _ => false,
     }
-    pub open spec fn any_missing_before_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>, id: PolicyId, end: int,
-    ) -> bool
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { false } else {
-            any_missing_before_spec(observations, id, end - 1)
-                || (observations[end - 1].id == id
-                    && missing_subject_spec(observations[end - 1]))
-        }
+}
+
+pub open spec fn any_missing_before_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    id: PolicyId,
+    end: int,
+) -> bool
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        false
+    } else {
+        any_missing_before_spec(observations, id, end - 1) || (observations[end - 1].id == id
+            && missing_subject_spec(observations[end - 1]))
     }
-    pub open spec fn any_scoped_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>, id: PolicyId, end: int,
-    ) -> bool
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { false } else {
-            any_scoped_spec(observations, id, end - 1)
-                || (observations[end - 1].id == id
-                    && !missing_subject_spec(observations[end - 1]))
-        }
+}
+
+pub open spec fn any_scoped_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    id: PolicyId,
+    end: int,
+) -> bool
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        false
+    } else {
+        any_scoped_spec(observations, id, end - 1) || (observations[end - 1].id == id
+            && !missing_subject_spec(observations[end - 1]))
     }
-    pub open spec fn prior_key_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>,
-        current: NetworkObservation<'a>, end: int,
-    ) -> bool
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { false } else {
-            prior_key_spec(observations, current, end - 1)
-                || same_key_spec(observations[end - 1], current)
-        }
+}
+
+pub open spec fn prior_key_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    current: NetworkObservation<'a>,
+    end: int,
+) -> bool
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        false
+    } else {
+        prior_key_spec(observations, current, end - 1) || same_key_spec(
+            observations[end - 1],
+            current,
+        )
     }
-    pub open spec fn conflict_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>,
-        current: NetworkObservation<'a>, end: int,
-    ) -> bool
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { false } else {
-            conflict_spec(observations, current, end - 1)
-                || (same_key_spec(current, observations[end - 1])
-                    && observations[end - 1] != current)
-        }
+}
+
+pub open spec fn conflict_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    current: NetworkObservation<'a>,
+    end: int,
+) -> bool
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        false
+    } else {
+        conflict_spec(observations, current, end - 1) || (same_key_spec(
+            current,
+            observations[end - 1],
+        ) && observations[end - 1] != current)
     }
-    pub open spec fn conflict_state_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>,
-        current: NetworkObservation<'a>, end: int,
-    ) -> (bool, bool)
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { (false, false) } else {
-            let prior = conflict_state_spec(observations, current, end - 1);
-            if same_key_spec(current, observations[end - 1]) {
-                match assess_spec(observations[end - 1]) {
-                    Assessment::Unknown { .. } => (prior.0, true),
-                    Assessment::NoMatch {
-                        reason: NoMatchReason::ActiveCounterexample, ..
-                    } => (true, prior.1),
-                    _ => prior,
-                }
-            } else { prior }
-        }
-    }
-    pub open spec fn conflicting_assessment_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>, current: NetworkObservation<'a>,
-    ) -> Assessment<'a> {
-        let state = conflict_state_spec(observations, current, observations.len());
-        if state.0 && !state.1 {
-            Assessment::NoMatch {
-                id: current.id, reason: NoMatchReason::ActiveCounterexample,
+}
+
+pub open spec fn conflict_state_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    current: NetworkObservation<'a>,
+    end: int,
+) -> (bool, bool)
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        (false, false)
+    } else {
+        let prior = conflict_state_spec(observations, current, end - 1);
+        if same_key_spec(current, observations[end - 1]) {
+            match assess_spec(observations[end - 1]) {
+                Assessment::Unknown { .. } => (prior.0, true),
+                Assessment::NoMatch { reason: NoMatchReason::ActiveCounterexample, .. } => (
+                    true,
+                    prior.1,
+                ),
+                _ => prior,
             }
         } else {
-            Assessment::Unknown {
-                id: current.id, reason: UnknownReason::ConflictingEvidence,
-            }
+            prior
         }
     }
-    pub open spec fn publish_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>, end: int,
-    ) -> Seq<Assessment<'a>>
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { Seq::empty() } else {
-            let prior = publish_spec(observations, end - 1);
-            let current = observations[end - 1];
-            if missing_subject_spec(current) {
-                if any_missing_before_spec(observations, current.id, end - 1) {
-                    prior
-                } else if any_scoped_spec(observations, current.id, observations.len()) {
-                    prior.push(Assessment::Unknown {
-                        id: current.id, reason: UnknownReason::ConflictingEvidence,
-                    })
-                } else {
-                    prior.push(assess_spec(current))
-                }
+}
+
+pub open spec fn conflicting_assessment_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    current: NetworkObservation<'a>,
+) -> Assessment<'a> {
+    let state = conflict_state_spec(observations, current, observations.len());
+    if state.0 && !state.1 {
+        Assessment::NoMatch { id: current.id, reason: NoMatchReason::ActiveCounterexample }
+    } else {
+        Assessment::Unknown { id: current.id, reason: UnknownReason::ConflictingEvidence }
+    }
+}
+
+pub open spec fn publish_spec<'a>(observations: Seq<NetworkObservation<'a>>, end: int) -> Seq<
+    Assessment<'a>,
+>
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        Seq::empty()
+    } else {
+        let prior = publish_spec(observations, end - 1);
+        let current = observations[end - 1];
+        if missing_subject_spec(current) {
+            if any_missing_before_spec(observations, current.id, end - 1) {
+                prior
+            } else if any_scoped_spec(observations, current.id, observations.len()) {
+                prior.push(
+                    Assessment::Unknown {
+                        id: current.id,
+                        reason: UnknownReason::ConflictingEvidence,
+                    },
+                )
             } else {
-                if any_missing_before_spec(observations, current.id, observations.len()) {
-                    prior
-                } else if prior_key_spec(observations, current, end - 1) {
-                    prior
-                } else if conflict_spec(observations, current, observations.len()) {
-                    prior.push(conflicting_assessment_spec(observations, current))
-                } else {
-                    prior.push(assess_spec(current))
-                }
+                prior.push(assess_spec(current))
+            }
+        } else {
+            if any_missing_before_spec(observations, current.id, observations.len()) {
+                prior
+            } else if prior_key_spec(observations, current, end - 1) {
+                prior
+            } else if conflict_spec(observations, current, observations.len()) {
+                prior.push(conflicting_assessment_spec(observations, current))
+            } else {
+                prior.push(assess_spec(current))
             }
         }
     }
 }
+
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == missing_subject_spec(*observation),))]
 fn missing_subject(observation: &NetworkObservation<'_>) -> bool {
@@ -274,7 +315,11 @@ fn same_key(left: &NetworkObservation<'_>, right: &NetworkObservation<'_>) -> bo
     let result = left.id == right.id
         && !missing_subject(left)
         && !missing_subject(right)
-        && left.subject == right.subject;
+        && match (left.resource_identity, right.resource_identity) {
+            (Some(left_identity), Some(right_identity)) => left_identity == right_identity,
+            (None, None) => left.subject == right.subject,
+            _ => false,
+        };
     #[cfg(inventory_verus)]
     proof! {
         reveal(same_key_spec);
@@ -502,200 +547,309 @@ fn conflicting_assessment<'a>(
 }
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn policy_rank_spec(id: PolicyId) -> u8 {
-        match id {
-            PolicyId::UnassociatedIpamAllocationCost => 0,
-            PolicyId::OrphanedInterfaceEndpoint => 1,
-        }
-    }
-    pub open spec fn variant_rank_spec(item: Assessment<'_>) -> u8 {
-        match item {
-            Assessment::Match { .. } => 0,
-            Assessment::Unknown { .. } => 1,
-            Assessment::NoMatch { .. } => 2,
-        }
-    }
-    pub open spec fn compare_u8_spec(left: u8, right: u8) -> Ordering {
-        if left < right { Ordering::Less }
-        else if left > right { Ordering::Greater }
-        else { Ordering::Equal }
-    }
-    pub open spec fn unknown_reason_rank_spec(reason: UnknownReason) -> u8 {
-        match reason {
-            UnknownReason::MissingSubject => 0,
-            UnknownReason::MissingKind => 1,
-            UnknownReason::MissingSource => 2,
-            UnknownReason::MissingInterval => 3,
-            UnknownReason::InvalidInterval => 4,
-            UnknownReason::ObservationOutsideLookback => 5,
-            UnknownReason::IncompleteDependencyScope => 6,
-            UnknownReason::MissingSignal => 7,
-            UnknownReason::MissingSignalField => 8,
-            UnknownReason::MissingQuantity => 9,
-            UnknownReason::QuantitySubjectMismatch => 10,
-            UnknownReason::QuantityProvenanceMismatch => 11,
-            UnknownReason::InvalidPrice => 12,
-            UnknownReason::UnverifiedPriceSource => 13,
-            UnknownReason::AmountOverflow => 14,
-            UnknownReason::ConflictingEvidence => 15,
-        }
-    }
-    pub open spec fn no_match_reason_rank_spec(reason: NoMatchReason) -> u8 {
-        match reason {
-            NoMatchReason::WrongKind => 0,
-            NoMatchReason::WrongSource => 1,
-            NoMatchReason::WrongSignal => 2,
-            NoMatchReason::ActiveCounterexample => 3,
-            NoMatchReason::EndpointNotInterface => 4,
-            NoMatchReason::EndpointNotAvailable => 5,
-            NoMatchReason::BelowQuantityThreshold => 6,
-            NoMatchReason::BelowSavingsThreshold => 7,
-        }
-    }
-    pub open spec fn compare_reasons_spec(left: Assessment<'_>, right: Assessment<'_>) -> Ordering {
-        let left_rank = match left {
-            Assessment::Unknown { reason, .. } => unknown_reason_rank_spec(reason),
-            Assessment::NoMatch { reason, .. } => no_match_reason_rank_spec(reason),
-            Assessment::Match { .. } => 0,
-        };
-        let right_rank = match right {
-            Assessment::Unknown { reason, .. } => unknown_reason_rank_spec(reason),
-            Assessment::NoMatch { reason, .. } => no_match_reason_rank_spec(reason),
-            Assessment::Match { .. } => 0,
-        };
-        compare_u8_spec(left_rank, right_rank)
-    }
-    pub open spec fn compare_optional_str_spec(left: Option<&str>, right: Option<&str>) -> Ordering {
-        match (left, right) {
-            (None, None) => Ordering::Equal,
-            (None, Some(_)) => Ordering::Less,
-            (Some(_), None) => Ordering::Greater,
-            (Some(left), Some(right)) => compare_seq_spec(left.spec_bytes(), right.spec_bytes()),
-        }
-    }
-    pub open spec fn compare_seq_prefix_spec(left: Seq<u8>, right: Seq<u8>, end: int) -> Ordering
-        recommends 0 <= end <= left.len() && end <= right.len(),
-        decreases end,
-    {
-        if end == 0 { Ordering::Equal } else {
-            let prior = compare_seq_prefix_spec(left, right, end - 1);
-            if prior != Ordering::Equal { prior }
-            else if end - 1 < left.len() && end - 1 < right.len() {
-                let left_byte = left[end - 1];
-                let right_byte = right[end - 1];
-                if left_byte < right_byte { Ordering::Less }
-                else if left_byte > right_byte { Ordering::Greater }
-                else { Ordering::Equal }
-            } else if end - 1 < left.len() { Ordering::Greater }
-            else if end - 1 < right.len() { Ordering::Less }
-            else { Ordering::Equal }
-        }
-    }
-    pub open spec fn compare_seq_spec(left: Seq<u8>, right: Seq<u8>) -> Ordering {
-        let common = if left.len() < right.len() { left.len() } else { right.len() };
-        let prefix = compare_seq_prefix_spec(left, right, common);
-        if prefix != Ordering::Equal { prefix }
-        else if left.len() < right.len() { Ordering::Less }
-        else if right.len() < left.len() { Ordering::Greater }
-        else { Ordering::Equal }
-    }
-    pub open spec fn assessment_id_spec(item: Assessment<'_>) -> PolicyId {
-        match item {
-            Assessment::Match { id, .. } | Assessment::Unknown { id, .. }
-            | Assessment::NoMatch { id, .. } => id,
-        }
-    }
-    pub open spec fn publish_subjects_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>, end: int,
-    ) -> Seq<Option<&'a str>>
-        recommends 0 <= end <= observations.len(),
-        decreases end,
-    {
-        if end == 0 { Seq::empty() } else {
-            let prior = publish_subjects_spec(observations, end - 1);
-            let current = observations[end - 1];
-            if missing_subject_spec(current) {
-                if any_missing_before_spec(observations, current.id, end - 1) {
-                    prior
-                } else if any_scoped_spec(observations, current.id, observations.len()) {
-                    prior.push(current.subject)
-                } else {
-                    prior.push(current.subject)
-                }
-            } else {
-                if any_missing_before_spec(observations, current.id, observations.len()) {
-                    prior
-                } else if prior_key_spec(observations, current, end - 1) {
-                    prior
-                } else if conflict_spec(observations, current, observations.len()) {
-                    prior.push(current.subject)
-                } else {
-                    prior.push(current.subject)
-                }
-            }
-        }
-    }
 
-    pub open spec fn compare_assessments_spec<'a>(
-        left: Assessment<'a>, left_subject: Option<&'a str>,
-        right: Assessment<'a>, right_subject: Option<&'a str>,
-    ) -> Ordering {
-        let policy = compare_u8_spec(
-            policy_rank_spec(assessment_id_spec(left)),
-            policy_rank_spec(assessment_id_spec(right)),
-        );
-        if policy != Ordering::Equal { policy }
-        else {
-            let subject = compare_optional_str_spec(left_subject, right_subject);
-            if subject != Ordering::Equal { subject }
-            else {
-                let variant = compare_u8_spec(variant_rank_spec(left), variant_rank_spec(right));
-                if variant != Ordering::Equal { variant }
-                else { compare_reasons_spec(left, right) }
-            }
-        }
-    }
-    pub open spec fn swapped<'a>(
-        items: Seq<Assessment<'a>>, subjects: Seq<Option<&'a str>>, left: int, right: int,
-    ) -> (Seq<Assessment<'a>>, Seq<Option<&'a str>>) {
-        (items.swap(left, right), subjects.swap(left, right))
-    }
-    pub open spec fn insert_to_spec<'a>(
-        initial: Seq<Assessment<'a>>, subjects: Seq<Option<&'a str>>,
-        item_index: int, current: int,
-    ) -> (Seq<Assessment<'a>>, Seq<Option<&'a str>>)
-        recommends 0 <= current && current <= item_index && item_index < initial.len(),
-        decreases item_index - current,
-    {
-        if current == item_index { (initial, subjects) } else {
-            let next = insert_to_spec(initial, subjects, item_index, current + 1);
-            if compare_assessments_spec(
-                next.0[current], next.1[current], next.0[current + 1], next.1[current + 1],
-            ) == Ordering::Greater {
-                swapped(next.0, next.1, current, current + 1)
-            } else { next }
-        }
-    }
-    pub open spec fn insertion_sort_spec<'a>(
-        items: Seq<Assessment<'a>>, subjects: Seq<Option<&'a str>>, end: int,
-    ) -> (Seq<Assessment<'a>>, Seq<Option<&'a str>>)
-        recommends 0 <= end <= items.len(),
-        decreases end,
-    {
-        if end < 2 { (items, subjects) }
-        else {
-            let sorted = insertion_sort_spec(items, subjects, end - 1);
-            insert_to_spec(sorted.0, sorted.1, end - 1, 0)
-        }
-    }
-    pub open spec fn consume_spec<'a>(
-        observations: Seq<NetworkObservation<'a>>,
-    ) -> Seq<Assessment<'a>> {
-        let published = publish_spec(observations, observations.len());
-        let subjects = publish_subjects_spec(observations, observations.len());
-        insertion_sort_spec(published, subjects, published.len()).0
+pub open spec fn policy_rank_spec(id: PolicyId) -> u8 {
+    match id {
+        PolicyId::UnassociatedIpamAllocationCost => 0,
+        PolicyId::OrphanedInterfaceEndpoint => 1,
     }
 }
+
+pub open spec fn variant_rank_spec(item: Assessment<'_>) -> u8 {
+    match item {
+        Assessment::Match { .. } => 0,
+        Assessment::Unknown { .. } => 1,
+        Assessment::NoMatch { .. } => 2,
+    }
+}
+
+pub open spec fn compare_u8_spec(left: u8, right: u8) -> Ordering {
+    if left < right {
+        Ordering::Less
+    } else if left > right {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+pub open spec fn unknown_reason_rank_spec(reason: UnknownReason) -> u8 {
+    match reason {
+        UnknownReason::MissingSubject => 0,
+        UnknownReason::MissingKind => 1,
+        UnknownReason::MissingSource => 2,
+        UnknownReason::MissingInterval => 3,
+        UnknownReason::InvalidInterval => 4,
+        UnknownReason::ObservationOutsideLookback => 5,
+        UnknownReason::IncompleteDependencyScope => 6,
+        UnknownReason::MissingSignal => 7,
+        UnknownReason::MissingSignalField => 8,
+        UnknownReason::MissingQuantity => 9,
+        UnknownReason::QuantitySubjectMismatch => 10,
+        UnknownReason::QuantityProvenanceMismatch => 11,
+        UnknownReason::InvalidPrice => 12,
+        UnknownReason::UnverifiedPriceSource => 13,
+        UnknownReason::AmountOverflow => 14,
+        UnknownReason::ConflictingEvidence => 15,
+    }
+}
+
+pub open spec fn no_match_reason_rank_spec(reason: NoMatchReason) -> u8 {
+    match reason {
+        NoMatchReason::WrongKind => 0,
+        NoMatchReason::WrongSource => 1,
+        NoMatchReason::WrongSignal => 2,
+        NoMatchReason::ActiveCounterexample => 3,
+        NoMatchReason::EndpointNotInterface => 4,
+        NoMatchReason::EndpointNotAvailable => 5,
+        NoMatchReason::BelowQuantityThreshold => 6,
+        NoMatchReason::BelowSavingsThreshold => 7,
+    }
+}
+
+pub open spec fn compare_reasons_spec(left: Assessment<'_>, right: Assessment<'_>) -> Ordering {
+    let left_rank = match left {
+        Assessment::Unknown { reason, .. } => unknown_reason_rank_spec(reason),
+        Assessment::NoMatch { reason, .. } => no_match_reason_rank_spec(reason),
+        Assessment::Match { .. } => 0,
+    };
+    let right_rank = match right {
+        Assessment::Unknown { reason, .. } => unknown_reason_rank_spec(reason),
+        Assessment::NoMatch { reason, .. } => no_match_reason_rank_spec(reason),
+        Assessment::Match { .. } => 0,
+    };
+    compare_u8_spec(left_rank, right_rank)
+}
+
+pub open spec fn compare_optional_str_spec(left: Option<&str>, right: Option<&str>) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(left), Some(right)) => compare_seq_spec(left.spec_bytes(), right.spec_bytes()),
+    }
+}
+
+pub open spec fn compare_seq_prefix_spec(left: Seq<u8>, right: Seq<u8>, end: int) -> Ordering
+    recommends
+        0 <= end <= left.len() && end <= right.len(),
+    decreases end,
+{
+    if end == 0 {
+        Ordering::Equal
+    } else {
+        let prior = compare_seq_prefix_spec(left, right, end - 1);
+        if prior != Ordering::Equal {
+            prior
+        } else if end - 1 < left.len() && end - 1 < right.len() {
+            let left_byte = left[end - 1];
+            let right_byte = right[end - 1];
+            if left_byte < right_byte {
+                Ordering::Less
+            } else if left_byte > right_byte {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        } else if end - 1 < left.len() {
+            Ordering::Greater
+        } else if end - 1 < right.len() {
+            Ordering::Less
+        } else {
+            Ordering::Equal
+        }
+    }
+}
+
+pub open spec fn compare_seq_spec(left: Seq<u8>, right: Seq<u8>) -> Ordering {
+    let common = if left.len() < right.len() {
+        left.len()
+    } else {
+        right.len()
+    };
+    let prefix = compare_seq_prefix_spec(left, right, common);
+    if prefix != Ordering::Equal {
+        prefix
+    } else if left.len() < right.len() {
+        Ordering::Less
+    } else if right.len() < left.len() {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+pub open spec fn identity_key_spec<'a>(observation: NetworkObservation<'a>) -> Option<
+    (&'a str, &'a str, &'a str),
+> {
+    match observation.resource_identity {
+        Some(identity) => Some(identity),
+        None => match observation.subject {
+            Some(subject) => Some(("", "", subject)),
+            None => None,
+        },
+    }
+}
+
+pub open spec fn assessment_id_spec(item: Assessment<'_>) -> PolicyId {
+    match item {
+        Assessment::Match { id, .. }
+        | Assessment::Unknown { id, .. }
+        | Assessment::NoMatch { id, .. } => id,
+    }
+}
+
+pub open spec fn publish_subjects_spec<'a>(
+    observations: Seq<NetworkObservation<'a>>,
+    end: int,
+) -> Seq<Option<(&'a str, &'a str, &'a str)>>
+    recommends
+        0 <= end <= observations.len(),
+    decreases end,
+{
+    if end == 0 {
+        Seq::empty()
+    } else {
+        let prior = publish_subjects_spec(observations, end - 1);
+        let current = observations[end - 1];
+        if missing_subject_spec(current) {
+            if any_missing_before_spec(observations, current.id, end - 1) {
+                prior
+            } else if any_scoped_spec(observations, current.id, observations.len()) {
+                prior.push(identity_key_spec(current))
+            } else {
+                prior.push(identity_key_spec(current))
+            }
+        } else {
+            if any_missing_before_spec(observations, current.id, observations.len()) {
+                prior
+            } else if prior_key_spec(observations, current, end - 1) {
+                prior
+            } else if conflict_spec(observations, current, observations.len()) {
+                prior.push(identity_key_spec(current))
+            } else {
+                prior.push(identity_key_spec(current))
+            }
+        }
+    }
+}
+
+pub open spec fn compare_identity_spec<'a>(
+    left: Option<(&'a str, &'a str, &'a str)>,
+    right: Option<(&'a str, &'a str, &'a str)>,
+) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (
+            Some((left_account, left_region, left_id)),
+            Some((right_account, right_region, right_id)),
+        ) => {
+            let account = compare_optional_str_spec(Some(left_account), Some(right_account));
+            if account != Ordering::Equal {
+                account
+            } else {
+                let region = compare_optional_str_spec(Some(left_region), Some(right_region));
+                if region != Ordering::Equal {
+                    region
+                } else {
+                    compare_optional_str_spec(Some(left_id), Some(right_id))
+                }
+            }
+        },
+    }
+}
+
+pub open spec fn compare_assessments_spec<'a>(
+    left: Assessment<'a>,
+    left_subject: Option<(&'a str, &'a str, &'a str)>,
+    right: Assessment<'a>,
+    right_subject: Option<(&'a str, &'a str, &'a str)>,
+) -> Ordering {
+    let policy = compare_u8_spec(
+        policy_rank_spec(assessment_id_spec(left)),
+        policy_rank_spec(assessment_id_spec(right)),
+    );
+    if policy != Ordering::Equal {
+        policy
+    } else {
+        let subject = compare_identity_spec(left_subject, right_subject);
+        if subject != Ordering::Equal {
+            subject
+        } else {
+            let variant = compare_u8_spec(variant_rank_spec(left), variant_rank_spec(right));
+            if variant != Ordering::Equal {
+                variant
+            } else {
+                compare_reasons_spec(left, right)
+            }
+        }
+    }
+}
+
+pub open spec fn swapped<'a>(
+    items: Seq<Assessment<'a>>,
+    subjects: Seq<Option<(&'a str, &'a str, &'a str)>>,
+    left: int,
+    right: int,
+) -> (Seq<Assessment<'a>>, Seq<Option<(&'a str, &'a str, &'a str)>>) {
+    (items.swap(left, right), subjects.swap(left, right))
+}
+
+pub open spec fn insert_to_spec<'a>(
+    initial: Seq<Assessment<'a>>,
+    subjects: Seq<Option<(&'a str, &'a str, &'a str)>>,
+    item_index: int,
+    current: int,
+) -> (Seq<Assessment<'a>>, Seq<Option<(&'a str, &'a str, &'a str)>>)
+    recommends
+        0 <= current && current <= item_index && item_index < initial.len(),
+    decreases item_index - current,
+{
+    if current == item_index {
+        (initial, subjects)
+    } else {
+        let next = insert_to_spec(initial, subjects, item_index, current + 1);
+        if compare_assessments_spec(
+            next.0[current],
+            next.1[current],
+            next.0[current + 1],
+            next.1[current + 1],
+        ) == Ordering::Greater {
+            swapped(next.0, next.1, current, current + 1)
+        } else {
+            next
+        }
+    }
+}
+
+pub open spec fn insertion_sort_spec<'a>(
+    items: Seq<Assessment<'a>>,
+    subjects: Seq<Option<(&'a str, &'a str, &'a str)>>,
+    end: int,
+) -> (Seq<Assessment<'a>>, Seq<Option<(&'a str, &'a str, &'a str)>>)
+    recommends
+        0 <= end <= items.len(),
+    decreases end,
+{
+    if end < 2 {
+        (items, subjects)
+    } else {
+        let sorted = insertion_sort_spec(items, subjects, end - 1);
+        insert_to_spec(sorted.0, sorted.1, end - 1, 0)
+    }
+}
+
+pub open spec fn consume_spec<'a>(observations: Seq<NetworkObservation<'a>>) -> Seq<
+    Assessment<'a>,
+> {
+    let published = publish_spec(observations, observations.len());
+    let subjects = publish_subjects_spec(observations, observations.len());
+    insertion_sort_spec(published, subjects, published.len()).0
+}
+
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_rank_spec(id),))]
 fn policy_rank(id: PolicyId) -> u8 {
@@ -871,13 +1025,62 @@ fn assessment_id(item: &Assessment<'_>) -> PolicyId {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == identity_key_spec(*observation),
+))]
+fn identity_key<'a>(observation: &NetworkObservation<'a>) -> Option<(&'a str, &'a str, &'a str)> {
+    let result = match observation.resource_identity {
+        Some(identity) => Some(identity),
+        None => match observation.subject {
+            Some(subject) => Some(("", "", subject)),
+            None => None,
+        },
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(identity_key_spec);
+        assert(result == identity_key_spec(*observation));
+    }
+    result
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == compare_identity_spec(left, right),
+))]
+fn compare_identity<'a>(
+    left: Option<(&'a str, &'a str, &'a str)>,
+    right: Option<(&'a str, &'a str, &'a str)>,
+) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (
+            Some((left_account, left_region, left_id)),
+            Some((right_account, right_region, right_id)),
+        ) => {
+            let account = compare_optional_str(Some(left_account), Some(right_account));
+            if account != Ordering::Equal {
+                account
+            } else {
+                let region = compare_optional_str(Some(left_region), Some(right_region));
+                if region != Ordering::Equal {
+                    region
+                } else {
+                    compare_optional_str(Some(left_id), Some(right_id))
+                }
+            }
+        }
+    }
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == compare_assessments_spec(*left, left_subject, *right, right_subject),
 ))]
 fn compare_assessments<'a>(
     left: &Assessment<'a>,
-    left_subject: Option<&'a str>,
+    left_subject: Option<(&'a str, &'a str, &'a str)>,
     right: &Assessment<'a>,
-    right_subject: Option<&'a str>,
+    right_subject: Option<(&'a str, &'a str, &'a str)>,
 ) -> Ordering {
     let policy = compare_u8(
         policy_rank(assessment_id(left)),
@@ -886,7 +1089,7 @@ fn compare_assessments<'a>(
     if policy != Ordering::Equal {
         policy
     } else {
-        let subject = compare_optional_str(left_subject, right_subject);
+        let subject = compare_identity(left_subject, right_subject);
         if subject != Ordering::Equal {
             subject
         } else {
@@ -909,7 +1112,7 @@ fn compare_assessments<'a>(
 ))]
 fn swap_assessments<'a>(
     rows: &mut [Assessment<'a>],
-    subjects: &mut [Option<&'a str>],
+    subjects: &mut [Option<(&'a str, &'a str, &'a str)>],
     a: usize,
     b: usize,
 ) {
@@ -918,113 +1121,161 @@ fn swap_assessments<'a>(
 }
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn non_active_assessment_spec(item: Assessment<'_>) -> bool {
-        match item {
-            Assessment::Match { .. } | Assessment::Unknown { .. } => true,
-            _ => false,
-        }
-    }
-    pub proof fn publish_single_spec<'a>(observation: NetworkObservation<'a>)
-        ensures
-            publish_spec(seq![observation], 1) == seq![assess_spec(observation)],
-            publish_subjects_spec(seq![observation], 1) == seq![observation.subject],
-    {
-        reveal(publish_spec);
-        reveal(publish_subjects_spec);
-        reveal(any_missing_before_spec);
-        reveal(any_scoped_spec);
-        reveal(prior_key_spec);
-        reveal(conflict_spec);
-        reveal(same_key_spec);
-        reveal(missing_subject_spec);
-        if missing_subject_spec(observation) {
-            assert(any_scoped_spec(seq![observation], observation.id, 1) == false);
-        } else {
-            assert(any_missing_before_spec(seq![observation], observation.id, 1) == false);
-            assert(prior_key_spec(seq![observation], observation, 0) == false);
-            assert(conflict_spec(seq![observation], observation, 1) == false);
-        }
-    }
-    pub proof fn publish_duplicate_spec<'a>(observation: NetworkObservation<'a>)
-        ensures
-            publish_spec(seq![observation, observation], 2) == seq![assess_spec(observation)],
-            publish_subjects_spec(seq![observation, observation], 2) == seq![observation.subject],
-    {
-        publish_single_spec(observation);
-        reveal(publish_spec);
-        reveal(publish_subjects_spec);
-        reveal(any_missing_before_spec);
-        reveal(prior_key_spec);
-        reveal(same_key_spec);
-        reveal(missing_subject_spec);
-        if missing_subject_spec(observation) {
-            assert(any_missing_before_spec(seq![observation, observation], observation.id, 1));
-        } else {
-            assert(any_missing_before_spec(seq![observation, observation], observation.id, 2) == false);
-            assert(prior_key_spec(seq![observation, observation], observation, 1));
-        }
-    }
-    pub proof fn consume_conflict_nonactive_spec<'a>(
-        first: NetworkObservation<'a>, second: NetworkObservation<'a>,
-    )
-        requires !missing_subject_spec(first),
-            same_key_spec(first, second), first != second,
-            non_active_assessment_spec(assess_spec(first)),
-            non_active_assessment_spec(assess_spec(second)),
-        ensures consume_spec(seq![first, second]) == seq![Assessment::Unknown {
-            id: first.id, reason: UnknownReason::ConflictingEvidence,
-        }]
-    {
-        reveal(consume_spec);
-        reveal(publish_spec);
-        reveal(publish_subjects_spec);
-        reveal(insertion_sort_spec);
-        reveal(any_missing_before_spec);
-        reveal(any_scoped_spec);
-        reveal(prior_key_spec);
-        reveal(conflict_spec);
-        reveal(same_key_spec);
-        reveal(conflict_state_spec);
-        reveal(conflicting_assessment_spec);
-        reveal(non_active_assessment_spec);
-        reveal(missing_subject_spec);
-        assert(!missing_subject_spec(second));
-        assert(second.id == first.id);
-        assert(any_missing_before_spec(seq![first, second], first.id, 2) == false);
-        assert(prior_key_spec(seq![first, second], second, 1));
-        assert(conflict_spec(seq![first, second], first, 2));
-        match assess_spec(first) {
-            Assessment::Match { .. } => {
-                match assess_spec(second) {
-                    Assessment::Match { .. } | Assessment::Unknown { .. } => {
-                        assert(conflict_state_spec(seq![first, second], first, 2).0 == false);
-                    }
-                    _ => { assert(false); }
-                }
-            }
-            Assessment::Unknown { .. } => {
-                match assess_spec(second) {
-                    Assessment::Match { .. } | Assessment::Unknown { .. } => {
-                        assert(conflict_state_spec(seq![first, second], first, 2).0 == false);
-                    }
-                    _ => { assert(false); }
-                }
-            }
-            _ => { assert(false); }
-        }
-        assert(conflicting_assessment_spec(seq![first, second], first)
-            == Assessment::Unknown {
-                id: first.id, reason: UnknownReason::ConflictingEvidence,
-            });
+
+pub open spec fn non_active_assessment_spec(item: Assessment<'_>) -> bool {
+    match item {
+        Assessment::Match { .. } | Assessment::Unknown { .. } => true,
+        _ => false,
     }
 }
+
+pub proof fn publish_single_spec<'a>(observation: NetworkObservation<'a>)
+    ensures
+        publish_spec(seq![observation], 1) == seq![assess_spec(observation)],
+        publish_subjects_spec(seq![observation], 1) == seq![identity_key_spec(observation)],
+{
+    reveal(publish_spec);
+    reveal(publish_subjects_spec);
+    reveal(any_missing_before_spec);
+    reveal(any_scoped_spec);
+    reveal(prior_key_spec);
+    reveal(conflict_spec);
+    reveal(same_key_spec);
+    reveal(missing_subject_spec);
+    if missing_subject_spec(observation) {
+        assert(any_scoped_spec(seq![observation], observation.id, 1) == false);
+    } else {
+        assert(any_missing_before_spec(seq![observation], observation.id, 1) == false);
+        assert(prior_key_spec(seq![observation], observation, 0) == false);
+        assert(conflict_spec(seq![observation], observation, 1) == false);
+    }
+}
+
+pub proof fn publish_cross_account_spec<'a>(
+    first: NetworkObservation<'a>,
+    second: NetworkObservation<'a>,
+)
+    requires
+        !missing_subject_spec(first),
+        !missing_subject_spec(second),
+        first.id == second.id,
+        first.resource_identity.is_some(),
+        second.resource_identity.is_some(),
+        first.resource_identity != second.resource_identity,
+        compare_identity_spec(first.resource_identity, second.resource_identity)
+            != Ordering::Greater,
+    ensures
+        publish_spec(seq![first, second], 2) == seq![assess_spec(first), assess_spec(second)],
+{
+    reveal(publish_spec);
+    reveal(publish_subjects_spec);
+    reveal(any_missing_before_spec);
+    reveal(prior_key_spec);
+    reveal(conflict_spec);
+    reveal(same_key_spec);
+    reveal(missing_subject_spec);
+    assert(any_missing_before_spec(seq![first, second], first.id, 2) == false);
+    assert(prior_key_spec(seq![first, second], first, 0) == false);
+    assert(prior_key_spec(seq![first, second], second, 1) == false);
+    assert(!same_key_spec(first, second));
+    assert(conflict_spec(seq![first, second], first, 2) == false);
+    assert(conflict_spec(seq![first, second], second, 2) == false);
+}
+
+pub proof fn publish_duplicate_spec<'a>(observation: NetworkObservation<'a>)
+    ensures
+        publish_spec(seq![observation, observation], 2) == seq![assess_spec(observation)],
+        publish_subjects_spec(seq![observation, observation], 2) == seq![
+            identity_key_spec(observation),
+        ],
+{
+    publish_single_spec(observation);
+    reveal(publish_spec);
+    reveal(publish_subjects_spec);
+    reveal(any_missing_before_spec);
+    reveal(prior_key_spec);
+    reveal(same_key_spec);
+    reveal(missing_subject_spec);
+    if missing_subject_spec(observation) {
+        assert(any_missing_before_spec(seq![observation, observation], observation.id, 1));
+    } else {
+        assert(any_missing_before_spec(seq![observation, observation], observation.id, 2) == false);
+        assert(prior_key_spec(seq![observation, observation], observation, 1));
+    }
+}
+
+pub proof fn consume_conflict_nonactive_spec<'a>(
+    first: NetworkObservation<'a>,
+    second: NetworkObservation<'a>,
+)
+    requires
+        !missing_subject_spec(first),
+        same_key_spec(first, second),
+        first != second,
+        non_active_assessment_spec(assess_spec(first)),
+        non_active_assessment_spec(assess_spec(second)),
+    ensures
+        consume_spec(seq![first, second]) == seq![
+            Assessment::Unknown { id: first.id, reason: UnknownReason::ConflictingEvidence },
+        ],
+{
+    reveal(consume_spec);
+    reveal(publish_spec);
+    reveal(publish_subjects_spec);
+    reveal(insertion_sort_spec);
+    reveal(any_missing_before_spec);
+    reveal(any_scoped_spec);
+    reveal(prior_key_spec);
+    reveal(conflict_spec);
+    reveal(same_key_spec);
+    reveal(conflict_state_spec);
+    reveal(conflicting_assessment_spec);
+    reveal(non_active_assessment_spec);
+    reveal(missing_subject_spec);
+    assert(!missing_subject_spec(second));
+    assert(second.id == first.id);
+    assert(any_missing_before_spec(seq![first, second], first.id, 2) == false);
+    assert(prior_key_spec(seq![first, second], second, 1));
+    assert(conflict_spec(seq![first, second], first, 2));
+    match assess_spec(first) {
+        Assessment::Match { .. } => {
+            match assess_spec(second) {
+                Assessment::Match { .. } | Assessment::Unknown { .. } => {
+                    assert(conflict_state_spec(seq![first, second], first, 2).0 == false);
+                },
+                _ => {
+                    assert(false);
+                },
+            }
+        },
+        Assessment::Unknown { .. } => {
+            match assess_spec(second) {
+                Assessment::Match { .. } | Assessment::Unknown { .. } => {
+                    assert(conflict_state_spec(seq![first, second], first, 2).0 == false);
+                },
+                _ => {
+                    assert(false);
+                },
+            }
+        },
+        _ => {
+            assert(false);
+        },
+    }
+    assert(conflicting_assessment_spec(seq![first, second], first) == Assessment::Unknown {
+        id: first.id,
+        reason: UnknownReason::ConflictingEvidence,
+    });
+}
+
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result@ == consume_spec(observations@),
 ))]
 pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a>> {
     let mut published: Vec<Assessment<'a>> = Vec::new();
-    let mut published_subjects: Vec<Option<&'a str>> = Vec::new();
+    let mut published_subjects: Vec<Option<(&'a str, &'a str, &'a str)>> = Vec::new();
     let mut index = 0_usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
@@ -1047,10 +1298,10 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
                         id: current.id,
                         reason: UnknownReason::ConflictingEvidence,
                     });
-                    published_subjects.push(current.subject);
+                    published_subjects.push(identity_key(&current));
                 } else {
                     published.push(assess(current));
-                    published_subjects.push(current.subject);
+                    published_subjects.push(identity_key(&current));
                 }
             }
         } else {
@@ -1061,10 +1312,10 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
                     let conflict = has_conflict(observations, current);
                     if conflict {
                         published.push(conflicting_assessment(observations, current));
-                        published_subjects.push(current.subject);
+                        published_subjects.push(identity_key(&current));
                     } else {
                         published.push(assess(current));
-                        published_subjects.push(current.subject);
+                        published_subjects.push(identity_key(&current));
                     }
                 }
             }

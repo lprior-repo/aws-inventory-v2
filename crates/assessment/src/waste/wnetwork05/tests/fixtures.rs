@@ -113,6 +113,7 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
         PolicyId::UnassociatedIpamAllocationCost => NetworkObservation {
             id,
             subject: Some("ipam-allocation-1"),
+            resource_identity: None,
             kind: Some(NetworkKind::IpamPoolAllocation),
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
             interval: Some(interval()),
@@ -135,6 +136,7 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
         PolicyId::OrphanedInterfaceEndpoint => NetworkObservation {
             id,
             subject: Some("endpoint-1"),
+            resource_identity: None,
             kind: Some(NetworkKind::VpcEndpoint),
             source: Some(AwsSource::Ec2DescribeVpcEndpoints),
             interval: Some(interval()),

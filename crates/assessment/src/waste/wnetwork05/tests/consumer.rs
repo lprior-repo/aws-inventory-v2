@@ -148,6 +148,21 @@ fn report_exclusions_never_offer_cleanup_guidance() {
 }
 
 #[test]
+fn native_resource_identity_keeps_cross_account_endpoints_distinct() {
+    let mut first = base(PolicyId::OrphanedInterfaceEndpoint);
+    first.resource_identity = Some(("111111111111", "us-east-1", "endpoint-1"));
+    first.subject = Some("endpoint-1");
+    first.quantity.as_mut().expect("quantity").subject = "endpoint-1";
+    let mut second = first;
+    second.resource_identity = Some(("222222222222", "us-east-1", "endpoint-1"));
+
+    let report = assess_report(&[first, second]).unwrap();
+    assert_eq!(report.items().len(), 2);
+    assert_eq!(report.priced_items().count(), 2);
+    assert_eq!(report.priced_total_micro_usd(), 2_000_000);
+}
+
+#[test]
 fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     let exact = base(PolicyId::OrphanedInterfaceEndpoint);
     let mut below = exact;

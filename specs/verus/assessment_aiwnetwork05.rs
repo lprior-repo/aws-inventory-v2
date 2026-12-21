@@ -85,6 +85,7 @@ pub open spec fn observation(
     NetworkObservation {
         id,
         subject,
+        resource_identity: None,
         kind,
         source,
         interval: observed_interval,
@@ -202,6 +203,7 @@ fn exec_ipam() -> (result: NetworkObservation<'static>)
     let result = NetworkObservation {
         id: PolicyId::UnassociatedIpamAllocationCost,
         subject: Some("ipam-allocation-1"),
+        resource_identity: None,
         kind: Some(NetworkKind::IpamPoolAllocation),
         source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
         interval: Some(
@@ -278,6 +280,7 @@ fn exec_endpoint() -> (result: NetworkObservation<'static>)
     let result = NetworkObservation {
         id: PolicyId::OrphanedInterfaceEndpoint,
         subject: Some("endpoint-1"),
+        resource_identity: None,
         kind: Some(NetworkKind::VpcEndpoint),
         source: Some(AwsSource::Ec2DescribeVpcEndpoints),
         interval: Some(
@@ -398,15 +401,15 @@ proof fn deployed_ipam_spec()
 
 proof fn deployed_ipam_conflict_spec()
     ensures
-        assess_spec(ipam_conflict()) == Assessment::Unknown {
+        assess_spec(ipam_conflict()) == (Assessment::Unknown {
             id: PolicyId::UnassociatedIpamAllocationCost,
             reason: UnknownReason::IncompleteDependencyScope,
-        },
+        }),
 {
-        reveal(ipam_conflict);
-        reveal(observation);
-        reveal(interval);
-        reveal(ipam_quantity);
+    reveal(ipam_conflict);
+    reveal(observation);
+    reveal(interval);
+    reveal(ipam_quantity);
     reveal(expected_match);
     reveal(assess_spec);
     reveal(assess_interval_spec);
@@ -471,7 +474,9 @@ fn production_ipam_witness() {
         reveal(expected_match);
         assert(result == expected_ipam());
         assert(result->Match_id == PolicyId::UnassociatedIpamAllocationCost);
-        assert(result->Match_decision == CostDecision::Unpriced { reason: UnpricedReason::MissingPrice });
+        assert(result->Match_decision == CostDecision::Unpriced {
+            reason: UnpricedReason::MissingPrice,
+        });
     }
 }
 
@@ -558,6 +563,25 @@ fn production_consume_ipam_witness() {
     }
 }
 
+fn production_consume_cross_account_identity_witness() {
+    let mut first = exec_endpoint();
+    first.subject = Some("endpoint-1");
+    first.resource_identity = Some(("111111111111", "us-east-1", "endpoint-1"));
+    let mut second = first;
+    second.resource_identity = Some(("222222222222", "us-east-1", "endpoint-1"));
+    let result = consume(&[first, second]);
+    proof {
+        reveal(consume_spec);
+        reveal(publish_spec);
+        reveal(publish_subjects_spec);
+        reveal(insertion_sort_spec);
+        reveal(identity_key_spec);
+        publish_cross_account_spec(first, second);
+        assert(result@ == consume_spec(seq![first, second]));
+        assert(result@.len() == 2);
+    }
+}
+
 fn production_consume_endpoint_adverse_recovery_witness() {
     let valid = exec_endpoint();
     let missing = {
@@ -585,10 +609,12 @@ fn production_consume_endpoint_adverse_recovery_witness() {
         assert(accepted@ == seq![assess_spec(valid)]);
         assert(rejected_after_success@ == consume_spec(seq![valid, missing]));
         assert(recovered@ == accepted@);
-        assert(rejected_after_success@ == seq![Assessment::Unknown {
-            id: PolicyId::OrphanedInterfaceEndpoint,
-            reason: UnknownReason::ConflictingEvidence,
-        }]);
+        assert(rejected_after_success@ == seq![
+            Assessment::Unknown {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                reason: UnknownReason::ConflictingEvidence,
+            },
+        ]);
         assert(accepted@[0] == assess_spec(valid));
         assert(rejected_after_success@[0] == Assessment::Unknown {
             id: PolicyId::OrphanedInterfaceEndpoint,
@@ -601,23 +627,27 @@ fn production_consume_endpoint_threshold_boundary() {
     let exact = exec_endpoint();
     let mut below = exact;
     below.subject = Some("a-below");
-    below.quantity = Some(ProvenQuantity {
-        subject: "a-below",
-        value: 1,
-        unit: Unit::Endpoint,
-        source: AwsSource::Ec2DescribeVpcEndpoints,
-        provenance: Provenance::EndpointInventory,
-    });
+    below.quantity = Some(
+        ProvenQuantity {
+            subject: "a-below",
+            value: 1,
+            unit: Unit::Endpoint,
+            source: AwsSource::Ec2DescribeVpcEndpoints,
+            provenance: Provenance::EndpointInventory,
+        },
+    );
     below.price = Some(aws_price(Unit::Endpoint, 999_999));
     let mut above = exact;
     above.subject = Some("c-above");
-    above.quantity = Some(ProvenQuantity {
-        subject: "c-above",
-        value: 1,
-        unit: Unit::Endpoint,
-        source: AwsSource::Ec2DescribeVpcEndpoints,
-        provenance: Provenance::EndpointInventory,
-    });
+    above.quantity = Some(
+        ProvenQuantity {
+            subject: "c-above",
+            value: 1,
+            unit: Unit::Endpoint,
+            source: AwsSource::Ec2DescribeVpcEndpoints,
+            provenance: Provenance::EndpointInventory,
+        },
+    );
     above.price = Some(aws_price(Unit::Endpoint, 1_000_001));
     let duplicated = consume(&[exact, exact]);
     let results = consume(&[below, exact, above, exact]);
@@ -793,6 +823,7 @@ fn exec_endpoint_with_quantity(value: u64) -> (result: NetworkObservation<'stati
     let result = NetworkObservation {
         id: PolicyId::OrphanedInterfaceEndpoint,
         subject: Some("endpoint-1"),
+        resource_identity: None,
         kind: Some(NetworkKind::VpcEndpoint),
         source: Some(AwsSource::Ec2DescribeVpcEndpoints),
         interval: Some(

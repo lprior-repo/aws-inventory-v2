@@ -56,6 +56,7 @@ Amount(input) ==
 Interval == [start |-> 0, end |-> Hour, asOf |-> Hour]
 IpamValid ==
     [id |-> IpamID,
+     account |-> "111111111111",
      subject |-> "ipam-allocation-1",
      kind |-> "ipam-pool-allocation",
      partition |-> "aws",
@@ -82,6 +83,7 @@ IpamValid ==
      retention |-> FALSE]
 EndpointValid ==
     [id |-> EndpointID,
+     account |-> "111111111111",
      subject |-> "endpoint-1",
      kind |-> "vpc-endpoint",
      partition |-> "aws",
@@ -110,6 +112,7 @@ EndpointValid ==
 IpamMissingSubject == [IpamValid EXCEPT !.subject = Missing]
 IpamMissingInterval == [IpamValid EXCEPT !.interval = Missing]
 IpamMissingScope == [IpamValid EXCEPT !.scope = Missing]
+IpamMissingQuantity == [IpamValid EXCEPT !.quantity = Missing]
 EndpointMissingSubject == [EndpointValid EXCEPT !.subject = Missing]
 EndpointMissingInterval == [EndpointValid EXCEPT !.interval = Missing]
 EndpointMissingScope == [EndpointValid EXCEPT !.scope = Missing]
@@ -126,6 +129,7 @@ IpamConflict == [IpamValid EXCEPT !.scope = FALSE]
 IpamQuantityDifferent == [IpamValid EXCEPT !.quantity = 2000]
 EndpointActiveSameKey == [EndpointValid EXCEPT !.signal = "one-eni"]
 EndpointRecovered == [EndpointValid EXCEPT !.subject = "endpoint-recovered", !.quantitySubject = "endpoint-recovered"]
+EndpointOtherAccount == [EndpointValid EXCEPT !.account = "222222222222"]
 EndpointZero == [EndpointValid EXCEPT !.price = 0, !.subject = "endpoint-zero", !.quantitySubject = "endpoint-zero"]
 IpamProtected == [IpamValid EXCEPT !.protected = TRUE, !.subject = "ipam-protected", !.quantitySubject = "ipam-protected"]
 EndpointRetention == [EndpointValid EXCEPT !.retention = TRUE, !.subject = "endpoint-retention", !.quantitySubject = "endpoint-retention"]
@@ -139,8 +143,9 @@ EndpointQuantityTwo == [EndpointValid EXCEPT !.quantity = 2]
 
 AllInputs == {
     IpamValid, EndpointValid, EndpointRecovered,
-    IpamMissingSubject, IpamMissingInterval, IpamMissingScope,
+    IpamMissingSubject, IpamMissingInterval, IpamMissingScope, IpamMissingQuantity,
     EndpointMissingSubject, EndpointMissingInterval, EndpointMissingScope,
+    EndpointOtherAccount,
     IpamInvalidInterval, EndpointStaleInterval,     IpamActive, EndpointActive, EndpointActiveSameKey,
     IpamExact, EndpointExact, EndpointBelow, EndpointAbove,
     IpamConflict, IpamQuantityDifferent, EndpointZero, EndpointForeignPrice, IpamProtected,
@@ -155,7 +160,6 @@ MissingRequired(input) ==
     \/ input.interval = Missing
     \/ input.scope = Missing
     \/ input.signal = Missing
-    \/ input.quantity = Missing
     \/ input.quantitySubject = Missing
     \/ input.unit = Missing
     \/ input.quantitySource = Missing
@@ -215,6 +219,8 @@ Classification(input) ==
               THEN "unknown"
               ELSE IF ~KindMatches(input) \/ ~SourceMatches(input)
                    THEN "no-match"
+                   ELSE IF input.quantity = Missing
+                        THEN "unknown"
                    ELSE IF input.quantitySubject # input.subject \/ ~ProvenanceMatches(input)
                         THEN "unknown"
                         ELSE IF ActiveCounterexample(input)
@@ -283,7 +289,7 @@ Calls ==
 CallLimit == Len(Calls)
 
 CallSet(sequence) == {sequence[index] : index \in 1..Len(sequence)}
-Key(input) == [id |-> input.id, subject |-> input.subject]
+Key(input) == [id |-> input.id, account |-> input.account, region |-> input.region, resource |-> input.subject]
 FirstOccurrence(sequence, index) ==
     \A prior \in 1..(index - 1) : Key(sequence[prior]) # Key(sequence[index])
 Conflicting(sequence, input) ==
@@ -299,7 +305,9 @@ Unscoped(sequence, input) ==
     \E other \in CallSet(sequence) :
         other.id = input.id /\ other.subject = Missing
 Item(input) ==
-    [id |-> input.id,
+     [id |-> input.id,
+     account |-> input.account,
+     region |-> input.region,
      subject |-> input.subject,
      interval |-> Evidence(input).interval,
      unit |-> Evidence(input).unit,
@@ -557,6 +565,10 @@ RecoveryAndConflictWitness ==
     /\ PriceIntervalRecoveryWitness
     /\ BatchPublication(<<IpamMissingInterval>>) = {Item(IpamMissingInterval)}
     /\ BatchPublication(<<IpamValid>>) = {Item(IpamValid)}
+    /\ BatchPublication(<<IpamMissingQuantity, EndpointValid>>) =
+        {Item(IpamMissingQuantity), Item(EndpointValid)}
+    /\ BatchPublication(<<EndpointValid, IpamMissingQuantity>>) =
+        {Item(EndpointValid), Item(IpamMissingQuantity)}
     /\ BatchPublication(<<IpamValid, IpamConflict>>) = {ConflictItem(IpamValid)}
     /\ BatchPublication(<<IpamConflict, IpamValid>>) = {ConflictItem(IpamConflict)}
     /\ BatchPublication(<<IpamQuantityDifferent, IpamValid>>) = {ConflictItem(IpamQuantityDifferent)}
@@ -571,6 +583,8 @@ RecoveryAndConflictWitness ==
     /\ \A item \in BatchPublication(<<EndpointValid, EndpointMissingInterval>>) :
         item.id # EndpointID \/ (item.decision # "priced" /\ item.savings = 0)
     /\ BatchPublication(<<EndpointActiveSameKey>>) = {Item(EndpointActiveSameKey)}
+    /\ BatchPublication(<<EndpointValid, EndpointOtherAccount>>) =
+        {Item(EndpointValid), Item(EndpointOtherAccount)}
     /\ BatchPublication(<<EndpointValid, EndpointActiveSameKey>>) = {NoMatchConflictItem(EndpointValid)}
     /\ BatchPublication(<<EndpointActiveSameKey, EndpointValid>>) = {NoMatchConflictItem(EndpointActiveSameKey)}
 
