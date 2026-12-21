@@ -75,7 +75,6 @@ exec fn vector(
     }
 }
 
-/// A deployed unused component emits its own ID but is unpriced without a catalog rate.
 exec fn witness_component_unpriced() {
     let policy = policy_default();
     let rates = WmlRates::unsupported();
@@ -86,7 +85,6 @@ exec fn witness_component_unpriced() {
     assert(other == Classification::NotEligible) by {}
 }
 
-/// A deployed underutilized vector emits its own ID but is unpriced without a catalog rate.
 exec fn witness_vector_unpriced() {
     let policy = policy_default();
     let rates = WmlRates::unsupported();
@@ -97,7 +95,6 @@ exec fn witness_vector_unpriced() {
     assert(other == Classification::NotEligible) by {}
 }
 
-/// The deployed classifier does not derive savings from a flag without a rate.
 exec fn witness_unsupported_rate_is_not_assessed() {
     let policy = policy_default();
     let rates = WmlRates::unsupported();
@@ -113,8 +110,6 @@ exec fn witness_unsupported_rate_is_not_assessed() {
     }
 }
 
-/// Invalid observations, active counterexamples, and short windows retain
-/// their distinct production outcomes.
 exec fn witness_rejected_observations_are_not_eligible() {
     let policy = policy_default();
     let rates = WmlRates::unsupported();
@@ -166,7 +161,6 @@ exec fn witness_rejected_observations_are_not_eligible() {
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidObservation)) by {}
 }
 
-/// Invalid policy does not make an otherwise low-utilization index eligible.
 exec fn witness_invalid_vector_policy() {
     let policy = WmlPolicy {
         component_threshold: 10,
@@ -202,8 +196,6 @@ exec fn witness_invalid_vector_policy() {
     assert(result == Classification::NotEligible) by {}
 }
 
-/// Production classification retains exact threshold behavior for the
-/// unsupported-rate result: evidence never overrides the absent catalog quote.
 exec fn witness_threshold_without_rate_stays_unpriced() {
     let rates = WmlRates::unsupported();
     let policy = policy_default();
@@ -222,4 +214,4 @@ exec fn witness_threshold_without_rate_stays_unpriced() {
 fn main() {
 }
 
-} // verus!
+}

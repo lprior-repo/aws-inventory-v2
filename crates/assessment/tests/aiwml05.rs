@@ -99,9 +99,6 @@ fn vector_ev(
     }
 }
 
-// A green current view requires a Fresh/None finding with a KnownZero or Gross
-// estimate. KnownZero supplies no nonzero price authority; the WML request still
-// uses only WmlRates::unsupported(), so no amount can be projected from it.
 fn view_envelope() -> Result<Envelope, FactError> {
     Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
@@ -147,8 +144,6 @@ fn fixture(
 ) -> TestResult<Fixture> {
     let key = resource(kind, subject)?;
     let placeholder = EvidenceReference::from_bytes([0; 32]);
-    // Finding stable identity is independent of the evidence reference. Create
-    // it with the public constructor, then capture the real payload reference.
     let stable_id = finding(check, subject, source, placeholder, period)?.stable_id();
     let input = WmlInput::from_captured(
         WmlBinding {
@@ -251,8 +246,6 @@ fn public_unsupported_rates_preserve_ids_duplicates_and_unpriced_projection() ->
     let findings = [&component.finding, &vector.finding];
     let view = view_for(&findings, &keys)?;
     let request = WmlRequest {
-        // The repeated component is authentic duplicate evidence, not a second
-        // subject or a second recommendation.
         inputs: vec![
             component.input.clone(),
             vector.input.clone(),
@@ -339,8 +332,6 @@ fn public_unsupported_rates_preserve_ids_duplicates_and_unpriced_projection() ->
         );
     }
 
-    // Replaying the same accepted request is deterministic and does not turn
-    // duplicate evidence or an unsupported rate into a savings claim.
     let repeated = assess_wml(&view, &request);
     ensure_eq!(repeated, assessment);
     ensure_eq!(current_recommendations(&view, &repeated), current);
@@ -357,7 +348,6 @@ fn exercise_transitions(
     active: WmlEvidence,
 ) -> TestResult<()> {
     let states = [
-        // valid -> adverse missing observation -> active counterexample -> recovery
         (
             valid,
             Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -458,7 +448,6 @@ fn vector_public_transitions_do_not_reuse_results() -> TestResult<()> {
         "cw://vectors",
         vector_ev(true, 5, 24, 14, 45),
         vector_ev(false, 5, 24, 14, 45),
-        // The configured ceiling is 20; exact equality is an active counterexample.
         vector_ev(true, 20, 24, 14, 45),
     )
 }

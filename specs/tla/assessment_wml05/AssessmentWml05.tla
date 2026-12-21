@@ -1,10 +1,6 @@
 ---- MODULE AssessmentWml05 ----
 EXTENDS Naturals, FiniteSets, Sequences
 
-\* Boundary rows are test-only catalog-bound quote witnesses admitted only
-\* after exact identity, scope, unit, currency, date and term selection. The
-\* deployed happy path below uses Unsupported, matching the current production
-\* policy: no ML catalog binding/rate source is available to supply a quote.
 CONSTANTS Check, Scenario
 Checks == {"component", "vector"}
 Scenarios == {"happy", "adverse", "boundary"}
@@ -15,7 +11,7 @@ Cases == {"ComponentGood", "VectorGood", "ComponentMissingField", "VectorMissing
           "ComponentMissingScope", "VectorMissingScope", "ComponentActive", "VectorActive",
           "ComponentProtected", "VectorProtected", "ComponentUnsupported", "VectorUnsupported",
           "DuplicateComponent", "ComponentBelow", "ComponentAbove", "ComponentMultiSubject",
-          "DuplicateVector", "VectorBelow", "VectorAbove"}
+          "DuplicateVector", "VectorBelow", "VectorAbove", "ComponentSameIdDistinctResources"}
 Phases == {"ready", "evaluate", "batch", "consume", "complete", "done"}
 Statuses == {"priced", "below", "unknown", "ineligible"}
 QuoteStates == {"catalog-bound", "unsupported"}
@@ -43,6 +39,9 @@ vars == <<phase, round, request, coreItems, items, crossItems, recommendations,
 
 EvidenceRow(check, kind, subject, evidence, amount, status, reason, scope, cleanup) ==
     [check |-> check, kind |-> kind, subject |-> subject, evidence |-> evidence,
+     account |-> "123456789012", region |-> "us-east-1",
+     source |-> IF check = ComponentId THEN "cw://sagemaker" ELSE "cw://vectors",
+     stableId |-> <<check, kind, subject>>,
      amount |-> amount, status |-> status, reason |-> reason,
      scope |-> scope, cleanup |-> cleanup,
      quote |-> IF status \in {"priced", "below"} THEN "catalog-bound" ELSE "unsupported"]
@@ -105,7 +104,14 @@ RowForCase(c) ==
              "utilization/5pct/14d;25-capacity-unit-months", 25, "priced", "none", "current", TRUE)
 
 RawCoreRows(c) ==
-    IF c = "DuplicateComponent" \/ c = "DuplicateVector"
+    IF c = "ComponentSameIdDistinctResources"
+    THEN <<[RowForCase("ComponentGood") EXCEPT !.account = "123456789012",
+                                             !.source = "cw://sagemaker-primary",
+                                             !.stableId = "component-primary"],
+           [RowForCase("ComponentGood") EXCEPT !.account = "210987654321",
+                                             !.source = "cw://sagemaker-secondary",
+                                             !.stableId = "component-secondary"]>>
+    ELSE IF c = "DuplicateComponent" \/ c = "DuplicateVector"
     THEN <<RowForCase(c), RowForCase(c)>>
     ELSE IF c = "ComponentMultiSubject"
     THEN <<EvidenceRow(ComponentId, ComponentKind, "ic-1",
@@ -122,7 +128,10 @@ Admit(row, c) ==
                     !.quote = "unsupported"]
     ELSE row
 AdmittedRows(c, raw) == [i \in 1..Len(raw) |-> Admit(raw[i], c)]
-SameIdentity(left, right) == left.check = right.check /\ left.subject = right.subject
+SameIdentity(left, right) ==
+    <<left.check, left.account, left.region, left.kind, left.subject, left.source, left.stableId>>
+        = <<right.check, right.account, right.region, right.kind, right.subject, right.source,
+            right.stableId>>
 RECURSIVE DedupRows(_)
 DedupRows(rows) ==
     IF Len(rows) = 0
@@ -132,8 +141,6 @@ DedupRows(rows) ==
             rest == SelectSeq(Tail(rows), LAMBDA row : ~SameIdentity(first, row))
         IN <<first>> \o DedupRows(rest)
 
-\* Genuine numeric sum of every priced row's amount. Each inner set carries
-\* the full row identity, so equal-valued distinct subjects contribute twice.
 SavingsTotal(rs) ==
     Cardinality(UNION { {<<r, n>> : n \in 1..r.amount} : r \in rs})
 
@@ -143,7 +150,7 @@ CrossRows(c) ==
     {EvidenceRow(OtherCheck, OtherKind, "cross-kind", "wrong-resource-kind",
                  0, "ineligible", "WrongKind", "current", FALSE)}
 
-RoundLimit == IF Scenario = "happy" THEN 3 ELSE IF Scenario = "adverse" THEN 9 ELSE 5
+RoundLimit == IF Scenario = "happy" THEN 3 ELSE IF Scenario = "adverse" THEN 9 ELSE 6
 CaseAt(n) ==
     IF Scenario = "happy" THEN
         IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
@@ -162,6 +169,7 @@ CaseAt(n) ==
           [] n = 1 -> IF Check = "component" THEN "ComponentBelow" ELSE "VectorBelow"
           [] n = 2 -> IF Check = "component" THEN "ComponentAbove" ELSE "VectorAbove"
           [] n = 3 -> IF Check = "component" THEN "ComponentMultiSubject" ELSE "VectorAbove"
+          [] n = 4 -> IF Check = "component" THEN "ComponentSameIdDistinctResources" ELSE "VectorAbove"
           [] OTHER -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
 
 Init ==
@@ -232,7 +240,9 @@ Complete ==
     /\ successIds' = successIds \cup {r.check : r \in recommendations}
     /\ everSuccess' = IF recommendations = {} THEN everSuccess ELSE TRUE
     /\ lastSuccess' = IF recommendations = {} THEN lastSuccess ELSE recommendations
-    /\ multiSubjectTotal' = IF request = "ComponentMultiSubject" THEN pricedTotal ELSE multiSubjectTotal
+    /\ multiSubjectTotal' =
+         IF request \in {"ComponentMultiSubject", "ComponentSameIdDistinctResources"}
+         THEN pricedTotal ELSE multiSubjectTotal
     /\ round' = round + 1
     /\ phase' = IF round + 1 = RoundLimit THEN "done" ELSE "ready"
     /\ UNCHANGED <<request, coreItems, items, crossItems, recommendations, publication, pricedTotal>>
@@ -297,9 +307,14 @@ OneItemPerIdentity ==
     /\ Len(items) = Cardinality(SeqSet(items))
     /\ \A i, j \in 1..Len(items) :
          (i # j => ~SameIdentity(items[i], items[j]))
-    /\ (request = "ComponentMultiSubject" /\ phase \in {"consume", "complete", "done"}
+    /\          (request = "ComponentMultiSubject" /\ phase \in {"consume", "complete", "done"}
         => Len(items) = 2
            /\ Cardinality({items[i].subject : i \in 1..Len(items)}) = 2)
+    /\ (request = "ComponentSameIdDistinctResources" /\ phase \in {"consume", "complete", "done"}
+        => Len(items) = 2
+           /\ Cardinality({items[i].subject : i \in 1..Len(items)}) = 1
+           /\ Cardinality({<<items[i].account, items[i].region, items[i].kind,
+                             items[i].source, items[i].stableId>> : i \in 1..Len(items)}) = 2)
     /\ (request = "DuplicateComponent" /\ phase \in {"consume", "complete", "done"}
         => Len(AdmittedRows(request, coreItems)) = 2 /\ Len(items) = 1)
     /\ (request = "DuplicateVector" /\ phase \in {"consume", "complete", "done"}
@@ -322,10 +337,16 @@ RepeatedSuccessIsFresh ==
     repeatObserved => everSuccess /\ accepted # {} /\ lastSuccess # {}
 
 MultiRowSumWitness ==
-    request = "ComponentMultiSubject" /\ phase \in {"complete", "done"}
-      => /\ pricedTotal = 20
-         /\ Cardinality(publication) = 2
-         /\ Cardinality({r.subject : r \in publication}) = 2
+    /\ (request = "ComponentMultiSubject" /\ phase \in {"complete", "done"}
+        => /\ pricedTotal = 20
+           /\ Cardinality(publication) = 2
+           /\ Cardinality({r.subject : r \in publication}) = 2)
+    /\ (request = "ComponentSameIdDistinctResources" /\ phase \in {"complete", "done"}
+        => /\ pricedTotal = 20
+           /\ Cardinality(publication) = 2
+           /\ Cardinality({r.subject : r \in publication}) = 1
+           /\ Cardinality({<<r.account, r.region, r.kind, r.source, r.stableId>>
+                             : r \in publication}) = 2)
 
 ReachHappy ==
     Scenario = "happy" /\ phase = "done" /\ repeatObserved
@@ -356,6 +377,11 @@ ReachBoundary ==
                  /\ r1.check = ComponentId /\ r1.subject = "ic-1" /\ r1.amount = 10 /\ r1.status = "priced"
                  /\ r2.check = ComponentId /\ r2.subject = "ic-2" /\ r2.amount = 10 /\ r2.status = "priced"
             /\ multiSubjectTotal = 20
+            /\ \E r1, r2 \in history :
+                 /\ r1.check = ComponentId /\ r2.check = ComponentId
+                 /\ r1.subject = r2.subject /\ r1.account # r2.account
+                 /\ r1.source # r2.source /\ r1.stableId # r2.stableId
+                 /\ r1.status = "priced" /\ r2.status = "priced"
        ELSE /\ \E r \in history : r.check = VectorId /\ r.amount = 24
                                             /\ r.status = "priced" /\ r.reason = "DuplicateEvidence"
                                             /\ ~r.cleanup

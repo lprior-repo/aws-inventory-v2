@@ -1,4 +1,3 @@
-//! Flux obligations bind directly to the ML decision kernels called by production.
 
 #[path = "../../crates/assessment/src/waste/wml05/flux_core.rs"]
 mod flux_core;

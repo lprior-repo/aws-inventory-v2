@@ -516,8 +516,6 @@ fn missing_observation_is_not_assessed() {
 
 #[test]
 fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
-    // A zero-invocation interval shorter than the policy lookback is
-    // insufficient evidence.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -527,7 +525,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
     );
-    // Adjacent lookback length qualifies.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -539,7 +536,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
             monthly_savings: 10
         }
     );
-    // A missing observation outranks a short lookback for both IDs.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -558,7 +554,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    // A present observation with zero coverage is insufficient too.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -595,7 +590,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
     );
-    // Both checks reject an observed interval shorter than policy lookback.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -605,7 +599,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
     );
-    // Exactly the minimum interval makes the same vector evidence assessable.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -621,7 +614,6 @@ fn short_lookback_is_not_assessed_and_does_not_suppress_other_reasons() {
 
 #[test]
 fn active_counterexamples_are_not_eligible() {
-    // Nonzero invocations: the component is in use.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -631,7 +623,6 @@ fn active_counterexamples_are_not_eligible() {
         ),
         Classification::NotEligible
     );
-    // Utilization at the ceiling: capacity is not overprovisioned.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -641,7 +632,6 @@ fn active_counterexamples_are_not_eligible() {
         ),
         Classification::NotEligible
     );
-    // Utilization one above the ceiling.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -651,7 +641,6 @@ fn active_counterexamples_are_not_eligible() {
         ),
         Classification::NotEligible
     );
-    // Wrong kinds never match.
     assert_eq!(
         classify(
             CheckId::OverprovisionedVectorCapacity,
@@ -676,8 +665,6 @@ fn active_counterexamples_are_not_eligible() {
 fn retention_blocks_guidance_including_adjacent_and_invalid() -> TestResult<()> {
     let policy = WmlPolicy::default_policy();
     let rates = WmlRates::test_rate(1);
-    // Eligible, priced-age control subjects demonstrate that retention changes
-    // the actor-facing projection, not merely the pure classifier result.
     for (check, kind, subject, source, evidence, recovered, expected_savings) in [
         (
             CheckId::UnusedInferenceComponent,
@@ -777,7 +764,6 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() -> TestResult<()> 
 fn age_retention_classification_boundaries() {
     let policy = WmlPolicy::default_policy();
     let rates = WmlRates::test_rate(1);
-    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -807,7 +793,6 @@ fn age_retention_classification_boundaries() {
         ),
         Classification::NotEligible
     );
-    // invalid adjacent values: negative age or negative retention.
     assert_eq!(
         classify(
             CheckId::UnusedInferenceComponent,
@@ -946,7 +931,6 @@ fn invalid_policy_fields_are_not_assessed() {
             );
         }
     }
-    // A non-positive threshold never turns a zero into a savings claim.
     let zero_threshold = WmlPolicy {
         component_threshold: 0,
         vector_threshold: 0,
@@ -1230,8 +1214,6 @@ mod consumer {
             .zip(keys.iter())
             .map(|(finding, key)| (key, finding.evidence_source()))
             .collect();
-        // Bare subject IDs are not unique across resource kinds. Bind each
-        // finding to its full resource key instead of using ambiguous fallback.
         let finding_resources: Vec<_> = findings
             .iter()
             .copied()
@@ -1323,9 +1305,6 @@ mod consumer {
         Ok(share_view(view, &policy)?)
     }
 
-    /// Drive the full public path: pure assessment -> view findings ->
-    /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
-    /// Returns the CSV, or the error string on the expected failure branch.
     fn project_savings(
         check: CheckId,
         kind: &str,
@@ -1444,8 +1423,6 @@ mod consumer {
 
     #[test]
     fn rejected_subject_projects_nothing_and_recovery_projects_again() -> TestResult<()> {
-        // Rejected: the rate is unresolved, so nothing is priced and no
-        // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
@@ -1455,8 +1432,6 @@ mod consumer {
             true,
         );
         assert!(rejected.is_err());
-        // Recovery: resolving the rate projects the same subject again with
-        // the same stable identity and a proven amount.
         let recovered = project_savings(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
