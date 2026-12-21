@@ -82,7 +82,10 @@ impl PricingFixture {
                 account: AccountId::parse("123456789012").unwrap(),
                 region: Region::parse("us-east-1").unwrap(),
                 kind: InventoryKind::parse("AWS::ElasticLoadBalancingV2::LoadBalancer").unwrap(),
-                id: ResourceId::parse("net-prod").unwrap(),
+                id: ResourceId::parse(
+                    "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+                )
+                .unwrap(),
             },
             specs: [
                 component_spec(
@@ -205,7 +208,6 @@ fn provenance(value: u64) -> Provenance {
         observation_digest: value + 2,
     }
 }
-
 fn observation<S>(id: CheckId, subject: S) -> Observation<S> {
     let policy = id.policy().core;
     Observation {
@@ -223,6 +225,39 @@ fn observation<S>(id: CheckId, subject: S) -> Observation<S> {
         }),
         protection: Protection::None,
     }
+}
+
+
+fn deployed_observation(
+    id: CheckId,
+    finding: &Finding,
+    resource: &ResourceKey,
+) -> Observation<ObservationKey> {
+    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let groups = [TargetGroupEvidence {
+        arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
+        load_balancer_arn,
+        registered_targets: Some(0),
+    }];
+    let listeners: [ListenerEvidence<'_>; 0] = [];
+    let deployed = DeployedBalancerEvidence {
+        load_balancer_arn,
+        load_balancer_observed: true,
+        target_groups: Some(&groups),
+        target_health_complete: true,
+        listeners: Some(&listeners),
+        listeners_complete: true,
+        target_groups_interval: Some(interval()),
+        target_health_interval: Some(interval()),
+        load_balancer_interval: Some(interval()),
+        listeners_interval: Some(interval()),
+        target_groups_provenance: Some(provenance(7)),
+        target_health_provenance: Some(provenance(7)),
+        load_balancer_provenance: Some(provenance(7)),
+        listeners_provenance: Some(provenance(7)),
+        protection: Protection::None,
+    };
+    observation_from_deployed_evidence(id, finding, resource, &deployed).unwrap()
 }
 
 fn price(observation: &Observation<u64>) -> Price<u64> {
@@ -329,13 +364,494 @@ fn table_driven_policies_have_distinct_stable_contracts() {
 }
 
 #[test]
+fn oversized_deployed_record_scopes_are_unknown_for_both_policies() {
+    let fixture = PricingFixture::new();
+    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let group_arns: Vec<String> = (0..=MAX_DEPLOYED_RECORDS)
+        .map(|index| {
+            format!(
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/group-{index}/12345678"
+            )
+        })
+        .collect();
+    let groups: Vec<TargetGroupEvidence<'_>> = group_arns
+        .iter()
+        .map(|arn| TargetGroupEvidence {
+            arn,
+            load_balancer_arn,
+            registered_targets: Some(0),
+        })
+        .collect();
+    let listener_arns: Vec<String> = (0..=MAX_DEPLOYED_RECORDS)
+        .map(|index| {
+            format!(
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/{index:016x}"
+            )
+        })
+        .collect();
+    let listeners: Vec<ListenerEvidence<'_>> = listener_arns
+        .iter()
+        .map(|arn| ListenerEvidence {
+            arn,
+            load_balancer_arn,
+        })
+        .collect();
+    let deployed = DeployedBalancerEvidence {
+        load_balancer_arn,
+        load_balancer_observed: true,
+        target_groups: Some(&groups),
+        target_health_complete: true,
+        listeners: Some(&listeners),
+        listeners_complete: true,
+        target_groups_interval: Some(interval()),
+        target_health_interval: Some(interval()),
+        load_balancer_interval: Some(interval()),
+        listeners_interval: Some(interval()),
+        target_groups_provenance: Some(provenance(7)),
+        target_health_provenance: Some(provenance(7)),
+        load_balancer_provenance: Some(provenance(7)),
+        listeners_provenance: Some(provenance(7)),
+        protection: Protection::None,
+    };
+
+    for id in CheckId::ALL {
+        let finding = report_finding(id, &fixture.resource);
+        let policy_deployed = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_groups: Some(&groups),
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners: Some(&listeners),
+                ..deployed
+            },
+        };
+        let observation = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &policy_deployed,
+        )
+        .unwrap();
+        assert_eq!(observation.scope, EvidenceScope::Partial);
+        assert_eq!(observation.signal, None);
+        let batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &policy_deployed,
+            }],
+            &[],
+        )
+        .unwrap();
+        assert!(matches!(
+            batch.items.first(),
+            Some(Item::Unknown {
+                reason: NotAssessedReason::IncompleteScope,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
+    let fixture = PricingFixture::new();
+    for id in CheckId::ALL {
+        let finding = report_finding(id, &fixture.resource);
+        let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+        let groups = [TargetGroupEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
+            load_balancer_arn,
+            registered_targets: Some(0),
+        }];
+        let listeners: [ListenerEvidence<'_>; 0] = [];
+        let deployed = DeployedBalancerEvidence {
+            load_balancer_arn,
+            load_balancer_observed: true,
+            target_groups: Some(&groups),
+            target_health_complete: true,
+            listeners: Some(&listeners),
+            listeners_complete: true,
+            target_groups_interval: Some(interval()),
+            target_health_interval: Some(interval()),
+            load_balancer_interval: Some(interval()),
+            listeners_interval: Some(interval()),
+            target_groups_provenance: Some(provenance(7)),
+            target_health_provenance: Some(provenance(7)),
+            load_balancer_provenance: Some(provenance(7)),
+            listeners_provenance: Some(provenance(7)),
+            protection: Protection::None,
+        };
+        let wrong_id = match id {
+            CheckId::LoadBalancerNoTargets => CheckId::LoadBalancerEmptyListeners,
+            CheckId::LoadBalancerEmptyListeners => CheckId::LoadBalancerNoTargets,
+        };
+        assert_eq!(
+            observation_from_deployed_evidence(wrong_id, &finding, &fixture.resource, &deployed),
+            Err(ProducerError::FindingMismatch)
+        );
+        let other_finding = report_finding(wrong_id, &fixture.resource);
+        assert_eq!(
+            observation_from_deployed_evidence(id, &other_finding, &fixture.resource, &deployed),
+            Err(ProducerError::FindingMismatch)
+        );
+        let other_resource = ResourceKey {
+            kind: InventoryKind::parse("AWS::EC2::Instance").unwrap(),
+            ..fixture.resource.clone()
+        };
+        let other_resource_finding = report_finding(id, &other_resource);
+        assert_eq!(
+            observation_from_deployed_evidence(
+                id,
+                &other_resource_finding,
+                &other_resource,
+                &deployed,
+            ),
+            Err(ProducerError::ResourceMismatch)
+        );
+        let mismatched_arn_resource = ResourceKey {
+            id: ResourceId::parse(
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-other/456",
+            )
+            .unwrap(),
+            ..fixture.resource.clone()
+        };
+        let mismatched_arn_finding = report_finding(id, &mismatched_arn_resource);
+        assert_eq!(
+            observation_from_deployed_evidence(
+                id,
+                &mismatched_arn_finding,
+                &mismatched_arn_resource,
+                &deployed,
+            ),
+            Err(ProducerError::ResourceMismatch)
+        );
+        let mut adverse = deployed;
+        match id {
+            CheckId::LoadBalancerNoTargets => adverse.target_health_complete = false,
+            CheckId::LoadBalancerEmptyListeners => adverse.listeners_complete = false,
+        }
+        let unknown = observation_from_deployed_evidence(id, &finding, &fixture.resource, &adverse)
+            .unwrap();
+        let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)
+            .unwrap();
+        let view = report_view(&finding, &fixture.resource);
+        let log = finding_log(&finding);
+        let scoped = fixture.price(&observed, &finding, &view, &log);
+        let absent_primary = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_groups: None,
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                load_balancer_observed: false,
+                ..deployed
+            },
+        };
+        let absent_observation = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &absent_primary,
+        )
+        .unwrap();
+        assert_eq!(absent_observation.source, None);
+        assert_eq!(absent_observation.scope, EvidenceScope::Unknown);
+        let absent_primary_batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &absent_primary,
+            }],
+            &[scoped.price()],
+        )
+        .unwrap();
+        assert_eq!(absent_primary_batch.items.len(), 1);
+        assert_eq!(absent_primary_batch.items[0].id(), id);
+        assert_eq!(absent_primary_batch.items[0].subject(), finding.observation_key());
+        assert!(matches!(
+            &absent_primary_batch.items[0],
+            Item::Unknown {
+                reason: NotAssessedReason::MissingSource,
+                ..
+            }
+        ));
+        let price = scoped.price();
+        let production_batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &deployed,
+            }],
+            &[price],
+        )
+        .unwrap();
+        let oversized_inputs = vec![DeployedPolicyInput {
+            id,
+            finding: &finding,
+            resource: &fixture.resource,
+            evidence: &deployed,
+        }; MAX_OBSERVATIONS + 1];
+        assert!(matches!(
+            assess_deployed_batch(&oversized_inputs, &[price]),
+            Err(DeployedAssessmentError::TooManyObservations)
+        ));
+        assert_eq!(production_batch.items.len(), 1);
+        assert_eq!(production_batch.items[0].subject(), finding.observation_key());
+        assert_eq!(production_batch.items[0].amount_minor(), Some(6 * core::MONEY_SCALE));
+        assert!(matches!(
+            &production_batch.items[0],
+            Item::Assessed(Assessment {
+                decision: Decision::RemediationRecommended,
+                ..
+            })
+        ));
+        let rejected_batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &adverse,
+            }],
+            &[price],
+        )
+        .unwrap();
+        assert_eq!(rejected_batch.items.len(), 1);
+        assert_eq!(rejected_batch.items[0].subject(), finding.observation_key());
+        assert_eq!(rejected_batch.items[0].amount_minor(), None);
+        assert!(matches!(
+            &rejected_batch.items[0],
+            Item::Unknown { id: unknown_id, reason: NotAssessedReason::IncompleteScope, .. }
+                if *unknown_id == id
+        ));
+        assert_ne!(unknown.scope, EvidenceScope::Complete);
+        assert!(unknown.signal.is_none());
+        let interval_missing = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_health_interval: None,
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners_interval: None,
+                ..deployed
+            },
+        };
+        let incomplete = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &interval_missing,
+        )
+        .unwrap();
+        assert_eq!(incomplete.interval, None);
+        let mismatched_window = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_health_interval: Some(Interval {
+                    start_ms: interval().start_ms + 1,
+                    ..interval()
+                }),
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners_interval: Some(Interval {
+                    start_ms: interval().start_ms + 1,
+                    ..interval()
+                }),
+                ..deployed
+            },
+        };
+        let mismatch = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &mismatched_window,
+        )
+        .unwrap();
+        assert_eq!(mismatch.interval, None);
+        let mismatched_provenance = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_health_provenance: Some(provenance(99)),
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners_provenance: Some(provenance(99)),
+                ..deployed
+            },
+        };
+        let provenance_mismatch = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &mismatched_provenance,
+        )
+        .unwrap();
+        assert_eq!(provenance_mismatch.provenance, None);
+        assert!(matches!(
+            assess_deployed_batch(
+                &[DeployedPolicyInput {
+                    id,
+                    finding: &finding,
+                    resource: &fixture.resource,
+                    evidence: &mismatched_provenance,
+                }],
+                &[price],
+            )
+            .unwrap()
+            .items[0],
+            Item::Unknown {
+                reason: NotAssessedReason::MissingProvenance,
+                ..
+            }
+        ));
+        let mismatch_batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &mismatched_window,
+            }],
+            &[price],
+        )
+        .unwrap();
+        assert!(matches!(
+            &mismatch_batch.items[0],
+            Item::Unknown { reason: NotAssessedReason::MissingInterval, .. }
+        ));
+        let active_group = [TargetGroupEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/active",
+            load_balancer_arn,
+            registered_targets: Some(1),
+        }];
+        let foreign_group = TargetGroupEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/foreign/active",
+            load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:210987654321:loadbalancer/app/foreign/456",
+            registered_targets: Some(50),
+        };
+        let foreign_listener = ListenerEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:210987654321:listener/app/foreign/456/active",
+            load_balancer_arn: foreign_group.load_balancer_arn,
+        };
+        let active_listeners = [ListenerEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/active",
+            load_balancer_arn,
+        }];
+        let active_deployed = DeployedBalancerEvidence {
+            target_groups: Some(&active_group),
+            listeners: Some(&active_listeners),
+            ..deployed
+        };
+        let active = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &active_deployed,
+        )
+        .unwrap();
+        let mixed_groups = [active_group[0], foreign_group];
+        let mixed_listeners = [active_listeners[0], foreign_listener];
+        let mixed_deployed = DeployedBalancerEvidence {
+            target_groups: Some(&mixed_groups),
+            listeners: Some(&mixed_listeners),
+            ..deployed
+        };
+        let mixed = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &mixed_deployed,
+        )
+        .unwrap();
+        assert_eq!(mixed.signal.unwrap().count, 1);
+        assert_eq!(classify(mixed, None), Classification::NoMatch);
+        let duplicate_groups = [groups[0], groups[0]];
+        let duplicate_listeners = [
+            ListenerEvidence {
+                arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/duplicate",
+                load_balancer_arn,
+            },
+            ListenerEvidence {
+                arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/duplicate",
+                load_balancer_arn,
+            },
+        ];
+        let duplicate_finding = report_finding(id, &fixture.resource);
+        let duplicate_deployed = DeployedBalancerEvidence {
+            target_groups: Some(&duplicate_groups),
+            listeners: Some(&duplicate_listeners),
+            ..deployed
+        };
+        let duplicate = observation_from_deployed_evidence(
+            id,
+            &duplicate_finding,
+            &fixture.resource,
+            &duplicate_deployed,
+        )
+        .unwrap();
+        assert_ne!(duplicate.scope, EvidenceScope::Complete);
+        assert!(duplicate.signal.is_none());
+        let malformed_group = [TargetGroupEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup//active",
+            load_balancer_arn,
+            registered_targets: Some(0),
+        }];
+        let unrelated_listener = [ListenerEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-other/456/unrelated",
+            load_balancer_arn,
+        }];
+        let invalid_deployed = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_groups: Some(&malformed_group),
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners: Some(&unrelated_listener),
+                ..deployed
+            },
+        };
+        let invalid = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &invalid_deployed,
+        )
+        .unwrap();
+        assert_eq!(invalid.scope, EvidenceScope::Partial);
+        assert!(invalid.signal.is_none());
+        assert_eq!(classify(active, None), Classification::NoMatch);
+        assert!(
+            assess_deployed_batch(
+                &[DeployedPolicyInput {
+                    id,
+                    finding: &finding,
+                    resource: &fixture.resource,
+                    evidence: &active_deployed,
+                }],
+                &[],
+            )
+            .unwrap()
+            .items
+            .is_empty()
+        );
+        assert_eq!(incomplete.interval, None);
+        assert_eq!(
+            classify(incomplete, None),
+            Classification::Unknown(NotAssessedReason::MissingInterval)
+        );
+    }
+}
+
+#[test]
 fn deployed_examples_isolate_id_evidence_and_production_price() {
     for id in CheckId::ALL {
         let fixture = PricingFixture::new();
         let finding = report_finding(id, &fixture.resource);
         let view = report_view(&finding, &fixture.resource);
         let log = finding_log(&finding);
-        let observed = observation(id, finding.observation_key());
+        let observed = deployed_observation(id, &finding, &fixture.resource);
         let scoped = fixture.price(&observed, &finding, &view, &log);
         let priced = scoped.price();
         assert_eq!(priced.amount_minor, 6 * core::MONEY_SCALE);
@@ -1061,6 +1577,28 @@ fn duplicate_report_view<'a>(
     builder.finish()
 }
 
+fn report_deployed_evidence() -> DeployedBalancerEvidence<'static> {
+    static GROUPS: [TargetGroupEvidence<'static>; 0] = [];
+    static LISTENERS: [ListenerEvidence<'static>; 0] = [];
+    DeployedBalancerEvidence {
+        load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+        load_balancer_observed: true,
+        target_groups: Some(&GROUPS),
+        target_health_complete: true,
+        listeners: Some(&LISTENERS),
+        listeners_complete: true,
+        target_groups_interval: Some(interval()),
+        target_health_interval: Some(interval()),
+        load_balancer_interval: Some(interval()),
+        listeners_interval: Some(interval()),
+        target_groups_provenance: Some(provenance(7)),
+        target_health_provenance: Some(provenance(7)),
+        load_balancer_provenance: Some(provenance(7)),
+        listeners_provenance: Some(provenance(7)),
+        protection: Protection::None,
+    }
+}
+
 fn assert_real_report_valid_then_adverse(id: CheckId) {
     let fixture = PricingFixture::new();
     let finding = report_finding(id, &fixture.resource);
@@ -1068,11 +1606,19 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
     let log = finding_log(&finding);
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe_report = share_view(&view, &policy).unwrap();
-    let observed = observation(id, finding.observation_key());
+    let deployed = report_deployed_evidence();
+    let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)
+        .unwrap();
     let scoped = fixture.price(&observed, &finding, &view, &log);
+    let deployed_input = [DeployedPolicyInput {
+        id,
+        finding: &finding,
+        resource: &fixture.resource,
+        evidence: &deployed,
+    }];
 
     let valid = classify(observed, Some(scoped.price()));
-    let batch = assess_batch(&[observed], &[scoped.price()]).unwrap();
+    let batch = assess_deployed_batch(&deployed_input, &[scoped.price()]).unwrap();
     let batch_csv = encode_batch_scoped_savings(
         &batch,
         &[scoped],
@@ -1084,9 +1630,21 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
     .unwrap()
     .unwrap();
     assert!(batch_csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
-    let mut removed = observed;
-    removed.interval = None;
-    let adverse = assess_batch(&[observed, removed], &[scoped.price()]).unwrap();
+    let adverse_deployed = match id {
+        CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+            target_health_interval: None,
+            ..deployed
+        },
+        CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+            listeners_interval: None,
+            ..deployed
+        },
+    };
+    let adverse_input = [DeployedPolicyInput {
+        evidence: &adverse_deployed,
+        ..deployed_input[0]
+    }];
+    let adverse = assess_deployed_batch(&adverse_input, &[scoped.price()]).unwrap();
     assert_eq!(adverse.items.len(), 1);
     assert_eq!(
         encode_batch_scoped_savings(
@@ -1101,7 +1659,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
         None
     );
     assert!(matches!(valid, Classification::Match(_)));
-    let valid_batch = assess_batch(&[observed], &[scoped.price()]).unwrap();
+    let valid_batch = assess_deployed_batch(&deployed_input, &[scoped.price()]).unwrap();
     assert_eq!(
         valid_batch.items[0].amount_minor(),
         Some(6 * core::MONEY_SCALE)
@@ -1117,8 +1675,77 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
     .unwrap()
     .unwrap();
     assert!(csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
-    let duplicate_batch =
-        assess_batch(&[observed, observed], &[scoped.price(), scoped.price()]).unwrap();
+    for protection in [Protection::Protected, Protection::RetentionLocked] {
+        let protected_deployed = DeployedBalancerEvidence {
+            protection,
+            ..DeployedBalancerEvidence {
+                load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+                load_balancer_observed: true,
+                target_groups: Some(&[]),
+                target_health_complete: true,
+                listeners: Some(&[]),
+                listeners_complete: true,
+                target_groups_interval: Some(interval()),
+                target_health_interval: Some(interval()),
+                load_balancer_interval: Some(interval()),
+                listeners_interval: Some(interval()),
+                target_groups_provenance: Some(provenance(7)),
+                target_health_provenance: Some(provenance(7)),
+                load_balancer_provenance: Some(provenance(7)),
+                listeners_provenance: Some(provenance(7)),
+                protection: Protection::None,
+            }
+        };
+        let protected_observation = observation_from_deployed_evidence(
+            id,
+            &finding,
+            &fixture.resource,
+            &protected_deployed,
+        )
+        .unwrap();
+        let protected_classification = classify(protected_observation, Some(scoped.price()));
+        assert!(matches!(
+            protected_classification,
+            Classification::Match(_)
+        ));
+        let protected_input = [DeployedPolicyInput {
+            evidence: &protected_deployed,
+            ..deployed_input[0]
+        }];
+        let protected_batch =
+            assess_deployed_batch(&protected_input, &[scoped.price()]).unwrap();
+        assert_eq!(protected_batch.items.len(), 1);
+        assert_eq!(protected_batch.items[0].amount_minor(), Some(6 * core::MONEY_SCALE));
+        assert_eq!(
+            encode_scoped_savings(
+                &view,
+                &log,
+                &safe_report,
+                &protected_classification,
+                &scoped,
+                BillingPeriod::Hourly,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            encode_batch_scoped_savings(
+                &protected_batch,
+                &[scoped],
+                &view,
+                &log,
+                &safe_report,
+                BillingPeriod::Hourly,
+            )
+            .unwrap(),
+            None
+        );
+    }
+    let duplicate_batch = assess_deployed_batch(
+        &[deployed_input[0], deployed_input[0]],
+        &[scoped.price(), scoped.price()],
+    )
+    .unwrap();
     assert_eq!(duplicate_batch, valid_batch);
     assert_eq!(
         encode_batch_scoped_savings(
@@ -1161,6 +1788,24 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
             &safe_report,
             &missing_classification,
             &scoped,
+            BillingPeriod::Hourly,
+        )
+        .unwrap(),
+        None
+    );
+
+    let mut adverse_after_valid = observed;
+    adverse_after_valid.interval = None;
+    let rejected_after_valid = assess_batch(&[adverse_after_valid], &[scoped.price()]).unwrap();
+    assert_eq!(rejected_after_valid.items.len(), 1);
+    assert_eq!(rejected_after_valid.items[0].amount_minor(), None);
+    assert_eq!(
+        encode_batch_scoped_savings(
+            &rejected_after_valid,
+            &[scoped],
+            &view,
+            &log,
+            &safe_report,
             BillingPeriod::Hourly,
         )
         .unwrap(),
@@ -1227,19 +1872,72 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe_report = share_view(&view, &policy).unwrap();
 
-    let targets_observation =
-        observation(CheckId::LoadBalancerNoTargets, targets.observation_key());
-    let listeners_observation = observation(
+    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let groups = [TargetGroupEvidence {
+        arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
+        load_balancer_arn,
+        registered_targets: Some(0),
+    }];
+    let listener_records: [ListenerEvidence<'_>; 0] = [];
+    let deployed = DeployedBalancerEvidence {
+        load_balancer_arn,
+        load_balancer_observed: true,
+        target_groups: Some(&groups),
+        target_health_complete: true,
+        listeners: Some(&listener_records),
+        listeners_complete: true,
+        target_groups_interval: Some(interval()),
+        target_health_interval: Some(interval()),
+        load_balancer_interval: Some(interval()),
+        listeners_interval: Some(interval()),
+        target_groups_provenance: Some(provenance(7)),
+        target_health_provenance: Some(provenance(7)),
+        load_balancer_provenance: Some(provenance(7)),
+        listeners_provenance: Some(provenance(7)),
+        protection: Protection::None,
+    };
+    let targets_observation = observation_from_deployed_evidence(
+        CheckId::LoadBalancerNoTargets,
+        &targets,
+        &fixture.resource,
+        &deployed,
+    )
+    .unwrap();
+    let listeners_observation = observation_from_deployed_evidence(
         CheckId::LoadBalancerEmptyListeners,
-        listeners.observation_key(),
-    );
+        &listeners,
+        &fixture.resource,
+        &deployed,
+    )
+    .unwrap();
+
     let targets_price = fixture.price(&targets_observation, &targets, &view, &log);
     let listeners_price = fixture.price(&listeners_observation, &listeners, &view, &log);
-    let batch = assess_batch(
-        &[targets_observation, listeners_observation],
+    let batch = assess_deployed_batch(
+        &[
+            DeployedPolicyInput {
+                id: CheckId::LoadBalancerNoTargets,
+                finding: &targets,
+                resource: &fixture.resource,
+                evidence: &deployed,
+            },
+            DeployedPolicyInput {
+                id: CheckId::LoadBalancerEmptyListeners,
+                finding: &listeners,
+                resource: &fixture.resource,
+                evidence: &deployed,
+            },
+        ],
         &[targets_price.price(), listeners_price.price()],
     )
     .unwrap();
+    assert_eq!(batch.items.len(), 2);
+    assert!(batch.items.iter().all(|item| {
+        matches!(item, Item::Assessed(Assessment {
+            decision: Decision::RemediationRecommended,
+            ..
+        }))
+    }));
     let csv = encode_batch_scoped_savings(
         &batch,
         &[targets_price, listeners_price],
@@ -1252,6 +1950,61 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
     .unwrap();
     assert_eq!(csv.lines().count(), 3);
     assert_eq!(csv.matches(",2,USD,hourly,known").count(), 2);
+    for (id, expected_other) in [
+        (CheckId::LoadBalancerNoTargets, CheckId::LoadBalancerEmptyListeners),
+        (CheckId::LoadBalancerEmptyListeners, CheckId::LoadBalancerNoTargets),
+    ] {
+        let mut adverse = deployed;
+        match id {
+            CheckId::LoadBalancerNoTargets => adverse.target_health_complete = false,
+            CheckId::LoadBalancerEmptyListeners => adverse.listeners_complete = false,
+        }
+        let rejected = assess_deployed_batch(
+            &[
+                DeployedPolicyInput {
+                    id: CheckId::LoadBalancerNoTargets,
+                    finding: &targets,
+                    resource: &fixture.resource,
+                    evidence: if id == CheckId::LoadBalancerNoTargets { &adverse } else { &deployed },
+                },
+                DeployedPolicyInput {
+                    id: CheckId::LoadBalancerEmptyListeners,
+                    finding: &listeners,
+                    resource: &fixture.resource,
+                    evidence: if id == CheckId::LoadBalancerEmptyListeners { &adverse } else { &deployed },
+                },
+            ],
+            &[targets_price.price(), listeners_price.price()],
+        )
+        .unwrap();
+        assert_eq!(rejected.items.len(), 2);
+        assert!(rejected.items.iter().any(|item| {
+            item.id() == id
+                && matches!(item, Item::Unknown {
+                    reason: NotAssessedReason::IncompleteScope,
+                    ..
+                })
+        }));
+        assert!(rejected.items.iter().any(|item| {
+            item.id() == expected_other
+                && matches!(item, Item::Assessed(Assessment {
+                    decision: Decision::RemediationRecommended,
+                    ..
+                }))
+        }));
+        let adverse_report = encode_batch_scoped_savings(
+            &rejected,
+            &[targets_price, listeners_price],
+            &view,
+            &log,
+            &safe_report,
+            BillingPeriod::Hourly,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(adverse_report.lines().count(), 2);
+        assert_eq!(adverse_report.matches(",2,USD,hourly,known").count(), 1);
+    }
     assert_eq!(
         encode_batch_scoped_savings(
             &batch,

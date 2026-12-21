@@ -1,5 +1,11 @@
-use super::core::{Assessment, Batch, Decision, Item, MAX_OBSERVATIONS, MAX_PRICES, Pricing};
+use super::core::{
+    Assessment, Batch, BatchError, CheckId, Decision, Item, MAX_OBSERVATIONS, MAX_PRICES,
+    Observation, Price, Pricing, assess_batch,
+};
 use super::identity::{IdentityError, current_finding, require_original};
+use super::producer::{
+    DeployedBalancerEvidence, ProducerError, observation_from_deployed_evidence,
+};
 use super::pricing::ScopedPrice;
 use super::report::SavingsReportError;
 use crate::evidence::fact::{FindingLog, ObservationKey};
@@ -33,6 +39,49 @@ pub enum BatchSavingsError {
     Input(#[from] SavingsInputError),
     #[error(transparent)]
     Projection(#[from] SavingsProjectionError),
+}
+
+/// One policy's deployed input to the Balancing batch assessment boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct DeployedPolicyInput<'finding, 'evidence> {
+    pub id: CheckId,
+    pub finding: &'finding crate::evidence::fact::Finding,
+    pub resource: &'finding inventory_core::inventory::ResourceKey,
+    pub evidence: &'finding DeployedBalancerEvidence<'evidence>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum DeployedAssessmentError {
+    #[error("deployed policy inputs exceed the supported observation limit")]
+    TooManyObservations,
+    #[error(transparent)]
+    Producer(#[from] ProducerError),
+    #[error(transparent)]
+    Batch(#[from] BatchError),
+}
+
+/// Build the actual policy batch from complete deployed snapshots and join it
+/// to price candidates. Missing evidence remains unknown via `assess_batch`.
+pub fn assess_deployed_batch(
+    inputs: &[DeployedPolicyInput<'_, '_>],
+    prices: &[Price<ObservationKey>],
+) -> Result<Batch<ObservationKey>, DeployedAssessmentError> {
+    if inputs.len() > MAX_OBSERVATIONS {
+        return Err(DeployedAssessmentError::TooManyObservations);
+    }
+    let mut observations: Vec<Observation<ObservationKey>> = Vec::new();
+    observations
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| DeployedAssessmentError::TooManyObservations)?;
+    for input in inputs {
+        observations.push(observation_from_deployed_evidence(
+            input.id,
+            input.finding,
+            input.resource,
+            input.evidence,
+        )?);
+    }
+    Ok(assess_batch(&observations, prices)?)
 }
 
 struct PreparedRecommendation<'a> {

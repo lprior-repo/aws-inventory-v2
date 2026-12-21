@@ -164,6 +164,22 @@ RestorePolicySources ==
     /\ step' = 3
     /\ UNCHANGED price
 
+BreakSourcePair ==
+    /\ step = 1
+    /\ evidence' = [evidence EXCEPT !.source = "Other"]
+    /\ classification' = Classify(evidence', price)
+    /\ publication' = ScopedPublication(evidence', price)
+    /\ step' = 2
+    /\ UNCHANGED price
+
+RemoveInterval ==
+    /\ step = 1
+    /\ evidence' = [evidence EXCEPT !.intervalPresent = FALSE]
+    /\ classification' = Classify(evidence', price)
+    /\ publication' = ScopedPublication(evidence', price)
+    /\ step' = 2
+    /\ UNCHANGED price
+
 RecoverInterval ==
     /\ step = 2
     /\ evidence' = [evidence EXCEPT !.intervalPresent = TRUE]
