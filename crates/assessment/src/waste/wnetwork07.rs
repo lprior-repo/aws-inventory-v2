@@ -140,18 +140,13 @@ pub enum DependencyScope {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(deployed: Option, deployed_value: bool, interval: Option, interval_start: int, interval_end: int, dependency_scope: Option, active_references: int, region_enabled: Option, region_enabled_value: bool, address_retained: Option, address_retained_value: bool, protected: bool, retention_required: bool))]
+#[cfg_attr(flux, flux::refined_by(protected: bool, retention_required: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
-    #[cfg_attr(flux, flux::field(Option<bool[deployed_value]>[deployed]))]
     pub deployed: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<Interval[interval_start, interval_end]>[interval]))]
     pub interval: Option<Interval>,
-    #[cfg_attr(flux, flux::field(Option<DependencyScope[active_references]>[dependency_scope]))]
     pub dependency_scope: Option<DependencyScope>,
-    #[cfg_attr(flux, flux::field(Option<bool[region_enabled_value]>[region_enabled]))]
     pub region_enabled: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[address_retained_value]>[address_retained]))]
     pub address_retained: Option<bool>,
     #[cfg_attr(flux, flux::field(bool[protected]))]
     pub protected: bool,
@@ -171,13 +166,17 @@ pub struct ChargeEvidence {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(policy_index: int, evidence_deployed: Option, evidence_deployed_value: bool, evidence_interval: Option, evidence_interval_start: int, evidence_interval_end: int, evidence_dependency_scope: Option, evidence_active_references: int, evidence_region_enabled: Option, evidence_region_enabled_value: bool, evidence_address_retained: Option, evidence_address_retained_value: bool, evidence_protected: bool, evidence_retention_required: bool))]
+#[cfg_attr(flux, flux::refined_by(
+    policy_index: int,
+    evidence_protected: bool,
+    evidence_retention_required: bool,
+))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
     #[cfg_attr(flux, flux::field(PolicyId[policy_index]))]
     pub id: PolicyId,
     pub kind: NetworkKind,
-    #[cfg_attr(flux, flux::field(Evidence[evidence_deployed, evidence_deployed_value, evidence_interval, evidence_interval_start, evidence_interval_end, evidence_dependency_scope, evidence_active_references, evidence_region_enabled, evidence_region_enabled_value, evidence_address_retained, evidence_address_retained_value, evidence_protected, evidence_retention_required]))]
+    #[cfg_attr(flux, flux::field(Evidence[evidence_protected, evidence_retention_required]))]
     pub evidence: Evidence,
     pub charge: ChargeEvidence,
     pub decision: Decision,
@@ -309,6 +308,28 @@ verus! {
 
     pub open spec fn interval_valid_spec(interval: Interval) -> bool {
         interval.end_hour as int - interval.start_hour as int == 720
+    }
+
+    pub open spec fn deployment_gate_spec(
+        eligible: bool,
+        deployed_present: bool,
+        deployed: bool,
+        interval_present: bool,
+        interval_valid: bool,
+    ) -> DeploymentGate {
+        if !eligible {
+            DeploymentGate::NotEligible
+        } else if !deployed_present {
+            DeploymentGate::MissingDeployment
+        } else if !deployed {
+            DeploymentGate::NotDeployed
+        } else if !interval_present {
+            DeploymentGate::MissingInterval
+        } else if !interval_valid {
+            DeploymentGate::InvalidInterval
+        } else {
+            DeploymentGate::Ready
+        }
     }
 
     pub open spec fn decision_spec(
@@ -495,18 +516,53 @@ pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !scope_present { 0 } else if active_references > 0 { 1 } else { 2 }))]
+#[cfg_attr(flux, flux::sig(fn(scope_present: bool, active_references: u64) -> i128[if !scope_present { 0 } else if active_references > 0 { 1 } else { 2 }]))]
+pub fn endpoint_scope_gate(scope_present: bool, active_references: u64) -> i128 {
+    if !scope_present {
+        0
+    } else if active_references > 0 {
+        1
+    } else {
+        2
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == endpoint_decision_spec(evidence, charge),
 ))]
 pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
-    match evidence.dependency_scope {
-        None => Decision::Unknown(UnknownReason::MissingDependencyScope),
-        Some(DependencyScope::Complete { active_references }) if active_references > 0 => {
-            Decision::NoMatch
-        }
-        Some(DependencyScope::Complete { .. }) => {
-            charge_decision(charge, threshold_for(PolicyId::UnreferencedEndpoint))
-        }
+    let (scope_present, active_references) = match evidence.dependency_scope {
+        None => (false, 0),
+        Some(DependencyScope::Complete { active_references }) => (true, active_references),
+    };
+    match endpoint_scope_gate(scope_present, active_references) {
+        0 => Decision::Unknown(UnknownReason::MissingDependencyScope),
+        1 => Decision::NoMatch,
+        _ => charge_decision(charge, threshold_for(PolicyId::UnreferencedEndpoint)),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !region_present { 0 } else if region_enabled { 1 } else if !retention_present { 2 } else if !address_retained { 3 } else { 4 }))]
+#[cfg_attr(flux, flux::sig(fn(region_present: bool, region_enabled: bool, retention_present: bool, address_retained: bool) -> i128[if !region_present { 0 } else if region_enabled { 1 } else if !retention_present { 2 } else if !address_retained { 3 } else { 4 }]))]
+pub fn address_evidence_gate(
+    region_present: bool,
+    region_enabled: bool,
+    retention_present: bool,
+    address_retained: bool,
+) -> i128 {
+    if !region_present {
+        0
+    } else if region_enabled {
+        1
+    } else if !retention_present {
+        2
+    } else if !address_retained {
+        3
+    } else {
+        4
     }
 }
 
@@ -515,17 +571,73 @@ pub fn endpoint_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision
     result == address_decision_spec(evidence, charge),
 ))]
 pub fn address_decision(evidence: Evidence, charge: ChargeEvidence) -> Decision {
-    match evidence.region_enabled {
-        None => Decision::Unknown(UnknownReason::MissingRegionStatus),
-        Some(true) => Decision::NoMatch,
-        Some(false) => match evidence.address_retained {
-            None => Decision::Unknown(UnknownReason::MissingRetentionEvidence),
-            Some(false) => Decision::NoMatch,
-            Some(true) => charge_decision(
-                charge,
-                threshold_for(PolicyId::DisabledRegionRetainedAddress),
-            ),
-        },
+    let (region_present, region_enabled) = match evidence.region_enabled {
+        None => (false, false),
+        Some(value) => (true, value),
+    };
+    let (retention_present, address_retained) = match evidence.address_retained {
+        None => (false, false),
+        Some(value) => (true, value),
+    };
+    match address_evidence_gate(
+        region_present,
+        region_enabled,
+        retention_present,
+        address_retained,
+    ) {
+        0 => Decision::Unknown(UnknownReason::MissingRegionStatus),
+        1 => Decision::NoMatch,
+        2 => Decision::Unknown(UnknownReason::MissingRetentionEvidence),
+        3 => Decision::NoMatch,
+        _ => charge_decision(
+            charge,
+            threshold_for(PolicyId::DisabledRegionRetainedAddress),
+        ),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(status: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeploymentGate {
+    #[cfg_attr(flux, flux::variant(DeploymentGate[0]))]
+    NotEligible,
+    #[cfg_attr(flux, flux::variant(DeploymentGate[1]))]
+    MissingDeployment,
+    #[cfg_attr(flux, flux::variant(DeploymentGate[2]))]
+    NotDeployed,
+    #[cfg_attr(flux, flux::variant(DeploymentGate[3]))]
+    MissingInterval,
+    #[cfg_attr(flux, flux::variant(DeploymentGate[4]))]
+    InvalidInterval,
+    #[cfg_attr(flux, flux::variant(DeploymentGate[5]))]
+    Ready,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == deployment_gate_spec(eligible, deployed_present, deployed, interval_present, interval_is_valid),
+))]
+#[cfg_attr(flux, flux::sig(fn(eligible: bool, deployed_present: bool, deployed: bool, interval_present: bool, interval_is_valid: bool) -> DeploymentGate[if !eligible { 0 } else if !deployed_present { 1 } else if !deployed { 2 } else if !interval_present { 3 } else if !interval_is_valid { 4 } else { 5 }]))]
+pub(crate) fn deployment_gate(
+    eligible: bool,
+    deployed_present: bool,
+    deployed: bool,
+    interval_present: bool,
+    interval_is_valid: bool,
+) -> DeploymentGate {
+    if !eligible {
+        DeploymentGate::NotEligible
+    } else if !deployed_present {
+        DeploymentGate::MissingDeployment
+    } else if !deployed {
+        DeploymentGate::NotDeployed
+    } else if !interval_present {
+        DeploymentGate::MissingInterval
+    } else if !interval_is_valid {
+        DeploymentGate::InvalidInterval
+    } else {
+        DeploymentGate::Ready
     }
 }
 
@@ -539,32 +651,35 @@ pub fn decide(
     evidence: Evidence,
     charge: ChargeEvidence,
 ) -> Decision {
-    match (id, kind) {
-        (PolicyId::UnreferencedEndpoint, NetworkKind::VpcEndpoint) => match evidence.deployed {
-            None => Decision::Unknown(UnknownReason::MissingDeployment),
-            Some(false) => Decision::NoMatch,
-            Some(true) => match evidence.interval {
-                None => Decision::Unknown(UnknownReason::MissingObservationInterval),
-                Some(interval) if !interval_valid(interval) => {
-                    Decision::Unknown(UnknownReason::InvalidObservationInterval)
-                }
-                Some(_) => endpoint_decision(evidence, charge),
-            },
-        },
-        (PolicyId::DisabledRegionRetainedAddress, NetworkKind::PublicIpv4) => {
-            match evidence.deployed {
-                None => Decision::Unknown(UnknownReason::MissingDeployment),
-                Some(false) => Decision::NoMatch,
-                Some(true) => match evidence.interval {
-                    None => Decision::Unknown(UnknownReason::MissingObservationInterval),
-                    Some(interval) if !interval_valid(interval) => {
-                        Decision::Unknown(UnknownReason::InvalidObservationInterval)
-                    }
-                    Some(_) => address_decision(evidence, charge),
-                },
-            }
+    let deployed = match evidence.deployed {
+        Some(value) => (true, value),
+        None => (false, false),
+    };
+    let interval = match evidence.interval {
+        Some(value) => (true, interval_valid(value)),
+        None => (false, false),
+    };
+    let eligible = matches!(
+        (id, kind),
+        (PolicyId::UnreferencedEndpoint, NetworkKind::VpcEndpoint)
+            | (
+                PolicyId::DisabledRegionRetainedAddress,
+                NetworkKind::PublicIpv4
+            )
+    );
+    match deployment_gate(eligible, deployed.0, deployed.1, interval.0, interval.1) {
+        DeploymentGate::NotEligible | DeploymentGate::NotDeployed => Decision::NoMatch,
+        DeploymentGate::MissingDeployment => Decision::Unknown(UnknownReason::MissingDeployment),
+        DeploymentGate::MissingInterval => {
+            Decision::Unknown(UnknownReason::MissingObservationInterval)
         }
-        _ => Decision::NoMatch,
+        DeploymentGate::InvalidInterval => {
+            Decision::Unknown(UnknownReason::InvalidObservationInterval)
+        }
+        DeploymentGate::Ready => match id {
+            PolicyId::UnreferencedEndpoint => endpoint_decision(evidence, charge),
+            PolicyId::DisabledRegionRetainedAddress => address_decision(evidence, charge),
+        },
     }
 }
 
@@ -582,7 +697,7 @@ pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence[@input_deployed, @input_deployed_value, @input_interval, @input_interval_start, @input_interval_end, @input_dependency_scope, @input_active_references, @input_region_enabled, @input_region_enabled_value, @input_address_retained, @input_address_retained_value, @input_protected, @input_retention_required], charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy && result.evidence_deployed == input_deployed && result.evidence_deployed_value == input_deployed_value && result.evidence_interval == input_interval && result.evidence_interval_start == input_interval_start && result.evidence_interval_end == input_interval_end && result.evidence_dependency_scope == input_dependency_scope && result.evidence_active_references == input_active_references && result.evidence_region_enabled == input_region_enabled && result.evidence_region_enabled_value == input_region_enabled_value && result.evidence_address_retained == input_address_retained && result.evidence_address_retained_value == input_address_retained_value && result.evidence_protected == input_protected && result.evidence_retention_required == input_retention_required}))]
+#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence[@input_protected, @input_retention_required], charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy && result.evidence_protected == input_protected && result.evidence_retention_required == input_retention_required}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.id == id

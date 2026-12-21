@@ -4,6 +4,38 @@
 mod wnetwork07;
 
 #[flux::sig(fn() -> bool[true])]
+pub fn deployment_gate_witnesses_missing_and_invalid_inputs() -> bool {
+    wnetwork07::deployment_gate(false, false, false, false, false)
+        == wnetwork07::DeploymentGate::NotEligible
+        && wnetwork07::deployment_gate(true, false, false, false, false)
+            == wnetwork07::DeploymentGate::MissingDeployment
+        && wnetwork07::deployment_gate(true, true, false, false, false)
+            == wnetwork07::DeploymentGate::NotDeployed
+        && wnetwork07::deployment_gate(true, true, true, false, false)
+            == wnetwork07::DeploymentGate::MissingInterval
+        && wnetwork07::deployment_gate(true, true, true, true, false)
+            == wnetwork07::DeploymentGate::InvalidInterval
+        && wnetwork07::deployment_gate(true, true, true, true, true)
+            == wnetwork07::DeploymentGate::Ready
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn endpoint_scope_gate_preserves_missing_and_active_evidence() -> bool {
+    wnetwork07::endpoint_scope_gate(false, u64::MAX) == 0
+        && wnetwork07::endpoint_scope_gate(true, 0) == 2
+        && wnetwork07::endpoint_scope_gate(true, 1) == 1
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn address_evidence_gate_preserves_missing_and_no_match_evidence() -> bool {
+    wnetwork07::address_evidence_gate(false, true, true, true) == 0
+        && wnetwork07::address_evidence_gate(true, true, false, true) == 1
+        && wnetwork07::address_evidence_gate(true, false, false, true) == 2
+        && wnetwork07::address_evidence_gate(true, false, true, false) == 3
+        && wnetwork07::address_evidence_gate(true, false, true, true) == 4
+}
+
+#[flux::sig(fn() -> bool[true])]
 pub fn exact_threshold_is_priced() -> bool {
     let amount = 100;
     let threshold = 100;

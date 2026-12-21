@@ -851,7 +851,8 @@ fn deployed_finding<'a>(id: PolicyId, resource: &'a ResourceKey, period: u64) ->
 
 #[test]
 fn production_batch_publishes_network_assessments_into_the_live_report() {
-    let price_index = index(true);
+    let index_builder = index;
+    let price_index = index_builder(true);
     let account = AccountId::parse("123456789012").expect("fixture account");
     let region = Region::parse(REGION).expect("fixture region");
     let endpoint_resource = ResourceKey {
@@ -994,7 +995,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         (address_input, address_view),
     ];
     let mismatched = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(endpoint_input, address_view)],
@@ -1003,7 +1004,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         mismatched,
         Err(ReportPublicationError::FindingBinding)
     ));
-    let valid = assess_and_publish_batch(&index, &view, &safe_report, &valid_rows)
+    let valid = assess_and_publish_batch(&price_index, &view, &safe_report, &valid_rows)
         .expect("production batch publishes into report");
     assert_eq!(valid.network.assessments.len(), 2);
     assert_eq!(valid.network.total_savings_minor, 1_080);
@@ -1069,7 +1070,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..endpoint_input
     };
     let rejected_after_valid_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[
@@ -1096,7 +1097,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
     assert!(!rejected_after_valid_report.savings_csv.contains("7.2"));
 
     let rejected_endpoint_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(rejected_endpoint, endpoint_view)],
@@ -1126,7 +1127,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..endpoint_input
     };
     let interval_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(missing_interval, endpoint_view)],
@@ -1153,7 +1154,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let region_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(missing_region, address_view)],
@@ -1180,7 +1181,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let address_conflict_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[
@@ -1207,7 +1208,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
     assert!(!address_conflict_report.savings_csv.contains("3.6"));
 
     let address_recovered_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[
@@ -1245,7 +1246,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let retention_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(missing_retention, address_view)],
@@ -1272,7 +1273,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let enabled_address_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(enabled_address, address_view)],
@@ -1301,7 +1302,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..endpoint_input
     };
     let active_endpoint_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(active_endpoint, endpoint_view)],
@@ -1328,7 +1329,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..endpoint_input
     };
     let protected_endpoint_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(protected_endpoint, endpoint_view)],
@@ -1362,7 +1363,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let protected_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(protected_address, address_view)],
@@ -1396,7 +1397,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
         ..address_input
     };
     let retention_locked_report = assess_and_publish_batch(
-        &index,
+        &price_index,
         &view,
         &safe_report,
         &[(retention_locked_address, address_view)],
@@ -1422,7 +1423,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
             .contains("123456789012,3.6,USD,monthly,known\r\n")
     );
 
-    let no_rate_index = super::index(false);
+    let no_rate_index = index_builder(false);
     let unpriced_report = assess_and_publish_batch(
         &no_rate_index,
         &view,
