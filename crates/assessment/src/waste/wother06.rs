@@ -43,9 +43,12 @@ use vstd::prelude::*;
 mod flux_core;
 
 wother_codes! {
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CheckId {
+    #[cfg_attr(flux, flux::variant(CheckId[0]))]
     UnusedMqBroker,
+    #[cfg_attr(flux, flux::variant(CheckId[1]))]
     IdleDocumentDbCluster,
 }
 
@@ -265,7 +268,8 @@ pub const fn rules() -> &'static [Rule; 2] {
     CheckId::UnusedMqBroker => value == 0,
     CheckId::IdleDocumentDbCluster => value >= 0 && value <= DOCDB_IDLE_THRESHOLD_MILLI,
 },))]
-fn signal_is_idle_for_check(check: CheckId, value: i64) -> bool {
+#[cfg_attr(flux, flux::sig(fn(check: CheckId[@code], value: i64) -> bool[if code == 0 { value == 0 } else { value >= 0 && value <= 1_000 }]))]
+pub(crate) fn signal_is_idle_for_check(check: CheckId, value: i64) -> bool {
     match check {
         CheckId::UnusedMqBroker => flux_core::mq_signal_is_idle(value),
         CheckId::IdleDocumentDbCluster => flux_core::docdb_signal_is_idle(value),
@@ -337,21 +341,21 @@ impl CheckId {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 #[path = "wother06_observation.rs"]
 pub mod observation;
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 #[path = "wother06_projection.rs"]
 pub mod projection;
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum FactBuildError {
     Envelope,
     Field,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 impl std::fmt::Display for FactBuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
@@ -362,10 +366,10 @@ impl std::fmt::Display for FactBuildError {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 impl std::error::Error for FactBuildError {}
 
-#[cfg(not(inventory_verus))]
+#[cfg(not(any(inventory_verus, flux)))]
 impl From<crate::evidence::fact::FactError> for FactBuildError {
     fn from(error: crate::evidence::fact::FactError) -> Self {
         match error {
@@ -375,9 +379,9 @@ impl From<crate::evidence::fact::FactError> for FactBuildError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(flux)))]
 #[path = "wother06_consumer_tests.rs"]
 mod consumer_tests;
-#[cfg(test)]
+#[cfg(all(test, not(flux)))]
 #[path = "wother06_tests.rs"]
 mod tests;

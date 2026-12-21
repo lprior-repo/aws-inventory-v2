@@ -1,12 +1,12 @@
-use super::{CheckId, Classification, Evidence, FactBuildError, NotAssessedReason, classify};
+use super::{classify, CheckId, Classification, Evidence, FactBuildError, NotAssessedReason};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, FindingLog, ReasonCode,
 };
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
-    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
-    encode_savings_csv,
+    encode_savings_csv, BillingPeriod, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput,
 };
 use crate::report::redaction::ShareSafeReport;
 

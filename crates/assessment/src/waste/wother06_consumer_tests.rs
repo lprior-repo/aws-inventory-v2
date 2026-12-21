@@ -1,8 +1,8 @@
 use super::*;
 use crate::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, SavingsProjectionError, encode_savings_csv, rows,
+    encode_savings_csv, rows, BillingPeriod, SavingsProjectionError, SAVINGS_CSV_HEADER,
 };
-use crate::report::redaction::{RedactionPolicy, share_view};
+use crate::report::redaction::{share_view, RedactionPolicy};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 
@@ -441,8 +441,8 @@ fn unknown_scope_rejects_publication_then_recovers() -> Result<(), Box<dyn Error
 }
 
 #[test]
-fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers()
--> Result<(), Box<dyn Error>> {
+fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers(
+) -> Result<(), Box<dyn Error>> {
     let key = cluster_key()?;
     let (provenance, observations, start) = proven_daily_series(DOCDB, &key, 1)?;
     let mut active_observations = observations.clone();
@@ -665,8 +665,8 @@ fn savings_csv_valid_rejected_recovered() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn protected_resource_keeps_unpriced_report_but_blocks_cleanup_guidance()
--> Result<(), Box<dyn Error>> {
+fn protected_resource_keeps_unpriced_report_but_blocks_cleanup_guidance(
+) -> Result<(), Box<dyn Error>> {
     let (key, mut evidence, finding, _) = accepted_mq_publication()?;
     evidence.protected = true;
     assert_eq!(super::cleanup_guidance(MQ, &evidence), None);
@@ -821,11 +821,7 @@ fn docdb_missing_interval_after_success_rejects_then_recovers() -> Result<(), Bo
         SAVINGS_CSV_HEADER,
     );
     assert!(matches!(
-        projection::encode_current_savings_csv(
-            &view,
-            &safe_report,
-            &[candidate, missing_interval],
-        ),
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, missing_interval],),
         Err(projection::CurrentProjectionError::ConflictingObservation),
     ));
     assert_eq!(

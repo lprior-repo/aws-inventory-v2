@@ -1,4 +1,4 @@
-use super::{CheckId, Evidence, ResourceKind, Signal, SignalUnit, rule_for};
+use super::{rule_for, CheckId, Evidence, ResourceKind, Signal, SignalUnit};
 use crate::evidence::fact::{Eligibility, EvidenceContext, EvidenceReference, ResourceScope};
 use crate::evidence::meter::{
     MetricUnit, ResourceEligibility as MeterEligibility, SampleOrigin, SeriesProvenance,
@@ -117,7 +117,9 @@ fn maximum_daily_value(
             let expected_last = window_start_ms
                 .checked_add(LOOKBACK_MS - DAY_MS)
                 .ok_or(ObservationError::InvalidWindow)?;
-            if observations.first().is_some_and(|first| first.day_start_ms == window_start_ms)
+            if observations
+                .first()
+                .is_some_and(|first| first.day_start_ms == window_start_ms)
                 && last_day == expected_last
             {
                 Ok(max_value)
@@ -241,7 +243,6 @@ fn validate_daily_series(
     Ok(())
 }
 
-
 fn valid_metric_request(
     provenance: &SeriesProvenance,
     window_start_ms: u64,
@@ -263,10 +264,7 @@ fn observation_context(
 ) -> Result<EvidenceContext, ObservationError> {
     match (&provenance.scope, &provenance.eligibility) {
         (crate::evidence::meter::ResourceScope::Known { .. }, MeterEligibility::Eligible) => {
-            EvidenceContext::known(
-                Eligibility::Eligible,
-                format!("aws/{account}").as_bytes(),
-            )
+            EvidenceContext::known(Eligibility::Eligible, format!("aws/{account}").as_bytes())
         }
         (
             crate::evidence::meter::ResourceScope::Unknown { .. },
@@ -289,7 +287,8 @@ fn provenance_for_daily_series<'a>(
     let window_end_ms = window_start_ms
         .checked_add(LOOKBACK_MS)
         .ok_or(ObservationError::InvalidWindow)?;
-    let request_valid = valid_metric_request(provenance, window_start_ms, window_end_ms, observed_at_ms);
+    let request_valid =
+        valid_metric_request(provenance, window_start_ms, window_end_ms, observed_at_ms);
     if period == 0
         || window_start_ms == 0
         || window_start_ms % DAY_MS != 0

@@ -115,6 +115,7 @@ Classify(input) ==
 IntakeClassify(input) ==
     IF input.meter_source # Metric(input.check)
         \/ input.meter_unit # Rule(input.check).unit
+        \/ input.ev.metric # Rule(input.check).metric
     THEN "rejected-invalid-meter"
     ELSE Classify(input)
 
@@ -209,6 +210,12 @@ IntakeRejectsBadMeterBeforeClassification ==
     /\ Savings(BadMeterInput) = "none"
     /\ Result(BadMeterInput).finding_coverage = "other"
     /\ Result(BadMeterInput).finding_reason = "other"
+    /\ MqWrongMetricInput.ev.metric # Rule(MqWrongMetricInput.check).metric
+    /\ Classify(MqWrongMetricInput) = "not-assessed-wrong-signal"
+    /\ IntakeClassify(MqWrongMetricInput) = "rejected-invalid-meter"
+    /\ Savings(MqWrongMetricInput) = "none"
+    /\ Result(MqWrongMetricInput).finding_coverage = "other"
+    /\ Result(MqWrongMetricInput).finding_reason = "other"
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -327,8 +334,10 @@ EdgeWitness ==
     /\ call = CallLimit
     /\ Len(history) = 4
     /\ history[1].classification = "finding-unpriced"
-    /\ history[2].classification = "not-assessed-wrong-signal"
+    /\ history[2].classification = "rejected-invalid-meter"
+    /\ history[2].input.ev.metric # Metric(history[2].input.check)
     /\ history[2].savings = "none"
+    /\ history[2].coverage = "unknown"
     /\ history[3].classification = "rejected-invalid-meter"
     /\ history[3].input.meter_source # Metric(history[3].input.check)
     /\ history[3].savings = "none"

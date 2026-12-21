@@ -1,9 +1,9 @@
 use super::observation;
 use super::projection;
-use super::projection::{ObservationProvenance, SUBJECT_DOCDB, SUBJECT_MQ, finding_for};
+use super::projection::{finding_for, ObservationProvenance, SUBJECT_DOCDB, SUBJECT_MQ};
 use super::{
-    CheckId, Classification, Evidence, MetricId, NotAssessedReason, RULES, ResourceKind,
-    Signal, SignalUnit, classify, rule_for,
+    classify, rule_for, CheckId, Classification, Evidence, MetricId, NotAssessedReason,
+    ResourceKind, Signal, SignalUnit, RULES,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
@@ -30,8 +30,12 @@ fn ev(kind: ResourceKind, signal: Signal, unit: SignalUnit, max: Option<i64>) ->
         signal,
         unit,
         metric: match (kind, signal) {
-            (ResourceKind::AmazonMqBroker, Signal::Connections) => MetricId::AmazonMqCurrentConnectionsMaximum,
-            (ResourceKind::DocumentDbCluster, Signal::CpuPercent) => MetricId::DocumentDbCpuUtilizationMaximum,
+            (ResourceKind::AmazonMqBroker, Signal::Connections) => {
+                MetricId::AmazonMqCurrentConnectionsMaximum
+            }
+            (ResourceKind::DocumentDbCluster, Signal::CpuPercent) => {
+                MetricId::DocumentDbCpuUtilizationMaximum
+            }
             _ => rule_for(MQ).metric,
         },
         observed_days: 30,
@@ -211,7 +215,14 @@ fn assert_rejected_metric_ids(
         provenance.source_id = (*wrong_metric).to_owned();
         assert!(matches!(
             observation::evidence_from_daily_series(
-                check, provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false,
+                check,
+                provenance,
+                resource.clone(),
+                PERIOD,
+                start,
+                OBSERVED_AT_MS,
+                1000,
+                false,
                 observations,
             ),
             Err(observation::ObservationError::InvalidMeterEvidence),
@@ -229,7 +240,15 @@ fn recovered_metric_finding(
 ) -> Result<Finding, Box<dyn Error>> {
     provenance.source_id = expected_metric.to_owned();
     let (evidence, source) = observation::evidence_from_daily_series(
-        check, provenance, resource, PERIOD, start, OBSERVED_AT_MS, 1000, false, observations,
+        check,
+        provenance,
+        resource,
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        observations,
     )?;
     assert_eq!(classify(check, evidence), Classification::FindingUnpriced);
     finding_for(check, check_subject(check), &evidence, source)?
@@ -247,8 +266,17 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
     let resource = broker_key()?;
     let (mut provenance, observations, start) = proven_daily_series(MQ, &resource, 0)?;
     assert!(observation::evidence_from_daily_series(
-        MQ, &provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
-    ).is_ok());
+        MQ,
+        &provenance,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
+    )
+    .is_ok());
     assert_wrong_metric_unit_rejected(MQ, &provenance, &resource, start, &observations);
     assert_rejected_metric_ids(
         MQ,
@@ -271,7 +299,10 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
         "cloudwatch:AWS/AmazonMQ:CurrentConnectionsCount:Maximum",
     )?;
     assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
-    assert_eq!(finding.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(
+        finding.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
     assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
 
     let docdb_resource = cluster_key()?;
@@ -298,25 +329,48 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
 }
 
 #[test]
-fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold() -> Result<(), Box<dyn Error>> {
+fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold(
+) -> Result<(), Box<dyn Error>> {
     let key = cluster_key()?;
     let (provenance, mut observations, start) = proven_daily_series(DOCDB, &key, 1)?;
     for observation in &mut observations {
         observation.value_milli = 1000;
     }
     let (at_threshold, _) = observation::evidence_from_daily_series(
-        DOCDB, &provenance, key.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+        DOCDB,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
     )?;
     assert_eq!(at_threshold.max_value, Some(1000));
-    assert_eq!(classify(DOCDB, at_threshold), Classification::FindingUnpriced);
+    assert_eq!(
+        classify(DOCDB, at_threshold),
+        Classification::FindingUnpriced
+    );
     for observation in &mut observations {
         observation.value_milli = 1001;
     }
     let (above_threshold, _) = observation::evidence_from_daily_series(
-        DOCDB, &provenance, key, PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+        DOCDB,
+        &provenance,
+        key,
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
     )?;
     assert_eq!(above_threshold.max_value, Some(1001));
-    assert_eq!(classify(DOCDB, above_threshold), Classification::NotEligible);
+    assert_eq!(
+        classify(DOCDB, above_threshold),
+        Classification::NotEligible
+    );
     Ok(())
 }
 
@@ -328,9 +382,20 @@ fn missing_day_finding(
 ) -> Result<Finding, Box<dyn Error>> {
     let missing_day = observations.get(..29).ok_or("short fixture")?;
     let (evidence, source) = observation::evidence_from_daily_series(
-        DOCDB, provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, missing_day,
+        DOCDB,
+        provenance,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        missing_day,
     )?;
-    assert_eq!(classify(DOCDB, evidence), Classification::NotAssessed(NotAssessedReason::MissingInterval));
+    assert_eq!(
+        classify(DOCDB, evidence),
+        Classification::NotAssessed(NotAssessedReason::MissingInterval)
+    );
     projection::not_assessed_finding(DOCDB, SUBJECT_DOCDB, &evidence, source)?
         .ok_or_else(|| "missing-interval finding absent".into())
 }
@@ -342,11 +407,24 @@ fn rejected_gap_finding(
     observations: &[observation::DailyMetricObservation],
 ) -> Result<Finding, Box<dyn Error>> {
     let mut skipped = observations.to_vec();
-    if skipped.len() > 20 { skipped.remove(20); }
+    if skipped.len() > 20 {
+        skipped.remove(20);
+    }
     let (evidence, source) = observation::evidence_from_daily_series(
-        DOCDB, provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &skipped,
+        DOCDB,
+        provenance,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &skipped,
     )?;
-    assert_eq!(classify(DOCDB, evidence), Classification::NotAssessed(NotAssessedReason::MissingInterval));
+    assert_eq!(
+        classify(DOCDB, evidence),
+        Classification::NotAssessed(NotAssessedReason::MissingInterval)
+    );
     projection::not_assessed_finding(DOCDB, SUBJECT_DOCDB, &evidence, source)?
         .ok_or_else(|| "skipped-interval finding absent".into())
 }
@@ -363,9 +441,20 @@ fn rejected_partial_series(
         evidence_id: "response/wother06-partial".to_owned(),
     };
     let (evidence, source) = observation::evidence_from_daily_series(
-        DOCDB, &partial, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, observations,
+        DOCDB,
+        &partial,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        observations,
     )?;
-    assert_eq!(classify(DOCDB, evidence), Classification::NotAssessed(NotAssessedReason::MissingInterval));
+    assert_eq!(
+        classify(DOCDB, evidence),
+        Classification::NotAssessed(NotAssessedReason::MissingInterval)
+    );
     projection::not_assessed_finding(DOCDB, SUBJECT_DOCDB, &evidence, source)?
         .ok_or_else(|| "partial-series finding absent".into())
 }
@@ -384,7 +473,14 @@ fn assert_wrong_metric_unit_rejected(
     };
     assert!(matches!(
         observation::evidence_from_daily_series(
-            check, &wrong, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false,
+            check,
+            &wrong,
+            resource.clone(),
+            PERIOD,
+            start,
+            OBSERVED_AT_MS,
+            1000,
+            false,
             observations,
         ),
         Err(observation::ObservationError::InvalidMeterEvidence),
@@ -398,9 +494,19 @@ fn active_docdb_series(
     observations: &[observation::DailyMetricObservation],
 ) -> Result<Evidence, Box<dyn Error>> {
     let mut active = observations.to_vec();
-    for observation in &mut active { observation.value_milli = 2_000; }
+    for observation in &mut active {
+        observation.value_milli = 2_000;
+    }
     let (evidence, _) = observation::evidence_from_daily_series(
-        DOCDB, provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, true, &active,
+        DOCDB,
+        provenance,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        true,
+        &active,
     )?;
     Ok(evidence)
 }
@@ -411,7 +517,14 @@ fn daily_metric_adapter_rejects_gaps_wrong_units_and_active_values() -> Result<(
     let (provenance, observations, start) = proven_daily_series(DOCDB, &resource, 1)?;
     assert_wrong_metric_unit_rejected(DOCDB, &provenance, &resource, start, &observations);
     let (valid, _) = observation::evidence_from_daily_series(
-        DOCDB, &provenance, resource.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, true,
+        DOCDB,
+        &provenance,
+        resource.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        true,
         &observations,
     )?;
     assert_eq!(classify(DOCDB, valid), Classification::FindingUnpriced);
@@ -430,7 +543,14 @@ fn daily_metric_adapter_rejects_gaps_wrong_units_and_active_values() -> Result<(
     out_of_order.swap(0, 1);
     assert!(matches!(
         observation::evidence_from_daily_series(
-            DOCDB, &provenance, resource, PERIOD, start, OBSERVED_AT_MS, 1000, false,
+            DOCDB,
+            &provenance,
+            resource,
+            PERIOD,
+            start,
+            OBSERVED_AT_MS,
+            1000,
+            false,
             &out_of_order,
         ),
         Err(observation::ObservationError::InvalidDay),
@@ -512,7 +632,10 @@ fn table_has_distinct_rules_and_never_permits_priced_amounts() {
     assert_eq!(RULES.len(), 2);
     assert_eq!(RULES.first().map(|rule| rule.id), Some(MQ));
     assert_eq!(RULES.get(1).map(|rule| rule.id), Some(DOCDB));
-    assert_ne!(RULES.first().map(|rule| rule.kind), RULES.get(1).map(|rule| rule.kind));
+    assert_ne!(
+        RULES.first().map(|rule| rule.kind),
+        RULES.get(1).map(|rule| rule.kind)
+    );
     assert_eq!(rule_for(MQ).idle_threshold_milli, 0);
     assert_eq!(rule_for(DOCDB).idle_threshold_milli, 1000);
     assert_eq!(rule_for(MQ).lookback_days, 30);
@@ -623,7 +746,9 @@ fn partial_window_finding() -> Result<Finding, Box<dyn Error>> {
     evidence.window_complete = false;
     evidence.observed_days = 29;
     let mut source = test_provenance(true, broker_key()?)?;
-    source.window_start_ms = source.window_start_ms.checked_add(86_400_000)
+    source.window_start_ms = source
+        .window_start_ms
+        .checked_add(86_400_000)
         .ok_or("partial window overflow")?;
     projection::not_assessed_finding(MQ, SUBJECT_MQ, &evidence, source)?
         .ok_or_else(|| "partial finding absent".into())
@@ -632,31 +757,54 @@ fn partial_window_finding() -> Result<Finding, Box<dyn Error>> {
 fn invalid_value_finding() -> Result<Finding, Box<dyn Error>> {
     let evidence = with_max(mq_idle(), Some(-1));
     projection::not_assessed_finding(
-        MQ, SUBJECT_MQ, &evidence, test_provenance(true, broker_key()?)?,
-    )?.ok_or_else(|| "invalid finding absent".into())
+        MQ,
+        SUBJECT_MQ,
+        &evidence,
+        test_provenance(true, broker_key()?)?,
+    )?
+    .ok_or_else(|| "invalid finding absent".into())
 }
 
 fn missing_signal_finding() -> Result<Finding, Box<dyn Error>> {
     let evidence = with_max(mq_idle(), None);
     projection::not_assessed_finding(
-        MQ, SUBJECT_MQ, &evidence, test_provenance(true, broker_key()?)?,
-    )?.ok_or_else(|| "missing-signal finding absent".into())
+        MQ,
+        SUBJECT_MQ,
+        &evidence,
+        test_provenance(true, broker_key()?)?,
+    )?
+    .ok_or_else(|| "missing-signal finding absent".into())
 }
 
 #[test]
 fn adverse_evidence_projects_unknown_not_zero() -> Result<(), Box<dyn Error>> {
     let unknown = missing_scope_finding()?;
     assert_eq!(unknown.envelope().amount_basis(), AmountBasis::Absent);
-    assert_eq!(unknown.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(
+        unknown.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
     assert_eq!(unknown.envelope().reason_code(), ReasonCode::FieldAbsent);
     let partial = partial_window_finding()?;
     assert_eq!(partial.envelope().coverage_class(), CoverageClass::Partial);
-    assert_eq!(partial.envelope().reason_code(), ReasonCode::PartialCoverage);
+    assert_eq!(
+        partial.envelope().reason_code(),
+        ReasonCode::PartialCoverage
+    );
     let unreadable = invalid_value_finding()?;
-    assert_eq!(unreadable.envelope().coverage_class(), CoverageClass::Unreadable);
-    assert_eq!(unreadable.envelope().reason_code(), ReasonCode::SourceUnreadable);
+    assert_eq!(
+        unreadable.envelope().coverage_class(),
+        CoverageClass::Unreadable
+    );
+    assert_eq!(
+        unreadable.envelope().reason_code(),
+        ReasonCode::SourceUnreadable
+    );
     let absent = missing_signal_finding()?;
-    assert_eq!(absent.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(
+        absent.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
     assert_eq!(absent.envelope().reason_code(), ReasonCode::FieldAbsent);
     for finding in [&unknown, &partial, &unreadable, &absent] {
         assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
@@ -671,19 +819,35 @@ fn adverse_evidence_rejects_wrong_identity_and_recovers() -> Result<(), Box<dyn 
     partial.observed_days = 29;
     assert_eq!(
         projection::not_assessed_finding(
-            MQ, SUBJECT_MQ, &partial, test_provenance(true, broker_key()?)?,
+            MQ,
+            SUBJECT_MQ,
+            &partial,
+            test_provenance(true, broker_key()?)?,
         ),
         Err(super::FactBuildError::Field),
     );
-    let wrong = ev(ResourceKind::DocumentDbCluster, Signal::Connections, SignalUnit::Count, None);
+    let wrong = ev(
+        ResourceKind::DocumentDbCluster,
+        Signal::Connections,
+        SignalUnit::Count,
+        None,
+    );
     assert_eq!(
         projection::not_assessed_finding(
-            MQ, SUBJECT_MQ, &wrong, test_provenance(true, cluster_key()?)?,
+            MQ,
+            SUBJECT_MQ,
+            &wrong,
+            test_provenance(true, cluster_key()?)?,
         )?,
         None,
     );
-    let valid = finding_for(MQ, SUBJECT_MQ, &mq_idle(), test_provenance(true, broker_key()?)?)?
-        .ok_or("valid finding missing")?;
+    let valid = finding_for(
+        MQ,
+        SUBJECT_MQ,
+        &mq_idle(),
+        test_provenance(true, broker_key()?)?,
+    )?
+    .ok_or("valid finding missing")?;
     assert_eq!(classify(MQ, mq_idle()), Classification::FindingUnpriced);
     assert_eq!(valid.rule_id(), MQ.as_str().as_bytes());
     assert_eq!(valid.envelope().amount_basis(), AmountBasis::Absent);
@@ -854,42 +1018,33 @@ fn finding_exists_exactly_for_flagged_classification() -> Result<(), Box<dyn Err
     );
     let mut scoped_out = mq_idle();
     scoped_out.scope_matches = false;
-    assert!(
-        finding_for(
-            MQ,
-            SUBJECT_MQ,
-            &mq_idle(),
-            test_provenance(true, broker_key()?)?
-        )
-        .is_some()
-    );
-    assert!(
-        finding_for(
-            DOCDB,
-            SUBJECT_DOCDB,
-            &docdb_idle(),
-            test_provenance(true, cluster_key()?)?
-        )
-        .is_some()
-    );
-    assert!(
-        finding_for(
-            MQ,
-            SUBJECT_MQ,
-            &active,
-            test_provenance(true, broker_key()?)?
-        )
-        .is_none()
-    );
-    assert!(
-        finding_for(
-            MQ,
-            SUBJECT_MQ,
-            &scoped_out,
-            test_provenance(true, broker_key()?)?
-        )
-        .is_none()
-    );
+    assert!(finding_for(
+        MQ,
+        SUBJECT_MQ,
+        &mq_idle(),
+        test_provenance(true, broker_key()?)?
+    )
+    .is_some());
+    assert!(finding_for(
+        DOCDB,
+        SUBJECT_DOCDB,
+        &docdb_idle(),
+        test_provenance(true, cluster_key()?)?
+    )
+    .is_some());
+    assert!(finding_for(
+        MQ,
+        SUBJECT_MQ,
+        &active,
+        test_provenance(true, broker_key()?)?
+    )
+    .is_none());
+    assert!(finding_for(
+        MQ,
+        SUBJECT_MQ,
+        &scoped_out,
+        test_provenance(true, broker_key()?)?
+    )
+    .is_none());
     Ok(())
 }
-
