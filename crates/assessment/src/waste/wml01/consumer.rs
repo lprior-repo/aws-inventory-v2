@@ -391,7 +391,7 @@ mod tests {
         let high_rate = super::super::decision::RateQuote::unbound(Some(2_000));
         let oversized_evidence = EndpointEvidence {
             invocations_per_minute: Some(5),
-            deployed_instances: Some(3),
+            deployed_instances: Some(2),
             ..evidence
         };
         let oversized_rejected = EndpointEvidence {
