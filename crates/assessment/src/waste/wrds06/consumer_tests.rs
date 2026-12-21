@@ -145,6 +145,7 @@ pub(super) fn fixture_with_peer(
 
 pub(super) fn evidence(check: CheckId, finding: FindingView<'_>) -> BoundRdsEvidence {
     BoundRdsEvidence::bind(
+        check,
         finding,
         super::RdsEvidence {
             lookback_hours: Some(720),

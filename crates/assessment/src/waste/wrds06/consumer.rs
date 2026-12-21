@@ -1,6 +1,7 @@
 //! Current-only RDS savings projection backed by exact managed-database offers.
 //! No finding, rate or resource identity is synthesized by this boundary.
 use crate::evidence::view::{AssessmentView, FindingView};
+use crate::ops::rds_cost::{RdsManagedDbEvidence, resolve_rds_managed_db};
 use crate::prices::p01::{Currency, Unit};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p07::{Deployment, ManagedDbQuery, price_managed_db};
@@ -19,6 +20,8 @@ pub enum SavingsProjectionError {
     NotCurrentFinding,
     #[error("finding rule or RDS resource kind does not match the selected check")]
     FindingRuleMismatch,
+    #[error("RDS observation is malformed or lacks retained active provenance")]
+    InvalidEvidenceBinding,
     #[error("savings projection has {actual} entries, max {max}")]
     TooManyRows { actual: usize, max: usize },
     #[error("conflicting duplicate evidence for the same RDS subject and check")]
@@ -37,24 +40,137 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
-/// Evidence bound to the selected finding's provenance. Production construction
-/// remains unavailable until an RDS adapter verifies the measurement contents,
-/// not only their provenance.
+/// RDS observations admitted from the current assessment and bound to the
+/// finding's actual inventory identity, retained provenance, and period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundRdsEvidence {
     evidence: super::RdsEvidence,
+    check: CheckId,
+    stable_id: crate::evidence::fact::StableId,
+    finding_period: u64,
+    observed_at_ms: u64,
+    price_binding_digest: Option<[u8; 32]>,
     deployed_resource_digest: [u8; 32],
     evidence_source_digest: [u8; 32],
     evidence_reference: crate::evidence::fact::EvidenceReference,
 }
 
 impl BoundRdsEvidence {
-    /// Test-fixture binding only; production callers need verified observations.
+    /// Bind observations and production-adapter offer evidence to an exact
+    /// active RDS finding in this view; the resolved quotes are checked again
+    /// when the projection is emitted.
+    pub fn from_finding(
+        view: &AssessmentView<'_>,
+        check: CheckId,
+        finding: FindingView<'_>,
+        evidence: super::RdsEvidence,
+        index: &PriceIndex,
+        price_evidence: CheckPriceEvidence<'_>,
+    ) -> Result<Self, SavingsProjectionError> {
+        if ordinal(view, finding).is_none() {
+            return Err(SavingsProjectionError::NotCurrentFinding);
+        }
+        let entry = finding.finding();
+        let provenance = entry.selected_provenance();
+        let observed_at_ms = entry.envelope().observed_at_ms();
+        let reference = provenance.evidence_reference();
+        if entry.rule_id() != check.finding_rule_id()
+            || finding.resource().kind.as_str() != "AWS::RDS::DBInstance"
+            || entry.subject_key() != finding.resource().id.as_str().as_bytes()
+        {
+            return Err(SavingsProjectionError::FindingRuleMismatch);
+        }
+        if entry.period() == 0
+            || observed_at_ms == 0
+            || !evidence_scope_matches(provenance.observation().context().scope(), finding)
+            || provenance.source().is_empty()
+            || provenance.observation().context().eligibility()
+                != crate::evidence::fact::Eligibility::Eligible
+            || provenance.observation().coverage_class()
+                != crate::evidence::fact::CoverageClass::Fresh
+            || provenance.observation().observed_at_ms() != observed_at_ms
+            || reference.as_bytes().iter().all(|byte| *byte == 0)
+            || entry.provenance().iter().enumerate().any(|(index, prior)| {
+                entry.provenance()[..index]
+                    .iter()
+                    .any(|seen| seen.evidence_reference() == prior.evidence_reference())
+            })
+            || evidence.lookback_hours.is_some_and(|hours| hours <= 0)
+            || evidence.observed_running_hours.is_some_and(|hours| {
+                hours < 0 || evidence.lookback_hours.is_none_or(|window| hours > window)
+            })
+            || !entry
+                .provenance()
+                .iter()
+                .any(|retained| retained == provenance)
+        {
+            return Err(SavingsProjectionError::InvalidEvidenceBinding);
+        }
+        let lookback = evidence
+            .lookback_hours
+            .ok_or(SavingsProjectionError::InvalidEvidenceBinding)?;
+        let queries = resolve_price_queries(check, finding, price_evidence)?;
+        let (base, adverse, current) = match check {
+            CheckId::ExtendedSupportPremium => {
+                if !same_workload(queries.base, queries.adverse) {
+                    return Err(SavingsProjectionError::InvalidPriceQuery);
+                }
+                (
+                    Some(hourly_micros(index, finding, queries.base, lookback)?),
+                    Some(hourly_micros(index, finding, queries.adverse, lookback)?),
+                    None,
+                )
+            }
+            CheckId::PreviousGenerationDelta => {
+                if !same_workload(queries.adverse, queries.current) {
+                    return Err(SavingsProjectionError::InvalidPriceQuery);
+                }
+                (
+                    None,
+                    Some(hourly_micros(index, finding, queries.adverse, lookback)?),
+                    Some(hourly_micros(index, finding, queries.current, lookback)?),
+                )
+            }
+        };
+        let price_binding_digest = price_binding_digest(
+            check,
+            index,
+            queries,
+            ClassRates {
+                base_rate_per_hour: base,
+                premium_rate_per_hour: adverse,
+                previous_rate_per_hour: adverse,
+                current_rate_per_hour: current,
+            },
+        );
+        Ok(Self {
+            evidence,
+            check,
+            stable_id: entry.stable_id(),
+            finding_period: entry.period(),
+            observed_at_ms,
+            price_binding_digest: Some(price_binding_digest),
+            deployed_resource_digest: *finding.resource().digest().as_bytes(),
+            evidence_source_digest: sha2::Sha256::digest(entry.evidence_source()).into(),
+            evidence_reference: reference,
+        })
+    }
+
+    /// Test-fixture binding for focused internal policy tests.
     #[cfg(test)]
-    pub(super) fn bind(finding: FindingView<'_>, evidence: super::RdsEvidence) -> Self {
+    pub(super) fn bind(
+        check: CheckId,
+        finding: FindingView<'_>,
+        evidence: super::RdsEvidence,
+    ) -> Self {
         let provenance = finding.finding().selected_provenance();
         Self {
             evidence,
+            check,
+            stable_id: finding.stable_id(),
+            finding_period: finding.finding().period(),
+            observed_at_ms: finding.finding().envelope().observed_at_ms(),
+            price_binding_digest: None,
             deployed_resource_digest: *finding.resource().digest().as_bytes(),
             evidence_source_digest: sha2::Sha256::digest(finding.finding().evidence_source())
                 .into(),
@@ -63,7 +179,68 @@ impl BoundRdsEvidence {
     }
 }
 
+fn evidence_scope_matches(
+    scope: crate::evidence::fact::ResourceScope,
+    finding: FindingView<'_>,
+) -> bool {
+    let crate::evidence::fact::ResourceScope::Known(scope) = scope else {
+        return false;
+    };
+    scope
+        .as_bytes()
+        .strip_prefix(b"aws/")
+        .is_some_and(|account| account == finding.resource().account.as_str().as_bytes())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckPriceEvidence<'a> {
+    /// Ordinary instance offer used to verify the premium base context.
+    pub base: Option<RdsManagedDbEvidence<'a>>,
+    /// Premium component or currently paid previous-generation offer.
+    pub adverse: RdsManagedDbEvidence<'a>,
+    /// Current-generation comparison offer.
+    pub current: Option<RdsManagedDbEvidence<'a>>,
+}
+
+fn resolve_price_evidence<'a>(
+    finding: FindingView<'_>,
+    evidence: RdsManagedDbEvidence<'a>,
+) -> Result<ManagedDbQuery<'a>, SavingsProjectionError> {
+    if evidence.resource != finding.resource() {
+        return Err(SavingsProjectionError::InvalidPriceQuery);
+    }
+    resolve_rds_managed_db(evidence).map_err(|_| SavingsProjectionError::InvalidPriceQuery)
+}
+
+fn resolve_price_queries<'a>(
+    check: CheckId,
+    finding: FindingView<'_>,
+    evidence: CheckPriceEvidence<'a>,
+) -> Result<CheckPriceQueries<'a>, SavingsProjectionError> {
+    let base = evidence
+        .base
+        .map(|binding| resolve_price_evidence(finding, binding))
+        .transpose()?;
+    let adverse = resolve_price_evidence(finding, evidence.adverse)?;
+    let current = evidence
+        .current
+        .map(|binding| resolve_price_evidence(finding, binding))
+        .transpose()?;
+    match (check, base, current) {
+        (CheckId::ExtendedSupportPremium, Some(base), None) => Ok(CheckPriceQueries {
+            base,
+            adverse,
+            current: adverse,
+        }),
+        (CheckId::PreviousGenerationDelta, None, Some(current)) => Ok(CheckPriceQueries {
+            base: adverse,
+            adverse,
+            current,
+        }),
+        _ => Err(SavingsProjectionError::InvalidPriceQuery),
+    }
+}
+
 pub struct CheckPriceQueries<'a> {
     /// Ordinary instance rate required to establish the base context of a
     /// premium finding. Used only for `ExtendedSupportPremium`.
@@ -150,7 +327,9 @@ fn hourly_micros(
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
     let observed = observed_instant(finding)?.date();
-    if query.at.date() > observed {
+    let quote_date = query.at.date();
+    let quote_period = u64::from(quote_date.year()) * 100 + u64::from(quote_date.month().number());
+    if quote_date > observed || quote_period != finding.finding().period() {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
     let quote = price_managed_db(index, query).map_err(|_| SavingsProjectionError::Unpriced)?;
@@ -189,6 +368,45 @@ fn hourly_micros(
         return Err(SavingsProjectionError::Unpriced);
     }
     Ok(per_instance_rate)
+}
+
+fn price_binding_digest(
+    check: CheckId,
+    index: &PriceIndex,
+    queries: CheckPriceQueries<'_>,
+    rates: ClassRates,
+) -> [u8; 32] {
+    let mut digest = sha2::Sha256::new();
+    digest.update(check.as_str().as_bytes());
+    digest.update(index.source_sha256());
+    for query in [queries.base, queries.adverse, queries.current] {
+        digest.update(query.engine.indexed().as_bytes());
+        digest.update(query.deployment.indexed().as_bytes());
+        digest.update(query.region.as_str().as_bytes());
+        digest.update(query.sku.as_bytes());
+        digest.update(query.dimension_code.as_bytes());
+        digest.update(query.cores.to_be_bytes());
+        digest.update(query.support_start_seconds.to_be_bytes());
+        digest.update(query.support_end_seconds.to_be_bytes());
+        digest.update(query.at.date().year().to_be_bytes());
+        digest.update(query.at.date().month().number().to_be_bytes());
+        digest.update(query.at.date().day().to_be_bytes());
+    }
+    for rate in [
+        rates.base_rate_per_hour,
+        rates.premium_rate_per_hour,
+        rates.previous_rate_per_hour,
+        rates.current_rate_per_hour,
+    ] {
+        match rate {
+            Some(value) => {
+                digest.update([1]);
+                digest.update(value.to_be_bytes());
+            }
+            None => digest.update([0]),
+        }
+    }
+    digest.finalize().into()
 }
 
 fn amount_text(amount: i128) -> Result<String, SavingsProjectionError> {
@@ -248,7 +466,11 @@ pub fn project_savings_row(
     }
     let provenance = finding.finding().selected_provenance();
     let source_digest: [u8; 32] = sha2::Sha256::digest(finding.finding().evidence_source()).into();
-    if evidence.evidence_source_digest != source_digest
+    if evidence.check != check
+        || evidence.stable_id != finding.stable_id()
+        || evidence.finding_period != finding.finding().period()
+        || evidence.observed_at_ms != finding.finding().envelope().observed_at_ms()
+        || evidence.evidence_source_digest != source_digest
         || evidence.evidence_reference != provenance.evidence_reference()
     {
         return Err(SavingsProjectionError::FindingRuleMismatch);
@@ -325,6 +547,12 @@ pub fn project_savings_row(
         previous_rate_per_hour: adverse,
         current_rate_per_hour: current,
     };
+    if evidence
+        .price_binding_digest
+        .is_some_and(|binding| binding != price_binding_digest(check, index, queries, rates))
+    {
+        return Err(SavingsProjectionError::FindingRuleMismatch);
+    }
     let result = super::classify(check, evidence, rates, threshold);
     let Classification::Priced { monthly_savings } = result else {
         return Err(SavingsProjectionError::NotPriced(result));
