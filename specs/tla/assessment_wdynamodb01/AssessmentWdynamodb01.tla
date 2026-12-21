@@ -21,22 +21,37 @@ TableResource == [account |-> "123456789012", region |-> "us-east-1",
                   kind |-> "AWS::DynamoDB::Table", id |-> "tb-0abc1234"]
 IndexResource == [account |-> "123456789012", region |-> "us-east-1",
                   kind |-> "AWS::DynamoDB::Table", id |-> "ix-0abc1234"]
+TableEv(observations, lookback, reads, cuh, age) ==
+    [kind |-> "table", mode |-> "provisioned", observations |-> observations,
+     lookback |-> lookback, reads |-> reads, table_reads |-> 0,
+     qty |-> cuh, age |-> age]
+IndexEv(observations, lookback, index_reads, table_reads, cuh, age) ==
+    [kind |-> "index", mode |-> "provisioned", observations |-> observations,
+     lookback |-> lookback, reads |-> index_reads,
+     table_reads |-> table_reads, qty |-> cuh, age |-> age]
+\* Abstract content commitment; the Rust implementation hashes these fields.
+EvidenceRef(ev) == [evidence |-> ev]
 TableBinding == [resource |-> TableResource, source |-> "cur://dynamodb",
-                 period |-> 19, evidence_ref |-> "ref-table-31",
+                 period |-> 19,
+                 evidence_ref |-> EvidenceRef(TableEv(TRUE, 336, 0, 100, 45)),
                  stable_id |-> "stable-table-v1"]
 IndexBinding == [resource |-> IndexResource, source |-> "cur://dynamodb",
-                 period |-> 20, evidence_ref |-> "ref-index-32",
+                 period |-> 20,
+                 evidence_ref |-> EvidenceRef(IndexEv(TRUE, 336, 0, 500, 200, 45)),
                  stable_id |-> "stable-index-v1"]
 NoBinding == [resource |-> [account |-> "none", region |-> "none",
                             kind |-> "none", id |-> "none"],
               source |-> "none", period |-> 0, evidence_ref |-> "none",
               stable_id |-> "none"]
-ExpectedBinding(check) ==
-    IF check = "idle-provisioned-table" THEN TableBinding ELSE IndexBinding
+ExpectedBinding(check, evidence) ==
+    IF check = "idle-provisioned-table"
+    THEN [TableBinding EXCEPT !.evidence_ref = |-> EvidenceRef(evidence)]
+    ELSE [IndexBinding EXCEPT !.evidence_ref = |-> EvidenceRef(evidence)]
 BoundInput(ev, rates, check, binding) ==
     [ev |-> ev, rates |-> rates, check |-> check, policy |-> Policy,
      binding |-> binding]
-Input(ev, rates, check) == BoundInput(ev, rates, check, ExpectedBinding(check))
+Input(ev, rates, check) ==
+    BoundInput(ev, rates, check, ExpectedBinding(check, ev))
 
 FullResourceMatches(left, right) ==
     /\ left.account = right.account
@@ -59,14 +74,7 @@ BindingShapeValid(binding) ==
     /\ binding.evidence_ref # ""
     /\ binding.stable_id # ""
 
-TableEv(observations, lookback, reads, cuh, age) ==
-    [kind |-> "table", mode |-> "provisioned", observations |-> observations,
-     lookback |-> lookback, reads |-> reads, table_reads |-> 0,
-     qty |-> cuh, age |-> age]
-IndexEv(observations, lookback, index_reads, table_reads, cuh, age) ==
-    [kind |-> "index", mode |-> "provisioned", observations |-> observations,
-     lookback |-> lookback, reads |-> index_reads,
-     table_reads |-> table_reads, qty |-> cuh, age |-> age]
+
 
 TablePriced == Input(TableEv(TRUE, 336, 0, 100, 45), FullRates,
                      "idle-provisioned-table")
@@ -106,8 +114,11 @@ IndexOnDemand ==
           FullRates, "unused-secondary-index")
 IndexRunning == Input(IndexEv(TRUE, 336, 7, 500, 200, 45), FullRates,
                       "unused-secondary-index")
-IndexNoTableObs == Input(
+IndexInvalidTableReads == Input(
     [IndexEv(TRUE, 336, 0, 500, 200, 45) EXCEPT !.table_reads = |-> -1],
+    FullRates, "unused-secondary-index")
+IndexMissingTableObs == Input(
+    [IndexEv(TRUE, 336, 0, 500, 200, 45) EXCEPT !.table_reads = |-> "missing"],
     FullRates, "unused-secondary-index")
 IndexTableIdle == Input(IndexEv(TRUE, 336, 0, 0, 200, 45), FullRates,
                         "unused-secondary-index")
@@ -167,7 +178,8 @@ BindingCalls ==
 AllInputs == {TablePriced, IndexPriced, TableBoundary, TableBelow, TableAbove,
               TableNoRate, TableInvalidQty, TableActiveReads, TableYoung,
               TableNoObs, TableShortLookback, TableNoLookback, TableOnDemand, IndexOnDemand,
-              IndexRunning, IndexNoTableObs, IndexTableIdle, IndexYoung}
+              IndexRunning, IndexInvalidTableReads, IndexMissingTableObs,
+              IndexTableIdle, IndexYoung}
              \cup BindingAdverseInputs
 
 MonthlyCost(input) == input.ev.qty * input.rates.rate
@@ -204,7 +216,11 @@ Signal(input) ==
          THEN "not-assessed"
          ELSE IF input.ev.lookback < input.policy.min_lookback_hours
          THEN "not-assessed"
-         ELSE IF input.ev.reads < 0 \/ input.ev.table_reads < 0
+         ELSE IF input.ev.table_reads = "missing"
+         THEN "not-assessed"
+         ELSE IF input.ev.reads < 0
+                  \/ (IF input.ev.table_reads = "missing" THEN FALSE
+                      ELSE input.ev.table_reads < 0)
          THEN "not-assessed"
          ELSE IF input.ev.reads > input.policy.idle_read_threshold
          THEN "not-eligible"
@@ -222,35 +238,53 @@ EvidenceValid(input) ==
     /\ input.policy.savings_threshold >= 0
     /\ BindingShapeValid(input.binding)
 
-Classify(input) ==
-    IF Signal(input) = "not-assessed" THEN "not-assessed"
+InvalidQuantity(input) ==
+    \/ input.ev.age < 0
+    \/ input.ev.qty < 0
+    \/ input.ev.reads < 0
+    \/ (IF input.ev.lookback = "missing" THEN FALSE
+        ELSE input.ev.lookback < 0)
+    \/ (IF input.ev.table_reads = "missing" THEN FALSE
+        ELSE input.ev.table_reads < 0)
+
+PublicBindingMatches(input) ==
+    FullBindingMatches(input.binding, ExpectedBinding(input.check, input.ev))
+
+RawClassify(input) ==
+    IF InvalidQuantity(input) THEN "not-assessed"
+    ELSE IF Signal(input) = "not-assessed" THEN "not-assessed"
     ELSE IF Signal(input) = "not-eligible" THEN "not-eligible"
     ELSE IF ~EvidenceValid(input) THEN "not-assessed"
-    ELSE IF ~FullBindingMatches(input.binding, ExpectedBinding(input.check)) THEN "not-assessed"
     ELSE IF ~QuoteValid(input) THEN "not-assessed"
     ELSE IF input.ev.age < input.policy.retention_days THEN "not-eligible"
     ELSE IF MonthlyCost(input) <= 0 THEN "below-threshold"
     ELSE IF MonthlyCost(input) < input.policy.savings_threshold THEN "below-threshold"
     ELSE "priced"
 
-Reason(input) ==
-    IF Classify(input) = "not-assessed"
-    THEN IF Signal(input) = "not-assessed"
+RawReason(input) ==
+    IF RawClassify(input) = "not-assessed"
+    THEN IF InvalidQuantity(input) THEN "invalid-quantity"
+         ELSE IF Signal(input) = "not-assessed"
          THEN IF ~input.ev.observations THEN "missing-observation"
+              ELSE IF input.ev.lookback = "missing" THEN "missing-lookback"
+              ELSE IF input.check = "unused-secondary-index"
+                       /\ input.ev.table_reads = "missing"
+              THEN "missing-table-observation"
               ELSE IF ~QuoteValid(input) THEN "missing-rate"
-              ELSE IF input.ev.lookback = "missing"
-              THEN "missing-lookback"
               ELSE IF input.ev.lookback < input.policy.min_lookback_hours
               THEN "invalid-observation"
               ELSE "invalid-observation"
-         ELSE IF ~EvidenceValid(input)
-         THEN "invalid-evidence"
-         ELSE IF ~FullBindingMatches(input.binding, ExpectedBinding(input.check))
-         THEN "invalid-binding"
+         ELSE IF ~EvidenceValid(input) THEN "invalid-evidence"
          ELSE "missing-rate"
-    ELSE IF Classify(input) = "below-threshold" THEN "below-threshold"
-    ELSE IF Classify(input) = "not-eligible" THEN "not-eligible"
+    ELSE IF RawClassify(input) = "below-threshold" THEN "below-threshold"
+    ELSE IF RawClassify(input) = "not-eligible" THEN "not-eligible"
     ELSE "priced"
+
+Classify(input) ==
+    IF ~PublicBindingMatches(input) THEN "not-assessed" ELSE RawClassify(input)
+
+Reason(input) ==
+    IF ~PublicBindingMatches(input) THEN "invalid-binding" ELSE RawReason(input)
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN MonthlyCost(input) ELSE 0
 
@@ -271,7 +305,7 @@ Calls ==
            <<TablePriced, TableNoRate, TableWrongUnit, TableWrongCurrency,
               TableWrongDate, TablePriced, TableNoObs, TableShortLookback,
              TableNoLookback, TablePriced, TableInvalidQty, TableActiveReads,
-             IndexRunning, IndexNoTableObs,
+             IndexRunning, IndexInvalidTableReads,
              TableOnDemand, IndexTableIdle>>
       [] Scenario = "binding" -> BindingCalls
       [] Scenario = "ondemand" -> <<IndexOnDemand>>
@@ -367,6 +401,7 @@ NotAssessedHasNoSavings ==
     /\ Reason(TableNoObs) = "missing-observation"
     /\ PricedSavings(TableNoObs) = 0
     /\ Classify(TableInvalidQty) = "not-assessed"
+    /\ Reason(TableInvalidQty) = "invalid-quantity"
     /\ PricedSavings(TableInvalidQty) = 0
     /\ Classify(TableShortLookback) = "not-assessed"
     /\ Reason(TableShortLookback) = "invalid-observation"
@@ -374,15 +409,19 @@ NotAssessedHasNoSavings ==
     /\ Classify(TableNoLookback) = "not-assessed"
     /\ Reason(TableNoLookback) = "missing-lookback"
     /\ PricedSavings(TableNoLookback) = 0
-    /\ Classify(IndexNoTableObs) = "not-assessed"
-    /\ PricedSavings(IndexNoTableObs) = 0
+    /\ Classify(IndexInvalidTableReads) = "not-assessed"
+    /\ Reason(IndexInvalidTableReads) = "invalid-quantity"
+    /\ PricedSavings(IndexInvalidTableReads) = 0
+    /\ Classify(IndexMissingTableObs) = "not-assessed"
+    /\ Reason(IndexMissingTableObs) = "missing-table-observation"
+    /\ PricedSavings(IndexMissingTableObs) = 0
 
 BindingIdentityIsolated ==
     /\ FullBindingMatches(TablePriced.binding, TableBinding)
     /\ FullBindingMatches(IndexPriced.binding, IndexBinding)
     /\ \A input \in BindingAdverseInputs :
         /\ EvidenceValid(input)
-        /\ ~FullBindingMatches(input.binding, ExpectedBinding(input.check))
+        /\ ~PublicBindingMatches(input)
         /\ Classify(input) = "not-assessed"
         /\ Reason(input) = "invalid-binding"
         /\ PricedSavings(input) = 0
@@ -474,11 +513,12 @@ FailureWitness ==
     /\ history[10].savings = 100
     /\ publication_history[10] = <<Publication(TablePriced)>>
     /\ history[11].classification = "not-assessed"
+    /\ history[11].reason = "invalid-quantity"
     /\ history[11].savings = 0
     /\ history[12].classification = "not-eligible"
     /\ history[13].classification = "not-eligible"
     /\ history[14].classification = "not-assessed"
-    /\ history[14].reason = "invalid-observation"
+    /\ history[14].reason = "invalid-quantity"
     /\ history[14].savings = 0
     /\ history[15].classification = "not-eligible"
     /\ history[16].classification = "not-eligible"
@@ -525,8 +565,7 @@ BindingWitness ==
         /\ history[i].savings = 0
         /\ history[i].binding = BindingCalls[i].binding
         /\ EvidenceValid(BindingCalls[i])
-        /\ ~FullBindingMatches(history[i].binding,
-                              ExpectedBinding(BindingCalls[i].check))
+        /\ ~PublicBindingMatches(BindingCalls[i])
     /\ public_result = history[Len(history)]
     /\ consumer_result = history[Len(history)]
     /\ publication = <<>>
