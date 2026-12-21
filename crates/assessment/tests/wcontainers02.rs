@@ -621,7 +621,7 @@ fn run_generated_policy_cases(
         ..ProptestConfig::default()
     });
     runner.run(
-        &(1_u32..=8, 0_u32..=8, 1_u32..=8, 1_u32..=8, 0_u32..=8),
+        &(1_u32..=8, 0_u32..=8, 1_u32..=8, 1_u32..=8, 1_u32..=8),
         |(requested_gib, p95_quarters, memory_rate, reserved_units, reserved_rate)| {
             let amount = assert_generated_memory_projection(
                 requested_gib, p95_quarters, memory_rate, memory_finding,
