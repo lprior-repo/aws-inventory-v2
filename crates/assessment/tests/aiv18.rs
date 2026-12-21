@@ -997,6 +997,95 @@ fn actual_path_publication_rejects_edge_and_selected_endpoint_mismatches_then_re
 }
 
 #[test]
+fn public_path_selection_rejects_fabricated_negative_and_incomplete_results()
+-> Result<(), Box<dyn Error>> {
+    let nodes = [key("a")?, key("b")?, key("c")?];
+    let evidence = ["inventory-record-a"];
+    let edges = [
+        verified_edge(endpoint("a")?, endpoint("b")?, "attached-to", &evidence)?,
+        verified_edge(endpoint("b")?, endpoint("c")?, "runs-on", &evidence)?,
+    ];
+    let connected = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
+
+    for fabricated in [
+        PathSearch::NoKnownPath {
+            coverage: SnapshotCoverage::Complete,
+        },
+        PathSearch::Paths {
+            coverage: SnapshotCoverage::Complete,
+            paths: vec![],
+            unresolved: vec![],
+        },
+        PathSearch::Truncated {
+            coverage: SnapshotCoverage::Complete,
+            bound: PathBound::Depth,
+            paths: vec![],
+            unresolved: vec![],
+        },
+        PathSearch::Unknown {
+            coverage: SnapshotCoverage::Complete,
+            unresolved: vec![],
+        },
+        PathSearch::NoKnownPath {
+            coverage: SnapshotCoverage::Partial,
+        },
+        PathSearch::Truncated {
+            coverage: SnapshotCoverage::Complete,
+            bound: PathBound::Results,
+            paths: vec![],
+            unresolved: vec![],
+        },
+    ] {
+        let selection = HtmlPathSelection::from_search(
+            &connected,
+            node(&nodes, 0)?,
+            node(&nodes, 2)?,
+            fabricated,
+        )?;
+        expect(
+            matches!(
+                render_path_panel(&selection),
+                Err(HtmlPathRenderError::InvalidPath)
+            ),
+            "fabricated negative or incomplete result must not hide a graph route",
+        )?;
+    }
+
+    let disconnected = graph(&nodes, &[], SnapshotCoverage::Complete)?;
+    let legitimate_no_route = disconnected.explain_paths(
+        node(&nodes, 0)?,
+        node(&nodes, 2)?,
+        PathLimits::DEFAULT,
+    )?;
+    expect(
+        matches!(
+            &legitimate_no_route,
+            PathSearch::NoKnownPath {
+                coverage: SnapshotCoverage::Complete
+            }
+        ),
+        "disconnected complete graph must retain legitimate negative result",
+    )?;
+    let no_route_selection = HtmlPathSelection::from_search(
+        &disconnected,
+        node(&nodes, 0)?,
+        node(&nodes, 2)?,
+        legitimate_no_route,
+    )?;
+    expect(
+        render_path_panel(&no_route_selection)?.contains("class=\"path-status no-known-path\""),
+        "legitimate no-route result must remain publishable",
+    )?;
+
+    let recovered = select_for_test(&connected, Some(node(&nodes, 0)?), Some(node(&nodes, 2)?))?;
+    expect(
+        render_path_panel(&recovered)?.contains("class=\"path-status known-path\""),
+        "canonical search must recover and publish the actual route",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Result<(), Box<dyn Error>>
 {
     let nodes = [key("a")?, key("b")?];

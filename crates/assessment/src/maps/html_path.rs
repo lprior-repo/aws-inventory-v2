@@ -23,6 +23,7 @@ pub enum PathEndpoint {
 pub struct HtmlPathSelection<'a> {
     graph: &'a CanonicalGraph<'a>,
     outcome: SelectionOutcome<'a>,
+    result_matches_search: bool,
 }
 
 #[derive(Debug)]
@@ -69,6 +70,8 @@ impl<'a> HtmlPathSelection<'a> {
     ) -> Result<Self, PathError> {
         let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
         let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
+        let authoritative = graph.explain_paths(source, target, super::path::PathLimits::DEFAULT)?;
+        let result_matches_search = result == authoritative;
         Ok(Self {
             graph,
             outcome: SelectionOutcome::Explained {
@@ -76,6 +79,7 @@ impl<'a> HtmlPathSelection<'a> {
                 target,
                 result,
             },
+            result_matches_search,
         })
     }
 }
@@ -115,16 +119,26 @@ pub fn select_path<'a>(
         decision::SelectionDecision::MissingSource => Ok(HtmlPathSelection {
             graph,
             outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Source),
+            result_matches_search: true,
         }),
         decision::SelectionDecision::MissingTarget => Ok(HtmlPathSelection {
             graph,
             outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Target),
+            result_matches_search: true,
         }),
         decision::SelectionDecision::Ready => {
             let source = source.ok_or(PathError::SourceMissing)?;
             let target = target.ok_or(PathError::TargetMissing)?;
             let result = graph.explain_paths(source, target, limits)?;
-            HtmlPathSelection::from_search(graph, source, target, result)
+            Ok(HtmlPathSelection {
+                graph,
+                outcome: SelectionOutcome::Explained {
+                    source,
+                    target,
+                    result,
+                },
+                result_matches_search: true,
+            })
         }
     }
 }
@@ -194,8 +208,19 @@ fn render_panel(
     output: &mut impl FmtWrite,
     selection: &HtmlPathSelection<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    if let SelectionOutcome::Explained { result, .. } = &selection.outcome {
-        validate_result_graph(selection.graph(), result)?;
+    if let SelectionOutcome::Explained {
+        source,
+        target,
+        result,
+    } = &selection.outcome
+    {
+        validate_result_graph(
+            selection.graph(),
+            source,
+            target,
+            result,
+            selection.result_matches_search,
+        )?;
     }
     output
         .write_str(PANEL_START)
@@ -227,7 +252,11 @@ fn edge_belongs_to_graph(graph: &CanonicalGraph<'_>, edge: &ReferenceOutcome<'_>
 fn validate_result_graph(
     graph: &CanonicalGraph<'_>,
     result: &PathSearch<'_>,
+    result_matches_search: bool,
 ) -> Result<(), HtmlPathRenderError> {
+    if !result_matches_search {
+        return Err(HtmlPathRenderError::InvalidPath);
+    }
     for path in result.paths() {
         for edge in path.edges() {
             if !edge_belongs_to_graph(graph, edge) {
