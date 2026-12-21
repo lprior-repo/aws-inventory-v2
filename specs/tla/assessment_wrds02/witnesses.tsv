@@ -1,3 +1,4 @@
+# Adverse scenario reaches NotReachedFailure violation after unbound scalar and quote scope/date/resource/currency/unit rejection, then priced recovery.
 AssessmentWrds02_happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWrds02_adverse.expect-violation.cfg	14	Failure witness covers unbound scalar and quote scope/date/resource/currency/unit rejection followed by valid priced recovery.
+AssessmentWrds02_adverse.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWrds02_boundary.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
