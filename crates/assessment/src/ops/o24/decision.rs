@@ -103,11 +103,12 @@ pub(crate) fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end:
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(julian_day: i64, second_of_day: i64) -> Option<i64[86_400 * julian_day + second_of_day]>[
-    i64::MIN as int <= julian_day as int * 86_400
-        && julian_day as int * 86_400 <= i64::MAX as int
-        && i64::MIN as int <= julian_day as int * 86_400 + second_of_day as int
-        && julian_day as int * 86_400 + second_of_day as int <= i64::MAX as int
+#[cfg_attr(flux, flux::sig(fn(julian_day: i64, second_of_day: i64) -> Option<i64>[
+    result matches Some(value) ==> value == julian_day * 86_400 + second_of_day
+        && result matches Some(_) <==> (-9_223_372_036_854_775_808 <= julian_day * 86_400
+            && julian_day * 86_400 <= 9_223_372_036_854_775_807
+            && -9_223_372_036_854_775_808 <= julian_day * 86_400 + second_of_day
+            && julian_day * 86_400 + second_of_day <= 9_223_372_036_854_775_807)
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

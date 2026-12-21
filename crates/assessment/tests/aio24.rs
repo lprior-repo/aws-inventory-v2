@@ -44,16 +44,6 @@ macro_rules! check_eq {
     }};
 }
 
-macro_rules! check_ne {
-    ($left:expr, $right:expr $(,)?) => {{
-        let left = &$left;
-        let right = &$right;
-        if left == right {
-            return Err(format!("assertion failed: `(left != right)`\n both: `{:?}`", left).into());
-        }
-    }};
-}
-
 #[path = "aio24/version_lookup.rs"]
 mod version_lookup;
 

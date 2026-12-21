@@ -88,9 +88,12 @@ fn main() {
 #[cfg_attr(flux, flux::sig(fn(
     julian_day: i64,
     second_of_day: i64
-) -> Option<i64[86_400 * julian_day + second_of_day]>[
-    i64::MIN as int <= julian_day as int * 86_400 + second_of_day as int
-        && julian_day as int * 86_400 + second_of_day as int <= i64::MAX as int
+) -> Option<i64>[
+    result matches Some(value) ==> value == julian_day * 86_400 + second_of_day
+        && result matches Some(_) <==> (-9_223_372_036_854_775_808 <= julian_day * 86_400
+            && julian_day * 86_400 <= 9_223_372_036_854_775_807
+            && -9_223_372_036_854_775_808 <= julian_day * 86_400 + second_of_day
+            && julian_day * 86_400 + second_of_day <= 9_223_372_036_854_775_807)
 ]))]
 fn instant_contract(julian_day: i64, second_of_day: i64) -> Option<i64> {
     flux_production_decision::instant_key(julian_day, second_of_day)
@@ -146,35 +149,25 @@ fn enrollment_gate_contract(state: production_decision::EnrollmentState) -> (gat
 }
 
 fn main() {
-    assert(enrollment_disposition_contract(production_decision::EnrollmentState::Enrolled)
-        == production_decision::EnrollmentDisposition::Eligible);
-    assert(enrollment_disposition_contract(production_decision::EnrollmentState::NotEnrolled)
-        == production_decision::EnrollmentDisposition::NotEligible);
-    assert(enrollment_disposition_contract(production_decision::EnrollmentState::Unknown)
-        == production_decision::EnrollmentDisposition::ConditionalOnly);
-    assert(enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
-        == production_decision::EnrollmentGate::Eligible);
-    assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
-        == production_decision::EnrollmentGate::NotEligible);
-    assert(enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
-        != production_decision::EnrollmentGate::Eligible);
-    assert(enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
-        == production_decision::EnrollmentGate::ConditionalOnly);
-    assert(enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
-        != production_decision::EnrollmentGate::Eligible);
+    let enrolled = enrollment_disposition_contract(production_decision::EnrollmentState::Enrolled);
+    let not_enrolled = enrollment_disposition_contract(
+        production_decision::EnrollmentState::NotEnrolled,
+    );
+    let unknown = enrollment_disposition_contract(production_decision::EnrollmentState::Unknown);
+    assert(enrolled == production_decision::EnrollmentDisposition::Eligible);
+    assert(not_enrolled == production_decision::EnrollmentDisposition::NotEligible);
+    assert(unknown == production_decision::EnrollmentDisposition::ConditionalOnly);
 
-    assert((enrollment_gate_contract(production_decision::EnrollmentState::Enrolled)
-        == production_decision::EnrollmentGate::Eligible) == (
-    production_decision::EnrollmentState::Enrolled
-        == production_decision::EnrollmentState::Enrolled));
-    assert((enrollment_gate_contract(production_decision::EnrollmentState::NotEnrolled)
-        == production_decision::EnrollmentGate::Eligible) == (
-    production_decision::EnrollmentState::NotEnrolled
-        == production_decision::EnrollmentState::Enrolled));
-    assert((enrollment_gate_contract(production_decision::EnrollmentState::Unknown)
-        == production_decision::EnrollmentGate::Eligible) == (
-    production_decision::EnrollmentState::Unknown
-        == production_decision::EnrollmentState::Enrolled));
+    let enrolled_gate = enrollment_gate_contract(production_decision::EnrollmentState::Enrolled);
+    let not_enrolled_gate = enrollment_gate_contract(
+        production_decision::EnrollmentState::NotEnrolled,
+    );
+    let unknown_gate = enrollment_gate_contract(production_decision::EnrollmentState::Unknown);
+    assert(enrolled_gate == production_decision::EnrollmentGate::Eligible);
+    assert(not_enrolled_gate == production_decision::EnrollmentGate::NotEligible);
+    assert(not_enrolled_gate != production_decision::EnrollmentGate::Eligible);
+    assert(unknown_gate == production_decision::EnrollmentGate::ConditionalOnly);
+    assert(unknown_gate != production_decision::EnrollmentGate::Eligible);
 
     let published_evidence_dates = rate_evidence_dates_contract(20261217, 20260301);
     assert(published_evidence_dates.0 == 20261217);
