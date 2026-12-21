@@ -252,9 +252,9 @@ enum ContainersAssessmentState {
 impl ContainersAssessment {
     pub(super) fn total_state(&self) -> Option<(&[ContainersResult], &[ContainersResult])> {
         match &self.state {
-            ContainersAssessmentState::Total { items, publication, .. } => {
-                Some((items, publication))
-            }
+            ContainersAssessmentState::Total {
+                items, publication, ..
+            } => Some((items, publication)),
             ContainersAssessmentState::Overflow { .. } => None,
         }
     }
@@ -440,6 +440,9 @@ fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
     }
 }
 
+#[path = "wcontainers06/flux_core.rs"]
+mod flux_core;
+
 /// Classify one subject against one check. Returns `NotEligible` when the kind,
 /// protection or retention lookback does not match, `NotAssessed` when required
 /// evidence is missing or invalid, otherwise the threshold comparison decides.
@@ -447,6 +450,10 @@ fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     classify_model(check, ev, policy, rates, result),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(check: CheckId, ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
+)]
 pub fn classify(
     check: CheckId,
     ev: ContainersEvidence,
@@ -485,18 +492,30 @@ pub fn classify(
         ev.memory_observed,
     ensures classify_model(CheckId::UnderutilizedEcsMemory, ev, policy, rates, result),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
+)]
 fn classify_memory(
     ev: ContainersEvidence,
     policy: ContainersPolicy,
     rates: ContainersRates,
 ) -> Classification {
-    if ev.provisioned_memory_mib < 0 || ev.observed_memory_mib < 0 {
+    if !flux_core::quantity_is_valid(ev.provisioned_memory_mib)
+        || !flux_core::quantity_is_valid(ev.observed_memory_mib)
+    {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if policy.memory_threshold < 0 {
+    if !flux_core::threshold_is_valid(policy.memory_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    let quantity = ev.provisioned_memory_mib - ev.observed_memory_mib;
+    let quantity = match flux_core::reclaimable_memory_mib(
+        ev.provisioned_memory_mib,
+        ev.observed_memory_mib,
+    ) {
+        Some(quantity) => quantity,
+        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
     priced_gate(
         quantity,
         rates.memory_per_mib_month,
@@ -515,18 +534,27 @@ fn classify_memory(
         ev.tasks_observed,
     ensures classify_model(CheckId::ExcessDesiredMinimum, ev, policy, rates, result),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
+)]
 fn classify_desired(
     ev: ContainersEvidence,
     policy: ContainersPolicy,
     rates: ContainersRates,
 ) -> Classification {
-    if ev.desired_count < 0 || ev.observed_peak_tasks < 0 {
+    if !flux_core::quantity_is_valid(ev.desired_count)
+        || !flux_core::quantity_is_valid(ev.observed_peak_tasks)
+    {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if policy.desired_threshold < 0 {
+    if !flux_core::threshold_is_valid(policy.desired_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    let quantity = ev.desired_count - ev.observed_peak_tasks;
+    let quantity = match flux_core::excess_tasks(ev.desired_count, ev.observed_peak_tasks) {
+        Some(quantity) => quantity,
+        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
     priced_gate(
         quantity,
         rates.task_per_task_month,
@@ -538,18 +566,25 @@ fn classify_desired(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     priced_gate_model(quantity as int, rate_model(rate), threshold as int, result),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(quantity: i128, rate: Option<i128>, threshold: i128) -> Classification)
+)]
 fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classification {
-    if quantity < 0 {
+    if !flux_core::quantity_is_valid(quantity) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let rate = match rate {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
-        Some(rate) => rate,
+    let rate_state = match rate {
+        None => (flux_core::rate_status(false, true), None),
+        Some(rate) => (flux_core::rate_status(true, rate >= 0), Some(rate)),
     };
-    if rate < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    let monthly_cost = match quantity.checked_mul(rate) {
+    let rate = match rate_state {
+        (0, None) => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+        (1, Some(_)) => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        (2, Some(rate)) => rate,
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+    };
+    let monthly_cost = match flux_core::monthly_cost(quantity, rate) {
         Some(cost) => cost,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -563,10 +598,15 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     threshold_model(cost as int, threshold as int, result),
 ))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(cost: i128, threshold: i128) -> Classification)
+)]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    let savings = flux_core::savings_at_gate(cost, threshold);
+    if savings > 0 {
         Classification::Priced {
-            monthly_savings: cost,
+            monthly_savings: savings,
         }
     } else {
         Classification::BelowThreshold { monthly_cost: cost }
@@ -728,8 +768,8 @@ pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
 pub mod bridge;
 #[cfg(not(inventory_verus))]
 pub use bridge::{
-    containers_savings_report, BatchProjectionError, ContainersSavingsReport,
-    UnknownScopeContainersFinding, UnpricedContainersFinding,
+    BatchProjectionError, ContainersSavingsReport, UnknownScopeContainersFinding,
+    UnpricedContainersFinding, containers_savings_report,
 };
 
 #[cfg(all(test, not(inventory_verus)))]
