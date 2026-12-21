@@ -367,7 +367,8 @@ fn price(request: Request, scaled_usd_per_hour: i128) -> Result<ProductionPrice,
         },
         request_region(request)?,
         date,
-    )?)
+    )
+    .map_err(|reason| std::io::Error::other(format!("price fixture rejected: {reason:?}")))?)
 }
 fn parsed_price(request: Request, amount: &str) -> Result<ProductionPrice, Box<dyn Error>> {
     let sku = match request.check {
@@ -377,13 +378,11 @@ fn parsed_price(request: Request, amount: &str) -> Result<ProductionPrice, Box<d
     let index = price_index(request, amount)?;
     let date = ProductionPriceDate::new(2026, 12, 19)
         .ok_or_else(|| std::io::Error::other("valid price date fixture rejected"))?;
-    Ok(resolve_price(
-        request,
-        &index,
-        sku,
-        request_region(request)?,
-        date,
-    )?)
+    Ok(
+        resolve_price(request, &index, sku, request_region(request)?, date).map_err(|reason| {
+            std::io::Error::other(format!("price fixture rejected: {reason:?}"))
+        })?,
+    )
 }
 
 fn amount(assessment: Assessment) -> Option<i128> {
@@ -1328,7 +1327,7 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         "Hrs",
         "3",
         "USD",
-    );
+    )?;
     assert_eq!(
         resolve_price(request, &reserved_only, TARGET_SKU, REGION, date),
         Err(UnpricedReason::PriceRejected)
@@ -1359,7 +1358,8 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         Err(UnpricedReason::PriceDateMismatch)
     );
 
-    let resolved = resolve_price(request, &index, TARGET_SKU, REGION, date)?;
+    let resolved = resolve_price(request, &index, TARGET_SKU, REGION, date)
+        .map_err(|reason| std::io::Error::other(format!("price fixture rejected: {reason:?}")))?;
     assert_eq!(amount(consume(request, Some(resolved))), Some(72 * SCALE));
     let reserved_only = offer_index_with_term(
         REGION,
@@ -1369,7 +1369,7 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
         "Hrs",
         "3",
         "USD",
-    );
+    )?;
     assert_eq!(
         resolve_price(request, &reserved_only, TARGET_SKU, REGION, date),
         Err(UnpricedReason::PriceRejected)
@@ -1378,7 +1378,9 @@ fn production_price_resolution_rejects_sku_region_currency_and_date_then_recover
     let reservation = capacity(24 * SCALE);
     let reservation_index = price_index(reservation, "0.5")?;
     let reservation_price =
-        resolve_price(reservation, &reservation_index, CAPACITY_SKU, REGION, date)?;
+        resolve_price(reservation, &reservation_index, CAPACITY_SKU, REGION, date).map_err(
+            |reason| std::io::Error::other(format!("price fixture rejected: {reason:?}")),
+        )?;
     assert_eq!(
         amount(consume(reservation, Some(reservation_price))),
         Some(12 * SCALE)
