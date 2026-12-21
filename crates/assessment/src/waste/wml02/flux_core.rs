@@ -85,7 +85,14 @@ pub(crate) fn monthly_spend_usd_micros(scaled_amount: i128) -> i128 {
 #[cfg_attr(flux, flux::sig(fn(
     scaled_amount: i128,
     scaled_usage: i128,
-) -> Option<i128{v: v > 0 && v * scaled_usage == scaled_amount * 1000000}))]
+) -> Option<i128{v: v > 0 && v * scaled_usage == scaled_amount * 1000000}[
+    scaled_amount > 0 && scaled_usage > 0
+        && scaled_amount <= i128::MAX / 1000000
+        && i128::MIN <= scaled_amount * 1000000
+        && scaled_amount * 1000000 <= i128::MAX
+        && (scaled_amount * 1000000) % scaled_usage == 0
+        && (scaled_amount * 1000000) / scaled_usage > 0
+]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() ==> result.unwrap() as int * scaled_usage as int
