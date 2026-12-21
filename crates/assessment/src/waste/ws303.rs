@@ -26,7 +26,7 @@ use vstd::prelude::*;
 // The pure core is one executable implementation under Cargo and Verus. The
 
 #[path = "ws303/flux_core.rs"]
-mod flux_core;
+mod ws303_arithmetic;
 
 // specifications below describe its checked i128 operations; they do not
 // replace it with unbounded arithmetic.
@@ -494,7 +494,7 @@ fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
     if delta > 0 && delta >= threshold { 0 } else { 1 }
 ]))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if flux_core::positive_savings_at_threshold(delta, threshold) {
+    if ws303_arithmetic::positive_savings_at_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -519,7 +519,7 @@ fn version_signal_flagged(
 ) -> Result<Option<i128>, NotAssessedReason> {
     match evidence.noncurrent_version_count {
         None => Err(NotAssessedReason::MissingSignal),
-        Some(count) if !flux_core::at_or_above(count, count_threshold) => Ok(None),
+        Some(count) if !ws303_arithmetic::at_or_above(count, count_threshold) => Ok(None),
         Some(count) => Ok(Some(count)),
     }
 }
@@ -530,7 +530,7 @@ fn version_signal_flagged(
     result == version_savings(bytes_gib, rate),
 ))]
 fn checked_version_savings(bytes_gib: i128, rate: i128) -> Result<i128, NotAssessedReason> {
-    match flux_core::checked_product(bytes_gib, rate) {
+    match ws303_arithmetic::checked_product(bytes_gib, rate) {
         Some(savings) => Ok(savings),
         None => Err(NotAssessedReason::ArithmeticOverflow),
     }
@@ -546,7 +546,7 @@ fn checked_cold_savings(
     standard_rate: i128,
     cold_rate: i128,
 ) -> Result<i128, NotAssessedReason> {
-    match flux_core::checked_cold_delta(bytes_gib, standard_rate, cold_rate) {
+    match ws303_arithmetic::checked_cold_delta(bytes_gib, standard_rate, cold_rate) {
         Some(delta) => Ok(delta),
         None => Err(NotAssessedReason::ArithmeticOverflow),
     }
@@ -665,7 +665,7 @@ pub fn classify_cold_standard_objects(
     {
         return Classification::NotAssessed(NotAssessedReason::MissingSignal);
     }
-    if !flux_core::at_or_above(days, days_threshold) {
+    if !ws303_arithmetic::at_or_above(days, days_threshold) {
         return Classification::BelowThreshold { signal: days };
     }
     match evidence.has_cold_transition_rule {
