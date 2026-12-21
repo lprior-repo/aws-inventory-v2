@@ -1051,6 +1051,131 @@ mod bridge_tests {
         }
     }
 
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config {
+            cases: 24,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0xC06_2026),
+            ..proptest::test_runner::Config::default()
+        })]
+
+        #[test]
+        fn bounded_ecs_arithmetic_and_duplicate_inputs_preserve_public_id_rows(
+            memory_mib in 1i128..=64,
+            excess_tasks in 1i128..=8,
+            duplicate_count in 1usize..=4,
+        ) {
+            let memory = memory_input("svc-1", memory_mib);
+            let mut desired = desired_input("svc-1", excess_tasks);
+            desired.evidence.age_days = 30;
+
+            let expected_memory = if memory_mib >= 10 {
+                Classification::Priced { monthly_savings: memory_mib }
+            } else {
+                Classification::BelowThreshold { monthly_cost: memory_mib }
+            };
+            let desired_cost = excess_tasks * 10;
+            let expected_desired = if desired_cost >= 20 {
+                Classification::Priced { monthly_savings: desired_cost }
+            } else {
+                Classification::BelowThreshold { monthly_cost: desired_cost }
+            };
+
+            let mut resolved_inputs = Vec::with_capacity(duplicate_count * 2);
+            for _ in 0..duplicate_count {
+                resolved_inputs.push(memory.clone());
+                resolved_inputs.push(desired.clone());
+            }
+            let classified = assess_containers(&request(
+                resolved_inputs,
+                ContainersRates::resolved(1, 10),
+            ));
+            proptest::prop_assert_eq!(classified.items().len(), 2);
+            let memory_result = classified
+                .items()
+                .iter()
+                .find(|item| item.check == CheckId::UnderutilizedEcsMemory)
+                .expect("one memory result");
+            let desired_result = classified
+                .items()
+                .iter()
+                .find(|item| item.check == CheckId::ExcessDesiredMinimum)
+                .expect("one desired-minimum result");
+            proptest::prop_assert_eq!(memory_result.classification, expected_memory);
+            proptest::prop_assert_eq!(desired_result.classification, expected_desired);
+            proptest::prop_assert_eq!(desired_result.evidence.age_days, 30);
+
+            let mut unresolved_inputs = Vec::with_capacity(duplicate_count * 2);
+            for _ in 0..duplicate_count {
+                unresolved_inputs.push(memory.clone());
+                unresolved_inputs.push(desired.clone());
+            }
+            let unresolved = assess_containers(&request(
+                unresolved_inputs,
+                ContainersRates::unresolved(),
+            ));
+            let memory_finding = container_finding(RULE_MEMORY, 17);
+            let desired_finding = container_finding(RULE_DESIRED, 17);
+            let key = resource_key();
+            let view = view_for_two(&memory_finding, &desired_finding, &key);
+            let report = public_batch_report(&unresolved, &view);
+            proptest::prop_assert_eq!(report.unpriced().len(), 2);
+            proptest::prop_assert_eq!(
+                report.unpriced()[0].check(),
+                CheckId::UnderutilizedEcsMemory
+            );
+            proptest::prop_assert_eq!(
+                report.unpriced()[1].check(),
+                CheckId::ExcessDesiredMinimum
+            );
+            proptest::prop_assert!(report.unpriced().iter().all(|finding| {
+                finding.subject_id() == "svc-1"
+                    && finding.reason() == NotAssessedReason::MissingRate
+            }));
+            proptest::prop_assert_eq!(
+                report.csv(),
+                format!(
+                    "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n123456789012,,USD,monthly,unknown\r\n"
+                )
+            );
+            proptest::prop_assert!(report.unknown_scope().is_empty());
+
+            let mut conflicting_memory = memory.clone();
+            conflicting_memory.evidence.period = 18;
+            let conflicting = assess_containers(&request(
+                vec![conflicting_memory, memory, desired],
+                ContainersRates::unresolved(),
+            ));
+            proptest::prop_assert_eq!(conflicting.items().len(), 2);
+            let conflicted_memory = conflicting
+                .items()
+                .iter()
+                .find(|item| item.check == CheckId::UnderutilizedEcsMemory)
+                .expect("memory ID remains represented");
+            let surviving_desired = conflicting
+                .items()
+                .iter()
+                .find(|item| item.check == CheckId::ExcessDesiredMinimum)
+                .expect("desired ID remains represented");
+            proptest::prop_assert_eq!(
+                conflicted_memory.classification,
+                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            );
+            proptest::prop_assert_eq!(
+                surviving_desired.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
+            );
+            let conflict_report = public_batch_report(&conflicting, &view);
+            proptest::prop_assert_eq!(conflict_report.unpriced().len(), 1);
+            proptest::prop_assert_eq!(
+                conflict_report.unpriced()[0].check(),
+                CheckId::ExcessDesiredMinimum
+            );
+            proptest::prop_assert_eq!(
+                conflict_report.csv(),
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+            );
+        }
+    }
     #[test]
     fn public_batch_reports_both_ids_without_inventing_rates_at_age_boundary() {
         let memory = memory_input("svc-1", 10);
