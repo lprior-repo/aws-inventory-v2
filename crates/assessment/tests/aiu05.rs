@@ -288,14 +288,19 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let inventory_template = Template::parse(&["inventory"])?;
     let accepted_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
-    let composed = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[accepted_binding],
-    )?;
+    macro_rules! compose_main {
+        ($policy:expr, $bindings:expr) => {
+            compose_report_with_ownership(
+                &report_view,
+                &inventory_template,
+                ReportFilter::default(),
+                &metadata,
+                $policy,
+                $bindings,
+            )
+        };
+    }
+    let composed = compose_main!(&redaction, &[accepted_binding])?;
     let composed_coverage = composed
         .ownership_coverage()
         .ok_or("missing ownership coverage")?;
@@ -342,47 +347,19 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let expected_coverage = rendered.replace("team-blue", "[redacted]");
     assert_eq!(composed_coverage, expected_coverage);
     let permitted_policy = RedactionPolicy::new(&[], &[], &[]);
-    let permitted = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &permitted_policy,
-        &[accepted_binding],
-    )?;
+    let permitted = compose_main!(&permitted_policy, &[accepted_binding])?;
     assert_eq!(permitted.ownership_coverage(), Some(rendered.as_str()));
-    let repeated_composed = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[accepted_binding],
-    )?;
+    let repeated_composed = compose_main!(&redaction, &[accepted_binding])?;
     assert_eq!(
         repeated_composed.ownership_coverage(),
         Some(composed_coverage)
     );
-    let duplicate_composition = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[accepted_binding, accepted_binding],
-    );
+    let duplicate_composition = compose_main!(&redaction, &[accepted_binding, accepted_binding])?;
     assert!(matches!(
         duplicate_composition,
         Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(_))
     ));
-    let recovered_composition = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[accepted_binding],
-    )?;
+    let recovered_composition = compose_main!(&redaction, &[accepted_binding])?;
     assert_eq!(
         recovered_composition.ownership_coverage(),
         Some(composed_coverage)
@@ -414,14 +391,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     assert!(failed.owner().is_none());
     let adverse_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
-    let adverse_composed = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[adverse_binding],
-    )?;
+    let adverse_composed = compose_main!(&redaction, &[adverse_binding])?;
     let adverse_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,
@@ -450,14 +420,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     publication.replace(&graph, &good)?;
     let recovered_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
-    let recovered_composed = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[recovered_binding],
-    )?;
+    let recovered_composed = compose_main!(&redaction, &[recovered_binding])?;
     let recovered_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,
@@ -602,14 +565,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     assert!(unowned.owner().is_none());
     let unowned_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, Some(&unowned))?;
-    let unowned_composed = compose_report_with_ownership(
-        &report_view,
-        &inventory_template,
-        ReportFilter::default(),
-        &metadata,
-        &redaction,
-        &[unowned_binding],
-    )?;
+    let unowned_composed = compose_main!(&redaction, &[unowned_binding])?;
     let unowned_coverage = unowned_composed
         .ownership_coverage()
         .ok_or("unowned report missing")?;
@@ -984,5 +940,44 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         mismatched_ownership,
         Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::OwnershipResourceMismatch)
     ));
+
+    for (contact, owner) in [("redacted", "team-redacted"), ("[", "[")] {
+        let collision_facts = [ServiceOwnerDirectoryFact::new(
+            service.clone(),
+            DirectoryScope::for_service(&service),
+            owner_resource.clone(),
+            OwnerId::parse(owner)?,
+            OwnershipSourceRef::parse("directory:collision")?,
+            EdgeSource::ReviewedRule,
+            ScopeOutcome::Complete,
+        )?];
+        let collision_query = InheritedOwnershipQuery {
+            account_class: AccountClass::Dedicated,
+            edges: &[],
+            direct_owner_queries: &[],
+            directory_facts: &collision_facts,
+            shared_opt_in: None,
+            ..good
+        };
+        publication.replace(&graph, &collision_query)?;
+        let collision_binding =
+            OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
+        let collision_policy = RedactionPolicy::new(&[], &[], &[contact]);
+        let collision = compose_main!(&collision_policy, &[collision_binding]);
+        assert!(matches!(
+            collision,
+            Err(
+                inventory_assessment::report::compose::ComposeError::Redaction(
+                    inventory_assessment::report::redaction::RedactionError::ReportEncoding
+                )
+            )
+        ));
+        let recovered = compose_main!(&permitted_policy, &[collision_binding])?;
+        assert!(
+            recovered
+                .ownership_coverage()
+                .is_some_and(|coverage| { coverage.contains(&format!("team\t\"{owner}\"")) })
+        );
+    }
     Ok(())
 }

@@ -1328,7 +1328,23 @@ pub(crate) fn redact_ownership_label(
         .map_err(|_| RedactionError::ReportTooLarge)?;
     redacted.push_str(label);
     redact_text(&mut redacted, policy, tracker)?;
+    verify_ownership_label(&redacted, policy)?;
     Ok(redacted)
+}
+
+fn verify_ownership_label(label: &str, policy: &RedactionPolicy<'_>) -> Result<(), RedactionError> {
+    if matching_categories(label.as_bytes(), policy) != 0 {
+        return Err(RedactionError::ReportEncoding);
+    }
+    let escaped = format!("{label:?}");
+    let escaped = escaped
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+        .ok_or(RedactionError::ReportEncoding)?;
+    if matching_categories(escaped.as_bytes(), policy) != 0 {
+        return Err(RedactionError::ReportEncoding);
+    }
+    Ok(())
 }
 
 fn redact_byte_array(

@@ -242,4 +242,14 @@ mod tests {
         assert!(report.render().contains("private"));
         Ok(())
     }
+
+    #[test]
+    fn ownership_label_rejects_configured_escape_residue() {
+        let policy = RedactionPolicy::new(&[], &[], &["\\"]);
+        let mut tracker = RedactionTracker::new(&policy);
+        assert!(matches!(
+            redact_ownership_label("team-\"private\"", &mut tracker),
+            Err(crate::report::redaction::RedactionError::ReportEncoding)
+        ));
+    }
 }
