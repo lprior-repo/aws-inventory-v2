@@ -546,7 +546,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             inventory_assessment::waste::wec206::Wec206IntakeError::IneligibleEvidence
         )),
     );
-    let observations = [observation.clone(), instance_observation];
+    let observations = [observation.clone(), instance_observation.clone()];
     let outcome = build_report(&view, &report, &observations, "USD", BillingPeriod::Monthly)?;
     assert_eq!(outcome.findings.len(), 2);
     assert_eq!(outcome.findings[0].check, Wec206Check::StaleLaunchTemplate);
@@ -698,6 +698,60 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     assert_eq!(
         build_report(&view, &report, &duplicates, "USD", BillingPeriod::Monthly,).err(),
         Some(Wec206BatchError::DuplicateObservation),
+    );
+    let duplicate_storage = [instance_observation.clone(), instance_observation.clone()];
+    assert_eq!(
+        build_report(
+            &view,
+            &report,
+            &duplicate_storage,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .err(),
+        Some(Wec206BatchError::DuplicateObservation),
+    );
+    let protected_storage = scoped_inputs(
+        &instance_finding,
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 50,
+            proven_windows: Some(6),
+            protected: true,
+        },
+    )
+    .0;
+    let protected_report = build_report(
+        &view,
+        &report,
+        std::slice::from_ref(&protected_storage),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(protected_report.findings.len(), 1);
+    assert_eq!(
+        protected_report.findings[0].check,
+        Wec206Check::UnderusedInstanceStorage
+    );
+    assert_eq!(
+        protected_report.findings[0].rule_id,
+        "wec206.underused_instance_storage"
+    );
+    assert_eq!(protected_report.findings[0].resource_id, "i-0wec206is");
+    assert_eq!(
+        protected_report.findings[0].evidence,
+        protected_storage.evidence
+    );
+    assert_eq!(
+        protected_report.findings[0].classification,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
+    );
+    assert_eq!(protected_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        protected_report.csv.lines().nth(1),
+        Some(
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,true,not_assessed,protected,,USD,monthly"
+        ),
     );
     let foreign = inventory_assessment::waste::wec206::Wec206ScopedEvidence {
         subject_key: b"lt-other",
@@ -1025,6 +1079,8 @@ fn wec206_negative_quantities_never_price() -> Result<(), Box<dyn Error>> {
 #[test]
 fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
 -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::waste::wec206::build_report;
+
     let key = launch_template_key("lt-0wec206")?;
     let evidence = |age| Wec206Evidence::LaunchTemplate {
         total_versions: 2,
@@ -1045,6 +1101,41 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
+    let valid_observation = scoped_inputs(
+        &valid_f,
+        Wec206Check::StaleLaunchTemplate,
+        evidence(Some(200)),
+    )
+    .0;
+    let valid_safe = safe_report(&valid_view, true)?;
+    let valid_report = build_report(
+        &valid_view,
+        &valid_safe,
+        std::slice::from_ref(&valid_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(valid_report.findings.len(), 1);
+    assert_eq!(
+        valid_report.findings[0].check,
+        Wec206Check::StaleLaunchTemplate
+    );
+    assert_eq!(
+        valid_report.findings[0].rule_id,
+        "wec206.stale_launch_template"
+    );
+    assert_eq!(valid_report.findings[0].resource_id, "lt-0wec206");
+    assert_eq!(
+        valid_report.findings[0].evidence,
+        valid_observation.evidence
+    );
+    assert_eq!(valid_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        valid_report.csv.lines().nth(1),
+        Some(
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,200,,,,unpriced,missing-rate,,USD,monthly"
+        ),
+    );
 
     // Immediately remove the required age for the same subject. Only explicit
     // unknown coverage is published; the prior successful amount cannot leak.
@@ -1062,6 +1153,45 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
     assert!(!rejected_csv.contains("0.000500"));
+    let rejected_observation = scoped_inputs(
+        &rejected_f,
+        Wec206Check::StaleLaunchTemplate,
+        evidence(None),
+    )
+    .0;
+    let rejected_safe = safe_report(&rejected_view, true)?;
+    let rejected_report = build_report(
+        &rejected_view,
+        &rejected_safe,
+        std::slice::from_ref(&rejected_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(rejected_report.findings.len(), 1);
+    assert_eq!(
+        rejected_report.findings[0].check,
+        Wec206Check::StaleLaunchTemplate
+    );
+    assert_eq!(
+        rejected_report.findings[0].rule_id,
+        "wec206.stale_launch_template"
+    );
+    assert_eq!(rejected_report.findings[0].resource_id, "lt-0wec206");
+    assert_eq!(
+        rejected_report.findings[0].evidence,
+        rejected_observation.evidence
+    );
+    assert_eq!(
+        rejected_report.findings[0].classification,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+    );
+    assert_eq!(rejected_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        rejected_report.csv.lines().nth(1),
+        Some(
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,,not_assessed,missing_signal,,USD,monthly"
+        ),
+    );
 
     let recovered_f = lt_finding(AmountBasis::KnownZero)?;
     let recovered_view = view_for(&recovered_f, &key, LT_SOURCE, SectionStatus::Complete)?;
@@ -1075,6 +1205,47 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     assert_eq!(
         recovered_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    let recovered_observation = scoped_inputs(
+        &recovered_f,
+        Wec206Check::StaleLaunchTemplate,
+        evidence(Some(181)),
+    )
+    .0;
+    let recovered_safe = safe_report(&recovered_view, true)?;
+    let recovered_report = build_report(
+        &recovered_view,
+        &recovered_safe,
+        std::slice::from_ref(&recovered_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered_report.findings.len(), 1);
+    assert_eq!(
+        recovered_report.findings[0].check,
+        Wec206Check::StaleLaunchTemplate
+    );
+    assert_eq!(
+        recovered_report.findings[0].rule_id,
+        "wec206.stale_launch_template"
+    );
+    assert_eq!(recovered_report.findings[0].resource_id, "lt-0wec206");
+    assert_eq!(
+        recovered_report.findings[0].evidence,
+        recovered_observation.evidence
+    );
+    assert_eq!(
+        recovered_report.findings[0].classification,
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate
+        }
+    );
+    assert_eq!(recovered_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        recovered_report.csv.lines().nth(1),
+        Some(
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,,unpriced,missing-rate,,USD,monthly"
+        ),
     );
     Ok(())
 }
@@ -1696,6 +1867,8 @@ fn wec206_duplicate_evidence_is_idempotent_per_subject_and_check() -> Result<(),
 #[test]
 fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
 -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::waste::wec206::build_report;
+
     let key = resource_key("i-0wec206is")?;
     let evidence = |windows| Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
@@ -1716,6 +1889,47 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
+    let valid_observation = scoped_inputs(
+        &valid_f,
+        Wec206Check::UnderusedInstanceStorage,
+        evidence(Some(6)),
+    )
+    .0;
+    let valid_safe = safe_report(&valid_view, true)?;
+    let valid_report = build_report(
+        &valid_view,
+        &valid_safe,
+        std::slice::from_ref(&valid_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(valid_report.findings.len(), 1);
+    assert_eq!(
+        valid_report.findings[0].check,
+        Wec206Check::UnderusedInstanceStorage
+    );
+    assert_eq!(
+        valid_report.findings[0].rule_id,
+        "wec206.underused_instance_storage"
+    );
+    assert_eq!(valid_report.findings[0].resource_id, "i-0wec206is");
+    assert_eq!(
+        valid_report.findings[0].evidence,
+        valid_observation.evidence
+    );
+    assert_eq!(
+        valid_report.findings[0].classification,
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate
+        }
+    );
+    assert_eq!(valid_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        valid_report.csv.lines().nth(1),
+        Some(
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
+        ),
+    );
 
     // Immediately remove the observation interval for the same subject. The
     // public intake publishes only explicit unknown coverage, not the prior
@@ -1734,6 +1948,45 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
     assert!(!rejected_csv.contains("0.001200"));
+    let rejected_observation = scoped_inputs(
+        &rejected_f,
+        Wec206Check::UnderusedInstanceStorage,
+        evidence(None),
+    )
+    .0;
+    let rejected_safe = safe_report(&rejected_view, true)?;
+    let rejected_report = build_report(
+        &rejected_view,
+        &rejected_safe,
+        std::slice::from_ref(&rejected_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(rejected_report.findings.len(), 1);
+    assert_eq!(
+        rejected_report.findings[0].check,
+        Wec206Check::UnderusedInstanceStorage
+    );
+    assert_eq!(
+        rejected_report.findings[0].rule_id,
+        "wec206.underused_instance_storage"
+    );
+    assert_eq!(rejected_report.findings[0].resource_id, "i-0wec206is");
+    assert_eq!(
+        rejected_report.findings[0].evidence,
+        rejected_observation.evidence
+    );
+    assert_eq!(
+        rejected_report.findings[0].classification,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+    );
+    assert_eq!(rejected_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        rejected_report.csv.lines().nth(1),
+        Some(
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
+        ),
+    );
 
     // Recovery uses new observation and rate scope; no prior result leaks.
     let recovered_f = is_finding(AmountBasis::KnownZero)?;
@@ -1748,6 +2001,47 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     assert_eq!(
         recovered_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    let recovered_observation = scoped_inputs(
+        &recovered_f,
+        Wec206Check::UnderusedInstanceStorage,
+        evidence(Some(6)),
+    )
+    .0;
+    let recovered_safe = safe_report(&recovered_view, true)?;
+    let recovered_report = build_report(
+        &recovered_view,
+        &recovered_safe,
+        std::slice::from_ref(&recovered_observation),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered_report.findings.len(), 1);
+    assert_eq!(
+        recovered_report.findings[0].check,
+        Wec206Check::UnderusedInstanceStorage
+    );
+    assert_eq!(
+        recovered_report.findings[0].rule_id,
+        "wec206.underused_instance_storage"
+    );
+    assert_eq!(recovered_report.findings[0].resource_id, "i-0wec206is");
+    assert_eq!(
+        recovered_report.findings[0].evidence,
+        recovered_observation.evidence
+    );
+    assert_eq!(
+        recovered_report.findings[0].classification,
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate
+        }
+    );
+    assert_eq!(recovered_report.findings[0].monthly_savings, None);
+    assert_eq!(
+        recovered_report.csv.lines().nth(1),
+        Some(
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
+        ),
     );
     Ok(())
 }
