@@ -24,11 +24,11 @@ fn policy() -> (result: DynamoDbPolicy)
     }
 }
 
-fn rate() -> (result: DynamoDbRates)
+fn unresolved_rate() -> (result: DynamoDbRates)
     ensures
-        result.rate_per_capacity_hour() == Some(1),
+        result.rate_per_capacity_hour() == None,
 {
-    DynamoDbRates::resolved(1)
+    DynamoDbRates { rate_per_capacity_hour: None }
 }
 
 fn evidence() -> (result: DynamoDbEvidence)
@@ -74,17 +74,16 @@ fn evidence() -> (result: DynamoDbEvidence)
     }
 }
 
-/// Executable linkage to the actual production classifier: only the
-/// demand-bounded (3-1 + 3-1) * 720 * 1 capacity-hour amount is priced.
-fn witness_premium_only_prices_excess() {
+/// Production currently has no capacity-hour price resolver. With validated
+/// deployed scaling evidence but no authoritative rate, premium stays unknown.
+fn witness_deployed_premium_requires_rate() {
     let ev = evidence();
     let policy = policy();
-    let rates = rate();
+    let rates = unresolved_rate();
     let premium = classify(CheckId::AutoscalingMinimumPremium, ev, policy, rates);
     let billing = classify(CheckId::ProvisionedVsOnDemand, ev, policy, rates);
-    assert(premium == Classification::Priced { monthly_savings: 2880 });
+    assert(premium == Classification::NotAssessed(NotAssessedReason::MissingRate));
     assert(billing == Classification::NotAssessed(NotAssessedReason::MissingCosts));
-    assert(premium != Classification::Priced { monthly_savings: 1_036_800 });
 }
 
 /// The second stable ID consumes the validated monthly cost delta and not
@@ -98,11 +97,11 @@ fn witness_billing_id_isolated() {
     ev.provisioned_rate_micros_per_request = 100;
     ev.on_demand_rate_micros_per_request = 80;
     let policy = policy();
-    let rates = rate();
+    let rates = unresolved_rate();
     let billing = classify(CheckId::ProvisionedVsOnDemand, ev, policy, rates);
     let premium = classify(CheckId::AutoscalingMinimumPremium, ev, policy, rates);
     assert(billing == Classification::Priced { monthly_savings: 20 });
-    assert(premium == Classification::Priced { monthly_savings: 2880 });
+    assert(premium == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
 /// A positive interval delta that rounds down below one monthly micro is
@@ -116,18 +115,18 @@ fn witness_billing_monthly_rounds_to_zero() {
     ev.costs_observed = true;
     ev.provisioned_rate_micros_per_request = 1;
     ev.on_demand_rate_micros_per_request = 0;
-    assert(classify(CheckId::ProvisionedVsOnDemand, ev, policy(), rate())
+    assert(classify(CheckId::ProvisionedVsOnDemand, ev, policy(), unresolved_rate())
         == Classification::NotEligible);
 }
 
 fn witness_negative_billing_quantity_rejected() {
     let mut premium_ev = evidence();
     premium_ev.provisioned_request_units = -1;
-    assert(classify(CheckId::AutoscalingMinimumPremium, premium_ev, policy(), rate())
+    assert(classify(CheckId::AutoscalingMinimumPremium, premium_ev, policy(), unresolved_rate())
         == Classification::NotAssessed(NotAssessedReason::InvalidEvidence));
     premium_ev = evidence();
     premium_ev.on_demand_request_units = -1;
-    assert(classify(CheckId::AutoscalingMinimumPremium, premium_ev, policy(), rate())
+    assert(classify(CheckId::AutoscalingMinimumPremium, premium_ev, policy(), unresolved_rate())
         == Classification::NotAssessed(NotAssessedReason::InvalidEvidence));
 
     let mut ev = evidence();
@@ -137,16 +136,17 @@ fn witness_negative_billing_quantity_rejected() {
     ev.costs_observed = true;
     ev.provisioned_rate_micros_per_request = 100;
     ev.on_demand_rate_micros_per_request = 80;
-    assert(classify(CheckId::ProvisionedVsOnDemand, ev, policy(), rate())
+    assert(classify(CheckId::ProvisionedVsOnDemand, ev, policy(), unresolved_rate())
         == Classification::NotAssessed(NotAssessedReason::InvalidEvidence));
 }
 
 /// Missing interval, scope or demand stays unknown and cannot produce a
-/// priced component; the immediately following valid assessment recovers.
-fn witness_missing_observation_no_savings_then_recover() {
+/// priced component; the immediately following valid assessment still lacks
+/// a rate and remains unpriced.
+fn witness_missing_observation_without_authoritative_rate() {
     let mut ev = evidence();
     let policy = policy();
-    let rates = rate();
+    let rates = unresolved_rate();
     ev.interval_observed = false;
     let no_interval = classify(CheckId::AutoscalingMinimumPremium, ev, policy, rates);
     assert(no_interval == Classification::NotAssessed(
@@ -162,7 +162,7 @@ fn witness_missing_observation_no_savings_then_recover() {
     assert(no_demand == Classification::NotAssessed(NotAssessedReason::MissingDemand));
     ev.demand_observed = true;
     let recovered = classify(CheckId::AutoscalingMinimumPremium, ev, policy, rates);
-    assert(recovered == Classification::Priced { monthly_savings: 2880 });
+    assert(recovered == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
 /// Active counterexamples are rejected, while the exact threshold and its
@@ -170,7 +170,7 @@ fn witness_missing_observation_no_savings_then_recover() {
 fn witness_adverse_and_threshold_boundaries() {
     let mut ev = evidence();
     let policy = policy();
-    let rates = rate();
+    let rates = unresolved_rate();
     ev.read_demand_floor = ev.read_min_capacity;
     ev.write_demand_floor = ev.write_min_capacity;
     assert(classify(CheckId::AutoscalingMinimumPremium, ev, policy, rates)

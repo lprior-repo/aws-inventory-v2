@@ -1,4 +1,4 @@
-Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated; billing is priced, while deployed premium remains unpriced without a resolver.
 Wdynamodb03.billing.expect-violation.cfg	12	Invariant NotReachedBilling is violated.
 Wdynamodb03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 Wdynamodb03.recovery-missing-rate.expect-violation.cfg	12	Invariant NotReachedMissingRateAdverse is violated; one-call MissingRate rejection, not recovery.
@@ -9,6 +9,7 @@ Wdynamodb03.negative-quantity.expect-violation.cfg	12	Invariant NotReachedNegati
 Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Invariant NotReachedNegativePremiumProvisionedAdverse is violated.
 Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Invariant NotReachedNegativePremiumOnDemandAdverse is violated.
 Wdynamodb03.negative-rate-delta.expect-violation.cfg	12	Invariant NotReachedNegativeRateDelta is violated.
+Wdynamodb03.duplicate-billing.expect-violation.cfg	12	Invariant NotReachedDuplicateBilling is violated; two same-subject billing records deduplicate to one valid billing-priced result while premium rates remain unresolved.
+Wdynamodb03.duplicate-recovery.expect-violation.cfg	12	Invariant NotReachedDuplicateRecovery is violated; two same-subject billing records deduplicate to one valid billing-priced result while premium rates remain unresolved.
 Wdynamodb03.duplicate-conflict.expect-violation.cfg	12	Invariant NotReachedDuplicateConflict is violated.
-Wdynamodb03.duplicate-recovery.expect-violation.cfg	12	Invariant NotReachedDuplicateRecovery is violated.
 Wdynamodb03.scoped-same-name.expect-violation.cfg	12	Invariant NotReachedScopedSameName is violated.

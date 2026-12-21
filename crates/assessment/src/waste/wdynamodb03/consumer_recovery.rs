@@ -9,30 +9,14 @@ proptest! {
     })]
 
     #[test]
-    fn bounded_safe_pricing_matches_independent_consumer_oracle(
-        excess_per_side in 1i128..=20,
-        premium_rate in 1i128..=100,
+    fn bounded_billing_pricing_matches_independent_consumer_oracle(
         billing_delta in 10i128..=100,
     ) {
-        // Keep generated values far inside i128 bounds; expected amounts use
-        // independent arithmetic for each policy's actual evidence shape.
-        let premium_micros = 2 * excess_per_side * 720 * premium_rate;
-        let billing_micros = billing_delta;
-        for (input, rate, expected_micros) in [
-            (
-                premium_input("tbl-0abc1234", excess_per_side),
-                premium_rate,
-                premium_micros,
-            ),
-            (billing_input("tbl-0abc1234", billing_delta), 1, billing_micros),
-        ] {
-            let dollars = expected_micros / 1_000_000;
-            let fractional = expected_micros % 1_000_000;
-            let expected = format!(
-                "{SAVINGS_CSV_HEADER}123456789012,{dollars}.{fractional:06},USD,monthly,known\r\n"
-            );
-            prop_assert_eq!(consumer::project(input, Some(rate), true), Ok(expected));
-        }
+        let input = billing_input("tbl-0abc1234", billing_delta);
+        let expected = format!(
+            "{SAVINGS_CSV_HEADER}123456789012,0.000{billing_delta:03},USD,monthly,known\r\n"
+        );
+        prop_assert_eq!(consumer::project(input, Some(1), true), Ok(expected));
     }
 }
 
@@ -65,7 +49,7 @@ fn monthly_only_projection_rejects_annual_labeling() -> Result<(), String> {
 }
 
 #[test]
-fn deployed_same_table_dual_ids_project_independently() -> Result<(), String> {
+fn deployed_same_table_dual_ids_keep_unresolved_premium_unknown() -> Result<(), String> {
     let subject = "tbl-0abc1234";
     let premium = premium_input(subject, 2);
     let billing = billing_input(subject, 50);
@@ -101,66 +85,117 @@ fn deployed_same_table_dual_ids_project_independently() -> Result<(), String> {
     .map_err(|error| format!("cost-consented report construction failed: {error}"))?;
     let assessment = assess_dynamodb(
         &view,
-        &request(vec![premium, billing], DynamoDbRates::resolved(1)),
+        &request(
+            vec![premium.clone(), billing.clone()],
+            DynamoDbRates::unresolved(),
+        ),
     );
-    let rows = project_savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
-        .map_err(|error| format!("same-table recommendation projection failed: {error}"))?;
     assert_eq!(assessment.items().len(), 2);
-    assert_eq!(assessment.publication().len(), 2);
-    assert_eq!(assessment.priced_total_monthly_savings(), 2930);
+    assert_eq!(assessment.items()[0].check, CheckId::AutoscalingMinimumPremium);
+    assert_eq!(assessment.items()[1].check, CheckId::ProvisionedVsOnDemand);
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(assessment.priced_total_monthly_savings(), 50);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    let premium_projection = consumer::assess_and_project_savings_csv(
+        &view,
+        &safe,
+        &request(vec![premium], DynamoDbRates::unresolved()),
+        "USD",
+        BillingPeriod::Monthly,
+    );
+    let premium_error = match premium_projection {
+        Err(error) => error,
+        Ok(_) => return Err("premium without an authoritative rate produced a CSV".to_string()),
+    };
+    assert!(premium_error.to_string().contains("MissingRate"));
+    let (_, rows) = consumer::assess_and_project_savings_csv(
+        &view,
+        &safe,
+        &request(vec![billing], DynamoDbRates::unresolved()),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .map_err(|error| format!("same-table billing projection failed: {error}"))?;
     let recommendations = current_recommendations(&view, &assessment);
     assert_eq!(recommendations.len(), 2);
-    for (check, reference) in [
-        (
-            CheckId::AutoscalingMinimumPremium,
-            EvidenceReference::from_bytes([23; 32]),
-        ),
-        (
-            CheckId::ProvisionedVsOnDemand,
-            EvidenceReference::from_bytes([24; 32]),
-        ),
-    ] {
-        let recommendation = recommendations
-            .iter()
-            .find(|recommendation| recommendation.check == check)
-            .ok_or_else(|| "missing current recommendation for check ID".to_string())?;
-        assert_eq!(recommendation.subject_id(), subject);
-        assert_eq!(recommendation.evidence_reference(), reference);
-    }
-    assert!(rows.contains("123456789012,0.002880,USD,monthly,known\r\n"));
+    let premium_recommendation = recommendations
+        .iter()
+        .find(|recommendation| recommendation.check == CheckId::AutoscalingMinimumPremium)
+        .ok_or_else(|| "missing explicit unpriced premium recommendation".to_string())?;
+    assert_eq!(premium_recommendation.subject_id(), subject);
+    assert_eq!(
+        premium_recommendation.evidence_reference(),
+        EvidenceReference::from_bytes([23; 32])
+    );
+    assert!(priced_amount_text(premium_recommendation).is_none());
+    let billing_recommendation = recommendations
+        .iter()
+        .find(|recommendation| recommendation.check == CheckId::ProvisionedVsOnDemand)
+        .ok_or_else(|| "missing priced billing recommendation".to_string())?;
+    assert_eq!(billing_recommendation.subject_id(), subject);
+    assert_eq!(
+        billing_recommendation.evidence_reference(),
+        EvidenceReference::from_bytes([24; 32])
+    );
     assert!(rows.contains("123456789012,0.000050,USD,monthly,known\r\n"));
-    assert_eq!(rows.lines().count(), 3);
+    assert_eq!(rows.lines().count(), 2);
     Ok(())
 }
 
 #[test]
-fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_boundary()
+fn missing_scope_never_publishes_and_only_billing_recovers()
 -> Result<(), String> {
-    for (check, valid, amount) in [
+    for (check, valid, expected_classification, amount) in [
         (
             CheckId::AutoscalingMinimumPremium,
             premium_input("tbl-0abc1234", 2),
-            "0.002880",
+            Classification::NotAssessed(NotAssessedReason::MissingRate),
+            None,
         ),
         (
             CheckId::ProvisionedVsOnDemand,
             billing_input("tbl-0abc1234", 50),
-            "0.000050",
+            Classification::Priced { monthly_savings: 50 },
+            Some("0.000050"),
         ),
     ] {
-        let expected_csv =
-            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+        let valid_assessment =
+            assess_authoritative(&request(vec![valid.clone()], DynamoDbRates::unresolved()));
+        assert_eq!(valid_assessment.items()[0].check, check);
         assert_eq!(
-            consumer::project(valid.clone(), Some(1), true)
-                .map_err(|error| format!("valid scoped evidence should publish: {error}"))?,
-            expected_csv
+            valid_assessment.items()[0].classification,
+            expected_classification
         );
+        let projected = consumer::project(valid.clone(), None, true);
+        match (expected_classification, amount) {
+            (Classification::Priced { .. }, Some(amount)) => {
+                let expected_csv =
+                    format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+                assert_eq!(
+                    projected.map_err(|error| {
+                        format!("valid scoped evidence should publish: {error}")
+                    })?,
+                    expected_csv
+                );
+            }
+            (Classification::NotAssessed(NotAssessedReason::MissingRate), None) => {
+                let error = match projected {
+                    Err(error) => error,
+                    Ok(_) => return Err("unresolved premium rate produced a CSV".to_string()),
+                };
+                assert!(error.contains("MissingRate"));
+            }
+            _ => return Err("unexpected expected assessment for recovery case".to_string()),
+        }
 
         let mut scope_lost = valid.clone();
         scope_lost.evidence.scope_observed = false;
         let assessment = assess_authoritative(&request(
             vec![scope_lost.clone()],
-            DynamoDbRates::resolved(1),
+            DynamoDbRates::unresolved(),
         ));
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.items()[0].check, check);
@@ -170,23 +205,39 @@ fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_bound
         );
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        let scope_error = match consumer::project(scope_lost, Some(1), true) {
+        let scope_error = match consumer::project(scope_lost, None, true) {
             Err(error) => error,
             Ok(_) => return Err("scope loss published stale savings".to_string()),
         };
         assert!(scope_error.contains("MissingDependencyScope"));
 
-        assert_eq!(
-            consumer::project(valid, Some(1), true)
-                .map_err(|error| format!("same-subject evidence did not recover: {error}"))?,
-            expected_csv
-        );
+        let recovered = consumer::project(valid, None, true);
+        match (expected_classification, amount) {
+            (Classification::NotAssessed(NotAssessedReason::MissingRate), None) => {
+                let error = match recovered {
+                    Err(error) => error,
+                    Ok(_) => return Err("premium recovered without an authoritative rate".to_string()),
+                };
+                assert!(error.contains("MissingRate"));
+            }
+            (Classification::Priced { .. }, Some(amount)) => {
+                let expected_csv =
+                    format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+                assert_eq!(
+                    recovered.map_err(|error| {
+                        format!("billing evidence did not recover: {error}")
+                    })?,
+                    expected_csv
+                );
+            }
+            _ => return Err("unexpected expected assessment during recovery".to_string()),
+        }
     }
     Ok(())
 }
 
 #[test]
-fn valid_adverse_recovery_is_id_scoped_and_never_stale() -> Result<(), String> {
+fn adverse_evidence_stays_unpublished_without_claiming_premium_recovery() -> Result<(), String> {
     let premium_valid = premium_input("tbl-0abc1234", 2);
     let mut premium_adverse = premium_valid.clone();
     premium_adverse.evidence.interval_observed = false;
@@ -207,7 +258,7 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() -> Result<(), String> {
             premium_adverse,
             premium_active,
             NotAssessedReason::MissingObservationInterval,
-            "0.002880",
+            None,
         ),
         (
             CheckId::ProvisionedVsOnDemand,
@@ -215,21 +266,37 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() -> Result<(), String> {
             billing_adverse,
             billing_active,
             NotAssessedReason::MissingCosts,
-            "0.000050",
+            Some("0.000050"),
         ),
     ];
 
     for (check, valid, adverse, active, reason, amount) in cases {
-        let expected_csv =
-            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
-        let valid_csv = consumer::project(valid.clone(), Some(1), true)
-            .map_err(|error| format!("valid deployed example should project: {error}"))?;
-        assert_eq!(valid_csv, expected_csv);
+        let valid_csv = consumer::project(valid.clone(), None, true);
+        match (check, amount) {
+            (CheckId::AutoscalingMinimumPremium, None) => {
+                let error = match valid_csv {
+                    Err(error) => error,
+                    Ok(_) => return Err("unresolved premium rate produced a CSV".to_string()),
+                };
+                assert!(error.contains("MissingRate"));
+            }
+            (CheckId::ProvisionedVsOnDemand, Some(amount)) => {
+                let expected_csv =
+                    format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+                assert_eq!(
+                    valid_csv.map_err(|error| {
+                        format!("valid billing example should project: {error}")
+                    })?,
+                    expected_csv
+                );
+            }
+            _ => return Err("unexpected expected assessment for recovery case".to_string()),
+        }
 
         // The rejected case immediately follows the valid case for the same
         // subject. It remains explicitly unknown and publishes no savings.
         let adverse_assessment =
-            assess_authoritative(&request(vec![adverse.clone()], DynamoDbRates::resolved(1)));
+            assess_authoritative(&request(vec![adverse.clone()], DynamoDbRates::unresolved()));
         assert_eq!(adverse_assessment.items().len(), 1);
         assert_eq!(adverse_assessment.items()[0].check, check);
         assert_eq!(
@@ -238,31 +305,60 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() -> Result<(), String> {
         );
         assert!(adverse_assessment.publication().is_empty());
         assert_eq!(adverse_assessment.priced_total_monthly_savings(), 0);
-        let adverse_error = match consumer::project(adverse, Some(1), true) {
+        let adverse_error = match consumer::project(adverse, None, true) {
             Err(error) => error,
             Ok(_) => return Err("unpriced adverse evidence produced a CSV row".to_string()),
         };
         assert!(adverse_error.contains("NotPriced"));
         assert!(adverse_error.contains(&format!("{reason:?}")));
 
-        let recovered_csv = consumer::project(valid, Some(1), true)
-            .map_err(|error| format!("valid evidence failed to recover: {error}"))?;
-        assert_eq!(recovered_csv, expected_csv);
+        let recovered_csv = consumer::project(valid, None, true);
+        match (check, amount) {
+            (CheckId::AutoscalingMinimumPremium, None) => {
+                let error = match recovered_csv {
+                    Err(error) => error,
+                    Ok(_) => return Err("premium recovered without an authoritative rate".to_string()),
+                };
+                assert!(error.contains("MissingRate"));
+            }
+            (CheckId::ProvisionedVsOnDemand, Some(amount)) => {
+                let expected_csv =
+                    format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+                assert_eq!(
+                    recovered_csv.map_err(|error| {
+                        format!("billing evidence failed to recover: {error}")
+                    })?,
+                    expected_csv
+                );
+            }
+            _ => return Err("unexpected expected assessment during recovery".to_string()),
+        }
 
-        // An active counterexample has no matching recommendation at all.
+        // An active billing counterexample has no matching recommendation;
+        // an active premium candidate still has no price without a resolver.
         let active_assessment =
-            assess_authoritative(&request(vec![active.clone()], DynamoDbRates::resolved(1)));
+            assess_authoritative(&request(vec![active.clone()], DynamoDbRates::unresolved()));
         assert_eq!(
             active_assessment.items()[0].classification,
-            Classification::NotEligible
+            if check == CheckId::AutoscalingMinimumPremium {
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
+            } else {
+                Classification::NotEligible
+            }
         );
         assert!(active_assessment.publication().is_empty());
         assert_eq!(active_assessment.priced_total_monthly_savings(), 0);
-        let active_error = match consumer::project(active, Some(1), true) {
-            Err(error) => error,
-            Ok(_) => return Err("active counterexample produced a CSV row".to_string()),
-        };
-        assert!(active_error.contains("got 0"));
+        let active_error = consumer::project(active, None, true);
+        match (check, active_error) {
+            (CheckId::AutoscalingMinimumPremium, Err(error)) => {
+                assert!(error.contains("MissingRate"));
+            }
+            (CheckId::ProvisionedVsOnDemand, Err(error)) => {
+                assert!(error.contains("got 0"));
+            }
+            (_, Ok(_)) => return Err("active counterexample produced a CSV row".to_string()),
+            _ => return Err("unexpected active counterexample result".to_string()),
+        }
     }
     Ok(())
 }
