@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "recovery", "unclaimed-recovery", "edge"}
+Scenarios == {"happy", "failure", "recovery", "unclaimed-recovery", "active-recovery", "edge"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"stopped-instance-retention", "unclaimed-kubernetes-disk"}
@@ -182,6 +182,8 @@ Calls ==
            <<StoppedInput, MispricedInput, AnnualInput, StoppedInput>>
       [] Scenario = "unclaimed-recovery" ->
            <<UnclaimedInput, RetainedInput, UnclaimedRecoveryInput>>
+      [] Scenario = "active-recovery" ->
+           <<StoppedInput, RunningInput, StoppedInput>>
       [] Scenario = "edge" -> <<StoppedInput>>
 CallLimit == Len(Calls)
 ResultDomain ==
@@ -427,6 +429,27 @@ UnclaimedRecoveryWitness ==
     /\ public_result = history[3]
     /\ consumer_result = history[3]
     /\ publication = <<500000>>
+ActiveRecoveryWitness ==
+    /\ Scenario = "active-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[1].classification = "match"
+    /\ history[1].component = "priced"
+    /\ history[1].savings = 500000
+    /\ history[2] = InputResult(RunningInput)
+    /\ history[2].classification = "no-match"
+    /\ history[2].reason = "active-counterexample"
+    /\ history[3] = InputResult(StoppedInput)
+    /\ history[3].classification = "match"
+    /\ history[3].component = "priced"
+    /\ history[3].savings = 500000
+    /\ publication_history = <<<<500000>>, <<>>, <<500000>>>>
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<500000>>
+
 
 RecoveryWitness ==
     /\ Scenario = "recovery"
@@ -465,5 +488,6 @@ NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedRecovery == ~RecoveryWitness
 NotReachedUnclaimedRecovery == ~UnclaimedRecoveryWitness
+NotReachedActiveRecovery == ~ActiveRecoveryWitness
 NotReachedEdge == ~EdgeWitness
 ====

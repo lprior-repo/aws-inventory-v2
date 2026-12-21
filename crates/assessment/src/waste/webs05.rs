@@ -38,9 +38,10 @@ pub enum ResourceKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RateCurrency {
-    Usd,
-    Other,
+pub struct MonthlyRateEvidence {
+    pub rate_micros: Option<int>,
+    pub is_usd: bool,
+    pub is_gib_month: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,8 +69,7 @@ pub struct Evidence {
     pub retained: bool,
     pub provisioned_gib: Option<i128>,
     pub priced_gib: Option<i128>,
-    pub rate_micros_per_gib_month: Option<i128>,
-    pub rate_currency: Option<RateCurrency>,
+    pub monthly_rate: Option<MonthlyRateEvidence>,
     pub price_scope_complete: bool,
 }
 
@@ -102,7 +102,6 @@ pub enum Unpriced {
     MissingQuantity,
     MissingPriceScope,
     MissingRate,
-    MissingCurrency,
     UnsupportedCurrency,
     QuantityMismatch,
 }
@@ -145,8 +144,8 @@ pub open spec fn lookback_days(check: CheckId) -> int {
     }
 }
 
-/// Per-check signal gate. The other check's state field is never read.
-pub open spec fn signal_gate(check: CheckId, ev: Evidence) -> Option<Outcome> {
+    /// Per-check signal gate. The other check's state field is never read.
+    pub open spec fn signal_gate(check: CheckId, ev: Evidence) -> Option<Outcome> {
     match check {
         CheckId::StoppedInstanceRetention => match ev.instance_state {
             None => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
@@ -245,43 +244,38 @@ pub open spec fn price(check: CheckId, ev: Evidence, observed_days: int) -> Outc
                                 component: Component::Unpriced(Unpriced::QuantityMismatch),
                             }
                         } else {
-                            match ev.rate_currency {
+                            match ev.monthly_rate {
                                 None => Outcome::Match {
                                     check,
                                     observed_days,
-                                    component: Component::Unpriced(Unpriced::MissingCurrency),
+                                    component: Component::Unpriced(Unpriced::MissingRate),
                                 },
-                                Some(RateCurrency::Other) => Outcome::Match {
+                                Some(rate) if !rate.is_gib_month => Outcome::Match {
+                                    check,
+                                    observed_days,
+                                    component: Component::Unpriced(Unpriced::MissingRate),
+                                },
+                                Some(rate) if !rate.is_usd => Outcome::Match {
                                     check,
                                     observed_days,
                                     component: Component::Unpriced(Unpriced::UnsupportedCurrency),
                                 },
-                                Some(RateCurrency::Usd) => match ev.rate_micros_per_gib_month {
-                                    None => Outcome::Match {
-                                        check,
-                                        observed_days,
-                                        component: Component::Unpriced(Unpriced::MissingRate),
-                                    },
-                                    Some(rate) => {
-                                        if rate <= 0 {
-                                            Outcome::NotAssessed(Unknown::InvalidRate)
-                                        } else {
-                                            let product = quantity as int * rate as int;
-                                            if checked_product_fits(quantity, rate) {
-                                                Outcome::Match {
-                                                    check,
-                                                    observed_days,
-                                                    component: Component::Priced {
-                                                        monthly_micros: product,
-                                                    },
-                                                }
-                                            } else {
-                                                Outcome::NotAssessed(Unknown::ArithmeticOverflow)
-                                            }
+                                Some(rate) if rate.rate_micros.unwrap_or(0) <= 0 => Outcome::NotAssessed(Unknown::InvalidRate),
+                                Some(rate) => {
+                                    let micros = rate.rate_micros.unwrap_or(0);
+                                    if checked_product_fits(quantity, micros) {
+                                        Outcome::Match {
+                                            check,
+                                            observed_days,
+                                            component: Component::Priced {
+                                                monthly_micros: quantity as int * micros as int,
+                                            },
                                         }
+                                    } else {
+                                        Outcome::NotAssessed(Unknown::ArithmeticOverflow)
                                     }
-                                },
-                            },
+                                }
+                            }
                         }
                     }
                 }
@@ -403,12 +397,50 @@ pub enum ResourceKind {
     Snapshot,
 }
 
-/// Currency provenance retained alongside each resolved pricing rate.
+#[cfg(inventory_verus)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonthlyRateEvidence {
+    pub rate_micros: Option<int>,
+    pub is_usd: bool,
+    pub is_gib_month: bool,
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RateCurrency {
-    Usd,
-    Other,
+pub struct MonthlyRateEvidence(crate::prices::p01::Rate);
+
+#[cfg(not(inventory_verus))]
+impl MonthlyRateEvidence {
+    /// Admits a parsed monthly rate only when resolved from a source index for
+    /// this region and effective at the requested instant.
+    pub fn from_resolved(
+        resolved: crate::prices::rate::ResolvedRate<'_>,
+        region: &inventory_core::inventory::Region,
+        at: crate::prices::p02::PriceInstant,
+    ) -> Option<Self> {
+        let indexed = resolved.rate();
+        let rate = indexed.as_rate()?;
+        (resolved.source().region() == region
+            && indexed.term_type() == "OnDemand"
+            && indexed.unit() == "GB-Mo"
+            && resolved.metadata().applies_to().is_empty()
+            && rate.unit() == crate::prices::p01::Unit::GBMonth
+            && indexed.effective_interval().contains_instant(at))
+            .then_some(Self(rate))
+    }
+
+    const fn rate_micros(self) -> Option<i128> {
+        let scaled = self.0.amount().scaled_units();
+        if self.0.unit() != crate::prices::p01::Unit::GBMonth || scaled % 10_000 != 0 {
+            None
+        } else {
+            Some(scaled / 10_000)
+        }
+    }
+
+    const fn is_usd(self) -> bool {
+        self.0.amount().currency() == crate::prices::p01::Currency::USD
+    }
 }
 
 /// Proven instance attachment state; `None` means not observed.
@@ -453,11 +485,8 @@ pub struct Evidence {
     /// Quantity the resolved rate was proven for; must equal the provisioned
     /// size for a priced join.
     pub priced_gib: Option<i128>,
-    /// Resolved monthly micros per GiB; `None` means unresolved.
-    pub rate_micros_per_gib_month: Option<i128>,
-    /// Currency preserved from the resolved price source; only explicit USD
-    /// evidence may produce a USD savings claim.
-    pub rate_currency: Option<RateCurrency>,
+    /// Rate admitted from the regional price index; callers cannot invent an amount or currency.
+    pub monthly_rate: Option<MonthlyRateEvidence>,
     /// The price was resolved for the volume's region/term scope.
     pub price_scope_complete: bool,
 }
@@ -696,22 +725,21 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     if priced != quantity {
         return Ok(unpriced(check, observed_days, Unpriced::QuantityMismatch));
     }
-    match ev.rate_currency {
-        None => return Ok(unpriced(check, observed_days, Unpriced::MissingCurrency)),
-        Some(RateCurrency::Other) => {
+    let rate = match ev.monthly_rate {
+        None => return Ok(unpriced(check, observed_days, Unpriced::MissingRate)),
+        Some(rate) if !rate.is_usd() => {
             return Ok(unpriced(check, observed_days, Unpriced::UnsupportedCurrency));
         }
-        Some(RateCurrency::Usd) => {}
-    }
-    let rate = match ev.rate_micros_per_gib_month {
-        None => return Ok(unpriced(check, observed_days, Unpriced::MissingRate)),
         Some(rate) => rate,
     };
-    if rate <= 0 {
-        return Err(Unknown::InvalidRate);
-    }
+    let rate_micros = rate.rate_micros().ok_or(Unpriced::MissingRate);
+    let rate_micros = match rate_micros {
+        Ok(rate) if rate > 0 => rate,
+        Ok(_) => return Err(Unknown::InvalidRate),
+        Err(reason) => return Ok(unpriced(check, observed_days, reason)),
+    };
     let monthly_micros =
-        checked_monthly_micros(quantity, rate).ok_or(Unknown::ArithmeticOverflow)?;
+        checked_monthly_micros(quantity, rate_micros).ok_or(Unknown::ArithmeticOverflow)?;
     Ok(Outcome::Match {
         check,
         observed_days,

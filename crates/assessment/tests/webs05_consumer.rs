@@ -16,13 +16,17 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
+use inventory_fleet_core::Partition;
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
-    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, RateCurrency,
-    ResourceKind, Unknown, Unpriced,
+    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
+    Outcome, ResourceKind, Unknown, Unpriced,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -48,6 +52,53 @@ struct Case {
     active: Evidence,
 }
 
+fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
+    let region = Region::parse("us-east-1").expect("fixture region is valid");
+    let offer = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-01-15T00:00:00Z",
+        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
+        "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
+            "sku": "WEB-S05",
+            "offerTermCode": "TERM",
+            "effectiveDate": "2025-01-01T00:00:00Z",
+            "termAttributes": {},
+            "priceDimensions": {"WEB-S05.TERM.RATE": {
+                "rateCode": "WEB-S05.TERM.RATE",
+                "description": "monthly storage rate fixture",
+                "unit": "GB-Mo",
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": "0.008", "EUR": "8.000"}
+            }}
+        }}}}
+    });
+    let bytes = serde_json::to_vec(&offer).expect("fixture offer serializes");
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes)
+        .expect("fixture price index is valid");
+    let resolved = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: "WEB-S05",
+            dimensions: &[("regionCode", "us-east-1")],
+            term_type: "OnDemand",
+            dimension_code: "WEB-S05.TERM.RATE",
+            currency,
+            at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid"),
+            tier: 0,
+        },
+    )
+    .expect("fixture rate resolves");
+    MonthlyRateEvidence::from_resolved(
+        resolved,
+        &region,
+        PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid"),
+    )
+    .expect("resolved monthly rate is admissible")
+}
+
 fn evidence(
     instance_state: Option<InstanceState>,
     claim_state: Option<ClaimState>,
@@ -65,8 +116,7 @@ fn evidence(
         retained: false,
         provisioned_gib: Some(PROVISIONED_GIB),
         priced_gib: Some(PROVISIONED_GIB),
-        rate_micros_per_gib_month: Some(RATE_MICROS),
-        rate_currency: Some(RateCurrency::Usd),
+        monthly_rate: Some(monthly_rate(Currency::USD)),
         price_scope_complete: true,
     }
 }
@@ -403,6 +453,10 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
         missing_observations.observed_days = None;
         let mut short_window = case.valid;
         short_window.observation_window_days = Some(case.window - 1);
+        let eur_rate = monthly_rate(Currency::parse("EUR").expect("fixture currency is valid"));
+        let mut mislabeled_rate = case.valid;
+        mislabeled_rate.monthly_rate = Some(eur_rate);
+        let mut unsupported_window = case.valid;
         let mut missing_scope = case.valid;
         missing_scope.dependency_scope_complete = None;
         let mut incomplete_scope = case.valid;
@@ -415,6 +469,15 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
             (missing_scope, Unknown::MissingDependencyScope),
             (incomplete_scope, Unknown::IncompleteDependencyScope),
         ];
+        let rejected_currency = one(&case, mislabeled_rate)?;
+        assert!(matches!(
+            rejected_currency.outcome,
+            Outcome::Match {
+                component: Component::Unpriced(Unpriced::UnsupportedCurrency),
+                ..
+            }
+        ));
+        assert_header_only(&publish(&rejected_currency)?);
         for (evidence, unknown) in adverse {
             let accepted = one(&case, case.valid)?;
             assert_eq!(
@@ -496,7 +559,7 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
 {
     for case in cases() {
         let mut evidence = case.valid;
-        evidence.rate_micros_per_gib_month = None;
+        evidence.monthly_rate = None;
         let assessment = one(&case, evidence)?;
         assert_eq!(
             assessment.outcome,
@@ -713,11 +776,11 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
             ))
         ));
         for (currency, reason) in [
-            (Some(RateCurrency::Other), Unpriced::UnsupportedCurrency),
-            (None, Unpriced::MissingCurrency),
+            (Some(Currency::EUR), Unpriced::UnsupportedCurrency),
+            (None, Unpriced::MissingRate),
         ] {
             let mut unsupported = case.valid;
-            unsupported.rate_currency = currency;
+            unsupported.monthly_rate = currency.map(monthly_rate);
             let unpriced = one(&case, unsupported)?;
             assert_eq!(
                 unpriced.outcome,

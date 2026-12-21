@@ -21,8 +21,7 @@ pub open spec fn stopped_priced_evidence() -> Evidence {
         retained: false,
         provisioned_gib: Some(100),
         priced_gib: Some(100),
-        rate_micros_per_gib_month: Some(5_000),
-        rate_currency: Some(RateCurrency::Usd),
+        monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
         price_scope_complete: true,
     }
 }
@@ -42,8 +41,7 @@ pub open spec fn unclaimed_priced_evidence() -> Evidence {
         retained: false,
         provisioned_gib: Some(100),
         priced_gib: Some(100),
-        rate_micros_per_gib_month: Some(5_000),
-        rate_currency: Some(RateCurrency::Usd),
+        monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: true, is_gib_month: true }),
         price_scope_complete: true,
     }
 }
@@ -186,7 +184,7 @@ fn witness_unpriced_explicit() {
         Evidence {
             provisioned_gib: None,
             priced_gib: None,
-            rate_micros_per_gib_month: None,
+            monthly_rate: None,
             price_scope_complete: false,
             ..stopped_priced_evidence()
         },
@@ -197,7 +195,7 @@ fn witness_unpriced_explicit() {
     });
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_micros_per_gib_month: None, ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: None, is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
@@ -213,11 +211,12 @@ fn witness_unpriced_explicit() {
     });
 }
 
-/// A price without explicit USD currency cannot produce a USD savings claim.
+/// Resolved non-USD evidence cannot produce a USD savings claim; missing
+/// evidence remains explicitly unpriced.
 proof fn witness_currency_must_be_usd() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_currency: Some(RateCurrency::Other), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(5_000), is_usd: false, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
@@ -225,26 +224,32 @@ proof fn witness_currency_must_be_usd() {
     });
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_currency: None, ..stopped_priced_evidence() },
+        Evidence { monthly_rate: None, ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
-        component: Component::Unpriced(Unpriced::MissingCurrency),
+        component: Component::Unpriced(Unpriced::MissingRate),
     });
 }
 
-/// Invalid pricing evidence fails closed: negative, zero rate is
-/// InvalidRate; negative, zero quantity is InvalidQuantity; never a priced
-/// match. Zero matches the cargo `price` fn's `<= 0` gates exactly.
+/// Invalid pricing evidence fails closed for invalid amounts and quantities.
 proof fn witness_invalid_pricing_fails_closed() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_micros_per_gib_month: Some(-1i128), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(-1), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::NotAssessed(Unknown::InvalidRate));
     assert(classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_micros_per_gib_month: Some(0), ..stopped_priced_evidence() },
+        Evidence { monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(0), is_usd: true, is_gib_month: true }), ..stopped_priced_evidence() },
     ) == Outcome::NotAssessed(Unknown::InvalidRate));
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { monthly_rate: None, ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::MissingRate),
+    });
     assert(classify(
         CheckId::StoppedInstanceRetention,
         Evidence { provisioned_gib: Some(-5i128), ..stopped_priced_evidence() },
@@ -258,7 +263,7 @@ proof fn witness_invalid_pricing_fails_closed() {
         Evidence {
             provisioned_gib: Some(i128::MAX),
             priced_gib: Some(i128::MAX),
-            rate_micros_per_gib_month: Some(i128::MAX),
+            monthly_rate: Some(MonthlyRateEvidence { rate_micros: Some(i128::MAX), is_usd: true, is_gib_month: true }),
             ..stopped_priced_evidence()
         },
     ) == Outcome::NotAssessed(Unknown::ArithmeticOverflow));
@@ -304,7 +309,7 @@ proof fn witness_amount_mismatch_rejected() {
     assert(!priced_amount_matches_recorded(outcome, None));
     let unpriced = classify(
         CheckId::StoppedInstanceRetention,
-        Evidence { rate_micros_per_gib_month: None, ..stopped_priced_evidence() },
+        Evidence { monthly_rate: None, ..stopped_priced_evidence() },
     );
     assert(!priced_amount_matches_recorded(unpriced, Some(500_000)));
 }

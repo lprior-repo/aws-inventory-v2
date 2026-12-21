@@ -5,9 +5,54 @@
 //! cargo-native core in the parent module; the verus spec layer is exercised
 //! separately in specs/verus/proofAiwebs05.rs.
 use super::*;
+use crate::prices::p01::Currency;
+use crate::prices::p02::{PriceInstant, ingest_offer_file};
+use crate::prices::rate::{RateQuery, resolve_rate};
+use inventory_core::inventory::Region;
+use inventory_fleet_core::Partition;
+use serde_json::json;
 
 const STOPPED: CheckId = CheckId::StoppedInstanceRetention;
 const UNCLAIMED: CheckId = CheckId::UnclaimedKubernetesDisk;
+
+fn monthly_rate(
+    currency: &str,
+    amount: &str,
+    term_type: &str,
+    unit: &str,
+) -> Option<MonthlyRateEvidence> {
+    let region = Region::parse("us-east-1").ok()?;
+    let offer = json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-01-15T00:00:00Z",
+        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
+        "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
+            "sku": "WEB-S05", "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
+            "termAttributes": {}, "priceDimensions": {"WEB-S05.TERM.RATE": {
+                "rateCode": "WEB-S05.TERM.RATE", "description": "monthly storage rate",
+                "unit": unit, "beginRange": "0", "endRange": "Inf", "appliesTo": [],
+                "pricePerUnit": {(currency): amount}
+            }}
+        }}}}
+    });
+    let bytes = serde_json::to_vec(&offer).ok()?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
+    let at = PriceInstant::parse("2025-06-01T00:00:00Z").ok()?;
+    let resolved = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: "WEB-S05",
+            dimensions: &[("regionCode", "us-east-1")],
+            term_type,
+            dimension_code: "WEB-S05.TERM.RATE",
+            currency: Currency::parse(currency).ok()?,
+            at,
+            tier: 0,
+        },
+    ).ok()?;
+    MonthlyRateEvidence::from_resolved(resolved, &region, at)
+}
 
 fn stopped_evidence(observed: i128) -> Evidence {
     Evidence {
@@ -21,8 +66,7 @@ fn stopped_evidence(observed: i128) -> Evidence {
         retained: false,
         provisioned_gib: Some(100),
         priced_gib: Some(100),
-        rate_micros_per_gib_month: Some(5_000),
-        rate_currency: Some(RateCurrency::Usd),
+        monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB-Mo"),
         price_scope_complete: true,
     }
 }
@@ -129,7 +173,7 @@ fn stopped_hygiene_flag_without_rates_is_explicitly_unpriced() {
     let ev = Evidence {
         provisioned_gib: None,
         priced_gib: None,
-        rate_micros_per_gib_month: None,
+        monthly_rate: None,
         price_scope_complete: false,
         ..stopped_evidence(40)
     };
@@ -160,9 +204,43 @@ fn incomplete_price_scope_is_explicitly_unpriced() {
 }
 
 #[test]
+fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
+    assert!(monthly_rate("USD", "0.005", "Reserved", "GB-Mo").is_none());
+    assert!(monthly_rate("USD", "0.005", "OnDemand", "GB").is_none());
+}
+
+#[test]
+fn non_monthly_and_fractional_micro_rates_never_price() {
+    let wrong_unit = Evidence {
+        monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB"),
+        ..stopped_evidence(40)
+    };
+    assert_eq!(
+        classify(STOPPED, wrong_unit),
+        Outcome::Match {
+            check: STOPPED,
+            observed_days: 40,
+            component: Component::Unpriced(Unpriced::MissingRate),
+        }
+    );
+    let fractional_micro = Evidence {
+        monthly_rate: monthly_rate("USD", "0.00000001", "OnDemand", "GB-Mo"),
+        ..stopped_evidence(40)
+    };
+    assert_eq!(
+        classify(STOPPED, fractional_micro),
+        Outcome::Match {
+            check: STOPPED,
+            observed_days: 40,
+            component: Component::Unpriced(Unpriced::MissingRate),
+        }
+    );
+}
+
+#[test]
 fn non_usd_rate_stays_explicitly_unpriced() {
     let ev = Evidence {
-        rate_currency: Some(RateCurrency::Other),
+        monthly_rate: monthly_rate("EUR", "0.005", "OnDemand", "GB-Mo"),
         ..stopped_evidence(40)
     };
     assert_eq!(
@@ -175,7 +253,7 @@ fn non_usd_rate_stays_explicitly_unpriced() {
     );
 
     let ev = Evidence {
-        rate_currency: None,
+        monthly_rate: None,
         ..stopped_evidence(40)
     };
     assert_eq!(
@@ -183,7 +261,7 @@ fn non_usd_rate_stays_explicitly_unpriced() {
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
-            component: Component::Unpriced(Unpriced::MissingCurrency),
+            component: Component::Unpriced(Unpriced::MissingRate),
         }
     );
 }
@@ -191,7 +269,7 @@ fn non_usd_rate_stays_explicitly_unpriced() {
 #[test]
 fn unresolved_rate_is_explicitly_unpriced_not_zero() {
     let ev = Evidence {
-        rate_micros_per_gib_month: None,
+        monthly_rate: None,
         ..stopped_evidence(40)
     };
     assert_eq!(
@@ -404,7 +482,7 @@ fn negative_quantity_is_invalid_not_priced() {
 #[test]
 fn negative_rate_is_invalid_not_priced() {
     let ev = Evidence {
-        rate_micros_per_gib_month: Some(-1),
+        monthly_rate: monthly_rate("USD", "0", "OnDemand", "GB-Mo"),
         ..stopped_evidence(40)
     };
     assert_eq!(
@@ -418,7 +496,7 @@ fn overflow_is_not_assessed_not_panicked() {
     let ev = Evidence {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
-        rate_micros_per_gib_month: Some(i128::MAX),
+        monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB-Mo"),
         ..stopped_evidence(40)
     };
     assert_eq!(
@@ -429,7 +507,7 @@ fn overflow_is_not_assessed_not_panicked() {
     let ev = Evidence {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
-        rate_micros_per_gib_month: Some(i128::MAX),
+        monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB-Mo"),
         ..unclaimed_evidence(20)
     };
     assert_eq!(

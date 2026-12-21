@@ -27,6 +27,11 @@ use inventory_assessment::report::csv::savings::{
     encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
+use inventory_assessment::waste::webs05::MonthlyRateEvidence;
+use inventory_fleet_core::Partition;
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
     ProjectionError, priced_monthly_micros, recommendation, savings_amount_text,
@@ -52,6 +57,43 @@ const SUBJECT_KEY: &[u8] = b"vol-0web05e2e";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PERIOD: u64 = 90;
 
+fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
+    let region = Region::parse("us-east-1").expect("fixture region is valid");
+    let offer = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-01-15T00:00:00Z",
+        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
+        "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
+            "sku": "WEB-S05", "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
+            "termAttributes": {}, "priceDimensions": {"WEB-S05.TERM.RATE": {
+                "rateCode": "WEB-S05.TERM.RATE", "description": "monthly storage fixture",
+                "unit": "GB-Mo", "beginRange": "0", "endRange": "Inf", "appliesTo": [],
+                "pricePerUnit": {"USD": "0.008", "EUR": "0.008"}
+            }}
+        }}}}
+    });
+    let bytes = serde_json::to_vec(&offer).expect("fixture offer serializes");
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes)
+        .expect("fixture price index is valid");
+    let at = PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid");
+    let resolved = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: "WEB-S05",
+            dimensions: &[("regionCode", "us-east-1")],
+            term_type: "OnDemand",
+            dimension_code: "WEB-S05.TERM.RATE",
+            currency,
+            at,
+            tier: 0,
+        },
+    )
+    .expect("fixture rate resolves");
+    MonthlyRateEvidence::from_resolved(resolved, &region, at)
+        .expect("fixture rate is admitted")
+}
+
 fn volume_evidence(
     instance_state: Option<InstanceState>,
     claim_state: Option<ClaimState>,
@@ -69,8 +111,7 @@ fn volume_evidence(
         retained: false,
         provisioned_gib: Some(PROVISIONED_GIB),
         priced_gib: Some(PROVISIONED_GIB),
-        rate_micros_per_gib_month: Some(USD_MICROS_PER_GIB_MONTH),
-        rate_currency: Some(crate::waste::webs05::RateCurrency::Usd),
+        monthly_rate: Some(monthly_rate(Currency::USD)),
         price_scope_complete: true,
     }
 }
@@ -315,7 +356,7 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
 #[test]
 fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(), Box<dyn Error>> {
     let mut unpriced = valid_stopped_evidence(40);
-    unpriced.rate_micros_per_gib_month = None;
+    unpriced.monthly_rate = None;
     let outcome = classify(STOPPED, unpriced);
     assert_eq!(
         outcome,
@@ -516,7 +557,7 @@ fn overflow_fail_closed_never_enters_the_projection() {
     let overflowing = Evidence {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
-        rate_micros_per_gib_month: Some(i128::MAX),
+        monthly_rate: Some(monthly_rate(Currency::USD)),
         ..valid_stopped_evidence(40)
     };
     assert_eq!(
