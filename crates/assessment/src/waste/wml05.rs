@@ -146,7 +146,9 @@ impl WmlRates {
     /// This explicit state prevents a scalar supplied by a caller from being
     /// treated as an authoritative USD rate.
     pub const fn unsupported() -> Self {
-        Self { rate_per_unit: None }
+        Self {
+            rate_per_unit: None,
+        }
     }
 }
 
@@ -355,7 +357,11 @@ fn wml_payload_reference(
     evidence: WmlEvidence,
 ) -> EvidenceReference {
     fn hash_field(hasher: &mut blake3::Hasher, field: &[u8]) {
-        hasher.update(&(field.len() as u64).to_le_bytes());
+        let length = match u64::try_from(field.len()) {
+            Ok(length) => length,
+            Err(_) => u64::MAX,
+        };
+        hasher.update(&length.to_le_bytes());
         hasher.update(field);
     }
 

@@ -379,10 +379,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         vector_input("vi-1", 24),
         component_input("ic-2", 10),
     ];
-    let assessment = assess_against(
-        &request(inputs, WmlRates::test_rate(1)),
-        &authoritative,
-    );
+    let assessment = assess_against(&request(inputs, WmlRates::test_rate(1)), &authoritative);
     let results = assessment.items();
     assert_eq!(results.len(), 3);
     let c1 = results.iter().find(|r| {
@@ -1096,18 +1093,18 @@ mod consumer {
             .collect();
         let (status, expected_scopes, scope_outcomes, scope_explanations) =
             if let Some((scope, outcome)) = dependency_scope {
-                let outcomes = [ScopeOutcomeEvidence::new(
-                    scope,
-                    outcome,
-                    findings[0].evidence_source(),
-                )];
+                let first_source = findings
+                    .first()
+                    .ok_or(FactError::AllocationFailed)?
+                    .evidence_source();
+                let outcomes = [ScopeOutcomeEvidence::new(scope, outcome, first_source)];
                 let explanations = if outcome == ScopeOutcome::Complete {
                     Vec::new()
                 } else {
                     vec![ScopeExplanation::new(
                         outcome,
                         scope,
-                        findings[0].evidence_source(),
+                        first_source,
                         b"dependency scope incomplete",
                     )]
                 };
@@ -1191,9 +1188,9 @@ mod consumer {
         cost_consent: bool,
     ) -> Result<String, String> {
         let resource_key = wml_resource(kind, subject).map_err(|error| error.to_string())?;
-        let (source, evidence_byte) = match check {
-            CheckId::UnusedInferenceComponent => (b"cw://sagemaker" as &[u8], 31),
-            CheckId::OverprovisionedVectorCapacity => (b"cw://vectors" as &[u8], 32),
+        let (source, evidence_byte): (&[u8], u8) = match check {
+            CheckId::UnusedInferenceComponent => (b"cw://sagemaker", 31),
+            CheckId::OverprovisionedVectorCapacity => (b"cw://vectors", 32),
         };
         let mut input = match check {
             CheckId::UnusedInferenceComponent => component_input(subject, quantity),
@@ -1348,6 +1345,7 @@ mod consumer {
         fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks(
             quantity in 24i128..=100,
         ) {
+        let property = (|| -> Result<(), Box<dyn std::error::Error>> {
         let cases = [
             (
                 CheckId::UnusedInferenceComponent,
@@ -1367,15 +1365,14 @@ mod consumer {
             ),
         ];
         for (check, kind, subject, source, evidence_byte, evidence) in cases {
-            let key = wml_resource(kind, subject).expect("resource key");
+            let key = wml_resource(kind, subject)?;
             let scope = ScopeKey::new(
                 key.account.clone(),
                 key.region.clone(),
-                ServiceId::parse("ml").expect("service"),
-                OperationId::parse("DescribeResource").expect("operation"),
+                ServiceId::parse("ml")?,
+                OperationId::parse("DescribeResource")?,
                 Some(key.clone()),
-            )
-            .expect("dependency scope");
+            )?;
             let input = captured_input(
                 check,
                 kind,
@@ -1385,7 +1382,7 @@ mod consumer {
                 41,
                 evidence,
             );
-            let finding = consumer::wml_finding_for_input(&input).expect("finding");
+            let finding = consumer::wml_finding_for_input(&input)?;
             let keys = [key];
             let findings = [&finding];
 
@@ -1397,8 +1394,7 @@ mod consumer {
                 &keys,
                 false,
                 Some((&scope, ScopeOutcome::Complete)),
-            )
-            .expect("initial complete view");
+            )?;
             let initial_view = initial_builder.finish();
             let initial_assessment = assess_wml(
                 &initial_view,
@@ -1408,14 +1404,20 @@ mod consumer {
                 current_recommendations(&initial_view, &initial_assessment);
             assert_eq!(initial_assessment.publication().len(), 1);
             assert_eq!(
-                initial_assessment.publication()[0].classification,
+                initial_assessment
+                    .publication()
+                    .first()
+                    .ok_or("initial publication missing")?
+                    .classification,
                 Classification::Priced {
                     monthly_savings: quantity,
                 }
             );
             assert_eq!(initial_assessment.priced_total_monthly_savings(), quantity);
             assert_eq!(initial_recommendations.len(), 1);
-            let initial_recommendation = &initial_recommendations[0];
+            let initial_recommendation = initial_recommendations
+                .first()
+                .ok_or("initial recommendation missing")?;
             let initial_amount = priced_amount_text(initial_recommendation);
             assert!(
                 savings_input(
@@ -1426,7 +1428,7 @@ mod consumer {
                     "USD",
                     BillingPeriod::Monthly,
                 )
-                .expect("initial consumer projection")
+                ?
                 .is_some()
             );
 
@@ -1438,14 +1440,17 @@ mod consumer {
                 &keys,
                 false,
                 Some((&scope, ScopeOutcome::Unobserved)),
-            )
-            .expect("partial-scope view");
+            )?;
             let partial_view = partial_builder.finish();
             let priced_request = request(vec![input.clone()], WmlRates::test_rate(1));
             let prior_assessment = assess_wml(&partial_view, &priced_request);
             assert_eq!(prior_assessment.items().len(), 1);
             assert_eq!(
-                prior_assessment.items()[0].classification,
+                prior_assessment
+                    .items()
+                    .first()
+                    .ok_or("partial result missing")?
+                    .classification,
                 Classification::NotAssessed(NotAssessedReason::InvalidBinding)
             );
             assert!(prior_assessment.publication().is_empty());
@@ -1471,13 +1476,16 @@ mod consumer {
                 &keys,
                 false,
                 Some((&scope, ScopeOutcome::Complete)),
-            )
-            .expect("recovered view");
+            )?;
             let recovered_view = recovered_builder.finish();
             let recovered_assessment = assess_wml(&recovered_view, &priced_request);
             assert_eq!(recovered_assessment.publication().len(), 1);
             assert_eq!(
-                recovered_assessment.publication()[0].classification,
+                recovered_assessment
+                    .publication()
+                    .first()
+                    .ok_or("recovered publication missing")?
+                    .classification,
                 Classification::Priced {
                     monthly_savings: quantity,
                 }
@@ -1485,7 +1493,9 @@ mod consumer {
             assert_eq!(recovered_assessment.priced_total_monthly_savings(), quantity);
             let recommendations = current_recommendations(&recovered_view, &recovered_assessment);
             assert_eq!(recommendations.len(), 1);
-            let recommendation = &recommendations[0];
+            let recommendation = recommendations
+                .first()
+                .ok_or("recovered recommendation missing")?;
             let amount = priced_amount_text(recommendation);
             let projected = savings_input(
                 &recovered_view,
@@ -1494,10 +1504,12 @@ mod consumer {
                 amount.as_deref(),
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .expect("recovered recommendation remains consumable");
+            )?;
             assert!(projected.is_some());
         }
+        Ok(())
+        })();
+        prop_assert!(property.is_ok(), "scope recovery case failed: {property:?}");
     }
     }
 
@@ -1537,8 +1549,8 @@ mod consumer {
         .expect("valid vector savings input")
         .expect("priced vector savings row");
         let safe = safe_report_with_consent(&valid_view, true).expect("safe valid report");
-        let prior_csv =
-            encode_savings_csv(&valid_view, &safe, &[prior_savings_input]).expect("valid vector CSV");
+        let prior_csv = encode_savings_csv(&valid_view, &safe, &[prior_savings_input])
+            .expect("valid vector CSV");
         assert!(prior_csv.contains("0.000024"));
 
         let active_input = captured_input(
