@@ -22,9 +22,10 @@ ProvenCost == 4500
 MissingRate == -1
 
 Env(state, expiredAt, evaluatedMs, cost, priceAt, protection) ==
-    [state |-> state, expiredAt |-> expiredAt, evaluatedMs |-> evaluatedMs,
-     cost |-> cost, priceAt |-> priceAt, protection |-> protection,
-     dependencyScope |-> "team-a/cluster-a", quotePresent |-> FALSE,
+     [state |-> state, expiredAt |-> expiredAt, evaluatedMs |-> evaluatedMs,
+      cost |-> cost, priceAt |-> priceAt, protection |-> protection,
+      subject |-> "preview-a", dependencyScope |-> "team-a/cluster-a",
+      quotePresent |-> FALSE,
      quoteAuthority |-> "caller-claim", quoteAmount |-> 4500,
      quoteCurrency |-> "USD", quoteUnit |-> "USD/month",
      quoteSubject |-> "preview-a", quoteScope |-> "team-a/cluster-a"]
@@ -79,13 +80,19 @@ NegativeQuoteEnv ==
     [ValidCallerQuoteEnv EXCEPT !.quoteAmount = -1]
 MissingScopeEnv ==
     [ValidCallerQuoteEnv EXCEPT !.dependencyScope = ""]
+ScopedSiblingEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.dependencyScope = "team-a/cluster-b",
+                                !.quoteScope = "team-a/cluster-b"]
+ConflictingEvidenceEnv ==
+    [ValidCallerQuoteEnv EXCEPT !.expiredAt = 2000]
 
 AllInputs == {ExpiredEnv, ExpiredUnpricedEnv, ProtectedEnv, UnknownProtectionEnv,
               UnknownProtectionInsideEnv, BoundaryEnv, InsideEnv, ActiveEnv,
               NoExpiryEnv, NoStateEnv, InvalidEnv, UndatedPriceEnv, InvalidPriceDateEnv,
               LookbackBoundaryEnv, OutsideLookbackEnv, StalePriceEnv, FreshPriceEnv,
               ValidCallerQuoteEnv, WrongQuoteScopeEnv, WrongQuoteCurrencyEnv,
-              WrongQuoteUnitEnv, WrongQuoteSubjectEnv, NegativeQuoteEnv, MissingScopeEnv}
+              WrongQuoteUnitEnv, WrongQuoteSubjectEnv, NegativeQuoteEnv, MissingScopeEnv,
+              ScopedSiblingEnv, ConflictingEvidenceEnv}
 
 StateObserved(input) == input.state \in {"active", "expired", "terminated"}
 ExpiryProven(input) == input.expiredAt # MissingRate
@@ -113,7 +120,7 @@ QuoteClaimError(input) ==
                    THEN "wrong-quote-currency"
                    ELSE IF input.quoteUnit # "USD/month"
                         THEN "wrong-quote-unit"
-                        ELSE IF input.quoteSubject # "preview-a"
+                         ELSE IF input.quoteSubject # input.subject
                              THEN "wrong-quote-subject"
                              ELSE IF input.quoteScope # input.dependencyScope
                                   THEN "wrong-quote-scope"
@@ -177,7 +184,9 @@ NoResult ==
      input |-> Env("unobserved", MissingRate, 0, MissingRate, MissingRate, "unknown")]
 
 Calls ==
-    CASE Scenario = "happy" -> <<ValidCallerQuoteEnv, WrongQuoteScopeEnv, ValidCallerQuoteEnv>>
+    CASE Scenario = "happy" -> <<ValidCallerQuoteEnv, ScopedSiblingEnv,
+                                  ValidCallerQuoteEnv, WrongQuoteScopeEnv,
+                                  ValidCallerQuoteEnv>>
       [] Scenario = "failure" -> <<ExpiredEnv, NoExpiryEnv>>
       [] Scenario = "edge" -> <<BoundaryEnv>>
 CallLimit == Len(Calls)
@@ -233,6 +242,7 @@ TypeOK ==
 EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.dependencyScope \in {"", "team-a/cluster-a", "team-a/cluster-b"}
+         /\ input.subject \in {"preview-a"}
          /\ input.quotePresent \in BOOLEAN
          /\ input.quoteAmount \in -1..10000
          /\ input.quoteCurrency \in {"USD", "EUR"}
@@ -339,6 +349,40 @@ HistoryMatchesCalls ==
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
+ScopeKey(input) == <<CheckId, input.subject, input.dependencyScope>>
+ScopedBatch == <<ValidCallerQuoteEnv, ScopedSiblingEnv, ValidCallerQuoteEnv>>
+ConflictingBatch == <<ValidCallerQuoteEnv, ConflictingEvidenceEnv>>
+ReverseConflictingBatch == <<ConflictingEvidenceEnv, ValidCallerQuoteEnv>>
+ScopedBatchFirstPositions(batch) ==
+    {index \in 1..Len(batch) :
+        ~\E prior \in 1..(index - 1) :
+            ScopeKey(batch[prior]) = ScopeKey(batch[index])}
+ScopedBatchRows(batch) ==
+    {<<ScopeKey(batch[index]), batch[index]>> :
+        index \in ScopedBatchFirstPositions(batch)}
+ScopedBatchConflictFree(batch) ==
+    \A index \in 1..Len(batch) :
+        \A prior \in 1..(index - 1) :
+            (ScopeKey(batch[prior]) = ScopeKey(batch[index]) =>
+                batch[prior] = batch[index])
+
+ScopedIdentityBatchSafety ==
+    /\ ValidCallerQuoteEnv.subject = ScopedSiblingEnv.subject
+    /\ ValidCallerQuoteEnv.dependencyScope # ScopedSiblingEnv.dependencyScope
+    /\ ScopeKey(ScopedBatch[1]) = ScopeKey(ScopedBatch[3])
+    /\ ScopeKey(ScopedBatch[1]) # ScopeKey(ScopedBatch[2])
+    /\ ScopedBatchFirstPositions(ScopedBatch) = {1, 2}
+    /\ ScopedBatchConflictFree(ScopedBatch)
+    /\ Cardinality(ScopedBatchRows(ScopedBatch)) = 2
+    /\ ScopedBatchRows(ScopedBatch) =
+        {<<ScopeKey(ScopedBatch[index]), ScopedBatch[index]>> :
+            index \in {1, 2}}
+    /\ ~ScopedBatchConflictFree(ConflictingBatch)
+    /\ ~ScopedBatchConflictFree(ReverseConflictingBatch)
+    /\ ScopedBatchConflictFree(ScopedBatch)
+    /\ ScopedBatchRows(ScopedBatch) =
+        ScopedBatchRows(<<ValidCallerQuoteEnv, ScopedSiblingEnv, ValidCallerQuoteEnv>>)
+
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
@@ -401,17 +445,22 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 5
     /\ history[1] = PublicResult(ValidCallerQuoteEnv)
     /\ history[1].classification = "expired-unpriced"
     /\ history[1].savings = 0
-    /\ history[2] = PublicResult(WrongQuoteScopeEnv)
-    /\ history[2].classification = "not-assessed"
+    /\ history[2] = PublicResult(ScopedSiblingEnv)
+    /\ history[2].classification = "expired-unpriced"
     /\ history[2].savings = 0
-    /\ history[3] = PublicResult(ValidCallerQuoteEnv)
+    /\ ScopeKey(history[1].input) # ScopeKey(history[2].input)
     /\ history[3] = history[1]
-    /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ history[4] = PublicResult(WrongQuoteScopeEnv)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
+    /\ history[5] = PublicResult(ValidCallerQuoteEnv)
+    /\ history[5] = history[1]
+    /\ public_result = history[5]
+    /\ consumer_result = history[5]
     /\ publication = <<>>
 
 FailureWitness ==

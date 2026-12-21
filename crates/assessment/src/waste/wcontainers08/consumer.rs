@@ -1,8 +1,8 @@
 //! Public, pure consumer boundary for the expired-preview policy.
 //!
 //! [`publish`] classifies caller-supplied [`PreviewEvidence`], deduplicates
-//! identical observations by `(check ID, subject)`, and returns one complete
-//! publication or an error. Since this boundary has no verified finding/resource
+//! identical observations by `(check ID, dependency scope, subject)`, and returns
+//! one complete publication or an error. Since this boundary has no verified finding/resource
 //! binding, it withholds all actionable remediation. It never retains a prior
 //! successful result; conflicting observations reject the whole batch.
 
@@ -95,13 +95,15 @@ pub enum Outcome {
     },
 }
 
-/// One published result for exactly one subject and stable policy ID.
+/// One published result for exactly one scoped subject and stable policy ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item<'a> {
     /// The only policy ID that produced this result.
     pub check_id: CheckId,
     /// Deployed Containers subject identity.
     pub subject: &'a str,
+    /// Proven dependency scope associated with this subject, if observed.
+    pub dependency_scope: Option<&'a str>,
     /// Source evidence used for this result.
     pub evidence: PreviewEvidence,
     /// Priced component, explicit unpriced reason, or non-priced outcome.
@@ -124,7 +126,7 @@ pub struct Publication<'a> {
 }
 
 impl<'a> Publication<'a> {
-    /// Published items, with at most one per `(check ID, subject)` pair.
+    /// Published items, with at most one per `(check ID, dependency scope, subject)` tuple.
     pub fn items(&self) -> &[Item<'a>] {
         &self.items
     }
@@ -140,7 +142,7 @@ pub enum PublishError<'a> {
     },
     /// A subject identity is required for aggregation.
     EmptySubject,
-    /// Different evidence was supplied for the same subject and policy ID.
+    /// Different evidence was supplied for one scoped subject and policy ID.
     ConflictingEvidence {
         /// Policy ID with conflicting observations.
         check_id: CheckId,
@@ -182,8 +184,8 @@ pub const fn policy_for(check_id: CheckId) -> PolicyDefinition {
 
 /// Assess and atomically publish a bounded batch of caller-supplied Containers
 /// observations. This API has no verified finding/resource binding, so every
-/// published item withholds actionable remediation. Identical duplicates
-/// collapse to one item; conflicts or invalid subjects reject the entire batch.
+/// published item withholds actionable remediation. Identical duplicates of one
+/// scoped subject collapse to one item; conflicts or invalid subjects reject the batch.
 pub fn publish<'a>(observations: &[Observation<'a>]) -> Result<Publication<'a>, PublishError<'a>> {
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations {
@@ -214,7 +216,9 @@ fn duplicate_or_conflict<'a>(
     current: &Observation<'a>,
 ) -> Result<bool, PublishError<'a>> {
     let prior = observations.iter().take(index).find(|candidate| {
-        candidate.subject == current.subject && candidate.check_id == current.check_id
+        candidate.subject == current.subject
+            && candidate.dependency_scope == current.dependency_scope
+            && candidate.check_id == current.check_id
     });
     match prior {
         None => Ok(false),
@@ -276,6 +280,7 @@ fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
     Some(Item {
         check_id: observation.check_id,
         subject: observation.subject,
+        dependency_scope: observation.dependency_scope,
         evidence: observation.evidence,
         outcome,
         remediation,

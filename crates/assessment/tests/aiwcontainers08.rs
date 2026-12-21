@@ -98,6 +98,17 @@ fn observation(subject: &'static str, evidence: PreviewEvidence) -> Observation<
     }
 }
 
+fn observation_in_scope(
+    subject: &'static str,
+    dependency_scope: &'static str,
+    evidence: PreviewEvidence,
+) -> Observation<'static> {
+    Observation {
+        dependency_scope: Some(dependency_scope),
+        ..observation(subject, evidence)
+    }
+}
+
 fn published(
     observation: Observation<'static>,
 ) -> Result<Publication<'static>, proptest::test_runner::TestCaseError> {
@@ -546,12 +557,51 @@ fn public_consumer_rejects_conflicting_duplicates_without_partial_publication() 
             subject: "preview-a",
         }
     );
+    let reverse_result = publish(&[conflicting, valid, other]);
+    prop_assert_eq!(reverse_result, Err(error));
 
     let recovered = published(valid)?;
     prop_assert_eq!(
         only_item(&recovered)?.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
+    Ok(())
+}
+
+#[test]
+fn public_consumer_keeps_same_local_subjects_in_distinct_scopes() -> TestResult {
+    let evidence = expired(8 * DAY_MS, Some(4_500));
+    let cluster_a = observation_in_scope("preview-a", "team-a/cluster-a", evidence);
+    let cluster_b = observation_in_scope("preview-a", "team-a/cluster-b", evidence);
+    let publication = published_batch(&[cluster_a, cluster_b, cluster_a])?;
+    let reverse_publication = published_batch(&[cluster_b, cluster_a, cluster_b])?;
+
+    prop_assert_eq!(publication.items().len(), 2);
+    prop_assert_eq!(reverse_publication.items().len(), 2);
+    prop_assert_eq!(
+        reverse_publication
+            .items()
+            .iter()
+            .map(|item| item.dependency_scope)
+            .collect::<Vec<_>>(),
+        vec![Some("team-a/cluster-b"), Some("team-a/cluster-a")]
+    );
+    prop_assert_eq!(
+        publication
+            .items()
+            .iter()
+            .map(|item| item.dependency_scope)
+            .collect::<Vec<_>>(),
+        vec![Some("team-a/cluster-a"), Some("team-a/cluster-b")]
+    );
+    for item in publication.items() {
+        prop_assert_eq!(item.subject, "preview-a");
+        prop_assert_eq!(item.evidence, evidence);
+        prop_assert_eq!(
+            item.outcome,
+            Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+        );
+    }
     Ok(())
 }
 
