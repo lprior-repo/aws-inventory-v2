@@ -673,6 +673,7 @@ pub(crate) mod consumer_tests {
     };
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     use inventory_fleet_core::Partition;
+    use proptest::prelude::*;
 
     const OBSERVED_MS: u64 = 1_735_689_600_000;
     const OBSERVED_AT_CUTOVER_MS: u64 = 1_735_646_400_000;
@@ -1474,6 +1475,148 @@ pub(crate) mod consumer_tests {
             })?;
         }
         Ok(())
+    }
+
+    enum GeneratedProjection {
+        Priced {
+            expected_headroom: i128,
+            csv_matches: bool,
+            duplicate_is_single: bool,
+            adverse_rejected: bool,
+            adverse_is_atomic: bool,
+            recovers: bool,
+        },
+        BelowThreshold {
+            expected: i128,
+            actual: i128,
+        },
+        UnsupportedPrice,
+        UnexpectedRejection,
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 48,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(40804),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn generated_both_policy_ids_keep_atomic_report_publication(
+            observed in 0i128..40,
+            configured in 1i128..80,
+            adverse_kind in 0u8..5,
+        ) {
+            for check in [
+                CheckId::OversizedServerlessMinimum,
+                CheckId::ProvisionedIopsHeadroom,
+            ] {
+                let threshold = policy_rule_for(check).threshold;
+                let headroom = configured - observed * threshold;
+                let mut outcome = None;
+                fixture(check, 91 + check.slot().index() as u8, |view, _safe, finding, index, dimensions| {
+                    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+                    let template = Template::parse(&["findings"]).expect("static template");
+                    let valid = RdsSavingsCandidate {
+                        check,
+                        finding,
+                        evidence: deployed(check, finding, evidence(check, finding, false, observed, configured)),
+                        query: RdsRateQuery { sku: "SKU", dimension_code: "SKU.TERM.RATE", dimensions },
+                    };
+                    let output = compose_report_with_rds_savings(
+                        view, &template, ReportFilter::default(), &[], &policy, index, &[valid],
+                    );
+                    let unsupported_price = matches!(&output, Err(SavingsProjectionError::Unpriced));
+                    let expected_amount = match check {
+                        CheckId::OversizedServerlessMinimum => headroom * 7_440_000,
+                        CheckId::ProvisionedIopsHeadroom => headroom * 10_000,
+                    };
+                    let state = match output {
+                        Ok(output) if headroom > 0 => {
+                            let whole = expected_amount / 1_000_000;
+                            let fraction = expected_amount % 1_000_000;
+                            let csv_matches = output.savings_csv().contains(
+                                &format!("{whole}.{fraction:06}")
+                            );
+                            let duplicate = compose_report_with_rds_savings(
+                                view, &template, ReportFilter::default(), &[], &policy, index, &[valid, valid],
+                            );
+                            let duplicate_is_single = duplicate.is_ok_and(|result| {
+                                result.savings_csv().lines().count() == 2
+                            });
+                            let mut adverse = valid;
+                            match adverse_kind {
+                                0 => adverse.evidence.evidence.protected_duty = true,
+                                1 => adverse.evidence.evidence.lookback_hours = None,
+                                2 => adverse.evidence.aws_source = None,
+                                3 => adverse.evidence.dependency_scope = None,
+                                _ => adverse.evidence.evidence.observed_at_ms = Some(OBSERVED_MS + 1),
+                            }
+                            let adverse_rejected = matches!(
+                                compose_report_with_rds_savings(
+                                    view, &template, ReportFilter::default(), &[], &policy, index, &[adverse],
+                                ),
+                                Err(SavingsProjectionError::NotPriced(_))
+                            );
+                            let adverse_is_atomic = compose_report_with_rds_savings(
+                                view, &template, ReportFilter::default(), &[], &policy, index, &[valid, adverse],
+                            ).is_err();
+                            let recovers = compose_report_with_rds_savings(
+                                view, &template, ReportFilter::default(), &[], &policy, index, &[valid],
+                            ).is_ok();
+                            GeneratedProjection::Priced {
+                                expected_headroom: headroom,
+                                csv_matches,
+                                duplicate_is_single,
+                                adverse_rejected,
+                                adverse_is_atomic,
+                                recovers,
+                            }
+                        }
+                        Ok(_) => GeneratedProjection::UnexpectedRejection,
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::BelowThreshold { headroom_units }
+                        )) => GeneratedProjection::BelowThreshold {
+                            expected: headroom,
+                            actual: headroom_units,
+                        },
+                        Err(SavingsProjectionError::Unpriced) if unsupported_price => {
+                            GeneratedProjection::UnsupportedPrice
+                        }
+                        Err(_) => GeneratedProjection::UnexpectedRejection,
+                    };
+                    outcome = Some(state);
+                    Ok(())
+                })
+                .expect("deterministic policy fixture");
+                let result = outcome.expect("fixture records generated projection");
+                match result {
+                    GeneratedProjection::Priced {
+                        expected_headroom,
+                        csv_matches,
+                        duplicate_is_single,
+                        adverse_rejected,
+                        adverse_is_atomic,
+                        recovers,
+                    } => {
+                        prop_assert!(expected_headroom > 0);
+                        prop_assert!(csv_matches, "wrong independently expected price projection");
+                        prop_assert!(duplicate_is_single, "duplicate valid evidence was not de-duplicated");
+                        prop_assert!(adverse_rejected, "adverse evidence was not rejected at the public boundary");
+                        prop_assert!(adverse_is_atomic, "adverse evidence did not abort the full batch");
+                        prop_assert!(recovers, "valid evidence did not recover after rejection");
+                    }
+                    GeneratedProjection::BelowThreshold { expected, actual } => {
+                        prop_assert!(expected <= 0);
+                        prop_assert_eq!(actual, expected);
+                    }
+                    GeneratedProjection::UnsupportedPrice => {},
+                    GeneratedProjection::UnexpectedRejection => {
+                        prop_assert!(false, "unexpected generated policy rejection")
+                    }
+                }
+            }
+        }
     }
 
     pub fn composed_report_boundary_is_atomic_and_selection_bound() -> Result<(), Box<dyn Error>> {
