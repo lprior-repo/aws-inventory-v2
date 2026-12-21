@@ -477,6 +477,69 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
 }
 
 #[test]
+fn indexed_io2_report_boundary_recovers_after_incomplete_window() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_prices();
+    let volume = in_use_io2(ProtectionState::Unprotected);
+    let key = resource_key_for(volume.volume_id.0)?;
+    let priced_finding = report_fixture(
+        CheckId::UnderusedIo2Iops,
+        volume.volume_id,
+        AmountBasis::Gross { usd_micros: 4_750 },
+    )?;
+    let priced_view = view_for(&priced_finding, &key, SectionStatus::Complete)?;
+    let priced_safe = safe_report(&priced_view, true)?;
+    let context = ebs_context(&region);
+    let accepted = evaluate_webs04_report_csv(
+        &[ebs_volume(volume, "us-east-1")],
+        &index,
+        context,
+        PERIOD,
+        &priced_view,
+        &priced_safe,
+    )?;
+    assert_eq!(
+        accepted,
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n")
+    );
+
+    let incomplete = VolumeEvidence {
+        observed_iops_p95: Some(UtilizationObservation {
+            p95: 1_000,
+            window_complete_30d: false,
+        }),
+        ..volume
+    };
+    let absent_finding =
+        report_finding_without_amount(CheckId::UnderusedIo2Iops, volume.volume_id)?;
+    let absent_view = view_for(&absent_finding, &key, SectionStatus::Partial)?;
+    let absent_safe = safe_report(&absent_view, true)?;
+    let rejected = evaluate_webs04_report_csv(
+        &[ebs_volume(incomplete, "us-east-1")],
+        &index,
+        context,
+        PERIOD,
+        &absent_view,
+        &absent_safe,
+    )?;
+    assert_eq!(
+        rejected,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+    );
+
+    let recovered = evaluate_webs04_report_csv(
+        &[ebs_volume(volume, "us-east-1")],
+        &index,
+        context,
+        PERIOD,
+        &priced_view,
+        &priced_safe,
+    )?;
+    assert_eq!(recovered, accepted);
+    Ok(())
+}
+
+#[test]
 fn mismatched_volume_scope_cannot_bind_report_savings() -> Result<(), Box<dyn Error>> {
     let region = Region::parse("us-east-1")?;
     let index = indexed_prices();
@@ -511,6 +574,46 @@ fn mismatched_volume_scope_cannot_bind_report_savings() -> Result<(), Box<dyn Er
         ),
         Err(Webs04ReportError::MissingReportFinding)
     ));
+    Ok(())
+}
+
+#[test]
+fn identical_unmounted_gp3_duplicates_publish_once_at_report_boundary() -> Result<(), Box<dyn Error>>
+{
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_prices();
+    let volume = VolumeEvidence {
+        volume_id: VolumeId("vol-duplicate-gp3-webs04"),
+        volume_type: VolumeType::Gp3,
+        state: VolumeState::Available,
+        provisioned_gib: Some(100),
+        provisioned_iops: None,
+        observed_iops_p95: None,
+        unattached_days: Some(7),
+        protection: ProtectionState::Unprotected,
+    };
+    let input = ebs_volume(volume, "us-east-1");
+    let key = resource_key_for(volume.volume_id.0)?;
+    let finding = report_fixture(
+        CheckId::UnmountedProvisionedCapacity,
+        volume.volume_id,
+        AmountBasis::Gross { usd_micros: 800 },
+    )?;
+    let view = view_for(&finding, &key, SectionStatus::Complete)?;
+    let safe = safe_report(&view, true)?;
+
+    let csv = evaluate_webs04_report_csv(
+        &[input.clone(), input],
+        &index,
+        ebs_context(&region),
+        PERIOD,
+        &view,
+        &safe,
+    )?;
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.000800,USD,monthly,known\r\n")
+    );
     Ok(())
 }
 
