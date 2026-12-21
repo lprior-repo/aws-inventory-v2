@@ -5,10 +5,77 @@ use crate::evidence::fact::{
 };
 use inventory_core::inventory::ResourceKey;
 
-/// Records an eligible policy assessment as a first-class report finding.
-/// Missing pricing or evidence remains explicitly unpriced; this adapter never
-/// manufactures an amount basis. Non-matching or below-threshold signals do
-/// not create a finding.
+/// One object-level observation from an upstream S3 inventory adapter.
+/// Missing fields stay `None`; this input carries no inferred price or TTL.
+pub struct S3ObjectObservation<'a> {
+    pub resource: &'a ResourceKey,
+    pub source: &'a [u8],
+    pub evidence_reference: EvidenceReference,
+    pub report_period: u64,
+    pub observed_at_ms: u64,
+    pub evidence: S3ObjectEvidence,
+    pub check: CheckId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectAssessment {
+    pub classification: Classification,
+    pub finding: Option<DedupOutcome>,
+}
+
+/// Assesses one S3 observation and records its finding through the shared
+/// evidence log. Callers receive the current classification even when a prior
+/// finding was deduplicated or replaced.
+pub fn assess_object(
+    log: &mut FindingLog,
+    observation: &S3ObjectObservation<'_>,
+    rates: TierRates,
+    threshold: i128,
+) -> Result<ObjectAssessment, FactError> {
+    let classification = classify(observation.check, observation.evidence, rates, threshold);
+    let finding = record_classification(log, observation, classification)?;
+    Ok(ObjectAssessment { classification, finding })
+}
+
+fn record_classification(
+    log: &mut FindingLog,
+    observation: &S3ObjectObservation<'_>,
+    classification: Classification,
+) -> Result<Option<DedupOutcome>, FactError> {
+    if !matches!(classification, Classification::NotAssessed(_) | Classification::HygieneFlag) {
+        return Ok(None);
+    }
+    let mut scope = Vec::new();
+    scope
+        .try_reserve_exact(4usize.saturating_add(observation.resource.id.as_str().len()))
+        .map_err(|_| FactError::AllocationFailed)?;
+    scope.extend_from_slice(b"aws/");
+    scope.extend_from_slice(observation.resource.id.as_str().as_bytes());
+    let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
+    let (coverage_class, reason_code) = match classification {
+        Classification::NotAssessed(_) | Classification::HygieneFlag =>
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
+        Classification::Priced { .. }
+        | Classification::BelowThreshold { .. }
+        | Classification::NotEligible => unreachable!("non-finding classifications returned above"),
+    };
+    log.record_observation(ObservationInput {
+        rule_id: observation.check.rule_id(),
+        rule_version: b"2",
+        subject_key: observation.resource.id.as_str().as_bytes(),
+        evidence_source: observation.source,
+        evidence_reference: observation.evidence_reference,
+        period: observation.report_period,
+        context,
+        coverage_class,
+        reason_code,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Absent,
+    })
+    .map(Some)
+}
+
 pub fn record_finding(
     log: &mut FindingLog,
     resource: &ResourceKey,
@@ -21,43 +88,15 @@ pub fn record_finding(
     rates: TierRates,
     threshold: i128,
 ) -> Result<Option<DedupOutcome>, FactError> {
-    let classification = classify(check, evidence, rates, threshold);
-    if !matches!(
-        classification,
-        Classification::NotAssessed(_) | Classification::HygieneFlag
-    ) {
-        return Ok(None);
-    }
-
-    let mut scope = Vec::new();
-    scope
-        .try_reserve_exact(4usize.saturating_add(resource.id.as_str().len()))
-        .map_err(|_| FactError::AllocationFailed)?;
-    scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(resource.id.as_str().as_bytes());
-    let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
-    let (coverage_class, reason_code) = match classification {
-        Classification::NotAssessed(_) => (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
-        Classification::HygieneFlag => (CoverageClass::Fresh, ReasonCode::None),
-        Classification::Priced { .. }
-        | Classification::BelowThreshold { .. }
-        | Classification::NotEligible => {
-            unreachable!("non-finding classifications returned above")
-        }
-    };
-    log.record_observation(ObservationInput {
-        rule_id: check.rule_id(),
-        rule_version: b"2",
-        subject_key: resource.id.as_str().as_bytes(),
-        evidence_source: source,
+    let observation = S3ObjectObservation {
+        resource,
+        source,
         evidence_reference,
-        period: report_period,
-        context,
-        coverage_class,
-        reason_code,
+        report_period,
         observed_at_ms,
-        confidence_permille: 1000,
-        amount_basis: AmountBasis::Absent,
-    })
-    .map(Some)
+        evidence,
+        check,
+    };
+    let classification = classify(check, evidence, rates, threshold);
+    record_classification(log, &observation, classification)
 }

@@ -13,8 +13,9 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::ws306::{
-    CheckId, Classification, NotAssessedReason, ObjectSignal, S3ObjectEvidence, SavingsBinding,
-    StorageTier, TierRates, classify, encode_savings_csv_for_check, record_finding,
+    CheckId, Classification, NotAssessedReason, ObjectSignal, S3ObjectEvidence,
+    S3ObjectObservation, SavingsBinding, StorageTier, TierRates, assess_object, classify,
+    encode_savings_csv_for_check, record_finding,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
@@ -824,76 +825,65 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
 
     let mut export_log = FindingLog::new();
     let expired = export(10_000, Some(5_000));
-    assert_eq!(
-        record_finding(
-            &mut export_log,
-            &key,
-            source,
-            reference,
-            18,
-            1_735_689_600_000,
-            expired,
-            CheckId::TemporaryExportExpiry,
-            rates(),
-            100,
-        )?,
-        Some(DedupOutcome::Added),
-    );
-    let expired_again = export(10_001, Some(5_000));
-    assert_eq!(
-        record_finding(
-            &mut export_log,
-            &key,
-            source,
-            reference,
-            18,
-            1_735_689_600_000,
-            expired,
-            CheckId::TemporaryExportExpiry,
-            rates(),
-            100,
-        )?,
-        Some(DedupOutcome::Duplicate {
-            observation_key: export_log.entries()[0].observation_key()
-        }),
-    );
+    let expired_observation = S3ObjectObservation {
+        resource: &key,
+        source,
+        evidence_reference: reference,
+        report_period: 18,
+        observed_at_ms: 1_735_689_600_000,
+        evidence: expired,
+        check: CheckId::TemporaryExportExpiry,
+    };
+    let initial = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
+    assert_eq!(initial.classification, Classification::HygieneFlag);
+    assert_eq!(initial.finding, Some(DedupOutcome::Added));
+    let duplicate = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
+    assert_eq!(duplicate.classification, Classification::HygieneFlag);
+    assert!(matches!(duplicate.finding, Some(DedupOutcome::Duplicate { .. })));
     let unknown_ttl = export(10_002, None);
-    assert!(
-        record_finding(
-            &mut export_log,
-            &key,
-            source,
-            reference,
-            18,
-            1_735_689_600_002,
-            unknown_ttl,
-            CheckId::TemporaryExportExpiry,
-            rates(),
-            100,
-        )?
-        .is_some()
-    );
+    let unknown_observation = S3ObjectObservation {
+        evidence: unknown_ttl,
+        observed_at_ms: 1_735_689_600_002,
+        ..expired_observation
+    };
     let recovered_export = export(10_003, Some(5_000));
-    assert!(
-        record_finding(
-            &mut export_log,
-            &key,
-            source,
-            reference,
-            18,
-            1_735_689_600_003,
-            recovered_export,
-            CheckId::TemporaryExportExpiry,
-            rates(),
-            100,
-        )?
-        .is_some()
+    let recovered_observation = S3ObjectObservation {
+        evidence: recovered_export,
+        observed_at_ms: 1_735_689_600_003,
+        ..expired_observation
+    };
+    let first = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
+    assert_eq!(first.classification, Classification::HygieneFlag);
+    assert_eq!(first.finding, Some(DedupOutcome::Added));
+    let second = assess_object(&mut export_log, &unknown_observation, rates(), 100)?;
+    assert_eq!(
+        second.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRetentionTtl),
     );
+    assert!(second.finding.is_some());
+    let adverse_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
+    assert_eq!(
+        adverse_view.findings().next().map(|finding| finding.next_action()),
+        Some(inventory_assessment::evidence::fact::NextAction::CollectMissing),
+    );
+    assert_eq!(export_log.entries()[0].envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(export_log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
+    let adverse_row = project_for_period(
+        &adverse_view, unknown_ttl, CheckId::TemporaryExportExpiry, rates(), true, 18,
+    )?;
+    assert_eq!(adverse_row.lines().count(), 2);
+    assert_eq!(
+        adverse_row,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    let third = assess_object(&mut export_log, &recovered_observation, rates(), 100)?;
+    assert_eq!(third.classification, Classification::HygieneFlag);
+    assert!(third.finding.is_some());
     assert_eq!(export_log.len(), 1);
     assert_eq!(export_log.entries()[0].period(), 18);
     assert_eq!(
         export_log.entries()[0].envelope().coverage_class(),
-        CoverageClass::Fresh
+        CoverageClass::NoCoverage
     );
     assert_eq!(
         export_log.entries()[0].envelope().amount_basis(),
@@ -901,7 +891,7 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     );
     assert_eq!(
         export_log.entries()[0].envelope().next_action(),
-        inventory_assessment::evidence::fact::NextAction::Assess,
+        inventory_assessment::evidence::fact::NextAction::CollectMissing,
     );
     let export_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
     let row = project_for_period(

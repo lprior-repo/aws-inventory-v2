@@ -608,7 +608,7 @@ pub fn classify(
 #[cfg(not(inventory_verus))]
 mod consumer;
 #[cfg(not(inventory_verus))]
-pub use consumer::record_finding;
+pub use consumer::{ObjectAssessment, S3ObjectObservation, assess_object, record_finding};
 
 /// Converts the classifier's whole-USD monthly premium to report USD micros,
 /// binds one current finding, then uses the shared CSV projection unchanged.
