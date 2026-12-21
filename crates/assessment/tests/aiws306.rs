@@ -1172,7 +1172,7 @@ proptest! {
         let (check, evidence) = if expiry_check {
             (
                 CheckId::TemporaryExportExpiry,
-                replica(Some(i128::from(gib))),
+                replica(i128::from(gib)),
             )
         } else {
             (
