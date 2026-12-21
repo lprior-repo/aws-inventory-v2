@@ -662,6 +662,9 @@ mod tests {
     mod deployed {
         use super::*;
 
+        use proptest::prelude::*;
+        use proptest::test_runner::{Config as ProptestConfig, TestRunner};
+
         use crate::evidence::fact::{
             AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
             Finding, ReasonCode,
@@ -848,6 +851,92 @@ mod tests {
             view.findings()
                 .find(|finding| finding.finding().rule_id() == check.as_str().as_bytes())
                 .expect("deployed finding for check")
+        }
+
+        fn assert_public_threshold(
+            view: &AssessmentView<'_>,
+            case: &DeployedCase,
+            evidence: DynamoDbEvidence,
+            expected: bool,
+        ) -> TestCaseResult {
+            let observation = [deployed_observation(case, evidence)];
+            let recommendations = recommendations_for_view(view, &observation, Policy::standard())
+                .expect("bounded public recommendation boundary");
+            prop_assert_eq!(recommendations.len(), expected as usize);
+            if let Some(recommendation) = recommendations.first() {
+                prop_assert_eq!(recommendation.check, case.check);
+                prop_assert_eq!(recommendation.finding.resource().id.as_str(), case.subject);
+                prop_assert_eq!(recommendation.amount_basis(), AmountBasis::Absent);
+                prop_assert_eq!(
+                    recommendation.unpriced_reason,
+                    NotAssessedReason::NoBillableQuantity
+                );
+            }
+
+            let report = encode_dynamodb_report(view, &observation, Policy::standard())
+                .expect("bounded public report boundary");
+            let report: serde_json::Value = serde_json::from_str(&report).expect("valid report");
+            let items = report["dynamodb_hygiene"]
+                .as_array()
+                .expect("published hygiene array");
+            prop_assert_eq!(items.len(), expected as usize);
+            if let Some(item) = items.first() {
+                prop_assert_eq!(item["check_id"], case.check.as_str());
+                prop_assert_eq!(item["resource_id"], case.subject);
+                prop_assert_eq!(item["pricing"], serde_json::Value::Null);
+                prop_assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
+            }
+            Ok(())
+        }
+
+        #[test]
+        fn generated_threshold_boundaries_match_public_deployed_consumers() {
+            let policy = Policy::standard();
+            let cases = cases(policy);
+            let findings = cases.each_ref().map(deployed_finding);
+            let keys = cases.each_ref().map(deployed_resource);
+            let view = deployed_view(&findings, &keys);
+            let mut runner = TestRunner::new(ProptestConfig {
+                cases: 32,
+                rng_seed: proptest::test_runner::RngSeed::Fixed(0xDDB0_0404),
+                ..ProptestConfig::default()
+            });
+
+            for case in &cases {
+                let threshold = match case.check {
+                    CheckId::StaleGlobalReplica => policy.stale_latency_ms,
+                    CheckId::UnconsumedStreamRetention => policy.stream_retention_ms,
+                };
+                let max = u64::try_from(threshold * 2 + 1).expect("bounded standard threshold");
+                let step_max = u64::try_from(threshold + 1).expect("bounded standard threshold");
+                runner
+                    .run(&(0_u64..max, 0_u64..step_max), |(value, step)| {
+                        let value = i128::from(value);
+                        let raised = value + i128::from(step);
+                        let evidence_at = |signal| match case.check {
+                            CheckId::StaleGlobalReplica => {
+                                global(Some(signal), Some(policy.lookback_ms))
+                            }
+                            CheckId::UnconsumedStreamRetention => {
+                                stream(Some(0), Some(signal), Some(policy.lookback_ms))
+                            }
+                        };
+                        assert_public_threshold(
+                            &view,
+                            case,
+                            evidence_at(value),
+                            value >= threshold,
+                        )?;
+                        assert_public_threshold(
+                            &view,
+                            case,
+                            evidence_at(raised),
+                            raised >= threshold,
+                        )?;
+                        Ok(())
+                    })
+                    .expect("generated bounded threshold property");
+            }
         }
 
         fn assert_unpriced(recommendation: &HygieneRecommendation<'_>, case: &DeployedCase) {
