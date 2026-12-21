@@ -13,6 +13,8 @@ ResourceKinds == {"custom-metric", "alarm"}
 NamespaceClasses == {"custom", "aws"}
 AlarmKinds == {"standard", "high-resolution", "composite"}
 MissingValue == -1
+MissingRateReason == "missing-rate"
+CurrencyAbsentReason == "currency-absent"
 
 MetricsLookback == 30
 AlarmsLookback == 14
@@ -33,7 +35,8 @@ Metric(count, points, refs, lookback, rate, protection, retention) ==
      sku |-> "cloudwatch-metrics", dimension |-> "metrics",
      catalog_date |-> 20261220,
      effective_date |-> 20261220, resolved_on |-> 20261220,
-     protection |-> protection, retention |-> retention]
+     protection |-> protection, retention |-> retention,
+     rate_failure |-> "none"]
 Alarm(kind, present, count, refs, lookback, rate, protection) ==
     [kind |-> "alarm", ns |-> "custom", count |-> 0,
      points |-> 0, refs |-> refs, akind |-> kind,
@@ -44,7 +47,8 @@ Alarm(kind, present, count, refs, lookback, rate, protection) ==
      sku |-> "cloudwatch-alarms", dimension |-> "alarms",
      catalog_date |-> 20261220,
      effective_date |-> 20261220, resolved_on |-> 20261220,
-     protection |-> protection, retention |-> 0]
+     protection |-> protection, retention |-> 0,
+     rate_failure |-> "none"]
 
 Input(check, ev) == [check |-> check, ev |-> ev, billing_period |-> "monthly"]
 
@@ -58,10 +62,18 @@ AlarmPricedInput == Input("orphaned-paid-alarms",
 \* rejects a request to label that amount as annual without conversion.
 AlarmAnnualProjectionInput == [AlarmPricedInput EXCEPT !.billing_period = "annual"]
 \* Adverse: the resolved rate removed (MissingValue) => not assessed.
-MetricNoRateInput == Input("unused-custom-metrics",
-    Metric(40, 0, 0, 30, MissingValue, 0, 1))
-AlarmNoRateInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 3, 0, 14, MissingValue, 0))
+MetricNoRateInput == [Input("unused-custom-metrics",
+    Metric(40, 0, 0, 30, MissingValue, 0, 1)) EXCEPT !.ev.rate_failure = MissingRateReason]
+MetricExcludedInput == Input("unused-custom-metrics",
+    Metric(40, 0, 0, 30, 2000000, 1, 1))
+MetricRecoveryInput == Input("unused-custom-metrics",
+    Metric(50, 0, 0, 30, 2000000, 0, 1))
+AlarmNoRateInput == [Input("orphaned-paid-alarms",
+    Alarm("standard", 0, 3, 0, 14, MissingValue, 0)) EXCEPT !.ev.rate_failure = CurrencyAbsentReason]
+AlarmRecoveryInput == Input("orphaned-paid-alarms",
+    Alarm("standard", 0, 1, 0, 14, 10000000, 0))
+AlarmExcludedInput == Input("orphaned-paid-alarms",
+    Alarm("standard", 0, 3, 0, 14, 10000000, 1))
 MetricWrongUnitInput == Input("unused-custom-metrics",
     [Metric(40, 0, 0, 30, 2000000, 0, 1) EXCEPT !.unit = "Alarms"])
 MetricWrongCurrencyInput == Input("unused-custom-metrics",
@@ -106,7 +118,8 @@ AlarmBoundaryInput == Input("orphaned-paid-alarms",
     Alarm("standard", 0, 1, 0, 14, 10000, 0))
 
 AllInputs == {MetricPricedInput, AlarmPricedInput, MetricNoRateInput,
-               AlarmNoRateInput, MetricBoundaryInput, MetricBelowBoundaryInput,
+               MetricRecoveryInput, MetricExcludedInput, AlarmNoRateInput,
+               AlarmRecoveryInput, AlarmExcludedInput, MetricBoundaryInput, MetricBelowBoundaryInput,
                AlarmBoundaryInput, AlarmZeroCountInput, MetricWrongUnitInput,
                MetricWrongCurrencyInput, MetricWrongRegionInput,
                MetricUndatedQuoteInput, MetricUnknownSkuInput, MetricUnknownDimensionInput,
@@ -211,6 +224,9 @@ PricedSavings(input) == IF Classify(input) = "priced" THEN MonthlyCost(input) EL
 Result(input) ==
     [classification |-> Classify(input),
      savings |-> PricedSavings(input),
+     reason |-> IF RatesPresent(input) THEN "none"
+               ELSE IF input.ev.rate_failure = CurrencyAbsentReason
+                    THEN CurrencyAbsentReason ELSE MissingRateReason,
      check |-> input.check,
      billing_period |-> input.billing_period,
      input |-> input]
@@ -220,13 +236,18 @@ CsvPublishable(result) ==
 
 Calls ==
     CASE Scenario = "happy" -> <<MetricPricedInput, AlarmPricedInput>>
-      [] Scenario = "failure" -> <<MetricPricedInput, MetricNoRateInput, AlarmAnnualProjectionInput>>
+      [] Scenario = "failure" -> <<MetricPricedInput, MetricNoRateInput,
+                                    MetricRecoveryInput, MetricExcludedInput,
+                                    MetricRecoveryInput, AlarmPricedInput, AlarmNoRateInput,
+                                    AlarmRecoveryInput, AlarmExcludedInput, AlarmRecoveryInput>>
       [] Scenario = "edge" -> <<MetricBoundaryInput, MetricBelowBoundaryInput>>
 CallLimit == Len(Calls)
 ResultDomain == {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication,
+          active_savings, current_results
+vars == <<phase, call, public_result, consumer_result, history, publication,
+          active_savings, current_results>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -237,6 +258,8 @@ Init ==
     /\ consumer_result = public_result
     /\ history = <<>>
     /\ publication = <<>>
+    /\ active_savings = [check \in Checks |-> 0]
+    /\ current_results = [check \in Checks |-> "none"]
 
 Evaluate ==
     /\ phase = "ready"
@@ -245,6 +268,10 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
+          /\ active_savings' = [active_savings EXCEPT
+              ![result.check] = IF result.classification = "priced"
+                  THEN result.savings ELSE 0]
+          /\ current_results' = [current_results EXCEPT ![result.check] = result]
           /\           publication' = IF CsvPublishable(result)
                             THEN <<result.savings>>
                             ELSE <<>>
@@ -272,6 +299,8 @@ TypeOK ==
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..1000000000000} \cup {<<>>}
+    /\ active_savings \in [Checks -> 0..1000000000000]
+    /\ current_results \in [Checks -> ({"none"} \cup ResultDomain)]
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -285,10 +314,13 @@ EvidenceTypes ==
         /\ input.ev.refs \in 0..MaxCount
         /\ input.ev.lookback \in 0..MaxLookback
         /\ input.ev.rate \in {MissingValue, 1, 2, 10, 10000, 2000000, 10000000}
+        /\ input.ev.rate_failure \in {"none", MissingRateReason, CurrencyAbsentReason}
         /\ input.ev.protection \in {0, 1}
         /\ input.ev.retention \in 0..MaxLookback
     /\ MetricPricedInput.ev.count = 40
     /\ AlarmPricedInput.ev.orphaned = 3
+    /\ MetricNoRateInput.ev.rate_failure = MissingRateReason
+    /\ AlarmNoRateInput.ev.rate_failure = CurrencyAbsentReason
     /\ MonthlyCost(MetricPricedInput) = 80000000
     /\ MonthlyCost(AlarmPricedInput) = 30000000
 
@@ -319,7 +351,9 @@ NotAssessedHasNoSavings ==
     /\ \A input \in AllInputs :
          (Classify(input) = "not-assessed" => PricedSavings(input) = 0)
     /\ Classify(MetricNoRateInput) = "not-assessed"
+    /\ Result(MetricNoRateInput).reason = MissingRateReason
     /\ Classify(AlarmNoRateInput) = "not-assessed"
+    /\ Result(AlarmNoRateInput).reason = CurrencyAbsentReason
     /\ PricedSavings(MetricNoRateInput) = 0
     /\ PricedSavings(AlarmNoRateInput) = 0
 
@@ -345,6 +379,12 @@ HistoryMatchesCalls ==
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoStaleSavings ==
+    \A check \in Checks :
+        IF current_results[check] = "none" \/ current_results[check].classification # "priced"
+        THEN active_savings[check] = 0
+        ELSE active_savings[check] = current_results[check].savings
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
@@ -376,17 +416,45 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 10
     /\ history[1] = Result(MetricPricedInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 80000000
     /\ history[2] = Result(MetricNoRateInput)
     /\ history[2].classification = "not-assessed"
+    /\ history[2].reason = MissingRateReason
     /\ history[2].savings = 0
-    /\ history[3] = Result(AlarmAnnualProjectionInput)
+    /\ active_savings[MetricPricedInput.check] = 0
+    /\ history[3] = Result(MetricRecoveryInput)
     /\ history[3].classification = "priced"
-    /\ history[3].billing_period = "annual"
-    /\ publication = <<>>
+    /\ history[3].savings = 100000000
+    /\ active_savings[MetricRecoveryInput.check] = 100000000
+    /\ history[4] = Result(MetricExcludedInput)
+    /\ history[4].classification = "excluded"
+    /\ active_savings[MetricExcludedInput.check] = 0
+    /\ history[5] = Result(MetricRecoveryInput)
+    /\ history[5].classification = "priced"
+    /\ history[5].savings = 100000000
+    /\ history[6] = Result(AlarmPricedInput)
+    /\ history[6].classification = "priced"
+    /\ history[6].savings = 30000000
+    /\ history[7] = Result(AlarmNoRateInput)
+    /\ history[7].classification = "not-assessed"
+    /\ history[7].reason = CurrencyAbsentReason
+    /\ history[7].savings = 0
+    /\ active_savings[AlarmNoRateInput.check] = 0
+    /\ history[8] = Result(AlarmRecoveryInput)
+    /\ history[8].classification = "priced"
+    /\ history[8].savings = 10000000
+    /\ history[9] = Result(AlarmExcludedInput)
+    /\ history[9].classification = "excluded"
+    /\ active_savings[AlarmExcludedInput.check] = 0
+    /\ history[10] = Result(AlarmRecoveryInput)
+    /\ history[10].classification = "priced"
+    /\ history[10].savings = 10000000
+    /\ active_savings[MetricRecoveryInput.check] + active_savings[AlarmRecoveryInput.check]
+          = 110000000
+    /\ publication = <<10000000>>
 
 EdgeWitness ==
     /\ Scenario = "edge"

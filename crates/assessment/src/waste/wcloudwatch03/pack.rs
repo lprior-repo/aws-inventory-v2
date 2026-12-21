@@ -300,6 +300,29 @@ mod tests {
     }
 
     #[test]
+    fn missing_rate_evidence_is_rejected_not_mispriced_for_each_check() {
+        let mut metric = metric_evidence(40);
+        metric.rate_quote = None;
+        let mut alarm = alarm_evidence(3);
+        alarm.rate_quote = None;
+        let policy = CloudWatchPolicy::default_policy();
+        for (check, evidence) in [
+            (CheckId::UnusedCustomMetrics, metric),
+            (CheckId::OrphanedPaidAlarms, alarm),
+        ] {
+            let input = PackInput {
+                check,
+                subject: subject("missing-price"),
+                evidence,
+            };
+            assert_eq!(
+                evaluate_pack(&[input], policy),
+                PackOutcome::Rejected(PackRejection::NotAssessed(NotAssessedReason::MissingRate)),
+            );
+        }
+    }
+
+    #[test]
     fn all_or_nothing_on_missing_evidence() {
         let mut bad = metric_evidence(40);
         bad.rate_quote = None;

@@ -23,13 +23,11 @@
 //! built from it, so retired history never dangles and the ledger stays
 //! writable between publications.
 //!
-//! Failure is fail closed and mirrors the shared policy: on any validation
-//! failure the ledger rejects the observation before any section is touched,
-//! the previously published assessment stays current and no new price is
-//! invented. Invalid → recovery means the next valid observation replaces the
-//! section normally. Findings always use `ReasonCode::None` with a known,
-//! eligible scope, so a revoked/replacement turn never leaves a
-//! partially-assessed state carrying an old price.
+//! Missing assessments and exclusions are recorded as an absent, no-coverage
+//! observation and published like any newer result, retiring any earlier
+//! priced assessment. Projection still returns the classifier's specific
+//! reason and never falls back to the older section. A later valid observation
+//! replaces that unavailable state normally.
 
 use inventory_core::inventory::{InventoryError, ResourceKey};
 
@@ -95,9 +93,11 @@ pub enum CloudWatchIntakeError {
     View(#[from] ViewError),
     #[error("same CloudWatch observation identity carries conflicting classified amounts")]
     ConflictingObservation,
-    #[error("evidence is insufficient to assess this observation ({0:?}); no savings claim is made")]
+    #[error(
+        "evidence is insufficient to assess this observation ({0:?}); no savings claim is made"
+    )]
     NotAssessed(NotAssessedReason),
-    #[error("observation does not satisfy this check's rule; no finding is published")]
+    #[error("observation does not satisfy this check's rule; no savings finding is projected")]
     NoMatch,
     #[error("classified amount does not fit the ledger's USD micros representation")]
     AmountOutOfRange,
@@ -135,11 +135,7 @@ fn classification_amount_basis(
 fn validated_classification(
     observation: &CloudWatchObservation<'_>,
 ) -> Result<Classification, CloudWatchIntakeError> {
-    let classification = classify(
-        observation.check,
-        observation.evidence,
-        observation.policy,
-    );
+    let classification = classify(observation.check, observation.evidence, observation.policy);
     if matches!(
         classification,
         Classification::Priced { .. } | Classification::BelowThreshold { .. }
@@ -163,17 +159,77 @@ fn classified_amount_basis(
     classification_amount_basis(validated_classification(observation)?)
 }
 
+fn classified_observation_input<'a>(
+    observation: &'a CloudWatchObservation<'_>,
+    subject_key: &'a [u8],
+    context: EvidenceContext,
+) -> Result<(ObservationInput<'a>, CloudWatchIntakeOutcome), CloudWatchIntakeError> {
+    let (coverage_class, reason_code, amount_basis, outcome) =
+        match validated_classification(observation) {
+            Ok(Classification::Priced { monthly_savings }) => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Gross {
+                    usd_micros: u64::try_from(monthly_savings)
+                        .map_err(|_| CloudWatchIntakeError::AmountOutOfRange)?,
+                },
+                CloudWatchIntakeOutcome::Published,
+            ),
+            Ok(Classification::BelowThreshold { .. }) => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::KnownZero,
+                CloudWatchIntakeOutcome::Published,
+            ),
+            Ok(Classification::NotAssessed(reason))
+            | Err(CloudWatchIntakeError::NotAssessed(reason)) => (
+                CoverageClass::NoCoverage,
+                ReasonCode::FieldAbsent,
+                AmountBasis::Absent,
+                CloudWatchIntakeOutcome::NotAssessed(reason),
+            ),
+            Ok(Classification::NotEligible | Classification::Excluded(_))
+            | Err(CloudWatchIntakeError::NoMatch) => (
+                CoverageClass::NoCoverage,
+                ReasonCode::FieldAbsent,
+                AmountBasis::Absent,
+                CloudWatchIntakeOutcome::NoMatch,
+            ),
+            Err(error) => return Err(error),
+        };
+    Ok((
+        ObservationInput {
+            rule_id: rule_id_for(observation.check),
+            rule_version: RULE_VERSION,
+            subject_key,
+            evidence_source: observation.evidence_source,
+            evidence_reference: observation.evidence_reference,
+            period: observation.period,
+            context,
+            coverage_class,
+            reason_code,
+            observed_at_ms: observation.observed_at_ms,
+            confidence_permille: 1000,
+            amount_basis,
+        },
+        outcome,
+    ))
+}
 
 /// Outcome of one intake turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloudWatchIntakeOutcome {
-    /// First observation for this subject/period; section published.
+    /// First priced or assessed-zero observation for this subject/period.
     Published,
     /// Identical re-observation; the current section stays as published.
     Duplicate,
     /// Newer observation superseded the prior one; section replaced and the
     /// previous one retired to history as unavailable.
     Replaced,
+    /// A newer input was accepted but cannot support a savings assessment.
+    NotAssessed(NotAssessedReason),
+    /// A newer input proves the resource is excluded or no longer matches.
+    NoMatch,
 }
 
 /// Why a current savings projection is refused.
@@ -237,14 +293,17 @@ fn validated_duplicate_outcome(
         return Ok(None);
     }
     if existing.envelope().amount_basis() != input.amount_basis {
+        if input.amount_basis == AmountBasis::Absent {
+            return Ok(None);
+        }
         return Err(CloudWatchIntakeError::ConflictingObservation);
     }
     Ok(Some(CloudWatchIntakeOutcome::Duplicate))
 }
 
-/// Record one observation in the ledger. On any validation failure the ledger
-/// rejects the observation before any section is touched: the previously
-/// published assessment stays current and no new price is invented. The
+/// Record one observation in the ledger. Invalid envelopes are rejected before
+/// a section is touched. Classified NotAssessed, exclusion, and no-match
+/// results are recorded as absent evidence and revoke any earlier price. The
 /// classified amount comes only from [`classify`]; callers cannot supply or
 /// override a price.
 ///
@@ -257,36 +316,27 @@ pub fn record_cloudwatch_observation(
     observation: CloudWatchObservation<'_>,
 ) -> Result<CloudWatchIntakeOutcome, CloudWatchIntakeError> {
     let subject_key = cloudwatch_subject_key(observation.resource);
-    let amount_basis = classified_amount_basis(&observation)?;
-    let rule_id = rule_id_for(observation.check);
     let context = EvidenceContext::known(
         Eligibility::Eligible,
         &cloudwatch_scope(observation.resource),
     )?;
-    let input = ObservationInput {
-        rule_id,
-        rule_version: RULE_VERSION,
-        subject_key: subject_key.as_slice(),
-        evidence_source: observation.evidence_source,
-        evidence_reference: observation.evidence_reference,
-        period: observation.period,
-        context,
-        coverage_class: CoverageClass::Fresh,
-        reason_code: ReasonCode::None,
-        observed_at_ms: observation.observed_at_ms,
-        confidence_permille: 1000,
-        amount_basis,
-    };
+    let (input, outcome) =
+        classified_observation_input(&observation, subject_key.as_slice(), context)?;
     // Reject conflicts and accept identical valid replays before any ledger
     // mutation. Invalid replays fall through to the canonical recorder.
-    if let Some(outcome) = validated_duplicate_outcome(log, &observation, &input)? {
-        return Ok(outcome);
+    if let Some(CloudWatchIntakeOutcome::Duplicate) =
+        validated_duplicate_outcome(log, &observation, &input)?
+    {
+        return Ok(CloudWatchIntakeOutcome::Duplicate);
     }
     let dedup = log.record_observation(input)?;
     Ok(match dedup {
-        DedupOutcome::Added => CloudWatchIntakeOutcome::Published,
+        DedupOutcome::Added => outcome,
         DedupOutcome::Duplicate { .. } => CloudWatchIntakeOutcome::Duplicate,
-        DedupOutcome::Replaced { .. } => CloudWatchIntakeOutcome::Replaced,
+        DedupOutcome::Replaced { .. } => match outcome {
+            CloudWatchIntakeOutcome::Published => CloudWatchIntakeOutcome::Replaced,
+            unavailable => unavailable,
+        },
     })
 }
 
@@ -321,11 +371,13 @@ pub fn publish_cloudwatch_section<'view>(
     observation: CloudWatchObservation<'view>,
     section_id: &'view str,
 ) -> Result<(), CloudWatchIntakeError> {
-    let amount_basis = classified_amount_basis(&observation)?;
     let context = EvidenceContext::known(
         Eligibility::Eligible,
         &cloudwatch_scope(observation.resource),
     )?;
+    let subject_key = cloudwatch_subject_key(observation.resource);
+    let (expected, _outcome) =
+        classified_observation_input(&observation, subject_key.as_slice(), context)?;
     let mut matching = snapshot
         .iter()
         .filter(|finding| finding_matches_observation(finding, &observation));
@@ -333,10 +385,10 @@ pub fn publish_cloudwatch_section<'view>(
         .next()
         .ok_or(CloudWatchIntakeError::ObservationNotRecorded)?;
     if matching.next().is_some()
-        || finding.envelope().amount_basis() != amount_basis
+        || finding.envelope().amount_basis() != expected.amount_basis
         || finding.envelope().context() != context
-        || finding.envelope().coverage_class() != CoverageClass::Fresh
-        || finding.envelope().reason_code() != ReasonCode::None
+        || finding.envelope().coverage_class() != expected.coverage_class
+        || finding.envelope().reason_code() != expected.reason_code
         || finding.evidence_source() != observation.evidence_source
         || finding.selected_provenance().evidence_reference() != observation.evidence_reference
         || finding.envelope().observed_at_ms() != observation.observed_at_ms
@@ -650,11 +702,13 @@ mod tests {
             alarm_metric_present: Some(false),
             orphaned_alarm_count: Some(count),
             lookback_days: Some(14),
-            rate_quote: Some(crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
-                CheckId::OrphanedPaidAlarms,
-                "us-east-1",
-                10_000_000,
-            )),
+            rate_quote: Some(
+                crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                    CheckId::OrphanedPaidAlarms,
+                    "us-east-1",
+                    10_000_000,
+                ),
+            ),
             rate_failure: None,
             protection: Some(false),
             retention_days: None,
@@ -696,11 +750,13 @@ mod tests {
         }
         *snapshot = cloudwatch_subject_findings(log, observation.resource);
         publish_cloudwatch_section(snapshot, builder, observation, "cloudwatch")?;
-        Ok(if replacing {
-            CloudWatchIntakeOutcome::Replaced
-        } else {
-            outcome
-        })
+        Ok(
+            if replacing && matches!(outcome, CloudWatchIntakeOutcome::Published) {
+                CloudWatchIntakeOutcome::Replaced
+            } else {
+                outcome
+            },
+        )
     }
 
     #[test]
@@ -770,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_observation_keeps_previous_section_current_and_price() {
+    fn missing_rate_supersedes_price_until_recovery() {
         let key = key();
         let mut log = FindingLog::new();
         let mut snapshot = Vec::new();
@@ -793,8 +849,8 @@ mod tests {
         .expect("current after publish");
         assert_eq!(first.evidence_period(), 1);
 
-        // Missing rate evidence is rejected by the classified adapter before
-        // the builder is touched: the previous section keeps its old price.
+        // Missing rate supersedes the priced state so no later projection can
+        // mistake yesterday's savings amount for current evidence.
         let invalid = CloudWatchObservation {
             evidence: {
                 let mut evidence = alarm_evidence(4);
@@ -807,24 +863,29 @@ mod tests {
         };
         assert_eq!(
             record_cloudwatch_observation(&mut log, invalid),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate))
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::MissingRate
+            ))
         );
-        assert_eq!(
-            log.entries().len(),
-            1,
-            "rejected turn leaves the ledger untouched"
-        );
-        let still = current_savings_recommendation(
-            &builder,
-            &good,
-            "cloudwatch",
-            &mut still_buffer,
-            "USD",
-            BillingPeriod::Monthly,
-        )
-        .expect("previous section stays current");
-        assert_eq!(still.evidence_period(), 1);
-        assert_eq!(still.amount().map(|amount| amount.as_str()), Some("30"));
+        *snapshot = cloudwatch_subject_findings(&log, &key);
+        publish_cloudwatch_section(&snapshot, &mut builder, invalid, "cloudwatch")
+            .expect("unavailable state replaces prior publication");
+        assert_eq!(log.entries().len(), 1);
+        let missing_snapshot = cloudwatch_subject_findings(&log, &key);
+        assert_eq!(missing_snapshot.len(), 1);
+        assert!(matches!(
+            current_savings_recommendation(
+                &builder,
+                &invalid,
+                "cloudwatch",
+                &mut still_buffer,
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(CloudWatchProjectionError::Intake(
+                CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate)
+            ))
+        ));
     }
 
     #[test]
@@ -920,7 +981,7 @@ mod tests {
     }
 
     #[test]
-    fn no_match_observation_publishes_nothing_and_keeps_prior_price() {
+    fn exclusion_revokes_prior_price_and_recovery_is_singular() {
         let key = key();
         let mut log = FindingLog::new();
         let mut snapshot = Vec::new();
@@ -931,31 +992,56 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        // An active counterexample (zero orphaned alarms) is no match: no
-        // finding, no zero row, and the prior priced section is untouched.
-        let counterexample = observation(&key, 2, 0);
+        // Protected resources are excluded; the current finding carries no
+        // savings, so the earlier paid-alarm amount cannot remain claimable.
+        let excluded = CloudWatchObservation {
+            evidence: CloudWatchEvidence {
+                protection: Some(true),
+                ..alarm_evidence(3)
+            },
+            ..observation(&key, 2, 3)
+        };
         assert_eq!(
-            record_cloudwatch_observation(&mut log, counterexample),
-            Err(CloudWatchIntakeError::NoMatch)
+            turn(&mut log, &mut builder, &mut snapshot, excluded),
+            Ok(CloudWatchIntakeOutcome::NoMatch)
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
+        assert_eq!(
+            current_savings_recommendation(
+                &builder,
+                &excluded,
+                "cloudwatch",
+                &mut amount_buffer,
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(CloudWatchProjectionError::Intake(
+                CloudWatchIntakeError::NoMatch
+            ))
+        );
+        let recovery = observation(&key, 3, 1);
+        assert_eq!(
+            turn(&mut log, &mut builder, &mut snapshot, recovery),
+            Ok(CloudWatchIntakeOutcome::Replaced)
+        );
         let current = current_savings_recommendation(
             &builder,
-            &priced,
+            &recovery,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("prior section stays current");
-        assert_eq!(current.amount().map(|amount| amount.as_str()), Some("30"));
+        .expect("unprotected recovery is priced from its quote");
+        assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
+        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
         assert_eq!(view.historical_sections().len(), 0);
     }
 
     #[test]
-    fn stale_resolved_quote_cannot_be_recorded_for_later_observation() {
+    fn stale_resolved_quote_is_recorded_without_savings() {
         let key = key();
         let mut log = FindingLog::new();
         let stale = CloudWatchObservation {
@@ -964,14 +1050,27 @@ mod tests {
         };
         assert_eq!(
             record_cloudwatch_observation(&mut log, stale),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate)),
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::MissingRate
+            )),
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().coverage_class(),
+            CoverageClass::NoCoverage
+        );
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            log.entries()[0].envelope().reason_code(),
+            ReasonCode::FieldAbsent
+        );
     }
 
-#[test]
     #[test]
-    fn quote_region_mismatch_is_not_recorded_but_recovery_is() {
+    fn quote_region_mismatch_is_recorded_unpriced_and_recovers() {
         let key = cloudwatch_resource_key(
             "123456789012",
             "eu-west-1",
@@ -983,18 +1082,26 @@ mod tests {
         let mismatched = observation(&key, 1, 3);
         assert_eq!(
             record_cloudwatch_observation(&mut log, mismatched),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate)),
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::MissingRate
+            )),
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
 
         let recovered = CloudWatchObservation {
             evidence: {
                 let mut evidence = alarm_evidence(3);
-                evidence.rate_quote = Some(crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
-                    CheckId::OrphanedPaidAlarms,
-                    "eu-west-1",
-                    10_000_000,
-                ));
+                evidence.rate_quote = Some(
+                    crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                        CheckId::OrphanedPaidAlarms,
+                        "eu-west-1",
+                        10_000_000,
+                    ),
+                );
                 evidence
             },
             ..mismatched
@@ -1006,22 +1113,30 @@ mod tests {
         assert_eq!(log.entries().len(), 1);
     }
 
-#[test]
-fn projection_rejects_non_usd_without_creating_a_recommendation() {
-    let key = key();
-    let mut log = FindingLog::new();
-    let mut snapshot = Vec::new();
-    let mut amount = String::new();
-    let mut builder = ViewBuilder::new();
-    let good = observation(&key, 1, 3);
-    assert_eq!(turn(&mut log, &mut builder, &mut snapshot, good), Ok(CloudWatchIntakeOutcome::Published));
-    assert!(matches!(
-        current_savings_recommendation(
-            &builder, &good, "cloudwatch", &mut amount, "EUR", BillingPeriod::Monthly,
-        ),
-        Err(CloudWatchProjectionError::UnsupportedCurrency),
-    ));
-}
+    #[test]
+    fn projection_rejects_non_usd_without_creating_a_recommendation() {
+        let key = key();
+        let mut log = FindingLog::new();
+        let mut snapshot = Vec::new();
+        let mut amount = String::new();
+        let mut builder = ViewBuilder::new();
+        let good = observation(&key, 1, 3);
+        assert_eq!(
+            turn(&mut log, &mut builder, &mut snapshot, good),
+            Ok(CloudWatchIntakeOutcome::Published)
+        );
+        assert!(matches!(
+            current_savings_recommendation(
+                &builder,
+                &good,
+                "cloudwatch",
+                &mut amount,
+                "EUR",
+                BillingPeriod::Monthly,
+            ),
+            Err(CloudWatchProjectionError::UnsupportedCurrency),
+        ));
+    }
 
     #[test]
     fn invalid_quote_authority_is_rejected_and_recovery_preserves_price() {
@@ -1035,9 +1150,11 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
         invalid.evidence = bad_evidence;
         assert_eq!(
             record_cloudwatch_observation(&mut log, invalid),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate)),
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::MissingRate
+            )),
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 1);
 
         let recovered = observation(&key, 2, 3);
         assert_eq!(
@@ -1055,17 +1172,23 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
         let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
         evidence.rate_quote = None;
-        evidence.rate_failure = Some(crate::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent);
+        evidence.rate_failure =
+            Some(crate::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent);
         assert_eq!(
             record_cloudwatch_observation(
                 &mut log,
-                CloudWatchObservation { evidence, ..observation(&key, 1, 3) },
+                CloudWatchObservation {
+                    evidence,
+                    ..observation(&key, 1, 3)
+                },
             ),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::PriceUnavailable(
-                crate::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            ))),
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::PriceUnavailable(
+                    crate::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
+                )
+            )),
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 1);
 
         let recovered = observation(&key, 2, 3);
         assert_eq!(
@@ -1075,10 +1198,12 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
         assert_eq!(log.entries().len(), 1);
     }
 
-    fn insufficient_evidence_is_not_assessed_and_publishes_nothing() {
+    #[test]
+    fn insufficient_evidence_is_not_assessed_without_a_savings_amount() {
         let key = key();
         let mut log = FindingLog::new();
-        let builder = ViewBuilder::new();
+        let mut snapshot = Vec::new();
+        let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
         evidence.rate_quote = None;
         let unpriced = CloudWatchObservation {
@@ -1086,33 +1211,98 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
             ..observation(&key, 1, 3)
         };
         assert_eq!(
-            record_cloudwatch_observation(&mut log, unpriced),
-            Err(CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate))
+            turn(
+                &mut log,
+                &mut builder,
+                &mut snapshot,
+                unpriced,
+                "cloudwatch"
+            ),
+            Ok(CloudWatchIntakeOutcome::NotAssessed(
+                NotAssessedReason::MissingRate
+            ))
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            log.entries()[0].envelope().reason_code(),
+            ReasonCode::FieldAbsent
+        );
+        assert_eq!(builder.section("cloudwatch").unwrap().findings().len(), 1);
+        assert_eq!(
+            current_savings_recommendation(
+                &builder,
+                &unpriced,
+                "cloudwatch",
+                &mut String::new(),
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(CloudWatchProjectionError::NoPricedAmount)
+        );
         let view = builder.finish();
         assert_eq!(view.sections().len(), 0);
         assert_eq!(view.historical_sections().len(), 0);
     }
 
     #[test]
-    fn protection_exclusion_is_no_match_not_a_zero_savings_finding() {
+    fn protection_exclusion_is_absent_not_a_zero_savings_finding() {
         let key = key();
         let mut log = FindingLog::new();
-        let builder = ViewBuilder::new();
+        let mut snapshot = Vec::new();
+        let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
+        let priced = observation(&key, 1, 3);
+        assert_eq!(
+            turn(&mut log, &mut builder, &mut snapshot, priced, "cloudwatch"),
+            Ok(CloudWatchIntakeOutcome::Published)
+        );
         evidence.protection = Some(true);
         let protected = CloudWatchObservation {
             evidence,
-            ..observation(&key, 1, 3)
+            ..observation(&key, 2, 3)
         };
         assert_eq!(
-            record_cloudwatch_observation(&mut log, protected),
-            Err(CloudWatchIntakeError::NoMatch)
+            turn(
+                &mut log,
+                &mut builder,
+                &mut snapshot,
+                protected,
+                "cloudwatch"
+            ),
+            Ok(CloudWatchIntakeOutcome::NoMatch)
         );
-        assert!(log.entries().is_empty());
+        assert_eq!(log.entries().len(), 2);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            log.entries()[1].envelope().amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
+        let recovery = observation(&key, 3, 1);
+        assert_eq!(
+            turn(&mut log, &mut builder, &mut snapshot, recovery),
+            Ok(CloudWatchIntakeOutcome::Replaced)
+        );
+        let mut amount = String::new();
+        let current = current_savings_recommendation(
+            &builder,
+            &recovery,
+            "cloudwatch",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("recovery uses the current quote");
+        assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
         let view = builder.finish();
-        assert_eq!(view.sections().len(), 0);
+        assert_eq!(view.sections().len(), 1);
     }
 
     #[test]
@@ -1280,11 +1470,13 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
                 alarm_metric_present: None,
                 orphaned_alarm_count: None,
                 lookback_days: Some(30),
-                rate_quote: Some(crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
-                    CheckId::UnusedCustomMetrics,
-                    "us-east-1",
-                    2_000_000,
-                )),
+                rate_quote: Some(
+                    crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                        CheckId::UnusedCustomMetrics,
+                        "us-east-1",
+                        2_000_000,
+                    ),
+                ),
                 rate_failure: None,
                 protection: Some(false),
                 retention_days: Some(1),
@@ -1351,11 +1543,13 @@ fn projection_rejects_non_usd_without_creating_a_recommendation() {
                 alarm_metric_present: None,
                 orphaned_alarm_count: None,
                 lookback_days: Some(30),
-                rate_quote: Some(crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
-                    CheckId::UnusedCustomMetrics,
-                    "us-east-1",
-                    2_000_000,
-                )),
+                rate_quote: Some(
+                    crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                        CheckId::UnusedCustomMetrics,
+                        "us-east-1",
+                        2_000_000,
+                    ),
+                ),
                 rate_failure: None,
                 protection: Some(false),
                 retention_days: Some(1),

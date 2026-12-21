@@ -204,6 +204,60 @@ fn witness_unpriced_and_recovered_quote() -> (result: (Classification, Classific
     (failed, priced)
 }
 
+/// A newer no-rate observation invalidates the former metric and alarm claim;
+/// subsequent catalog quotes recover each check using its current quantity.
+fn witness_missing_rate_recovery_and_exclusions() -> (result: (
+    Classification,
+    Classification,
+    Classification,
+    Classification,
+    Classification,
+    Classification,
+    Classification,
+    Classification,
+))
+    ensures
+        result.0 == Classification::Priced { monthly_savings: 80_000_000 },
+        result.1 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+        result.2 == Classification::Priced { monthly_savings: 100_000_000 },
+        result.3 == Classification::Excluded(ExclusionReason::Protection),
+        result.4 == Classification::Priced { monthly_savings: 30_000_000 },
+        result.5 == Classification::NotAssessed(NotAssessedReason::MissingRate),
+        result.6 == Classification::Priced { monthly_savings: 10_000_000 },
+        result.7 == Classification::Excluded(ExclusionReason::Protection),
+{
+    let mut metric_priced = metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1));
+    metric_priced.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
+    let mut metric_recovered = metric_ev(50, Some(0), Some(0), Some(30), None, Some(false), Some(1));
+    metric_recovered.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
+    let mut metric_excluded = metric_ev(40, Some(0), Some(0), Some(30), None, Some(true), Some(1));
+    metric_excluded.rate_quote = Some(quote_fixture(CheckId::UnusedCustomMetrics, 2_000_000));
+
+    let mut alarm_priced = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
+        Some(0), Some(14), None, Some(false));
+    alarm_priced.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
+    let mut alarm_recovered = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(1),
+        Some(0), Some(14), None, Some(false));
+    alarm_recovered.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
+    let mut alarm_excluded = alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
+        Some(0), Some(14), None, Some(true));
+    alarm_excluded.rate_quote = Some(quote_fixture(CheckId::OrphanedPaidAlarms, 10_000_000));
+
+    (
+        classify(CheckId::UnusedCustomMetrics, metric_priced, policy()),
+        classify(CheckId::UnusedCustomMetrics,
+            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)), policy()),
+        classify(CheckId::UnusedCustomMetrics, metric_recovered, policy()),
+        classify(CheckId::UnusedCustomMetrics, metric_excluded, policy()),
+        classify(CheckId::OrphanedPaidAlarms, alarm_priced, policy()),
+        classify(CheckId::OrphanedPaidAlarms,
+            alarm_ev(Some(AlarmKind::StandardResolution), Some(false), Some(3),
+                Some(0), Some(14), None, Some(false)), policy()),
+        classify(CheckId::OrphanedPaidAlarms, alarm_recovered, policy()),
+        classify(CheckId::OrphanedPaidAlarms, alarm_excluded, policy()),
+    )
+}
+
 fn witness_missing_rate_not_assessed() -> (result: (Classification, Classification))
     ensures
         result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
