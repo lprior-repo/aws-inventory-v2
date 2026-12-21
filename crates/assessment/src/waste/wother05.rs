@@ -907,7 +907,10 @@ fn finding_resource_identity_matches(finding: &FindingView<'_>, subject: &str) -
         "AWS::CodePipeline::Pipeline" => "codepipeline",
         _ => return false,
     };
-    service == expected_service && key.account.as_str() == account && key.region.as_str() == region
+    service == expected_service
+        && key.account.as_str() == account
+        && key.region.as_str() == region
+        && key.id.as_str() == resource
 }
 
 #[cfg(not(inventory_verus))]

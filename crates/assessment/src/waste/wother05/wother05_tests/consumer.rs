@@ -47,11 +47,15 @@ fn arn_account_region(subject: &str) -> Result<(&str, &str), Box<dyn std::error:
 
 fn resource_key(kind: &str, subject: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let (account, region) = arn_account_region(subject)?;
+    let resource = subject
+        .splitn(6, ':')
+        .nth(5)
+        .ok_or("ARN resource missing")?;
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse(subject)?,
+        id: ResourceId::parse(resource)?,
     })
 }
 
@@ -605,6 +609,37 @@ fn consumer_boundary_foreign_resource_identity_is_rejected() -> TestResult {
 }
 
 #[test]
+fn consumer_boundary_same_account_region_wrong_resource_identity_is_rejected() -> TestResult {
+    let report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
+    let wrong_subject = "arn:aws:dms:us-east-1:123456789012:rep:i-other";
+    let wrong_key = resource_key(DMS_SOURCE, wrong_subject)?;
+    let finding = wother_finding(
+        CheckId::UnusedDmsInstance,
+        DMS_SUBJECT,
+        [19; 32],
+        Some(DMS_SAVINGS_MICROS),
+    )?;
+    let view = savings_view(
+        &finding,
+        &wrong_key,
+        DMS_SOURCE.as_bytes(),
+        SectionStatus::Complete,
+    )?;
+    let safe = safe_report(&view)?;
+    assert_eq!(
+        encode_other_savings_csv(
+            &report,
+            CheckId::UnusedDmsInstance,
+            DMS_SUBJECT,
+            &view,
+            &safe,
+        ),
+        Err(OtherProjectionError::ResourceIdentityMismatch),
+    );
+    Ok(())
+}
+
+#[test]
 fn consumer_boundary_pipeline_without_published_unit_price_is_unknown() -> TestResult {
     let source = definition(CheckId::StaleCodepipeline)
         .kind
@@ -623,6 +658,8 @@ fn consumer_boundary_pipeline_without_published_unit_price_is_unknown() -> TestR
     )?;
     assert_eq!(report.savings_total()?, 0);
     assert_eq!(report.unpriced_count(), 1);
+    assert_eq!(report.items()[0].check(), CheckId::StaleCodepipeline);
+    assert_eq!(report.items()[0].evidence(), pipeline_evidence(0, 400));
     assert_eq!(
         report.items()[0].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
