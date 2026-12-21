@@ -12,6 +12,8 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+
 #[path = "wbackup01_source.rs"]
 mod source_mismatch;
 
@@ -1455,8 +1457,7 @@ fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dy
 }
 
 #[test]
-fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
--> Result<(), Box<dyn Error>> {
+fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
     let view = snapshot_view(&finding)?;
     let safe = snapshot_safe_report(&view, true)?;
@@ -1467,7 +1468,10 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
     let threshold_result = evaluate_pack(std::slice::from_ref(&at_threshold));
     assert_eq!(threshold_result.len(), 1);
     assert_eq!(threshold_result[0].id, CheckId::OldManualDbSnapshot);
-    assert_eq!(threshold_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
+    assert_eq!(
+        threshold_result[0].evidence.age_days,
+        Some(OLD_SNAPSHOT_AGE_DAYS)
+    );
     let threshold_recommendation = recommendations_for_pack(
         &view,
         std::slice::from_ref(&at_threshold),
@@ -1476,7 +1480,10 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
         BillingPeriod::Monthly,
     )?;
     assert_eq!(threshold_recommendation.len(), 1);
-    assert_eq!(threshold_recommendation[0].finding_id(), finding.stable_id());
+    assert_eq!(
+        threshold_recommendation[0].finding_id(),
+        finding.stable_id()
+    );
     assert_eq!(
         encode_savings_csv(&view, &safe, &threshold_recommendation)?,
         expected
@@ -1491,7 +1498,10 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
     let below_result = evaluate_pack(std::slice::from_ref(&below_threshold));
     assert_eq!(below_result.len(), 1);
     assert_eq!(below_result[0].id, CheckId::OldManualDbSnapshot);
-    assert_eq!(below_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS - 1));
+    assert_eq!(
+        below_result[0].evidence.age_days,
+        Some(OLD_SNAPSHOT_AGE_DAYS - 1)
+    );
     assert_eq!(below_result[0].economic_effect, no_verified_opportunity());
     let below_recommendation = recommendations_for_pack(
         &view,
@@ -1543,6 +1553,101 @@ fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
     )?;
     assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xBACC_0001),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn backup_pack_consumer_matches_independent_age_oracle(age_days in 0_i64..=180) {
+        let finding = snapshot_finding().expect("RDS consumer fixture is valid");
+        let view = snapshot_view(&finding).expect("RDS assessment view is valid");
+        let safe = snapshot_safe_report(&view, true).expect("RDS report can be rendered");
+        let rds = rds_evidence(
+            Observed::Known(0),
+            Observed::Known(age_days),
+            Observed::Known(true),
+            Observed::Known(ProtectionState::Unprotected),
+        );
+        let rds_pack = evaluate_pack(std::slice::from_ref(&rds));
+        let rds_accepted = age_days >= OLD_SNAPSHOT_AGE_DAYS;
+        prop_assert_eq!(rds_pack.len(), 1);
+        prop_assert_eq!(rds_pack[0].id, CheckId::OldManualDbSnapshot);
+        prop_assert_eq!(rds_pack[0].evidence.age_days, Some(age_days));
+        prop_assert_eq!(
+            matches!(rds_pack[0].disposition, Disposition::Finding {
+                class: FindingClass::Waste,
+                reason: FindingReason::OldManualDbSnapshot,
+            }),
+            rds_accepted,
+        );
+        let rds_rows = recommendations_for_pack(
+            &view,
+            std::slice::from_ref(&rds),
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ).expect("RDS pack projection succeeds");
+        prop_assert_eq!(rds_rows.len(), if rds_accepted { 1 } else { 0 });
+        if rds_accepted {
+            prop_assert_eq!(rds_rows[0].finding_id(), finding.stable_id());
+            prop_assert_eq!(
+                encode_savings_csv(&view, &safe, &rds_rows).expect("RDS CSV encodes"),
+                format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+            );
+        } else {
+            prop_assert_eq!(
+                encode_savings_csv(&view, &safe, &rds_rows).expect("empty RDS CSV encodes"),
+                SAVINGS_CSV_HEADER,
+            );
+        }
+
+        let finding = ebs_snapshot_finding().expect("EBS consumer fixture is valid");
+        let view = ebs_snapshot_view(&finding).expect("EBS assessment view is valid");
+        let safe = snapshot_safe_report(&view, true).expect("EBS report can be rendered");
+        let ebs = ebs_evidence(
+            Observed::Known(0),
+            Observed::Known(age_days),
+            Observed::Known(true),
+            Observed::Known(false),
+            Observed::Known(false),
+        );
+        let ebs_pack = evaluate_pack(std::slice::from_ref(&ebs));
+        prop_assert_eq!(ebs_pack.len(), 1);
+        prop_assert_eq!(ebs_pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        prop_assert_eq!(ebs_pack[0].evidence.age_days, Some(age_days));
+        prop_assert_eq!(
+            matches!(ebs_pack[0].disposition, Disposition::Finding {
+                class: FindingClass::Waste,
+                reason: FindingReason::UnreferencedEbsSnapshot,
+            }),
+            rds_accepted,
+        );
+        let ebs_rows = recommendations_for_pack(
+            &view,
+            std::slice::from_ref(&ebs),
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ).expect("EBS pack projection succeeds");
+        prop_assert_eq!(ebs_rows.len(), if rds_accepted { 1 } else { 0 });
+        if rds_accepted {
+            prop_assert_eq!(ebs_rows[0].finding_id(), finding.stable_id());
+            prop_assert_eq!(
+                encode_savings_csv(&view, &safe, &ebs_rows).expect("EBS CSV encodes"),
+                format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+            );
+        } else {
+            prop_assert_eq!(
+                encode_savings_csv(&view, &safe, &ebs_rows).expect("empty EBS CSV encodes"),
+                SAVINGS_CSV_HEADER,
+            );
+        }
+    }
 }
 
 #[test]
