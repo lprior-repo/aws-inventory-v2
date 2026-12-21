@@ -34,6 +34,9 @@ use inventory_core::inventory::{Region, ResourceKey};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wlambda03/flux_core.rs"]
+mod flux_core;
+
 /// Stable check IDs — one per Lambda waste signal. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,41 +382,8 @@ impl LambdaRates {
         self.verified_usd_scaled_units_per_gb_second
     }
 }
-
 #[cfg(inventory_verus)]
 verus! {
-
-#[verifier::opaque]
-pub open spec fn checked_waste_numerator_spec(billed: i128, excess: i128) -> Option<i128> {
-    billed.checked_mul(excess)
-}
-
-#[verifier::opaque]
-pub open spec fn checked_scaled_numerator_spec(numerator: i128, rate: i128) -> Option<i128> {
-    numerator.checked_mul(rate)
-}
-
-pub open spec fn measured_delta_spec(
-    billed: i128,
-    allocated: i128,
-    measured: i128,
-    rate: i128,
-) -> Option<i128> {
-    if allocated <= 0 || measured < 0 || measured > allocated || billed < 0 || rate <= 0 {
-        None
-    } else {
-        match checked_waste_numerator_spec(billed, allocated - measured) {
-            None => None,
-            Some(numerator) => match checked_scaled_numerator_spec(numerator, rate) {
-                None => None,
-                Some(scaled_numerator) => match allocated.checked_mul(10_000i128) {
-                    None => None,
-                    Some(denominator) => Some(scaled_numerator / denominator),
-                },
-            },
-        }
-    }
-}
 
 pub open spec fn classify_spec(
     check: CheckId,
@@ -436,7 +406,12 @@ pub open spec fn classify_spec(
             None => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(rate) if rate <= 0 => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(_) if measured == allocated => Classification::NotEligible,
-            Some(rate) => match measured_delta_spec(e.billed_gb_seconds, allocated, measured, rate) {
+            Some(rate) => match flux_core::measured_delta_spec(
+                e.billed_gb_seconds,
+                allocated,
+                measured,
+                rate,
+            ) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(savings) if savings > 0 && savings >= threshold =>
                     Classification::Priced { monthly_savings: savings },
@@ -447,32 +422,6 @@ pub open spec fn classify_spec(
 }
 
 } // verus!
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == measured_delta_spec(billed, allocated, measured, rate),
-))]
-fn measured_delta(billed: i128, allocated: i128, measured: i128, rate: i128) -> Option<i128> {
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(checked_waste_numerator_spec);
-        reveal(checked_scaled_numerator_spec);
-    }
-    if allocated <= 0 || measured < 0 || measured > allocated || billed < 0 || rate <= 0 {
-        return None;
-    }
-    let Some(numerator) = billed.checked_mul(allocated - measured) else {
-        return None;
-    };
-    let Some(scaled_numerator) = numerator.checked_mul(rate) else {
-        return None;
-    };
-    // Divide in source scale, then convert the USD 10-decimal amount to micros.
-    let Some(denominator) = allocated.checked_mul(10_000) else {
-        return None;
-    };
-    Some(scaled_numerator / denominator)
-}
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rates, threshold),
@@ -488,16 +437,25 @@ pub fn classify(
         CheckId::LowMeasuredMemory => (e.allocated_memory_mb, e.measured_memory_mb),
         CheckId::OverallocatedEphemeralStorage => (e.allocated_storage_mb, e.measured_storage_mb),
     };
-    if threshold < 0 {
+    if !flux_core::threshold_is_admissible(threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidThreshold);
     }
-    if allocated <= 0 || measured < 0 || e.billed_gb_seconds < 0 {
+    let quantities_admissible = match check {
+        CheckId::LowMeasuredMemory => {
+            flux_core::low_memory_quantities_admissible(allocated, measured, e.billed_gb_seconds)
+        }
+        CheckId::OverallocatedEphemeralStorage => {
+            flux_core::ephemeral_storage_quantities_admissible(
+                allocated,
+                measured,
+                e.billed_gb_seconds,
+            )
+        }
+    };
+    if !quantities_admissible {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if measured > allocated {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if e.observation_seconds <= 0 {
+    if !flux_core::observation_is_admissible(e.observation_seconds) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
     let Some(rate) = rates.rate_for(check) else {
@@ -509,10 +467,24 @@ pub fn classify(
     if measured == allocated {
         return Classification::NotEligible;
     }
-    let Some(savings) = measured_delta(e.billed_gb_seconds, allocated, measured, rate) else {
+    let savings = match check {
+        CheckId::LowMeasuredMemory => {
+            flux_core::low_memory_delta(allocated, measured, e.billed_gb_seconds, rate)
+        }
+        CheckId::OverallocatedEphemeralStorage => {
+            flux_core::ephemeral_storage_delta(allocated, measured, e.billed_gb_seconds, rate)
+        }
+    };
+    let Some(savings) = savings else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    if savings > 0 && savings >= threshold {
+    let passes_threshold = match check {
+        CheckId::LowMeasuredMemory => flux_core::low_memory_threshold_passes(savings, threshold),
+        CheckId::OverallocatedEphemeralStorage => {
+            flux_core::storage_threshold_passes(savings, threshold)
+        }
+    };
+    if passes_threshold {
         Classification::Priced {
             monthly_savings: savings,
         }
@@ -814,6 +786,24 @@ fn complete_evidence(
             observation.measured_storage_mb,
         ),
     };
+    let allocated_present = allocated.is_some();
+    let measured_present = measured.is_some();
+    let billed_present = observation.billed_gb_seconds.is_some();
+    let required_evidence_present = match check {
+        CheckId::LowMeasuredMemory => flux_core::memory_required_evidence_present(
+            allocated_present,
+            measured_present,
+            billed_present,
+        ),
+        CheckId::OverallocatedEphemeralStorage => flux_core::storage_required_evidence_present(
+            allocated_present,
+            measured_present,
+            billed_present,
+        ),
+    };
+    if !required_evidence_present {
+        return Err(NotAssessedReason::MissingEvidence);
+    }
     let allocated = allocated.ok_or(NotAssessedReason::MissingEvidence)?;
     let measured = measured.ok_or(NotAssessedReason::MissingEvidence)?;
     let billed_gb_seconds = observation
