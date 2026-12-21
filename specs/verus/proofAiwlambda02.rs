@@ -21,7 +21,7 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         result.version_size_kib == None,
         result.storage_rate_per_gib_month == None,
         !result.protected,
-        result.deployed_resource_digest == Some([7u8; 32]),
+        result.deployed_resource_digest == Some([7u8;32]),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Function,
@@ -31,7 +31,7 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         version_size_kib: None,
         storage_rate_per_gib_month: None,
         protected: false,
-        deployed_resource_digest: Some([7u8; 32]),
+        deployed_resource_digest: Some([7u8;32]),
     }
 }
 
@@ -48,7 +48,7 @@ pub exec fn ver_evidence(
         result.version_size_kib == size_kib,
         result.storage_rate_per_gib_month == rate,
         !result.protected,
-        result.deployed_resource_digest == Some([9u8; 32]),
+        result.deployed_resource_digest == Some([9u8;32]),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Version,
@@ -58,7 +58,7 @@ pub exec fn ver_evidence(
         version_size_kib: size_kib,
         storage_rate_per_gib_month: rate,
         protected: false,
-        deployed_resource_digest: Some([9u8; 32]),
+        deployed_resource_digest: Some([9u8;32]),
     }
 }
 

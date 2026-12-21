@@ -23,13 +23,19 @@ MinLookbackDays == 30
 Threshold == 100
 
 KindOf(check) == IF check = "hygiene" THEN "function" ELSE "version"
+SubjectOf(check) == IF check = "hygiene" THEN "function-resource" ELSE "version-resource"
+DigestOf(check) == IF check = "hygiene" THEN "function-digest" ELSE "version-digest"
 
 Evidence(kind, invocations, lookback, references, size, rate, protected) ==
     [kind |-> kind, invocations |-> invocations, lookback |-> lookback,
      references |-> references, size |-> size, rate |-> rate, protected |-> protected]
 
 Input(check, e) ==
-    [check |-> check, e |-> e, min_lookback |-> MinLookbackDays, threshold |-> Threshold]
+    [check |-> check, e |-> e, min_lookback |-> MinLookbackDays, threshold |-> Threshold,
+     subject |-> SubjectOf(check), deployed_subject |-> SubjectOf(check),
+     deployed_digest |-> SubjectOf(check), finding_subject |-> SubjectOf(check),
+     finding_digest |-> SubjectOf(check), finding_check |-> check,
+     finding_kind |-> KindOf(check), finding_unique |-> TRUE]
 
 UnusedFn == Input("hygiene", Evidence("function", 0, 30, Missing, Missing, Missing, FALSE))
 InvokedFn == Input("hygiene", Evidence("function", 1, 30, Missing, Missing, Missing, FALSE))
@@ -45,9 +51,13 @@ NoRateVersion == Input("version", Evidence("version", Missing, Missing, 0, 26214
 ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 400, FALSE))
 ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, TRUE))
 NoInput == Input("hygiene", Evidence("function", Missing, Missing, Missing, Missing, Missing, FALSE))
+WrongDeployedIdentity == [UnrefVersion EXCEPT !.deployed_digest = "other-subject"]
+WrongFindingIdentity == [UnrefVersion EXCEPT !.finding_digest = "other-subject"]
+AmbiguousFinding == [UnrefVersion EXCEPT !.finding_unique = FALSE]
 AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackFn,
               ProtectedFn, UnrefVersion, JustBelowVersion, RefVersion, NoRefsVersion,
-              NoRateVersion, ZeroSizeVersion, ProtectedVersion, NoInput}
+              NoRateVersion, ZeroSizeVersion, ProtectedVersion, NoInput,
+              WrongDeployedIdentity, WrongFindingIdentity, AmbiguousFinding}
 
 OptVal(name, value) == IF value = Missing THEN "absent" ELSE "present"
 
@@ -85,33 +95,59 @@ Classify(input) ==
 Savings(input) == 0
 Flagged(input) == Classify(input) = "flagged"
 
+AssessmentClass(input) ==
+    IF input.deployed_subject = input.subject /\ input.deployed_digest = input.subject
+    THEN Classify(input)
+    ELSE "not-assessed"
+
+IdentityMatches(input) ==
+    /\ input.deployed_subject = input.subject
+    /\ input.deployed_digest = input.subject
+    /\ input.finding_subject = input.subject
+    /\ input.finding_digest = input.subject
+    /\ input.finding_check = input.check
+    /\ input.finding_kind = KindOf(input.check)
+    /\ input.finding_unique
+
 Result(input) ==
-    [classification |-> Classify(input),
+    [classification |-> AssessmentClass(input),
      savings |-> Savings(input),
+     subject |-> input.subject,
+     check |-> input.check,
      input |-> input]
 
+ConsumerResult(input) ==
+    IF IdentityMatches(input)
+    THEN [classification |-> AssessmentClass(input), savings |-> Savings(input),
+          subject |-> input.subject, check |-> input.check, input |-> input, bound |-> TRUE]
+    ELSE [classification |-> "not-assessed", savings |-> 0,
+          subject |-> input.subject, check |-> input.check, input |-> input, bound |-> FALSE]
+
 NoResult ==
-    [classification |-> "not-eligible",
-     savings |-> 0,
-     input |-> NoInput]
+    [classification |-> "not-eligible", savings |-> 0,
+     subject |-> NoInput.subject, check |-> NoInput.check, input |-> NoInput]
 
 Calls ==
     CASE Scenario = "happy" -> <<UnusedFn, UnrefVersion>>
-      [] Scenario = "failure" -> <<UnrefVersion, NoRefsVersion, NoRateVersion>>
+      [] Scenario = "failure" -> <<UnrefVersion, NoRefsVersion, NoRateVersion,
+                                    WrongDeployedIdentity, WrongFindingIdentity,
+                                    AmbiguousFinding, UnrefVersion>>
       [] Scenario = "edge" -> <<InvokedFn, UnusedFn, JustBelowVersion, UnrefVersion>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ConsumerResultDomain == {ConsumerResult(i) : i \in AllInputs} \cup {ConsumerResult(NoInput)}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ consumer_result = ConsumerResult(NoInput)
     /\ history = <<>>
+    /\ consumer_history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
@@ -119,10 +155,12 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = ConsumerResult(Calls[call])
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
+          /\ consumer_history' = Append(consumer_history, ConsumerResult(Calls[call]))
+          /\ publication' = IF ConsumerResult(Calls[call]).bound
+                               /\ ConsumerResult(Calls[call]).classification = "priced"
+                            THEN <<ConsumerResult(Calls[call]).savings>>
                             ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -144,9 +182,11 @@ TypeOK ==
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ consumer_history \in Seq(ConsumerResultDomain)
+    /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
 
 EvidenceTypes ==
@@ -162,6 +202,14 @@ EvidenceTypes ==
          /\ input.e.protected \in BOOLEAN
          /\ input.min_lookback = MinLookbackDays
          /\ input.threshold = Threshold
+         /\ input.subject \in {"function-resource", "version-resource"}
+         /\ input.deployed_subject \in {"function-resource", "version-resource", "other-resource"}
+         /\ input.deployed_digest \in {"function-digest", "version-digest", "other-digest"}
+         /\ input.finding_subject \in {"function-resource", "version-resource"}
+         /\ input.finding_digest \in {"function-digest", "version-digest", "other-digest"}
+         /\ input.finding_check \in Checks
+         /\ input.finding_kind \in Kinds
+         /\ input.finding_unique \in BOOLEAN
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -207,8 +255,22 @@ HistoryMatchesCalls ==
     /\ (Len(history) = 1 /\ Classify(Calls[1]) # "priced" => publication = <<>>)
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (phase = "ready" => Len(consumer_history) = call - 1)
+    /\ (phase = "done" => Len(consumer_history) = call)
+    /\ \A i \in 1..Len(consumer_history) : consumer_history[i] = ConsumerResult(Calls[i])
+    /\ (Len(consumer_history) = 0 => consumer_result = ConsumerResult(NoInput))
+    /\ (Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
+    /\ (consumer_result.bound => IdentityMatches(consumer_result.input))
+    /\ (~consumer_result.bound => publication = <<>>)
+    /\ (Len(consumer_history) > 0 =>
+        consumer_result = ConsumerResult(public_result.input))
+
+ConsumerRejectsIdentityMismatch ==
+    \A input \in AllInputs :
+        ~IdentityMatches(input) =>
+            /\ ~ConsumerResult(input).bound
+            /\ ConsumerResult(input).classification = "not-assessed"
+            /\ ConsumerResult(input).savings = 0
 
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
@@ -233,14 +295,14 @@ HappyWitness ==
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result = ConsumerResult(UnrefVersion)
     /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 7
     /\ history[1] = Result(UnrefVersion)
     /\ history[1].classification = "not-assessed"
     /\ history[1].savings = 0
@@ -250,8 +312,20 @@ FailureWitness ==
     /\ history[3] = Result(NoRateVersion)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
-    /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ history[4] = Result(WrongDeployedIdentity)
+    /\ history[5] = Result(WrongFindingIdentity)
+    /\ history[6] = Result(AmbiguousFinding)
+    /\ history[7] = Result(UnrefVersion)
+    /\ public_result = history[7]
+    /\ consumer_result = ConsumerResult(UnrefVersion)
+    /\ consumer_history[4].bound = FALSE
+    /\ consumer_history[5].bound = FALSE
+    /\ consumer_history[6].bound = FALSE
+    /\ consumer_history[7].bound = TRUE
+    /\ consumer_history[4].classification = "not-assessed"
+    /\ consumer_history[5].classification = "not-assessed"
+    /\ consumer_history[6].classification = "not-assessed"
+    /\ consumer_history[7].classification = "not-assessed"
     /\ publication = <<>>
 
 EdgeWitness ==
@@ -270,7 +344,7 @@ EdgeWitness ==
     /\ history[4].classification = "not-assessed"
     /\ history[4].savings = 0
     /\ public_result = history[4]
-    /\ consumer_result = history[4]
+    /\ consumer_result = ConsumerResult(UnrefVersion)
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness

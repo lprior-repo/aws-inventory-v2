@@ -236,10 +236,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     );
     assert_projection(&bound[0], &accepted, &key, 41);
     let expected = SAVINGS_CSV_HEADER.to_owned();
-    assert_eq!(
-        project_savings(&view, &success, &bound, None)?,
-        expected
-    );
+    assert_eq!(project_savings(&view, &success, &bound, None)?, expected);
 
     let mut missing = accepted;
     missing.evidence.alias_references = None;
@@ -363,7 +360,24 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     assert!(rejected.publication.is_empty());
     assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
+    let mut mismatched_identity = accepted;
+    mismatched_identity.evidence.deployed_resource_digest = Some([99; 32]);
+    let identity_rejected = assess_view_and_project(&view, &safe, &[mismatched_identity], 30, 100)?;
+    assert_eq!(
+        identity_rejected.assessment.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
+    );
+    assert!(identity_rejected.bound_recommendations.is_empty());
+    assert!(identity_rejected.publication.is_empty());
+    assert_eq!(identity_rejected.savings_csv, SAVINGS_CSV_HEADER);
+
     let recovered = assess_view_and_project(&view, &safe, &[accepted], 30, 100)?;
+    assert_eq!(recovered.assessment.results().len(), 1);
+    assert_eq!(recovered.bound_recommendations.len(), 1);
+    assert_eq!(
+        recovered.assessment.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+    );
     assert!(recovered.publication.is_empty());
     assert_eq!(recovered.savings_csv, success.savings_csv);
 
@@ -453,6 +467,23 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
         project_savings(&version_view, &scope_assessment, &scope_bound, None)?,
         SAVINGS_CSV_HEADER
     );
+
+    let mut wrong_digest = accepted_version;
+    wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
+    let digest_rejected = assess_view_and_project(
+        &version_view,
+        &safe_report(&version_view)?,
+        &[wrong_digest],
+        30,
+        100,
+    )?;
+    assert_eq!(
+        digest_rejected.assessment.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
+    );
+    assert!(digest_rejected.bound_recommendations.is_empty());
+    assert!(digest_rejected.publication.is_empty());
+    assert_eq!(digest_rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let function_check = CheckId::UnusedFunctionHygiene;
     let function_key = resource(function_check, "lambda-unused-2")?;
@@ -577,7 +608,16 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
         check,
         classification: Classification::Flagged,
     };
-    assert!(savings_input(&single_view, &assessment, &wrong_classification, None, "USD").is_err());
+    assert!(
+        savings_input(
+            &single_view,
+            &assessment,
+            &wrong_classification,
+            None,
+            "USD"
+        )
+        .is_err()
+    );
 
     let findings = [&first, &second];
     let ambiguous_view = view_for_many(&findings, &key)?;
