@@ -18,13 +18,13 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
-use inventory_assessment::prices::p02::{ingest_offer_file, PriceInstant};
-use inventory_assessment::prices::rate::{resolve_rate, RateQuery};
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
 use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
-use inventory_assessment::report::redaction::{share_view, RedactionPolicy, ShareSafeReport};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
-    assess_observations, Assessment, AssessmentError, Observation, ProjectionError,
+    Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
@@ -471,6 +471,65 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
     Ok(())
 }
 
+#[test]
+fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dyn Error>> {
+    let first_subject = b"vol-0web05first";
+    let second_subject = b"vol-0web05second";
+    let first_evidence = evidence(
+        Some(InstanceState::Stopped),
+        Some(ClaimState::Released),
+        30,
+        90,
+    );
+    let second_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90);
+    let observations = [
+        Observation {
+            subject_key: first_subject,
+            check: STOPPED,
+            evidence: first_evidence,
+        },
+        Observation {
+            subject_key: first_subject,
+            check: UNCLAIMED,
+            evidence: first_evidence,
+        },
+        Observation {
+            subject_key: second_subject,
+            check: STOPPED,
+            evidence: second_evidence,
+        },
+    ];
+    let assessments = assess_observations(&observations)?;
+    assert_eq!(assessments.len(), 3);
+    for assessment in &assessments {
+        assert_priced(assessment);
+    }
+    let findings = [
+        finding_for(&assessments[0], EXPECTED_MICROS as u64)?,
+        finding_for(&assessments[1], EXPECTED_MICROS as u64)?,
+        finding_for(&assessments[2], EXPECTED_MICROS as u64)?,
+    ];
+    let finding_refs = [&findings[0], &findings[1], &findings[2]];
+    let keys = [volume_key(first_subject)?, volume_key(second_subject)?];
+    let view = view_for_batch(&finding_refs, &keys)?;
+    let safe = safe_report(&view)?;
+    let csv = savings::project_observations_csv(
+        &observations,
+        &view,
+        &safe,
+        "webs05-consumer",
+        RULE_VERSION,
+        PERIOD,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}{EXPECTED_ROW}"),
+    );
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
@@ -826,8 +885,8 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
 }
 
 #[test]
-fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly(
-) -> Result<(), Box<dyn Error>> {
+fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
+-> Result<(), Box<dyn Error>> {
     for case in cases() {
         let assessment = one(&case, case.valid)?;
         let key = volume_key(assessment.subject_key)?;

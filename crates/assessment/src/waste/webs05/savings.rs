@@ -15,11 +15,11 @@
 use crate::evidence::fact::AmountBasis;
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{
-    encode_savings_csv, BillingPeriod, CurrencyCode, SavingsInputError, SavingsProjectionError,
-    SavingsRecommendationInput,
+    BillingPeriod, CurrencyCode, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
-use crate::waste::webs05::{classify, rule, CheckId, Component, Evidence, Outcome, RULES};
+use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, classify, rule};
 
 /// Why a classifier outcome could not be projected into the savings boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -293,6 +293,40 @@ pub enum AssessmentProjectionError {
     Projection(#[from] ProjectionError),
     #[error(transparent)]
     Csv(#[from] SavingsProjectionError),
+}
+
+/// A same-subject stopped finding with the same positive gross basis only
+/// suppresses the unclaimed recommendation when the observation itself also
+/// classifies as a priced stopped-volume finding at that amount.
+fn has_same_subject_stopped_credit(
+    evidence: Evidence,
+    finding: &FindingView<'_>,
+    sections: &[SectionView<'_>],
+    section_id: &str,
+    rule_version: &[u8],
+    period: u64,
+    check: CheckId,
+    micros: i128,
+) -> bool {
+    if check != CheckId::UnclaimedKubernetesDisk
+        || priced_monthly_micros(classify(CheckId::StoppedInstanceRetention, evidence))
+            != Some(micros)
+    {
+        return false;
+    }
+    let Ok(sibling) = current_finding(
+        sections,
+        section_id,
+        rule_version,
+        finding.finding().subject_key(),
+        period,
+        CheckId::StoppedInstanceRetention,
+    ) else {
+        return false;
+    };
+    u64::try_from(micros)
+        .ok()
+        .is_some_and(|micros| recorded_gross_micros(&sibling) == Some(micros))
 }
 
 /// Projects one public assessment through the real finding lookup,
