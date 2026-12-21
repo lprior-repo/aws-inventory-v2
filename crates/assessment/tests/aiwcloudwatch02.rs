@@ -1162,6 +1162,60 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         Err(CloudWatchSavingsError::UnboundFinding),
     ));
 
+    let valid_debug = [CloudWatchSavingsInput {
+        check: CheckId::OldDebugRetention,
+        evidence: CloudWatchEvidence::DebugLog(debug_log(31)),
+        finding_stable_id: debug_view.stable_id(),
+        subject_key: debug_view.finding().subject_key(),
+        evidence_source: debug_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert_eq!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &valid_debug,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
+    );
+
+    let mut missing_debug_age = debug_log(31);
+    missing_debug_age.last_event_age_days = None;
+    let invalid_debug = [CloudWatchSavingsInput {
+        check: CheckId::OldDebugRetention,
+        evidence: CloudWatchEvidence::DebugLog(missing_debug_age),
+        finding_stable_id: debug_view.stable_id(),
+        subject_key: debug_view.finding().subject_key(),
+        evidence_source: debug_view.finding().evidence_source(),
+        query,
+        cleanup_safety: CleanupSafety::Clear,
+    }];
+    assert_eq!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &invalid_debug,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
+    );
+    assert_eq!(
+        publish_savings_batch(
+            &view,
+            &safe,
+            &valid_debug,
+            &index,
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
+    );
     let valid_before_rejection = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: duplicate_evidence(),

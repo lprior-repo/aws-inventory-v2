@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery"}
+Scenarios == {"happy", "failure", "edge", "recovery", "debug-recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcloudwatch02"
@@ -312,6 +312,7 @@ Calls ==
       [] Scenario = "failure" -> <<DebugInput, DebugMissingAgeInput, DebugUnpricedInput>>
       [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
       [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupInput>>
+      [] Scenario = "debug-recovery" -> <<DebugInput, DebugMissingAgeInput, DebugInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -516,6 +517,27 @@ FailureWitness ==
     /\ consumer_result = history[3]
     /\ publication = <<>>
 
+DebugRecoveryWitness ==
+    /\ Scenario = "debug-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(DebugInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].component.id = "cloudwatch.old_debug_retention"
+    /\ history[1].component.quantity = 6
+    /\ history[2] = Result(DebugMissingAgeInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].component.id = ""
+    /\ history[2].component.quantity = 0
+    /\ history[3] = Result(DebugInput)
+    /\ history[3].classification = "priced"
+    /\ history[3].component.id = "cloudwatch.old_debug_retention"
+    /\ history[3].component.quantity = 6
+    /\ consumer_result = history[3]
+    /\ public_result = history[3]
+    /\ publication = <<[id |-> "cloudwatch.old_debug_retention", quantity |-> 6, currency |-> "USD"]>>
+
 RecoveryWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
@@ -557,4 +579,5 @@ NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedRecovery == ~RecoveryWitness
+NotReachedDebugRecovery == ~DebugRecoveryWitness
 ====
