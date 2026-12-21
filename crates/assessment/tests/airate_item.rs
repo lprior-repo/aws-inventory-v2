@@ -578,6 +578,208 @@ fn item_pricing_switches_terms_at_cutover() {
     assert_eq!(after.selected().rate().offer_term_code(), LATE_CODE);
 }
 
+/// Fallible equality check for Result-returning tests: a mismatch returns an
+/// informative error carrying the actual and expected values instead of
+/// panicking. Expectations are identical to the assert_eq! they replace.
+fn check_eq<T: PartialEq + std::fmt::Debug>(
+    what: &str,
+    actual: T,
+    expected: T,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("check '{what}' failed: actual={actual:?}, expected={expected:?}").into())
+    }
+}
+
+/// Fallible inequality check: identical values return an informative error.
+fn check_ne<T: PartialEq + std::fmt::Debug>(
+    what: &str,
+    left: T,
+    right: T,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if left != right {
+        Ok(())
+    } else {
+        Err(format!("check '{what}' failed: both sides were {left:?}").into())
+    }
+}
+
+#[test]
+fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_admits_dimension()
+-> Result<(), Box<dyn std::error::Error>> {
+    let rates = [(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.096",
+        "Requests",
+        "0",
+        "Inf",
+    )];
+    let mut source = serde_json::from_slice::<Value>(&offer_bytes(&rates, false))?;
+    let term_key = format!("{SKU}.{EARLY_CODE}");
+    let dimension_key = format!("{term_key}.SharedRate");
+    let dimensions = source
+        .get_mut("terms")
+        .and_then(|terms| terms.get_mut("OnDemand"))
+        .and_then(|on_demand| on_demand.get_mut(SKU))
+        .and_then(|sku_terms| sku_terms.get_mut(&term_key))
+        .and_then(|term| term.get_mut("priceDimensions"))
+        .and_then(|price_dimensions| price_dimensions.get_mut(&dimension_key))
+        .and_then(|dimension| dimension.get_mut("appliesTo"))
+        .ok_or("fixture price dimension appliesTo is present")?;
+    *dimensions = json!(["Linux"]);
+    let bytes = serde_json::to_vec(&source)?;
+    let region = Region::parse(REGION)?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes)?;
+    check_eq("restricted index rate count", index.rate_count(), 1)?;
+
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
+    let mut refused = query(&region, &candidate, instant("2026-01-15T00:00:00Z"));
+    refused.applicable_to = &[];
+    check_eq(
+        "empty applicability refuses resolution",
+        resolve_item_rate_for_quantity(&index, refused, Unit::Requests).map(|_| ()),
+        Err(ItemRateError::Unpriced(UnpricedReason::UnmatchedDimensions)),
+    )?;
+    check_eq(
+        "empty applicability refuses pricing",
+        price_item_quantity(&index, refused, quantity(Unit::Requests)).map(|_| ()),
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::UnmatchedDimensions,
+        ))),
+    )?;
+
+    let windows = ["Windows"];
+    refused.applicable_to = &windows;
+    check_eq(
+        "wrong platform refuses resolution",
+        resolve_item_rate_for_quantity(&index, refused, Unit::Requests).map(|_| ()),
+        Err(ItemRateError::Unpriced(UnpricedReason::UnmatchedDimensions)),
+    )?;
+
+    let linux = ["Linux"];
+    let admitted = ItemRateQuery {
+        applicable_to: &linux,
+        ..refused
+    };
+    // Applicability exactly naming the required platform selects the restricted
+    // rate, but a platform-scoped rate is not a plain shared rate, so quoting it
+    // must report UnsupportedRate rather than silently pricing it.
+    let resolved = resolve_item_rate_for_quantity(&index, admitted, Unit::Requests)?;
+    check_eq(
+        "admitted candidate dimension",
+        resolved.candidate().dimension_code,
+        EARLY_DIMENSION,
+    )?;
+    check_eq(
+        "admitted offer term code",
+        resolved.rate().offer_term_code(),
+        EARLY_CODE,
+    )?;
+    check_eq("admitted rate unit", resolved.rate().unit(), "Requests")?;
+    check_eq("admitted begin range", resolved.rate().begin_range(), "0")?;
+    check_eq("admitted end range", resolved.rate().end_range(), "Inf")?;
+    check_eq(
+        "platform-scoped rate is not silently priced",
+        price_item_quantity(&index, admitted, quantity(Unit::Requests)).map(|_| ()),
+        Err(ItemPricingError::UnsupportedRate),
+    )?;
+
+    // Recovery: a plain offer without the platform restriction, independently
+    // ingested, prices the same term, date, tier, region and currency at the
+    // exact rate; the restricted index cannot serve it.
+    let plain_bytes = offer_bytes(&rates, false);
+    let plain_index = ingest_offer_file(Partition::Aws, region.clone(), &plain_bytes)?;
+    check_eq("plain index rate count", plain_index.rate_count(), 1)?;
+    let unrestricted = ItemRateQuery {
+        applicable_to: &APPLICABLE_TO,
+        ..refused
+    };
+    let priced = price_item_quantity(&plain_index, unrestricted, quantity(Unit::Requests))?;
+    check_eq(
+        "priced dimension code",
+        priced.selected().rate().dimension_code(),
+        EARLY_DIMENSION,
+    )?;
+    check_eq(
+        "priced offer term code",
+        priced.selected().rate().offer_term_code(),
+        EARLY_CODE,
+    )?;
+    check_eq(
+        "priced amount",
+        priced.priced().amount(),
+        Money::new(960_000_000, Currency::USD),
+    )?;
+    check_eq("priced source region", priced.source().region(), &region)?;
+    check_eq(
+        "priced source date",
+        priced.source().source_date(),
+        PriceDate::parse("2026-03-01")?,
+    )?;
+    check_eq(
+        "priced publication timestamp",
+        priced.source().publication_timestamp(),
+        "2026-03-01T12:30:45Z",
+    )?;
+    let plain_digest: [u8; 32] = Sha256::digest(&plain_bytes).into();
+    let restricted_digest: [u8; 32] = Sha256::digest(&bytes).into();
+    check_eq(
+        "priced source digest",
+        priced.source().source_sha256(),
+        &plain_digest,
+    )?;
+    check_ne(
+        "restricted and plain digests differ",
+        plain_digest,
+        restricted_digest,
+    )?;
+
+    let recovered = price_item_quantity(&plain_index, unrestricted, quantity(Unit::Requests))?;
+    check_eq(
+        "recovered dimension code",
+        recovered.selected().rate().dimension_code(),
+        EARLY_DIMENSION,
+    )?;
+    check_eq(
+        "recovered amount",
+        recovered.priced().amount(),
+        Money::new(960_000_000, Currency::USD),
+    )?;
+    check_eq(
+        "recovered source digest",
+        recovered.source().source_sha256(),
+        &plain_digest,
+    )?;
+
+    let mixed = [
+        RateCandidate {
+            sku: "UNKNOWN",
+            dimension_code: "UNKNOWN.RATE",
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+    ];
+    let mut both = ItemRateQuery {
+        candidates: &mixed,
+        ..refused
+    };
+    both.applicable_to = &[];
+    check_eq(
+        "unknown candidate does not mask unmatched dimensions",
+        resolve_item_rate_for_quantity(&index, both, Unit::Requests).map(|_| ()),
+        Err(ItemRateError::Unpriced(UnpricedReason::UnmatchedDimensions)),
+    )?;
+    Ok(())
+}
+
 #[test]
 fn item_pricing_rejects_same_sku_dimension_ambiguity_in_both_orders() {
     let rates = [

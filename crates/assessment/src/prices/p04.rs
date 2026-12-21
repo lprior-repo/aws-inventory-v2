@@ -409,7 +409,7 @@ fn price_ec2_offer<'a>(
     offer: &'a SkuOffer,
 ) -> Result<Ec2Price<'a>, Ec2PriceError> {
     let candidate = hourly_anchor(offer, query)?;
-    price_ec2_item_tiers(index, query, candidate)
+    price_ec2_item_tiers(index, query, offer, candidate)
 }
 
 fn hourly_anchor<'offer>(
@@ -464,7 +464,7 @@ fn eligible_ec2_hourly_rate(rate: &IndexedRate, query: &Ec2Query<'_>) -> bool {
     rate.term_type() == EC2_TERM
         && rate.amount().currency() == query.currency
         && rate.effective_interval().contains_instant(query.at)
-        && matches!(rate.unit(), "Hrs" | "Hours")
+        && matches!(rate.unit(), "Hrs" | "Hours" | "hours")
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -480,17 +480,26 @@ fn eligible_ec2_hourly_rate(rate: &IndexedRate, query: &Ec2Query<'_>) -> bool {
 fn price_ec2_item_tiers<'a>(
     index: &'a PriceIndex,
     query: &Ec2Query<'_>,
+    offer: &'a SkuOffer,
     candidate: RateCandidate<'_>,
 ) -> Result<Ec2Price<'a>, Ec2PriceError> {
-    let dimensions = [
-        ("instanceType", query.instance_type),
-        ("operatingSystem", query.operating_system.indexed()),
-        ("platform", query.platform.indexed()),
-        ("regionCode", query.region.as_str()),
-        ("tenancy", query.tenancy.indexed()),
-        ("licenseModel", query.license_model.indexed()),
-        ("servicecode", EC2_SERVICE_CODE),
-    ];
+    // Real provider offers carry source attributes beyond the query
+    // dimensions.  Generic matching stays exact, so the consumer supplies the
+    // selected offer's complete indexed dimension set after rechecking every
+    // requested dimension against it.
+    if !expected_dimensions(query)
+        .iter()
+        .all(|(key, value)| unique_dimension_matches(offer.dimensions(), key, value))
+    {
+        return Err(Ec2PriceError::Unpriced);
+    }
+    let mut dimensions = Vec::new();
+    dimensions
+        .try_reserve_exact(offer.dimensions().len())
+        .map_err(|_| Ec2PriceError::AllocationFailure)?;
+    for (key, value) in offer.dimensions() {
+        dimensions.push((key.as_str(), value.as_str()));
+    }
     let candidates = [candidate];
     let item_query = ItemRateQuery {
         partition: query.partition,

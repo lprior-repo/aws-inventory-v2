@@ -640,7 +640,7 @@ verus! {
     }
 
     spec fn canonical_unit(unit: &str) -> Seq<char> {
-        if unit@ == "Hours"@ { "Hrs"@ } else { unit@ }
+        if unit@ == "Hours"@ || unit@ == "hours"@ { "Hrs"@ } else { unit@ }
     }
 
     spec fn same_family(
@@ -938,7 +938,11 @@ fn append_family_member(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(key => ensures key@ == canonical_unit(unit)))]
 fn family_unit(unit: &str) -> &str {
-    if unit == "Hours" { "Hrs" } else { unit }
+    if unit == "Hours" || unit == "hours" {
+        "Hrs"
+    } else {
+        unit
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

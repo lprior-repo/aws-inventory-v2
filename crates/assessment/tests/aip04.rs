@@ -6,7 +6,7 @@ use inventory_assessment::prices::{
         EC2_FAMILY, Ec2PriceError, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
         price_ec2_hours,
     },
-    quote::{ItemRateQuery, RateCandidate, price_item_tiered_quantity},
+    quote::{ItemPricingError, ItemRateQuery, RateCandidate, price_item_tiered_quantity},
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -290,7 +290,7 @@ fn assert_wrong_unit_is_rejected(region: &Region) -> Result<(), Box<dyn std::err
         ),
         "build wrong-unit query",
     )?;
-    let index = wrong_unit_offer(region)?;
+    let index = offer_with_linux_early_unit(region, "GB-Mo", "bad unit")?;
     let result = price_ec2_hours(&index, query);
     assert!(
         matches!(result, Err(Ec2PriceError::UnitMismatch)),
@@ -299,7 +299,11 @@ fn assert_wrong_unit_is_rejected(region: &Region) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-fn wrong_unit_offer(region: &Region) -> Result<PriceIndex, Box<dyn std::error::Error>> {
+fn offer_with_linux_early_unit(
+    region: &Region,
+    unit: &str,
+    description: &str,
+) -> Result<PriceIndex, Box<dyn std::error::Error>> {
     let mut offer = document(false, Some(EC2_FAMILY), false);
     let term_key = format!("{SKU_LINUX}.EARLY");
     let dimension_code = format!("{term_key}.hourly");
@@ -315,15 +319,15 @@ fn wrong_unit_offer(region: &Region) -> Result<PriceIndex, Box<dyn std::error::E
         .ok_or("valid offer is missing Linux early hourly dimension")?;
     *dimension
         .get_mut("unit")
-        .ok_or("hourly dimension has no unit")? = json!("GB-Mo");
+        .ok_or("hourly dimension has no unit")? = json!(unit);
     *dimension
         .get_mut("description")
-        .ok_or("hourly dimension has no description")? = json!("bad unit");
-    let offer_bytes = stage(serde_json::to_vec(&offer), "serialize wrong-unit offer")?;
-    let ingest_region = stage(parse_region(region.as_str()), "parse wrong-unit region")?;
+        .ok_or("hourly dimension has no description")? = json!(description);
+    let offer_bytes = stage(serde_json::to_vec(&offer), "serialize unit-variant offer")?;
+    let ingest_region = stage(parse_region(region.as_str()), "parse unit-variant region")?;
     stage(
         ingest_offer_file(Partition::Aws, ingest_region, &offer_bytes),
-        "ingest wrong-unit offer",
+        "ingest unit-variant offer",
     )
 }
 fn query_scaled<'a>(
@@ -780,6 +784,28 @@ fn zero_hours_requires_a_known_dated_rate_and_preserves_provenance()
     Ok(())
 }
 
+#[test]
+fn lowercase_hour_units_are_accepted_by_public_ec2_pricing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let region = parse_region("us-east-1")?;
+    let query = query_quantity(
+        &region,
+        OperatingSystem::Linux,
+        LicenseModel::NoLicenseRequired,
+        Tenancy::Shared,
+        1,
+        "2026-01-15T00:00:00Z",
+    )?;
+    let index = offer_with_linux_early_unit(&region, "hours", "EC2 on demand")?;
+    let priced = price_ec2_hours(&index, query)?;
+    assert_eq!(priced.amount(), Money::new(1_000_000_000, Currency::USD));
+    assert_eq!(
+        priced.hourly_rate(),
+        Money::new(1_000_000_000, Currency::USD)
+    );
+    Ok(())
+}
+
 proptest! {
     #[test]
     fn linux_and_windows_hourly_costs_scale_exactly(hours in 0_i128..=1_000_000_i128) {
@@ -889,5 +915,82 @@ fn caller_quantity_types_reject_negative_usage_and_keep_hours_distinct()
         UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(10_000_000_000))?.unit(),
         Unit::Hours,
     );
+    Ok(())
+}
+
+fn add_source_attributes(product: &mut Value) {
+    let attributes = product["attributes"]
+        .as_object_mut()
+        .expect("product attributes object");
+    attributes.insert("capacitystatus".into(), json!("Used"));
+    attributes.insert("physicalProcessor".into(), json!("Intel Xeon Platinum"));
+    attributes.insert("vpc".into(), json!("VPC"));
+}
+
+#[test]
+fn ec2_pricing_supports_rich_provider_attributes_and_keeps_exact_generic_matching()
+-> Result<(), Box<dyn std::error::Error>> {
+    let region = parse_region("us-east-1")?;
+    let query = query_quantity(
+        &region,
+        OperatingSystem::Linux,
+        LicenseModel::NoLicenseRequired,
+        Tenancy::Shared,
+        24,
+        "2026-01-15T00:00:00Z",
+    )?;
+
+    let mut rich_document = document(false, Some(EC2_FAMILY), false);
+    add_source_attributes(&mut rich_document["products"][SKU_LINUX]);
+    let rich = ingest_offer_file(
+        Partition::Aws,
+        parse_region("us-east-1")?,
+        &serde_json::to_vec(&rich_document)?,
+    )?;
+    assert_eq!(
+        price_ec2_hours(&rich, query)?.amount(),
+        Money::new(24_000_000_000, Currency::USD)
+    );
+
+    let mut ambiguous_document = document(true, Some(EC2_FAMILY), false);
+    add_source_attributes(&mut ambiguous_document["products"][SKU_LINUX]);
+    add_source_attributes(&mut ambiguous_document["products"]["SYNEC2LINUXALT"]);
+    let ambiguous = ingest_offer_file(
+        Partition::Aws,
+        parse_region("us-east-1")?,
+        &serde_json::to_vec(&ambiguous_document)?,
+    )?;
+    assert!(matches!(
+        price_ec2_hours(&ambiguous, query),
+        Err(Ec2PriceError::AmbiguousProduct)
+    ));
+
+    // The generic quote contract stays exact: the seven EC2 query dimensions
+    // alone no longer identify an offer carrying richer source attributes.
+    let dimension_code = format!("{SKU_LINUX}.EARLY.hourly");
+    let candidate = RateCandidate {
+        sku: SKU_LINUX,
+        dimension_code: &dimension_code,
+    };
+    let dimensions = [
+        ("instanceType", "syn.small"),
+        ("operatingSystem", "Linux"),
+        ("platform", "NA"),
+        ("regionCode", region.as_str()),
+        ("tenancy", "Shared"),
+        ("licenseModel", "No License required"),
+        ("servicecode", "AmazonEC2"),
+    ];
+    let item_query = item_tier_query(
+        &region,
+        &candidate,
+        &dimensions,
+        PriceInstant::parse("2026-01-15T00:00:00Z")?,
+    );
+    let hours = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(24_000_000_000))?;
+    assert!(matches!(
+        price_item_tiered_quantity(&rich, item_query, hours),
+        Err(ItemPricingError::Selection(_))
+    ));
     Ok(())
 }
