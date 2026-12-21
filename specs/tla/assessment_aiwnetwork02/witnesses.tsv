@@ -1,8 +1,10 @@
+# Positive safety models run separately: happy, failure, edge and recovery.
 AssessmentAiwnetwork02.happy-nat.expect-violation.cfg	12	Invariant NotReachedHappyNat is violated.
 AssessmentAiwnetwork02.happy.expect-violation.cfg	12	Invariant NotReachedHappyEndpoint is violated.
 AssessmentAiwnetwork02.failure-unknown.expect-violation.cfg	12	Invariant NotReachedFailureUnknown is violated.
 AssessmentAiwnetwork02.failure.expect-violation.cfg	12	Invariant NotReachedFailureActive is violated.
-AssessmentAiwnetwork02.failure.expect-violation.cfg	46	Invariant NotReachedFailureRecoveryAfterAdverse is violated.
+AssessmentAiwnetwork02.failure-recovery-after-adverse.expect-violation.cfg	12	Invariant NotReachedFailureRecoveryAfterAdverse is violated.
+AssessmentAiwnetwork02.recovery-endpoint-after-adverse.expect-violation.cfg	12	Invariant NotReachedRecoveryEndpointAfterAdverse is violated.
 AssessmentAiwnetwork02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentAiwnetwork02.failure-endpoint-unknown.expect-violation.cfg	12	Invariant NotReachedEndpointFailureUnknown is violated.
 AssessmentAiwnetwork02.failure-endpoint-active.expect-violation.cfg	12	Invariant NotReachedEndpointFailureActive is violated.
@@ -23,6 +25,5 @@ AssessmentAiwnetwork02.recovery-same-rate.expect-violation.cfg	12	Invariant NotR
 AssessmentAiwnetwork02.recovery-alternative-rate.expect-violation.cfg	12	Invariant NotReachedRecoveryAlternativeRate is violated.
 AssessmentAiwnetwork02.recovery-mismatched-rate.expect-violation.cfg	12	Invariant NotReachedRecoveryMismatchedRateIsUnpriced is violated.
 AssessmentAiwnetwork02.recovery-stale-identity.expect-violation.cfg	12	Invariant NotReachedRecoveryStaleRateIdentityIsUnpriced is violated.
-AssessmentAiwnetwork02.recovery-endpoint-stale-identity.expect-violation.cfg	13	Invariant NotReachedRecoveryEndpointStaleRateIdentityIsUnpriced is violated.
-AssessmentAiwnetwork02.recovery-endpoint-absent-sku.expect-violation.cfg	8	Invariant NotReachedRecoveryEndpointSkuAbsent is violated.
-AssessmentAiwnetwork02.recovery-endpoint-after-adverse.expect-violation.cfg	11	Invariant NotReachedRecoveryEndpointAfterAdverse is violated.
+AssessmentAiwnetwork02.recovery-endpoint-stale-identity.expect-violation.cfg	12	Invariant NotReachedRecoveryEndpointStaleRateIdentityIsUnpriced is violated.
+AssessmentAiwnetwork02.recovery-endpoint-absent-sku.expect-violation.cfg	12	Invariant NotReachedRecoveryEndpointSkuAbsent is violated.
