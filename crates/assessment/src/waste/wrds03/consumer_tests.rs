@@ -961,7 +961,7 @@ proptest! {
         connections in 0_i128..=3,
         missing_field in 0_u8..=2,
     ) {
-        for (case, (excess, unit_cost, expected_delta)) in [
+        for (case, excess, unit_cost, expected_delta) in [
             ("below", 11_i128, 9_i128, 99_i128),
             ("exact", 10_i128, 10_i128, 100_i128),
             ("above", 12_i128, 9_i128, 108_i128),
