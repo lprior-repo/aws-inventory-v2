@@ -52,7 +52,7 @@ pub fn render_savings_amount<'a>(
     buffer: &'a mut SavingsAmountBuffer,
 ) -> Option<&'a str> {
     buffer.len = 0;
-    if monthly_savings <= 0 {
+    if !super::flux_core::positive_savings_amount(monthly_savings) {
         return None;
     }
     let mut remaining = monthly_savings;

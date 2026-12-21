@@ -9,6 +9,9 @@ use crate::evidence::fact::EvidenceReference;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wec204/flux_core.rs"]
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -315,35 +318,46 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
 
     match check {
         CheckId::ExpiringReservedCapacity => {
-            let Some(end_days_away) = ev.end_days_away else {
-                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
-            };
-            if end_days_away < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+            let decision =
+                flux_core::reserved_capacity_signal_gate(ev.end_days_away, cfg.expiry_horizon_days);
+            match decision {
+                flux_core::SIGNAL_MISSING => {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                }
+                flux_core::SIGNAL_INVALID_QUANTITY => {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                }
+                flux_core::SIGNAL_NOT_ELIGIBLE => Classification::NotEligible,
+                flux_core::SIGNAL_UNPRICED_COST => {
+                    Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+                }
+                _ => unreachable!("invalid reserved-capacity signal decision"),
             }
-            if end_days_away > cfg.expiry_horizon_days {
-                return Classification::NotEligible;
-            }
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost)
         }
         CheckId::IdleDedicatedHost => {
-            let (Some(hours_used), Some(utilization), Some(utilization_lookback)) = (
+            let decision = flux_core::idle_dedicated_host_signal_gate(
                 ev.hours_used_over_lookback,
                 ev.utilization_percent,
                 ev.utilization_lookback_days,
-            ) else {
-                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
-            };
-            if hours_used < 0 || utilization < 0 || utilization > 100 || utilization_lookback < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+                lookback_days,
+                cfg.idle_utilization_threshold_percent,
+            );
+            match decision {
+                flux_core::SIGNAL_MISSING => {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                }
+                flux_core::SIGNAL_INVALID_QUANTITY => {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                }
+                flux_core::SIGNAL_MISMATCHED_WINDOW => {
+                    Classification::NotAssessed(NotAssessedReason::MismatchedObservationWindow)
+                }
+                flux_core::SIGNAL_NOT_ELIGIBLE => Classification::NotEligible,
+                flux_core::SIGNAL_UNPRICED_COST => {
+                    Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+                }
+                _ => unreachable!("invalid dedicated-host signal decision"),
             }
-            if Some(utilization_lookback) != ev.observation.lookback_days {
-                return Classification::NotAssessed(NotAssessedReason::MismatchedObservationWindow);
-            }
-            if hours_used != 0 || utilization > cfg.idle_utilization_threshold_percent {
-                return Classification::NotEligible;
-            }
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost)
         }
     }
 }
@@ -479,7 +493,9 @@ impl<'a> ClassifiedResource<'a> {
     /// from this one classified resource observation.
     pub fn publish(&self) -> Publication<'a> {
         match self.classification {
-            Classification::Priced { monthly_savings } if monthly_savings > 0 => {
+            Classification::Priced { monthly_savings }
+                if flux_core::positive_savings_amount(monthly_savings) =>
+            {
                 Publication::Priced(Wec204SavingsRow {
                     subject: self.subject,
                     period: self.period,
@@ -600,7 +616,7 @@ pub enum Publication<'a> {
 
 #[cfg(not(inventory_verus))]
 pub fn recommendation_amount(row: &Wec204SavingsRow<'_>) -> Option<i128> {
-    (row.monthly_savings > 0).then_some(row.monthly_savings)
+    flux_core::positive_savings_amount(row.monthly_savings).then_some(row.monthly_savings)
 }
 
 #[cfg(not(inventory_verus))]
