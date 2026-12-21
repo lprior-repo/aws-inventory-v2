@@ -1,6 +1,17 @@
 ---- MODULE AssessmentWec204 ----
 EXTENDS Integers, Sequences, FiniteSets
 
+\* Refinement map: Evaluate abstracts the production `classify` call in
+\* waste/wec204.rs; Consume abstracts one call to `consume_finding`, which
+\* builds a ClassifiedResource from a current FindingView and sends it through
+\* `consume_batch`, `intake_publications`, and `consume_publications` in
+\* waste/wec204/savings.rs. A matching live observation is retained as an
+\* identity/evidence-bound explicit UnpricedCost outcome. An unbound priced
+\* row is rejected with MissingPriceAuthority and cannot enter savings CSV.
+\* Separate sequence entries are separate calls, so an active counterexample
+\* does not poison a fresh later observation. The external producer mapping
+\* EC2 observations to Wec204Evidence is not in this leaf and not claimed.
+
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
 ASSUME Scenario \in Scenarios
@@ -20,28 +31,28 @@ Horizon == 30
 RequiredMinDays == 14
 
 RiInput ==
-    [subject |-> "ri-1", period |-> 70, check |-> ReservedID,
+    [subject |-> "ri-1", period |-> 70, check |-> ReservedID, reference |-> 70,
      kind |-> "reserved-capacity", end_days |-> 10, count |-> 2,
      reserved |-> 50000, on_demand |-> 60000, hours |-> Missing,
      utilization |-> Missing, utilization_lookback |-> Missing,
      host_cost |-> Missing, lookback |-> 30, scope |-> 1, exclusion |-> "none"]
 
 BoundaryInput ==
-    [subject |-> "edge-at", period |-> 72, check |-> ReservedID,
+    [subject |-> "edge-at", period |-> 72, check |-> ReservedID, reference |-> 72,
      kind |-> "reserved-capacity", end_days |-> 10, count |-> 1,
      reserved |-> 11000, on_demand |-> 12000, hours |-> Missing,
      utilization |-> Missing, utilization_lookback |-> Missing,
      host_cost |-> Missing, lookback |-> 30, scope |-> 1, exclusion |-> "none"]
 
 BoundaryBelowInput ==
-    [BoundaryInput EXCEPT !.subject = "edge-below", !.period = 71,
+    [BoundaryInput EXCEPT !.subject = "edge-below", !.period = 71, !.reference = 71,
      !.on_demand = 11999]
 
 BoundaryAboveInput ==
-    [BoundaryInput EXCEPT !.subject = "edge-above", !.period = 73,
+    [BoundaryInput EXCEPT !.subject = "edge-above", !.period = 73, !.reference = 73,
      !.on_demand = 12001]
 
-OtherPeriodInput == [BoundaryInput EXCEPT !.period = 75]
+OtherPeriodInput == [BoundaryInput EXCEPT !.period = 75, !.reference = 75]
 
 MissingEndInput ==
     [RiInput EXCEPT !.end_days = Missing]
@@ -56,7 +67,7 @@ InvalidCountInput ==
     [RiInput EXCEPT !.subject = "invalid-count", !.count = -1]
 
 HostInput ==
-    [subject |-> "host-1", period |-> 74, check |-> HostID,
+    [subject |-> "host-1", period |-> 74, check |-> HostID, reference |-> 74,
      kind |-> "dedicated-host", end_days |-> Missing, count |-> 1,
      reserved |-> Missing, on_demand |-> Missing, hours |-> 0,
      utilization |-> 0, utilization_lookback |-> 30,
@@ -68,8 +79,8 @@ ExcludedInput ==
 ShortLookbackInput ==
     [RiInput EXCEPT !.subject = "short-1", !.lookback = 7]
 
-ActiveHostInput ==
-    [HostInput EXCEPT !.subject = "active-host", !.hours = 1]
+ActiveSameHostInput ==
+    [HostInput EXCEPT !.hours = 1]
 
 MismatchedHostWindowInput ==
     [HostInput EXCEPT !.subject = "mismatched-host", !.utilization_lookback = 13]
@@ -79,7 +90,7 @@ HostAsRi == [HostInput EXCEPT !.check = ReservedID]
 
 AllInputs == {RiInput, BoundaryInput, BoundaryBelowInput, BoundaryAboveInput, OtherPeriodInput,
               MissingEndInput, MissingScopeInput, MissingSubjectInput, InvalidCountInput,
-              HostInput, ExcludedInput, ShortLookbackInput, ActiveHostInput,
+              HostInput, ExcludedInput, ShortLookbackInput, ActiveSameHostInput,
               MismatchedHostWindowInput, RiAsHost, HostAsRi}
 
 Eligible(input) ==
@@ -122,20 +133,56 @@ Classify(input) ==
 
 PricedSavings(input) == NoSavings
 
+ConsumerReason(input) ==
+    IF Classify(input) = "not-assessed"
+       /\ input.subject # ""
+       /\ input.lookback # Missing /\ input.lookback >= RequiredMinDays
+       /\ input.scope # Missing /\ input.exclusion = "none"
+       /\ input.count >= 0 /\ Eligible(input)
+       /\ SignalPresent(input) /\ SignalValid(input)
+       /\ SignalWindowMatches(input) /\ SignalGate(input)
+    THEN "unpriced-cost"
+    ELSE Classify(input)
+
 Result(input) ==
     [classification |-> Classify(input), savings |-> PricedSavings(input),
      subject |-> input.subject, period |-> input.period, check |-> input.check,
-     input |-> input]
+     reference |-> input.reference, input |-> input]
+
+ConsumerOutcome(input) ==
+    [kind |-> "unpriced", reason |-> ConsumerReason(input), savings |-> NoSavings,
+     subject |-> input.subject, period |-> input.period, check |-> input.check,
+     reference |-> input.reference, evidence |-> input]
+
+Observe(input) == [kind |-> "observation", input |-> input]
+
+UnboundPriceAttempt(input) ==
+    [kind |-> "unbound-priced-publication", input |-> input,
+     subject |-> input.subject, period |-> input.period, check |-> input.check,
+     reference |-> input.reference, monthly_savings |-> "positive-scalar-without-authority"]
 
 Calls ==
-    CASE Scenario = "happy" -> <<RiInput, RiInput, HostInput>>
-      [] Scenario = "failure" -> <<RiInput, MissingEndInput>>
-      [] Scenario = "edge" -> <<BoundaryBelowInput, BoundaryInput, OtherPeriodInput>>
+    CASE Scenario = "happy" -> <<Observe(RiInput), Observe(RiInput), Observe(HostInput)>>
+      [] Scenario = "failure" -> <<Observe(HostInput), Observe(ActiveSameHostInput),
+                                    UnboundPriceAttempt(HostInput), Observe(HostInput)>>
+      [] Scenario = "edge" -> <<Observe(BoundaryBelowInput), Observe(BoundaryInput), Observe(OtherPeriodInput)>>
 CallLimit == Len(Calls)
+CallDomain == {Observe(input) : input \in AllInputs} \cup
+              {UnboundPriceAttempt(input) : input \in AllInputs}
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ConsumerOutcomeDomain == {ConsumerOutcome(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, outcomes, publication
-vars == <<phase, call, public_result, consumer_result, history, outcomes, publication>>
+PriceRejection(attempt) ==
+    [kind |-> "rejected", reason |-> "missing-price-authority",
+     subject |-> attempt.subject, period |-> attempt.period, check |-> attempt.check,
+     reference |-> attempt.reference, input |-> attempt.input,
+     attempted_amount |-> attempt.monthly_savings]
+
+PriceRejectionDomain == {PriceRejection(attempt) : attempt \in
+    {UnboundPriceAttempt(input) : input \in AllInputs}}
+
+VARIABLES phase, call, public_result, consumer_result, history, outcomes, price_rejections, publication
+vars == <<phase, call, public_result, consumer_result, history, outcomes, price_rejections, publication>>
 
 Init ==
     /\ phase = "ready"
@@ -144,6 +191,7 @@ Init ==
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ outcomes = <<>>
+    /\ price_rejections = <<>>
     /\ publication = <<>>
 
 Advance ==
@@ -157,56 +205,60 @@ SameFinding(left, right) ==
     left.subject = right.subject /\ left.period = right.period /\ left.check = right.check
 
 Accept(result) ==
-    /\ outcomes' = Append(outcomes, result)
+    /\ outcomes' = Append(outcomes, ConsumerOutcome(result.input))
+    /\ price_rejections' = price_rejections
     /\ publication' = publication
-    /\ public_result' = result
-    /\ consumer_result' = result
+    /\ consumer_result' = ConsumerOutcome(result.input)
+    /\ UNCHANGED public_result
     /\ Advance
 
-Duplicate(result) ==
-    /\ UNCHANGED <<outcomes, publication>>
-    /\ public_result' = result
-    /\ consumer_result' = result
-    /\ Advance
-
-Reject ==
-    /\ phase' = "rejected"
-    /\ call' = call
+RejectUnboundPrice(attempt) ==
+    /\ price_rejections' = Append(price_rejections, PriceRejection(attempt))
+    /\ outcomes' = outcomes
+    /\ publication' = publication
+    /\ consumer_result' = PriceRejection(attempt.input)
     /\ public_result' = NoResult
-    /\ consumer_result' = NoResult
-    /\ outcomes' = <<>>
-    /\ publication' = <<>>
+    /\ Advance
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-           matches == {i \in 1..Len(outcomes) : SameFinding(outcomes[i], result)}
-       IN /\ history' = Append(history, result)
-          /\ IF matches = {}
-             THEN Accept(result)
-             ELSE LET prior == outcomes[CHOOSE i \in matches : TRUE]
-                  IN IF prior = result THEN Duplicate(result) ELSE Reject
+    /\ LET request == Calls[call]
+       IN /\ history' = Append(history, request)
+          /\ phase' = "consuming"
+          /\ call' = call
+          /\ IF request.kind = "observation"
+             THEN /\ public_result' = Result(request.input)
+             ELSE /\ public_result' = NoResult
+          /\ consumer_result' = NoResult
+          /\ UNCHANGED <<outcomes, price_rejections, publication>>
+
+Consume ==
+    /\ phase = "consuming"
+    /\ IF Calls[call].kind = "observation"
+       THEN Accept(public_result)
+       ELSE RejectUnboundPrice(Calls[call])
 
 Terminal ==
-    /\ phase \in {"done", "rejected"}
+    /\ phase = "done"
     /\ UNCHANGED vars
 
-Next == Evaluate \/ Terminal
+Next == Evaluate \/ Consume \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-    /\ phase \in {"ready", "done", "rejected"}
+    /\ phase \in {"ready", "consuming", "done"}
     /\ call \in 1..CallLimit
-    /\ Calls \in Seq(AllInputs)
+    /\ Calls \in Seq(CallDomain)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
-    /\ outcomes \in Seq(ResultDomain)
+    /\ consumer_result \in ResultDomain \cup ConsumerOutcomeDomain \cup PriceRejectionDomain
+    /\ history \in Seq(CallDomain)
+    /\ outcomes \in Seq(ConsumerOutcomeDomain)
+    /\ price_rejections \in Seq(PriceRejectionDomain)
     /\ publication \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ Len(outcomes) <= Len(history)
+    /\ Len(outcomes) + Len(price_rejections) <= Len(history)
     /\ Len(publication) <= Len(outcomes)
 
 EvidenceTypes ==
@@ -214,6 +266,7 @@ EvidenceTypes ==
          /\ input.check \in Checks
          /\ input.kind \in ResourceKinds
          /\ input.exclusion \in Exclusions
+         /\ input.reference \in 70..75
          /\ input.subject \in {"", "ri-1", "edge-at", "edge-below", "edge-above",
                               "host-1", "excluded-1", "short-1", "active-host", "invalid-count",
                               "mismatched-host"}
@@ -233,7 +286,17 @@ Bound(result) ==
     /\ result.subject = result.input.subject
     /\ result.period = result.input.period
     /\ result.check = result.input.check
+    /\ result.reference = result.input.reference
     /\ result.savings = PricedSavings(result.input)
+
+ConsumerBound(result) ==
+    /\ result.kind = "unpriced"
+    /\ result.subject = result.evidence.subject
+    /\ result.period = result.evidence.period
+    /\ result.check = result.evidence.check
+    /\ result.reference = result.evidence.reference
+    /\ result.reason = ConsumerReason(result.evidence)
+    /\ result.savings = NoSavings
 
 EligibilityIsolatesCheck ==
     /\ Classify(RiInput) = "not-assessed"
@@ -283,81 +346,119 @@ NoClassifiedInputCreatesSavings ==
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
-    /\ (phase \in {"done", "rejected"} => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (phase = "consuming" => Len(history) = call)
+    /\ (phase = "done" => Len(history) = CallLimit)
+    /\ \A i \in 1..Len(history) : history[i] = Calls[i]
     /\ (Len(history) = 0 => public_result = NoResult)
 
-ConsumerBoundaryMatchesPublic == consumer_result = public_result
+ConsumerBoundaryMatchesPublic ==
+    /\ (phase = "consuming" => consumer_result = NoResult)
+    /\ (phase = "ready" /\ call = 1 => public_result = NoResult /\ consumer_result = NoResult)
+    /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind = "observation" =>
+         /\ public_result = Result(Calls[call - 1].input)
+         /\ consumer_result = ConsumerOutcome(Calls[call - 1].input))
+    /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind = "unbound-priced-publication" =>
+         /\ public_result = NoResult
+         /\ consumer_result = PriceRejection(Calls[call - 1].input))
+    /\ (phase = "done" /\ Calls[call].kind = "observation" =>
+         /\ public_result = Result(Calls[call].input)
+         /\ consumer_result = ConsumerOutcome(Calls[call].input))
+    /\ (phase = "done" /\ Calls[call].kind = "unbound-priced-publication" =>
+         /\ public_result = NoResult
+         /\ consumer_result = PriceRejection(Calls[call].input))
 
 PublicationDeduplicates ==
-    /\ \A i \in 1..Len(outcomes) :
-         \A j \in 1..Len(outcomes) : SameFinding(outcomes[i], outcomes[j]) => i = j
     /\ \A i \in 1..Len(publication) :
          \A j \in 1..Len(publication) : SameFinding(publication[i], publication[j]) => i = j
 
+CompletedHistory ==
+    IF phase = "consuming" THEN SubSeq(history, 1, Len(history) - 1) ELSE history
+
+ObservationEvents(events) == SelectSeq(events, LAMBDA event: event.kind = "observation")
+PriceAttempts(events) == SelectSeq(events, LAMBDA event: event.kind = "unbound-priced-publication")
+
+PriceRejectionMatchesAttempt ==
+    price_rejections = [i \in 1..Len(PriceAttempts(CompletedHistory)) |->
+        PriceRejection(PriceAttempts(CompletedHistory)[i])]
+
 NoUnverifiedPublication ==
-    /\ \A i \in 1..Len(outcomes) : Bound(outcomes[i])
-    /\ \A i \in 1..Len(outcomes) : outcomes[i].savings = NoSavings
+    /\ outcomes = [i \in 1..Len(ObservationEvents(CompletedHistory)) |->
+         ConsumerOutcome(ObservationEvents(CompletedHistory)[i].input)]
+    /\ \A i \in 1..Len(outcomes) : ConsumerBound(outcomes[i])
+    /\ \A i \in 1..Len(price_rejections) :
+         /\ price_rejections[i].kind = "rejected"
+         /\ price_rejections[i].reason = "missing-price-authority"
+         /\ price_rejections[i].subject = price_rejections[i].input.subject
+         /\ price_rejections[i].period = price_rejections[i].input.period
+         /\ price_rejections[i].check = price_rejections[i].input.check
+         /\ price_rejections[i].reference = price_rejections[i].input.reference
+         /\ price_rejections[i].attempted_amount = "positive-scalar-without-authority"
     /\ publication = <<>>
-    /\ (phase = "rejected" =>
-         /\ outcomes = <<>>
-         /\ publication = <<>>
-         /\ public_result = NoResult
-         /\ consumer_result = NoResult)
-    /\ (phase = "ready" /\ call = 1 => outcomes = <<>> /\ publication = <<>>)
+    /\ (phase = "ready" /\ call = 1 => outcomes = <<>> /\ price_rejections = <<>> /\ publication = <<>>)
 
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = history[2]
-    /\ history[1] = Result(RiInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = NoSavings
-    /\ history[3] = Result(HostInput)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = NoSavings
-    /\ Len(outcomes) = 2
-    /\ outcomes[1] = Result(RiInput)
-    /\ outcomes[2] = Result(HostInput)
+    /\ history[1] = Observe(RiInput)
+    /\ history[2] = Observe(RiInput)
+    /\ history[3] = Observe(HostInput)
+    /\ Len(outcomes) = 3
+    /\ outcomes[1] = ConsumerOutcome(RiInput)
+    /\ outcomes[1].reason = "unpriced-cost"
+    /\ outcomes[2] = ConsumerOutcome(RiInput)
+    /\ outcomes[3] = ConsumerOutcome(HostInput)
+    /\ outcomes[3].reason = "unpriced-cost"
+    /\ price_rejections = <<>>
     /\ publication = <<>>
     /\ public_result = Result(HostInput)
-    /\ consumer_result = Result(HostInput)
+    /\ consumer_result = ConsumerOutcome(HostInput)
 
 FailureWitness ==
     /\ Scenario = "failure"
-    /\ phase = "rejected"
-    /\ call = 2
-    /\ Len(history) = 2
-    /\ history[1] = Result(RiInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = NoSavings
-    /\ history[2] = Result(MissingEndInput)
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = NoSavings
-    /\ outcomes = <<>>
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Observe(HostInput)
+    /\ history[2] = Observe(ActiveSameHostInput)
+    /\ history[3] = UnboundPriceAttempt(HostInput)
+    /\ history[4] = Observe(HostInput)
+    /\ Len(outcomes) = 3
+    /\ outcomes[1] = ConsumerOutcome(HostInput)
+    /\ outcomes[1].reason = "unpriced-cost"
+    /\ outcomes[2] = ConsumerOutcome(ActiveSameHostInput)
+    /\ outcomes[2].reason = "not-eligible"
+    /\ outcomes[2].savings = NoSavings
+    /\ outcomes[1].subject = outcomes[2].subject
+    /\ outcomes[1].check = outcomes[2].check
+    /\ outcomes[1].period = outcomes[2].period
+    /\ outcomes[1].reference = outcomes[2].reference
+    /\ outcomes[3] = ConsumerOutcome(HostInput)
+    /\ outcomes[3].reason = "unpriced-cost"
+    /\ price_rejections = <<PriceRejection(UnboundPriceAttempt(HostInput))>>
+    /\ price_rejections[1].reason = "missing-price-authority"
+    /\ price_rejections[1].attempted_amount = "positive-scalar-without-authority"
     /\ publication = <<>>
-    /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ public_result = Result(HostInput)
+    /\ consumer_result = ConsumerOutcome(HostInput)
 
 EdgeWitness ==
+    /\ outcomes = <<ConsumerOutcome(BoundaryBelowInput),
+                     ConsumerOutcome(BoundaryInput),
+                     ConsumerOutcome(OtherPeriodInput)>>
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 3
-    /\ history[1] = Result(BoundaryBelowInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = NoSavings
-    /\ history[2] = Result(BoundaryInput)
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = NoSavings
-    /\ history[3] = Result(OtherPeriodInput)
-    /\ history[3].classification = "not-assessed"
+    /\ history[1] = Observe(BoundaryBelowInput)
+    /\ history[2] = Observe(BoundaryInput)
+    /\ history[3] = Observe(OtherPeriodInput)
     /\ Len(outcomes) = 3
+    /\ price_rejections = <<>>
     /\ publication = <<>>
     /\ public_result = Result(OtherPeriodInput)
-    /\ consumer_result = Result(OtherPeriodInput)
+    /\ consumer_result = ConsumerOutcome(OtherPeriodInput)
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

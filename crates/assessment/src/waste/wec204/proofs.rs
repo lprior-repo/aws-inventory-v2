@@ -206,6 +206,56 @@ fn protection_and_retention_block_publication() {
     ));
 }
 
+/// The verified production classifier is pure per observation: an adverse
+/// counterexample is rejected and cannot poison a fresh matching observation
+/// on the next call for either stable policy ID.
+fn adverse_observation_rejects_then_fresh_evidence_recovers() {
+    let cfg = proof_cfg();
+    let valid_reservation = reserved_witness_evidence();
+    let unexpired_reservation = Wec204Evidence {
+        end_days_away: Some(31),
+        ..valid_reservation
+    };
+    let reservation_first = classify(
+        CheckId::ExpiringReservedCapacity,
+        valid_reservation,
+        cfg,
+    );
+    let reservation_adverse = classify(
+        CheckId::ExpiringReservedCapacity,
+        unexpired_reservation,
+        cfg,
+    );
+    let reservation_recovered = classify(
+        CheckId::ExpiringReservedCapacity,
+        valid_reservation,
+        cfg,
+    );
+    assert(classification_view(reservation_first) == ClassificationView::NotAssessed(
+        NotAssessedReason::UnpricedCost,
+    ));
+    assert(classification_view(reservation_adverse) == ClassificationView::NotEligible);
+    assert(classification_view(reservation_recovered) == ClassificationView::NotAssessed(
+        NotAssessedReason::UnpricedCost,
+    ));
+
+    let valid_host = host_witness_evidence();
+    let active_host = Wec204Evidence {
+        hours_used_over_lookback: Some(1),
+        ..valid_host
+    };
+    let host_first = classify(CheckId::IdleDedicatedHost, valid_host, cfg);
+    let host_adverse = classify(CheckId::IdleDedicatedHost, active_host, cfg);
+    let host_recovered = classify(CheckId::IdleDedicatedHost, valid_host, cfg);
+    assert(classification_view(host_first) == ClassificationView::NotAssessed(
+        NotAssessedReason::UnpricedCost,
+    ));
+    assert(classification_view(host_adverse) == ClassificationView::NotEligible);
+    assert(classification_view(host_recovered) == ClassificationView::NotAssessed(
+        NotAssessedReason::UnpricedCost,
+    ));
+}
+
 fn unbound_rates_never_create_priced_results() {
     let cfg = proof_cfg();
     let reservation = reserved_witness_evidence();
