@@ -121,13 +121,29 @@ pub struct Policy {
     pub lookback_ms: i64,
 }
 
+macro_rules! network_policy_thresholds {
+    ($($item:item)*) => {
+        $(
+            #[cfg(inventory_verus)]
+            verus! { $item }
+            #[cfg(not(inventory_verus))]
+            $item
+        )*
+    };
+}
+
+network_policy_thresholds! {
+    pub const EIP_THRESHOLD: i128 = 50_000_000;
+    pub const NAT_THRESHOLD: i128 = 450_000_000;
+}
+
 #[cfg(not(inventory_verus))]
 pub const EIP_POLICY: Policy = Policy {
     check: CheckId::UnassociatedElasticIp,
     kind: NetworkKind::ElasticIp,
     source: Source::Ec2Addresses,
     unit: Unit::Hours,
-    threshold: 50_000_000,
+    threshold: EIP_THRESHOLD,
     lookback_ms: 86_400_000,
 };
 
@@ -137,7 +153,7 @@ pub const NAT_POLICY: Policy = Policy {
     kind: NetworkKind::NatGateway,
     source: Source::Ec2NatGateways,
     unit: Unit::Hours,
-    threshold: 450_000_000,
+    threshold: NAT_THRESHOLD,
     lookback_ms: 86_400_000,
 };
 
@@ -151,7 +167,7 @@ verus! {
         kind: NetworkKind::ElasticIp,
         source: Source::Ec2Addresses,
         unit: Unit::Hours,
-        threshold: 50_000_000,
+        threshold: EIP_THRESHOLD,
         lookback_ms: 86_400_000,
     };
 
@@ -160,7 +176,7 @@ verus! {
         kind: NetworkKind::NatGateway,
         source: Source::Ec2NatGateways,
         unit: Unit::Hours,
-        threshold: 450_000_000,
+        threshold: NAT_THRESHOLD,
         lookback_ms: 86_400_000,
     };
 
