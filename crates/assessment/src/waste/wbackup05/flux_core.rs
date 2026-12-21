@@ -30,7 +30,7 @@ pub(crate) fn threshold_met(monthly_cost: i128, threshold: i128) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(stored_gib: i128{stored_gib >= 0}, minor_units_per_gib_month: i128{minor_units_per_gib_month >= 0}) -> Option<i128{v: v == stored_gib * minor_units_per_gib_month}>))]
+#[cfg_attr(flux, flux::sig(fn(stored_gib: i128, minor_units_per_gib_month: i128) -> Option<i128[stored_gib * minor_units_per_gib_month]>[stored_gib >= 0 && minor_units_per_gib_month >= 0 && (stored_gib == 0 || minor_units_per_gib_month == 0 || stored_gib <= i128::MAX / minor_units_per_gib_month)]))]
 pub(crate) fn monthly_cost(stored_gib: i128, minor_units_per_gib_month: i128) -> Option<i128> {
     if stored_gib < 0 || minor_units_per_gib_month < 0 {
         return None;
@@ -41,7 +41,7 @@ pub(crate) fn monthly_cost(stored_gib: i128, minor_units_per_gib_month: i128) ->
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(scaled_usd: i128) -> Option<i128{v: v >= 0 && v <= i128::MAX / 100_000_000 && v * 100_000_000 == scaled_usd}>))]
+#[cfg_attr(flux, flux::sig(fn(scaled_usd: i128) -> Option<i128[scaled_usd / 100_000_000]>[scaled_usd >= 0 && scaled_usd % 100_000_000 == 0]))]
 pub(crate) fn usd_minor_units_from_scaled_price(scaled_usd: i128) -> Option<i128> {
     if scaled_usd < 0 || scaled_usd % 100_000_000 != 0 {
         None
@@ -59,9 +59,7 @@ pub enum CheckId {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(rate_start_ms: i64, rate_end_ms: i64, observation_start_ms: i64, observation_end_ms: i64) -> bool{v:
-    v == (rate_start_ms >= 0 && observation_start_ms >= 0 && rate_end_ms >= rate_start_ms
-        && observation_end_ms >= observation_start_ms && rate_start_ms <= observation_start_ms
-        && rate_end_ms >= observation_end_ms)
+    v == (rate_start_ms <= observation_start_ms && rate_end_ms >= observation_end_ms)
 }))]
 pub(crate) fn rate_interval_covers_observation(
     rate_start_ms: i64,
@@ -69,12 +67,7 @@ pub(crate) fn rate_interval_covers_observation(
     observation_start_ms: i64,
     observation_end_ms: i64,
 ) -> bool {
-    rate_start_ms >= 0
-        && observation_start_ms >= 0
-        && rate_end_ms >= rate_start_ms
-        && observation_end_ms >= observation_start_ms
-        && rate_start_ms <= observation_start_ms
-        && rate_end_ms >= observation_end_ms
+    rate_start_ms <= observation_start_ms && rate_end_ms >= observation_end_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

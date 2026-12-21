@@ -1,9 +1,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::view::FindingView;
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::report::csv::savings::{
     BillingPeriod, CurrencyCode, SavingsAmount, SavingsInputError, SavingsRecommendationInput,
 };
@@ -12,7 +12,7 @@ use crate::report::csv::savings::{
 mod flux_core;
 pub use flux_core::CheckId;
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub const MILLISECONDS_PER_DAY: i128 = 86_400_000;
 
 #[cfg(inventory_verus)]
@@ -90,9 +90,9 @@ pub struct ObservationInterval {
     pub observed_at_ms: i64,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 mod consumer;
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub use consumer::{
     BackupBatchResult, BackupConsumerError, BackupPriceLookup, assess_current_batch,
 };
@@ -119,7 +119,7 @@ pub struct ScopedMonthlyRate<'a> {
     pub source: &'a str,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PricingEvidenceError {
     #[error("monthly Backup rate must be nonnegative")]
@@ -132,7 +132,7 @@ pub enum PricingEvidenceError {
     InvalidPrecision,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 impl<'a> ScopedMonthlyRate<'a> {
     pub fn new(
         minor_units_per_gib_month: i128,
@@ -218,7 +218,7 @@ impl CheckId {
         Self::OrphanedClusterSnapshot,
     ];
 
-    #[cfg(not(inventory_verus))]
+    #[cfg(all(not(inventory_verus), not(flux)))]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::VaultLockExcludedCleanup => "backup.vault_lock_excluded_cleanup",
@@ -414,8 +414,7 @@ verus! {
     ) -> bool {
         rate_has_valid_binding_spec(rate)
             && match (evidence.dependency_scope, evidence.observation_interval) {
-                (Some(scope), Some(interval)) =>
-                    rate.dependency_scope@ == scope@
+            (Some(scope), Some(interval)) => rate.dependency_scope@ == scope@
                     && rate.effective_from_ms <= interval.started_at_ms
                     && rate.effective_through_ms >= interval.observed_at_ms,
                 _ => false,
@@ -469,8 +468,8 @@ fn required_text_missing(value: Option<&str>) -> bool {
         && rate.fractional_digits == 2
         && match (evidence.dependency_scope, evidence.observation_interval) {
             (Some(scope), Some(interval)) => rate.dependency_scope == scope
-                && flux_core::rate_interval_covers_observation(rate.effective_from_ms,
-                    rate.effective_through_ms, interval.started_at_ms, interval.observed_at_ms),
+                && rate.effective_from_ms <= interval.started_at_ms
+                && rate.effective_through_ms >= interval.observed_at_ms,
             _ => false,
         })
 }))]
@@ -487,12 +486,8 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
         && rate.currency == "USD"
         && rate.fractional_digits == 2
         && rate.dependency_scope == scope
-        && flux_core::rate_interval_covers_observation(
-            rate.effective_from_ms,
-            rate.effective_through_ms,
-            interval.started_at_ms,
-            interval.observed_at_ms,
-        )
+        && rate.effective_from_ms <= interval.started_at_ms
+        && rate.effective_through_ms >= interval.observed_at_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -501,7 +496,7 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
     verus_spec(result => ensures result == interval_covers_spec(interval, lookback_days),)
 )]
 #[cfg_attr(flux, flux::sig(fn(interval: ObservationInterval, lookback_days: i128) -> bool{v:
-    v == flux_core::observation_interval_covers(interval.started_at_ms, interval.observed_at_ms, lookback_days)
+    v == flux_core::observation_interval_covers(interval.started_at_ms, interval.observed_at_ms, lookback_days as i128)
 }))]
 pub fn observation_interval_covers(interval: ObservationInterval, lookback_days: i128) -> bool {
     flux_core::observation_interval_covers(
@@ -643,14 +638,14 @@ pub fn priced_classification(outcome: Classification) -> Option<i128> {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PricingClaim {
     Never,
     ProvenQuantityOnly,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackupPolicy {
     pub check: CheckId,
@@ -666,7 +661,7 @@ pub struct BackupPolicy {
     pub pricing_claim: PricingClaim,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub const VAULT_LOCK_POLICY: BackupPolicy = BackupPolicy {
     check: CheckId::VaultLockExcludedCleanup,
     stable_id: "backup.vault_lock_excluded_cleanup",
@@ -681,7 +676,7 @@ pub const VAULT_LOCK_POLICY: BackupPolicy = BackupPolicy {
     pricing_claim: PricingClaim::Never,
 };
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub const ORPHANED_CLUSTER_POLICY: BackupPolicy = BackupPolicy {
     check: CheckId::OrphanedClusterSnapshot,
     stable_id: "backup.orphaned_cluster_snapshot",
@@ -696,10 +691,10 @@ pub const ORPHANED_CLUSTER_POLICY: BackupPolicy = BackupPolicy {
     pricing_claim: PricingClaim::ProvenQuantityOnly,
 };
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub const POLICY_TABLE: [&BackupPolicy; 2] = [&VAULT_LOCK_POLICY, &ORPHANED_CLUSTER_POLICY];
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub const fn policy(check: CheckId) -> &'static BackupPolicy {
     match check {
         CheckId::VaultLockExcludedCleanup => &VAULT_LOCK_POLICY,
@@ -707,7 +702,7 @@ pub const fn policy(check: CheckId) -> &'static BackupPolicy {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub check_id: &'static str,
@@ -718,13 +713,13 @@ pub struct Finding {
     pub policy: &'static BackupPolicy,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment {
     pub findings: [Finding; 2],
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn unpriced_reason(check: CheckId, outcome: Classification) -> Option<&'static str> {
     match outcome {
         Classification::Priced { .. } => None,
@@ -760,7 +755,7 @@ fn unpriced_reason(check: CheckId, outcome: Classification) -> Option<&'static s
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn assess_one(
     check: CheckId,
     evidence: BackupEvidence<'_>,
@@ -789,7 +784,7 @@ fn assess_one(
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128) -> Assessment {
     Assessment {
         findings: [
@@ -809,12 +804,12 @@ pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub fn priced_component(finding: &Finding) -> Option<i128> {
     priced_classification(finding.outcome)
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Debug, thiserror::Error)]
 pub enum RecommendationError {
     #[error("finding rule, subject, or dependency scope does not match the Backup evidence")]
@@ -827,10 +822,10 @@ pub enum RecommendationError {
     SavingsInput(#[from] SavingsInputError),
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 const BACKUP_SUBJECT_PREFIX: &[u8] = b"backup://rp/";
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn minor_units_as_decimal(minor_units: i128, fractional_digits: u8) -> Option<String> {
     if minor_units < 0 || fractional_digits != 2 {
         return None;
@@ -841,7 +836,7 @@ fn minor_units_as_decimal(minor_units: i128, fractional_digits: u8) -> Option<St
     Some(format!("{whole}.{fractional:02}"))
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn evidence_link_matches(
     check: CheckId,
     evidence: BackupEvidence<'_>,
@@ -870,7 +865,7 @@ fn evidence_link_matches(
 /// Projects the real pure-core result into the savings CSV boundary. The
 /// finding must carry the same stable rule, recovery-point subject, and
 /// dependency scope as the evidence; failures never leave a partial amount.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub fn priced_recommendation<'a>(
     check: CheckId,
     evidence: BackupEvidence<'_>,

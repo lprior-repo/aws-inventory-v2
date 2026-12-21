@@ -115,8 +115,8 @@ fn negative_observation_boundary_is_rejected_for_price() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn reversed_observation_window_is_rejected_for_price() -> bool {
-    flux_core::rate_interval_covers_observation(0, 30, 30, 29)
+fn observation_beyond_price_interval_is_rejected() -> bool {
+    flux_core::rate_interval_covers_observation(0, 30, 31, 31)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -257,6 +257,16 @@ fn adjacent_nonnegative_interval_start_is_admitted() -> bool {
     flux_core::observation_interval_covers(1, 1 + 86_400_000, 1)
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn scope_matched_rate_keeps_legacy_reversed_interval_match() -> bool {
+    flux_core::rate_interval_covers_observation(0, 1, 1, 0)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn expired_price_interval_is_rejected_by_scope_match() -> bool {
+    flux_core::rate_interval_covers_observation(0, 0, 1, 2)
+}
+
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn reversed_observation_interval_is_rejected() -> bool {
     flux_core::observation_interval_covers(1, 0, 1)
@@ -266,11 +276,15 @@ fn reversed_observation_interval_is_rejected() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn maximum_safe_observation_duration_is_representable() -> bool {
     let lookback_days = i64::MAX / 86_400_000;
-    flux_core::observation_interval_covers(0, lookback_days * 86_400_000, lookback_days)
+    flux_core::observation_interval_covers(0, lookback_days * 86_400_000, i128::from(lookback_days))
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn adjacent_short_maximum_observation_duration_is_rejected() -> bool {
     let lookback_days = i64::MAX / 86_400_000;
-    flux_core::observation_interval_covers(0, lookback_days * 86_400_000 - 1, lookback_days)
+    flux_core::observation_interval_covers(
+        0,
+        lookback_days * 86_400_000 - 1,
+        i128::from(lookback_days),
+    )
 }

@@ -63,10 +63,6 @@ CommonPresent(ev) ==
     /\ ev.id # NoText /\ ev.id # ""
     /\ ev.scope # NoText /\ ev.scope # ""
     /\ ev.kind \in Kinds
-    /\ ev.start # Missing /\ ev.end # Missing
-    /\ ev.status # "missing"
-    /\ ev.protection \in {"none", "enforced"}
-    /\ ev.retention \in {"none", "locked"}
 
 IntervalCovers(ev) ==
     /\ ev.start >= 0
@@ -112,12 +108,15 @@ ThresholdClass(cost, threshold) ==
 Classify(check, ev, rate) ==
     IF ~CommonPresent(ev)
     THEN "not-assessed-missing"
-    ELSE IF ~IntervalCovers(ev)
+    ELSE IF ev.status = "missing" \/ ev.protection = "missing" \/ ev.retention = "missing"
+             \/ ev.start = Missing \/ ev.end = Missing
          THEN "not-assessed-missing"
-         ELSE IF ~EligibleKind(check, ev)
-              THEN "not-matched"
-              ELSE IF ev.status # "complete"
-                   THEN "not-assessed-observation"
+         ELSE IF ~IntervalCovers(ev)
+              THEN "not-assessed-missing"
+              ELSE IF ~EligibleKind(check, ev)
+                   THEN "not-matched"
+                        ELSE IF ev.status # "complete"
+                             THEN "not-assessed-observation"
                    ELSE IF check = VaultID
                         THEN IF ev.locked = "missing"
                              THEN "not-assessed-missing"
@@ -149,16 +148,22 @@ Classify(check, ev, rate) ==
                                   ELSE ThresholdClass(
                                            MonthlyCost(ev.gib, rate), Threshold)
 
-\* One evidence-linked finding per stable ID. Unpriced is not numeric zero.
+\* Public findings redact identity when required evidence is missing or observation is unavailable.
+\* Unpriced is not numeric zero.
 Finding(check, ev, rate) ==
-    [subject |-> IF ev.id = NoText \/ ev.id = "" THEN "unknown" ELSE ev.id,
-     scope |-> ev.scope,
-     check |-> check,
-     outcome |-> Classify(check, ev, rate),
-     currency |-> rate.currency,
-     rateDigits |-> rate.digits,
-     component |-> IF Classify(check, ev, rate) = "priced"
-                   THEN MonthlyCost(ev.gib, rate) ELSE NoSavings]
+    LET outcome == Classify(check, ev, rate)
+    IN [subject |-> IF outcome = "not-assessed-missing"
+                       \\/ outcome = "not-assessed-observation"
+                       \\/ ev.id = NoText \\/ ev.id = "" THEN "unknown" ELSE ev.id,
+        scope |-> IF outcome = "not-assessed-missing"
+                    \\/ outcome = "not-assessed-observation"
+                    THEN NoText ELSE ev.scope,
+        check |-> check,
+        outcome |-> outcome,
+        currency |-> rate.currency,
+        rateDigits |-> rate.digits,
+        component |-> IF outcome = "priced"
+                       THEN MonthlyCost(ev.gib, rate) ELSE NoSavings]
 
 Batch(ev, rate) == <<Finding(VaultID, ev, rate), Finding(OrphanID, ev, rate)>>
 PricedComponent(f) == IF f.outcome = "priced" THEN f.component ELSE NoSavings
@@ -368,6 +373,11 @@ NotAssessedHasNoSavings ==
     /\ Finding(OrphanID, MissingScope, RateFor(MissingScope, RateOrphan)).component = NoSavings
     /\ Finding(OrphanID, OrphanCluster, NoRate).component = NoSavings
     /\ Finding(OrphanID, MissingObservation, RateFor(MissingObservation, RateOrphan)).component = NoSavings
+    /\ Finding(OrphanID, PartialObservation, RateFor(PartialObservation, RateOrphan)).subject = "unknown"
+    /\ Finding(OrphanID, PartialObservation, RateFor(PartialObservation, RateOrphan)).scope = NoText
+    /\ Finding(OrphanID, PartialObservation, RateFor(PartialObservation, RateOrphan)).component = NoSavings
+    /\ Finding(OrphanID, MissingObservation, RateFor(MissingObservation, RateOrphan)).subject = "unknown"
+    /\ Finding(OrphanID, MissingObservation, RateFor(MissingObservation, RateOrphan)).scope = NoText
     /\ Finding(OrphanID, MissingProtection, RateFor(MissingProtection, RateOrphan)).component = NoSavings
     /\ Finding(OrphanID, MissingRetention, RateFor(MissingRetention, RateOrphan)).component = NoSavings
     /\ Finding(OrphanID, MissingAbsenceProof, RateFor(MissingAbsenceProof, RateOrphan)).component = NoSavings
@@ -448,6 +458,7 @@ FailureWitness ==
     /\ phase = "done" /\ Len(history) = 4
     /\ history[2].outcome = "priced" /\ history[2].component = 12500
     /\ Publication(history[1..2]) = <<[whole |-> 125, fractional |-> 0, fractionalDigits |-> 2]>>
+    /\ history[4].subject = "unknown" /\ history[4].scope = NoText
     /\ history[4].check = OrphanID
     /\ history[4].outcome = "not-assessed-missing"
     /\ history[4].component = NoSavings
