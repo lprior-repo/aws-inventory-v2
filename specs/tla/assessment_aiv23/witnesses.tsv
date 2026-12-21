@@ -1,0 +1,12 @@
+Config\tViolated property/witness predicate\tConcrete modeled state
+MapPdf.happy.expect-violation.cfg\tNotReachedHappy\tPublished 2 nodes + 1 edge + evidence from (source-a, period-07) and (source-b, period-08); exact rows match
+MapPdf.page-boundary.expect-violation.cfg\tNotReachedPageBoundary\tPublished page contains 5 rows, exactly at PageCap=5
+MapPdf.page-overflow.expect-violation.cfg\tNotReachedPageOverflow\t6 rows rejected at PageCap=5; no bytes or rendered rows
+MapPdf.bytes-exact.expect-violation.cfg\tNotReachedExactBytes\tPublished ByteRows at outputLimit equal to serialized ASCII length
+MapPdf.bytes-short.expect-violation.cfg\tNotReachedOneByteShort\tSame ByteRows rejected at serialized length minus 1; no partial bytes or rows
+MapPdf.identity-mismatch.expect-violation.cfg\tIdentityPreserved\tWrong-node projection illegally reaches success and should violate the safety invariant
+MapPdf.source-mismatch.expect-violation.cfg\tIdentityPreserved\tWrong evidence-source projection illegally reaches success and should violate the safety invariant
+MapPdf.period-mismatch.expect-violation.cfg\tIdentityPreserved\tWrong evidence-period projection illegally reaches success and should violate the safety invariant
+MapPdf.adverse.expect-violation.cfg\tNotReachedUnverifiedReject\tUnverified ByteRows are rejected with no document or output
+MapPdf.clean-replacement.expect-violation.cfg\tNotReachedCleanReplacementReject\tAfter publication, one-byte-short replacement clears the entire prior result
+MapPdf.recovery.expect-violation.cfg\tNotReachedRecovery\tA subsequent exact-limit render recovers and publishes the complete expected rows
