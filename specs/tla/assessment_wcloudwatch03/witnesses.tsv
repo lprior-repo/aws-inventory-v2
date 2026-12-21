@@ -1,3 +1,5 @@
+# Reachable transition counterexamples are the intended completed happy, failure/recovery, threshold-edge, and independent-subject scenarios; preceding safety invariants remain enabled.
 AssessmentWcloudwatch03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWcloudwatch03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcloudwatch03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcloudwatch03.subjects.expect-violation.cfg	12	Invariant NotReachedSubjects is violated.
