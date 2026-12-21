@@ -19,14 +19,13 @@ use inventory_core::inventory::ResourceKey;
 
 use super::{
     AssessmentInput, CheckId, Classification, CleanupGuards, DbEvidence, NotAssessedReason, Rates,
-    assess_batch, check_from_finding_rule,
+    assess_batch, check_from_finding_rule, monthly_rate_micros,
 };
 
 #[path = "consumer/binding.rs"]
 mod binding;
 use binding::evidence_binding_matches;
 const RDS_SERVICE_CODE: &str = "AmazonRDS";
-const PRICE_SCALE_TO_MICROS: i128 = 10_000;
 
 fn observation_reference_with_sku_hash(
     resource: &ResourceKey,
@@ -309,14 +308,7 @@ fn resolve_component_rate(
     if rate.unit() != expected_unit || rate.amount().currency() != Currency::USD {
         return None;
     }
-    let scaled = rate.amount().scaled_units();
-    if scaled < 0 || scaled % PRICE_SCALE_TO_MICROS != 0 {
-        return None;
-    }
-    let monthly_micros = scaled.checked_div(PRICE_SCALE_TO_MICROS)?;
-    if monthly_micros < 0 {
-        return None;
-    }
+    let monthly_micros = monthly_rate_micros(rate.amount().scaled_units())?;
     let authority = RateAuthority {
         source_sha256: *index.source_sha256(),
         source_date: index.source_date(),

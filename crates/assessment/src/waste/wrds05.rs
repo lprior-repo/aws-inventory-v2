@@ -321,21 +321,19 @@ pub open spec fn either_side(delta: int, threshold: int) -> bool {
 } // verus!
 
 // =====================================================================
-// Cargo-native definitions (mirror the verus versions above).
+// Cargo-native policy adapter. The pure kernel and its refined types live in
+// flux_core; this module retains production pricing authority and reporting.
 // =====================================================================
 
-/// Stable check IDs — one per RDS hygiene policy. Never renumbered.
-/// Assessment rules use 720-hour observations scoped to one deployed RDS instance.
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    /// Provisioned throughput whose proven observations stay at or below the
-    /// use ceiling: the provisioned MB/s beyond observed need is excess.
-    ExcessThroughput,
-    /// Allocated storage whose proven observations stay below the utilization
-    /// floor over the full lookback: the allocation can be downsized.
-    UnderusedStorage,
-}
+mod flux_core;
+#[cfg(not(inventory_verus))]
+pub use flux_core::{
+    CheckId, Classification, DbEvidence, DbKind, DOWNSIZE_HEADROOM_GIB,
+    EXCESS_THROUGHPUT_CEILING_MBPS, MINIMUM_DOWNSIZE_GIB, NotAssessedReason,
+    REQUIRED_LOOKBACK_HOURS, UNDERUSED_STORAGE_PERCENT, monthly_rate_micros,
+    threshold_classification,
+};
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
@@ -366,44 +364,6 @@ pub fn check_from_finding_rule(rule_id: &[u8]) -> Option<CheckId> {
     }
 }
 
-/// RDS database classes this slice distinguishes.
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DbKind {
-    /// Provisioned IOPS/throughput classes (io1, io2) that expose a
-    /// provisioned throughput quantity.
-    ProvisionedThroughput,
-    /// gp2-style classes with allocated storage and no separately-provisioned
-    /// throughput quantity.
-    GeneralPurpose,
-}
-
-/// Proven per-database evidence. All quantities are proven; absent means
-/// unknown, never zero. AWS source units: `AllocatedStorage` in whole GiB,
-/// provisioned throughput MB/s, monitored metric peak utilization percent
-/// over the stated lookback window.
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DbEvidence {
-    pub db_kind: DbKind,
-    /// Allocated storage in whole GiB (AWS source: `AllocatedStorage`).
-    pub allocated_gib: i128,
-    /// Provisioned throughput MB/s when separately proven; `None` when not
-    /// observed. Unknown, never zero.
-    pub provisioned_throughput_mbps: Option<i128>,
-    /// Peak observed throughput use in MB/s across the lookback window.
-    /// Required to prove excess provisioned capacity.
-    pub observed_peak_throughput_mbps: Option<i128>,
-    /// Observed peak utilization percent of the monitored metric over the
-    /// lookback window; `None` when not observed. Unknown, never zero.
-    pub observed_peak_utilization_percent: Option<i128>,
-    /// The observation set is scoped to this deployed database and its account
-    /// and region, not aggregated dependency or fleet data.
-    pub dependency_scope_proven: bool,
-    /// Lookback window length in hours the observations cover; `None` when
-    /// not proven. Unknown, never zero.
-    pub lookback_hours: Option<i128>,
-}
 
 /// Resolved monthly rates for this slice's priced components. Rates are
 /// constructed from an exact scoped `PriceIndex` offer; `None` means no
@@ -475,116 +435,6 @@ impl Rates {
     }
 }
 
-/// Storage utilizations below this percent over the full lookback make the
-/// database underused; at or above it the storage is earning its cost.
-#[cfg(not(inventory_verus))]
-pub const UNDERUSED_STORAGE_PERCENT: i128 = 10;
-/// Minimum complete observation interval used by both RDS policies.
-#[cfg(not(inventory_verus))]
-pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
-/// Throughput observations above this MB/s over the lookback prove the
-/// provisioned throughput is being used; at or below it the headroom is excess.
-#[cfg(not(inventory_verus))]
-pub const EXCESS_THROUGHPUT_CEILING_MBPS: i128 = 8;
-/// Storage must be at least this GiB before the underused-storage check
-/// considers it: smaller databases cannot be downsized usefully.
-#[cfg(not(inventory_verus))]
-pub const MINIMUM_DOWNSIZE_GIB: i128 = 100;
-/// A downsized configuration still needs at least this many GiB of headroom.
-#[cfg(not(inventory_verus))]
-pub const DOWNSIZE_HEADROOM_GIB: i128 = 20;
-
-/// Why a check could not be assessed; always maps to "no savings claim".
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    /// A proven quantity (GiB, MB/s, percent, hours) is negative or a
-    /// percent exceeds 100.
-    InvalidQuantity,
-    /// A resolved per-unit rate is negative.
-    InvalidRate,
-    /// The storage per-GiB-month rate was not resolved.
-    MissingStorageRate,
-    /// The per-MB/s-month throughput rate was not resolved.
-    MissingThroughputRate,
-    /// Provisioned throughput was needed but not observed.
-    MissingProvisionedThroughput,
-    /// Utilization observations were needed but not observed.
-    MissingObservation,
-    /// The lookback interval was needed but not proven.
-    MissingLookback,
-    /// The evidence is not scoped to this deployed database.
-    MissingDependencyScope,
-    /// Throughput use observations were needed but not observed.
-    MissingThroughputObservation,
-    /// The observation interval is shorter than the policy minimum.
-    InsufficientLookback,
-    /// Duplicate records for a resource/check disagree; no result is priced.
-    DuplicateEvidence,
-    /// A required multiply/add/subtract would overflow i128.
-    ArithmeticOverflow,
-}
-
-/// The outcome for one (check, db) pair.
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Classification {
-    /// Priced monthly savings for the check's proven component.
-    Priced { monthly_savings: i128 },
-    /// The quantity was computed but does not meet the flag threshold.
-    BelowThreshold { delta: i128 },
-    /// Evidence insufficient — no savings claim is made.
-    NotAssessed(NotAssessedReason),
-    /// Database class does not match this check's eligibility.
-    NotEligible,
-}
-
-/// The single threshold decision: a strictly positive delta at or above the
-/// threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero or a loss into a
-/// savings claim.
-#[cfg(not(inventory_verus))]
-pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
-        Classification::Priced {
-            monthly_savings: delta,
-        }
-    } else {
-        Classification::BelowThreshold { delta }
-    }
-}
-
-/// Smallest useful downsized allocation in GiB: observed peak storage plus the
-/// headroom, floored at the minimum. The observed peak scales the current
-/// allocation by the proven utilization percent.
-#[cfg(not(inventory_verus))]
-fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
-    let peak = db
-        .observed_peak_utilization_percent?
-        .checked_mul(db.allocated_gib)?
-        / 100;
-    let candidate = peak.checked_add(DOWNSIZE_HEADROOM_GIB)?;
-    Some(candidate.max(MINIMUM_DOWNSIZE_GIB))
-}
-
-/// Every proven quantity must be non-negative and a percent must not exceed
-/// 100; absent means unknown, not zero.
-#[cfg(not(inventory_verus))]
-fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
-    if db.allocated_gib < 0
-        || db.provisioned_throughput_mbps.is_some_and(|mbps| mbps < 0)
-        || db
-            .observed_peak_utilization_percent
-            .is_some_and(|percent| !(0..=100).contains(&percent))
-        || db
-            .observed_peak_throughput_mbps
-            .is_some_and(|mbps| mbps < 0)
-        || db.lookback_hours.is_some_and(|hours| hours < 0)
-    {
-        return Err(NotAssessedReason::InvalidQuantity);
-    }
-    Ok(())
-}
 
 /// Classify one database against one check. Returns `NotEligible` when the
 /// database class or quantity does not match the check's eligibility,
@@ -748,100 +598,7 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
 
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i128) -> Classification {
-    let eligible = match check {
-        CheckId::ExcessThroughput => db.db_kind == DbKind::ProvisionedThroughput,
-        CheckId::UnderusedStorage => {
-            db.db_kind == DbKind::GeneralPurpose && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
-        }
-    };
-    if !eligible {
-        return Classification::NotEligible;
-    }
-    // Both checks price only quantities proven over a proven observation
-    // interval; without the lookback the hygiene signal is not evidenced.
-    if !db.dependency_scope_proven {
-        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
-    }
-    if let Err(reason) = validate_quantities(db) {
-        return Classification::NotAssessed(reason);
-    }
-    let Some(hours) = db.lookback_hours else {
-        return Classification::NotAssessed(NotAssessedReason::MissingLookback);
-    };
-    if hours < REQUIRED_LOOKBACK_HOURS {
-        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
-    }
-    let invalid_rate = match check {
-        CheckId::ExcessThroughput => rates.throughput_per_mbps_month,
-        CheckId::UnderusedStorage => rates.storage_per_gib_month,
-    }
-    .is_some_and(|rate| rate < 0);
-    if invalid_rate {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    match check {
-        CheckId::ExcessThroughput => {
-            let Some(throughput) = db.provisioned_throughput_mbps else {
-                return Classification::NotAssessed(
-                    NotAssessedReason::MissingProvisionedThroughput,
-                );
-            };
-            let Some(observed) = db.observed_peak_throughput_mbps else {
-                return Classification::NotAssessed(
-                    NotAssessedReason::MissingThroughputObservation,
-                );
-            };
-            let Some(rate) = rates.throughput_per_mbps_month else {
-                return Classification::NotAssessed(NotAssessedReason::MissingThroughputRate);
-            };
-            if rate < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            if throughput <= EXCESS_THROUGHPUT_CEILING_MBPS
-                || observed > EXCESS_THROUGHPUT_CEILING_MBPS
-                || observed > throughput
-            {
-                return Classification::NotEligible;
-            }
-            let Some(excess) = throughput.checked_sub(EXCESS_THROUGHPUT_CEILING_MBPS) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            if excess == 0 {
-                return Classification::NotEligible;
-            }
-            match excess.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(delta, threshold),
-            }
-        }
-        CheckId::UnderusedStorage => {
-            let Some(peak) = db.observed_peak_utilization_percent else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            let Some(rate) = rates.storage_per_gib_month else {
-                return Classification::NotAssessed(NotAssessedReason::MissingStorageRate);
-            };
-            if rate < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            if peak >= UNDERUSED_STORAGE_PERCENT {
-                return Classification::NotEligible;
-            }
-            let Some(target) = checked_underused_target_gib(db) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            let Some(gib_delta) = db.allocated_gib.checked_sub(target) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            if gib_delta <= 0 {
-                return Classification::NotEligible;
-            }
-            match gib_delta.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(delta, threshold),
-            }
-        }
-    }
+    flux_core::classify_with_rate(check, db, rates.rate(check), threshold)
 }
 
 #[cfg(not(inventory_verus))]

@@ -1000,3 +1000,11 @@ fn check_from_finding_rule_round_trips_only_wrds05_ids() {
     assert_eq!(check_from_finding_rule(b"webs02.gp2_to_gp3_delta"), None);
     assert_eq!(check_from_finding_rule(b"unknown"), None);
 }
+
+#[test]
+fn production_rate_conversion_rejects_unresolved_or_unrepresentable_amounts() {
+    assert_eq!(monthly_rate_micros(10_000), Some(1));
+    assert_eq!(monthly_rate_micros(250_000_000), Some(25_000));
+    assert_eq!(monthly_rate_micros(-10_000), None);
+    assert_eq!(monthly_rate_micros(1), None);
+}
