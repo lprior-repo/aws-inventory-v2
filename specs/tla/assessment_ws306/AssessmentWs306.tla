@@ -109,7 +109,7 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<ReplicaInput, ReplicaInput>>
       [] Scenario = "failure" -> <<ReplicaInput, MissingIntervalInput, RecoveredIntervalInput>>
-      [] Scenario = "edge" -> <<ExportInput>>
+      [] Scenario = "edge" -> <<ExportInput, NoTtlInput, ExportInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -276,12 +276,18 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 1
+    /\ Len(history) = 3
     /\ history[1] = Result(ExportInput)
     /\ history[1].classification = "hygiene-flag"
     /\ history[1].premium = 0
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
+    /\ history[2] = Result(NoTtlInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].premium = 0
+    /\ history[3] = Result(ExportInput)
+    /\ history[3].classification = "hygiene-flag"
+    /\ history[3].premium = 0
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness

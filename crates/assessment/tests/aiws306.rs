@@ -608,6 +608,24 @@ fn expired_export_is_a_hygiene_flag_without_a_billing_claim() -> Result<(), Box<
     assert_eq!(recovered, csv);
     assert_eq!(recovered, unknown_row);
     assert!(!recovered.contains(",0,"));
+    let mut log = FindingLog::new();
+    let observation = S3ObjectObservation {
+        resource: &key,
+        source: b"inventory://s3-object",
+        evidence_reference: EvidenceReference::from_bytes([29; 32]),
+        report_period: 17,
+        observed_at_ms: 1_735_689_600_001,
+        evidence: recovered_evidence,
+        check: CheckId::TemporaryExportExpiry,
+    };
+    let assessed = assess_object(&mut log, &observation, rates(), 100)?;
+    assert_eq!(assessed.classification, Classification::HygieneFlag);
+    assert!(matches!(assessed.finding, Some(DedupOutcome::Added)));
+    let recovered_finding = log.entries().first().ok_or("missing hygiene finding")?;
+    assert_eq!(recovered_finding.envelope().coverage_class(), CoverageClass::Fresh);
+    assert_eq!(recovered_finding.envelope().reason_code(), ReasonCode::None);
+    assert_eq!(recovered_finding.envelope().amount_basis(), AmountBasis::KnownZero);
+    assert_eq!(recovered_finding.envelope().next_action(), inventory_assessment::evidence::fact::NextAction::Assess);
     Ok(())
 }
 
@@ -837,6 +855,11 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     let initial = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
     assert_eq!(initial.classification, Classification::HygieneFlag);
     assert_eq!(initial.finding, Some(DedupOutcome::Added));
+    let fresh_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
+    assert_eq!(
+        fresh_view.findings().next().map(|finding| finding.next_action()),
+        Some(inventory_assessment::evidence::fact::NextAction::Assess),
+    );
     assert_eq!(export_log.entries()[0].envelope().coverage_class(), CoverageClass::Fresh);
     assert_eq!(export_log.entries()[0].envelope().reason_code(), ReasonCode::None);
     assert_eq!(export_log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
@@ -882,7 +905,7 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     );
     let third = assess_object(&mut export_log, &recovered_observation, rates(), 100)?;
     assert_eq!(third.classification, Classification::HygieneFlag);
-    assert!(third.finding.is_some());
+    assert!(matches!(third.finding, Some(DedupOutcome::Replaced { .. })));
     assert_eq!(export_log.len(), 1);
     assert_eq!(export_log.entries()[0].period(), 18);
     assert_eq!(
@@ -935,6 +958,25 @@ fn duplicate_matching_findings_project_once_per_subject_and_check() -> Result<()
         };
         let csv = project(&view, evidence, check, rates(), true)?;
         assert_eq!(csv.lines().count(), 2);
+        let mut log = FindingLog::new();
+        let observation = S3ObjectObservation {
+            resource: &key,
+            source,
+            evidence_reference: EvidenceReference::from_bytes([29; 32]),
+            report_period: 17,
+            observed_at_ms: 1_735_689_600_000,
+            evidence,
+            check,
+        };
+        assert_eq!(
+            assess_object(&mut log, &observation, rates(), 100)?.finding,
+            Some(DedupOutcome::Added),
+        );
+        assert!(matches!(
+            assess_object(&mut log, &observation, rates(), 100)?.finding,
+            Some(DedupOutcome::Duplicate { .. }),
+        ));
+        assert_eq!(log.len(), 1);
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
