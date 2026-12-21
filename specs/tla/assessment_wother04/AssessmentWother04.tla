@@ -413,8 +413,16 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
           /\ history' = Append(history, result)
+    /\ phase' = "consume"
+    /\ call' = call
+    /\ UNCHANGED <<consumer_result, publication>>
+
+Consume ==
+    /\ phase = "consume"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(public_result.input)
+       IN /\ consumer_result' = result
           /\ publication' = IF result.classification = "priced"
                             THEN <<result.savings>>
                             ELSE <<>>
@@ -423,12 +431,13 @@ Evaluate ==
             /\ call' = call + 1
        ELSE /\ phase' = "done"
             /\ call' = call
+    /\ UNCHANGED <<public_result, history>>
 
 Terminal ==
     /\ phase = "done"
     /\ UNCHANGED vars
 
-Next == Evaluate \/ Terminal
+Next == Evaluate \/ Consume \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 ModelInvariants ==
@@ -436,10 +445,11 @@ ModelInvariants ==
     /\ PriceAuthorityRejectsUnprovenQuotes
     /\ PeriodPresence
     /\ MissingEvidenceAndNoSavings
+    /\ ConsumerBoundaryMatchesPublic
     /\ NoUnverifiedPublication
 TypeOK ==
     /\ Scenario \in Scenarios
-    /\ phase \in {"ready", "done"}
+    /\ phase \in {"ready", "consume", "done"}
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
@@ -593,23 +603,26 @@ ZeroSavingsNeverPriced ==
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "consume" => Len(history) = call)
     /\ (phase = "done" => Len(history) = call)
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (phase = "consume" =>
+          consumer_result = IF call = 1 THEN NoResult ELSE Result(Calls[call - 1]))
+    /\ (phase \in {"ready", "done"} => consumer_result = public_result)
+    /\ (phase = "ready" /\ call = 1 => consumer_result = NoResult)
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.savings = NoSavings => publication = <<>>)
-    /\ (public_result.savings # NoSavings => public_result.classification = "priced")
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "below-threshold" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (consumer_result.classification = "not-assessed" => publication = <<>>)
+    /\ (consumer_result.savings = NoSavings => publication = <<>>)
+    /\ (consumer_result.savings # NoSavings => consumer_result.classification = "priced")
+    /\ (consumer_result.classification = "not-eligible" => publication = <<>>)
+    /\ (consumer_result.classification = "below-threshold" => publication = <<>>)
+    /\ (consumer_result.classification = "priced" => publication = <<consumer_result.savings>>)
+    /\ (consumer_result = NoResult => publication = <<>>)
 
 HappyWitness ==
     /\ Scenario = "happy"
