@@ -1,6 +1,7 @@
 //! Behavior tests for the wbackup02 backup waste slice.
 
 use inventory_assessment::waste::wbackup02::*;
+use proptest::prelude::*;
 
 const BYTES: i128 = 100;
 const RATE: i128 = 10;
@@ -480,6 +481,77 @@ fn negative_threshold_never_prices_zero_or_loss() {
         threshold_classification(1, 0),
         Classification::Priced { monthly_savings: 1 }
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xBACC_0202),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn each_public_backup_check_prices_only_its_own_region_component(
+        bytes in 1_i128..=100_000,
+        primary_rate in 0_i128..=100_000,
+        copy_rate in 100_001_i128..=200_000,
+        expiry_threshold in 0_i128..=365,
+        expiry_age_margin in 0_i128..=365,
+        minimum_window in 0_i128..=365,
+        window_margin in 0_i128..=365,
+        expired_cost_threshold in 0_i128..=20_000_000_000,
+        redundant_cost_threshold in 0_i128..=20_000_000_000,
+    ) {
+        let policy = BackupPolicy {
+            expiry_threshold_days: expiry_threshold,
+            min_priced_monthly_cost: expired_cost_threshold,
+            min_observation_window_days: minimum_window,
+            redundant_copy_policy_enabled: true,
+            min_redundant_monthly_cost: redundant_cost_threshold,
+        };
+        let evidence = RecoveryPointEvidence {
+            subject_id: 7,
+            kind: RecoveryPointKind::AwsBackupVault,
+            primary_region: 1,
+            copy_region: Some(2),
+            copy_region_dr_role: Some(false),
+            copy_region_inventory_complete: Some(true),
+            legal_hold: Some(false),
+            vault_lock: Some(false),
+            lifecycle_configured: Some(true),
+            days_since_expiry: Some(expiry_threshold + expiry_age_margin),
+            observed_window_days: Some(minimum_window + window_margin),
+            storage_bytes: Some(bytes),
+            storage_rate_per_byte_month: Some(primary_rate),
+            copy_storage_rate_per_byte_month: Some(copy_rate),
+        };
+        let primary_cost = bytes * primary_rate;
+        let copy_cost = bytes * copy_rate;
+        let expected_expired = if primary_cost > 0 && primary_cost >= expired_cost_threshold {
+            Classification::Priced {
+                monthly_savings: primary_cost,
+            }
+        } else {
+            Classification::BelowThreshold { delta: primary_cost }
+        };
+        let expected_redundant = if copy_cost > 0 && copy_cost >= redundant_cost_threshold {
+            Classification::Priced {
+                monthly_savings: copy_cost,
+            }
+        } else {
+            Classification::BelowThreshold { delta: copy_cost }
+        };
+        prop_assert_eq!(
+            classify(CheckId::ExpiredRecoveryPoint, evidence, policy),
+            expected_expired,
+            "expired check must price only primary-region storage"
+        );
+        prop_assert_eq!(
+            classify(CheckId::RedundantCrossRegionCopy, evidence, policy),
+            expected_redundant,
+            "redundant-copy check must price only copy-region storage"
+        );
+    }
 }
 
 #[test]
