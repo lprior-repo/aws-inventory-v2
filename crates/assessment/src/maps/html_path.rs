@@ -194,6 +194,9 @@ fn render_panel(
     output: &mut impl FmtWrite,
     selection: &HtmlPathSelection<'_>,
 ) -> Result<(), HtmlPathRenderError> {
+    if let SelectionOutcome::Explained { result, .. } = &selection.outcome {
+        validate_result_graph(selection.graph(), result)?;
+    }
     output
         .write_str(PANEL_START)
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
@@ -211,6 +214,33 @@ fn render_panel(
     output
         .write_str(PANEL_END)
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    Ok(())
+}
+
+fn edge_belongs_to_graph(graph: &CanonicalGraph<'_>, edge: &ReferenceOutcome<'_>) -> bool {
+    graph.edges().iter().any(|graph_edge| {
+        *graph_edge == edge && graph_edge.resolution() == edge.resolution()
+    })
+}
+
+fn validate_result_graph(
+    graph: &CanonicalGraph<'_>,
+    result: &PathSearch<'_>,
+) -> Result<(), HtmlPathRenderError> {
+    for path in result.paths() {
+        for edge in path.edges() {
+            if !edge_belongs_to_graph(graph, edge) {
+                return Err(HtmlPathRenderError::InvalidPath);
+            }
+        }
+    }
+    for step in result.unresolved() {
+        if !graph.nodes().iter().any(|node| *node == step.source())
+            || !edge_belongs_to_graph(graph, step.edge())
+        {
+            return Err(HtmlPathRenderError::InvalidPath);
+        }
+    }
     Ok(())
 }
 

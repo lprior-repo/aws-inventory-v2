@@ -77,6 +77,16 @@ fn verified_edge<'a>(
     relation: &'a str,
     evidence_keys: &[&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
+    verified_edge_with_source(from, to, relation, EdgeSource::ReviewedRule, evidence_keys)
+}
+
+fn verified_edge_with_source<'a>(
+    from: Endpoint<'a>,
+    to: Endpoint<'a>,
+    relation: &'a str,
+    source: EdgeSource,
+    evidence_keys: &[&'a str],
+) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
         to.account(),
         to.region(),
@@ -89,7 +99,7 @@ fn verified_edge<'a>(
     let edge = ReferenceOutcome::resolved(
         from,
         relation,
-        EdgeSource::ReviewedRule,
+        source,
         target.clone(),
         to,
         evidence_keys,
@@ -988,6 +998,119 @@ fn actual_path_publication_rejects_edge_and_selected_endpoint_mismatches_then_re
     expect(
         recovery.contains("Provenance: reviewed-rule"),
         "recovered provenance missing",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Result<(), Box<dyn Error>> {
+    let nodes = [key("a")?, key("b")?];
+    let evidence_one = ["inventory-record-a"];
+    let evidence_two = ["inventory-record-b"];
+    let edges = [verified_edge(
+        endpoint("a")?,
+        endpoint("b")?,
+        "attached-to",
+        &evidence_one,
+    )?];
+    let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
+    let stale_edge = verified_edge(
+        endpoint("a")?,
+        endpoint("b")?,
+        "attached-to",
+        &evidence_two,
+    )?;
+    let stale_result = PathSearch::Paths {
+        coverage: SnapshotCoverage::Complete,
+        paths: vec![Path::from_unverified_parts(
+            vec![node(&nodes, 0)?, node(&nodes, 1)?],
+            vec![&stale_edge],
+        )],
+        unresolved: vec![],
+    };
+    let stale = HtmlPathSelection::from_search(
+        &graph,
+        node(&nodes, 0)?,
+        node(&nodes, 1)?,
+        stale_result,
+    )?;
+    expect(
+        matches!(
+            render_path_panel(&stale),
+            Err(HtmlPathRenderError::InvalidPath)
+        ),
+        "a verified edge with stale evidence must not be published",
+    )?;
+
+    let valid_result = PathSearch::Paths {
+        coverage: SnapshotCoverage::Complete,
+        paths: vec![Path::from_unverified_parts(
+            vec![node(&nodes, 0)?, node(&nodes, 1)?],
+            vec![&edges[0]],
+        )],
+        unresolved: vec![],
+    };
+    let valid = HtmlPathSelection::from_search(
+        &graph,
+        node(&nodes, 0)?,
+        node(&nodes, 1)?,
+        valid_result,
+    )?;
+    expect(
+        render_path_panel(&valid).is_ok(),
+        "the matching graph edge must remain publishable",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn public_path_selection_rejects_stale_provenance_on_one_path_edge() -> Result<(), Box<dyn Error>> {
+    let nodes = [key("a")?, key("b")?, key("c")?];
+    let evidence = ["inventory-record-a"];
+    let edges = [
+        verified_edge_with_source(
+            endpoint("a")?,
+            endpoint("b")?,
+            "attached-to",
+            EdgeSource::ReviewedRule,
+            &evidence,
+        )?,
+        verified_edge_with_source(
+            endpoint("b")?,
+            endpoint("c")?,
+            "runs-on",
+            EdgeSource::InferredExact,
+            &evidence,
+        )?,
+    ];
+    let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
+    let foreign_edge = verified_edge_with_source(
+        endpoint("b")?,
+        endpoint("c")?,
+        "runs-on",
+        EdgeSource::Model,
+        &evidence,
+    )?;
+    let foreign_result = PathSearch::Paths {
+        coverage: SnapshotCoverage::Complete,
+        paths: vec![Path::from_unverified_parts(
+            vec![node(&nodes, 0)?, node(&nodes, 1)?, node(&nodes, 2)?],
+            vec![&edges[0], &foreign_edge],
+        )],
+        unresolved: vec![],
+    };
+    let foreign = HtmlPathSelection::from_search(
+        &graph,
+        node(&nodes, 0)?,
+        node(&nodes, 2)?,
+        foreign_result,
+    )?;
+    expect(
+        matches!(
+            render_path_panel(&foreign),
+            Err(HtmlPathRenderError::InvalidPath)
+        ),
+        "a verified edge with foreign per-edge provenance must not be published",
     )?;
     Ok(())
 }

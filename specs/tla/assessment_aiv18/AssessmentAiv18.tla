@@ -10,14 +10,17 @@ EdgeBC == [from |-> "b", to |-> "c", relation |-> "runs-on", prov |-> "reviewed-
 EdgeCD == [from |-> "c", to |-> "d", relation |-> "routes-to", prov |-> "model", ev |-> "fact-d", resolved |-> TRUE]
 EdgeDE == [from |-> "d", to |-> "e", relation |-> "contains", prov |-> "reviewed-rule", ev |-> "fact-e", resolved |-> TRUE]
 UnresolvedAB == [from |-> "a", to |-> "b", relation |-> "connects", prov |-> "model", ev |-> "fact-a", resolved |-> FALSE]
+StaleEvidenceAB == [EdgeAB EXCEPT !.ev = "fact-b"]
+StaleProvenanceBC == [EdgeBC EXCEPT !.prov = "model"]
 GraphEdges == CASE Scenario = "disconnected" -> <<EdgeAB>>
     [] Scenario \in {"no-path-recovery", "consecutive"} -> <<EdgeAB, EdgeBC>>
-    [] Scenario = "unverified" -> <<UnresolvedAB>>
+    [] Scenario = "unverified" -> <<EdgeAB>>
     [] Scenario = "partial" -> <<UnresolvedAB>>
     [] Scenario \in {"depth", "bounded"} -> <<EdgeAB, EdgeBC, EdgeCD, EdgeDE>>
     [] Scenario = "visits" -> <<EdgeAB, EdgeAC, EdgeBC>>
     [] OTHER -> <<EdgeAB, EdgeBC>>
 GraphEdgeSet == {EdgeAB, EdgeAC, EdgeBC, EdgeCD, EdgeDE, UnresolvedAB}
+CandidateEdgeSet == GraphEdgeSet \cup {StaleEvidenceAB, StaleProvenanceBC}
 SourceForAttempt == IF Scenario = "absent" THEN "none" ELSE IF Scenario = "foreign" THEN "outside" ELSE "a"
 TargetForAttempt == IF Scenario = "invalid" \/ Scenario = "target-foreign" THEN "outside" ELSE IF Scenario = "target-absent" THEN "none" ELSE IF Scenario \in {"edge", "output", "unverified"} THEN "b" ELSE IF Scenario = "depth" THEN "e" ELSE IF Scenario = "bounded" THEN "d" ELSE IF Scenario = "visits" THEN "e" ELSE IF Scenario \in {"no-path-recovery", "consecutive"} /\ attempt = 2 THEN "e" ELSE "c"
 Attempts == IF Scenario \in {"recovery", "no-path-recovery", "consecutive"} THEN 2 ELSE 1
@@ -38,9 +41,24 @@ IsSearchState(s) ==
     /\ s.edgeIndex \in 1..(Len(GraphEdges) + 1)
 PathProvenance(path) == [i \in 1..Len(path) |-> path[i].prov]
 PathEvidence(path) == [i \in 1..Len(path) |-> path[i].ev]
+CandidateEdgesForScenario(nextEdges) ==
+    IF Scenario = "mismatch" THEN
+        <<[nextEdges[1] EXCEPT !.ev = StaleEvidenceAB.ev],
+          [nextEdges[2] EXCEPT !.prov = StaleProvenanceBC.prov]>>
+    ELSE IF Scenario = "unverified" THEN
+        <<UnresolvedAB>>
+    ELSE nextEdges
+CandidateEdgeMembership ==
+    \A i \in 1..Len(candidateEdges): ActualGraphEdge(candidateEdges[i])
+CandidateMetadataMatches ==
+    candidateProvenance = PathProvenance(candidateEdges)
+    /\ candidateEvidence = PathEvidence(candidateEdges)
+    /\ CandidateEdgeMembership
 CandidateRouteMismatch ==
-    IF Len(candidateNodes) = 0 THEN Len(candidateEdges) # 0
-    ELSE Len(candidateNodes) # Len(candidateEdges) + 1
+    IF Len(candidateNodes) = 0 THEN
+        Len(candidateEdges) # 0 \/ ~CandidateMetadataMatches
+    ELSE
+        Len(candidateNodes) # Len(candidateEdges) + 1
         \/ candidateNodes[1] # sourceInput
         \/ candidateNodes[Len(candidateNodes)] # targetInput
         \/ \E i \in 1..Len(candidateEdges):
@@ -49,6 +67,7 @@ CandidateRouteMismatch ==
                 \/ candidateEdges[i].to # candidateNodes[i + 1]
                 \/ ~candidateEdges[i].resolved
             ELSE TRUE
+        \/ ~CandidateMetadataMatches
 AttemptOutputBytes == OutputBaseBytes + OutputEdgeBytes * Len(candidateEdges)
 AdvanceHead(queue) == <<[Head(queue) EXCEPT !.edgeIndex = @ + 1]>> \o Tail(queue)
     Init ==
@@ -224,16 +243,17 @@ SearchResolvedEdge ==
     /\ LET head == Head(frontier)
            edge == GraphEdges[head.edgeIndex]
            nextEdges == Append(head.pathEdges, edge)
-           nextNodes == IF Scenario = "mismatch" /\ edge.to = targetInput THEN <<"a", "c", "b">> ELSE Append(head.nodes, edge.to)
+           nextNodes == Append(head.nodes, edge.to)
+           renderedEdges == CandidateEdgesForScenario(nextEdges)
            nextState == [node |-> edge.to, nodes |-> nextNodes, pathEdges |-> nextEdges, edgeIndex |-> 1]
        IN IF edge.to = targetInput
           THEN /\ phase' = "rendering"
                /\ frontier' = <<>>
                /\ visited' = visited
-               /\ candidateEdges' = nextEdges
+               /\ candidateEdges' = renderedEdges
                /\ candidateNodes' = nextNodes
-               /\ candidateProvenance' = PathProvenance(nextEdges)
-               /\ candidateEvidence' = PathEvidence(nextEdges)
+               /\ candidateProvenance' = PathProvenance(renderedEdges)
+               /\ candidateEvidence' = PathEvidence(renderedEdges)
           ELSE /\ frontier' = AdvanceHead(frontier) \o <<nextState>>
                /\ visited' = visited \cup {edge.to}
                /\ UNCHANGED <<phase, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
@@ -246,20 +266,6 @@ SearchExhausted ==
     /\ truncation' = IF depthExceeded THEN "depth" ELSE "none"
     /\ history' = Append(history, IF depthExceeded THEN "truncated" ELSE IF unresolvedSeen \/ ~CompleteCoverage THEN "unknown" ELSE "no-path")
     /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, edges, pathNodes, provenance, evidence, pathQueries, cloudRequests, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
-InjectUnverifiedCandidate ==
-    /\ phase = "searching"
-    /\ Scenario = "unverified"
-    /\ frontier # <<>>
-    /\ candidateEdges = <<>>
-    /\ phase' = "rendering"
-    /\ frontier' = <<>>
-    /\ candidateEdges' = <<UnresolvedAB>>
-    /\ candidateNodes' = <<"a", "b">>
-    /\ candidateProvenance' = PathProvenance(<<UnresolvedAB>>)
-    /\ candidateEvidence' = PathEvidence(<<UnresolvedAB>>)
-    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, visits,
-        unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence,
-        history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected>>
 RejectRouteMismatch ==
     /\ phase = "rendering"
     /\ Scenario \in {"mismatch", "unverified"}
@@ -317,7 +323,7 @@ Terminal ==
     /\ phase = "published"
     /\ attempt = Attempts
     /\ UNCHANGED vars
-Next == BeginSelection \/ RejectSelection \/ StartSearch \/ SearchVisitLimit \/ SearchRetireNode \/ RestartSelection \/ SearchUnresolvedEdge \/ SearchSkipEdge \/ SearchDepthEdge \/ SearchResolvedEdge \/ SearchExhausted \/ InjectUnverifiedCandidate \/ RejectRouteMismatch \/ RejectOversizeOutput \/ PublishPath \/ Terminal
+Next == BeginSelection \/ RejectSelection \/ StartSearch \/ SearchVisitLimit \/ SearchRetireNode \/ RestartSelection \/ SearchUnresolvedEdge \/ SearchSkipEdge \/ SearchDepthEdge \/ SearchResolvedEdge \/ SearchExhausted \/ RejectRouteMismatch \/ RejectOversizeOutput \/ PublishPath \/ Terminal
 Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"idle", "selected", "searching", "rendering", "published"}
@@ -345,7 +351,7 @@ TypeOK ==
     /\ truncation \in {"none", "depth", "visits"}
     /\ outputBytes \in 0..(OutputBaseBytes + OutputEdgeBytes * MaxDepth)
     /\ renderRejected \in BOOLEAN
-    /\ candidateEdges \in Seq(GraphEdgeSet)
+    /\ candidateEdges \in Seq(CandidateEdgeSet)
     /\ Len(candidateEdges) <= MaxDepth
     /\ candidateNodes \in Seq(Nodes)
     /\ Len(candidateNodes) <= MaxDepth + 1
