@@ -1,10 +1,10 @@
 //! Public, pure consumer boundary for the expired-preview policy.
 //!
-//! [`publish`] classifies real [`PreviewEvidence`], deduplicates identical
-//! observations by `(check ID, subject)`, and returns one complete publication
-//! or an error. It never retains a prior successful result. Conflicting
-//! observations for the same subject and ID reject the whole batch, so a
-//! caller cannot observe a partially published report.
+//! [`publish`] classifies caller-supplied [`PreviewEvidence`], deduplicates
+//! identical observations by `(check ID, subject)`, and returns one complete
+//! publication or an error. Since this boundary has no verified finding/resource
+//! binding, it withholds all actionable remediation. It never retains a prior
+//! successful result; conflicting observations reject the whole batch.
 
 use super::{
     CheckId, Classification, NotAssessedReason, PolicyDefinition, PreviewEvidence, classify,
@@ -106,7 +106,7 @@ pub struct Item<'a> {
     pub evidence: PreviewEvidence,
     /// Priced component, explicit unpriced reason, or non-priced outcome.
     pub outcome: Outcome,
-    /// Cleanup remediation, or `None` when guidance is blocked or unknown.
+    /// Cleanup remediation, withheld until verified resource evidence is bound.
     pub remediation: Option<&'static str>,
 }
 
@@ -180,11 +180,10 @@ pub const fn policy_for(check_id: CheckId) -> PolicyDefinition {
     }
 }
 
-/// Assess and atomically publish a bounded batch of Containers observations.
-///
-/// Identical duplicates collapse to one item. Active/terminated
-/// counterexamples produce no match. Any conflicting duplicate or invalid
-/// subject rejects the entire batch rather than exposing partial output.
+/// Assess and atomically publish a bounded batch of caller-supplied Containers
+/// observations. This API has no verified finding/resource binding, so every
+/// published item withholds actionable remediation. Identical duplicates
+/// collapse to one item; conflicts or invalid subjects reject the entire batch.
 pub fn publish<'a>(observations: &[Observation<'a>]) -> Result<Publication<'a>, PublishError<'a>> {
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations {
@@ -271,10 +270,9 @@ fn project<'a>(observation: &Observation<'a>) -> Option<Item<'a>> {
             Classification::NotEligible => return None,
         }
     };
-    let remediation = match outcome {
-        Outcome::Unpriced(_) => Some(policy.remediation),
-        _ => None,
-    };
+    // Caller-supplied observations, subject IDs, scopes, and quote claims are
+    // not bound to a verified finding/resource; never expose a deletion action.
+    let remediation = None;
     Some(Item {
         check_id: observation.check_id,
         subject: observation.subject,

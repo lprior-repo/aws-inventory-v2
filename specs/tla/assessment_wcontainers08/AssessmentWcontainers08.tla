@@ -152,6 +152,7 @@ SavingsOf(input) == IF Classify(input) = "priced" THEN input.cost ELSE 0
 Result(input) ==
     [classification |-> Classify(input),
      savings |-> SavingsOf(input),
+     remediation |-> "none",
      input |-> input]
 
 \* This public consumer receives no resolved AWS quote bound to the exact
@@ -160,16 +161,19 @@ ResourceBoundQuoteAvailable(input) == FALSE
 
 PublicResult(input) ==
     IF QuoteClaimError(input) # "none"
-    THEN [classification |-> "not-assessed", savings |-> 0, input |-> input]
+    THEN [classification |-> "not-assessed", savings |-> 0,
+          remediation |-> "none", input |-> input]
     ELSE IF Classify(input) = "priced" /\ ResourceBoundQuoteAvailable(input)
          THEN Result(input)
          ELSE IF Classify(input) = "priced"
-              THEN [classification |-> "expired-unpriced", savings |-> 0, input |-> input]
+              THEN [classification |-> "expired-unpriced", savings |-> 0,
+                    remediation |-> "none", input |-> input]
               ELSE Result(input)
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
+     remediation |-> "none",
      input |-> Env("unobserved", MissingRate, 0, MissingRate, MissingRate, "unknown")]
 
 Calls ==
@@ -341,6 +345,8 @@ ConsumerBoundaryMatchesPublic ==
 
 NoPublicPricedResultWithoutResolvedQuote ==
     /\ \A input \in AllInputs : ~ResourceBoundQuoteAvailable(input)
+    /\ \A input \in AllInputs : PublicResult(input).remediation = "none"
+    /\ (public_result # NoResult => public_result.remediation = "none")
     /\ \A input \in AllInputs :
          (Classify(input) = "priced" =>
              /\ PublicResult(input).classification = "expired-unpriced"

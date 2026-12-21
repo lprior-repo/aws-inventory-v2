@@ -1,5 +1,5 @@
 use inventory_assessment::waste::wcontainers08::{
-    CheckId, NotAssessedReason, PolicyDefinition, PreviewEvidence, PreviewKind, PreviewState,
+    CheckId, NotAssessedReason, PreviewEvidence, PreviewKind, PreviewState,
     consumer::{
         Item, MonthlyQuoteClaim, Observation, Outcome, Publication, PublishError, UnknownReason,
         UnpricedReason, publish,
@@ -61,10 +61,7 @@ fn public_consumer_projects_unpriced_caller_cost_evidence() -> TestResult {
         item.outcome,
         Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
     );
-    assert_eq!(
-        item.remediation,
-        Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation)
-    );
+    assert_eq!(item.remediation, None);
     Ok(())
 }
 
@@ -306,6 +303,28 @@ fn public_consumer_rejects_outside_lookback_and_accepts_boundary() -> TestResult
 }
 
 #[test]
+fn public_consumer_withholds_deletion_advice_for_unbound_callers() -> TestResult {
+    let fabricated = observation("caller-chosen-preview", expired(8 * DAY_MS, Some(4_500)));
+    let claim = MonthlyQuoteClaim {
+        amount: 4_500,
+        currency: "USD",
+        unit: "USD/month",
+        subject: fabricated.subject,
+        scope: "team-a/cluster-a",
+    };
+    let publication = published(Observation {
+        monthly_quote: Some(claim),
+        ..fabricated
+    })?;
+    let item = only_item(&publication)?;
+    assert_eq!(
+        item.outcome,
+        Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote)
+    );
+    assert_eq!(item.remediation, None);
+    Ok(())
+}
+
 fn public_consumer_marks_missing_cost_explicitly_unpriced() -> TestResult {
     let publication = published(observation("preview-a", expired(8 * DAY_MS, None)))?;
     let item = only_item(&publication)?;
@@ -313,6 +332,7 @@ fn public_consumer_marks_missing_cost_explicitly_unpriced() -> TestResult {
         item.outcome,
         Outcome::Unpriced(UnpricedReason::MissingProvenMonthlyCost)
     );
+    assert_eq!(item.remediation, None);
     assert!(!matches!(item.outcome, Outcome::Priced { .. }));
     Ok(())
 }
@@ -500,12 +520,12 @@ fn public_consumer_threshold_table_is_exact_on_either_side() -> TestResult {
         (
             THRESHOLD_MS,
             Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote),
-            Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation),
+            None,
         ),
         (
             THRESHOLD_MS + 1,
             Outcome::Unpriced(UnpricedReason::NoResourceBoundMonthlyQuote),
-            Some(PolicyDefinition::CONTAINERS_EXPIRED_PREVIEW.remediation),
+            None,
         ),
     ];
     for (elapsed_ms, expected_outcome, expected_remediation) in cases {
