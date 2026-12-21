@@ -4,27 +4,22 @@
 //! evidenced deletion, a complete dependency view, and a resolved GB-month
 //! rate. This module emits costs, never savings or cleanup guidance.
 
-#[cfg(inventory_verus)]
-mod verus;
-#[cfg(inventory_verus)]
-pub(crate) use verus::CoreResult;
+#[path = "ws308/core.rs"]
+mod core;
+pub use core::{
+    classify, CheckId, Decision, DecisionReason, DeleteEvidence, DeleteObservation, Eligibility,
+    StorageKind,
+};
 
+#[cfg(not(inventory_verus))]
 use crate::prices::p01::{
-    Currency, DecimalScaled, PriceDate, PriceError, PricedAmount, Rate, Unit, UsageQuantity,
-    price_quantity,
+    Currency, DecimalScaled, PriceDate, PriceError, PricedAmount, Rate, Unit,
+    UsageQuantity, price_quantity,
 };
 
 /// Minimum storage durations documented for the S3 storage classes that incur
 /// early-deletion charges (AWS S3 user guide, minimum storage duration).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CheckId {
-    StandardIaEarlyDelete,
-    OneZoneIaEarlyDelete,
-    GlacierInstantRetrievalEarlyDelete,
-    GlacierFlexibleRetrievalEarlyDelete,
-    GlacierDeepArchiveEarlyDelete,
-}
-
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {
     pub id: CheckId,
@@ -40,6 +35,7 @@ pub struct Policy {
 
 /// Stable policy table. The billing signal is an observed successful deletion
 /// before the storage-class minimum duration, not a lifecycle/hygiene flag.
+#[cfg(not(inventory_verus))]
 pub const POLICIES: [Policy; 5] = [
     Policy {
         id: CheckId::StandardIaEarlyDelete,
@@ -98,15 +94,8 @@ pub const POLICIES: [Policy; 5] = [
     },
 ];
 
+#[cfg(not(inventory_verus))]
 impl CheckId {
-    pub const ALL: [Self; 5] = [
-        Self::StandardIaEarlyDelete,
-        Self::OneZoneIaEarlyDelete,
-        Self::GlacierInstantRetrievalEarlyDelete,
-        Self::GlacierFlexibleRetrievalEarlyDelete,
-        Self::GlacierDeepArchiveEarlyDelete,
-    ];
-
     pub const fn policy(self) -> &'static Policy {
         match self {
             Self::StandardIaEarlyDelete => &POLICIES[0],
@@ -126,117 +115,9 @@ impl CheckId {
             Self::GlacierDeepArchiveEarlyDelete => "ws308.s3_glacier_deep_archive_early_delete",
         }
     }
-
-    pub const fn minimum_days(self) -> i64 {
-        self.policy().threshold_days
-    }
 }
 
-/// AWS storage kind is explicit so an evidence record cannot be reused for a
-/// different storage-class policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StorageKind {
-    StandardIa,
-    OneZoneIa,
-    GlacierInstantRetrieval,
-    GlacierFlexibleRetrieval,
-    GlacierDeepArchive,
-    Other,
-}
-
-impl StorageKind {
-    const fn check_id(self) -> Option<CheckId> {
-        match self {
-            Self::StandardIa => Some(CheckId::StandardIaEarlyDelete),
-            Self::OneZoneIa => Some(CheckId::OneZoneIaEarlyDelete),
-            Self::GlacierInstantRetrieval => Some(CheckId::GlacierInstantRetrievalEarlyDelete),
-            Self::GlacierFlexibleRetrieval => Some(CheckId::GlacierFlexibleRetrievalEarlyDelete),
-            Self::GlacierDeepArchive => Some(CheckId::GlacierDeepArchiveEarlyDelete),
-            Self::Other => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeleteObservation {
-    Missing,
-    Observed,
-    NotObserved,
-}
-
-/// One observed S3 delete with exact subject identity and dependency coverage.
-/// `*_day` values are UTC days on one consistently defined epoch-day scale.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeleteEvidence<'a> {
-    pub subject: &'a str,
-    /// Stable source event/evidence reference; never synthesized by assessment.
-    pub evidence_reference: &'a str,
-    pub storage_kind: StorageKind,
-    pub object_size_bytes: u64,
-    pub stored_from_day: Option<i64>,
-    pub deleted_at_day: Option<i64>,
-    /// Start of the requested assessment lookback, same epoch-day basis.
-    pub lookback_start_day: Option<i64>,
-    /// False if inventory/versioning/replication or other dependent scope is incomplete.
-    pub dependency_scope_complete: bool,
-    /// Distinguishes absent evidence from an observed absence of deletion.
-    pub delete_observation: DeleteObservation,
-    /// Object Lock, legal hold, or retention policy blocks discretionary cleanup.
-    pub protected_or_retained: bool,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ObservationIntervalError {
-    Missing,
-    Invalid,
-    OutsideLookback,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ObservationInterval {
-    pub deleted_at: i64,
-    pub days_short: i64,
-}
-
-/// Derive the observation period and remaining minimum duration from evidence.
-/// Both native assessment and the Verus exec witness use this same checked path.
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) fn observation_interval<'a>(
-    id: CheckId,
-    evidence: DeleteEvidence<'a>,
-) -> Result<ObservationInterval, ObservationIntervalError> {
-    let (Some(stored_from), Some(deleted_at), Some(lookback_start)) = (
-        evidence.stored_from_day,
-        evidence.deleted_at_day,
-        evidence.lookback_start_day,
-    ) else {
-        return Err(ObservationIntervalError::Missing);
-    };
-    let Some(lookback_days) = deleted_at.checked_sub(lookback_start) else {
-        return Err(ObservationIntervalError::Invalid);
-    };
-    if lookback_days < 0 || lookback_days > id.policy().lookback_days {
-        return Err(ObservationIntervalError::OutsideLookback);
-    }
-    let Some(stored_days) = deleted_at.checked_sub(stored_from) else {
-        return Err(ObservationIntervalError::Invalid);
-    };
-    if stored_days < 0 {
-        return Err(ObservationIntervalError::Invalid);
-    }
-    let days_short = if stored_days >= id.minimum_days() {
-        0
-    } else {
-        id.minimum_days() - stored_days
-    };
-    Ok(ObservationInterval {
-        deleted_at,
-        days_short,
-    })
-}
-
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     MissingSubject,
@@ -250,11 +131,97 @@ pub enum NotAssessedReason {
     DuplicateEvidence,
     MissingRate,
     RateMismatch,
+    StaleRate,
     InexactUsageQuantity,
     Price(PriceError),
 }
 
+/// A rate selected for the exact S3 storage class and deletion date.
+/// Fields are private so callers cannot relabel arbitrary rates as S3 prices.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StorageRate {
+    check_id: CheckId,
+    period_day: i64,
+    rate: Rate,
+}
+
+#[cfg(not(inventory_verus))]
+/// Resolve an AWS S3 Storage offer rate effective on the observed deletion date.
+/// Ambiguous, missing, wrongly-classified, or unrepresentable rates remain unpriced.
+pub fn resolve_storage_rate(
+    index: &crate::prices::p02::PriceIndex,
+    id: CheckId,
+    period_day: i64,
+) -> Option<StorageRate> {
+    let julian_day = period_day.checked_add(2_440_588)?;
+    let julian_day = i32::try_from(julian_day).ok()?;
+    let date = time::Date::from_julian_day(julian_day).ok()?;
+    let price_date = PriceDate::new(
+        u16::try_from(date.year()).ok()?,
+        u8::from(date.month()),
+        u8::try_from(date.day()).ok()?,
+    )
+    .ok()?;
+    let expected = match id {
+        CheckId::StandardIaEarlyDelete => "Infrequent Access",
+        CheckId::OneZoneIaEarlyDelete => "One Zone - Infrequent Access",
+        CheckId::GlacierInstantRetrievalEarlyDelete => "Glacier Instant Retrieval",
+        CheckId::GlacierFlexibleRetrievalEarlyDelete => "Glacier Flexible Retrieval",
+        CheckId::GlacierDeepArchiveEarlyDelete => "Glacier Deep Archive",
+    };
+    let mut selected = None;
+    for offer in index.products() {
+        if offer.product_family() != Some("Storage") {
+            continue;
+        }
+        let dimensions = offer.dimensions();
+        let mut classes = dimensions.iter().filter(|(key, _)| key == "storageClass");
+        let Some((_, class)) = classes.next() else { continue };
+        if classes.next().is_some() {
+            return None;
+        }
+        if class != expected {
+            continue;
+        }
+        let mut locations = dimensions.iter().filter(|(key, _)| key == "location");
+        let Some((_, location)) = locations.next() else { return None };
+        if locations.next().is_some() {
+            return None;
+        }
+        for (position, indexed) in offer.rate_positions_at(price_date) {
+            let metadata = offer.rate_metadata(position)?;
+            let term_attributes = metadata.term_attributes();
+            let mut term_classes = term_attributes.iter().filter(|(key, _)| key == "storageClass");
+            let term_class = term_classes.next().map(|(_, value)| value);
+            let mut term_locations = term_attributes.iter().filter(|(key, _)| key == "location");
+            let term_location = term_locations.next().map(|(_, value)| value);
+            if term_classes.next().is_some()
+                || term_locations.next().is_some()
+                || term_class.is_some_and(|value| value != class)
+                || term_location.is_some_and(|value| value != location)
+                || term_class.is_some() != term_location.is_some()
+            {
+                return None;
+            }
+            let Some(rate) = indexed.as_rate() else { continue };
+            if indexed.term_type() != "OnDemand" || rate.unit() != Unit::GBMonth {
+                continue;
+            }
+            if selected.replace(rate).is_some() {
+                return None;
+            }
+        }
+    }
+    Some(StorageRate {
+        check_id: id,
+        period_day,
+        rate: selected?,
+    })
+}
+
 /// Priced early-deletion cost, kept separate from all savings representations.
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CostComponent<'a> {
     pub check_id: CheckId,
@@ -266,6 +233,7 @@ pub struct CostComponent<'a> {
     pub amount: PricedAmount,
 }
 
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assessment<'a> {
     Cost(CostComponent<'a>),
@@ -273,14 +241,17 @@ pub enum Assessment<'a> {
     NotAssessed(NotAssessedReason),
 }
 
+#[cfg(not(inventory_verus))]
 pub const MAX_DELETE_EVIDENCE: usize = 4_096;
 
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchItem<'a> {
     pub check_id: Option<CheckId>,
     pub result: Assessment<'a>,
 }
 
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError {
     TooManyEvidence,
@@ -289,9 +260,10 @@ pub enum BatchError {
 
 /// Assess bounded observed deletions as a complete result set. Duplicate subject
 /// plus policy-ID evidence invalidates that one result instead of double counting.
+#[cfg(not(inventory_verus))]
 pub fn assess_batch<'a>(
     evidence: &[DeleteEvidence<'a>],
-    rates: [Option<Rate>; 5],
+    rates: [Option<StorageRate>; 5],
     currency: Currency,
 ) -> Result<Vec<BatchItem<'a>>, BatchError> {
     use std::collections::HashMap;
@@ -299,7 +271,7 @@ pub fn assess_batch<'a>(
     if evidence.len() > MAX_DELETE_EVIDENCE {
         return Err(BatchError::TooManyEvidence);
     }
-    let mut items = Vec::new();
+    let mut items: Vec<BatchItem<'a>> = Vec::new();
     items
         .try_reserve_exact(evidence.len())
         .map_err(|_| BatchError::AllocationFailed)?;
@@ -330,6 +302,7 @@ pub fn assess_batch<'a>(
     Ok(items)
 }
 
+#[cfg(not(inventory_verus))]
 const fn policy_index(id: CheckId) -> usize {
     match id {
         CheckId::StandardIaEarlyDelete => 0,
@@ -342,60 +315,48 @@ const fn policy_index(id: CheckId) -> usize {
 
 /// Assess exactly one stable policy ID. The cost is remaining minimum-duration
 /// storage at the resolved GB-month rate; all missing/ambiguous evidence stays unknown.
+#[cfg(not(inventory_verus))]
 pub fn assess<'a>(
     id: CheckId,
     evidence: DeleteEvidence<'a>,
-    rate: Option<Rate>,
+    rate: Option<StorageRate>,
     currency: Currency,
 ) -> Assessment<'a> {
-    if evidence.storage_kind.check_id() != Some(id) {
-        return Assessment::NoMatch;
-    }
-    if !evidence.dependency_scope_complete {
-        return Assessment::NotAssessed(NotAssessedReason::MissingDependencyScope);
-    }
-    match evidence.delete_observation {
-        DeleteObservation::Missing => {
-            return Assessment::NotAssessed(NotAssessedReason::MissingDeleteObservation);
-        }
-        DeleteObservation::NotObserved => return Assessment::NoMatch,
-        DeleteObservation::Observed => {}
-    }
-    if evidence.subject.is_empty() {
-        return Assessment::NotAssessed(NotAssessedReason::MissingSubject);
-    }
-    if evidence.evidence_reference.is_empty() {
-        return Assessment::NotAssessed(NotAssessedReason::MissingEvidenceReference);
-    }
-    let interval = match observation_interval(id, evidence) {
-        Ok(interval) => interval,
-        Err(ObservationIntervalError::Missing) => {
-            return Assessment::NotAssessed(NotAssessedReason::MissingObservation);
-        }
-        Err(ObservationIntervalError::Invalid) => {
-            return Assessment::NotAssessed(NotAssessedReason::InvalidObservationInterval);
-        }
-        Err(ObservationIntervalError::OutsideLookback) => {
-            return Assessment::NotAssessed(NotAssessedReason::OutsideLookback);
-        }
+    let eligibility = match core::classify(id, evidence) {
+        Decision::NoMatch => return Assessment::NoMatch,
+        Decision::NotAssessed(reason) => return Assessment::NotAssessed(match reason {
+            DecisionReason::MissingDependencyScope => NotAssessedReason::MissingDependencyScope,
+            DecisionReason::MissingDeleteObservation => NotAssessedReason::MissingDeleteObservation,
+            DecisionReason::MissingSubject => NotAssessedReason::MissingSubject,
+            DecisionReason::MissingEvidenceReference => NotAssessedReason::MissingEvidenceReference,
+            DecisionReason::MissingObservation => NotAssessedReason::MissingObservation,
+            DecisionReason::InvalidObservationInterval => NotAssessedReason::InvalidObservationInterval,
+            DecisionReason::OutsideLookback => NotAssessedReason::OutsideLookback,
+            DecisionReason::ProtectedOrRetained => NotAssessedReason::ProtectedOrRetained,
+        }),
+        Decision::Eligible(eligibility) => eligibility,
     };
-    let deleted_at = interval.deleted_at;
-    let days_short = interval.days_short;
-    if evidence.protected_or_retained {
-        return Assessment::NotAssessed(NotAssessedReason::ProtectedOrRetained);
-    }
-    if days_short == 0 {
-        return Assessment::NoMatch;
-    }
+    let deleted_at = eligibility.period_day;
+    let days_short = eligibility.days_short;
     let Some(rate) = rate else {
         return Assessment::NotAssessed(NotAssessedReason::MissingRate);
     };
+    if rate.check_id != id {
+        return Assessment::NotAssessed(NotAssessedReason::RateMismatch);
+    }
+    if rate.period_day != deleted_at {
+        return Assessment::NotAssessed(NotAssessedReason::StaleRate);
+    }
+    let rate = rate.rate;
     if rate.unit() != Unit::GBMonth || rate.amount().currency() != currency {
         return Assessment::NotAssessed(NotAssessedReason::RateMismatch);
     }
     let denominator = (1_u128 << 30) * 30;
+    let Ok(days_short_u128) = u128::try_from(days_short) else {
+        return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
+    };
     let numerator = u128::from(evidence.object_size_bytes)
-        .checked_mul(u128::from(days_short))
+        .checked_mul(days_short_u128)
         .and_then(|value| value.checked_mul(10_u128.pow(10)));
     let Some(numerator) = numerator else {
         return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity);
@@ -429,54 +390,9 @@ pub fn assess<'a>(
     }
 }
 
+
 #[cfg(kani)]
 mod kani_proofs;
-
-#[cfg(inventory_verus)]
-use crate::prices::p01::decision::checked_price_amount;
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) fn verus_assess(
-    id: CheckId,
-    evidence: DeleteEvidence<'static>,
-    rate_available: bool,
-    quantity_priceable: bool,
-) -> verus::CoreResult {
-    let kind_matches = evidence.storage_kind.check_id() == Some(id);
-    let has_subject = !evidence.subject.is_empty();
-    let has_evidence = !evidence.evidence_reference.is_empty();
-    let (period, days_short, interval_valid, lookback_valid) =
-        match observation_interval(id, evidence) {
-            Ok(interval) => (interval.deleted_at, interval.days_short, true, true),
-            Err(ObservationIntervalError::Missing) => {
-                (evidence.deleted_at_day.unwrap_or(0), 0, false, false)
-            }
-            Err(ObservationIntervalError::Invalid) => {
-                (evidence.deleted_at_day.unwrap_or(0), 0, false, true)
-            }
-            Err(ObservationIntervalError::OutsideLookback) => {
-                (evidence.deleted_at_day.unwrap_or(0), 0, true, false)
-            }
-        };
-    verus::assess_core(
-        id,
-        kind_matches,
-        evidence.subject,
-        evidence.evidence_reference,
-        period,
-        days_short,
-        evidence.dependency_scope_complete,
-        evidence.delete_observation,
-        has_subject,
-        has_evidence,
-        interval_valid,
-        lookback_valid,
-        evidence.protected_or_retained,
-        rate_available,
-        quantity_priceable,
-    )
-}
 
 #[cfg(test)]
 mod tests {
@@ -522,6 +438,12 @@ mod tests {
                 CheckId::GlacierDeepArchiveEarlyDelete => StorageKind::GlacierDeepArchive,
             };
             assert!(matches!(
+                classify(id, evidence(kind)),
+                Decision::Eligible(Eligibility { check_id, subject: "bucket-a/key-1/version-7",
+                    evidence_reference: "s3-event-17", period_day: 20, days_short: expected })
+                    if check_id == id && expected == id.minimum_days() - 10
+            ));
+            assert!(matches!(
                 assess(id, evidence(kind), Some(rate()), currency()),
                 Assessment::Cost(CostComponent {
                     check_id, subject: "bucket-a/key-1/version-7", assessment_period_day: 20,
@@ -554,6 +476,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn stale_period_rate_is_rejected_even_when_check_id_matches() {
+        let valid = evidence(StorageKind::StandardIa);
+        let stale = StorageRate {
+            check_id: CheckId::StandardIaEarlyDelete,
+            period_day: 19,
+            rate: rate(),
+        };
+        assert_eq!(
+            assess(CheckId::StandardIaEarlyDelete, valid, Some(stale), currency()),
+            Assessment::NotAssessed(NotAssessedReason::StaleRate)
+        );
+    }
+
+    #[test]
     fn threshold_one_shorter_than_minimum_period() {
         let mut item = evidence(StorageKind::StandardIa);
         item.deleted_at_day = Some(11);

@@ -8,33 +8,38 @@ EXTENDS Naturals, Integers, Sequences, FiniteSets
 \* caller consuming BatchItem.result. This model is not Rust implementation proof.
 
 CONSTANT Scenario
-Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced"}
+Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced", "outside-lookback", "stale-rate", "class-mismatch"}
 IDs == {"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep"}
 Kinds == IDs \cup {"other"}
-MinimumDays == ["standard-ia" |-> 30, "one-zone-ia" |-> 30,
-                 "glacier-instant" |-> 90, "glacier-flexible" |-> 90,
-                 "glacier-deep" |-> 180]
+MinimumDays(id) ==
+    CASE id = "standard-ia" -> 30
+      [] id = "one-zone-ia" -> 30
+      [] id = "glacier-instant" -> 90
+      [] id = "glacier-flexible" -> 90
+      [] id = "glacier-deep" -> 180
 Missing == -1
 
 ExpectedKind(id) == id
-ExpectedDays(id) == IF Scenario = "threshold" THEN MinimumDays[id]
-                    ELSE MinimumDays[id] - 1
+ExpectedDays(id) == IF Scenario = "threshold" THEN MinimumDays(id)
+                    ELSE MinimumDays(id) - 1
 Evidence(id) == [id |-> id, kind |-> ExpectedKind(id), subject |-> "bucket/key/version-7",
     reference |-> "s3-delete-event-17", stored |-> 10, deleted |-> 10 + ExpectedDays(id),
-    lookbackStart |-> 0, scope |-> Scenario # "scope",
+    lookbackStart |-> IF Scenario = "outside-lookback" THEN -400 ELSE 0, scope |-> Scenario # "scope",
     observed |-> IF Scenario = "missing" THEN "missing"
                  ELSE IF Scenario = "counterexample" THEN "absent" ELSE "observed",
-    protected |-> FALSE, bytes |-> 3, rate |-> Scenario # "unpriced"]
+    protected |-> FALSE, bytes |-> 3, rate |-> Scenario # "unpriced",
+    ratePeriod |-> IF Scenario = "stale-rate" THEN 19 ELSE 10 + ExpectedDays(id)]
 
 ItemClassify(e) ==
-    IF e.kind \notin IDs THEN "no-match"
+    IF e.kind \notin IDs \/ e.kind # e.id THEN "no-match"
     ELSE IF ~e.scope THEN "not-assessed"
     ELSE IF e.observed = "missing" THEN "not-assessed"
     ELSE IF e.observed = "absent" THEN "no-match"
     ELSE IF e.stored = Missing \/ e.lookbackStart = Missing \/ e.reference = "" THEN "not-assessed"
+    ELSE IF e.deleted - e.lookbackStart < 0 \/ e.deleted - e.lookbackStart > 366 THEN "not-assessed"
     ELSE IF e.deleted - e.stored < 0 THEN "not-assessed"
     ELSE IF e.deleted - e.stored >= MinimumDays[e.id] THEN "no-match"
-    ELSE IF ~e.rate THEN "not-assessed" ELSE "cost"
+    ELSE IF ~e.rate \/ e.ratePeriod # e.deleted THEN "not-assessed" ELSE "cost"
 
 Item(e) == IF ItemClassify(e) = "cost"
     THEN [status |-> "cost", id |-> e.id, subject |-> e.subject, evidence |-> e.reference,
@@ -57,6 +62,8 @@ CounterexampleNoMatch == Scenario = "counterexample" => ItemClassify([Evidence("
 ThresholdNoMatch == Scenario = "threshold" => ItemClassify(Evidence("standard-ia")) = "no-match"
 UnpricedNoAssessment == Scenario = "unpriced" =>
     \A id \in IDs: GoodItems[id].status = "not-assessed"
+StaleRateIsUnknown == Scenario = "stale-rate" =>
+    \A id \in IDs: GoodItems[id].status = "not-assessed"
 HappyCaseIsPriced == Scenario = "happy" =>
     \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
 MissingEvidenceIsUnknown == Scenario = "missing" =>
@@ -67,6 +74,8 @@ ObservedAbsenceIsNoMatch == Scenario = "counterexample" =>
     \A id \in IDs: GoodItems[id].status = "no-match"
 ThresholdBoundaryIsNoMatch == Scenario = "threshold" =>
     \A id \in IDs: GoodItems[id].status = "no-match"
+ClassMismatchIsNoMatch == Scenario = "class-mismatch" =>
+    ItemClassify([Evidence("standard-ia") EXCEPT !.kind = "one-zone-ia"]) = "no-match"
 DuplicateEvidenceCannotDoubleCount == Scenario = "duplicate" =>
     Len(consumerResult) = 1 /\ consumerResult[1].status = "not-assessed"
 
@@ -105,8 +114,8 @@ EligibilityIsolatesCheck == OnlyEligibleID
 ThresholdEitherSide == IF Scenario = "threshold" THEN ThresholdNoMatch
                       ELSE (Scenario = "happy") => \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
 NotAssessedHasNoSavings == MissingUnknown /\ ScopeUnknown
-ActiveCounterexampleHasNoMatch == CounterexampleNoMatch
-UnpricedIsUnknown == UnpricedNoAssessment
+ActiveCounterexampleHasNoMatch == CounterexampleNoMatch /\ ClassMismatchIsNoMatch
+UnpricedIsUnknown == UnpricedNoAssessment /\ StaleRateIsUnknown
 PricedCostsHaveProvenSubjectAndEvidence == \A i \in 1..Len(result):
     result[i].status = "cost" => result[i].subject = "bucket/key/version-7" /\ result[i].evidence = "s3-delete-event-17"
 NoUnverifiedPublication == Scenario \in {"missing", "scope"} =>

@@ -91,6 +91,16 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() {
         );
         assert!(!matches!(unknown[0].result, Assessment::Cost(_)));
 
+        let mut incomplete_scope = input;
+        incomplete_scope.dependency_scope_complete = false;
+        let scope_unknown = assess_batch(&[incomplete_scope], rate_set, currency()).unwrap();
+        assert_eq!(scope_unknown[0].check_id, Some(id));
+        assert_eq!(
+            scope_unknown[0].result,
+            Assessment::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert!(!matches!(scope_unknown[0].result, Assessment::Cost(_)));
+
         let recovered = assess_batch(&[input], rate_set, currency()).unwrap();
         assert_eq!(recovered, result);
     }
