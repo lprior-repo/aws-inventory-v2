@@ -89,9 +89,16 @@ pub fn assess_report(
             })
             .then_with(|| {
                 left.4
+                    .selected_provenance()
                     .evidence_reference()
                     .as_bytes()
-                    .cmp(right.4.evidence_reference().as_bytes())
+                    .cmp(
+                        right
+                            .4
+                            .selected_provenance()
+                            .evidence_reference()
+                            .as_bytes(),
+                    )
             })
             .then_with(|| left.0.cmp(&right.0))
     });

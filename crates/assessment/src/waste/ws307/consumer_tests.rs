@@ -283,8 +283,12 @@ fn report_consumer_retains_distinct_provenance_as_conflict()
             b"aws-config://s3-bucket"
         );
         assert_ne!(
-            item.findings[0].evidence_reference(),
-            item.findings[1].evidence_reference()
+            item.findings[0]
+                .selected_provenance()
+                .evidence_reference(),
+            item.findings[1]
+                .selected_provenance()
+                .evidence_reference()
         );
         assert_eq!(item.findings[0].rule_id(), item.findings[1].rule_id());
         assert_eq!(item.findings[0].period(), item.findings[1].period());

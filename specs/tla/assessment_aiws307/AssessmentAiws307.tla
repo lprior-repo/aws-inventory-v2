@@ -17,6 +17,15 @@ Reasons == {
 Sources == {"aws-config://s3-bucket", "s3-inventory://configured-destination"}
 RuleVersions == {"1", "2"}
 EvidenceReferences == {"reference-a", "reference-b"}
+FreshFindingEnvelope == [context |-> "eligible", coverage |-> "fresh",
+                         reason |-> "none", observed_at_ms |-> 1,
+                         confidence_permille |-> 1000,
+                         amount_basis |-> "gross-one-dollar"]
+StaleFindingEnvelope == [context |-> "eligible", coverage |-> "stale",
+                         reason |-> "stale-window", observed_at_ms |-> 2,
+                         confidence_permille |-> 900,
+                         amount_basis |-> "gross-one-dollar"]
+FindingEnvelopes == {FreshFindingEnvelope, StaleFindingEnvelope}
 FindingIdentities == [rule_version: RuleVersions, source: Sources,
                       evidence_reference: EvidenceReferences]
 DefaultProvenance == {[rule_version |-> "1", source |-> "aws-config://s3-bucket",
@@ -73,6 +82,7 @@ SameConsumerGroup(left, right) ==
 
 SameFindingIdentity(left, right) ==
     left.identity = right.identity
+    /\ left.envelope = right.envelope
     /\ left.evidence = right.evidence
 
 FindingRows == [
@@ -80,6 +90,7 @@ FindingRows == [
     subject: Subjects,
     period: 0..2,
     identity: FindingIdentities,
+    envelope: FindingEnvelopes,
     evidence: Evidences
 ]
 
@@ -270,6 +281,7 @@ NotReachedInventoryAdverseRecoveryConflict == ~InventoryAdverseRecoveryConflictW
 NotReachedInventoryGroupedConflict == ~InventoryGroupedConflictWitness
 NotReachedInventoryGroupedDuplicate == ~InventoryGroupedDuplicateWitness
 NotReachedInventoryGroupedAdverseRecovery == ~InventoryGroupedAdverseRecoveryWitness
+NotReachedInventoryGroupedEnvelopeConflict == ~InventoryGroupedEnvelopeConflictWitness
 
 InventoryRecoveryWitness ==
     /\ phase = "published"
@@ -343,11 +355,13 @@ InventoryGroupedConflictWitness ==
                   identity |-> CHOOSE item \in FindingIdentities :
                       item.rule_version = "1" /\ item.source = "aws-config://s3-bucket"
                           /\ item.evidence_reference = "reference-a",
+                  envelope |-> FreshFindingEnvelope,
                   evidence |-> DefaultEvidence("inventory")]
         second == [id |-> "inventory", subject |-> "bucket", period |-> 1,
                    identity |-> CHOOSE item \in FindingIdentities :
                        item.rule_version = "2" /\ item.source = "aws-config://s3-bucket"
                            /\ item.evidence_reference = "reference-b",
+                   envelope |-> FreshFindingEnvelope,
                    evidence |-> DefaultEvidence("inventory")]
     IN ConsumerGroupOutcome(<<first, second>>, "inventory", "bucket", 1).status = "conflict"
 
@@ -356,6 +370,7 @@ InventoryGroupedDuplicateWitness ==
                     identity |-> CHOOSE item \in FindingIdentities :
                         item.rule_version = "1" /\ item.source = "aws-config://s3-bucket"
                             /\ item.evidence_reference = "reference-a",
+                    envelope |-> FreshFindingEnvelope,
                     evidence |-> DefaultEvidence("inventory")]
         outcome == ConsumerGroupOutcome(<<finding, finding>>, "inventory", "bucket", 1)
     IN outcome.status = "result"
@@ -364,16 +379,31 @@ InventoryGroupedDuplicateWitness ==
        /\ outcome.classification = NotAssessed("missing_dependency_scope")
        /\ Cardinality(ConsumerGroupRows(<<finding, finding>>, "inventory", "bucket", 1)) = 1
 
+InventoryGroupedEnvelopeConflictWitness ==
+    LET identity == CHOOSE item \in FindingIdentities :
+            item.rule_version = "1" /\ item.source = "aws-config://s3-bucket"
+                /\ item.evidence_reference = "reference-a"
+        first == [id |-> "inventory", subject |-> "bucket", period |-> 1,
+                  identity |-> identity, envelope |-> FreshFindingEnvelope,
+                  evidence |-> DefaultEvidence("inventory")]
+        second == [id |-> "inventory", subject |-> "bucket", period |-> 1,
+                   identity |-> identity, envelope |-> StaleFindingEnvelope,
+                   evidence |-> DefaultEvidence("inventory")]
+        outcome == ConsumerGroupOutcome(<<first, second>>, "inventory", "bucket", 1)
+    IN outcome.status = "conflict" /\ outcome.distinct_findings = 2
+
 InventoryGroupedAdverseRecoveryWitness ==
     LET first == [id |-> "inventory", subject |-> "bucket", period |-> 1,
                   identity |-> CHOOSE item \in FindingIdentities :
                       item.rule_version = "1" /\ item.source = "aws-config://s3-bucket"
                           /\ item.evidence_reference = "reference-a",
+                  envelope |-> FreshFindingEnvelope,
                   evidence |-> MissingScope]
         second == [id |-> "inventory", subject |-> "bucket", period |-> 1,
                    identity |-> CHOOSE item \in FindingIdentities :
                        item.rule_version = "2" /\ item.source = "aws-config://s3-bucket"
                            /\ item.evidence_reference = "reference-b",
+                   envelope |-> FreshFindingEnvelope,
                    evidence |-> MissingScope]
         outcome == ConsumerGroupOutcome(<<first, second>>, "inventory", "bucket", 1)
     IN recovered_after_conflict
