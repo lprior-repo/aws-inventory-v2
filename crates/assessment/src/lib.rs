@@ -51,6 +51,7 @@ pub mod finance {
 }
 pub mod waste {
     pub mod wcontainers03;
+    pub mod wcontainers04;
     pub mod wdynamodb02;
     pub mod webs02;
     pub mod wec207;
