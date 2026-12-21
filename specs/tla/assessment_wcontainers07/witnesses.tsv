@@ -1,0 +1,8 @@
+# Distinct probe invariants make each scenario's positive witness independently observable.
+# Safety configs remain success-only; these probes intentionally fail at the matching terminal state.
+AssessmentWContainers07.happy.expect-violation.cfg	12	Invariant NotReachedHappyWitness is violated.
+AssessmentWContainers07.failure.expect-violation.cfg	12	Invariant NotReachedFailureWitness is violated.
+AssessmentWContainers07.recovery.expect-violation.cfg	12	Invariant NotReachedRecoveryWitness is violated.
+AssessmentWContainers07.edge.expect-violation.cfg	12	Invariant NotReachedUnpricedEcrDedupWitness is violated.
+AssessmentWContainers07.missing-scope.expect-violation.cfg	12	Invariant NotReachedMissingScopeWitness is violated.
+AssessmentWContainers07.scope-recovery.expect-violation.cfg	12	Invariant NotReachedScopeRecoveryWitness is violated.

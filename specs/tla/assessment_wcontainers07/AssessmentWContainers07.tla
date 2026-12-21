@@ -517,4 +517,11 @@ ScopeRecoveryWitness ==
     /\ history[2][2][1].subject = history[1][3][1].subject
     /\ history[2][2][2].subject = history[1][3][2].subject
 
+NotReachedHappyWitness == ~HappyWitness
+NotReachedFailureWitness == ~FailureWitness
+NotReachedRecoveryWitness == ~RecoveryWitness
+NotReachedUnpricedEcrDedupWitness == ~UnpricedEcrDedupWitness
+NotReachedMissingScopeWitness == ~MissingScopeWitness
+NotReachedScopeRecoveryWitness == ~ScopeRecoveryWitness
+
 ====
