@@ -14,6 +14,7 @@ use inventory_assessment::waste::wbackup04::{
     WarmTierEvidence,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 
 const WARM_SOURCE: &[u8] = b"aws.backup.describe_recovery_point";
 const HOLD_SOURCE: &[u8] = b"aws.backup.describe_recovery_point+aws.backup.get_legal_hold";
@@ -604,4 +605,90 @@ fn policy_table_specifies_sources_units_thresholds_and_remediation() {
         "not applicable; no billing quantity is inferred"
     );
     assert!(hold.remediation.contains("none"));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        max_shrink_iters: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xB0AC_0401),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn both_backup_policy_ids_reject_prefix_and_recover_atomically(
+        identity in 0_u8..=31,
+        hold_first in any::<bool>(),
+    ) {
+        let warm_id = format!("property-recovery-{identity:02}-warm");
+        let hold_id = format!("property-recovery-{identity:02}-hold");
+        let warm_key = resource_key(&warm_id)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let hold_key = resource_key(&hold_id)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let warm_observation = warm(&warm_key);
+        let hold_observation = legal_hold(&hold_key);
+        let (first, second) = if hold_first {
+            (hold_observation, warm_observation)
+        } else {
+            (warm_observation, hold_observation)
+        };
+        let mut rejected_second = second;
+        rejected_second.scope = None;
+
+        prop_assert!(matches!(
+            publish(&[first, rejected_second]),
+            Err(PublishError::MissingDependencyScope)
+        ));
+
+        let recovered = publish(&[first, second])
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(recovered.items.len(), 2);
+        let expected = if hold_first {
+            [
+                (
+                    CheckId::LegalHoldExcludedCleanup,
+                    &hold_key,
+                    EvidenceReference::from_bytes([42; 32]),
+                    Classification::Excluded(ExclusionReason::LegalHold),
+                ),
+                (
+                    CheckId::UnneededWarmTier,
+                    &warm_key,
+                    EvidenceReference::from_bytes([41; 32]),
+                    Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+                ),
+            ]
+        } else {
+            [
+                (
+                    CheckId::UnneededWarmTier,
+                    &warm_key,
+                    EvidenceReference::from_bytes([41; 32]),
+                    Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+                ),
+                (
+                    CheckId::LegalHoldExcludedCleanup,
+                    &hold_key,
+                    EvidenceReference::from_bytes([42; 32]),
+                    Classification::Excluded(ExclusionReason::LegalHold),
+                ),
+            ]
+        };
+        for (item, (check, key, evidence, classification))
+            in recovered.items.iter().zip(expected)
+        {
+            prop_assert_eq!(item.check, check);
+            prop_assert_eq!(item.subject, key);
+            prop_assert_eq!(item.evidence_reference, evidence);
+            prop_assert_eq!(item.classification, classification);
+            prop_assert_eq!(item.amount_basis, AmountBasis::Absent);
+            prop_assert_eq!(item.amount, None);
+            prop_assert_eq!(item.remediation, None);
+        }
+        let expected_csv = format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n"
+        );
+        prop_assert_eq!(recovered.savings_csv, expected_csv);
+    }
 }
