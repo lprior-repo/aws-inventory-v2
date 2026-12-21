@@ -1,0 +1,835 @@
+use super::*;
+use crate::prices::p01::{Currency, DecimalScaled};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+
+fn fixture() -> (ResourceKey, UsageQuantity) {
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012").unwrap(),
+        region: Region::parse("us-east-1").unwrap(),
+        kind: Kind::parse("AWS::EC2::Instance").unwrap(),
+        id: ResourceId::parse("i-0abc1234").unwrap(),
+    };
+    let hours =
+        UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(7_200_000_000_000)).unwrap();
+    (resource, hours)
+}
+
+fn evidence<'a>(
+    resource: &'a ResourceKey,
+    hours: UsageQuantity,
+    price: Option<crate::prices::p04::Ec2Price<'a>>,
+    plan_kind: PlanKind,
+) -> Evidence<'a> {
+    let cur2_usage = Cur2UsageEvidence {
+        resource,
+        period: 202612,
+        hours,
+    };
+    Evidence {
+        resource,
+        subject_key: "i-0abc1234",
+        deployed_instance_type: "m7i.large",
+        platform: crate::prices::p04::Platform::Linux,
+        operating_system: crate::prices::p04::OperatingSystem::Linux,
+        tenancy: crate::prices::p04::Tenancy::Shared,
+        license_model: crate::prices::p04::LicenseModel::NoLicenseRequired,
+        price_partition: Partition::Aws,
+        price_at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").unwrap(),
+        currency: crate::prices::p01::Currency::USD,
+        plan_kind,
+        coverage_scope: CoverageScope::Unscoped,
+        coverage_permille: Some(900),
+        lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
+        on_demand_usage: Some(cur2_usage),
+        coverage_period: Some(202612),
+        price: PriceEvidence { ec2: price },
+        exclusion: None,
+    }
+}
+
+fn price_index() -> crate::prices::p02::PriceIndex {
+    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"S":{"sku":"S","productFamily":"Compute Instance","attributes":{"regionCode":"us-east-1","instanceType":"m7i.large","operatingSystem":"Linux","platform":"NA","tenancy":"Shared","licenseModel":"No License required","servicecode":"AmazonEC2"}}},"terms":{"OnDemand":{"S":{"S.od":{"sku":"S","offerTermCode":"od","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.od.hourly":{"rateCode":"S.od.hourly","description":"Hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.20"}}}}}}}}"#;
+    crate::prices::p02::ingest_offer_file(
+        Partition::Aws,
+        Region::parse("us-east-1").unwrap(),
+        offer,
+    )
+    .unwrap()
+}
+
+fn priced<'a>(
+    index: &'a crate::prices::p02::PriceIndex,
+    hours: UsageQuantity,
+) -> crate::prices::p04::Ec2Price<'a> {
+    let region = Region::parse("us-east-1").unwrap();
+    crate::prices::p04::price_ec2_hours(
+        index,
+        crate::prices::p04::Ec2Query {
+            partition: Partition::Aws,
+            family: crate::prices::p04::EC2_FAMILY,
+            instance_type: "m7i.large",
+            platform: crate::prices::p04::Platform::Linux,
+            region: &region,
+            operating_system: crate::prices::p04::OperatingSystem::Linux,
+            tenancy: crate::prices::p04::Tenancy::Shared,
+            license_model: crate::prices::p04::LicenseModel::NoLicenseRequired,
+            hours,
+            currency: crate::prices::p01::Currency::USD,
+            at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").unwrap(),
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn deployed_ec2_subject_isolated_and_exact_ec2_rate_prices_current_cost() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+    let compute = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    let assessed = assess_all(&compute);
+    assert_eq!(assessed[0].id, CheckId::ComputePlanUnscopedCoverage);
+    assert_eq!(assessed[0].resource, &resource);
+    assert_eq!(assessed[0].subject_key, resource.id.as_str());
+    assert_eq!(
+        assessed[0].outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Priced(Money::new(
+                1_440_000_000_000,
+                crate::prices::p01::Currency::USD
+            )),
+        }
+    );
+    assert_eq!(assessed[1].outcome, Outcome::NotEligible);
+    let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
+    let assessed = assess_all(&instance);
+    assert_eq!(assessed[0].outcome, Outcome::NotEligible);
+    assert_eq!(assessed[1].id, CheckId::Ec2InstancePlanUnscopedCoverage);
+    assert_eq!(
+        assessed[1].outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Priced(Money::new(
+                1_440_000_000_000,
+                crate::prices::p01::Currency::USD
+            )),
+        }
+    );
+}
+
+#[test]
+fn accepted_then_adverse_input_replaces_result_and_duplicate_id_is_unique() {
+    let (resource, hours) = fixture();
+    let mut accepted = evidence(&resource, hours, None, PlanKind::Compute);
+    let first = assess_all(&accepted);
+    assert_eq!(first[0].id, CheckId::ComputePlanUnscopedCoverage);
+    assert_eq!(
+        first[0].outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice),
+        }
+    );
+    assert_eq!(first[1].outcome, Outcome::NotEligible);
+    let duplicate = assess_all(&accepted);
+    assert_eq!(duplicate, first);
+    assert_eq!(
+        first
+            .iter()
+            .filter(|item| item.id == CheckId::ComputePlanUnscopedCoverage
+                && item.subject_key == "i-0abc1234")
+            .count(),
+        1
+    );
+
+    accepted.coverage_scope = CoverageScope::Unknown;
+    let adverse = assess_all(&accepted);
+    assert_eq!(
+        adverse[0].outcome,
+        Outcome::NotAssessed(NotAssessedReason::MissingCoverageObservation)
+    );
+    assert_eq!(adverse[1].outcome, Outcome::NotEligible);
+    assert_ne!(adverse[0].outcome, first[0].outcome);
+    assert!(!matches!(adverse[0].outcome, Outcome::Flagged { .. }));
+}
+
+#[test]
+fn price_mismatch_reports_specific_reason_and_never_prices() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+
+    let mut period = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    period.price_at = crate::prices::p02::PriceInstant::parse("2030-12-19T00:00:00Z").unwrap();
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &period).outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::PricePeriodMismatch)
+        }
+    );
+
+    let mut dimensions = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    dimensions.deployed_instance_type = "c7i.large";
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &dimensions).outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Unpriced(
+                NotAssessedReason::PriceDimensionMismatch
+            )
+        }
+    );
+}
+
+#[test]
+fn missing_scope_interval_or_price_never_creates_savings() {
+    let (resource, hours) = fixture();
+    let mut missing_scope = evidence(&resource, hours, None, PlanKind::Compute);
+    missing_scope.coverage_scope = CoverageScope::Unknown;
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &missing_scope).outcome,
+        Outcome::NotAssessed(NotAssessedReason::MissingCoverageObservation)
+    );
+    let mut short = evidence(&resource, hours, None, PlanKind::Compute);
+    short.lookback_hours = Some(719);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &short).outcome,
+        Outcome::NotAssessed(NotAssessedReason::IncompleteLookback)
+    );
+    let mut missing_interval = evidence(&resource, hours, None, PlanKind::Compute);
+    missing_interval.lookback_hours = None;
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &missing_interval).outcome,
+        Outcome::NotAssessed(NotAssessedReason::MissingLookback)
+    );
+    let unpriced = evidence(&resource, hours, None, PlanKind::Compute);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &unpriced).outcome,
+        Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice)
+        }
+    );
+}
+
+#[test]
+fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
+    let (resource, hours) = fixture();
+    let other_resource = ResourceKey {
+        account: resource.account.clone(),
+        region: resource.region.clone(),
+        kind: resource.kind.clone(),
+        id: ResourceId::parse("i-0def4567").unwrap(),
+    };
+    let index = price_index();
+    let price = priced(&index, hours);
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let mut foreign = evidence(&resource, hours, Some(price), plan_kind);
+        foreign.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &other_resource,
+            period: 202612,
+            hours,
+        });
+        assert_eq!(
+            assess(id, &foreign).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingResourceBinding)
+        );
+
+        let mut wrong_period = evidence(&resource, hours, Some(price), plan_kind);
+        wrong_period.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &resource,
+            period: 202611,
+            hours,
+        });
+        assert_eq!(
+            assess(id, &wrong_period).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
+        );
+
+        let mut missing_coverage_period = evidence(&resource, hours, Some(price), plan_kind);
+        missing_coverage_period.coverage_period = None;
+        assert_eq!(
+            assess(id, &missing_coverage_period).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
+        );
+
+        let mut no_coverage_with_billing = evidence(&resource, hours, Some(price), plan_kind);
+        no_coverage_with_billing.coverage_period = None;
+        no_coverage_with_billing.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &resource,
+            period: 202612,
+            hours,
+        });
+        assert_eq!(
+            assess(id, &no_coverage_with_billing).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
+        );
+
+        let other_hours =
+            UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(3_600_000_000_000)).unwrap();
+        let quoted_other_hours = priced(&index, other_hours);
+        let mut quoted_mismatch = evidence(&resource, hours, Some(quoted_other_hours), plan_kind);
+        quoted_mismatch.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &resource,
+            period: 202612,
+            hours,
+        });
+        assert_eq!(
+            assess(id, &quoted_mismatch).outcome,
+            Outcome::Flagged {
+                observed_on_demand_cost: ObservedCost::Unpriced(
+                    NotAssessedReason::PriceUsageMismatch,
+                ),
+            }
+        );
+        assert_eq!(
+            assess(id, &evidence(&resource, hours, Some(price), plan_kind)).outcome,
+            Outcome::Flagged {
+                observed_on_demand_cost: ObservedCost::Priced(price.amount()),
+            }
+        );
+        let mut foreign_usage = evidence(&resource, hours, Some(price), plan_kind);
+        foreign_usage.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &other_resource,
+            period: 202612,
+            hours,
+        });
+        assert_eq!(
+            assess(id, &foreign_usage).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingResourceBinding)
+        );
+        let mut log = FindingLog::new();
+        let published = publish(id, &foreign_usage, publication(8, 8), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(published.contains("missing_resource_binding"));
+        assert!(published.contains("not_assessed"));
+        assert!(!published.contains("flagged_priced"));
+
+        let mut published_foreign_usage = evidence(&resource, hours, Some(price), plan_kind);
+        published_foreign_usage.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &other_resource,
+            period: 202612,
+            hours,
+        });
+        let foreign_csv = publish(id, &published_foreign_usage, publication(9, 9), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(foreign_csv.contains("missing_resource_binding"));
+        assert!(foreign_csv.contains("not_assessed"));
+        assert!(!foreign_csv.contains("flagged_priced"));
+
+        let mut published_wrong_period = evidence(&resource, hours, Some(price), plan_kind);
+        published_wrong_period.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &resource,
+            period: 202611,
+            hours,
+        });
+        let wrong_period_csv = publish(id, &published_wrong_period, publication(10, 10), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(wrong_period_csv.contains("missing_period_binding"));
+        assert!(wrong_period_csv.contains("not_assessed"));
+        assert!(!wrong_period_csv.contains("flagged_priced"));
+
+        let mut published_price_mismatch =
+            evidence(&resource, hours, Some(quoted_other_hours), plan_kind);
+        published_price_mismatch.on_demand_usage = Some(Cur2UsageEvidence {
+            resource: &resource,
+            period: 202612,
+            hours,
+        });
+        let mismatch_csv = publish(id, &published_price_mismatch, publication(11, 11), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(mismatch_csv.contains("price_usage_mismatch"));
+        assert!(mismatch_csv.contains("flagged_unpriced"));
+        assert!(!mismatch_csv.contains("flagged_priced"));
+    }
+}
+
+#[test]
+fn missing_billing_dependencies_are_not_assessed_for_each_id() {
+    let (resource, hours) = fixture();
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let mut missing_period = evidence(&resource, hours, None, plan_kind);
+        missing_period.coverage_period = None;
+
+        let mut mismatched_period = evidence(&resource, hours, None, plan_kind);
+        mismatched_period.coverage_period = Some(202611);
+        assert_eq!(
+            assess(id, &mismatched_period).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
+        );
+        assert_eq!(
+            assess(id, &missing_period).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
+        );
+
+        let mut missing_usage = evidence(&resource, hours, None, plan_kind);
+        missing_usage.on_demand_usage = None;
+        assert_eq!(
+            assess(id, &missing_usage).outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingBilledUsage)
+        );
+
+        let mut overflow = evidence(&resource, hours, None, plan_kind);
+        overflow.lookback_hours = Some(i128::MAX);
+        assert_eq!(
+            assess(id, &overflow).outcome,
+            Outcome::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        );
+    }
+}
+
+#[test]
+fn publication_rejects_mislabeled_period_without_mutating_log() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+    let valid = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    let id = CheckId::ComputePlanUnscopedCoverage;
+    let mut log = FindingLog::new();
+
+    let accepted = publish(id, &valid, publication(1, 1), &mut log)
+        .unwrap()
+        .unwrap();
+    assert!(accepted.contains("flagged_priced"));
+    assert!(accepted.contains("144000000"));
+    assert_eq!(log.len(), 1);
+    let prior = log.entries()[0];
+
+    let mut mislabeled = publication(2, 2);
+    mislabeled.period = 202611;
+    assert_eq!(
+        publish(id, &valid, mislabeled, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0], prior);
+
+    // The exact same failure through the public batch consumer must also
+    // leave the current successful result intact.
+    assert_eq!(
+        publish_batch(
+            &[PublicationRequest {
+                id,
+                evidence: &valid,
+                observation: mislabeled,
+            }],
+            &mut log,
+        ),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.entries()[0], prior);
+
+    let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
+    assert_eq!(
+        publish(
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            &instance,
+            mislabeled,
+            &mut log,
+        ),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.entries()[0], prior);
+
+    let mut missing_coverage_period = valid;
+    missing_coverage_period.coverage_period = None;
+    let mut legacy_period = publication(3, 3);
+    legacy_period.period = 202611;
+    assert!(
+        publish(id, &missing_coverage_period, legacy_period, &mut log)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].period(), 202611);
+}
+
+#[test]
+fn public_batch_publishes_each_check_id_through_finding_log_and_csv() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+    let compute = evidence(&resource, hours, Some(price), PlanKind::Compute);
+    let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
+    let requests = [
+        PublicationRequest {
+            id: CheckId::ComputePlanUnscopedCoverage,
+            evidence: &compute,
+            observation: publication(21, 21),
+        },
+        PublicationRequest {
+            id: CheckId::Ec2InstancePlanUnscopedCoverage,
+            evidence: &instance,
+            observation: publication(22, 22),
+        },
+    ];
+    let mut log = FindingLog::new();
+    let rows = publish_batch(&requests, &mut log).unwrap();
+
+    assert_eq!(log.len(), 2);
+    assert_eq!(rows.len(), 2);
+    for (index, id) in [
+        CheckId::ComputePlanUnscopedCoverage,
+        CheckId::Ec2InstancePlanUnscopedCoverage,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let csv = rows[index].as_deref().unwrap();
+        let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[0], id.as_str());
+        assert_eq!(fields[3], "202612");
+        assert_eq!(fields[8], "144000000");
+        assert_eq!(fields[10], "flagged_priced");
+        assert_eq!(fields[9], "observed_on_demand_cost");
+    }
+    assert_ne!(log.entries()[0].rule_id(), log.entries()[1].rule_id());
+}
+
+fn publication(tag: u8, observed_at_ms: u64) -> PublicationMetadata {
+    PublicationMetadata {
+        evidence_reference: EvidenceReference::from_bytes([tag; 32]),
+        period: 202612,
+        observed_at_ms,
+        confidence_permille: 900,
+    }
+}
+
+#[test]
+fn both_ids_publish_valid_adverse_older_replay_and_new_valid_recovery() {
+    let (resource, hours) = fixture();
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let index = price_index();
+        let price = priced(&index, hours);
+        let priced_evidence = evidence(&resource, hours, Some(price), plan_kind);
+        let initial_observation = publication(1, 1);
+        let mut log = FindingLog::new();
+        let initial_csv = publish(id, &priced_evidence, initial_observation, &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(initial_csv.contains("flagged_priced"));
+        assert!(initial_csv.contains("observed_on_demand_cost"));
+        assert!(initial_csv.contains(",assess,"));
+        let initial = log.entries()[0];
+        assert_eq!(initial.envelope().next_action(), NextAction::Assess);
+
+        let adverse = evidence(&resource, hours, None, plan_kind);
+        let adverse_observation = publication(2, 2);
+        let adverse_csv = publish(id, &adverse, adverse_observation, &mut log)
+            .unwrap()
+            .unwrap();
+        let adverse_fields: Vec<&str> = adverse_csv.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(adverse_fields[4], "2");
+        assert_eq!(adverse_fields[5], "fresh");
+        assert_eq!(adverse_fields[6], "none");
+        assert_eq!(adverse_fields[7], "uncertain");
+        assert_eq!(adverse_fields[8], "0");
+        assert_eq!(adverse_fields[9], "uncertain");
+        assert_eq!(adverse_fields[10], "flagged_unpriced");
+        assert_eq!(adverse_fields[11], "missing_price");
+        assert_eq!(adverse_fields[13], hex(&[2; 32]));
+        assert_eq!(adverse_fields[15], "collect_missing");
+        let adverse_retained = log.entries()[0];
+        assert_eq!(adverse_retained.envelope().observed_at_ms(), 2);
+        assert_eq!(
+            adverse_retained.envelope().amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        );
+        assert_eq!(
+            adverse_retained.envelope().next_action(),
+            NextAction::CollectMissing
+        );
+        assert_eq!(
+            adverse_retained
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes(),
+            &[2; 32]
+        );
+        assert_eq!(adverse_retained.provenance().len(), 2);
+        assert!(
+            adverse_retained
+                .provenance()
+                .iter()
+                .any(|source| source == initial.selected_provenance())
+        );
+        assert!(matches!(
+            publish(id, &adverse, adverse_observation, &mut log),
+            Err(PublicationError::DuplicateObservation(_))
+        ));
+        assert_eq!(log.entries()[0], adverse_retained);
+
+        assert!(matches!(
+            publish(id, &priced_evidence, initial_observation, &mut log),
+            Err(PublicationError::Fact(FactError::RevokedObservation))
+        ));
+        assert_eq!(log.entries()[0], adverse_retained);
+
+        let recovery_observation = publication(3, 3);
+        let recovery_csv = publish(id, &priced_evidence, recovery_observation, &mut log)
+            .unwrap()
+            .unwrap();
+        let recovery_fields: Vec<&str> = recovery_csv.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(recovery_fields[4], "3");
+        assert_eq!(recovery_fields[7], "gross");
+        assert_eq!(recovery_fields[8], "144000000");
+        assert_eq!(recovery_fields[9], "observed_on_demand_cost");
+        assert_eq!(recovery_fields[10], "flagged_priced");
+        assert_eq!(recovery_fields[13], hex(&[3; 32]));
+        assert_eq!(recovery_fields[15], "assess");
+        assert_eq!(log.len(), 1);
+        let recovered = log.entries()[0];
+        assert_eq!(recovered.stable_id(), initial.stable_id());
+        assert_eq!(recovered.observation_key(), initial.observation_key());
+        assert_eq!(recovered.envelope().observed_at_ms(), 3);
+        assert_eq!(recovered.envelope().next_action(), NextAction::Assess);
+        assert_eq!(
+            recovered.envelope().amount_basis(),
+            AmountBasis::Gross {
+                usd_micros: 144_000_000
+            }
+        );
+        assert_eq!(
+            recovered
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes(),
+            &[3; 32]
+        );
+        assert_eq!(recovered.provenance().len(), 3);
+        assert!(
+            recovered
+                .provenance()
+                .iter()
+                .any(|source| source == initial.selected_provenance())
+        );
+        assert!(
+            recovered
+                .provenance()
+                .iter()
+                .any(|source| source == adverse_retained.selected_provenance())
+        );
+        assert!(matches!(
+            publish(id, &priced_evidence, recovery_observation, &mut log),
+            Err(PublicationError::DuplicateObservation(_))
+        ));
+        assert_eq!(log.entries()[0], recovered);
+    }
+}
+
+#[test]
+fn every_adverse_class_publishes_its_truthful_selected_state() {
+    let (resource, hours) = fixture();
+    let mut below = evidence(&resource, hours, None, PlanKind::Compute);
+    below.coverage_permille = Some(950);
+    let mut ineligible = evidence(&resource, hours, None, PlanKind::Compute);
+    ineligible.coverage_scope = CoverageScope::SubjectScoped;
+    let mut protected = evidence(&resource, hours, None, PlanKind::Compute);
+    protected.exclusion = Some(Exclusion::Protection);
+    let mut retained = evidence(&resource, hours, None, PlanKind::Compute);
+    retained.exclusion = Some(Exclusion::Retention);
+    let mut unknown_scope = evidence(&resource, hours, None, PlanKind::Compute);
+    unknown_scope.coverage_scope = CoverageScope::Unknown;
+    let mut incomplete = evidence(&resource, hours, None, PlanKind::Compute);
+    incomplete.lookback_hours = Some(719);
+    let unpriced = evidence(&resource, hours, None, PlanKind::Compute);
+    let uncertain = AmountBasis::Uncertain { usd_micros: 0 };
+    let cases = [
+        (
+            below,
+            Outcome::BelowThreshold,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+            Eligibility::Eligible,
+            NextAction::Assess,
+            "below_threshold",
+            "",
+        ),
+        (
+            ineligible,
+            Outcome::NotEligible,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            uncertain,
+            Eligibility::Unknown,
+            NextAction::ReviewEligibility,
+            "not_eligible",
+            "",
+        ),
+        (
+            protected,
+            Outcome::NotAssessed(NotAssessedReason::Protected),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            uncertain,
+            Eligibility::Unknown,
+            NextAction::ReviewEligibility,
+            "not_assessed",
+            "protected",
+        ),
+        (
+            retained,
+            Outcome::NotAssessed(NotAssessedReason::Retained),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            uncertain,
+            Eligibility::Unknown,
+            NextAction::ReviewEligibility,
+            "not_assessed",
+            "retained",
+        ),
+        (
+            unknown_scope,
+            Outcome::NotAssessed(NotAssessedReason::MissingCoverageObservation),
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+            Eligibility::Eligible,
+            NextAction::ResolveScope,
+            "not_assessed",
+            "missing_coverage_observation",
+        ),
+        (
+            incomplete,
+            Outcome::NotAssessed(NotAssessedReason::IncompleteLookback),
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+            Eligibility::Eligible,
+            NextAction::CollectMissing,
+            "not_assessed",
+            "incomplete_lookback",
+        ),
+        (
+            unpriced,
+            Outcome::Flagged {
+                observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice),
+            },
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            uncertain,
+            Eligibility::Eligible,
+            NextAction::CollectMissing,
+            "flagged_unpriced",
+            "missing_price",
+        ),
+    ];
+
+    for (
+        evidence,
+        outcome,
+        coverage,
+        reason,
+        basis,
+        eligibility,
+        next_action,
+        outcome_label,
+        detail,
+    ) in cases
+    {
+        assert_eq!(
+            assess(CheckId::ComputePlanUnscopedCoverage, &evidence).outcome,
+            outcome
+        );
+        let mut log = FindingLog::new();
+        let csv = publish(
+            CheckId::ComputePlanUnscopedCoverage,
+            &evidence,
+            publication(9, 9),
+            &mut log,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(log.len(), 1);
+        let retained = log.entries()[0];
+        assert_eq!(retained.envelope().coverage_class(), coverage);
+        assert_eq!(retained.envelope().reason_code(), reason);
+        assert_eq!(retained.envelope().amount_basis(), basis);
+        assert_eq!(retained.envelope().context().eligibility(), eligibility);
+        assert_eq!(retained.envelope().next_action(), next_action);
+        let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
+        assert_eq!(fields[5], coverage_label(coverage));
+        assert_eq!(fields[6], reason_label(reason));
+        assert_eq!(fields[7], amount_fields(basis).0);
+        assert_eq!(fields[10], outcome_label);
+        assert_eq!(fields[11], detail);
+        assert_eq!(fields[13], hex(&[9; 32]));
+        assert_eq!(fields[15], next_action_label(next_action));
+        assert!(!csv.contains("flagged_priced"));
+        assert!(!csv.contains("observed_on_demand_cost"));
+    }
+}
+
+#[test]
+fn positive_counterexamples_and_exclusions_do_not_flag() {
+    let (resource, hours) = fixture();
+    let mut scoped = evidence(&resource, hours, None, PlanKind::Compute);
+    scoped.coverage_scope = CoverageScope::SubjectScoped;
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &scoped).outcome,
+        Outcome::NotEligible
+    );
+    let mut covered = evidence(&resource, hours, None, PlanKind::Compute);
+    covered.coverage_permille = Some(950);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &covered).outcome,
+        Outcome::BelowThreshold
+    );
+    let mut adjacent = evidence(&resource, hours, None, PlanKind::Compute);
+    adjacent.coverage_permille = Some(949);
+    assert!(matches!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &adjacent).outcome,
+        Outcome::Flagged { .. }
+    ));
+    adjacent.coverage_permille = Some(951);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &adjacent).outcome,
+        Outcome::BelowThreshold
+    );
+    let mut active_counterexample = evidence(&resource, hours, None, PlanKind::Compute);
+    active_counterexample.coverage_scope = CoverageScope::SubjectScoped;
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &active_counterexample).outcome,
+        Outcome::NotEligible
+    );
+    let mut protected = evidence(&resource, hours, None, PlanKind::Compute);
+    protected.exclusion = Some(Exclusion::Protection);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &protected).outcome,
+        Outcome::NotAssessed(NotAssessedReason::Protected)
+    );
+    let mut retained = evidence(&resource, hours, None, PlanKind::Compute);
+    retained.exclusion = Some(Exclusion::Retention);
+    assert_eq!(
+        assess(CheckId::ComputePlanUnscopedCoverage, &retained).outcome,
+        Outcome::NotAssessed(NotAssessedReason::Retained)
+    );
+}
