@@ -1,8 +1,8 @@
 # AssessmentWs306 — S3 duplicate replica tier premium / temporary export expiry
 
 Stable ID: `aws-inventory-v2-aiws306`. Production module:
-`crates/assessment/src/waste/ws306.rs` (register in
-`crates/assessment/src/lib.rs` as `pub mod ws306;` during integration).
+`crates/assessment/src/waste/ws306.rs`, including the pure
+`record_finding` adapter from scoped S3 object evidence to a report finding.
 Consumer boundary: `report::csv::savings` (`SavingsRecommendationInput`,
 `encode_savings_csv`), bead `aws-inventory-v2-aitsavings`.
 
@@ -24,10 +24,16 @@ Consumer boundary: `report::csv::savings` (`SavingsRecommendationInput`,
 
 ## Scenarios
 
-- happy: same replica priced twice → identical results, no double counting.
-- failure: replica priced, then the infrequent-access rate disappears →
-  not-assessed, publication empty.
-- edge: expired export flags with zero premium → publication empty.
+- happy: repeat a valid replica object twice; without an authoritative scoped
+  quote both results are not-assessed, and publication stays empty.
+- failure: assess a replica with a positive interval, remove that required
+  interval, then restore it. All three results remain not-assessed because no
+  scoped rates are available; no earlier result or amount is published.
+- edge: a proven expired export produces a hygiene flag with no billing claim.
+
+`AssessmentWs306.tla` models the production no-quote contract. Verifier-only
+price fixtures exercise arithmetic but are not evidence of an available
+production quote.
 
 ## Invariants
 

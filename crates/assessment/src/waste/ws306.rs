@@ -605,6 +605,11 @@ pub fn classify(
     }
 }
 
+#[cfg(not(inventory_verus))]
+mod consumer;
+#[cfg(not(inventory_verus))]
+pub use consumer::record_finding;
+
 /// Converts the classifier's whole-USD monthly premium to report USD micros,
 /// binds one current finding, then uses the shared CSV projection unchanged.
 #[cfg(not(inventory_verus))]
@@ -636,8 +641,13 @@ where
             && finding.rule_id() == check.rule_id()
             && finding.subject_key() == binding.resource.id.as_str().as_bytes()
         {
-            if matched.is_some() {
-                return Err(Ws306ProjectionError::AmbiguousFinding);
+            if let Some(previous) = matched {
+                if previous.finding() != candidate.finding()
+                    || previous.resource() != candidate.resource()
+                {
+                    return Err(Ws306ProjectionError::AmbiguousFinding);
+                }
+                continue;
             }
             matched = Some(candidate);
         }

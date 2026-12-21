@@ -1,8 +1,8 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
+    EvidenceReference, Finding, FindingLog, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
@@ -14,7 +14,7 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::ws306::{
     CheckId, Classification, NotAssessedReason, ObjectSignal, S3ObjectEvidence, SavingsBinding,
-    StorageTier, TierRates, classify, encode_savings_csv_for_check,
+    StorageTier, TierRates, classify, encode_savings_csv_for_check, record_finding,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
@@ -69,7 +69,7 @@ fn finding(
 }
 
 fn view_for<'a>(
-    finding: &'a Finding,
+    findings: &'a [Finding],
     key: &'a ResourceKey,
     source: &'a [u8],
     status: SectionStatus,
@@ -84,7 +84,7 @@ fn view_for<'a>(
     builder.add_section(SectionInput {
         id: "ws306",
         status,
-        findings: &[finding],
+        findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
@@ -129,6 +129,36 @@ fn project(
     cost_consent: bool,
 ) -> Result<String, Box<dyn Error>> {
     project_at_threshold(view, evidence, check, rates, cost_consent, 100)
+}
+
+fn project_for_period(
+    view: &AssessmentView<'_>,
+    evidence: S3ObjectEvidence,
+    check: CheckId,
+    rates: TierRates,
+    cost_consent: bool,
+    report_period: u64,
+) -> Result<String, Box<dyn Error>> {
+    let finding = view
+        .findings()
+        .find(|finding| finding.finding().period() == report_period)
+        .ok_or("view has no finding for report period")?;
+    let safe = safe_report(view, cost_consent)?;
+    Ok(encode_savings_csv_for_check(
+        view,
+        &safe,
+        SavingsBinding {
+            resource: finding.resource(),
+            report_period,
+            source: finding.finding().evidence_source(),
+            finding_id: finding.stable_id(),
+        },
+        check,
+        evidence,
+        rates,
+        100,
+        BillingPeriod::Monthly,
+    )?)
 }
 
 fn project_at_threshold(
@@ -209,7 +239,7 @@ fn replica_with_unavailable_quote_projects_unknown_current_period_row() -> Resul
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -238,7 +268,7 @@ fn adapter_never_supplies_a_price_for_absent_or_unassessed_evidence() -> Result<
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Partial,
@@ -308,7 +338,7 @@ fn rejected_evidence_is_not_assessed_and_projects_no_amount() -> Result<(), Box<
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Partial,
@@ -361,7 +391,7 @@ fn observation_interval_rejection_and_recovery_without_quote_stays_unknown()
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -436,7 +466,7 @@ fn typed_adapter_ignores_external_amounts_and_binds_report_identity() -> Result<
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -495,7 +525,7 @@ fn expired_export_is_a_hygiene_flag_without_a_billing_claim() -> Result<(), Box<
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -614,7 +644,7 @@ fn cross_check_projection_is_rejected_at_the_csv_boundary() -> Result<(), Box<dy
         AmountBasis::Absent,
     )?;
     let view = view_for(
-        &finding,
+        std::slice::from_ref(&finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -644,7 +674,7 @@ fn cross_check_projection_is_rejected_at_the_csv_boundary() -> Result<(), Box<dy
         AmountBasis::Absent,
     )?;
     let export_view = view_for(
-        &export_finding,
+        std::slice::from_ref(&export_finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -685,6 +715,237 @@ fn unknown_ttl_is_never_recast_as_expired() {
 }
 
 #[test]
+fn production_finding_adapter_records_report_objects_and_recovers_without_price()
+-> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let source = b"inventory://s3-object";
+    let reference = EvidenceReference::from_bytes([29; 32]);
+    let mut replica_log = FindingLog::new();
+    let valid = replica(100);
+    assert_eq!(
+        record_finding(
+            &mut replica_log,
+            &key,
+            source,
+            reference,
+            17,
+            1_735_689_600_000,
+            valid,
+            CheckId::DuplicateReplicaTierPremium,
+            rates(),
+            100,
+        )?,
+        Some(DedupOutcome::Added),
+    );
+    let replica_key = replica_log.entries()[0].observation_key();
+    assert_eq!(
+        record_finding(
+            &mut replica_log,
+            &key,
+            source,
+            reference,
+            17,
+            1_735_689_600_001,
+            valid,
+            CheckId::DuplicateReplicaTierPremium,
+            rates(),
+            100,
+        )?,
+        Some(DedupOutcome::Duplicate {
+            observation_key: replica_key
+        }),
+    );
+    let missing_interval = S3ObjectEvidence {
+        observation_interval_ms: None,
+        ..valid
+    };
+    assert!(
+        record_finding(
+            &mut replica_log,
+            &key,
+            source,
+            reference,
+            17,
+            1_735_689_600_002,
+            missing_interval,
+            CheckId::DuplicateReplicaTierPremium,
+            rates(),
+            100,
+        )?
+        .is_some()
+    );
+    let recovered = S3ObjectEvidence {
+        observation_interval_ms: Some(2_000),
+        ..missing_interval
+    };
+    assert!(
+        record_finding(
+            &mut replica_log,
+            &key,
+            source,
+            reference,
+            17,
+            1_735_689_600_003,
+            recovered,
+            CheckId::DuplicateReplicaTierPremium,
+            rates(),
+            100,
+        )?
+        .is_some()
+    );
+    assert_eq!(
+        replica_log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        replica_log.entries()[0].envelope().amount_basis(),
+        AmountBasis::Absent
+    );
+    assert_eq!(replica_log.len(), 1);
+    assert_eq!(
+        replica_log.entries()[0].envelope().next_action(),
+        inventory_assessment::evidence::fact::NextAction::CollectMissing,
+    );
+    assert_eq!(replica_log.entries()[0].period(), 17);
+    let replica_view = view_for(replica_log.entries(), &key, source, SectionStatus::Complete)?;
+    let row = project_for_period(
+        &replica_view,
+        recovered,
+        CheckId::DuplicateReplicaTierPremium,
+        rates(),
+        true,
+        17,
+    )?;
+    assert_eq!(row.lines().count(), 2);
+    assert_eq!(
+        row,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let mut export_log = FindingLog::new();
+    let expired = export(10_000, Some(5_000));
+    assert_eq!(
+        record_finding(
+            &mut export_log,
+            &key,
+            source,
+            reference,
+            18,
+            1_735_689_600_000,
+            expired,
+            CheckId::TemporaryExportExpiry,
+            rates(),
+            100,
+        )?,
+        Some(DedupOutcome::Added),
+    );
+    let expired_again = export(10_001, Some(5_000));
+    assert_eq!(
+        record_finding(
+            &mut export_log,
+            &key,
+            source,
+            reference,
+            18,
+            1_735_689_600_000,
+            expired,
+            CheckId::TemporaryExportExpiry,
+            rates(),
+            100,
+        )?,
+        Some(DedupOutcome::Duplicate {
+            observation_key: export_log.entries()[0].observation_key()
+        }),
+    );
+    let unknown_ttl = export(10_002, None);
+    assert!(
+        record_finding(
+            &mut export_log,
+            &key,
+            source,
+            reference,
+            18,
+            1_735_689_600_002,
+            unknown_ttl,
+            CheckId::TemporaryExportExpiry,
+            rates(),
+            100,
+        )?
+        .is_some()
+    );
+    let recovered_export = export(10_003, Some(5_000));
+    assert!(
+        record_finding(
+            &mut export_log,
+            &key,
+            source,
+            reference,
+            18,
+            1_735_689_600_003,
+            recovered_export,
+            CheckId::TemporaryExportExpiry,
+            rates(),
+            100,
+        )?
+        .is_some()
+    );
+    assert_eq!(export_log.len(), 1);
+    assert_eq!(export_log.entries()[0].period(), 18);
+    assert_eq!(
+        export_log.entries()[0].envelope().coverage_class(),
+        CoverageClass::Fresh
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().amount_basis(),
+        AmountBasis::Absent
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().next_action(),
+        inventory_assessment::evidence::fact::NextAction::Assess,
+    );
+    let export_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
+    let row = project_for_period(
+        &export_view,
+        recovered_export,
+        CheckId::TemporaryExportExpiry,
+        rates(),
+        true,
+        18,
+    )?;
+    assert_eq!(row.lines().count(), 2);
+    assert_eq!(
+        row,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_matching_findings_project_once_per_subject_and_check() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let source = b"inventory://s3-object";
+    for check in [
+        CheckId::DuplicateReplicaTierPremium,
+        CheckId::TemporaryExportExpiry,
+    ] {
+        let finding = finding(source, check, AmountBasis::Absent)?;
+        let duplicates = [finding, finding];
+        let view = view_for(&duplicates, &key, source, SectionStatus::Complete)?;
+        let evidence = match check {
+            CheckId::DuplicateReplicaTierPremium => replica(100),
+            CheckId::TemporaryExportExpiry => export(10_000, Some(5_000)),
+        };
+        let csv = project(&view, evidence, check, rates(), true)?;
+        assert_eq!(csv.lines().count(), 2);
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<(), Box<dyn Error>>
 {
     let key = resource_key()?;
@@ -694,7 +955,7 @@ fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<
         AmountBasis::Absent,
     )?;
     let replica_view = view_for(
-        &replica_finding,
+        std::slice::from_ref(&replica_finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,
@@ -739,7 +1000,7 @@ fn consumer_without_quote_deduplicates_and_retention_blocks_cleanup() -> Result<
         AmountBasis::Absent,
     )?;
     let export_view = view_for(
-        &export_finding,
+        std::slice::from_ref(&export_finding),
         &key,
         b"inventory://s3-object",
         SectionStatus::Complete,

@@ -108,7 +108,7 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<ReplicaInput, ReplicaInput>>
-      [] Scenario = "failure" -> <<ReplicaInput, NoIaInput>>
+      [] Scenario = "failure" -> <<ReplicaInput, MissingIntervalInput, RecoveredIntervalInput>>
       [] Scenario = "edge" -> <<ExportInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -258,15 +258,18 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
+    /\ Len(history) = 3
     /\ history[1] = Result(ReplicaInput)
     /\ history[1].classification = "not-assessed"
     /\ history[1].premium = 0
-    /\ history[2] = Result(NoIaInput)
+    /\ history[2] = Result(MissingIntervalInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].premium = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ history[3] = Result(RecoveredIntervalInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].premium = 0
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
     /\ publication = <<>>
 
 EdgeWitness ==
