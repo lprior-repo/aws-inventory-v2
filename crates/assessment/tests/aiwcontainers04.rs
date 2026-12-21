@@ -597,6 +597,10 @@ fn cluster_without_rate(hours: Option<i128>, account_id: [u8; 12]) -> Observatio
 }
 
 fn profile_observation(account_id: [u8; 12]) -> Observation {
+    profile_observation_at_idle_days(account_id, 200)
+}
+
+fn profile_observation_at_idle_days(account_id: [u8; 12], idle_days: i128) -> Observation {
     Observation {
         check: CheckId::IdleFargateProfile,
         evidence: ContainerEvidence {
@@ -605,7 +609,7 @@ fn profile_observation(account_id: [u8; 12]) -> Observation {
             subject_id: 2,
             standard_support_ended_days_ago: None,
             extended_support_hours: None,
-            last_task_days_ago: Some(200),
+            last_task_days_ago: Some(idle_days),
             running_tasks: Some(0),
             dependency_scope_complete: true,
             deletion_protected: false,
@@ -794,6 +798,87 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
         encode_savings_csv(&inputs)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
+    Ok(())
+}
+
+#[test]
+fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary()
+-> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let account = *b"123456789012";
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let queries = QueryFixture::new()?;
+    let valid_seed = assess_checked(&[profile_observation_at_idle_days(account, 31)])?;
+    let (seed_finding, _) = current_finding(&valid_seed.items[0], &index)?;
+    let seed_key = resource_key(&valid_seed.items[0])?;
+    let seed_view = current_view(&seed_finding, &seed_key)?;
+    let seed_safe = safe_report(&seed_view, true)?;
+
+    for (idle_days, expected) in [
+        (29, Classification::NotEligible),
+        (30, Classification::NotEligible),
+        (31, Classification::HygieneOnly),
+    ] {
+        let observation = profile_observation_at_idle_days(account, idle_days);
+        let observations = [observation, observation];
+        let report = assess_checked(&observations)?;
+        if expected == Classification::NotEligible {
+            assert!(report.items.is_empty());
+            assert_eq!(report.total_savings, 0);
+            let projection = assess_to_report(
+                &seed_safe,
+                &[observation],
+                &index,
+                queries.extended_support_query(at),
+            )?;
+            assert!(projection.assessment.items.is_empty());
+            let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
+            assert!(inputs.is_empty());
+            assert_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
+            continue;
+        }
+
+        assert_eq!(report.items.len(), 1);
+        let item = &report.items[0];
+        assert_eq!(item.check, CheckId::IdleFargateProfile);
+        assert_eq!(item.subject_id, 2);
+        assert_eq!(item.account_id, account);
+        assert_eq!(item.evidence, observation.evidence);
+        assert_eq!(item.classification, Classification::HygieneOnly);
+        assert_eq!(report.total_savings, 0);
+        let (finding, amount) = current_finding(item, &index)?;
+        assert!(amount.is_none());
+        let key = resource_key(item)?;
+        let view = current_view(&finding, &key)?;
+        let safe = safe_report(&view, true)?;
+        let bound = BoundObservation {
+            observation,
+            finding: safe.findings().next().ok_or("hygiene finding missing")?,
+        };
+        let projection = assess_to_report(
+            &safe,
+            &[bound, bound],
+            &index,
+            queries.extended_support_query(at),
+        )?;
+        assert_eq!(projection.assessment.items.len(), 1);
+        assert_eq!(
+            projection.assessment.items[0].evidence,
+            observation.evidence
+        );
+        assert_eq!(
+            projection.assessment.items[0].classification,
+            Classification::HygieneOnly
+        );
+        assert_eq!(projection.assessment.total_savings, 0);
+        let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0].amount(), None);
+        assert_eq!(
+            encode_savings_csv(&inputs)?,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+    }
     Ok(())
 }
 
