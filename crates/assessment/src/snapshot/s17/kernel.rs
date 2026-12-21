@@ -20,7 +20,7 @@ pub(crate) enum EvidenceDecision {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TagReconciliation<T> {
+pub enum TagReconciliation<T> {
     Published(T),
     Denied(T),
     Preserved(T),
