@@ -182,6 +182,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
             evidence,
             binding: LambdaBinding::from_finding(finding_view),
         };
+        let expected_evidence = input.evidence;
         let inputs = [input.clone(), input.clone()];
         let accounts: [AccountId; 0] = [];
         let resources: [ResourceId; 0] = [];
@@ -199,6 +200,18 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
+        );
+        let assessment = assess_lambda_bound(
+            &view,
+            &inputs,
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000),
+        );
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(assessment.publication()[0].input.check, check);
+        assert_eq!(
+            assessment.publication()[0].input.evidence,
+            expected_evidence
         );
     }
 }

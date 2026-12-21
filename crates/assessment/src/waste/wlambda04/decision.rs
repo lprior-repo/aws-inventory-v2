@@ -41,28 +41,30 @@ pub enum FunctionClass {
     Other,
 }
 
-/// Per-subject evidence. Absent observations are unknown, never zero.
+/// Per-subject typed policy evidence. Absent observations are unknown, never
+/// zero. Fields remain internal until a production telemetry adapter can bind
+/// each value to its source observation and the canonical finding.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaEvidence {
-    pub function_class: FunctionClass,
+    pub(super) function_class: FunctionClass,
     /// Whether retry telemetry observed retried invocations in the interval.
-    pub retries_observed: bool,
+    pub(super) retries_observed: bool,
     /// Proven retried invocation count (meaningful only when `retries_observed`).
-    pub retry_count: i128,
+    pub(super) retry_count: i128,
     /// Whether recursion telemetry observed recursive invocation cycles.
-    pub recursion_observed: bool,
+    pub(super) recursion_observed: bool,
     /// Proven recursive cycle count (meaningful only when `recursion_observed`).
-    pub recursive_cycles: i128,
+    pub(super) recursive_cycles: i128,
     /// Proven monthly GB-second quantity attributable to retries. `None` means
     /// the quantity is not evidenced — the subject is not-assessed, never zero.
-    pub retry_gb_seconds: Option<i128>,
+    pub(super) retry_gb_seconds: Option<i128>,
     /// Proven monthly GB-second quantity attributable to recursive cycles.
-    pub recursive_gb_seconds: Option<i128>,
+    pub(super) recursive_gb_seconds: Option<i128>,
     /// Proven observation interval length in days backing both quantities.
-    pub lookback_days: Option<i128>,
+    pub(super) lookback_days: Option<i128>,
     /// Digest binding the evidence to the deployed function identity.
-    pub deployed_identity: Option<[u8; 32]>,
+    pub(super) deployed_identity: Option<[u8; 32]>,
 }
 
 #[cfg(inventory_verus)]
