@@ -94,11 +94,16 @@ struct DecodedPng {
 const TEST_DECODE_ALLOCATION_BUDGET: usize = MAX_PNG_MEMORY_BYTES;
 
 fn try_reserve_within_budget(buffer: &mut Vec<u8>, additional: usize) -> Result<(), &'static str> {
-    let required = buffer.len().checked_add(additional).ok_or("allocation size")?;
+    let required = buffer
+        .len()
+        .checked_add(additional)
+        .ok_or("allocation size")?;
     if required > TEST_DECODE_ALLOCATION_BUDGET {
         return Err("test decoder allocation budget");
     }
-    buffer.try_reserve_exact(additional).map_err(|_| "test decoder allocation")
+    buffer
+        .try_reserve_exact(additional)
+        .map_err(|_| "test decoder allocation")
 }
 
 fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
@@ -456,8 +461,12 @@ fn oversized_decode_rejects_before_allocation_and_valid_decode_recovers()
         u32::try_from(MAX_PNG_HEIGHT)?,
     )?;
 
-    let error = decode_png(&oversized).err().ok_or("oversized PNG decoded")?;
-    let png_error = error.downcast_ref::<PngError>().ok_or("wrong decode error")?;
+    let error = decode_png(&oversized)
+        .err()
+        .ok_or("oversized PNG decoded")?;
+    let png_error = error
+        .downcast_ref::<PngError>()
+        .ok_or("wrong decode error")?;
     assert!(matches!(
         png_error,
         PngError::DimensionsExceeded { width, height, .. }
