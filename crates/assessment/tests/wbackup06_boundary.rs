@@ -14,6 +14,8 @@ use inventory_assessment::waste::wbackup06::{
     consume_savings_csv, consume_subjects, priced_component,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
+use proptest::test_runner::Config as ProptestConfig;
 
 const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;
@@ -513,4 +515,68 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
         );
     }
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 48,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0606),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn generated_backup_batch_deduplicates_ids_and_preserves_policy_identity(
+        ids in prop::collection::vec(1_u64..=64, 1..=12),
+    ) {
+        let expected_ids: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+        for check in CheckId::ALL {
+            let rows: Vec<_> = ids.iter().map(|id| evidence_for(check, *id)).collect();
+            let results = consume_subjects(&rows, THRESHOLD, LOOKBACK);
+            prop_assert_eq!(results.len(), expected_ids.len());
+
+            for (assessment, expected_id) in results.iter().zip(expected_ids.iter()) {
+                let (finding, sibling) = match check {
+                    CheckId::TemporaryMigrationBackup => (
+                        assessment.temporary_migration_backup,
+                        assessment.expired_ami_archive,
+                    ),
+                    CheckId::ExpiredAmiArchive => (
+                        assessment.expired_ami_archive,
+                        assessment.temporary_migration_backup,
+                    ),
+                };
+                prop_assert!(matches!(
+                    finding,
+                    Finding::Unknown {
+                        recovery_point_id: Some(id),
+                        scope_id: Some(7),
+                        reason: NotAssessedReason::MissingPrice,
+                        ..
+                    } if id == *expected_id
+                ));
+                if let Finding::Unknown { check_id, .. } = finding {
+                    prop_assert_eq!(check_id, check.as_str());
+                }
+                prop_assert_eq!(priced_component(&finding), None);
+                prop_assert!(matches!(
+                    sibling,
+                    Finding::NoMatch {
+                        recovery_point_id: id,
+                        scope_id: 7,
+                        ..
+                    } if id == *expected_id
+                ));
+                if let Finding::NoMatch { check_id, .. } = sibling {
+                    let expected_sibling = match check {
+                        CheckId::TemporaryMigrationBackup => CheckId::ExpiredAmiArchive,
+                        CheckId::ExpiredAmiArchive => CheckId::TemporaryMigrationBackup,
+                    };
+                    prop_assert_eq!(check_id, expected_sibling.as_str());
+                }
+            }
+
+            let reversed: Vec<_> = rows.iter().rev().copied().collect();
+            prop_assert_eq!(consume_subjects(&reversed, THRESHOLD, LOOKBACK), results);
+        }
+    }
 }
