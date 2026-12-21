@@ -21,7 +21,6 @@
 use vstd::prelude::*;
 
 const LOOKBACK_DAYS: i64 = 30;
-const DAY_MS: i64 = 86_400_000;
 const LOOKBACK_MS: i64 = flux_core::days_to_milliseconds(LOOKBACK_DAYS);
 
 #[path = "wcontainers08/flux_core.rs"]
