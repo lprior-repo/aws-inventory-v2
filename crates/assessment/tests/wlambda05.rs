@@ -26,6 +26,36 @@ const RULE: &[u8] = b"wlambda05.arch_price_delta";
 const ALIAS_RULE: &[u8] = b"wlambda05.expired_test_alias";
 const ALIAS_SOURCE: &[u8] = b"lambda://list-aliases";
 const OBSERVED_AT: u64 = 1_735_689_600_000;
+macro_rules! require {
+    ($condition:expr, $($message:tt)+) => {{
+        if !$condition {
+            return Err(format!($($message)+).into());
+        }
+    }};
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("requirement failed: {}", stringify!($condition)).into());
+        }
+    }};
+}
+
+macro_rules! prop_require {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(TestCaseError::fail(stringify!($condition)));
+        }
+    }};
+}
+
+macro_rules! require_eq {
+    ($actual:expr, $expected:expr $(,)?) => {{
+        let actual = &$actual;
+        let expected = &$expected;
+        if actual != expected {
+            return Err(format!("expected {expected:?}, got {actual:?}").into());
+        }
+    }};
+}
 
 fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -215,22 +245,22 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
     let initial_view = view_for(&initial, &resource)?;
     let initial_assessment = assess_lambda(&initial_view, &request(&initial, &resource));
     let initial_recommendations = current_recommendations(&initial_view, &initial_assessment);
-    assert_eq!(initial_recommendations.len(), 1);
-    assert_eq!(
-        initial_recommendations[0].outcome,
+    require_eq!(initial_recommendations.len(), 1);
+    let initial_recommendation = initial_recommendations
+        .first()
+        .ok_or_else(|| std::io::Error::other("initial recommendation is missing"))?;
+    require_eq!(
+        initial_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert_eq!(
-        priced_amount_text(&initial_recommendations[0]).as_deref(),
-        None
-    );
-    assert!(
+    require_eq!(priced_amount_text(initial_recommendation).as_deref(), None);
+    require!(
         savings_input(
             &initial_view,
             &initial_assessment,
-            &initial_recommendations[0],
+            initial_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -241,23 +271,26 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
     let replaced_view = view_for(&replaced, &resource)?;
     // Reusing the successful assessment with a replaced current observation
     // cannot emit a recommendation or reach the savings report projection.
-    assert!(recommendations(&replaced_view, &initial_assessment).is_empty());
-    assert!(current_recommendations(&replaced_view, &initial_assessment).is_empty());
+    require!(recommendations(&replaced_view, &initial_assessment).is_empty());
+    require!(current_recommendations(&replaced_view, &initial_assessment).is_empty());
 
     let recovered_assessment = assess_lambda(&replaced_view, &request(&replaced, &resource));
     let recovered_recommendations = current_recommendations(&replaced_view, &recovered_assessment);
-    assert_eq!(recovered_recommendations.len(), 1);
-    assert_eq!(
-        recovered_recommendations[0].outcome,
+    require_eq!(recovered_recommendations.len(), 1);
+    let recovered_recommendation = recovered_recommendations
+        .first()
+        .ok_or_else(|| std::io::Error::other("recovered recommendation is missing"))?;
+    require_eq!(
+        recovered_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert!(
+    require!(
         savings_input(
             &replaced_view,
             &recovered_assessment,
-            &recovered_recommendations[0],
+            recovered_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -267,6 +300,18 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
     Ok(())
 }
 
+fn assert_at<T>(values: &[T], index: usize) -> Result<&T, Box<dyn Error>> {
+    values
+        .get(index)
+        .ok_or_else(|| std::io::Error::other(format!("expected item at index {index}")).into())
+}
+
+fn assert_at_mut<T>(values: &mut [T], index: usize) -> Result<&mut T, Box<dyn Error>> {
+    values
+        .get_mut(index)
+        .ok_or_else(|| std::io::Error::other(format!("expected item at index {index}")).into())
+}
+
 #[test]
 fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
@@ -274,29 +319,28 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
     let view = view_for(&evidence, &resource)?;
     let mut unknown_request = request(&evidence, &resource);
     let assessment = assess_lambda(&view, &unknown_request);
-    assert_eq!(
-        assessment.items()[0].evidence.duration_gb_seconds,
-        Some(200)
-    );
-    assert_eq!(assessment.items()[0].evidence.requests, Some(10_000));
-    assert_eq!(
-        assessment.items()[0].evidence.arch_share_scaled,
-        Some(10_000)
-    );
+    let assessed = assessment
+        .items()
+        .first()
+        .ok_or_else(|| std::io::Error::other("assessment result is missing"))?;
+    require_eq!(assessed.evidence.duration_gb_seconds, Some(200));
+    require_eq!(assessed.evidence.requests, Some(10_000));
+    require_eq!(assessed.evidence.arch_share_scaled, Some(10_000));
     let projected = current_recommendations(&view, &assessment);
     assert_eq!(projected.len(), 1);
+    let recommendation = assert_at(&projected, 0)?;
     assert_eq!(
-        projected[0].outcome,
+        recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert_eq!(priced_amount_text(&projected[0]), None);
-    assert!(
+    assert_eq!(priced_amount_text(assert_at(&projected, 0)?), None);
+    require!(
         savings_input(
             &view,
             &assessment,
-            &projected[0],
+            assert_at(&projected, 0)?,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -304,22 +348,25 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
         .is_none()
     );
 
-    unknown_request.inputs[0].evidence.duration_gb_seconds = None;
+    assert_at_mut(&mut unknown_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = None;
     let missing_duration = assess_lambda(&view, &unknown_request);
     let missing_duration_projection = current_recommendations(&view, &missing_duration);
     assert_eq!(missing_duration_projection.len(), 1);
+    let missing_duration_recommendation = assert_at(&missing_duration_projection, 0)?;
     assert_eq!(
-        missing_duration_projection[0].outcome,
+        missing_duration_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingDuration,
         }
     );
-    assert!(priced_amount_text(&missing_duration_projection[0]).is_none());
-    assert!(
+    require!(priced_amount_text(missing_duration_recommendation).is_none());
+    require!(
         savings_input(
             &view,
             &missing_duration,
-            &missing_duration_projection[0],
+            missing_duration_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -332,42 +379,43 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
 #[test]
 fn consumer_supported_duration_without_rates_never_publishes() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
-    for (reference, duration) in [(11_u8, 100_i128), (12, 101)] {
-        let evidence = finding(reference, 40 + u64::from(reference))?;
+    for (reference, duration, period) in [(11_u8, 100_i128, 51_u64), (12, 101, 52)] {
+        let evidence = finding(reference, period)?;
         let view = view_for(&evidence, &resource)?;
         let mut request = request(&evidence, &resource);
-        request.inputs[0].evidence.duration_gb_seconds = Some(duration);
+        assert_at_mut(&mut request.inputs, 0)?
+            .evidence
+            .duration_gb_seconds = Some(duration);
         let assessment = assess_lambda(&view, &request);
-        assert_eq!(
-            assessment.items()[0].evidence.duration_gb_seconds,
-            Some(duration)
-        );
+        let assessed = assert_at(assessment.items(), 0)?;
+        assert_eq!(assessed.evidence.duration_gb_seconds, Some(duration));
         let projected = current_recommendations(&view, &assessment);
 
         assert_eq!(projected.len(), 1);
-        assert_eq!(projected[0].check_id().as_bytes(), RULE);
-        assert_eq!(projected[0].rule_id(), RULE);
-        assert_eq!(projected[0].evidence_period(), evidence.period());
+        let recommendation = assert_at(&projected, 0)?;
+        assert_eq!(recommendation.check_id().as_bytes(), RULE);
+        assert_eq!(recommendation.rule_id(), RULE);
+        assert_eq!(recommendation.evidence_period(), evidence.period());
         assert_eq!(
-            projected[0].evidence_reference(),
+            recommendation.evidence_reference(),
             evidence.selected_provenance().evidence_reference()
         );
         assert_eq!(
-            projected[0].outcome,
+            recommendation.outcome,
             SavingsOutcome::NotPriced {
                 reason: NotAssessedReason::MissingRate,
             }
         );
-        assert_eq!(priced_amount_text(&projected[0]), None);
+        assert_eq!(priced_amount_text(recommendation), None);
         let published = savings_input(
             &view,
             &assessment,
-            &projected[0],
+            recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
         )?;
-        assert!(published.is_none());
+        require!(published.is_none());
     }
     Ok(())
 }
@@ -380,7 +428,7 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     let arch_request = request(&arch_finding, &resource);
     let alias_request = alias_request(&alias_finding, &resource);
     let mut inputs = arch_request.inputs.clone();
-    inputs.push(alias_request.inputs[0].clone());
+    inputs.push(assert_at(&alias_request.inputs, 0)?.clone());
     let duplicates = inputs.clone();
     inputs.extend(duplicates);
 
@@ -393,37 +441,44 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
         },
     );
     assert_eq!(assessment.items().len(), 2);
+    let arch_result = assert_at(assessment.items(), 0)?;
+    let alias_result = assert_at(assessment.items(), 1)?;
     assert_eq!(
-        assessment.items()[0].classification,
+        arch_result.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::MissingRate,
         )
     );
-    assert_eq!(assessment.items()[1].check, CheckId::ExpiredTestAlias);
-    assert_eq!(assessment.items()[1].binding.resource, resource);
+    assert_eq!(alias_result.check, CheckId::ExpiredTestAlias);
+    assert_eq!(alias_result.binding.resource, resource);
     assert_eq!(
-        assessment.items()[1].classification,
+        alias_result.classification,
         inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
 
     let projected = current_recommendations(&view, &assessment);
     assert_eq!(projected.len(), 2);
-    assert_eq!(projected[0].check_id().as_bytes(), RULE);
+    let arch_recommendation = assert_at(&projected, 0)?;
+    let alias_recommendation = assert_at(&projected, 1)?;
+    assert_eq!(arch_recommendation.check_id().as_bytes(), RULE);
     assert_eq!(
-        projected[0].outcome,
+        arch_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert_eq!(projected[1].check_id().as_bytes(), ALIAS_RULE);
+    assert_eq!(alias_recommendation.check_id().as_bytes(), ALIAS_RULE);
     assert_eq!(
-        projected[1].evidence_reference(),
+        alias_recommendation.evidence_reference(),
         alias_finding.selected_provenance().evidence_reference()
     );
-    assert_eq!(projected[1].evidence_period(), alias_finding.period());
-    assert_eq!(projected[1].subject_id(), "lambda-function-123");
-    assert_eq!(projected[1].outcome, SavingsOutcome::BelowThreshold);
-    assert_eq!(priced_amount_text(&projected[1]), None);
+    assert_eq!(
+        alias_recommendation.evidence_period(),
+        alias_finding.period()
+    );
+    assert_eq!(alias_recommendation.subject_id(), "lambda-function-123");
+    assert_eq!(alias_recommendation.outcome, SavingsOutcome::BelowThreshold);
+    assert_eq!(priced_amount_text(alias_recommendation), None);
     Ok(())
 }
 
@@ -432,7 +487,7 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
     let resource = resource_key()?;
     let finding = finding(25, 65)?;
     let view = view_for(&finding, &resource)?;
-    let valid = request(&finding, &resource).inputs[0].clone();
+    let valid = assert_at(&request(&finding, &resource).inputs, 0)?.clone();
     let mut invalid = valid.clone();
     invalid.binding.evidence_reference =
         inventory_assessment::evidence::fact::EvidenceReference::from_bytes([99; 32]);
@@ -443,8 +498,9 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
         LambdaPolicy::default_policy(),
     );
     assert_eq!(results.len(), 1);
+    let result = assert_at(&results, 0)?;
     assert_eq!(
-        results[0].classification,
+        result.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::MissingRate,
         )
@@ -459,18 +515,19 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
     assert_eq!(assessment.items().len(), 1);
     let projected = current_recommendations(&view, &assessment);
     assert_eq!(projected.len(), 1);
-    assert_eq!(projected[0].check_id().as_bytes(), RULE);
+    let recommendation = assert_at(&projected, 0)?;
+    assert_eq!(recommendation.check_id().as_bytes(), RULE);
     assert_eq!(
-        projected[0].outcome,
+        recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert!(
+    require!(
         savings_input(
             &view,
             &assessment,
-            &projected[0],
+            recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -489,39 +546,44 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
     let successful = assess_lambda(&view, &valid_request);
     let initial = current_recommendations(&view, &successful);
     assert_eq!(initial.len(), 1);
+    let initial_recommendation = assert_at(&initial, 0)?;
     assert_eq!(
-        initial[0].outcome,
+        initial_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
 
     let mut invalid_request = valid_request.clone();
-    invalid_request.inputs[0].binding.evidence_reference =
+    assert_at_mut(&mut invalid_request.inputs, 0)?
+        .binding
+        .evidence_reference =
         inventory_assessment::evidence::fact::EvidenceReference::from_bytes([98; 32]);
     let rejected = assess_lambda(&view, &invalid_request);
+    let rejected_result = assert_at(rejected.items(), 0)?;
     assert_eq!(
-        rejected.items()[0].classification,
+        rejected_result.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::InvalidBinding,
         )
     );
-    assert!(current_recommendations(&view, &rejected).is_empty());
+    require!(current_recommendations(&view, &rejected).is_empty());
 
     let recovered = assess_lambda(&view, &valid_request);
     let recommendation = current_recommendations(&view, &recovered);
     assert_eq!(recommendation.len(), 1);
+    let recovered_recommendation = assert_at(&recommendation, 0)?;
     assert_eq!(
-        recommendation[0].outcome,
+        recovered_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
     );
-    assert!(
+    require!(
         savings_input(
             &view,
             &recovered,
-            &recommendation[0],
+            recovered_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -543,20 +605,18 @@ fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn
 
     let near_request = alias_request_with_policy(&finding, &resource, policy);
     let near_assessment = assess_lambda(&view, &near_request);
-    assert!(current_recommendations(&view, &near_assessment).is_empty());
+    require!(current_recommendations(&view, &near_assessment).is_empty());
 
     let valid_assessment = assess_lambda(&view, &alias_request(&finding, &resource));
     let valid_recommendations = current_recommendations(&view, &valid_assessment);
     assert_eq!(valid_recommendations.len(), 1);
-    assert_eq!(
-        valid_recommendations[0].outcome,
-        SavingsOutcome::BelowThreshold
-    );
-    assert!(
+    let valid_recommendation = assert_at(&valid_recommendations, 0)?;
+    assert_eq!(valid_recommendation.outcome, SavingsOutcome::BelowThreshold);
+    require!(
         savings_input(
             &view,
             &valid_assessment,
-            &valid_recommendations[0],
+            valid_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -565,27 +625,29 @@ fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn
     );
 
     let mut missing_age_request = near_request.clone();
-    missing_age_request.inputs[0].evidence = alias_evidence(AliasState::ExpiredTest, None);
+    assert_at_mut(&mut missing_age_request.inputs, 0)?.evidence =
+        alias_evidence(AliasState::ExpiredTest, None);
     let missing_age_assessment = assess_lambda(&view, &missing_age_request);
     assert_eq!(
-        missing_age_assessment.items()[0].classification,
+        assert_at(missing_age_assessment.items(), 0)?.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::MissingAliasAge,
         )
     );
     let missing_age_recommendations = current_recommendations(&view, &missing_age_assessment);
     assert_eq!(missing_age_recommendations.len(), 1);
+    let missing_age_recommendation = assert_at(&missing_age_recommendations, 0)?;
     assert_eq!(
-        missing_age_recommendations[0].outcome,
+        missing_age_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingAliasAge,
         }
     );
-    assert!(
+    require!(
         savings_input(
             &view,
             &missing_age_assessment,
-            &missing_age_recommendations[0],
+            missing_age_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -594,18 +656,24 @@ fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn
     );
 
     let mut eligible_request = near_request;
-    eligible_request.inputs[0].evidence.alias_age_days = Some(46);
+    assert_at_mut(&mut eligible_request.inputs, 0)?
+        .evidence
+        .alias_age_days = Some(46);
     let eligible_assessment = assess_lambda(&view, &eligible_request);
     let eligible = current_recommendations(&view, &eligible_assessment);
     assert_eq!(eligible.len(), 1);
-    assert_eq!(eligible[0].check_id().as_bytes(), ALIAS_RULE);
-    assert_eq!(eligible[0].outcome, SavingsOutcome::BelowThreshold);
-    assert_eq!(priced_amount_text(&eligible[0]), None);
-    assert!(
+    let eligible_recommendation = assert_at(&eligible, 0)?;
+    assert_eq!(eligible_recommendation.check_id().as_bytes(), ALIAS_RULE);
+    assert_eq!(
+        eligible_recommendation.outcome,
+        SavingsOutcome::BelowThreshold
+    );
+    assert_eq!(priced_amount_text(eligible_recommendation), None);
+    require!(
         savings_input(
             &view,
             &eligible_assessment,
-            &eligible[0],
+            eligible_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -629,38 +697,50 @@ fn consumer_alias_exact_age_threshold_and_adjacent_controls_are_guidance_only()
 
     for (age, expected_recommendations) in [(45_i128, 1_usize), (44, 0), (46, 1)] {
         let mut request = alias_request_with_policy(&finding, &resource, policy);
-        request.inputs[0].evidence.alias_age_days = Some(age);
+        let input = request
+            .inputs
+            .first_mut()
+            .ok_or_else(|| std::io::Error::other("alias request is missing its input"))?;
+        input.evidence.alias_age_days = Some(age);
         let assessment = assess_lambda(&view, &request);
-        assert_eq!(assessment.items().len(), 1);
-        assert_eq!(assessment.items()[0].check, CheckId::ExpiredTestAlias);
-        assert_eq!(assessment.items()[0].evidence.alias_age_days, Some(age));
+        let result = assessment
+            .items()
+            .first()
+            .ok_or_else(|| std::io::Error::other("alias assessment is missing its result"))?;
+        require_eq!(assessment.items().len(), 1);
+        require_eq!(result.check, CheckId::ExpiredTestAlias);
+        require_eq!(result.evidence.alias_age_days, Some(age));
 
         let recommendations = current_recommendations(&view, &assessment);
         assert_eq!(recommendations.len(), expected_recommendations);
         if expected_recommendations == 1 {
-            assert_eq!(recommendations[0].check_id().as_bytes(), ALIAS_RULE);
-            assert_eq!(recommendations[0].rule_id(), ALIAS_RULE);
-            assert_eq!(recommendations[0].evidence_period(), finding.period());
-            assert_eq!(
-                recommendations[0].evidence_reference(),
+            let recommendation = recommendations
+                .first()
+                .ok_or_else(|| std::io::Error::other("eligible alias recommendation is missing"))?;
+            require_eq!(recommendation.check_id().as_bytes(), ALIAS_RULE);
+            require_eq!(recommendation.rule_id(), ALIAS_RULE);
+            require_eq!(recommendation.evidence_period(), finding.period());
+            require_eq!(
+                recommendation.evidence_reference(),
                 finding.selected_provenance().evidence_reference()
             );
-            assert_eq!(recommendations[0].outcome, SavingsOutcome::BelowThreshold);
-            assert_eq!(priced_amount_text(&recommendations[0]), None);
-            assert!(
-                savings_input(
-                    &view,
-                    &assessment,
-                    &recommendations[0],
-                    None,
-                    "USD",
-                    BillingPeriod::Monthly,
-                )?
-                .is_none()
-            );
+            require_eq!(recommendation.outcome, SavingsOutcome::BelowThreshold);
+            require_eq!(priced_amount_text(recommendation), None);
+            if savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )?
+            .is_some()
+            {
+                return Err(std::io::Error::other("hygiene recommendation exposed savings").into());
+            }
         } else {
             assert_eq!(
-                assessment.items()[0].classification,
+                result.classification,
                 inventory_assessment::waste::wlambda05::Classification::NotEligible
             );
         }
@@ -677,36 +757,44 @@ fn consumer_arch_negative_policy_is_unpriced_for_its_own_id() -> Result<(), Box<
     request.policy.arch_threshold = -1;
 
     let assessment = assess_lambda(&view, &request);
-    assert_eq!(assessment.items().len(), 1);
-    assert_eq!(assessment.items()[0].check, CheckId::ArchPriceDelta);
-    assert_eq!(
-        assessment.items()[0].classification,
+    require_eq!(assessment.items().len(), 1);
+    let result = assessment
+        .items()
+        .first()
+        .ok_or_else(|| std::io::Error::other("architecture assessment is missing its result"))?;
+    require_eq!(result.check, CheckId::ArchPriceDelta);
+    require_eq!(
+        result.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::InvalidPolicy,
         )
     );
     let recommendations = current_recommendations(&view, &assessment);
-    assert_eq!(recommendations.len(), 1);
-    assert_eq!(recommendations[0].check_id().as_bytes(), RULE);
-    assert_eq!(recommendations[0].rule_id(), RULE);
-    assert_eq!(
-        recommendations[0].outcome,
+    require_eq!(recommendations.len(), 1);
+    let recommendation = recommendations
+        .first()
+        .ok_or_else(|| std::io::Error::other("architecture recommendation is missing"))?;
+    require_eq!(recommendation.check_id().as_bytes(), RULE);
+    require_eq!(recommendation.rule_id(), RULE);
+    require_eq!(
+        recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::InvalidPolicy,
         }
     );
-    assert_eq!(priced_amount_text(&recommendations[0]), None);
-    assert!(
-        savings_input(
-            &view,
-            &assessment,
-            &recommendations[0],
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
+    require_eq!(priced_amount_text(recommendation), None);
+    if savings_input(
+        &view,
+        &assessment,
+        recommendation,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?
+    .is_some()
+    {
+        return Err(std::io::Error::other("invalid policy published savings").into());
+    }
     Ok(())
 }
 
@@ -740,9 +828,15 @@ proptest! {
             ),
         ) {
             let resource = resource_key().map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let arch_finding = finding(reference, 100 + u64::from(reference))
+            let arch_period = 100_u64
+                .checked_add(u64::from(reference))
+                .ok_or_else(|| TestCaseError::fail("architecture period overflow"))?;
+            let alias_period = 200_u64
+                .checked_add(u64::from(reference))
+                .ok_or_else(|| TestCaseError::fail("alias period overflow"))?;
+            let arch_finding = finding(reference, arch_period)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let alias_finding = alias_finding(reference, 200 + u64::from(reference))
+            let alias_finding = alias_finding(reference, alias_period)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let view = view_for_findings(&[&arch_finding, &alias_finding], &resource)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -754,57 +848,66 @@ proptest! {
 
             let mut arch_request = request(&arch_finding, &resource);
             arch_request.policy = policy;
-            arch_request.inputs[0].evidence.duration_gb_seconds = Some(duration);
-            arch_request.inputs[0].evidence.requests = Some(requests);
-            arch_request.inputs[0].evidence.arch_share_scaled = Some(share);
+            let Some(arch_input) = arch_request.inputs.first_mut() else {
+                return Err(TestCaseError::fail("architecture request input is missing"));
+            };
+            arch_input.evidence.duration_gb_seconds = Some(duration);
+            arch_input.evidence.requests = Some(requests);
+            arch_input.evidence.arch_share_scaled = Some(share);
             let arch_assessment = assess_lambda(&view, &arch_request);
             prop_assert_eq!(arch_assessment.items().len(), 1);
+            let Some(arch_result) = arch_assessment.items().first() else {
+                return Err(TestCaseError::fail("architecture assessment result is missing"));
+            };
             prop_assert_eq!(
-                arch_assessment.items()[0].check,
+                arch_result.check,
                 CheckId::ArchPriceDelta,
             );
             prop_assert_eq!(
-                arch_assessment.items()[0].evidence.duration_gb_seconds,
+                arch_result.evidence.duration_gb_seconds,
                 Some(duration),
             );
             prop_assert_eq!(
-                arch_assessment.items()[0].evidence.requests,
+                arch_result.evidence.requests,
                 Some(requests),
             );
             prop_assert_eq!(
-                arch_assessment.items()[0].evidence.arch_share_scaled,
+                arch_result.evidence.arch_share_scaled,
                 Some(share),
             );
             prop_assert_eq!(
-                arch_assessment.items()[0].classification,
+                arch_result.classification,
                 inventory_assessment::waste::wlambda05::Classification::NotAssessed(
                     NotAssessedReason::MissingRate,
                 ),
             );
             let arch_recommendations = current_recommendations(&view, &arch_assessment);
             prop_assert_eq!(arch_recommendations.len(), 1);
-            prop_assert_eq!(arch_recommendations[0].check_id().as_bytes(), RULE);
-            prop_assert_eq!(arch_recommendations[0].rule_id(), RULE);
+            let Some(arch_recommendation) = arch_recommendations.first() else {
+                return Err(TestCaseError::fail("architecture recommendation is missing"));
+            };
+            prop_assert_eq!(arch_recommendation.check_id().as_bytes(), RULE);
+            prop_assert_eq!(arch_recommendation.rule_id(), RULE);
             prop_assert_eq!(
-                arch_recommendations[0].evidence_period(),
+                arch_recommendation.evidence_period(),
                 arch_finding.period(),
             );
             prop_assert_eq!(
-                arch_recommendations[0].evidence_reference(),
+                arch_recommendation.evidence_reference(),
                 arch_finding.selected_provenance().evidence_reference(),
             );
             prop_assert_eq!(
-                arch_recommendations[0].outcome,
+                arch_recommendation.outcome,
                 SavingsOutcome::NotPriced {
                     reason: NotAssessedReason::MissingRate,
                 },
             );
-            prop_assert_eq!(priced_amount_text(&arch_recommendations[0]), None);
-            prop_assert!(
+            prop_assert_eq!(priced_amount_text(arch_recommendation), None);
+            prop_require!(
                 savings_input(
                     &view,
                     &arch_assessment,
-                    &arch_recommendations[0],
+                    arch_recommendation,
                     None,
                     "USD",
                     BillingPeriod::Monthly,
@@ -814,15 +917,21 @@ proptest! {
             );
 
             let mut alias_request = alias_request_with_policy(&alias_finding, &resource, policy);
-            alias_request.inputs[0].evidence.alias_age_days = Some(alias_age);
+            let Some(alias_input) = alias_request.inputs.first_mut() else {
+                return Err(TestCaseError::fail("alias request input is missing"));
+            };
+            alias_input.evidence.alias_age_days = Some(alias_age);
             let alias_assessment = assess_lambda(&view, &alias_request);
             prop_assert_eq!(alias_assessment.items().len(), 1);
+            let Some(alias_result) = alias_assessment.items().first() else {
+                return Err(TestCaseError::fail("alias assessment result is missing"));
+            };
             prop_assert_eq!(
-                alias_assessment.items()[0].check,
+                alias_result.check,
                 CheckId::ExpiredTestAlias,
             );
             prop_assert_eq!(
-                alias_assessment.items()[0].evidence.alias_age_days,
+                alias_result.evidence.alias_age_days,
                 Some(alias_age),
             );
             let eligible_for_guidance =
@@ -830,23 +939,26 @@ proptest! {
             let alias_recommendations = current_recommendations(&view, &alias_assessment);
             if eligible_for_guidance {
                 prop_assert_eq!(alias_recommendations.len(), 1);
-                prop_assert_eq!(alias_recommendations[0].check_id().as_bytes(), ALIAS_RULE);
-                prop_assert_eq!(alias_recommendations[0].rule_id(), ALIAS_RULE);
+                let Some(alias_recommendation) = alias_recommendations.first() else {
+                    return Err(TestCaseError::fail("alias recommendation is missing"));
+                };
+                prop_assert_eq!(alias_recommendation.check_id().as_bytes(), ALIAS_RULE);
+                prop_assert_eq!(alias_recommendation.rule_id(), ALIAS_RULE);
                 prop_assert_eq!(
-                    alias_recommendations[0].evidence_period(),
+                    alias_recommendation.evidence_period(),
                     alias_finding.period(),
                 );
                 prop_assert_eq!(
-                    alias_recommendations[0].evidence_reference(),
+                    alias_recommendation.evidence_reference(),
                     alias_finding.selected_provenance().evidence_reference(),
                 );
-                prop_assert_eq!(alias_recommendations[0].outcome, SavingsOutcome::BelowThreshold);
-                prop_assert_eq!(priced_amount_text(&alias_recommendations[0]), None);
-                prop_assert!(
+                prop_assert_eq!(alias_recommendation.outcome, SavingsOutcome::BelowThreshold);
+                prop_assert_eq!(priced_amount_text(alias_recommendation), None);
+                prop_require!(
                     savings_input(
                         &view,
                         &alias_assessment,
-                        &alias_recommendations[0],
+                        alias_recommendation,
                         None,
                         "USD",
                         BillingPeriod::Monthly,
@@ -855,9 +967,9 @@ proptest! {
                     .is_none()
                 );
             } else {
-                prop_assert!(alias_recommendations.is_empty());
+                prop_require!(alias_recommendations.is_empty());
                 prop_assert_eq!(
-                    alias_assessment.items()[0].classification,
+                    alias_result.classification,
                     inventory_assessment::waste::wlambda05::Classification::NotEligible,
                 );
             }
@@ -873,20 +985,24 @@ fn consumer_alias_happy_active_and_stale_recovery_are_isolated() -> Result<(), B
     let initial_projected = current_recommendations(&initial_view, &initial_assessment);
 
     assert_eq!(initial_projected.len(), 1);
-    assert_eq!(initial_projected[0].check_id().as_bytes(), ALIAS_RULE);
-    assert_eq!(initial_projected[0].rule_id(), ALIAS_RULE);
-    assert_eq!(initial_projected[0].evidence_period(), initial.period());
+    let initial_recommendation = assert_at(&initial_projected, 0)?;
+    assert_eq!(initial_recommendation.check_id().as_bytes(), ALIAS_RULE);
+    assert_eq!(initial_recommendation.rule_id(), ALIAS_RULE);
+    assert_eq!(initial_recommendation.evidence_period(), initial.period());
     assert_eq!(
-        initial_projected[0].evidence_reference(),
+        initial_recommendation.evidence_reference(),
         initial.selected_provenance().evidence_reference()
     );
-    assert_eq!(initial_projected[0].outcome, SavingsOutcome::BelowThreshold);
-    assert_eq!(priced_amount_text(&initial_projected[0]), None);
-    assert!(
+    assert_eq!(
+        initial_recommendation.outcome,
+        SavingsOutcome::BelowThreshold
+    );
+    assert_eq!(priced_amount_text(initial_recommendation), None);
+    require!(
         savings_input(
             &initial_view,
             &initial_assessment,
-            &initial_projected[0],
+            initial_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -902,14 +1018,15 @@ fn consumer_alias_happy_active_and_stale_recovery_are_isolated() -> Result<(), B
             ..LambdaPolicy::default_policy()
         },
     );
-    active_request.inputs[0].evidence = alias_evidence(AliasState::Active, Some(44));
+    assert_at_mut(&mut active_request.inputs, 0)?.evidence =
+        alias_evidence(AliasState::Active, Some(44));
     let active_assessment = assess_lambda(&initial_view, &active_request);
-    assert!(current_recommendations(&initial_view, &active_assessment).is_empty());
-    assert!(
+    require!(current_recommendations(&initial_view, &active_assessment).is_empty());
+    require!(
         savings_input(
             &initial_view,
             &active_assessment,
-            &initial_projected[0],
+            initial_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -919,20 +1036,24 @@ fn consumer_alias_happy_active_and_stale_recovery_are_isolated() -> Result<(), B
 
     let replaced = alias_finding(31, 71)?;
     let replaced_view = view_for(&replaced, &resource)?;
-    assert!(recommendations(&replaced_view, &initial_assessment).is_empty());
-    assert!(current_recommendations(&replaced_view, &initial_assessment).is_empty());
+    require!(recommendations(&replaced_view, &initial_assessment).is_empty());
+    require!(current_recommendations(&replaced_view, &initial_assessment).is_empty());
 
     let recovered_assessment = assess_lambda(&replaced_view, &alias_request(&replaced, &resource));
     let recovered = current_recommendations(&replaced_view, &recovered_assessment);
     assert_eq!(recovered.len(), 1);
-    assert_eq!(recovered[0].check_id().as_bytes(), ALIAS_RULE);
-    assert_eq!(recovered[0].outcome, SavingsOutcome::BelowThreshold);
-    assert_eq!(priced_amount_text(&recovered[0]), None);
-    assert!(
+    let recovered_recommendation = assert_at(&recovered, 0)?;
+    assert_eq!(recovered_recommendation.check_id().as_bytes(), ALIAS_RULE);
+    assert_eq!(
+        recovered_recommendation.outcome,
+        SavingsOutcome::BelowThreshold
+    );
+    assert_eq!(priced_amount_text(recovered_recommendation), None);
+    require!(
         savings_input(
             &replaced_view,
             &recovered_assessment,
-            &recovered[0],
+            recovered_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -950,8 +1071,9 @@ fn consumer_unknown_dependency_scope_rejects_then_recovers() -> Result<(), Box<d
     let assessment = assess_lambda(&valid_view, &request(&valid, &resource));
     let valid_projected = current_recommendations(&valid_view, &assessment);
     assert_eq!(valid_projected.len(), 1);
+    let valid_recommendation = assert_at(&valid_projected, 0)?;
     assert_eq!(
-        valid_projected[0].outcome,
+        valid_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
@@ -965,15 +1087,16 @@ fn consumer_unknown_dependency_scope_rejects_then_recovers() -> Result<(), Box<d
         EvidenceContext::unknown_scope(Eligibility::Eligible),
     )?;
     let unknown_view = view_for(&unknown, &resource)?;
-    assert!(current_recommendations(&unknown_view, &assessment).is_empty());
+    require!(current_recommendations(&unknown_view, &assessment).is_empty());
 
     let recovered = current_recommendations(&valid_view, &assessment);
     assert_eq!(recovered.len(), 1);
-    assert!(
+    let recovered_recommendation = assert_at(&recovered, 0)?;
+    require!(
         savings_input(
             &valid_view,
             &assessment,
-            &recovered[0],
+            recovered_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
@@ -1022,7 +1145,7 @@ fn consumer_scope_conflicts_reject_in_both_orders_for_both_ids() -> Result<(), B
 
             for recommendation in &projected {
                 let amount = priced_amount_text(recommendation);
-                assert!(
+                require!(
                     savings_input(
                         &view,
                         &assessment,
@@ -1034,7 +1157,7 @@ fn consumer_scope_conflicts_reject_in_both_orders_for_both_ids() -> Result<(), B
                     .is_none()
                 );
             }
-            assert!(
+            require!(
                 projected.is_empty(),
                 "scope conflict published for {check:?} with known_first={known_first}"
             );

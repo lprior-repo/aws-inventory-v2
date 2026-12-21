@@ -9,9 +9,7 @@
 //! evidence collapses to one item per (check, subject, source, stable ID).
 //! Expired-test-alias findings are hygiene-only: they carry no priced amount.
 
-use super::{
-    CheckId, Classification, FunctionEvidence, LambdaPolicy, NotAssessedReason,
-};
+use super::{CheckId, Classification, FunctionEvidence, LambdaPolicy, NotAssessedReason};
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
@@ -89,7 +87,8 @@ pub fn classify_batch(
 ) -> Vec<LambdaResult> {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
-        let input_classification = super::classify_without_rates(input.check, input.evidence, policy);
+        let input_classification =
+            super::classify_without_rates(input.check, input.evidence, policy);
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,
