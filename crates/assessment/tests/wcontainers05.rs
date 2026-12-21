@@ -74,6 +74,95 @@ fn one(result: &[Assessment]) -> &Assessment {
 }
 
 #[test]
+fn production_assessors_share_executable_policy_classifier_results() {
+    use inventory_assessment::waste::wcontainers05::{
+        SignalClassification, classify_orphan_task_signal, classify_underutilized_service_signal,
+    };
+
+    let Assessment {
+        decision: task_decision,
+        ..
+    } = *one(&assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap());
+    assert!(matches!(task_decision, Decision::Projected { .. }));
+    assert_eq!(
+        classify_orphan_task_signal(
+            Some(ScopeEvidence::Complete),
+            Some(true),
+            Some(true),
+            Some(false),
+            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            Some(1000),
+            Some(1_024_000),
+            Some(false),
+            NOW,
+            NOW,
+        ),
+        SignalClassification::Eligible {
+            vcpu_milli: 1000,
+            memory_milli_mib: Some(1_024_000),
+        }
+    );
+    assert_eq!(
+        classify_orphan_task_signal(
+            Some(ScopeEvidence::Complete),
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            Some(1000),
+            Some(1_024_000),
+            Some(false),
+            NOW,
+            NOW,
+        ),
+        SignalClassification::NoMatch
+    );
+
+    let Assessment {
+        decision: service_decision,
+        ..
+    } = *one(&assess_current(&[service()], &[PRICE], NOW).unwrap());
+    assert!(matches!(service_decision, Decision::Projected { .. }));
+    assert_eq!(
+        classify_underutilized_service_signal(
+            Some(ScopeEvidence::Complete),
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(true),
+            Some(19),
+            Some(CPU_LOOKBACK_SECONDS),
+            Some(2000),
+            Some(1000),
+            Some(1000),
+            NOW,
+            NOW,
+        ),
+        SignalClassification::Eligible {
+            vcpu_milli: 1000,
+            memory_milli_mib: None,
+        }
+    );
+    assert_eq!(
+        classify_underutilized_service_signal(
+            Some(ScopeEvidence::Complete),
+            Some(true),
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(19),
+            Some(CPU_LOOKBACK_SECONDS),
+            Some(2000),
+            Some(1000),
+            Some(1000),
+            NOW,
+            NOW,
+        ),
+        SignalClassification::NoMatch
+    );
+}
+
+#[test]
 fn deployed_orphan_isolated_and_currently_priced() {
     let result = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
     let assessment = one(&result);

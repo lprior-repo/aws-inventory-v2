@@ -1,25 +1,46 @@
 ---- MODULE ContainersWaste ----
 EXTENDS Naturals, FiniteSets
 
-VARIABLES phase, taskEvidence, serviceEvidence, priceEvidence, result, published
-vars == <<phase, taskEvidence, serviceEvidence, priceEvidence, result, published>>
+VARIABLES phase, taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal, result, published
+vars == <<phase, taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
 Init ==
     /\ phase = "empty"
     /\ taskEvidence = "valid"
     /\ serviceEvidence = "valid"
     /\ priceEvidence = "valid"
+    /\ taskSignal = "eligible"
+    /\ serviceSignal = "eligible"
     /\ result = "none"
     /\ published = {}
 
+RejectAttachedTask ==
+    /\ phase = "empty"
+    /\ taskSignal = "eligible"
+    /\ taskSignal' = "attached"
+    /\ result' = "no-match"
+    /\ published' = {}
+    /\ phase' = "attached-task"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, serviceSignal, result, published>>
+
+RejectActiveService ==
+    /\ phase = "empty"
+    /\ serviceSignal = "eligible"
+    /\ serviceSignal' = "active-deployment"
+    /\ result' = "no-match"
+    /\ published' = {}
+    /\ phase' = "active-service"
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, result, published>>
+
 ObserveValid ==
     /\ phase = "empty"
+    /\ taskSignal = "eligible"
     /\ taskEvidence = "valid"
     /\ priceEvidence = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "valid"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 ObserveLatestActivePrice ==
     /\ phase = "empty"
@@ -28,7 +49,7 @@ ObserveLatestActivePrice ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "latest-price-valid"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, taskSignal, serviceSignal>>
 
 ObserveHourlyAlias ==
     /\ phase = "empty"
@@ -37,7 +58,7 @@ ObserveHourlyAlias ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "hour-alias-valid"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, taskSignal, serviceSignal>>
 
 RejectInvalidPriceScope ==
     /\ phase = "empty"
@@ -46,7 +67,7 @@ RejectInvalidPriceScope ==
     /\ result' = "unknown"
     /\ published' = {}
     /\ phase' = "price-rejected"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, taskSignal, serviceSignal>>
 
 RecoverPriceScope ==
     /\ phase = "price-rejected"
@@ -56,16 +77,17 @@ RecoverPriceScope ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "price-recovered"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, taskSignal, serviceSignal>>
 
 ObserveValidService ==
     /\ phase = "empty"
+    /\ serviceSignal = "eligible"
     /\ serviceEvidence = "valid"
     /\ priceEvidence = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "valid-service"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RejectMissingField ==
     /\ phase = "valid"
@@ -74,7 +96,7 @@ RejectMissingField ==
     /\ result' = "unknown"
     /\ published' = {}
     /\ phase' = "rejected"
-    /\ UNCHANGED <<serviceEvidence, priceEvidence>>
+    /\ UNCHANGED <<serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RejectServiceEvidence ==
     /\ phase = "valid-service"
@@ -83,7 +105,7 @@ RejectServiceEvidence ==
     /\ result' = "unknown"
     /\ published' = {}
     /\ phase' = "rejected-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
 RecoverCurrentEvidence ==
     /\ phase = "rejected"
@@ -93,7 +115,7 @@ RecoverCurrentEvidence ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "recovered"
-    /\ UNCHANGED <<serviceEvidence, priceEvidence>>
+    /\ UNCHANGED <<serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RecoverServiceEvidence ==
     /\ phase = "rejected-service"
@@ -103,7 +125,7 @@ RecoverServiceEvidence ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "recovered-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
 ActiveCounterexample ==
     /\ phase = "empty"
@@ -111,7 +133,7 @@ ActiveCounterexample ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "counterexample"
-    /\ UNCHANGED <<taskEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
 ZeroReducibleCpu ==
     /\ phase = "empty"
@@ -119,7 +141,7 @@ ZeroReducibleCpu ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "zero-reducible"
-    /\ UNCHANGED <<taskEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
 ZeroTargetCpu ==
     /\ phase = "empty"
@@ -127,9 +149,11 @@ ZeroTargetCpu ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "zero-target"
-    /\ UNCHANGED <<taskEvidence, priceEvidence>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
 
-Next == ObserveValid
+Next == RejectAttachedTask
+    \/ RejectActiveService
+    \/ ObserveValid
     \/ ObserveLatestActivePrice
     \/ ObserveHourlyAlias
     \/ RejectInvalidPriceScope
@@ -144,7 +168,9 @@ Next == ObserveValid
     \/ ZeroTargetCpu
 
 TypeOK ==
-    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered"}
+    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service"}
+    /\ taskSignal \in {"eligible", "attached"}
+    /\ serviceSignal \in {"eligible", "active-deployment"}
     /\ result \in {"none", "priced", "unknown", "no-match"}
     /\ published \subseteq {"wcontainers05.orphaned_fargate_task", "wcontainers05.underutilized_ecs_cpu"}
     /\ priceEvidence \in {"valid", "older-and-latest-active", "canonical-hour-alias", "unrelated-usage-type", "future-only-price", "distinct-active-offers"}
@@ -155,6 +181,11 @@ PriceRejectHasNoPublication == phase = "price-rejected" => result = "unknown" /\
 ScopedPricePublication == phase \in {"valid", "valid-service", "recovered", "recovered-service", "latest-price-valid", "hour-alias-valid", "price-recovered"} => result = "priced" /\ published # {}
 PublishedOnlyWithScopedPrice == published # {} => priceEvidence \in {"valid", "older-and-latest-active", "canonical-hour-alias"}
 PriceScopeRecoveryWitness == phase = "price-recovered" => priceEvidence = "valid" /\ result = "priced" /\ published = {"wcontainers05.orphaned_fargate_task"}
+AttachedTaskClassifierExcluded == phase = "attached-task" => taskSignal = "attached" /\ result = "no-match" /\ published = {}
+OrphanTaskClassifierPublished == phase = "valid" => taskSignal = "eligible" /\ result = "priced" /\ published = {"wcontainers05.orphaned_fargate_task"}
+UnderutilizedServiceClassifierPublished == phase = "valid-service" => serviceSignal = "eligible" /\ result = "priced" /\ published = {"wcontainers05.underutilized_ecs_cpu"}
+ActiveServiceClassifierExcluded == phase = "active-service" => serviceSignal = "active-deployment" /\ result = "no-match" /\ published = {}
+
 ActiveCounterexampleExcluded == phase = "counterexample" => result = "no-match" /\ published = {}
 ZeroReducibleCpuExcluded == phase = "zero-reducible" => result = "no-match" /\ published = {}
 ZeroTargetCpuExcluded == phase = "zero-target" => result = "no-match" /\ published = {}

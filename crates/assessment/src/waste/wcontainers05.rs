@@ -13,9 +13,13 @@ use vstd::prelude::*;
 pub const ORPHANED_FARGATE_TASK: &str = "wcontainers05.orphaned_fargate_task";
 pub const UNDERUTILIZED_ECS_CPU: &str = "wcontainers05.underutilized_ecs_cpu";
 pub const CURRENT_PROJECTION_SECONDS: u64 = 30 * 24 * 60 * 60;
-pub const ORPHAN_LOOKBACK_SECONDS: u64 = 24 * 60 * 60;
-pub const CPU_LOOKBACK_SECONDS: u64 = 14 * 24 * 60 * 60;
-pub const CPU_UTILIZATION_THRESHOLD_PERCENT: u8 = 20;
+#[path = "wcontainers05_signal.rs"]
+mod signal;
+pub use signal::{
+    CPU_LOOKBACK_SECONDS, CPU_UTILIZATION_THRESHOLD_PERCENT, ORPHAN_LOOKBACK_SECONDS,
+    ScopeEvidence, SignalClassification, classify_orphan_task_signal,
+    classify_underutilized_service_signal,
+};
 pub const MAX_OBSERVATIONS: usize = 4096;
 pub const MAX_PRICE_RECORDS: usize = 4096;
 
@@ -78,12 +82,6 @@ pub const POLICY_TABLE: [PolicySpec; 2] = [
         remediation: "review and deploy the evidenced lower service CPU allocation",
     },
 ];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScopeEvidence {
-    Complete,
-    Incomplete,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FargateTask<'a> {
@@ -301,47 +299,8 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
-    if task.observed_at != now {
-        return result(
-            id,
-            task.subject,
-            task.observed_at,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-        );
-    }
-    if task.scope == Some(ScopeEvidence::Incomplete) {
-        return result(
-            id,
-            task.subject,
-            task.observed_at,
-            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
-        );
-    }
-    if task.scope != Some(ScopeEvidence::Complete)
-        || task.running.is_none()
-        || task.fargate.is_none()
-        || task.service_attached.is_none()
-        || task.started_at.is_none()
-        || task.allocated_vcpu_milli.is_none()
-        || task.allocated_memory_milli_mib.is_none()
-        || task.protected.is_none()
-    {
-        return result(
-            id,
-            task.subject,
-            task.observed_at,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
-        );
-    }
-    let (
-        Some(true),
-        Some(true),
-        Some(false),
-        Some(started_at),
-        Some(vcpu),
-        Some(memory_milli_mib),
-        Some(false),
-    ) = (
+    match classify_orphan_task_signal(
+        task.scope,
         task.running,
         task.fargate,
         task.service_attached,
@@ -349,32 +308,45 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
         task.allocated_vcpu_milli,
         task.allocated_memory_milli_mib,
         task.protected,
-    )
-    else {
-        return result(id, task.subject, task.observed_at, Decision::NoMatch);
-    };
-    let Some(age) = now.checked_sub(started_at) else {
-        return result(
+        task.observed_at,
+        now,
+    ) {
+        SignalClassification::MissingEvidence => result(
+            id,
+            task.subject,
+            task.observed_at,
+            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+        ),
+        SignalClassification::IncompleteScope => result(
+            id,
+            task.subject,
+            task.observed_at,
+            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
+        ),
+        SignalClassification::InvalidInterval => result(
             id,
             task.subject,
             task.observed_at,
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-        );
-    };
-    if age < ORPHAN_LOOKBACK_SECONDS || vcpu == 0 || memory_milli_mib == 0 {
-        return result(id, task.subject, task.observed_at, Decision::NoMatch);
+        ),
+        SignalClassification::NoMatch => {
+            result(id, task.subject, task.observed_at, Decision::NoMatch)
+        }
+        SignalClassification::Eligible {
+            vcpu_milli,
+            memory_milli_mib,
+        } => project(
+            id,
+            task.subject,
+            task.region,
+            task.observed_at,
+            u64::from(vcpu_milli),
+            memory_milli_mib.map(u64::from),
+            prices,
+            now,
+            "review ownership and stop the standalone task",
+        ),
     }
-    project(
-        id,
-        task.subject,
-        task.region,
-        task.observed_at,
-        u64::from(vcpu),
-        Some(u64::from(memory_milli_mib)),
-        prices,
-        now,
-        "review ownership and stop the standalone task",
-    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -402,51 +374,8 @@ fn assess_service<'a>(
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
-    if service.observed_at != now {
-        return result(
-            id,
-            service.subject,
-            service.observed_at,
-            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-        );
-    }
-    if service.scope == Some(ScopeEvidence::Incomplete) {
-        return result(
-            id,
-            service.subject,
-            service.observed_at,
-            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
-        );
-    }
-    if service.scope != Some(ScopeEvidence::Complete)
-        || service.fargate.is_none()
-        || service.active_deployment.is_none()
-        || service.protected.is_none()
-        || service.guardrails_clear.is_none()
-        || service.mean_cpu_percent.is_none()
-        || service.metric_window_seconds.is_none()
-        || service.allocated_vcpu_milli.is_none()
-        || service.target_vcpu_milli.is_none()
-        || service.minimum_safe_vcpu_milli.is_none()
-    {
-        return result(
-            id,
-            service.subject,
-            service.observed_at,
-            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
-        );
-    }
-    let (
-        Some(true),
-        Some(false),
-        Some(false),
-        Some(true),
-        Some(cpu),
-        Some(window),
-        Some(allocated),
-        Some(target),
-        Some(minimum_safe),
-    ) = (
+    match classify_underutilized_service_signal(
+        service.scope,
         service.fargate,
         service.active_deployment,
         service.protected,
@@ -456,39 +385,49 @@ fn assess_service<'a>(
         service.allocated_vcpu_milli,
         service.target_vcpu_milli,
         service.minimum_safe_vcpu_milli,
-    )
-    else {
-        return result(id, service.subject, service.observed_at, Decision::NoMatch);
-    };
-    if cpu > 100 || window == 0 {
-        return result(
+        service.observed_at,
+        now,
+    ) {
+        SignalClassification::MissingEvidence => result(
+            id,
+            service.subject,
+            service.observed_at,
+            Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+        ),
+        SignalClassification::IncompleteScope => result(
+            id,
+            service.subject,
+            service.observed_at,
+            Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
+        ),
+        SignalClassification::InvalidInterval => result(
             id,
             service.subject,
             service.observed_at,
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-        );
+        ),
+        SignalClassification::NoMatch => {
+            result(id, service.subject, service.observed_at, Decision::NoMatch)
+        }
+        SignalClassification::Eligible {
+            vcpu_milli,
+            memory_milli_mib: None,
+        } => project(
+            id,
+            service.subject,
+            service.region,
+            service.observed_at,
+            u64::from(vcpu_milli),
+            None,
+            prices,
+            now,
+            "review and deploy the evidenced lower service CPU allocation",
+        ),
+        SignalClassification::Eligible {
+            memory_milli_mib: Some(_),
+            ..
+        } => result(id, service.subject, service.observed_at, Decision::NoMatch),
     }
-    if window < CPU_LOOKBACK_SECONDS
-        || cpu >= CPU_UTILIZATION_THRESHOLD_PERCENT
-        || allocated == 0
-        || target == 0
-        || target >= allocated
-        || target < minimum_safe
-    {
-        return result(id, service.subject, service.observed_at, Decision::NoMatch);
-    }
-    let reducible = u64::from(allocated - target);
-    project(
-        id,
-        service.subject,
-        service.region,
-        service.observed_at,
-        reducible,
-        None,
-        prices,
-        now,
-        "review and deploy the evidenced lower service CPU allocation",
-    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
