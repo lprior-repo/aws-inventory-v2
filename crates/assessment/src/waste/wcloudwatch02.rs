@@ -489,7 +489,7 @@ verus! {
     result.is_some() ==> result->Some_0 as int == left as int * right as int,
 ))]
 fn checked_mul(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
+    flux_core::checked_monthly_savings(left, right)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -866,6 +866,84 @@ pub fn classify(
     rate: Option<i128>,
 ) -> Classification {
     classify_with_rate(check, evidence, rate)
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == Classification::Priced { monthly_savings: 6 },
+))]
+fn verified_debug_age_31_example() -> Classification {
+    classify(
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(DebugLogEvidence {
+            environment_tag: Some(EnvironmentTag::Debug),
+            last_event_age_days: Some(31),
+            retained_bytes: Some(500),
+            billed_gb_month: Some(2),
+        }),
+        Some(3),
+    )
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == Classification::BelowThreshold { observed: 1, threshold: 2 },
+))]
+fn verified_one_destination_is_below_threshold() -> Classification {
+    duplicate_classify(
+        &DuplicateIngestionEvidence {
+            primary_fingerprint: 7,
+            link_coverage: LinkCoverage::Complete,
+            replication_status: ReplicationStatus::ConfirmedNotReplicated,
+            observation_period_day: Some(100),
+            destinations: vec![DestinationIngestion {
+                group_id: 1,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 1000,
+                billed_gb_month: Some(1),
+            }],
+        },
+        Some(4),
+    )
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == Classification::Priced { monthly_savings: 4 },
+))]
+fn verified_two_destination_example() -> Classification {
+    duplicate_classify(
+        &DuplicateIngestionEvidence {
+            primary_fingerprint: 7,
+            link_coverage: LinkCoverage::Complete,
+            replication_status: ReplicationStatus::ConfirmedNotReplicated,
+            observation_period_day: Some(100),
+            destinations: vec![
+                DestinationIngestion {
+                    group_id: 1,
+                    source_fingerprint: 7,
+                    billed: true,
+                    period_day: 100,
+                    ingested_bytes: 1000,
+                    billed_gb_month: Some(2),
+                },
+                DestinationIngestion {
+                    group_id: 2,
+                    source_fingerprint: 7,
+                    billed: true,
+                    period_day: 100,
+                    ingested_bytes: 1000,
+                    billed_gb_month: Some(1),
+                },
+            ],
+        },
+        Some(4),
+    )
 }
 
 fn classify_with_rate(
