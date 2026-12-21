@@ -299,6 +299,14 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
         );
     }
+    if task.observed_at != now {
+        return result(
+            id,
+            task.subject,
+            task.observed_at,
+            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
+        );
+    }
     match classify_orphan_task_signal(
         task.scope,
         task.running,
@@ -372,6 +380,14 @@ fn assess_service<'a>(
             service.subject,
             service.observed_at,
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
+        );
+    }
+    if service.observed_at != now {
+        return result(
+            id,
+            service.subject,
+            service.observed_at,
+            Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
     match classify_underutilized_service_signal(

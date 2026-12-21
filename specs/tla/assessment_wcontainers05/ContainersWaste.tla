@@ -21,7 +21,7 @@ RejectAttachedTask ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "attached-task"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, serviceSignal>>
 
 RejectActiveService ==
     /\ phase = "empty"
@@ -30,7 +30,7 @@ RejectActiveService ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "active-service"
-    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal>>
 
 ObserveValid ==
     /\ phase = "empty"
@@ -105,7 +105,7 @@ RejectServiceEvidence ==
     /\ result' = "unknown"
     /\ published' = {}
     /\ phase' = "rejected-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RecoverCurrentEvidence ==
     /\ phase = "rejected"
@@ -125,7 +125,7 @@ RecoverServiceEvidence ==
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "recovered-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 ActiveCounterexample ==
     /\ phase = "empty"
@@ -133,7 +133,7 @@ ActiveCounterexample ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "counterexample"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 ZeroReducibleCpu ==
     /\ phase = "empty"
@@ -141,7 +141,7 @@ ZeroReducibleCpu ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "zero-reducible"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 ZeroTargetCpu ==
     /\ phase = "empty"
@@ -149,7 +149,7 @@ ZeroTargetCpu ==
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "zero-target"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal, result, published>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 Next == RejectAttachedTask
     \/ RejectActiveService

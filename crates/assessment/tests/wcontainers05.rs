@@ -107,6 +107,22 @@ fn production_assessors_share_executable_policy_classifier_results() {
             Some(ScopeEvidence::Complete),
             Some(true),
             Some(true),
+            Some(false),
+            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            Some(1000),
+            Some(1_024_000),
+            Some(true),
+            NOW,
+            NOW,
+        ),
+        SignalClassification::NoMatch
+    );
+
+    assert_eq!(
+        classify_orphan_task_signal(
+            Some(ScopeEvidence::Complete),
+            Some(true),
+            Some(true),
             Some(true),
             Some(NOW - ORPHAN_LOOKBACK_SECONDS),
             Some(1000),
@@ -237,6 +253,20 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
         Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
     );
 
+    let Observation::FargateTask(mut protected_task) = orphan_task() else {
+        unreachable!()
+    };
+    protected_task.protected = Some(true);
+    assert_eq!(
+        one(&assess_current(
+            &[Observation::FargateTask(protected_task)],
+            &[PRICE, MEMORY_PRICE],
+            NOW,
+        )
+        .unwrap())
+        .decision,
+        Decision::NoMatch
+    );
     let Observation::EcsServiceCpu(mut missing_window) = service() else {
         unreachable!()
     };
@@ -275,6 +305,20 @@ fn active_deployment_and_protection_are_counterexamples_not_successes() {
         unreachable!()
     };
     protected.protected = Some(true);
+    let Observation::FargateTask(mut attached) = orphan_task() else {
+        unreachable!()
+    };
+    attached.service_attached = Some(true);
+    assert_eq!(
+        one(&assess_current(
+            &[Observation::FargateTask(attached)],
+            &[PRICE, MEMORY_PRICE],
+            NOW,
+        )
+        .unwrap())
+        .decision,
+        Decision::NoMatch
+    );
     for observation in [
         Observation::EcsServiceCpu(active),
         Observation::EcsServiceCpu(protected),
