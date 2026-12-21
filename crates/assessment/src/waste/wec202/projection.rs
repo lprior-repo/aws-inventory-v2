@@ -330,8 +330,8 @@ mod tests {
             .expect("bound result projects");
         assert_eq!(
             csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\\n\\
-             101,wec202.oversized_memory,true,25000,\\n"
+            "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+             101,wec202.oversized_memory,true,25000,\n"
         );
     }
 

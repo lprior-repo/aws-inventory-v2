@@ -408,6 +408,8 @@ fn price_index_with_mismatched_vcpu() -> Result<PriceIndex, String> {
     use serde_json::json;
 
     let mut document = offer_document(true, "0.1000000000");
+    document["products"]["MEM-SOURCE"]["attributes"]["vCPU"] = json!(16);
+    document["products"]["MEM-TARGET"]["attributes"]["vCPU"] = json!(8);
     document["products"]["ACC-SOURCE"]["attributes"]["vCPU"] = json!(32);
     document["products"]["ACC-TARGET"]["attributes"]["vCPU"] = json!(16);
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
@@ -776,6 +778,12 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         Classification::Priced {
             monthly_savings: 3_650
         }
+    );
+    let mismatched_memory_cpu_index = price_index_with_mismatched_vcpu()?;
+    let mismatched_memory_cpu_offer = run(&mismatched_memory_cpu_index, &region, "mem.small");
+    assert_eq!(
+        mismatched_memory_cpu_offer.classification(),
+        Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
     );
     let accelerator = deployed_fixtures()[1];
     let accelerator_evidence = InstanceEvidence {
