@@ -158,6 +158,7 @@ pub struct RdsRates {
     authority: Option<RdsPriceAuthority>,
 }
 
+mod flux_core;
 #[cfg(not(inventory_verus))]
 mod pricing;
 #[cfg(not(inventory_verus))]
@@ -477,7 +478,11 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
             }
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !ev.connections_observed || ev.lookback_days < policy.lookback_days {
+    } else if !flux_core::zero_connection_window_observed(
+        ev.connections_observed,
+        ev.lookback_days,
+        policy.lookback_days,
+    ) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -495,7 +500,7 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
             }
         }
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if ev.connections != 0 {
+    } else if flux_core::connections_nonzero(ev.connections) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotEligible == classify_zero_connection_spec(ev, policy, rates)) by {
@@ -539,7 +544,11 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
             }
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !ev.cpu_observed || !ev.memory_observed || ev.lookback_days < policy.lookback_days {
+    } else if !flux_core::low_cpu_memory_window_observed(
+        ev.cpu_observed && ev.memory_observed,
+        ev.lookback_days,
+        policy.lookback_days,
+    ) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -548,10 +557,7 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
             }
         }
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    } else if ev.cpu_max_pct < 0
-        || ev.cpu_max_pct > 100
-        || ev.memory_used_pct < 0
-        || ev.memory_used_pct > 100
+    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_max_pct, ev.memory_used_pct)
     {
         #[cfg(inventory_verus)]
         proof! {
@@ -574,8 +580,12 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
             }
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if ev.cpu_max_pct >= policy.cpu_max_pct_threshold
-        || ev.memory_used_pct > policy.memory_used_pct_limit
+    } else if flux_core::cpu_memory_is_active(
+        ev.cpu_max_pct,
+        ev.memory_used_pct,
+        policy.cpu_max_pct_threshold,
+        policy.memory_used_pct_limit,
+    )
     {
         #[cfg(inventory_verus)]
         proof! {
@@ -647,7 +657,7 @@ fn priced_gate(
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if flux_core::positive_cost_meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
