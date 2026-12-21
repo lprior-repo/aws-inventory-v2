@@ -135,9 +135,19 @@ fn oversized_negative_used_is_rejected() -> bool {
     !flux_core::quantity_admissible(-1)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[900]))]
-fn oversized_removable_capacity_is_exact() -> i128 {
-    flux_core::oversized_removable(1000, 100)
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[885]>))]
+fn oversized_removable_capacity_is_exact() -> Option<i128> {
+    match flux_core::checked_oversized_target(100) {
+        Some(target) => Some(flux_core::oversized_removable(1000, target)),
+        None => None,
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[7080]>))]
+fn oversized_monthly_savings_is_exact() -> Option<i128> {
+    let target = flux_core::checked_oversized_target(100)?;
+    let removable = flux_core::oversized_removable(1000, target);
+    flux_core::checked_monthly_delta(removable, 8)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[0]))]
