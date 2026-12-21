@@ -11,18 +11,17 @@ ConsumerID == "aws-inventory-v2-aitcsvsavings"
 
 Checks == {"wother07.idle_memorydb_cluster", "wother07.unused_route53_health_check"}
 
-\* Signal domain: the proven observation ceiling (Count/associations); -1 means
-\* the meter did not report the signal.
-MissingSignal == -1
-SignalDomain == {MissingSignal, 0, 1, 3}
+\* Optional observations use a string sentinel; signed negative values remain
+\* invalid quantities rather than becoming missing evidence.
+Missing == "missing"
+MissingSignal == Missing
+SignalDomain == {MissingSignal, -1, 0, 1, 3}
 
-\* Proven observation interval in days; -1 means not proven.
-MissingDays == -1
-DaysDomain == {MissingDays, 6, 7, 13, 14}
+MissingDays == Missing
+DaysDomain == {MissingDays, -1, 6, 7, 13, 14}
 
-\* Resolved monthly cost in cents; -1 means the price list did not resolve it.
-MissingCost == -1
-CostDomain == {MissingCost, 0, 49, 50, 99, 100, 4000}
+MissingCost == Missing
+CostDomain == {MissingCost, -1, 0, 49, 50, 99, 100, 4000}
 
 Scopes == {"none", "partial", "complete"}
 Exclusions == {"none", "protection", "retention"}
@@ -68,6 +67,12 @@ MissingCostEv ==
 MissingSignalEv ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
              MissingSignal, 14, "complete", 4000, "none")
+InvalidDaysEv ==
+    Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
+             0, -1, "complete", 4000, "none")
+InvalidSignalEv ==
+    Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
+             -1, 14, "complete", 4000, "none")
 BelowThresholdCost ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
              0, 14, "complete", 99, "none")
@@ -92,11 +97,14 @@ WrongKind ==
              0, 7, "complete", 50, "none")
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
-                BelowGateHealthCheck, AdverseScope, MissingSignalEv, WrongKind}
+                BelowGateHealthCheck, AdverseScope, MissingSignalEv, InvalidDaysEv,
+                InvalidSignalEv, WrongKind}
 
 Eligible(ev) == ev.kind = CheckKind(ev.check)
 Excluded(ev) == ev.exclusion # "none"
 SignalProven(ev) == ev.signal # MissingSignal
+SignalAboveIdle(ev) ==
+    IF SignalProven(ev) THEN ev.signal > 0 ELSE FALSE
 DaysProven(ev) == ev.days # MissingDays
 ScopeComplete(ev) == ev.scope = "complete"
 
@@ -106,9 +114,11 @@ Classify(ev) ==
     IF ~Eligible(ev) THEN "not-eligible"
     ELSE IF Excluded(ev) THEN "excluded"
     ELSE IF ~DaysProven(ev) THEN "not-assessed"
+    ELSE IF ev.days < 0 THEN "not-assessed"
     ELSE IF ev.days < CheckDays(ev.check) THEN "not-assessed"
     ELSE IF ~ScopeComplete(ev) THEN "not-assessed"
     ELSE IF ~SignalProven(ev) THEN "not-assessed"
+    ELSE IF ev.signal < 0 THEN "not-assessed"
     ELSE IF ev.signal > 0 THEN "not-idle"
     ELSE "not-assessed"
 
@@ -120,21 +130,53 @@ RequestedCurrencyAt(index) ==
 
 RecommendationAllowed(classification, currency) == FALSE
 
-RecommendationStatus(ev, currency) == "not-priced"
-
 PublicResult(ev) ==
     [classification |-> Classify(ev),
      savings |-> 0,
      evidence |-> ev]
 
+NotAssessedReason(ev) ==
+    IF ~DaysProven(ev) THEN "MissingObservation"
+    ELSE IF ev.days < 0 THEN "InvalidQuantity"
+    ELSE IF ev.days < CheckDays(ev.check) THEN "ShortObservationWindow"
+    ELSE IF ev.scope = "none" THEN "MissingDependencyScope"
+    ELSE IF ev.scope = "partial" THEN "PartialDependencyScope"
+    ELSE IF ~SignalProven(ev) THEN "MissingSignal"
+    ELSE IF ev.signal < 0 THEN "InvalidQuantity"
+    ELSE "MissingPriceEvidence"
+
+\* The raw classifier is deliberately separate from the bridge's public
+\* prepare_subject projection. Only MissingPriceEvidence can be prepared.
+CanPrepare(ev) ==
+    IF Classify(ev) = "not-assessed"
+    THEN NotAssessedReason(ev) = "MissingPriceEvidence"
+    ELSE FALSE
+
+NoError == [kind |-> "none", reason |-> "none"]
+
+PrepareError(ev) ==
+    [kind |-> IF Classify(ev) = "not-assessed" THEN "Unpriced"
+                       ELSE IF Classify(ev) = "not-eligible" THEN "NotEligible"
+                       ELSE IF Classify(ev) = "excluded" THEN "Excluded"
+                       ELSE "NotIdle",
+     reason |-> IF Classify(ev) = "not-assessed"
+                THEN NotAssessedReason(ev) ELSE "none"]
+
 ResultFor(ev, currency) ==
-    [classification |-> Classify(ev),
-     savings |-> 0,
-     currency |-> currency,
-     recommendation |-> "not-priced",
-     evidence |-> ev]
+    IF CanPrepare(ev)
+    THEN [status |-> "prepared",
+          classification |-> Classify(ev), savings |-> 0,
+          currency |-> currency, recommendation |-> "not-priced",
+          evidence |-> ev, error |-> NoError]
+    ELSE [status |-> "error",
+          classification |-> "none", savings |-> 0,
+          currency |-> currency, recommendation |-> "none",
+          evidence |-> ev, error |-> PrepareError(ev)]
 
 Result(ev) == ResultFor(ev, "USD")
+
+RecommendationStatus(ev, currency) ==
+    IF ResultFor(ev, currency).status = "prepared" THEN "not-priced" ELSE "error"
 
 NoResult ==
     [classification |-> "not-eligible",
@@ -143,12 +185,14 @@ NoResult ==
                            MissingDays, "none", MissingCost, "none")]
 
 NoConsumerResult ==
-    [classification |-> "not-eligible",
-     savings |-> 0,
-     currency |-> "USD",
-     recommendation |-> "not-priced",
-     evidence |-> NoResult.evidence]
+    [status |-> "initial",
+     classification |-> "not-eligible", savings |-> 0,
+     currency |-> "USD", recommendation |-> "none",
+     evidence |-> NoResult.evidence, error |-> NoError]
 
+\* Calls is a sequence of independent prepare_subject calls, not one
+\* batch_recommendation_inputs invocation. Thus repeated evidence is evaluated
+\* again here; batch validation/deduplication is a separate atomic operation.
 Calls ==
     CASE Scenario = "happy" -> <<IdleMemoryDb, UnusedHealthCheck>>
       [] Scenario = "failure" -> <<IdleMemoryDb, NoScope>>
@@ -203,14 +247,29 @@ NoPriceEvidenceHasNoSavings ==
     /\ Classify(UnusedHealthCheck) = "not-assessed"
     /\ PricedSavings(UnusedHealthCheck) = 0
     /\ RecommendationStatus(UnusedHealthCheck, "USD") = "not-priced"
+    /\ RecommendationStatus(NoScope, "USD") = "error"
+    /\ ResultFor(NoScope, "USD").error =
+         [kind |-> "Unpriced", reason |-> "MissingDependencyScope"]
+
+SignedQuantitiesStayInvalid ==
+    /\ Classify(InvalidDaysEv) = "not-assessed"
+    /\ NotAssessedReason(InvalidDaysEv) = "InvalidQuantity"
+    /\ Classify(InvalidSignalEv) = "not-assessed"
+    /\ NotAssessedReason(InvalidSignalEv) = "InvalidQuantity"
 
 ResultHistoryMatchesPublic ==
     \A i \in 1..Len(history) :
-        /\ history[i].classification = PublicResult(history[i].evidence).classification
         /\ history[i].evidence = Calls[i]
-        /\ (history[i].recommendation = "accepted" =>
-              history[i].savings = PublicResult(history[i].evidence).savings)
-        /\ (history[i].recommendation # "accepted" => history[i].savings = 0)
+        /\ (history[i].status = "prepared" =>
+              /\ history[i].classification = PublicResult(history[i].evidence).classification
+              /\ history[i].recommendation = "not-priced"
+              /\ history[i].savings = PublicResult(history[i].evidence).savings
+              /\ history[i].error = NoError)
+        /\ (history[i].status = "error" =>
+              /\ history[i].classification = "none"
+              /\ history[i].recommendation = "none"
+              /\ history[i].savings = 0
+              /\ history[i].error.kind # "none")
 
 TypeOK ==
     /\ Scenario \in Scenarios
@@ -264,7 +323,7 @@ ExcludedHasNoSavings ==
 
 AnActiveSubjectIsNotIdle ==
     \A ev \in AllEvidence :
-        (Eligible(ev) /\ SignalProven(ev) /\ ev.signal > 0
+        (Eligible(ev) /\ SignalAboveIdle(ev)
             => Classify(ev) = "not-idle" /\ PricedSavings(ev) = 0)
     /\ Classify(ActiveMemoryDb) = "not-idle"
 
@@ -289,16 +348,28 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = PublicResult(Calls[Len(history)]))
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result.classification = public_result.classification
     /\ consumer_result.evidence = public_result.evidence
-    /\ consumer_result.recommendation = "not-priced"
-    /\ consumer_result.savings = 0
+    /\ (consumer_result.status # "error" =>
+          consumer_result.classification = public_result.classification)
+    /\ (consumer_result.status = "prepared" =>
+          /\ consumer_result.recommendation = "not-priced"
+          /\ consumer_result.savings = 0
+          /\ consumer_result.error = NoError)
+    /\ (consumer_result.status = "error" =>
+          /\ consumer_result.classification = "none"
+          /\ consumer_result.recommendation = "none"
+          /\ consumer_result.savings = 0
+          /\ consumer_result.error.kind # "none")
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
-    /\ consumer_result.recommendation = "not-priced"
+    /\ consumer_result.recommendation # "accepted"
     /\ consumer_result.savings = 0
     /\ publication = <<>>
+    /\ (consumer_result.status = "prepared" =>
+          consumer_result.recommendation = "not-priced")
+    /\ (consumer_result.status = "error" =>
+          consumer_result.error.kind # "none")
 
 ValidAdverseRecoveryHasNoStalePublication ==
     /\ (Scenario = "edge" /\ Len(history) >= 1 =>
@@ -308,8 +379,10 @@ ValidAdverseRecoveryHasNoStalePublication ==
           /\ publication = <<>>)
     /\ (Scenario = "edge" /\ Len(history) >= 2 =>
           /\ history[2] = ResultFor(AdverseScope, "EUR")
-          /\ history[2].classification = "not-assessed"
-          /\ history[2].recommendation = "not-priced"
+          /\ history[2].classification = "none"
+          /\ history[2].status = "error"
+          /\ history[2].recommendation = "none"
+          /\ history[2].error.reason = "MissingDependencyScope"
           /\ history[2].savings = 0
           /\ publication = <<>>)
     /\ (Scenario = "edge" /\ Len(history) = 3 =>
@@ -347,8 +420,10 @@ FailureWitness ==
     /\ history[1].classification = "not-assessed"
     /\ history[1].savings = 0
     /\ history[2] = Result(NoScope)
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].recommendation = "not-priced"
+    /\ history[2].classification = "none"
+    /\ history[2].status = "error"
+    /\ history[2].recommendation = "none"
+    /\ history[2].error = [kind |-> "Unpriced", reason |-> "MissingDependencyScope"]
     /\ history[2].savings = 0
     /\ public_result = PublicResult(NoScope)
     /\ consumer_result = ResultFor(NoScope, "USD")
@@ -364,9 +439,11 @@ EdgeWitness ==
     /\ history[1].recommendation = "not-priced"
     /\ history[1].savings = 0
     /\ history[2] = ResultFor(AdverseScope, "EUR")
-    /\ history[2].classification = "not-assessed"
+    /\ history[2].classification = "none"
     /\ history[2].currency = "EUR"
-    /\ history[2].recommendation = "not-priced"
+    /\ history[2].status = "error"
+    /\ history[2].recommendation = "none"
+    /\ history[2].error.reason = "MissingDependencyScope"
     /\ history[2].savings = 0
     /\ history[3] = ResultFor(IdleMemoryDb, "USD")
     /\ history[3].classification = "not-assessed"

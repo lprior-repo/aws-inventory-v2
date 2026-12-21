@@ -49,8 +49,8 @@ pub fn memorydb_adjacent_short_window_is_rejected() -> bool {
 }
 
 #[flux::sig(fn() -> bool[false])]
-pub fn memorydb_missing_window_is_rejected() -> bool {
-    flux_core::observation_window_is_sufficient(-1, flux_core::memorydb_required_lookback_days())
+pub fn memorydb_zero_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(0, flux_core::memorydb_required_lookback_days())
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -70,8 +70,8 @@ pub fn route53_adjacent_short_window_is_rejected() -> bool {
 }
 
 #[flux::sig(fn() -> bool[false])]
-pub fn route53_missing_window_is_rejected() -> bool {
-    flux_core::observation_window_is_sufficient(-1, flux_core::route53_required_lookback_days())
+pub fn route53_zero_window_is_rejected() -> bool {
+    flux_core::observation_window_is_sufficient(0, flux_core::route53_required_lookback_days())
 }
 
 #[flux::sig(fn() -> bool[true])]
