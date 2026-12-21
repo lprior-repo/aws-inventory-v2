@@ -70,8 +70,8 @@ DefaultEvidence(id) ==
     [kind |-> "s3", scope |-> id, deliveries |-> "zero", reads |-> "zero",
      retained |-> 30, window |-> 14, protected |-> FALSE]
 
-VARIABLES phase, check, evidence, rate, classification, previous, published
-vars == <<phase, check, evidence, rate, classification, previous, published>>
+VARIABLES phase, check, evidence, rate, classification, previous, published, recovered_after_conflict
+vars == <<phase, check, evidence, rate, classification, previous, published, recovered_after_conflict>>
 
 Init ==
     /\ phase = "ready"
@@ -81,18 +81,21 @@ Init ==
     /\ classification = "none"
     /\ previous = {}
     /\ published = {}
+    /\ recovered_after_conflict = FALSE
 
 \* Assessment clears the current publication before inspecting new evidence.
 \* The prior publication is retained only to detect an exact duplicate or conflict.
 Assess ==
-    /\ phase = "ready"
-    /\ check' \in IDs
+    /\ phase \in {"ready", "published"}
+    /\ check' = IF phase = "published" \/ recovered_after_conflict THEN check
+                 ELSE CHOOSE id \in IDs : TRUE
     /\ evidence' \in Evidences
     /\ rate' \in Rates
     /\ classification' = Classify(check', evidence', rate')
     /\ previous' = published
     /\ published' = {}
     /\ phase' = "assessed"
+    /\ recovered_after_conflict' = recovered_after_conflict
 
 Publish ==
     /\ phase = "assessed"
@@ -103,15 +106,18 @@ Publish ==
                /\ published' = {}
           ELSE /\ phase' = "published"
                /\ published' = {current}
-    /\ UNCHANGED <<check, evidence, rate, classification, previous>>
+    /\ UNCHANGED <<check, evidence, rate, classification, previous, recovered_after_conflict>>
 
 Reset ==
-    /\ phase = "published"
+    /\ phase = "conflict"
     /\ phase' = "ready"
-    /\ UNCHANGED <<check, evidence, rate, classification, previous, published>>
+    /\ previous' = {}
+    /\ published' = {}
+    /\ recovered_after_conflict' = (phase = "conflict")
+    /\ UNCHANGED <<check, evidence, rate, classification>>
 
-\* Conflict is intentionally terminal; make that stance explicit so TLC does not
-\* mistake the expected adverse terminal state for an accidental deadlock.
+\* Conflict is observable with no partial publication; reset permits a clean
+\* recovery attempt without carrying the rejected or prior result forward.
 ConflictStutter ==
     /\ phase = "conflict"
     /\ UNCHANGED vars
@@ -128,6 +134,7 @@ TypeOK ==
     /\ previous \subseteq Results
     /\ published \subseteq Results
     /\ Cardinality(previous) <= 1
+    /\ recovered_after_conflict \in BOOLEAN
     /\ Cardinality(published) <= 1
 
 NoPartialOrStalePublication ==
@@ -166,6 +173,13 @@ AnalyticsWitness ==
 
 MissingScope == [kind |-> "s3", scope |-> "missing", deliveries |-> "zero",
                  reads |-> "zero", retained |-> 30, window |-> 14, protected |-> FALSE]
+ActiveSignal(id) ==
+    IF id = "inventory" THEN
+        [kind |-> "s3", scope |-> id, deliveries |-> "active", reads |-> "zero",
+         retained |-> 30, window |-> 14, protected |-> FALSE]
+    ELSE
+        [kind |-> "s3", scope |-> id, deliveries |-> "zero", reads |-> "active",
+         retained |-> 30, window |-> 14, protected |-> FALSE]
 AdverseAfterSuccessWitness ==
     /\ phase = "conflict"
     /\ previous = {Result("inventory", DefaultEvidence("inventory"), 2)}
@@ -174,8 +188,76 @@ AdverseAfterSuccessWitness ==
     /\ evidence = MissingScope
     /\ classification = NotAssessed("missing_scope")
 
-\* Run these three negated properties separately; each counterexample is a witness.
+AnalyticsAdverseAfterSuccessWitness ==
+    /\ phase = "conflict"
+    /\ previous = {Result("analytics", DefaultEvidence("analytics"), 2)}
+    /\ published = {}
+    /\ check = "analytics"
+    /\ evidence = MissingScope
+    /\ classification = NotAssessed("missing_scope")
+
+InventoryActiveAfterSuccessWitness ==
+    /\ phase = "conflict"
+    /\ previous = {Result("inventory", DefaultEvidence("inventory"), 2)}
+    /\ published = {}
+    /\ check = "inventory"
+    /\ evidence = ActiveSignal("inventory")
+    /\ classification = NotEligible("active")
+
+AnalyticsActiveAfterSuccessWitness ==
+    /\ phase = "conflict"
+    /\ previous = {Result("analytics", DefaultEvidence("analytics"), 2)}
+    /\ published = {}
+    /\ check = "analytics"
+    /\ evidence = ActiveSignal("analytics")
+    /\ classification = NotEligible("active")
+
+\* Run each negated property separately; every counterexample is a witness.
 NotReachedInventory == ~InventoryWitness
 NotReachedAnalytics == ~AnalyticsWitness
 NotReachedAdverseAfterSuccess == ~AdverseAfterSuccessWitness
+NotReachedAnalyticsAdverseAfterSuccess == ~AnalyticsAdverseAfterSuccessWitness
+NotReachedInventoryRecovery == ~InventoryRecoveryWitness
+NotReachedAnalyticsRecovery == ~AnalyticsRecoveryWitness
+NotReachedInventoryAdverseRecovery == ~InventoryAdverseRecoveryWitness
+NotReachedAnalyticsAdverseRecovery == ~AnalyticsAdverseRecoveryWitness
+NotReachedInventoryActiveAfterSuccess == ~InventoryActiveAfterSuccessWitness
+NotReachedAnalyticsActiveAfterSuccess == ~AnalyticsActiveAfterSuccessWitness
+
+InventoryRecoveryWitness ==
+    /\ phase = "published"
+    /\ check = "inventory"
+    /\ previous = {}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 2)}
+    /\ classification = [outcome |-> "priced", savings |-> 60]
+
+AnalyticsRecoveryWitness ==
+    /\ phase = "published"
+    /\ check = "analytics"
+    /\ previous = {}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 2)}
+    /\ classification = [outcome |-> "priced", savings |-> 60]
+
+InventoryAdverseRecoveryWitness ==
+    /\ recovered_after_conflict
+    /\ phase = "published"
+    /\ previous = {}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 2)}
+    /\ check = "inventory"
+    /\ evidence = DefaultEvidence("inventory")
+    /\ classification = [outcome |-> "priced", savings |-> 60]
+
+AnalyticsAdverseRecoveryWitness ==
+    /\ recovered_after_conflict
+    /\ phase = "published"
+    /\ previous = {}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 2)}
+    /\ check = "analytics"
+    /\ evidence = DefaultEvidence("analytics")
+    /\ classification = [outcome |-> "priced", savings |-> 60]
+
+NotReachedInventoryRecovery == ~InventoryRecoveryWitness
+NotReachedAnalyticsRecovery == ~AnalyticsRecoveryWitness
+NotReachedInventoryAdverseRecovery == ~InventoryAdverseRecoveryWitness
+NotReachedAnalyticsAdverseRecovery == ~AnalyticsAdverseRecoveryWitness
 ====

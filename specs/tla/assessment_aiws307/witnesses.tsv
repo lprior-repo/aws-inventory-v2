@@ -1,3 +1,12 @@
 InventoryWitness.cfg	12	Invariant NotReachedInventory is violated.
 AnalyticsWitness.cfg	12	Invariant NotReachedAnalytics is violated.
+InventoryWitness.cfg	12	Invariant NotReachedInventoryRecovery is violated.
+AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsRecovery is violated.
+InventoryWitness.cfg	12	Invariant NotReachedInventoryAdverseRecovery is violated.
+AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsAdverseRecovery is violated.
+InventoryWitness.cfg	12	Invariant NotReachedInventoryActiveAfterSuccess is violated.
+AnalyticsWitness.cfg	12	Invariant NotReachedAnalyticsActiveAfterSuccess is violated.
 AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAdverseAfterSuccess is violated.
+AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsAdverseAfterSuccess is violated.
+AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedInventoryActiveAfterSuccess is violated.
+AdverseAfterSuccessWitness.cfg	12	Invariant NotReachedAnalyticsActiveAfterSuccess is violated.

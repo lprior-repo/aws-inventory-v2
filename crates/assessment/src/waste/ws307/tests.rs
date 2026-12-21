@@ -201,7 +201,7 @@ fn protected_subject_is_never_priced() {
                 ..evidence_for(check)
             },
         );
-        let result = assess(check, input, Some(RATE));
+        let result = assess_with_rate(check, input, Some(RATE));
         let expected = Classification::NotEligible(NotEligibleReason::Protected);
         assert_eq!(result.classification(), expected);
         assert_eq!(
@@ -268,7 +268,7 @@ fn sibling_active_signal_does_not_activate_other_check() {
             input_for(subject, CheckId::AnalyticsExport, analytics_evidence),
         ),
     ] {
-        let result = assess(check, input, Some(RATE));
+        let result = assess_with_rate(check, input, Some(RATE));
         assert_eq!(
             result.classification(),
             Classification::Priced {
@@ -338,7 +338,7 @@ fn zero_retained_storage_is_never_a_savings_claim() {
 fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
     let subject = [7u8; 16];
     for check in CHECKS {
-        let priced = assess(
+        let priced = assess_with_rate(
             check,
             input_for(subject, check, evidence_for(check)),
             Some(RATE),
@@ -363,7 +363,7 @@ fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
                 ..evidence_for(check)
             },
         };
-        let changed = assess(
+        let changed = assess_with_rate(
             check,
             input_for(subject, check, changed_evidence),
             Some(RATE),
@@ -374,7 +374,7 @@ fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
             Consumed::Conflict { count: 2 }
         );
 
-        let other = assess(
+        let other = assess_with_rate(
             check,
             input_for([9u8; 16], check, evidence_for(check)),
             Some(RATE),
@@ -387,7 +387,7 @@ fn consumer_deduplicates_and_rejects_conflicts_without_first_wins() {
 fn public_assessment_preserves_each_id_through_the_consumer() {
     let subject = [11u8; 16];
     let batch = CHECKS.map(|check| {
-        assess(
+        assess_with_rate(
             check,
             input_for(subject, check, evidence_for(check)),
             Some(RATE),
@@ -435,7 +435,7 @@ fn public_adverse_cases_never_reuse_a_prior_success() {
     let subject = [12u8; 16];
     for check in CHECKS {
         let valid_input = input_for(subject, check, evidence_for(check));
-        let valid = assess(check, valid_input, Some(RATE));
+        let valid = assess_with_rate(check, valid_input, Some(RATE));
         assert_eq!(
             valid.classification(),
             Classification::Priced {
@@ -470,7 +470,7 @@ fn public_adverse_cases_never_reuse_a_prior_success() {
             (valid_input, None, NotAssessedReason::MissingRate),
         ];
         for (input, rate, reason) in adverse {
-            let rejected = assess(check, input, rate);
+            let rejected = assess_with_rate(check, input, rate);
             let unknown = Classification::NotAssessed(reason);
             assert_eq!(rejected.classification(), unknown);
             assert_eq!(
@@ -482,7 +482,7 @@ fn public_adverse_cases_never_reuse_a_prior_success() {
                 unknown
             );
 
-            let recovered = assess(check, valid_input, Some(RATE));
+            let recovered = assess_with_rate(check, valid_input, Some(RATE));
             assert_eq!(
                 consume(&[rejected, recovered], subject, check),
                 Consumed::Conflict { count: 2 }
@@ -502,8 +502,8 @@ fn public_adverse_cases_are_unknown_for_each_id() {
     let subject = [15u8; 16];
     for check in CHECKS {
         let valid_input = input_for(subject, check, evidence_for(check));
-        let valid = assess(check, valid_input, Some(RATE));
-        let active = assess(
+        let valid = assess_with_rate(check, valid_input, Some(RATE));
+        let active = assess_with_rate(
             check,
             input_for(subject, check, evidence_with_observation(check, Some(1))),
             Some(RATE),
@@ -519,7 +519,7 @@ fn public_adverse_cases_are_unknown_for_each_id() {
             not_eligible
         );
 
-        let recovered = assess(check, valid_input, Some(RATE));
+        let recovered = assess_with_rate(check, valid_input, Some(RATE));
         assert_eq!(
             consume(&[active, recovered], subject, check),
             Consumed::Conflict { count: 2 }
@@ -539,7 +539,7 @@ fn public_scope_kind_window_and_rate_are_explicit() {
     let check = CheckId::AnalyticsExport;
     let base = input_for(subject, check, evidence());
     assert_eq!(
-        assess(
+        assess_with_rate(
             check,
             AssessmentInput {
                 kind: ResourceKind::Other,
@@ -551,7 +551,7 @@ fn public_scope_kind_window_and_rate_are_explicit() {
         Classification::NotEligible(NotEligibleReason::UnsupportedKind)
     );
     assert_eq!(
-        assess(
+        assess_with_rate(
             check,
             AssessmentInput {
                 dependency_scope: Some(DependencyScope::InventoryDestination),
@@ -563,7 +563,7 @@ fn public_scope_kind_window_and_rate_are_explicit() {
         Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch)
     );
     assert_eq!(
-        assess(
+        assess_with_rate(
             check,
             AssessmentInput {
                 evidence: HygieneEvidence {
@@ -578,7 +578,7 @@ fn public_scope_kind_window_and_rate_are_explicit() {
         Classification::NotAssessed(NotAssessedReason::ObservationWindowMismatch)
     );
     assert_eq!(
-        assess(check, base, None).classification(),
+        assess_with_rate(check, base, None).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
 }
@@ -610,7 +610,7 @@ fn public_threshold_is_exact_on_either_side() {
                     ..evidence_for(check)
                 },
             );
-            let result = assess(check, input, Some(1));
+            let result = assess_with_rate(check, input, Some(1));
             assert_eq!(result.classification(), expected);
             assert_eq!(
                 published(consume(&[result], subject, check)).classification(),

@@ -17,7 +17,7 @@ mod ws307;
 verus! {
 
 use ws307::{
-    assess,
+    assess_with_rate,
     classify,
     consume,
     AssessmentInput,
@@ -88,7 +88,7 @@ fn verify_inventory_deployed_witness() -> (result: CollectedResult)
     reveal(ws307::threshold_spec);
     reveal(ws307::lookback_spec);
     reveal(ws307::required_scope);
-    assess(
+    assess_with_rate(
         CheckId::InventoryDestination,
         deployed_input(CheckId::InventoryDestination, [21u8;16]),
         Some(2),
@@ -116,14 +116,17 @@ fn verify_analytics_deployed_witness() -> (result: CollectedResult)
     reveal(ws307::threshold_spec);
     reveal(ws307::lookback_spec);
     reveal(ws307::required_scope);
-    assess(CheckId::AnalyticsExport, deployed_input(CheckId::AnalyticsExport, [22u8;16]), Some(2))
+    assess_with_rate(
+        CheckId::AnalyticsExport,
+        deployed_input(CheckId::AnalyticsExport, [22u8;16]),
+        Some(2),
+    )
 }
 
 fn verify_public_classify_witnesses() -> (result: (Classification, Classification))
     ensures
         result.0 == (Classification::Priced { monthly_savings: 60 }),
         result.1 == (Classification::Priced { monthly_savings: 60 }),
-        result.2 == (Classification::Priced { monthly_savings: 60 }),
 {
     reveal(ws307::classify_spec);
     reveal(ws307::product_spec);
@@ -156,12 +159,12 @@ fn verify_consumer_preserves_inventory_witness() -> (result: Consumed)
     reveal(ws307::required_scope);
     reveal(ws307::consume_spec);
     reveal(ws307::scan_prefix);
-    let inventory = assess(
+    let inventory = assess_with_rate(
         CheckId::InventoryDestination,
         deployed_input(CheckId::InventoryDestination, [24u8;16]),
         Some(2),
     );
-    let analytics = assess(
+    let analytics = assess_with_rate(
         CheckId::AnalyticsExport,
         deployed_input(CheckId::AnalyticsExport, [24u8;16]),
         Some(2),
@@ -190,12 +193,12 @@ fn verify_consumer_preserves_analytics_witness() -> (result: Consumed)
     reveal(ws307::required_scope);
     reveal(ws307::consume_spec);
     reveal(ws307::scan_prefix);
-    let inventory = assess(
+    let inventory = assess_with_rate(
         CheckId::InventoryDestination,
         deployed_input(CheckId::InventoryDestination, [25u8;16]),
         Some(2),
     );
-    let analytics = assess(
+    let analytics = assess_with_rate(
         CheckId::AnalyticsExport,
         deployed_input(CheckId::AnalyticsExport, [25u8;16]),
         Some(2),
@@ -221,7 +224,7 @@ fn verify_missing_required_field() -> (result: Classification)
         },
         ..deployed_input(CheckId::InventoryDestination, [26u8;16])
     };
-    assess(CheckId::InventoryDestination, input, Some(2)).classification()
+    assess_with_rate(CheckId::InventoryDestination, input, Some(2)).classification()
 }
 
 fn verify_missing_observation_window() -> (result: Classification)
@@ -242,7 +245,7 @@ fn verify_missing_observation_window() -> (result: Classification)
         },
         ..deployed_input(CheckId::AnalyticsExport, [27u8;16])
     };
-    assess(CheckId::AnalyticsExport, input, Some(2)).classification()
+    assess_with_rate(CheckId::AnalyticsExport, input, Some(2)).classification()
 }
 
 fn verify_missing_dependency_scope() -> (result: Classification)
@@ -260,7 +263,7 @@ fn verify_missing_dependency_scope() -> (result: Classification)
         dependency_scope: None,
         ..deployed_input(CheckId::InventoryDestination, [28u8;16])
     };
-    assess(CheckId::InventoryDestination, input, Some(2)).classification()
+    assess_with_rate(CheckId::InventoryDestination, input, Some(2)).classification()
 }
 
 fn verify_cross_id_scope_is_rejected() -> (result: Classification)
@@ -278,7 +281,7 @@ fn verify_cross_id_scope_is_rejected() -> (result: Classification)
         dependency_scope: Some(DependencyScope::AnalyticsExport),
         ..deployed_input(CheckId::InventoryDestination, [29u8;16])
     };
-    assess(CheckId::InventoryDestination, input, Some(2)).classification()
+    assess_with_rate(CheckId::InventoryDestination, input, Some(2)).classification()
 }
 
 fn verify_missing_rate_is_explicitly_unpriced() -> (result: Classification)
@@ -292,7 +295,7 @@ fn verify_missing_rate_is_explicitly_unpriced() -> (result: Classification)
     reveal(ws307::threshold_spec);
     reveal(ws307::lookback_spec);
     reveal(ws307::required_scope);
-    assess(
+    assess_with_rate(
         CheckId::AnalyticsExport,
         deployed_input(CheckId::AnalyticsExport, [30u8;16]),
         None,
@@ -317,7 +320,7 @@ fn verify_active_counterexample_does_not_match() -> (result: Classification)
         },
         ..deployed_input(CheckId::AnalyticsExport, [31u8;16])
     };
-    assess(CheckId::AnalyticsExport, input, Some(2)).classification()
+    assess_with_rate(CheckId::AnalyticsExport, input, Some(2)).classification()
 }
 
 fn verify_protection_blocks_cleanup_guidance() -> (result: Classification)
@@ -338,7 +341,7 @@ fn verify_protection_blocks_cleanup_guidance() -> (result: Classification)
         },
         ..deployed_input(CheckId::InventoryDestination, [32u8;16])
     };
-    assess(CheckId::InventoryDestination, input, Some(2)).classification()
+    assess_with_rate(CheckId::InventoryDestination, input, Some(2)).classification()
 }
 
 fn verify_rejection_immediately_after_success_publishes_no_result() -> (result: Consumed)
@@ -354,12 +357,12 @@ fn verify_rejection_immediately_after_success_publishes_no_result() -> (result: 
     reveal(ws307::required_scope);
     reveal(ws307::consume_spec);
     reveal(ws307::scan_prefix);
-    let valid = assess(
+    let valid = assess_with_rate(
         CheckId::InventoryDestination,
         deployed_input(CheckId::InventoryDestination, [33u8;16]),
         Some(2),
     );
-    let rejected = assess(
+    let rejected = assess_with_rate(
         CheckId::InventoryDestination,
         AssessmentInput {
             dependency_scope: None,
@@ -397,9 +400,9 @@ fn verify_threshold_either_side() -> (result: (Classification, Classification, C
         ..base
     };
     (
-        assess(CheckId::InventoryDestination, below, Some(1)).classification(),
-        assess(CheckId::InventoryDestination, exact, Some(1)).classification(),
-        assess(CheckId::InventoryDestination, above, Some(1)).classification(),
+        assess_with_rate(CheckId::InventoryDestination, below, Some(1)).classification(),
+        assess_with_rate(CheckId::InventoryDestination, exact, Some(1)).classification(),
+        assess_with_rate(CheckId::InventoryDestination, above, Some(1)).classification(),
     )
 }
 

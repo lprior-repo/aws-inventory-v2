@@ -298,7 +298,7 @@ verus! {
                     } else if input.evidence.lookback_days != required_lookback_days {
                         Classification::NotAssessed(NotAssessedReason::ObservationWindowMismatch)
                     } else {
-                        classify(check, input.evidence, rate_per_gib_month, threshold)
+                        classify_internal(check, input.evidence, rate_per_gib_month, threshold)
                     }
                 }
             }
@@ -338,7 +338,7 @@ pub(crate) fn threshold_met(monthly_savings: i128, threshold: i128) -> bool {
 /// - pricing joins only a proven retained quantity with a resolved rate.
 #[cfg_attr(inventory_verus, verus_verify(dual_spec(classify_spec), open))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify(check, evidence, rate_per_gib_month, threshold)))]
-pub fn classify(
+fn classify_internal(
     check: CheckId,
     evidence: HygieneEvidence,
     rate_per_gib_month: Option<i128>,
@@ -442,7 +442,7 @@ pub(crate) fn assess_classification(
     if input.evidence.lookback_days != required_lookback_days {
         return Classification::NotAssessed(NotAssessedReason::ObservationWindowMismatch);
     }
-    classify(check, input.evidence, rate_per_gib_month, threshold)
+    classify_internal(check, input.evidence, rate_per_gib_month, threshold)
 }
 
 /// One collected result, bound by the public assessor to its subject, ID,
@@ -497,8 +497,8 @@ impl CollectedResult {
     }
 }
 
-/// Public production entry point. No caller-supplied classification or
-/// savings amount can be injected into the consuming boundary.
+/// Internal scalar decision constructor used by verifier witnesses and
+/// crate-owned tests. It is never exported as a pricing API.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.subject_key == input.subject_key,
@@ -513,7 +513,7 @@ impl CollectedResult {
         lookback_spec(check),
     ),
 ))]
-pub fn assess(
+fn assess_internal_with_rate(
     check: CheckId,
     input: AssessmentInput,
     rate_per_gib_month: Option<i128>,
@@ -533,6 +533,78 @@ pub fn assess(
         rate_per_gib_month,
         classification,
     }
+}
+
+/// Scalar wrappers only exist in the verifier harness, not in the library API.
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify(dual_spec(classify_spec), open))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify(check, evidence, rate_per_gib_month, threshold)))]
+pub(crate) fn classify(
+    check: CheckId,
+    evidence: HygieneEvidence,
+    rate_per_gib_month: Option<i128>,
+    threshold: i128,
+) -> Classification {
+    classify_internal(check, evidence, rate_per_gib_month, threshold)
+}
+
+#[cfg(all(any(test, kani), not(inventory_verus)))]
+pub(crate) fn classify(
+    check: CheckId,
+    evidence: HygieneEvidence,
+    rate_per_gib_month: Option<i128>,
+    threshold: i128,
+) -> Classification {
+    classify_internal(check, evidence, rate_per_gib_month, threshold)
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.subject_key == input.subject_key,
+    result.check == check,
+    result.input == input,
+    result.rate_per_gib_month == rate_per_gib_month,
+    result.classification == assess_classification_spec(
+        check, input, rate_per_gib_month, threshold_spec(check), lookback_spec(check),
+    ),
+))]
+pub(crate) fn assess_with_rate(
+    check: CheckId,
+    input: AssessmentInput,
+    rate_per_gib_month: Option<i128>,
+) -> CollectedResult {
+    assess_internal_with_rate(check, input, rate_per_gib_month)
+}
+
+#[cfg(all(any(test, kani), not(inventory_verus)))]
+pub(crate) fn assess_with_rate(
+    check: CheckId,
+    input: AssessmentInput,
+    rate_per_gib_month: Option<i128>,
+) -> CollectedResult {
+    assess_internal_with_rate(check, input, rate_per_gib_month)
+}
+
+/// Public report assessment cannot accept caller-supplied pricing. Until an
+/// authoritative rate is resolved for the deployed finding and quantity,
+/// the result explicitly carries `MissingRate`.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.subject_key == input.subject_key,
+    result.check == check,
+    result.input == input,
+    result.rate_per_gib_month == None,
+    result.classification == assess_classification_spec(
+        check,
+        input,
+        None,
+        threshold_spec(check),
+        lookback_spec(check),
+    ),
+))]
+pub fn assess(check: CheckId, input: AssessmentInput) -> CollectedResult {
+    assess_internal_with_rate(check, input, None)
 }
 
 /// The outcome of consuming a batch of collected results for one subject
@@ -608,6 +680,13 @@ pub fn consume(results: &[CollectedResult], subject_key: [u8; 16], check: CheckI
     }
 }
 
+#[cfg(not(inventory_verus))]
+mod consumer;
+#[cfg(not(inventory_verus))]
+pub use consumer::{ReportAssessmentError, assess_report};
+
+#[cfg(test)]
+mod consumer_tests;
 #[cfg(test)]
 mod tests;
 
