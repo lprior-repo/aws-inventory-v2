@@ -1,6 +1,7 @@
 use inventory_engine::sql::{SqlError, SqlResult, SqlValue};
 use std::fmt::Write;
 use std::io::{Cursor, Write as IoWrite};
+use unicode_width::UnicodeWidthStr;
 
 const BYTE_PREVIEW: usize = 32;
 
@@ -31,8 +32,8 @@ pub(crate) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<Str
         .map(|(index, header)| {
             rows.iter()
                 .filter_map(|row| row.get(index))
-                .map(|cell| cell.chars().count())
-                .fold(header.chars().count(), usize::max)
+                .map(|cell| cell.width())
+                .fold(header.width(), usize::max)
         })
         .collect();
     let line = widths
@@ -45,7 +46,7 @@ pub(crate) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<Str
         .iter()
         .chain(rows.iter().flatten())
         .try_fold(0usize, |total, cell| {
-            total.checked_add(cell.len().saturating_sub(cell.chars().count()))
+            total.checked_add(cell.len().saturating_sub(cell.width()))
         })
         .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
     let size = line
@@ -86,7 +87,7 @@ fn append_row(output: &mut String, row: &[String], widths: &[usize]) -> std::fmt
             output.push_str(cell);
             output.extend(std::iter::repeat_n(
                 ' ',
-                width.saturating_sub(cell.chars().count()),
+                width.saturating_sub(cell.width()),
             ));
             Ok::<_, std::fmt::Error>(())
         })?;
