@@ -489,11 +489,12 @@ mod consumer {
                     true,
                 ).map_err(proptest::test_runner::TestCaseError::fail)?;
                 let monthly_micros = quantity * 70_080_000;
-                let expected_amount = format!(
-                    "{}.{:06}",
-                    monthly_micros / 1_000_000,
-                    monthly_micros % 1_000_000
-                );
+                let fractional = monthly_micros % 1_000_000;
+                let expected_amount = if fractional == 0 {
+                    format!("{}.00", monthly_micros / 1_000_000)
+                } else {
+                    format!("{}.{:06}", monthly_micros / 1_000_000, fractional)
+                };
                 prop_assert_eq!(
                     csv,
                     format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
