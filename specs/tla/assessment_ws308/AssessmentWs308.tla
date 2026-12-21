@@ -56,8 +56,10 @@ Item(e) == IF ItemClassify(e) = "cost"
           period |-> 0, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0,
           reason |-> IF Scenario = "duplicate" THEN "duplicate-evidence" ELSE "not-assessed"]
 
-DuplicateItem == [status |-> "not-assessed", id |-> "none", subject |-> "none", evidence |-> "none",
-    period |-> 0, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0, reason |-> "duplicate-evidence"]
+DuplicateSubject(id) == IF id = "standard-ia" THEN "bucket-a/key" ELSE "bucket-a/one-zone-key"
+DuplicateItem(id) == [status |-> "not-assessed", id |-> id, subject |-> DuplicateSubject(id),
+    evidence |-> "s3-delete-event-17", period |-> 39, daysShort |-> 0,
+    quantityUnit |-> "none", amount |-> 0, reason |-> "duplicate-evidence"]
 
 GoodItems == [id \in IDs |-> Item(Evidence(id))]
 OnlyEligibleID == Scenario = "happy" =>
@@ -92,7 +94,9 @@ ThresholdBoundaryIsNoMatch == Scenario = "threshold" =>
 ClassMismatchIsNoMatch == Scenario = "class-mismatch" =>
     ItemClassify([Evidence("standard-ia") EXCEPT !.kind = "one-zone-ia"]) = "no-match"
 DuplicateEvidenceCannotDoubleCount == Scenario = "duplicate" =>
-    Len(consumerResult) = 1 /\ consumerResult[1].status = "not-assessed"
+    Len(consumerResult) = 2 /\
+    consumerResult[1] = DuplicateItem("standard-ia") /\
+    consumerResult[2] = DuplicateItem("one-zone-ia")
 
 VARIABLES phase, result, publicResult, consumerResult
 vars == <<phase, result, publicResult, consumerResult>>
@@ -103,7 +107,7 @@ Init == /\ Scenario \in Scenarios
         /\ consumerResult = <<>>
 Assess == /\ phase = "ready"
          /\ IF Scenario = "duplicate"
-               THEN result' = <<DuplicateItem>>
+               THEN result' = <<DuplicateItem("standard-ia"), DuplicateItem("one-zone-ia")>>
                ELSE result' = [i \in 1..5 |-> GoodItems[SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i)]]
          /\ publicResult' = result'
          /\ consumerResult' = publicResult'
@@ -145,7 +149,19 @@ PricedCostsHaveProvenSubjectAndEvidence == \A i \in 1..Len(result):
     result[i].status = "cost" => result[i].subject = "bucket/key/version-7" /\ result[i].evidence = "s3-delete-event-17"
 NoUnverifiedPublication == Scenario \in {"missing", "scope"} =>
     \A i \in 1..Len(consumerResult): consumerResult[i].status # "cost"
-NoDoubleCount == Scenario = "duplicate" => Len(consumerResult) = 1 /\
-    \A i \in 1..Len(consumerResult): consumerResult[i].status = "not-assessed"
+NoDoubleCount == Scenario = "duplicate" =>
+    Len(consumerResult) = 2 /\
+    consumerResult[1].status = "not-assessed" /\
+    consumerResult[1].id = "standard-ia" /\
+    consumerResult[1].subject = "bucket-a/key" /\
+    consumerResult[1].evidence = "s3-delete-event-17" /\
+    consumerResult[1].period = 39 /\
+    consumerResult[1].reason = "duplicate-evidence" /\
+    consumerResult[2].status = "not-assessed" /\
+    consumerResult[2].id = "one-zone-ia" /\
+    consumerResult[2].subject = "bucket-a/one-zone-key" /\
+    consumerResult[2].evidence = "s3-delete-event-17" /\
+    consumerResult[2].period = 39 /\
+    consumerResult[2].reason = "duplicate-evidence"
 PublicationCoherent == consumerResult = publicResult /\ publicResult = result
 ====

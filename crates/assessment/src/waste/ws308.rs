@@ -253,6 +253,60 @@ pub struct BatchItem<'a> {
     pub result: Assessment<'a>,
 }
 
+/// A policy-bound report outcome retaining the original subject and evidence reference.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportItem<'a> {
+    policy: &'static Policy,
+    check_id: CheckId,
+    subject: &'a str,
+    evidence_reference: &'a str,
+    assessment_period_day: Option<i64>,
+    result: Assessment<'a>,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> ReportItem<'a> {
+    pub const fn policy(&self) -> &'static Policy {
+        self.policy
+    }
+
+    pub const fn check_id(&self) -> CheckId {
+        self.check_id
+    }
+
+    pub const fn subject(&self) -> &'a str {
+        self.subject
+    }
+
+    pub const fn evidence_reference(&self) -> &'a str {
+        self.evidence_reference
+    }
+
+    pub const fn assessment_period_day(&self) -> Option<i64> {
+        self.assessment_period_day
+    }
+
+    pub const fn result(&self) -> Assessment<'a> {
+        self.result
+    }
+
+    pub const fn binds_result(&self) -> bool {
+        match self.result {
+            Assessment::Cost(cost) => {
+                cost.check_id == self.check_id
+                    && cost.subject == self.subject
+                    && cost.evidence.evidence_reference == self.evidence_reference
+                    && self.assessment_period_day == Some(cost.assessment_period_day)
+                    && self.policy.id == self.check_id
+            }
+            Assessment::NoMatch | Assessment::NotAssessed(_) => {
+                self.policy.id == self.check_id
+            }
+        }
+    }
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError {
@@ -302,6 +356,51 @@ pub fn assess_batch<'a>(
         }
     }
     Ok(items)
+}
+
+/// Assess observed deletions against actual indexed S3 rates and bind each
+/// public result to its stable policy for report consumers.
+#[cfg(not(inventory_verus))]
+pub fn assess_report<'a>(
+    evidence: &[DeleteEvidence<'a>],
+    index: &crate::prices::p02::PriceIndex,
+    period_day: i64,
+    currency: Currency,
+) -> Result<Vec<ReportItem<'a>>, BatchError> {
+    let rates = CheckId::ALL.map(|id| resolve_storage_rate(index, id, period_day));
+    let items = assess_batch(evidence, rates, currency)?;
+    let mut report = Vec::new();
+    report
+        .try_reserve_exact(items.len())
+        .map_err(|_| BatchError::AllocationFailed)?;
+    use std::collections::HashSet;
+
+    let mut seen = HashSet::<(&str, CheckId)>::new();
+    seen.try_reserve(evidence.len())
+        .map_err(|_| BatchError::AllocationFailed)?;
+    let mut outcomes = items.into_iter();
+    for observed in evidence {
+        let Some(check_id) = observed.storage_kind.check_id() else {
+            continue;
+        };
+        if !observed.subject.is_empty() && !seen.insert((observed.subject, check_id)) {
+            continue;
+        }
+        if let Some(item) = outcomes.next() {
+            report.push(ReportItem {
+                policy: check_id.policy(),
+                check_id,
+                subject: observed.subject,
+                evidence_reference: observed.evidence_reference,
+                assessment_period_day: match item.result {
+                    Assessment::Cost(cost) => Some(cost.assessment_period_day),
+                    Assessment::NoMatch | Assessment::NotAssessed(_) => None,
+                },
+                result: item.result,
+            });
+        }
+    }
+    Ok(report)
 }
 
 #[cfg(not(inventory_verus))]

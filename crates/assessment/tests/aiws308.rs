@@ -5,7 +5,7 @@ use inventory_assessment::{
     },
     waste::ws308::{
         Assessment, CheckId, DeleteEvidence, DeleteObservation, MAX_DELETE_EVIDENCE,
-        NotAssessedReason, StorageKind, assess_batch, resolve_storage_rate,
+        NotAssessedReason, StorageKind, assess_batch, assess_report, resolve_storage_rate,
     },
 };
 use inventory_core::inventory::Region;
@@ -93,6 +93,18 @@ fn consumer_prices_with_s3_offer_when_efs_storage_class_is_identical() {
     assert_eq!(cost.check_id, CheckId::StandardIaEarlyDelete);
     assert_eq!(cost.days_short, 1);
     assert_eq!(cost.amount.amount().scaled_units(), 10);
+
+    let report = assess_report(&[input], &price_index, 39, currency()).unwrap();
+    let [reported] = report.as_slice() else {
+        panic!("reporting boundary should return one policy-bound outcome")
+    };
+    assert_eq!(reported.policy().id, reported.check_id());
+    assert_eq!(reported.policy().id, CheckId::StandardIaEarlyDelete);
+    assert_eq!(reported.subject(), "bucket-a/key");
+    assert_eq!(reported.evidence_reference(), "s3-delete-event-17");
+    assert_eq!(reported.assessment_period_day(), Some(39));
+    assert!(reported.binds_result());
+    assert!(matches!(reported.result(), Assessment::Cost(cost) if cost.check_id == reported.check_id()));
 }
 
 fn currency() -> Currency {
@@ -289,6 +301,39 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() {
         Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence)
     );
     assert_eq!(duplicate[1].check_id, Some(CheckId::OneZoneIaEarlyDelete));
+    assert_eq!(duplicate[0].result, Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence));
+    assert_eq!(duplicate[1].result, Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence));
+    let reported_duplicates =
+        assess_report(&[item, item, one_zone, one_zone], &price_index, 39, currency()).unwrap();
+    assert_eq!(reported_duplicates.len(), 2);
+    assert_eq!(
+        reported_duplicates
+            .iter()
+            .map(|entry| {
+                (
+                    entry.check_id(),
+                    entry.policy().id,
+                    entry.subject(),
+                    entry.evidence_reference(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                CheckId::StandardIaEarlyDelete,
+                CheckId::StandardIaEarlyDelete,
+                "bucket-a/key",
+                "s3-delete-event-17",
+            ),
+            (
+                CheckId::OneZoneIaEarlyDelete,
+                CheckId::OneZoneIaEarlyDelete,
+                "bucket-a/one-zone-key",
+                "s3-delete-event-17",
+            ),
+        ]
+    );
+    assert!(reported_duplicates.iter().all(|entry| entry.binds_result()));
     let recovered_one_zone =
         assess_batch(&[one_zone], rates(&price_index, 39), currency()).unwrap();
     assert!(matches!(
