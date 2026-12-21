@@ -24,7 +24,7 @@ use crate::report::csv::savings::{
 };
 use crate::report::redaction::ShareSafeReport;
 
-const MAX_CONTAINERS_FINDINGS: usize = MAX_FINDINGS * MAX_SECTIONS * 2;
+const MAX_CONTAINERS_FINDINGS: usize = MAX_FINDINGS * MAX_SECTIONS;
 
 /// One published subject with the provenance fields a recommendation needs.
 ///
@@ -195,11 +195,6 @@ fn unique_finding_for_item<'a>(
         .sections()
         .iter()
         .flat_map(|section| section.findings().iter().copied())
-        .chain(
-            view.historical_sections()
-                .iter()
-                .flat_map(|section| section.findings().iter().copied()),
-        )
         .take(MAX_CONTAINERS_FINDINGS)
         .filter(|finding| {
             let fact = finding.finding();

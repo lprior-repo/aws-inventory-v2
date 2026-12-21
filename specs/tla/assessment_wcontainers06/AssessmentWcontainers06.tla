@@ -6,7 +6,7 @@ Scenarios == {"happy", "failure", "edge", "precedence", "scope"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers06"
-CurInputID == "aws-inventory-v2-aiwcontainers05"
+CurInputID == "aws-inventory-v2-aiwcontainers06"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"memory", "desired"}

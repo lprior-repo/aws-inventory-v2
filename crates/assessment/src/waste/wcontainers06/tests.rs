@@ -636,6 +636,63 @@ mod bridge_tests {
         .expect("valid finding")
     }
 
+    fn replaced_view_without_current_finding<'a>(
+        finding: &'a Finding,
+        key: &'a ResourceKey,
+        source: &'a [u8],
+    ) -> crate::evidence::view::AssessmentView<'a> {
+        let coverage = [ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )];
+        let mut builder = ViewBuilder::new();
+        builder
+            .add_section(SectionInput {
+                id: "containers",
+                status: SectionStatus::Complete,
+                findings: &[finding],
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &[(key, source)],
+                scope_explanations: &[],
+                observed_at_ms: 1_735_689_600_000,
+            })
+            .expect("initial section publishes");
+        builder
+            .replace_section(SectionInput {
+                id: "containers",
+                status: SectionStatus::Complete,
+                findings: &[],
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &[(key, source)],
+                scope_explanations: &[],
+                observed_at_ms: 1_735_689_601_000,
+            })
+            .expect("replacement section publishes");
+        builder.finish()
+    }
+
     fn view_for<'a>(
         finding: &'a Finding,
         key: &'a ResourceKey,
@@ -912,6 +969,91 @@ mod bridge_tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn public_batch_rejects_missing_observation_after_success_and_recovers_each_id() {
+        for (check, input, savings, amount) in deployed_cases() {
+            let accepted_assessment = assess_containers(&request(
+                vec![input.clone()],
+                ContainersRates::resolved(1, 10),
+            ));
+            let finding = container_finding(check.as_str().as_bytes(), 17);
+            let key = resource_key();
+            let valid_view = view_for(
+                &finding,
+                &key,
+                finding.evidence_source(),
+                SectionStatus::Complete,
+            );
+            let accepted = public_batch_report(&accepted_assessment, &valid_view);
+            let expected =
+                format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+            assert_eq!(accepted.csv(), expected);
+            assert!(accepted.unpriced().is_empty());
+
+            let mut adverse_input = input;
+            match check {
+                CheckId::UnderutilizedEcsMemory => {
+                    adverse_input.evidence.memory_observed = false;
+                }
+                CheckId::ExcessDesiredMinimum => {
+                    adverse_input.evidence.tasks_observed = false;
+                }
+            }
+            let adverse_assessment = assess_containers(&request(
+                vec![adverse_input],
+                ContainersRates::resolved(1, 10),
+            ));
+            let adverse = public_batch_report(&adverse_assessment, &valid_view);
+            assert_eq!(adverse.csv(), SAVINGS_CSV_HEADER);
+            assert!(adverse.unpriced().is_empty());
+            assert!(adverse.unknown_scope().is_empty());
+            let item = only_item(&adverse_assessment);
+            assert_eq!(item.check, check);
+            assert_eq!(
+                item.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            );
+
+            let recovered = public_batch_report(&accepted_assessment, &valid_view);
+            assert_eq!(recovered, accepted);
+            assert_eq!(recovered.csv(), expected);
+            let ContainersAssessment::Total { publication, .. } = &accepted_assessment else {
+                panic!("valid assessment must not overflow");
+            };
+            assert_eq!(publication.len(), 1);
+            assert_eq!(publication[0].check, check);
+            assert_eq!(
+                publication[0].classification,
+                Classification::Priced {
+                    monthly_savings: savings
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn public_batch_consumer_does_not_use_retired_findings() {
+        let assessment = assess_containers(&request(
+            vec![memory_input("svc-1", 10)],
+            ContainersRates::unresolved(),
+        ));
+        let finding = container_finding(RULE_MEMORY, 17);
+        let key = resource_key();
+        let view = replaced_view_without_current_finding(&finding, &key, finding.evidence_source());
+        assert!(
+            view.sections()
+                .iter()
+                .all(|section| section.findings().is_empty())
+        );
+        assert_eq!(view.historical_sections().len(), 1);
+        assert_eq!(view.historical_sections()[0].findings().len(), 1);
+
+        let report = public_batch_report(&assessment, &view);
+        assert!(report.unpriced().is_empty());
+        assert!(report.unknown_scope().is_empty());
+        assert_eq!(report.csv(), SAVINGS_CSV_HEADER);
     }
 
     #[test]
