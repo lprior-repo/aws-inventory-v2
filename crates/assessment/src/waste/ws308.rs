@@ -172,10 +172,12 @@ pub fn resolve_storage_rate(
     };
     let mut selected = None;
     for offer in index.products() {
-        if offer.product_family() != Some("Storage") {
+        let dimensions = offer.dimensions();
+        if !dimensions.iter().any(|(key, value)| key == "servicecode" && value == "AmazonS3")
+            || offer.product_family() != Some("Storage")
+        {
             continue;
         }
-        let dimensions = offer.dimensions();
         let mut classes = dimensions.iter().filter(|(key, _)| key == "storageClass");
         let Some((_, class)) = classes.next() else { continue };
         if classes.next().is_some() {

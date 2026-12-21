@@ -5,10 +5,13 @@ EXTENDS Naturals, Integers, Sequences, FiniteSets
 \* classifier's per-item outcomes are abstracted by Classify; batch publication
 \* is atomic as in assess_batch returning Result<Vec<_>, _>.
 \* Rust mapping: assess(id, evidence, rate, currency), assess_batch, and the
+\* FeeRate is a scaled price in the model; amount is the corresponding scaled money unit.
 \* caller consuming BatchItem.result. This model is not Rust implementation proof.
 
 CONSTANT Scenario
-Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced", "outside-lookback", "stale-rate", "class-mismatch"}
+FeeRate == 100000000
+BinaryUnits == 1073741824
+Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced", "outside-lookback", "stale-rate", "class-mismatch", "recovery"}
 IDs == {"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep"}
 Kinds == IDs \cup {"other"}
 MinimumDays(id) ==
@@ -22,12 +25,13 @@ Missing == -1
 ExpectedKind(id) == id
 ExpectedDays(id) == IF Scenario = "threshold" THEN MinimumDays(id)
                     ELSE MinimumDays(id) - 1
+FeeRateFor(id) == FeeRate
 Evidence(id) == [id |-> id, kind |-> ExpectedKind(id), subject |-> "bucket/key/version-7",
     reference |-> "s3-delete-event-17", stored |-> 10, deleted |-> 10 + ExpectedDays(id),
     lookbackStart |-> IF Scenario = "outside-lookback" THEN -400 ELSE 0, scope |-> Scenario # "scope",
     observed |-> IF Scenario = "missing" THEN "missing"
-                 ELSE IF Scenario = "counterexample" THEN "absent" ELSE "observed",
-    protected |-> FALSE, bytes |-> 3, rate |-> Scenario # "unpriced",
+                    ELSE IF Scenario = "counterexample" THEN "absent" ELSE "observed",
+    protected |-> FALSE, bytes |-> 3 * BinaryUnits, rate |-> Scenario # "unpriced",
     ratePeriod |-> IF Scenario = "stale-rate" THEN 19 ELSE 10 + ExpectedDays(id)]
 
 ItemClassify(e) ==
@@ -41,10 +45,12 @@ ItemClassify(e) ==
     ELSE IF e.deleted - e.stored >= MinimumDays[e.id] THEN "no-match"
     ELSE IF ~e.rate \/ e.ratePeriod # e.deleted THEN "not-assessed" ELSE "cost"
 
+CostDays(e) == MinimumDays[e.id] - (e.deleted - e.stored)
+CostAmount(e) == FeeRateFor(e.id) * CostDays(e) * e.bytes \div (BinaryUnits * 30)
 Item(e) == IF ItemClassify(e) = "cost"
     THEN [status |-> "cost", id |-> e.id, subject |-> e.subject, evidence |-> e.reference,
-          period |-> e.deleted, daysShort |-> MinimumDays[e.id] - (e.deleted - e.stored),
-          quantityUnit |-> "GBMonth", amount |-> (MinimumDays[e.id] - (e.deleted - e.stored)) * e.bytes,
+          period |-> e.deleted, daysShort |-> CostDays(e),
+          quantityUnit |-> "GBMonth", amount |-> CostAmount(e),
           reason |-> "none"]
     ELSE [status |-> ItemClassify(e), id |-> "none", subject |-> "none", evidence |-> "none",
           period |-> 0, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0,
@@ -64,8 +70,17 @@ UnpricedNoAssessment == Scenario = "unpriced" =>
     \A id \in IDs: GoodItems[id].status = "not-assessed"
 StaleRateIsUnknown == Scenario = "stale-rate" =>
     \A id \in IDs: GoodItems[id].status = "not-assessed"
-HappyCaseIsPriced == Scenario = "happy" =>
-    \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
+HappyCaseIsPriced == Scenario = "happy" => \A id \in IDs: GoodItems[id].status = "cost"
+FeeMathIsExact == Scenario = "happy" => \A id \in IDs: GoodItems[id].amount = 10000000
+RecoveryStartsPriced == Scenario = "recovery" /\ phase = "accepted" =>
+    Len(consumerResult) = 5 /\ \A i \in 1..Len(consumerResult): consumerResult[i].status = "cost"
+RecoveryUsesSameSubjects == Scenario = "recovery" =>
+    phase = "accepted" => \A i \in 1..Len(consumerResult): consumerResult[i].subject = "bucket/key/version-7"
+RecoveryReturnsPricedOutcomes == Scenario = "recovery" /\ phase = "published" =>
+    Len(consumerResult) = 5 /\ \A i \in 1..Len(consumerResult): consumerResult[i].status = "cost"
+RejectedRecoveryHasNoCost == Scenario = "recovery" /\ phase = "rejected" =>
+    \A i \in 1..Len(consumerResult): consumerResult[i].status # "cost"
+RecoveryCompletes == Scenario = "recovery" => <> (phase = "published")
 MissingEvidenceIsUnknown == Scenario = "missing" =>
     \A id \in IDs: GoodItems[id].status = "not-assessed"
 ScopeEvidenceIsUnknown == Scenario = "scope" =>
@@ -92,12 +107,22 @@ Assess == /\ phase = "ready"
                ELSE result' = [i \in 1..5 |-> GoodItems[SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i)]]
          /\ publicResult' = result'
          /\ consumerResult' = publicResult'
+          /\ phase' = IF Scenario = "recovery" THEN "accepted" ELSE "published"
+Reject == /\ Scenario = "recovery" /\ phase = "accepted"
+         /\ result' = [i \in 1..5 |-> Item([Evidence(SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i)) EXCEPT !.scope = FALSE])]
+         /\ publicResult' = result'
+         /\ consumerResult' = publicResult'
+         /\ phase' = "rejected"
+Recover == /\ Scenario = "recovery" /\ phase = "rejected"
+         /\ result' = [i \in 1..5 |-> GoodItems[SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i)]]
+         /\ publicResult' = result'
+         /\ consumerResult' = publicResult'
          /\ phase' = "published"
 PublishedStutter == /\ phase = "published" /\ UNCHANGED vars
-Next == Assess \/ PublishedStutter
-Spec == Init /\ [][Next]_vars
+Next == Assess \/ Reject \/ Recover \/ PublishedStutter
+Spec == Init /\ [][Next]_vars /\ WF_vars(Assess) /\ WF_vars(Reject) /\ WF_vars(Recover)
 
-TypeOK == /\ phase \in {"ready", "published"}
+TypeOK == /\ phase \in {"ready", "accepted", "rejected", "published"}
           /\ result \in Seq([status : {"cost", "no-match", "not-assessed"}, id : IDs \cup {"none"},
               subject : {"bucket/key/version-7", "none"}, evidence : {"s3-delete-event-17", "none"},
               period : 0..1000, daysShort : 0..180, quantityUnit : {"GBMonth", "none"},
