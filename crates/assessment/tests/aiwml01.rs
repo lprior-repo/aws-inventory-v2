@@ -50,7 +50,10 @@ fn bound_evidence(
     }
 }
 
-fn finding(check: CheckId, evidence_reference: [u8; 32]) -> Result<Finding, Box<dyn Error>> {
+fn finding(
+    check: CheckId,
+    evidence_reference: [u8; 32],
+) -> Result<Finding, Box<dyn std::error::Error>> {
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         CoverageClass::Fresh,
