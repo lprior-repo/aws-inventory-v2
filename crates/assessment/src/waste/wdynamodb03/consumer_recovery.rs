@@ -1,4 +1,40 @@
 use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
+use proptest::prelude::*;
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(30303),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn bounded_safe_pricing_matches_independent_consumer_oracle(
+        excess_per_side in 1i128..=20,
+        premium_rate in 1i128..=100,
+        billing_delta in 10i128..=10_000,
+    ) {
+        // Keep generated values far inside i128 bounds; expected amounts use
+        // independent arithmetic for each policy's actual evidence shape.
+        let premium_micros = 2 * excess_per_side * 720 * premium_rate;
+        let billing_micros = billing_delta;
+        for (input, rate, expected_micros) in [
+            (
+                premium_input("tbl-0abc1234", excess_per_side),
+                premium_rate,
+                premium_micros,
+            ),
+            (billing_input("tbl-0abc1234", billing_delta), 1, billing_micros),
+        ] {
+            let dollars = expected_micros / 1_000_000;
+            let fractional = expected_micros % 1_000_000;
+            let expected = format!(
+                "{SAVINGS_CSV_HEADER}123456789012,{dollars}.{fractional:06},USD,monthly,known\r\n"
+            );
+            prop_assert_eq!(consumer::project(input, Some(rate), true), Ok(expected));
+        }
+    }
+}
 
 #[test]
 fn priced_billing_projects_a_known_savings_row() {
@@ -105,7 +141,8 @@ fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_bound
             "0.000050",
         ),
     ] {
-        let expected_csv = format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+        let expected_csv =
+            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
         assert_eq!(
             consumer::project(valid.clone(), Some(1), true)
                 .expect("valid scoped evidence publishes through the consumer"),
@@ -126,9 +163,11 @@ fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_bound
         );
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        assert!(consumer::project(scope_lost, Some(1), true)
-            .expect_err("scope loss cannot publish stale savings")
-            .contains("MissingDependencyScope"));
+        assert!(
+            consumer::project(scope_lost, Some(1), true)
+                .expect_err("scope loss cannot publish stale savings")
+                .contains("MissingDependencyScope")
+        );
 
         assert_eq!(
             consumer::project(valid, Some(1), true)
