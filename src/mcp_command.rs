@@ -86,7 +86,6 @@ async fn named_query(
                 max_rows: budget.max_rows,
                 max_bytes: budget.max_bytes,
                 elapsed_ms: budget.deadline_ms,
-                max_work_rows: budget.max_rows,
                 ..q03::QueryBudget::default()
             },
             &cancel,
@@ -798,4 +797,28 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(&mut output, "{byte:02x}");
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn named_query_output_row_limit_is_not_the_work_limit() -> anyhow::Result<()> {
+        let catalog = q08::LocalQueryCatalog::bundled()?;
+        let result = named_query(
+            json!({"query_id": "Q1"}),
+            q09::ToolBudget {
+                max_rows: 1,
+                ..q09::ToolBudget::named_query_default()
+            },
+            CancellationToken::new(),
+            &catalog,
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
+        assert_eq!(result["status"], json!("truncated"));
+        assert_eq!(result["rows"], json!([["i-1"]]));
+        Ok(())
+    }
 }
