@@ -4,7 +4,6 @@
 //! emits no savings amounts: DynamoDB Streams retention and replication lag do
 //! not establish a removable billable quantity. Missing observations, a
 //! partial dependency census, or an active consumer fail closed.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -114,37 +113,58 @@ pub enum Classification {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn classify_spec(check: CheckId, e: DynamoDbEvidence, p: Policy) -> Classification {
-        match check {
-            CheckId::StaleGlobalReplica => match e.resource_kind {
-                ResourceKind::GlobalTable => {
-                    if !e.dependency_scope_complete { Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope) }
-                    else if e.observed_interval_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingObservation) }
-                    else if e.replica_count.is_none() || e.replication_latency_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingSignal) }
-                    else if p.stale_latency_ms <= 0 || p.lookback_ms <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPolicy) }
-                    else if e.observed_interval_ms.unwrap() < p.lookback_ms || e.replica_count.unwrap() < 2 || e.replication_latency_ms.unwrap() < 0 { Classification::NotAssessed(NotAssessedReason::InvalidObservation) }
-                    else if e.replication_latency_ms.unwrap() >= p.stale_latency_ms { Classification::ReviewReplica }
-                    else { Classification::NotEligible }
-                },
-                ResourceKind::Stream => Classification::NotEligible,
+
+pub open spec fn classify_spec(check: CheckId, e: DynamoDbEvidence, p: Policy) -> Classification {
+    match check {
+        CheckId::StaleGlobalReplica => match e.resource_kind {
+            ResourceKind::GlobalTable => {
+                if !e.dependency_scope_complete {
+                    Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+                } else if e.observed_interval_ms.is_none() {
+                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
+                } else if e.replica_count.is_none() || e.replication_latency_ms.is_none() {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                } else if p.stale_latency_ms <= 0 || p.lookback_ms <= 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                } else if e.observed_interval_ms.unwrap() < p.lookback_ms
+                    || e.replica_count.unwrap() < 2 || e.replication_latency_ms.unwrap() < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+                } else if e.replication_latency_ms.unwrap() >= p.stale_latency_ms {
+                    Classification::ReviewReplica
+                } else {
+                    Classification::NotEligible
+                }
             },
-            CheckId::UnconsumedStreamRetention => match e.resource_kind {
-                ResourceKind::Stream => {
-                    if !e.dependency_scope_complete { Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope) }
-                    else if e.observed_interval_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingObservation) }
-                    else if e.stream_enabled.is_none() || e.active_consumer_count.is_none() || e.iterator_age_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingSignal) }
-                    else if p.stream_retention_ms <= 0 || p.lookback_ms <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPolicy) }
-                    else if e.observed_interval_ms.unwrap() < p.lookback_ms || e.active_consumer_count.unwrap() < 0 || e.iterator_age_ms.unwrap() < 0 { Classification::NotAssessed(NotAssessedReason::InvalidObservation) }
-                    else if !e.stream_enabled.unwrap() || e.active_consumer_count.unwrap() > 0 { Classification::NotEligible }
-                    else if e.iterator_age_ms.unwrap() >= p.stream_retention_ms { Classification::ReviewStream }
-                    else { Classification::NotEligible }
-                },
-                ResourceKind::GlobalTable => Classification::NotEligible,
+            ResourceKind::Stream => Classification::NotEligible,
+        },
+        CheckId::UnconsumedStreamRetention => match e.resource_kind {
+            ResourceKind::Stream => {
+                if !e.dependency_scope_complete {
+                    Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+                } else if e.observed_interval_ms.is_none() {
+                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
+                } else if e.stream_enabled.is_none() || e.active_consumer_count.is_none()
+                    || e.iterator_age_ms.is_none() {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                } else if p.stream_retention_ms <= 0 || p.lookback_ms <= 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                } else if e.observed_interval_ms.unwrap() < p.lookback_ms
+                    || e.active_consumer_count.unwrap() < 0 || e.iterator_age_ms.unwrap() < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+                } else if !e.stream_enabled.unwrap() || e.active_consumer_count.unwrap() > 0 {
+                    Classification::NotEligible
+                } else if e.iterator_age_ms.unwrap() >= p.stream_retention_ms {
+                    Classification::ReviewStream
+                } else {
+                    Classification::NotEligible
+                }
             },
-        }
+            ResourceKind::GlobalTable => Classification::NotEligible,
+        },
     }
 }
 
+} // verus!
 /// Deterministic decision; no service calls, pricing, or cleanup effects.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
@@ -228,6 +248,7 @@ pub struct HygieneRecommendation<'view> {
     pub check: CheckId,
     pub finding: crate::evidence::view::FindingView<'view>,
     pub classification: Classification,
+    pub evidence: DynamoDbEvidence,
     pub unpriced_reason: NotAssessedReason,
 }
 
@@ -247,6 +268,34 @@ pub fn current_recommendations<'view>(
     )],
     policy: Policy,
 ) -> Vec<HygieneRecommendation<'view>> {
+    let invalid_decision = rows.iter().any(|(check, _, evidence)| {
+        !matches!(
+            classify(*check, *evidence, policy),
+            Classification::ReviewReplica | Classification::ReviewStream
+        )
+    });
+    let conflicting_duplicate =
+        rows.iter()
+            .enumerate()
+            .any(|(index, (check, finding, evidence))| {
+                rows[index + 1..]
+                    .iter()
+                    .any(|(other_check, other_finding, other_evidence)| {
+                        other_check == check
+                            && other_finding.resource() == finding.resource()
+                            && other_finding.stable_id() == finding.stable_id()
+                            && other_finding
+                                .finding()
+                                .selected_provenance()
+                                .evidence_reference()
+                                == finding.finding().selected_provenance().evidence_reference()
+                            && other_finding.finding().period() == finding.finding().period()
+                            && other_evidence != evidence
+                    })
+            });
+    if invalid_decision || conflicting_duplicate {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for (check, finding, evidence) in rows {
         let expected_kind = match check {
@@ -259,23 +308,6 @@ pub fn current_recommendations<'view>(
             continue;
         }
         if finding.amount_basis() != crate::evidence::fact::AmountBasis::Absent {
-            continue;
-        }
-        let conflicting_duplicate =
-            rows.iter()
-                .any(|(other_check, other_finding, other_evidence)| {
-                    other_check == check
-                        && other_finding.resource() == finding.resource()
-                        && other_finding.stable_id() == finding.stable_id()
-                        && other_finding
-                            .finding()
-                            .selected_provenance()
-                            .evidence_reference()
-                            == finding.finding().selected_provenance().evidence_reference()
-                        && other_finding.finding().period() == finding.finding().period()
-                        && other_evidence != evidence
-                });
-        if conflicting_duplicate {
             continue;
         }
         let decision = classify(*check, *evidence, policy);
@@ -321,6 +353,7 @@ pub fn current_recommendations<'view>(
             check: *check,
             finding: current,
             classification: decision,
+            evidence: *evidence,
             unpriced_reason: NotAssessedReason::NoBillableQuantity,
         });
     }
@@ -338,6 +371,11 @@ pub enum HygieneBatchError {
 /// it to the hygiene consumer. Ambiguous, unbound, wrong-source, or wrong-rule
 /// observations are omitted rather than attached to a guessed finding.
 /// Oversized batches fail before output allocation, never yielding partial data.
+#[cfg(not(inventory_verus))]
+mod report;
+#[cfg(not(inventory_verus))]
+pub use report::{encode_dynamodb_report, DynamoDbReportError};
+
 #[cfg(not(inventory_verus))]
 pub fn recommendations_for_view<'view>(
     view: &'view crate::evidence::view::AssessmentView<'view>,
@@ -440,6 +478,18 @@ mod tests {
             classify(
                 CheckId::UnconsumedStreamRetention,
                 stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms)),
+                p
+            ),
+            Classification::ReviewStream
+        );
+        assert_eq!(
+            classify(
+                CheckId::UnconsumedStreamRetention,
+                stream(
+                    Some(0),
+                    Some(p.stream_retention_ms + 1),
+                    Some(p.lookback_ms)
+                ),
                 p
             ),
             Classification::ReviewStream
@@ -816,6 +866,94 @@ mod tests {
             let accepted = recommendations_for_view(&view, &observations, policy)
                 .expect("bounded valid observations");
             assert_eq!(accepted.len(), 2);
+            let report = encode_dynamodb_report(&view, &observations, policy)
+                .expect("complete assessment report with hygiene findings");
+            let report: serde_json::Value =
+                serde_json::from_str(&report).expect("valid published report JSON");
+            let published = report["dynamodb_hygiene"]
+                .as_array()
+                .expect("published hygiene array");
+            assert_eq!(published.len(), 2);
+            for item in published {
+                assert!(item["check_id"].is_string());
+                assert!(item["evidence_reference"].is_array());
+                assert_eq!(item["pricing"], serde_json::Value::Null);
+                assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
+            }
+            let published_ids = published
+                .iter()
+                .map(|item| item["check_id"].as_str().expect("check ID"))
+                .collect::<std::collections::HashSet<_>>();
+            assert_eq!(
+                published_ids,
+                cases
+                    .iter()
+                    .map(|case| case.check.as_str())
+                    .collect::<std::collections::HashSet<_>>()
+            );
+            for item in published {
+                assert!(item["evidence_reference"].is_array());
+                assert_eq!(item["pricing"], serde_json::Value::Null);
+                assert_eq!(item["unpriced_reason"], "no_proven_billable_quantity");
+                assert!(item["evidence"].is_object());
+                assert!(item["resource_id"].is_string());
+            }
+            for case in &cases {
+                let encoded_observation = observations
+                    .iter()
+                    .find(|(check, _, _)| *check == case.check)
+                    .copied()
+                    .expect("accepted observation for each DynamoDB ID");
+                let isolated = [encoded_observation];
+                let isolated_report = encode_dynamodb_report(&view, &isolated, policy)
+                    .expect("complete report for an isolated deployed finding");
+                let encoded_report = encode_dynamodb_report(&view, &observations, policy)
+                    .expect("repeat accepted case through report consumer");
+                let encoded_report: serde_json::Value =
+                    serde_json::from_str(&encoded_report).expect("valid repeated report JSON");
+                assert_eq!(
+                    encoded_report["dynamodb_hygiene"],
+                    report["dynamodb_hygiene"]
+                );
+                let isolated_report: serde_json::Value =
+                    serde_json::from_str(&isolated_report).expect("valid isolated report JSON");
+                let isolated_items = isolated_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array");
+                assert_eq!(isolated_items.len(), 1);
+                assert_eq!(isolated_items[0]["check_id"], case.check.as_str());
+                assert_eq!(isolated_items[0]["resource_kind"], case.kind);
+                assert_eq!(isolated_items[0]["resource_id"], case.subject);
+                assert_eq!(
+                    isolated_items[0]["evidence"]["dependency_scope_complete"],
+                    true
+                );
+                assert_eq!(isolated_items[0]["pricing"], serde_json::Value::Null);
+                assert_eq!(
+                    isolated_items[0]["unpriced_reason"],
+                    "no_proven_billable_quantity"
+                );
+                let cross_signal = [(
+                    case.check,
+                    deployed_resource(case),
+                    cases
+                        .iter()
+                        .find(|other| other.check != case.check)
+                        .expect("other deployed signal")
+                        .valid,
+                )];
+                let cross_report = encode_dynamodb_report(&view, &cross_signal, policy)
+                    .expect("complete report with mismatched DynamoDB signal");
+                let cross_report: serde_json::Value =
+                    serde_json::from_str(&cross_report).expect("valid mismatched report JSON");
+                assert!(cross_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array")
+                    .is_empty());
+                let cross_result = recommendations_for_view(&view, &cross_signal, policy)
+                    .expect("bounded mismatched DynamoDB observation");
+                assert!(cross_result.is_empty());
+            }
             for case in &cases {
                 let recommendation = accepted
                     .iter()
@@ -835,6 +973,42 @@ mod tests {
             );
 
             for case in &cases {
+                let adverse = [
+                    (case.check, deployed_resource(case), case.missing_signal),
+                    (case.check, deployed_resource(case), case.valid),
+                ];
+                assert!(recommendations_for_view(&view, &adverse, policy)
+                    .expect("bounded mixed valid/adverse observations")
+                    .is_empty());
+                let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
+                    .expect("full report rejects mixed valid/adverse observations");
+                let adverse_report: serde_json::Value =
+                    serde_json::from_str(&adverse_report).expect("valid mixed adverse report JSON");
+                assert!(adverse_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array")
+                    .is_empty());
+            }
+            let mixed = [
+                (cases[0].check, deployed_resource(&cases[0]), cases[0].valid),
+                (
+                    cases[1].check,
+                    deployed_resource(&cases[1]),
+                    cases[1].missing_signal,
+                ),
+            ];
+            assert!(recommendations_for_view(&view, &mixed, policy)
+                .expect("bounded mixed signal batch")
+                .is_empty());
+            let mixed_report = encode_dynamodb_report(&view, &mixed, policy)
+                .expect("complete report rejects mixed signal batch");
+            let mixed_report: serde_json::Value =
+                serde_json::from_str(&mixed_report).expect("valid mixed batch report JSON");
+            assert!(mixed_report["dynamodb_hygiene"]
+                .as_array()
+                .expect("published hygiene array")
+                .is_empty());
+            for case in &cases {
                 let recovered = [(case.check, deployed_resource(case), case.valid)];
                 assert_eq!(
                     recommendations_for_view(&view, &recovered, policy)
@@ -843,23 +1017,37 @@ mod tests {
                     1
                 );
                 let adverse = [(case.check, deployed_resource(case), case.missing_signal)];
-                assert!(
-                    recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded adverse observations")
-                        .is_empty()
-                );
+                assert!(recommendations_for_view(&view, &adverse, policy)
+                    .expect("bounded adverse observations")
+                    .is_empty());
+                let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
+                    .expect("complete report after adverse observation");
+                let adverse_report: serde_json::Value =
+                    serde_json::from_str(&adverse_report).expect("valid adverse report JSON");
+                assert!(adverse_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published hygiene array")
+                    .is_empty());
                 let after_adverse = recommendations_for_view(&view, &recovered, policy)
                     .expect("bounded recovery after adverse observation");
+                let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
+                    .expect("complete recovered report after adverse observation");
+                let recovered_report: serde_json::Value =
+                    serde_json::from_str(&recovered_report).expect("valid recovered report JSON");
+                let recovered_items = recovered_report["dynamodb_hygiene"]
+                    .as_array()
+                    .expect("published recovered hygiene array");
+                assert_eq!(recovered_items.len(), 1);
+                assert_eq!(recovered_items[0]["check_id"], case.check.as_str());
+                assert_eq!(recovered_items[0]["resource_id"], case.subject);
                 assert_eq!(after_adverse.len(), 1);
                 assert_unpriced(&after_adverse[0], case);
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
                 let adverse = [(case.check, deployed_resource(case), no_interval)];
-                assert!(
-                    recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded missing-interval observation")
-                        .is_empty()
-                );
+                assert!(recommendations_for_view(&view, &adverse, policy)
+                    .expect("bounded missing-interval observation")
+                    .is_empty());
                 let after_missing_interval = recommendations_for_view(&view, &recovered, policy)
                     .expect("bounded recovery after missing interval");
                 assert_eq!(after_missing_interval.len(), 1);
@@ -867,11 +1055,9 @@ mod tests {
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
                 let adverse = [(case.check, deployed_resource(case), invalid)];
-                assert!(
-                    recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded short-interval observation")
-                        .is_empty()
-                );
+                assert!(recommendations_for_view(&view, &adverse, policy)
+                    .expect("bounded short-interval observation")
+                    .is_empty());
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms - 1);
                 let mixed = [
@@ -904,11 +1090,9 @@ mod tests {
 
                 if case.check == CheckId::UnconsumedStreamRetention {
                     let active = [(case.check, deployed_resource(case), case.counterexample)];
-                    assert!(
-                        recommendations_for_view(&view, &active, policy)
-                            .expect("bounded active-consumer observation")
-                            .is_empty()
-                    );
+                    assert!(recommendations_for_view(&view, &active, policy)
+                        .expect("bounded active-consumer observation")
+                        .is_empty());
                     assert_eq!(
                         recommendations_for_view(&view, &recovered, policy)
                             .expect("bounded recovered observation"),
@@ -919,11 +1103,9 @@ mod tests {
                 let mut short_scope = case.valid;
                 short_scope.dependency_scope_complete = false;
                 let adverse = [(case.check, deployed_resource(case), short_scope)];
-                assert!(
-                    recommendations_for_view(&view, &adverse, policy)
-                        .expect("bounded incomplete-scope observation")
-                        .is_empty()
-                );
+                assert!(recommendations_for_view(&view, &adverse, policy)
+                    .expect("bounded incomplete-scope observation")
+                    .is_empty());
             }
         }
 
@@ -962,13 +1144,38 @@ mod tests {
                     current_recommendations(&view, &[(other, current, case.valid)], policy)
                         .is_empty()
                 );
-                assert!(
-                    current_recommendations(&view, &[(case.check, current, case.below)], policy)
-                        .is_empty()
-                );
+                let sibling_evidence = cases(policy)
+                    .into_iter()
+                    .find(|sibling| sibling.check == other)
+                    .expect("other DynamoDB signal case")
+                    .valid;
+                assert!(recommendations_for_view(
+                    &view,
+                    &[(case.check, deployed_resource(&case), sibling_evidence)],
+                    policy,
+                )
+                .expect("bounded cross-signal observation")
+                .is_empty());
+                assert!(current_recommendations(
+                    &view,
+                    &[(case.check, current, case.below)],
+                    policy
+                )
+                .is_empty());
                 let above =
                     current_recommendations(&view, &[(case.check, current, case.above)], policy);
                 assert_eq!(above, accepted);
+                let sibling = cases(policy)
+                    .into_iter()
+                    .find(|sibling| sibling.check != case.check)
+                    .expect("sibling DynamoDB evidence");
+                assert!(recommendations_for_view(
+                    &view,
+                    &[(case.check, deployed_resource(&case), sibling.valid)],
+                    policy,
+                )
+                .expect("bounded wrong-signal evidence")
+                .is_empty());
 
                 let duplicate = current_recommendations(
                     &view,
@@ -1007,10 +1214,12 @@ mod tests {
 
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
-                assert!(
-                    current_recommendations(&view, &[(case.check, current, no_interval)], policy)
-                        .is_empty()
-                );
+                assert!(current_recommendations(
+                    &view,
+                    &[(case.check, current, no_interval)],
+                    policy
+                )
+                .is_empty());
                 assert_eq!(
                     classify(case.check, no_interval, policy),
                     Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -1018,14 +1227,12 @@ mod tests {
 
                 let mut short_interval = case.valid;
                 short_interval.observed_interval_ms = Some(policy.lookback_ms - 1);
-                assert!(
-                    current_recommendations(
-                        &view,
-                        &[(case.check, current, short_interval)],
-                        policy
-                    )
-                    .is_empty()
-                );
+                assert!(current_recommendations(
+                    &view,
+                    &[(case.check, current, short_interval)],
+                    policy
+                )
+                .is_empty());
                 assert_eq!(
                     classify(case.check, short_interval, policy),
                     Classification::NotAssessed(NotAssessedReason::InvalidObservation)
@@ -1033,23 +1240,23 @@ mod tests {
 
                 let mut partial_scope = case.valid;
                 partial_scope.dependency_scope_complete = false;
-                assert!(
-                    current_recommendations(&view, &[(case.check, current, partial_scope)], policy)
-                        .is_empty()
-                );
+                assert!(current_recommendations(
+                    &view,
+                    &[(case.check, current, partial_scope)],
+                    policy
+                )
+                .is_empty());
                 assert_eq!(
                     classify(case.check, partial_scope, policy),
                     Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
                 );
 
-                assert!(
-                    current_recommendations(
-                        &view,
-                        &[(case.check, current, case.counterexample)],
-                        policy
-                    )
-                    .is_empty()
-                );
+                assert!(current_recommendations(
+                    &view,
+                    &[(case.check, current, case.counterexample)],
+                    policy
+                )
+                .is_empty());
                 assert_eq!(
                     classify(case.check, case.counterexample, policy),
                     case.counterexample_decision
@@ -1058,10 +1265,12 @@ mod tests {
                 if case.check == CheckId::UnconsumedStreamRetention {
                     let mut disabled = case.valid;
                     disabled.stream_enabled = Some(false);
-                    assert!(
-                        current_recommendations(&view, &[(case.check, current, disabled)], policy)
-                            .is_empty()
-                    );
+                    assert!(current_recommendations(
+                        &view,
+                        &[(case.check, current, disabled)],
+                        policy
+                    )
+                    .is_empty());
                     assert_eq!(
                         classify(case.check, disabled, policy),
                         Classification::NotEligible
