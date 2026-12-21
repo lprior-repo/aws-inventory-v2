@@ -316,6 +316,13 @@ impl SkuOffer {
         self.product_family.as_deref()
     }
 
+    pub fn service_code(&self) -> Option<&str> {
+        self.dimensions
+            .iter()
+            .find(|(key, _)| key == "servicecode")
+            .map(|(_, value)| value.as_str())
+    }
+
     pub fn dimensions(&self) -> &[(String, String)] {
         &self.dimensions
     }
