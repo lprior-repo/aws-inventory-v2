@@ -962,13 +962,21 @@ fn archive_report_rejects_stale_findings_then_projects_recovery() -> Result<(), 
         storage_class: StorageClass::Standard,
         ..archive_object(500, 120)
     };
+    let rejected = evaluate_ws304(&[archive_object(500, 120), conflicting], &policy, &rates);
     assert_eq!(
-        evaluate_ws304(&[archive_object(500, 120), conflicting], &policy, &rates),
+        rejected,
         Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 7 })
+    );
+    assert!(
+        rejected.is_err(),
+        "a rejected batch has no reportable items"
     );
     assert_eq!(publish_ws304_savings(&accepted), Default::default());
     assert_eq!(log.entries().len(), 2);
-    assert!(project_ws304_report(&view, &safe, &accepted, 8).is_err());
+    assert!(
+        project_ws304_report(&view, &safe, &accepted, 8).is_err(),
+        "items from before the rejected archive batch cannot be projected for its period"
+    );
     drop((view, safe));
 
     let recovered = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
@@ -1034,6 +1042,12 @@ fn rejected_current_observation_cannot_reuse_prior_savings() -> Result<(), Box<d
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(304_2026),
+        ..ProptestConfig::default()
+    })]
+
     #[test]
     fn legacy_rates_never_price_cold_ia(gib in 0i128..10_000, rate in -10i128..10) {
         let policy = Ws304Policy::default_policy();
@@ -1060,5 +1074,88 @@ proptest! {
             PricingEvidenceStatus::Unavailable(
                 PricingUnavailableReason::NoAuthoritativeCatalogQuote));
         prop_assert!(publish_ws304_savings(&items).lines.is_empty());
+    }
+
+    #[test]
+    fn extreme_policy_inputs_match_independent_gates_and_never_publish_savings(
+        quantity_index in 0u8..5,
+        access_index in 0u8..5,
+        retrieval_index in 0u8..5,
+        threshold_index in 0u8..5,
+        lookback_index in 0u8..5,
+        rate_index in 0u8..5,
+    ) {
+        const EXTREMES: [i128; 5] = [i128::MIN, -1, 0, 1, i128::MAX];
+        let quantity = EXTREMES[usize::from(quantity_index)];
+        let access = EXTREMES[usize::from(access_index)];
+        let retrieval = EXTREMES[usize::from(retrieval_index)];
+        let threshold = EXTREMES[usize::from(threshold_index)];
+        let lookback = EXTREMES[usize::from(lookback_index)];
+        let rate = EXTREMES[usize::from(rate_index)];
+        let policy = Ws304Policy {
+            cold_ia_threshold: threshold,
+            archive_break_even_threshold: threshold,
+            cold_ia_lookback_days: lookback,
+            archive_lookback_days: lookback,
+        };
+        let rates = Ws304Rates::resolved(rate, rate);
+        let ia = ObjectEvidence {
+            stored_gib: Some(quantity),
+            last_accessed_days_ago: Some(access),
+            ..ia_object(quantity)
+        };
+        let archive = ObjectEvidence {
+            stored_gib: Some(quantity),
+            last_accessed_days_ago: Some(access),
+            retrieval_cost_month: Some(retrieval),
+            ..archive_object(quantity, retrieval)
+        };
+        let items = evaluate_ws304(&[ia, archive], &policy, &rates)?;
+        prop_assert_eq!(items.len(), 4);
+        prop_assert_eq!(items[0].check, CheckId::ColdIaObjects);
+        prop_assert_eq!(items[1].check, CheckId::ArchiveRetrievalBreakeven);
+        prop_assert_eq!(items[2].check, CheckId::ColdIaObjects);
+        prop_assert_eq!(items[3].check, CheckId::ArchiveRetrievalBreakeven);
+        for (index, item) in items.iter().enumerate() {
+            let (expected_check, expected_subject, class, days, gate, lookback) = match index {
+                0 => (CheckId::ColdIaObjects, 42, StorageClass::StandardIa, access, threshold, lookback),
+                1 => (CheckId::ArchiveRetrievalBreakeven, 42, StorageClass::StandardIa, access, threshold, lookback),
+                2 => (CheckId::ColdIaObjects, 7, StorageClass::DeepArchive, access, threshold, lookback),
+                _ => (CheckId::ArchiveRetrievalBreakeven, 7, StorageClass::DeepArchive, access, threshold, lookback),
+            };
+            prop_assert_eq!(item.check, expected_check);
+            prop_assert_eq!(item.subject_id, expected_subject);
+            let eligible = match expected_check {
+                CheckId::ColdIaObjects => matches!(class, StorageClass::StandardIa | StorageClass::OneZoneIa),
+                CheckId::ArchiveRetrievalBreakeven => matches!(class, StorageClass::GlacierFlexibleRetrieval | StorageClass::DeepArchive),
+            };
+            let expected_classification = if !eligible {
+                Classification::NotEligible
+            } else if days < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if lookback <= 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+            } else if days < lookback {
+                Classification::NotEligible
+            } else if quantity < 0 || (matches!(expected_check, CheckId::ArchiveRetrievalBreakeven) && retrieval < 0) {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if gate < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+            } else {
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
+            };
+            prop_assert_eq!(item.classification(), expected_classification);
+            let expected_pricing = if expected_classification ==
+                Classification::NotAssessed(NotAssessedReason::MissingRate) {
+                PricingEvidenceStatus::Unavailable(
+                    PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+            } else {
+                PricingEvidenceStatus::NotRequired
+            };
+            prop_assert_eq!(item.pricing_evidence(), expected_pricing);
+        }
+        let publication = publish_ws304_savings(&items);
+        prop_assert!(publication.lines.is_empty());
+        prop_assert_eq!(publication.total_monthly_savings, 0);
     }
 }
