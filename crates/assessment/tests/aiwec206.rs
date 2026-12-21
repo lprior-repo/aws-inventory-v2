@@ -1265,7 +1265,7 @@ fn wec206_check_ids_are_stable() {
 #[test]
 fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
 -> Result<(), Box<dyn Error>> {
-    use inventory_assessment::waste::wec206::Wec206IntakeError;
+    use inventory_assessment::waste::wec206::{Wec206IntakeError, recommendation_for_finding};
 
     let key = resource_key("i-0wec206is")?;
     let finding = is_finding(AmountBasis::KnownZero)?;
