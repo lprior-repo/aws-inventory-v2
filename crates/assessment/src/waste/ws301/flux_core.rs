@@ -1,14 +1,15 @@
 //! Pure decision kernels shared by WS301 production and Flux contracts.
 
 pub const BYTES_PER_GIB: i128 = 1_073_741_824;
+const BYTES_PER_GIB_INT: i128 = 1_073_741_824;
 
 #[cfg_attr(flux, flux::sig(fn(bytes: i128{bytes >= 0}) -> i128{v: v == bytes / 1073741824 && v >= 0 && bytes - v * 1073741824 < 1073741824}))]
 pub fn size_gib(bytes: i128) -> i128 {
-    bytes / BYTES_PER_GIB
+    bytes / BYTES_PER_GIB_INT
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(bytes: i128{bytes >= 0}, rate: i128{rate >= 0}) -> Option<i128[(bytes / 1073741824) * rate]>[
+#[cfg_attr(flux, flux::sig(fn(bytes: i128{bytes >= 0}, rate: i128{rate >= 0}) -> Option<i128{v: v == (bytes / 1073741824) * rate}>[
     i128::MIN <= (bytes / 1073741824) * rate
         && (bytes / 1073741824) * rate <= i128::MAX
 ]))]
