@@ -182,10 +182,7 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
     if observation.resource.kind.as_str() != policy.eligible_kind {
         return Ok(None);
     }
-    let threshold = match policy.threshold_minor_units {
-        Some(value) => value,
-        None => 0,
-    };
+    let threshold = policy.threshold_minor_units.unwrap_or_default();
 
     let classification = classify_for_publication(
         observation.check,
@@ -202,10 +199,7 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
         .scope
         .ok_or(PublishError::MissingDependencyScope)?;
     let account = observation.resource.account.as_str().as_bytes();
-    if scope.len() != b"aws/".len() + account.len()
-        || !scope.starts_with(b"aws/")
-        || &scope[b"aws/".len()..] != account
-    {
+    if scope.strip_prefix(b"aws/") != Some(account) {
         return Err(PublishError::DependencyScopeMismatch);
     }
     let (basis, coverage, reason, amount) = economic_effect(classification)?;

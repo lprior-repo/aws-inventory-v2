@@ -361,9 +361,8 @@ fn classify_warm_tier(
     proof! {
         reveal(classify_warm_tier_spec);
     }
-    match ev {
-        WarmTierEvidence::NoColdTransition => return Classification::NotEligible,
-        _ => {}
+    if let WarmTierEvidence::NoColdTransition = ev {
+        return Classification::NotEligible;
     }
     if !flux_core::warm_tier_evidence_is_eligible(true, lookback_days, WARM_TIER_AGE_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationWindow);
@@ -417,14 +416,8 @@ fn classify_warm_tier(
     result == classify_legal_hold_spec(ev, protection),
 ))]
 fn classify_legal_hold(ev: WarmTierEvidence, protection: Protection) -> Classification {
-    let cold_configured = match ev {
-        WarmTierEvidence::ColdConfigured => true,
-        _ => false,
-    };
-    let cleanup_eligible = match protection {
-        Protection::CleanupEligibleLegalHold => true,
-        _ => false,
-    };
+    let cold_configured = matches!(ev, WarmTierEvidence::ColdConfigured);
+    let cleanup_eligible = matches!(protection, Protection::CleanupEligibleLegalHold);
     let blocks_cleanup =
         flux_core::legal_hold_cleanup_exclusion_applies(cold_configured, cleanup_eligible);
     let result = if blocks_cleanup {

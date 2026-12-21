@@ -761,7 +761,7 @@ proptest! {
             prop_assert_eq!(item.evidence_reference, evidence);
             prop_assert_eq!(item.classification, classification);
             prop_assert_eq!(item.amount_basis, AmountBasis::Absent);
-            prop_assert_eq!(item.amount, None);
+            prop_assert_eq!(item.amount.as_deref(), None);
             prop_assert_eq!(item.remediation, None);
         }
         let expected_csv = format!(
