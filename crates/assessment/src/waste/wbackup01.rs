@@ -1648,12 +1648,18 @@ fn into_check_result(ev: &Wbackup01Evidence, publication: PublicationDecision) -
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == policy_source_spec(check)))]
+fn policy_source(check: CheckId) -> &'static str {
+    match check {
+        CheckId::OldManualDbSnapshot => "rds:DescribeDBSnapshots",
+        CheckId::UnreferencedEbsSnapshot => "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_source_matches_spec(check, source@)))]
 fn source_matches(check: CheckId, source: &str) -> bool {
-    match check {
-        CheckId::OldManualDbSnapshot => source == "rds:DescribeDBSnapshots",
-        CheckId::UnreferencedEbsSnapshot => source == EBS_SCOPE_SOURCE,
-    }
+    flux_core::policy_source_matches(policy_source(check), source)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

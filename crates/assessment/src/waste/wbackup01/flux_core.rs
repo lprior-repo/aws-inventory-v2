@@ -71,7 +71,13 @@ pub(super) fn admission_gate(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (expected@ == observed@)))]
-pub(super) fn policy_source_matches(expected: &'static str, observed: &'static str) -> bool {
+pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> bool {
+    expected == observed
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (expected@ == observed@)))]
+pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> bool {
     expected == observed
 }
 
