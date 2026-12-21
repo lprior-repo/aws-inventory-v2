@@ -5,7 +5,7 @@ mod decision;
 
 use decision::{
     CheckId, Classification, NotAssessedReason, PolicySlot, SavingsRate, WorkloadEvidence,
-    WorkloadKind, POLICY_RULES,
+    WorkloadKind,
 };
 use vstd::prelude::*;
 
@@ -46,7 +46,7 @@ proof fn priced_serverless_implies_proven_excess(
     requires
         e.workload_kind == WorkloadKind::ServerlessCluster,
         rate.usd_micros_per_unit == Some(1_000i128),
-        threshold == decision::POLICY_THRESHOLDS[decision::PolicySlot::ServerlessMinimum.index()],
+        threshold == decision::SERVERLESS_POLICY_RULE.threshold,
         e.observed_utilization == some_units(4),
         e.lookback_hours == some_units(744),
         e.configured_capacity == some_units(64),
@@ -73,7 +73,7 @@ proof fn priced_iops_implies_proven_excess(e: WorkloadEvidence, rate: SavingsRat
     requires
         e.workload_kind == WorkloadKind::ProvisionedInstance,
         rate.usd_micros_per_unit == Some(1_000i128),
-        threshold == decision::POLICY_THRESHOLDS[decision::PolicySlot::ProvisionedIops.index()],
+        threshold == decision::PROVISIONED_IOPS_POLICY_RULE.threshold,
         e.observed_utilization == some_units(4),
         e.lookback_hours == some_units(744),
         e.configured_capacity == some_units(64),
@@ -620,8 +620,8 @@ fn exec_witness_policy_table_and_rule_ids() -> (result: bool)
     ensures
         result,
 {
-    let serverless = POLICY_RULES[0];
-    let iops = POLICY_RULES[1];
+    let serverless = decision::SERVERLESS_POLICY_RULE;
+    let iops = decision::PROVISIONED_IOPS_POLICY_RULE;
     assert(serverless.slot == PolicySlot::ServerlessMinimum);
     assert(serverless.check == CheckId::OversizedServerlessMinimum);
     assert(serverless.threshold == PolicySlot::ServerlessMinimum.threshold());
@@ -667,10 +667,22 @@ mod tests {
             PolicySlot::ProvisionedIops.finding_rule_id(),
             b"wrds04.provisioned_iops_headroom"
         );
-        assert_eq!(POLICY_RULES[0].check, PolicySlot::ServerlessMinimum.check());
-        assert_eq!(POLICY_RULES[1].check, PolicySlot::ProvisionedIops.check());
-        assert_eq!(POLICY_RULES[0].threshold, PolicySlot::ServerlessMinimum.threshold());
-        assert_eq!(POLICY_RULES[1].threshold, PolicySlot::ProvisionedIops.threshold());
+        assert_eq!(
+            decision::SERVERLESS_POLICY_RULE.check,
+            PolicySlot::ServerlessMinimum.check()
+        );
+        assert_eq!(
+            decision::PROVISIONED_IOPS_POLICY_RULE.check,
+            PolicySlot::ProvisionedIops.check()
+        );
+        assert_eq!(
+            decision::SERVERLESS_POLICY_RULE.threshold,
+            PolicySlot::ServerlessMinimum.threshold()
+        );
+        assert_eq!(
+            decision::PROVISIONED_IOPS_POLICY_RULE.threshold,
+            PolicySlot::ProvisionedIops.threshold()
+        );
     }
 
 }
@@ -691,7 +703,7 @@ fn exec_witness_large_observed_is_below_threshold() -> (result: Classification)
             deployed_resource_digest: Some([8;32]),
         },
         SavingsRate::unbound(Some(1_500_000)),
-        decision::POLICY_THRESHOLDS[decision::PolicySlot::ServerlessMinimum.index()],
+        decision::SERVERLESS_POLICY_RULE.threshold,
     )
 }
 

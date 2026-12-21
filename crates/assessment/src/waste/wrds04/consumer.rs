@@ -15,7 +15,7 @@ use crate::report::csv::savings::{
 };
 use crate::report::filter::{ReportFilter, ResourceMetadata};
 use crate::report::redaction::{RedactionError, RedactionPolicy, ShareSafeReport, share_view};
-use crate::report::template::Template;
+use crate::report::template::{Template, TemplateError};
 
 use super::{
     CheckId, Classification, NotAssessedReason, RateBinding, SavingsRate, WorkloadEvidence,
@@ -48,6 +48,8 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
     #[error("report composition failed: {0}")]
     ReportComposition(#[from] ComposeError),
+    #[error("report template failed: {0}")]
+    Template(#[from] TemplateError),
     #[error("share-safe report projection failed: {0}")]
     ShareSafe(#[from] RedactionError),
 }
@@ -936,6 +938,7 @@ pub(crate) mod consumer_tests {
                 },
             }],
         )?;
+        assert_eq!(output.presentation().sections().len(), 1);
         assert!(
             output
                 .presentation()
