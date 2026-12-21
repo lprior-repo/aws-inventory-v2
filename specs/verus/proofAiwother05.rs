@@ -18,8 +18,13 @@ spec fn dms_ev(days: i128, qty: i128) -> OtherEvidence {
     }
 }
 
-spec fn dms_rate(unit: i128) -> UnitRate {
+/// Abstract classifier input only; this is not an AWS offer or price-index witness.
+spec fn dms_rate_model(unit: i128) -> UnitRate {
     UnitRate { check: CheckId::UnusedDmsInstance, per_unit: Some(unit), quote_valid: true }
+}
+
+spec fn dms_rate_without_quote(unit: i128) -> UnitRate {
+    UnitRate { check: CheckId::UnusedDmsInstance, per_unit: Some(unit), quote_valid: false }
 }
 
 spec fn pipeline_ev(days: i128) -> OtherEvidence {
@@ -37,11 +42,19 @@ spec fn pipeline_rate_unresolved() -> UnitRate {
     UnitRate { check: CheckId::StaleCodepipeline, per_unit: None, quote_valid: false }
 }
 
-/// Indexed DMS unit price is represented in USD micros: 24 monthly instance-
-/// hours at 100 micros/hour proves $0.0024, above the $0.0001 threshold.
-proof fn witness_dms_priced() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 24), dms_rate(100))
+/// The abstract classifier prices only after receiving a positive rate marked
+/// quote-valid. This proves the classifier transition, not AWS offer authority;
+/// the indexed resolver and its exact authority are exercised in the public
+/// `evaluate_quoted` consumer tests.
+proof fn witness_dms_priced_classifier_model() {
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 24), dms_rate_model(100))
         == Classification::Priced { monthly_savings: 2400 });
+}
+
+/// A caller-side scalar without a validated quote cannot become savings.
+proof fn witness_dms_scalar_without_quote_unpriced() {
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 24), dms_rate_without_quote(100))
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
 /// CodePipeline has no supported pipeline-month price in the indexed units;
@@ -55,24 +68,23 @@ proof fn witness_pipeline_unpriced() {
 /// unused; the otherwise stale facts do not produce savings.
 proof fn witness_dms_missing_dependency_scope() {
     let ev = OtherEvidence { dependents: None, ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotAssessed(
-        NotAssessedReason::MissingDependencyScope,
-    ));
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
 }
 
 /// Missing last-activity observation does not establish a stale DMS
 /// instance, even when dependency scope is observed empty.
 proof fn witness_dms_missing_observation() {
     let ev = OtherEvidence { last_activity_days_ago: None, ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotAssessed(
-        NotAssessedReason::MissingObservation,
-    ));
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotAssessed(NotAssessedReason::MissingObservation));
 }
 
 /// A DMS instance with a dependent replication task is not unused.
 proof fn witness_dms_active_not_eligible() {
     let ev = OtherEvidence { dependents: Some(1), ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotEligible);
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotEligible);
 }
 
 /// Missing execution-history scope is unknown, not proof of zero runs or
@@ -131,29 +143,29 @@ proof fn witness_threshold_boundary() {
 /// proves the claim: Blocked, never Priced.
 proof fn witness_protection_blocked() {
     let ev = OtherEvidence { protection: Protection::RetentionHold, ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::Blocked(
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12)) == Classification::Blocked(
         Protection::RetentionHold,
     ));
 }
 
 /// 11 units at 12/hour = 132 >= 100 flags; 8 units = 96 < 100 does not.
 proof fn witness_below_threshold() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 8), dms_rate(12))
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 8), dms_rate_model(12))
         == Classification::BelowThreshold { monthly_cost: 96 });
 }
 
 /// A negative dependent count is InvalidQuantity, never a zero scope.
 proof fn witness_negative_scope_invalid() {
     let ev = OtherEvidence { dependents: Some(-1i128), ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotAssessed(
-        NotAssessedReason::InvalidQuantity,
-    ));
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 /// One dependent task excludes the instance: NotEligible, not priced.
 proof fn witness_dependent_not_eligible() {
     let ev = OtherEvidence { dependents: Some(1), ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotEligible);
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotEligible);
 }
 
 /// A rate resolved for another ID is not joined: MissingRate, and the
@@ -166,7 +178,7 @@ proof fn witness_wrong_rate_id_missing() {
 /// A zero rate yields zero cost: BelowThreshold(0), never a fabricated
 /// savings claim from the zero.
 proof fn witness_zero_rate_zero_cost() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(400, 24), dms_rate(0))
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(400, 24), dms_rate_model(0))
         == Classification::BelowThreshold { monthly_cost: 0 });
 }
 
@@ -174,28 +186,27 @@ proof fn witness_zero_rate_zero_cost() {
 /// scope gate fires before the observation gate.
 proof fn witness_missing_scope_reported() {
     let ev = OtherEvidence { dependents: None, ..dms_ev(400, 24) };
-    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate(12)) == Classification::NotAssessed(
-        NotAssessedReason::MissingDependencyScope,
-    ));
+    assert(classify(CheckId::UnusedDmsInstance, ev, dms_rate_model(12))
+        == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
 }
 
 /// Activity inside the lookback excludes the subject even with proven
 /// zero scope and a positive rate.
 proof fn witness_active_within_lookback_not_eligible() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(30, 24), dms_rate(12))
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(30, 24), dms_rate_model(12))
         == Classification::NotEligible);
 }
 
 /// The executable classifier preserves checked multiplication overflow as
 /// unknown evidence instead of wrapping it into a savings claim.
 proof fn witness_pricing_overflow_not_assessed() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, i128::MAX), dms_rate(2))
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, i128::MAX), dms_rate_model(2))
         == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
 }
 
 /// A negative unit price is rejected before any savings can be reported.
 proof fn witness_negative_rate_not_assessed() {
-    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 24), dms_rate(-1))
+    assert(classify(CheckId::UnusedDmsInstance, dms_ev(31, 24), dms_rate_model(-1))
         == Classification::NotAssessed(NotAssessedReason::InvalidRate));
 }
 
