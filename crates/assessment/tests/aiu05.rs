@@ -481,11 +481,11 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         )
     );
     publication.replace(&graph, &unowned_query)?;
-    let unowned = publication.get().ok_or("unowned view missing")?;
+    let unowned = publication.get().ok_or("unowned view missing")?.clone();
     assert_eq!(unowned.status(), InheritedOwnershipStatus::Unowned);
     assert!(unowned.owner().is_none());
     let unowned_binding =
-        OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
+        OwnershipCoverageBinding::from_group(&service, service_group, true, Some(&unowned))?;
     let unowned_composed = compose_report_with_ownership(
         &report_view,
         &inventory_template,
@@ -564,7 +564,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         Some(&accepted),
         Some(&conflict),
         Some(&unknown),
-        Some(unowned),
+        Some(&unowned),
         Some(&not_assigned),
     ];
     let mut generated_assets = Vec::new();
@@ -799,7 +799,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         assert_eq!(empty.total.rate(class), None);
     }
     let mismatched =
-        OwnershipCoverageBinding::from_group(&owner_resource, service_group, true, Some(unowned));
+        OwnershipCoverageBinding::from_group(&owner_resource, service_group, true, Some(&unowned));
     assert!(matches!(
         mismatched,
         Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ResourceOutsideServiceGroup)
