@@ -1051,6 +1051,27 @@ fn public_consumer_repeats_then_recovers_without_stale_success() {
             observation.evidence_id.as_deref().unwrap()
         );
 
+        let mut missing_scope = observation.clone();
+        missing_scope.dependency_scope = None;
+        let scope_rejected = assess(&missing_scope, caller_rate());
+        assert_eq!(scope_rejected.check, observation.check);
+        assert_eq!(
+            scope_rejected.decision,
+            Decision::Unknown(MissingDependencyScope)
+        );
+        assert!(scope_rejected.item.is_none());
+        assert_eq!(scope_rejected.decision.priced_amount(), None);
+
+        let after_scope_recovery = assess(&observation, caller_rate());
+        assert_eq!(after_scope_recovery, first);
+        assert_eq!(
+            after_scope_recovery
+                .item
+                .as_ref()
+                .and_then(WasteItem::amount),
+            None
+        );
+
         let mut rejected = observation.clone();
         rejected.interval = None;
         let unknown = assess(&rejected, caller_rate());
