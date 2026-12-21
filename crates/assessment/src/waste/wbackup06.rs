@@ -1,6 +1,6 @@
 //! Table-driven AWS Backup waste policies for temporary migration backups and
 //! expired AMI archives. Classification is pure; missing evidence remains
-//! unknown, and pricing requires a proven stored-GiB quantity and resolved rate.
+//! unknown, and neither policy has a typed authoritative price source yet.
 
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -49,10 +49,10 @@ pub struct BackupEvidence {
     pub stored_gib: Option<i128>,
     /// Continuous observation interval in days.
     pub observed_days: Option<i128>,
-    /// Resolved rate in minor currency units per GiB-month. This value is not
-    /// independently authoritative until bound to a production price source.
+    /// Candidate rate in minor currency units per GiB-month; no Backup source
+    /// binding establishes it as authoritative for pricing.
     pub rate_per_gib_month: Option<i128>,
-    /// ISO currency carried by the candidate rate, not a price-source binding.
+    /// Candidate rate currency metadata; it is not a typed price-source binding.
     pub rate_currency: Option<[u8; 3]>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +63,6 @@ pub enum NotAssessedReason {
     InsufficientLookback,
     InvalidQuantity,
     InvalidRate,
-    UnknownCurrency,
     ArithmeticOverflow,
     ConflictingEvidence,
 }
@@ -84,7 +83,7 @@ pub enum Classification {
 }
 
 /// Policy metadata exposed as a fixed, stable table. Threshold is minimum
-/// evidence age; quantities price only on observed stored GiB-month.
+/// evidence age; backup quantities remain unpriced without a typed rate binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub struct Policy {
@@ -111,22 +110,15 @@ macro_rules! backup_policy_table {
 
 backup_policy_table! {
     pub const POLICIES: [Policy; 2] = [
-        Policy { id: CheckId::TemporaryMigrationBackup, kind: BackupKind::EbsSnapshot, aws_source: "EC2 EBS snapshots and migration-purpose tag/plan", unit: "GiB-month", age_threshold_days: 30, lookback_days: 30, evidence_signal: "migration-purpose=true, migration-completed=true, age >= 30 days", exclusions: "live dependency; incomplete or unknown migration status", remediation: "verify migration completion, then review snapshot for deletion" },
-        Policy { id: CheckId::ExpiredAmiArchive, kind: BackupKind::AmiArchive, aws_source: "EC2 archived AMI lifecycle and associated EBS snapshot size", unit: "GiB-month", age_threshold_days: 90, lookback_days: 30, evidence_signal: "archive-expired=true and age >= 90 days", exclusions: "live dependency; retention, legal hold or protection active", remediation: "verify recovery and dependency scope, then review archived AMI for deletion" },
+        Policy { id: CheckId::TemporaryMigrationBackup, kind: BackupKind::EbsSnapshot, aws_source: "EC2 EBS snapshots and migration-purpose tag/plan", unit: "unpriced: missing typed USD/GiB-month price source", age_threshold_days: 30, lookback_days: 30, evidence_signal: "migration-purpose=true, migration-completed=true, age >= 30 days", exclusions: "live dependency; incomplete or unknown migration status", remediation: "verify migration completion, then review snapshot for deletion" },
+        Policy { id: CheckId::ExpiredAmiArchive, kind: BackupKind::AmiArchive, aws_source: "EC2 archived AMI lifecycle and associated EBS snapshot size", unit: "unpriced: missing typed USD/GiB-month price source", age_threshold_days: 90, lookback_days: 30, evidence_signal: "archive-expired=true and age >= 90 days", exclusions: "live dependency; retention, legal hold or protection active", remediation: "verify recovery and dependency scope, then review archived AMI for deletion" },
     ];
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn threshold_classification_spec(monthly_cost: i128, threshold: i128) -> Classification {
-        if monthly_cost > 0 && monthly_cost >= threshold {
-            Classification::Priced { monthly_savings: monthly_cost }
-        } else {
-            Classification::BelowThreshold { monthly_cost }
-        }
-    }
 
-    pub open spec fn classify_spec(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i128) -> Classification {
+    pub open spec fn classify_spec(check: CheckId, ev: BackupEvidence, _threshold: i128, lookback: i128) -> Classification {
         if ev.recovery_point_id.is_none() || ev.kind.is_none() || ev.scope_id.is_none()
             || ev.dependent_resource_present.is_none() || ev.protection_or_retention_active.is_none() || ev.age_days.is_none()
             || ev.stored_gib.is_none() || ev.observed_days.is_none()
@@ -140,7 +132,7 @@ verus! {
             let gib = match ev.stored_gib { Some(value) => value, None => 0 };
             let days = match ev.observed_days { Some(value) => value, None => 0 };
             let rate = match ev.rate_per_gib_month { Some(value) => value, None => 0 };
-            if lookback < 0 || age < 0 || gib < 0 || days < 0 {
+            if age < 0 || gib < 0 || days < 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if rate < 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -163,10 +155,6 @@ verus! {
                         Classification::Excluded(ExclusionReason::DependencyPresent)
                     } else if ev.protection_or_retention_active == Some(true) {
                         Classification::Excluded(ExclusionReason::ProtectionOrRetentionActive)
-                    } else if ev.rate_currency.is_some()
-                        && ev.rate_currency != Some([b'U', b'S', b'D'])
-                    {
-                        Classification::NotAssessed(NotAssessedReason::UnknownCurrency)
                     } else {
                         Classification::NotAssessed(NotAssessedReason::MissingPrice)
                     }
@@ -174,34 +162,14 @@ verus! {
             }
         }
     }
-
-    pub open spec fn either_side(cost: i128, threshold: i128) -> bool {
-        match threshold_classification_spec(cost, threshold) {
-            Classification::Priced { monthly_savings } => monthly_savings == cost && cost > 0 && cost >= threshold,
-            Classification::BelowThreshold { monthly_cost } => monthly_cost == cost && (cost <= 0 || cost < threshold),
-            _ => false,
-        }
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(monthly_cost, threshold)))]
-pub fn threshold_classification(monthly_cost: i128, threshold: i128) -> Classification {
-    if monthly_cost > 0 && monthly_cost >= threshold {
-        Classification::Priced {
-            monthly_savings: monthly_cost,
-        }
-    } else {
-        Classification::BelowThreshold { monthly_cost }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, threshold, lookback)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, _threshold, lookback)))]
 pub fn classify(
     check: CheckId,
     ev: BackupEvidence,
-    threshold: i128,
+    _threshold: i128,
     lookback: i128,
 ) -> Classification {
     if ev.recovery_point_id.is_none()
@@ -237,7 +205,7 @@ pub fn classify(
         Some(value) => value,
         None => 0,
     };
-    if lookback < 0 || age < 0 || gib < 0 || days < 0 {
+    if age < 0 || gib < 0 || days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if rate < 0 {
@@ -272,12 +240,8 @@ pub fn classify(
     if ev.protection_or_retention_active == Some(true) {
         return Classification::Excluded(ExclusionReason::ProtectionOrRetentionActive);
     }
-    if ev.rate_currency.is_some() && ev.rate_currency != Some([b'U', b'S', b'D']) {
-        return Classification::NotAssessed(NotAssessedReason::UnknownCurrency);
-    }
-    // Backup has no authoritative price-source binding in the deployed inputs.
-    // A bare rate and caller-supplied currency cannot substantiate USD savings.
-    let _ = (gib, rate, threshold);
+    // Neither the candidate quantity nor its rate has a typed AWS price binding.
+    let _ = (gib, rate, _threshold);
     Classification::NotAssessed(NotAssessedReason::MissingPrice)
 }
 
@@ -428,8 +392,8 @@ fn priced_from_evidence(
 }
 
 /// Project a proven priced component through the existing public savings input.
-/// Rates must carry an explicit USD currency from the resolved-price source;
-/// thresholds are USD cents and the public amount is formatted as decimal USD.
+/// No Backup price-source binding currently exists; thresholds and emitted USD
+/// amounts cannot be inferred from candidate numeric rates.
 #[cfg(not(inventory_verus))]
 pub fn priced_recommendation<'a>(
     check: CheckId,
@@ -673,7 +637,8 @@ mod tests {
             POLICIES.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
             CheckId::ALL.map(|id| id.as_str())
         );
-        assert!(POLICIES.iter().all(|p| p.unit == "GiB-month"
+        assert!(POLICIES.iter().all(|p| p.unit
+            == "unpriced: missing typed USD/GiB-month price source"
             && p.lookback_days == LOOKBACK
             && p.age_threshold_days > 0
             && !p.aws_source.is_empty()
@@ -688,14 +653,20 @@ mod tests {
             (CheckId::ExpiredAmiArchive, archive(2)),
         ] {
             let finding = match check {
-                CheckId::TemporaryMigrationBackup =>
-                    assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup,
-                CheckId::ExpiredAmiArchive => assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive,
+                CheckId::TemporaryMigrationBackup => {
+                    assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup
+                }
+                CheckId::ExpiredAmiArchive => {
+                    assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive
+                }
             };
-            assert!(matches!(finding, Finding::Unknown {
-                reason: NotAssessedReason::MissingPrice,
-                ..
-            }));
+            assert!(matches!(
+                finding,
+                Finding::Unknown {
+                    reason: NotAssessedReason::MissingPrice,
+                    ..
+                }
+            ));
             assert_eq!(priced_component(&finding), None);
         }
     }
@@ -809,25 +780,32 @@ mod tests {
         ));
     }
     #[test]
-    fn non_usd_rate_currency_is_unknown_and_unpriced() {
+    fn bare_foreign_currency_metadata_does_not_create_price_authority() {
         for (check, mut evidence) in [
             (CheckId::TemporaryMigrationBackup, migration(45)),
             (CheckId::ExpiredAmiArchive, archive(46)),
         ] {
             evidence.rate_currency = Some([b'E', b'U', b'R']);
             let finding = match check {
-                CheckId::TemporaryMigrationBackup => assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup,
-                CheckId::ExpiredAmiArchive => assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive,
+                CheckId::TemporaryMigrationBackup => {
+                    assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup
+                }
+                CheckId::ExpiredAmiArchive => {
+                    assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive
+                }
             };
-            assert!(matches!(finding, Finding::Unknown {
-                reason: NotAssessedReason::UnknownCurrency,
-                ..
-            }));
+            assert!(matches!(
+                finding,
+                Finding::Unknown {
+                    reason: NotAssessedReason::MissingPrice,
+                    ..
+                }
+            ));
             assert_eq!(priced_component(&finding), None);
         }
     }
     #[test]
-    fn negative_rate_is_invalid_not_below_threshold() {
+    fn negative_rate_is_invalid() {
         let mut ev = archive(44);
         ev.rate_per_gib_month = Some(-1);
         assert!(matches!(
@@ -882,17 +860,7 @@ mod tests {
         );
     }
     #[test]
-    fn exact_threshold_either_side_and_invalid_values() {
-        assert_eq!(
-            threshold_classification(100, 100),
-            Classification::Priced {
-                monthly_savings: 100
-            }
-        );
-        assert_eq!(
-            threshold_classification(99, 100),
-            Classification::BelowThreshold { monthly_cost: 99 }
-        );
+    fn age_thresholds_and_invalid_values() {
         for (check, valid) in [
             (CheckId::TemporaryMigrationBackup, migration(8)),
             (CheckId::ExpiredAmiArchive, archive(8)),
@@ -901,18 +869,18 @@ mod tests {
                 CheckId::TemporaryMigrationBackup => POLICIES[0],
                 CheckId::ExpiredAmiArchive => POLICIES[1],
             };
-            let mut at_cost_threshold = valid;
-            at_cost_threshold.stored_gib = Some(4);
-            at_cost_threshold.rate_per_gib_month = Some(25);
+            let mut candidate_amount = valid;
+            candidate_amount.stored_gib = Some(4);
+            candidate_amount.rate_per_gib_month = Some(25);
             assert_eq!(
-                classify(check, at_cost_threshold, THRESHOLD, LOOKBACK),
+                classify(check, candidate_amount, THRESHOLD, LOOKBACK),
                 Classification::NotAssessed(NotAssessedReason::MissingPrice)
             );
-            let mut below_cost_threshold = valid;
-            below_cost_threshold.stored_gib = Some(99);
-            below_cost_threshold.rate_per_gib_month = Some(1);
+            let mut high_candidate_rate = valid;
+            high_candidate_rate.stored_gib = Some(1);
+            high_candidate_rate.rate_per_gib_month = Some(100_001);
             assert_eq!(
-                classify(check, below_cost_threshold, THRESHOLD, LOOKBACK),
+                classify(check, high_candidate_rate, THRESHOLD, LOOKBACK),
                 Classification::NotAssessed(NotAssessedReason::MissingPrice)
             );
             let mut at_age_threshold = valid;
@@ -965,10 +933,13 @@ mod tests {
                 CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
             };
             assert_eq!(priced_component(&finding), None);
-            assert!(matches!(finding, Finding::Unknown {
-                reason: NotAssessedReason::MissingPrice,
-                ..
-            }));
+            assert!(matches!(
+                finding,
+                Finding::Unknown {
+                    reason: NotAssessedReason::MissingPrice,
+                    ..
+                }
+            ));
             assert_eq!(
                 assessment
                     .all()
@@ -1005,10 +976,13 @@ mod tests {
                 CheckId::ExpiredAmiArchive => recovered.expired_ami_archive,
             };
             assert_eq!(priced_component(&recovered_finding), None);
-            assert!(matches!(recovered_finding, Finding::Unknown {
-                reason: NotAssessedReason::MissingPrice,
-                ..
-            }));
+            assert!(matches!(
+                recovered_finding,
+                Finding::Unknown {
+                    reason: NotAssessedReason::MissingPrice,
+                    ..
+                }
+            ));
         }
     }
 
@@ -1080,14 +1054,13 @@ mod tests {
         scope_eight.scope_id = Some(8);
         let results = consume_subjects(&[scope_seven, scope_eight], THRESHOLD, LOOKBACK);
         assert_eq!(results.len(), 2);
-        assert!(
-            results
-                .iter()
-                .all(|a| matches!(a.expired_ami_archive, Finding::Unknown {
+        assert!(results.iter().all(|a| matches!(
+            a.expired_ami_archive,
+            Finding::Unknown {
                 reason: NotAssessedReason::MissingPrice,
                 ..
-            }))
-        );
+            }
+        )));
         assert!(
             results
                 .iter()

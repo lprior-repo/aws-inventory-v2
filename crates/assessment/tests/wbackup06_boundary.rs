@@ -7,13 +7,13 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup06::{
     BackupEvidence, BackupKind, CheckId, Classification, Finding, NotAssessedReason,
     consume_savings_csv, consume_subjects, priced_component,
 };
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;
@@ -59,10 +59,7 @@ fn safe_report<'a>(view: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box
 fn backup_report_finding(
     check: CheckId,
     evidence: BackupEvidence,
-) -> Result<(
-    inventory_assessment::evidence::fact::Finding,
-    ResourceKey,
-), Box<dyn Error>> {
+) -> Result<(inventory_assessment::evidence::fact::Finding, ResourceKey), Box<dyn Error>> {
     const SOURCE: &[u8] = b"aws-backup/recovery-points";
     let point = evidence.recovery_point_id.ok_or("missing recovery point")?;
     let scope_id = evidence.scope_id.ok_or("missing recovery scope")?;
@@ -78,8 +75,8 @@ fn backup_report_finding(
             inventory_assessment::evidence::fact::Eligibility::Eligible,
             scope.as_bytes(),
         )?,
-        inventory_assessment::evidence::fact::CoverageClass::NoCoverage,
-        inventory_assessment::evidence::fact::ReasonCode::FieldAbsent,
+        inventory_assessment::evidence::fact::CoverageClass::Fresh,
+        inventory_assessment::evidence::fact::ReasonCode::None,
         1_735_689_600_000,
         0,
         inventory_assessment::evidence::fact::AmountBasis::Absent,
@@ -95,13 +92,6 @@ fn backup_report_finding(
         envelope,
     )?;
     Ok((finding, key))
-}
-
-fn evidence_for(check: CheckId, id: u64) -> BackupEvidence {
-    match check {
-        CheckId::TemporaryMigrationBackup => migration(id),
-        CheckId::ExpiredAmiArchive => archive(id),
-    }
 }
 
 #[test]
@@ -138,10 +128,12 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             report_finding.evidence_source(),
         )];
         let source_links = [(&key, report_finding.evidence_source())];
-        let bindings = [inventory_assessment::evidence::view::FindingResourceBinding::new(
-            &report_finding,
-            &key,
-        )];
+        let bindings = [
+            inventory_assessment::evidence::view::FindingResourceBinding::new(
+                &report_finding,
+                &key,
+            ),
+        ];
         let mut builder = ViewBuilder::new();
         builder.add_section_with_finding_resources(
             SectionInput {
@@ -167,26 +159,121 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         )?;
         let report = builder.finish();
         let report_safe = safe_report(&report)?;
-        let report_rows = [report_finding];
         assert_eq!(
             report.findings().count(),
             1,
             "the deployed recovery-point report fixture publishes one subject",
         );
-        assert_eq!(report.findings().next().unwrap().amount_basis(),
-            inventory_assessment::evidence::fact::AmountBasis::Absent);
+        let report_finding_view = report.findings().next().ok_or("report has one finding")?;
         assert_eq!(
-            consume_savings_csv(&[evidence], &report, &report_safe, THRESHOLD, LOOKBACK, "USD")?,
+            report_finding_view.amount_basis(),
+            inventory_assessment::evidence::fact::AmountBasis::Absent
+        );
+        assert_eq!(
+            consume_savings_csv(
+                &[evidence],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
             SAVINGS_CSV_HEADER,
             "deployed report fixture carries no authoritative Backup price",
         );
+        let mut foreign_currency = evidence;
+        foreign_currency.rate_currency = Some(*b"EUR");
+        assert_eq!(
+            consume_savings_csv(
+                &[foreign_currency],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+            "bare EUR metadata must not be mislabeled as USD savings",
+        );
+        let mut missing_scope = evidence;
+        missing_scope.scope_id = None;
+        let missing_scope_assessment = consume_subjects(&[missing_scope], THRESHOLD, LOOKBACK);
+        let missing_scope_finding = match check {
+            CheckId::TemporaryMigrationBackup => {
+                missing_scope_assessment[0].temporary_migration_backup
+            }
+            CheckId::ExpiredAmiArchive => missing_scope_assessment[0].expired_ami_archive,
+        };
+        assert!(matches!(
+            missing_scope_finding,
+            Finding::Unknown {
+                recovery_point_id: Some(_),
+                scope_id: None,
+                reason: NotAssessedReason::MissingEvidence,
+                ..
+            }
+        ));
+        assert_eq!(
+            consume_savings_csv(
+                &[missing_scope],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+            "missing scope must be rejected by the public consumer",
+        );
+        assert_eq!(
+            consume_savings_csv(
+                &[evidence],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
+            SAVINGS_CSV_HEADER,
+            "valid observation after missing-scope rejection must recover without fabricating savings",
+        );
+        let conflict = [
+            evidence,
+            BackupEvidence {
+                stored_gib: Some(499),
+                ..evidence
+            },
+        ];
+        let conflict_assessment = consume_subjects(&conflict, THRESHOLD, LOOKBACK);
+        let conflict_finding = match check {
+            CheckId::TemporaryMigrationBackup => conflict_assessment[0].temporary_migration_backup,
+            CheckId::ExpiredAmiArchive => conflict_assessment[0].expired_ami_archive,
+        };
+        assert!(matches!(
+            conflict_finding,
+            Finding::Unknown {
+                reason: NotAssessedReason::ConflictingEvidence,
+                ..
+            }
+        ));
+        assert_eq!(
+            consume_savings_csv(&conflict, &report, &report_safe, THRESHOLD, LOOKBACK, "USD")?,
+            SAVINGS_CSV_HEADER,
+            "conflicting duplicate observations must not publish savings",
+        );
         let duplicate_rows = [evidence, evidence];
         assert_eq!(
-            consume_savings_csv(&duplicate_rows, &report, &report_safe, THRESHOLD, LOOKBACK, "USD")?,
+            consume_savings_csv(
+                &duplicate_rows,
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
             SAVINGS_CSV_HEADER,
             "duplicate deployed evidence cannot publish duplicate savings",
         );
-        let _ = report_rows;
         assert_eq!(
             consume_savings_csv(&[evidence], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
@@ -237,8 +324,12 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             CheckId::TemporaryMigrationBackup => adverse_assessment[0].temporary_migration_backup,
             CheckId::ExpiredAmiArchive => adverse_assessment[0].expired_ami_archive,
         };
-        assert!(matches!(adverse_finding,
-            Finding::Match { outcome: Classification::Excluded(_), .. }
+        assert!(matches!(
+            adverse_finding,
+            Finding::Match {
+                outcome: Classification::Excluded(_),
+                ..
+            }
         ));
         assert_eq!(
             consume_savings_csv(&[adverse], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
@@ -258,14 +349,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         let recovery_rows = [evidence, evidence];
         assert_eq!(
-            consume_savings_csv(
-                &recovery_rows,
-                &view,
-                &safe,
-                THRESHOLD,
-                LOOKBACK,
-                "USD",
-            )?,
+            consume_savings_csv(&recovery_rows, &view, &safe, THRESHOLD, LOOKBACK, "USD",)?,
             SAVINGS_CSV_HEADER,
             "{} duplicate valid evidence after rejection remains unpriced",
             check.as_str(),
@@ -275,7 +359,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
 }
 
 #[test]
-fn missing_evidence_and_non_usd_rates_are_unpriced_at_the_batch_boundary()
+fn missing_evidence_and_unbound_foreign_currency_stays_unpriced_at_the_batch_boundary()
 -> Result<(), Box<dyn Error>> {
     let view = ViewBuilder::new().finish();
     let safe = safe_report(&view)?;
@@ -287,10 +371,13 @@ fn missing_evidence_and_non_usd_rates_are_unpriced_at_the_batch_boundary()
             CheckId::TemporaryMigrationBackup => findings[0].temporary_migration_backup,
             CheckId::ExpiredAmiArchive => findings[0].expired_ami_archive,
         };
-        assert!(matches!(finding, Finding::Unknown {
-            reason: NotAssessedReason::MissingEvidence,
-            ..
-        }));
+        assert!(matches!(
+            finding,
+            Finding::Unknown {
+                reason: NotAssessedReason::MissingEvidence,
+                ..
+            }
+        ));
         assert_eq!(priced_component(&finding), None);
         assert_eq!(
             consume_savings_csv(&[missing], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
@@ -304,10 +391,13 @@ fn missing_evidence_and_non_usd_rates_are_unpriced_at_the_batch_boundary()
             CheckId::TemporaryMigrationBackup => findings[0].temporary_migration_backup,
             CheckId::ExpiredAmiArchive => findings[0].expired_ami_archive,
         };
-        assert!(matches!(finding, Finding::Unknown {
-            reason: NotAssessedReason::UnknownCurrency,
-            ..
-        }));
+        assert!(matches!(
+            finding,
+            Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }
+        ));
         assert_eq!(priced_component(&finding), None);
         assert_eq!(
             consume_savings_csv(&[foreign], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
