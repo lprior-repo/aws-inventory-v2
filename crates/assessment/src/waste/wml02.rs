@@ -525,6 +525,36 @@ mod tests {
     }
 
     #[test]
+    fn bedrock_threshold_equality_and_adjacent_values_keep_exact_check_id() {
+        let check = CheckId::UnusedProvisionedBedrockThroughput;
+        for (spend, expected, published) in [
+            (99, Classification::BelowThreshold { delta: 99 }, None),
+            (
+                100,
+                Classification::Priced {
+                    monthly_savings: 100,
+                },
+                Some(100),
+            ),
+            (
+                101,
+                Classification::Priced {
+                    monthly_savings: 101,
+                },
+                Some(101),
+            ),
+        ] {
+            let evidence = bedrock(spend, Some(0));
+            assert_eq!(classify(check, evidence, THRESHOLD), expected);
+
+            let assessment = assess_batch(&[(check, evidence)], THRESHOLD);
+            assert_eq!(assessment.items(), &[(check, expected)]);
+            let expected_publication = published.map(|amount| (check, amount));
+            assert_eq!(assessment.publication(), expected_publication.as_slice());
+        }
+    }
+
+    #[test]
     fn threshold_one_below_does_not_flag() {
         assert_eq!(
             classify(CheckId::InactiveNotebook, notebook(99, Some(0)), THRESHOLD),
