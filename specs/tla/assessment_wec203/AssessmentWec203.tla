@@ -298,7 +298,7 @@ DuplicateEvidenceOneItemPerID ==
     /\ (Scenario = "edge" /\ phase = "accepted" => Len(Calls) = 6
         /\ Calls[3] = Calls[4] /\ Len(seen) = 5 /\ Len(staged) = 5
         /\ Len(history) = 5
-        /\\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
+        /\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
                        Result(BurstCallerQuote), Result(LegacyProtected),
                        Result(BurstableRetained)>>)
     /\ (Scenario = "conflict" /\ phase = "rejected" =>
