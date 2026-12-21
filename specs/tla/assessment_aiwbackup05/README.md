@@ -36,6 +36,6 @@ registered check ID; `priced_component` projects the priced monthly savings;
 
 - `*.safety.cfg` — all invariants, exhaustive over the bounded fixtures.
 - `*.expect-violation.cfg` — same plus `NotReached*` witness negation for the
-  happy (excluded + priced 12500), failure (valid then missing-scope unknown)
+  happy (excluded + priced 12500), failure (valid then missing-scope redacted)
   and edge (at/below threshold plus retention exclusion) witnesses.
 - `witnesses.tsv` records expected TLC exit 12 for each witness config.

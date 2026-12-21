@@ -203,6 +203,11 @@ pub enum SavingsProjectionError {
         error("savings recommendation has no exact finding evidence in the share-safe report")
     )]
     UnboundEvidence,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("duplicate savings recommendation for one finding and evidence period")
+    )]
+    DuplicateRecommendation,
     #[cfg_attr(not(inventory_verus), error("CSV field encoding failed: {0}"))]
     Field(#[cfg_attr(not(inventory_verus), source)] crate::report::csv::field::FieldError),
     #[cfg_attr(
@@ -356,7 +361,13 @@ where
         .try_reserve_exact(recommendations.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
-    for recommendation in recommendations {
+    for (index, recommendation) in recommendations.iter().enumerate() {
+        if recommendations[..index]
+            .iter()
+            .any(|prior| prior.finding_id() == recommendation.finding_id())
+        {
+            return Err(SavingsProjectionError::DuplicateRecommendation);
+        }
         let (finding_index, finding) = matching_view_finding(view, recommendation)
             .ok_or(SavingsProjectionError::UnboundEvidence)?;
         let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
