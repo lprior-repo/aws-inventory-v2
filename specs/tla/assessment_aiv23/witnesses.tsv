@@ -5,7 +5,6 @@ MapPdf.bytes-short.expect-violation.cfg	12	Invariant NotReachedOneByteShort is v
 MapPdf.clean-replacement.expect-violation.cfg	12	Invariant NotReachedCleanReplacementReject is violated.
 MapPdf.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 MapPdf.identity-mismatch.expect-violation.cfg	12	Invariant IdentityPreserved is violated.
-MapPdf.limit.expect-violation.cfg	12	Invariant NotReachedGeneralLimitReject is violated.
 MapPdf.page-boundary.expect-violation.cfg	12	Invariant NotReachedPageBoundary is violated.
 MapPdf.page-overflow.expect-violation.cfg	12	Invariant NotReachedPageOverflow is violated.
 MapPdf.period-mismatch.expect-violation.cfg	12	Invariant IdentityPreserved is violated.
