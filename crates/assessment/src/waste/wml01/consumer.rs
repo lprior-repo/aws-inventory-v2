@@ -394,6 +394,34 @@ mod tests {
             deployed_instances: Some(3),
             ..evidence
         };
+        let oversized_rejected = EndpointEvidence {
+            invocations_per_minute: Some(11),
+            ..oversized_evidence
+        };
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                oversized_rejected,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::NotPriced(Classification::NotEligible)),
+        );
+        assert_eq!(
+            project_savings_row(
+                CheckId::OversizedInferenceMinimum,
+                &view,
+                &safe,
+                oversized,
+                oversized_evidence,
+                high_rate,
+                336_000,
+            ),
+            Err(ProjectionError::MissingAuthoritativeEvidence),
+        );
         assert_eq!(
             project_savings_row(
                 CheckId::OversizedInferenceMinimum,
@@ -512,6 +540,29 @@ mod tests {
                         current,
                         evidence,
                         super::super::decision::RateQuote::unbound(Some(1_000)),
+                        336_000,
+                    ),
+                ],
+            ),
+            Err(ProjectionError::DuplicateBinding),
+        );
+        assert_eq!(
+            project_savings_batch(
+                &view,
+                &safe,
+                &[
+                    (
+                        CheckId::OversizedInferenceMinimum,
+                        oversized,
+                        oversized_evidence,
+                        high_rate,
+                        336_000,
+                    ),
+                    (
+                        CheckId::OversizedInferenceMinimum,
+                        oversized,
+                        oversized_evidence,
+                        high_rate,
                         336_000,
                     ),
                 ],
