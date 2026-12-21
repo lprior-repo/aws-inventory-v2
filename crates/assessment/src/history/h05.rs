@@ -14,6 +14,9 @@ pub(super) mod selector;
 #[cfg(inventory_verus)]
 #[path = "h05/verus_proofs.rs"]
 mod verus_proofs;
+#[cfg(inventory_verus)]
+#[path = "../../../../proofaiq06.rs"]
+mod proofaiq06;
 
 use selector::{select_as_of_snapshot, selected_snapshot_record};
 
@@ -77,6 +80,16 @@ impl HistoryPolicy {
         Ok(Self {
             timezone,
             retention_start_utc_ms: local_to_utc(retention_start_local_ms, timezone)?,
+        })
+    }
+
+    pub fn from_utc(timezone: FixedOffset, retention_start_utc_ms: i64) -> Result<Self, HistoryError> {
+        if retention_start_utc_ms < 0 {
+            return Err(HistoryError::InvalidTimestamp);
+        }
+        Ok(Self {
+            timezone,
+            retention_start_utc_ms,
         })
     }
 

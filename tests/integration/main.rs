@@ -41,6 +41,7 @@ mod read_get;
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
 mod read_support;
 mod sql_cli;
+mod asof_sql_cli;
 mod sweep_ctrl_c;
 mod sweep_dependencies;
 mod sweep_e2e;
