@@ -42,9 +42,7 @@ const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PERIOD: u64 = 90;
 macro_rules! ensure_eq {
     ($left:expr, $right:expr $(,)?) => {{
-        let left = &$left;
-        let right = &$right;
-        if left != right {
+        if $left != $right {
             return Err(format!(
                 "assertion failed: {} == {}",
                 stringify!($left),
@@ -54,9 +52,7 @@ macro_rules! ensure_eq {
         }
     }};
     ($left:expr, $right:expr, $($message:tt)+) => {{
-        let left = &$left;
-        let right = &$right;
-        if left != right {
+        if $left != $right {
             return Err(format!($($message)+).into());
         }
     }};
@@ -288,17 +284,20 @@ fn valid_unclaimed_evidence(observed_days: i128) -> Result<Evidence, Box<dyn Err
 
 #[test]
 fn micros_render_as_exact_usd_decimals() -> Result<(), Box<dyn Error>> {
-    ensure_eq!(
-        savings_amount_text(MONTHLY_MICROS).as_deref(),
-        Some("0.320000")
-    );
-    ensure_eq!(savings_amount_text(1_000_000).as_deref(), Some("1.000000"));
-    ensure_eq!(savings_amount_text(1).as_deref(), Some("0.000001"));
-    ensure_eq!(savings_amount_text(1_500_000).as_deref(), Some("1.500000"));
+    let monthly = savings_amount_text(MONTHLY_MICROS);
+    let million = savings_amount_text(1_000_000);
+    let one = savings_amount_text(1);
+    let one_and_half = savings_amount_text(1_500_000);
+    let fractional = savings_amount_text(1_500_001);
+    let above_expected = savings_amount_text(320_001);
+    ensure_eq!(monthly.as_deref(), Some("0.320000"));
+    ensure_eq!(million.as_deref(), Some("1.000000"));
+    ensure_eq!(one.as_deref(), Some("0.000001"));
+    ensure_eq!(one_and_half.as_deref(), Some("1.500000"));
     ensure_eq!(savings_amount_text(0), None);
     ensure_eq!(savings_amount_text(-1), None);
-    ensure_eq!(savings_amount_text(1_500_001).as_deref(), Some("1.500001"));
-    ensure_eq!(savings_amount_text(320_001).as_deref(), Some("0.320001"));
+    ensure_eq!(fractional.as_deref(), Some("1.500001"));
+    ensure_eq!(above_expected.as_deref(), Some("0.320001"));
     ensure_eq!(
         priced_monthly_micros(Outcome::Match {
             check: STOPPED,

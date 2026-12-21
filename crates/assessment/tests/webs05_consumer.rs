@@ -42,9 +42,7 @@ const SOURCE: &[u8] = b"cur://webs05-consumer";
 
 macro_rules! ensure_eq {
     ($left:expr, $right:expr $(,)?) => {{
-        let left = &$left;
-        let right = &$right;
-        if left != right {
+        if $left != $right {
             return Err(format!(
                 "assertion failed: {} == {}",
                 stringify!($left),
@@ -54,9 +52,7 @@ macro_rules! ensure_eq {
         }
     }};
     ($left:expr, $right:expr, $($message:tt)+) => {{
-        let left = &$left;
-        let right = &$right;
-        if left != right {
+        if $left != $right {
             return Err(format!($($message)+).into());
         }
     }};
@@ -81,9 +77,7 @@ macro_rules! ensure {
 
 macro_rules! ensure_ne {
     ($left:expr, $right:expr $(,)?) => {{
-        let left = &$left;
-        let right = &$right;
-        if left == right {
+        if $left == $right {
             return Err(format!(
                 "assertion failed: {} != {}",
                 stringify!($left),
@@ -1145,7 +1139,7 @@ proptest! {
             [stopped, unclaimed]
         };
         let assessments = try_property_case!(assess_observations(&observations));
-        prop_ensure_eq!(assessments.len(), 2);
+        prop_assert_eq!(assessments.len(), 2);
         let first = assessments
             .first()
             .ok_or_else(|| TestCaseError::fail("first assessment missing"))?;
@@ -1186,8 +1180,8 @@ proptest! {
             .iter()
             .find(|item| item.check == UNCLAIMED)
             .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
-        prop_ensure_eq!(stopped.outcome, stopped_expected);
-        prop_ensure_eq!(unclaimed.outcome, unclaimed_expected);
+        prop_assert_eq!(stopped.outcome, stopped_expected);
+        prop_assert_eq!(unclaimed.outcome, unclaimed_expected);
 
         let expected_micros_u64 = u64::try_from(expected_micros)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1204,7 +1198,7 @@ proptest! {
             projection_context("USD", BillingPeriod::Monthly),
         ));
         let expected_row_count = if observed_days >= 14 { 1 } else { 0 };
-        prop_ensure_eq!(csv.matches("123456789012,").count(), expected_row_count);
+        prop_assert_eq!(csv.matches("123456789012,").count(), expected_row_count);
         let expected_csv = if observed_days < 14 {
             SAVINGS_CSV_HEADER.to_owned()
         } else {
@@ -1212,7 +1206,7 @@ proptest! {
                 "{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"
             )
         };
-        prop_ensure_eq!(csv, expected_csv.as_str());
+        prop_assert_eq!(csv, expected_csv.as_str());
 
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
@@ -1233,7 +1227,7 @@ proptest! {
         } else {
             2
         };
-        prop_ensure_eq!(standalone_rows, expected_standalone_rows);
+        prop_assert_eq!(standalone_rows, expected_standalone_rows);
         for (assessment, output) in assessments.iter().zip(&standalone_outputs) {
             let expected = if (assessment.check == UNCLAIMED && observed_days >= 14)
                 || (assessment.check == STOPPED && observed_days >= 30)
@@ -1242,7 +1236,7 @@ proptest! {
             } else {
                 SAVINGS_CSV_HEADER
             };
-            prop_ensure_eq!(output.as_str(), expected);
+            prop_assert_eq!(output.as_str(), expected);
         }
         if observed_days >= 14 {
             let unclaimed = assessments
@@ -1261,7 +1255,7 @@ proptest! {
                 &unclaimed_safe,
                 projection_context("USD", BillingPeriod::Monthly),
             ));
-            prop_ensure_eq!(
+            prop_assert_eq!(
                 independent_csv,
                 format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"),
             );
@@ -1270,8 +1264,7 @@ proptest! {
 }
 
 #[test]
-fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
-{
+fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>> {
     for case in cases()? {
         let other = sibling(case.check);
         let assessments = assess_observations(&[
@@ -1324,29 +1317,6 @@ fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn
                 assert_header_only(&publish(assessment)?)?;
             }
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>> {
-    for case in cases()? {
-        let other = sibling(case.check);
-        let assessments = assess_observations(&[
-            observation(&case, case.check, case.valid)?,
-            observation(&case, case.check, case.valid)?,
-            observation(&case, other, case.valid)?,
-        ])?;
-        ensure_eq!(assessments.len(), 2, "one item per scoped resource and ID");
-        let own = assessments.first().ok_or("own assessment missing")?;
-        let other = assessments.get(1).ok_or("other assessment missing")?;
-        ensure_eq!(own.rule_id(), case.check.as_str());
-        ensure_eq!(own.evidence, case.valid);
-        assert_priced(own)?;
-        ensure!(matches!(other.outcome, Outcome::NotAssessed(_)));
-        ensure_eq!(other.remediation(), None);
-        ensure_eq!(publish(own)?, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
-        assert_header_only(&publish(other)?)?;
     }
     Ok(())
 }
