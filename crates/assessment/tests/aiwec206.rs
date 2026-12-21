@@ -2086,7 +2086,7 @@ fn wec206_public_binding_property_case(
                 proven_windows: Some(i128::from(windows)),
                 protected: false,
             },
-            if peak < 200 {
+            if peak < 200 && windows >= 6 {
                 Wec206Classification::Unpriced {
                     reason: Wec206NotAssessedReason::MissingRate,
                 }
@@ -2110,6 +2110,23 @@ fn wec206_public_binding_property_case(
         expected
     );
     let mut amount_buffer = None;
+    if policy == 1 && windows < 6 {
+        assert_eq!(
+            recommendation_for_finding(
+                &finding,
+                view_finding,
+                observation,
+                price_context,
+                "USD",
+                BillingPeriod::Monthly,
+                &mut amount_buffer,
+            )
+            .err(),
+            Some(Wec206IntakeError::InvalidEvidenceBinding),
+        );
+        assert_eq!(amount_buffer, None);
+        return Ok(());
+    }
     assert!(
         recommendation_for_finding(
             &finding,
@@ -2163,7 +2180,7 @@ proptest::proptest! {
         policy in 0u8..2,
         age_days in 0i64..=4_000,
         peak_milli in 0i16..=250,
-        windows in 6u8..=10,
+        windows in 5u8..=10,
     ) {
         prop_assert_eq!(
             wec206_public_binding_property_case(policy, age_days, peak_milli, windows)
