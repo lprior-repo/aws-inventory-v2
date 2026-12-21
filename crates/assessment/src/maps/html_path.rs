@@ -216,17 +216,8 @@ fn render_panel(
     output: &mut impl FmtWrite,
     selection: &HtmlPathSelection<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    if let SelectionOutcome::Explained {
-        source,
-        target,
-        result,
-    } = &selection.outcome
-    {
-        validate_result_graph(
-            selection.graph(),
-            result,
-            selection.result_matches_search,
-        )?;
+    if let SelectionOutcome::Explained { result, .. } = &selection.outcome {
+        validate_result_graph(selection.graph(), result, selection.result_matches_search)?;
     }
     output
         .write_str(PANEL_START)

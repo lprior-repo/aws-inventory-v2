@@ -1058,11 +1058,8 @@ fn public_path_selection_rejects_fabricated_negative_and_incomplete_results()
         MAX_PATH_VISITS,
         MAX_PATH_RESULTS,
     )?;
-    let bounded_result = connected.explain_paths(
-        node(&nodes, 0)?,
-        node(&nodes, 2)?,
-        bounded_limits,
-    )?;
+    let bounded_result =
+        connected.explain_paths(node(&nodes, 0)?, node(&nodes, 2)?, bounded_limits)?;
     let bounded_selection = HtmlPathSelection::from_search_with_limits(
         &connected,
         node(&nodes, 0)?,
