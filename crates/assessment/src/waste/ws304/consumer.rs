@@ -250,6 +250,11 @@ pub enum Ws304IntakeError {
     SubjectTooLong { len: usize, max: usize },
     #[cfg_attr(not(inventory_verus), error("ws304 finding log allocation failed"))]
     Allocation,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("ws304 report evidence is not bound to the requested period and report")
+    )]
+    UnboundReportEvidence,
 }
 
 #[cfg(not(inventory_verus))]
@@ -375,15 +380,122 @@ pub fn project_ws304_report<'items>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn project_ws304_savings(
-    _view: &AssessmentView<'_>,
-    _safe_report: &ShareSafeReport<'_>,
+const WS304_MAX_REPORT_FINDINGS: usize =
+    crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
+
+#[cfg(not(inventory_verus))]
+fn bind_report_items(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
     items: &[Ws304Item],
-    _period: u64,
+    period: u64,
+) -> Result<(), Ws304IntakeError> {
+    if items.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(Ws304IntakeError::Allocation);
+    }
+    if view
+        .sections()
+        .iter()
+        .chain(view.historical_sections())
+        .flat_map(|section| section.findings().iter())
+        .nth(WS304_MAX_REPORT_FINDINGS)
+        .is_some()
+        || safe_report
+            .findings()
+            .nth(WS304_MAX_REPORT_FINDINGS)
+            .is_some()
+    {
+        return Err(Ws304IntakeError::UnboundReportEvidence);
+    }
+
+    for (item_index, item) in items.iter().enumerate() {
+        if items[..item_index]
+            .iter()
+            .any(|prior| prior.subject_id == item.subject_id && prior.check == item.check)
+        {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+        let subject_key = ws304_subject_key(item.subject_id)?;
+        let mut matches = view
+            .sections()
+            .iter()
+            .chain(view.historical_sections())
+            .flat_map(|section| section.findings().iter().copied())
+            .take(WS304_MAX_REPORT_FINDINGS)
+            .enumerate()
+            .filter(|(_, finding)| {
+                finding.finding().rule_id() == item.check.as_str().as_bytes()
+                    && finding.finding().subject_key() == subject_key
+                    && finding.finding().period() == period
+            });
+        let (ordinal, finding) = matches
+            .next()
+            .ok_or(Ws304IntakeError::UnboundReportEvidence)?;
+        if matches.next().is_some() {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+        let (coverage, reason, amount_basis, _) = ws304_envelope_parts(item.classification);
+        let envelope = finding.finding().envelope();
+        if envelope.coverage_class() != coverage
+            || envelope.reason_code() != reason
+            || envelope.amount_basis() != amount_basis
+        {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+        let ordinal =
+            u32::try_from(ordinal).map_err(|_| Ws304IntakeError::UnboundReportEvidence)?;
+        if !safe_report.finding_matches(
+            ordinal,
+            finding.finding(),
+            finding.resource(),
+            finding.rank(),
+        ) {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+        let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
+        let safe_finding = safe_report
+            .findings()
+            .take(WS304_MAX_REPORT_FINDINGS)
+            .nth(ordinal as usize)
+            .ok_or(Ws304IntakeError::UnboundReportEvidence)?;
+        let safe_rule_matches = safe_finding
+            .rule_id()
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|bytes| {
+                bytes.len() == item.check.as_str().len()
+                    && bytes
+                        .iter()
+                        .zip(item.check.as_str().as_bytes())
+                        .all(|(actual, expected)| actual.as_u64() == Some(u64::from(*expected)))
+            });
+        if safe_finding.period() != Some(period)
+            || !safe_rule_matches
+            || !safe_finding.resource_matches(finding.resource())
+            || (redacted_identity && safe_finding.report_local_id() != Some(ordinal))
+            || (!redacted_identity && safe_finding.report_local_id().is_some())
+        {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+        if finding.finding().subject_key() != subject_key
+            || finding.resource().id.as_str().as_bytes() != subject_key
+        {
+            return Err(Ws304IntakeError::UnboundReportEvidence);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+pub fn project_ws304_savings(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    items: &[Ws304Item],
+    period: u64,
 ) -> Result<String, Ws304IntakeError> {
     if items.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(Ws304IntakeError::Allocation);
     }
+    bind_report_items(view, safe_report, items, period)?;
     if items
         .iter()
         .any(|item| matches!(item.classification, Classification::Priced { .. }))

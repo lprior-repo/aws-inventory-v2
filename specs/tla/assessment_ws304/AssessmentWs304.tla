@@ -154,8 +154,6 @@ EvidenceReason(input) ==
                                   THEN "missing-retrieval-cost"
                                   ELSE NoQuoteReason
 
-OutputRecordDomain ==
-    [subjectId : 1..23, checkId : Checks, classification : Classifications]
 OutputItems(input) ==
     IF HasConflictingDuplicate(input)
     THEN <<>>
@@ -167,6 +165,16 @@ BatchFindingItems(input) ==
     IF HasConflictingDuplicate(input)
     THEN <<>>
     ELSE OutputItems(input)
+
+OutputRecordDomain ==
+    [subjectId : 1..23, checkId : Checks, period : 7..19,
+     classification : Classifications]
+FindingRecords(items, period) ==
+    [index \in 1..Len(items) |->
+        [subjectId |-> items[index].subjectId,
+         checkId |-> items[index].checkId,
+         period |-> period,
+         classification |-> items[index].classification]]
 HasExactlyOneOutputPerCheck(input) ==
     LET outputs == OutputItems(input)
     IN  /\ Len(outputs) = 2
@@ -174,7 +182,7 @@ HasExactlyOneOutputPerCheck(input) ==
              Cardinality({output \in Range(outputs) : output.checkId = check
                           /\ output.subjectId = input.obj.subject}) = 1
 Records == {record \in OutputRecordDomain : TRUE}
-RecordKey(record) == <<record.subjectId, record.checkId>>
+RecordKey(record) == <<record.subjectId, record.checkId, record.period>>
 UniqueFindingKeys(records) ==
     \A i, j \in 1..Len(records) : i # j => RecordKey(records[i]) # RecordKey(records[j])
 UpsertFindings(existing, incoming) ==
@@ -214,15 +222,16 @@ Calls ==
                                      ArchiveAtLookbackInput, ArchiveAboveLookbackInput>>
       [] Scenario = "recovery" -> <<IaInput, ConflictDuplicateIaInput, IaInput>>
 CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, findings, publication
-vars == <<phase, call, public_result, consumer_result, history, findings, publication>>
+VARIABLES phase, call, callPeriod, public_result, consumer_result, history, findings, publication
+vars == <<phase, call, callPeriod, public_result, consumer_result, history, findings, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
+    /\ callPeriod = 7
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
@@ -238,7 +247,8 @@ Evaluate ==
           /\ history' = Append(history, result)
           /\ findings' = IF result.evaluationError
                          THEN findings
-                         ELSE UpsertFindings(findings, result.findingItems)
+                         ELSE UpsertFindings(findings, FindingRecords(result.findingItems, callPeriod))
+          /\ callPeriod' = IF result.evaluationError THEN callPeriod ELSE callPeriod + 1
           /\ publication' = <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -259,6 +269,7 @@ TypeOK ==
      /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
+    /\ callPeriod \in 7..CallLimit + 7
     /\ Len(history) <= CallLimit
     /\ findings \in Seq(Records)
     /\ UniqueFindingKeys(findings)
@@ -549,7 +560,7 @@ DuplicateWitness ==
     /\ history[2].outputItems[2].subjectId = history[1].subjectId
     /\ history[2].outputItems[2].checkId = "archive-breakeven"
     /\ HasExactlyOneOutputPerCheck(IdenticalDuplicateIaInput)
-    /\ findings = <<history[1].findingItems[1], history[1].findingItems[2]>>
+    /\ findings = FindingRecords(history[1].findingItems, 7)
     /\ UniqueFindingKeys(findings)
     /\ Len(findings) = 2
     /\ history[2].savings = 0
@@ -604,7 +615,7 @@ RecoveryWitness ==
     /\ history[2].itemCount = 0
     /\ Len(history[2].findingItems) = 0
     /\ history[2].savings = 0
-    /\ findings = history[1].findingItems
+    /\ findings = FindingRecords(history[1].findingItems, 7)
     /\ UniqueFindingKeys(findings)
     /\ Len(findings) = 2
     /\ history[3] = Result(IaInput)
@@ -612,9 +623,13 @@ RecoveryWitness ==
     /\ history[3].itemCount = 2
     /\ history[3].pricing = NoQuoteReason
     /\ history[3].savings = 0
-    /\ findings = UpsertFindings(findings, history[3].findingItems)
+    /\ findings = UpsertFindings(findings, FindingRecords(history[3].findingItems, 8))
     /\ UniqueFindingKeys(findings)
-    /\ Len(findings) = 2
+    /\ Len(findings) = 4
+    /\ findings[1].period = 7
+    /\ findings[2].period = 7
+    /\ findings[3].period = 8
+    /\ findings[4].period = 8
     /\ public_result = history[3]
     /\ consumer_result = history[3]
     /\ publication = <<>>

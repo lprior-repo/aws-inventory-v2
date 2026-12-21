@@ -549,6 +549,38 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
         PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
     );
     assert_eq!(report.items[0].classification, items[0].classification);
+    assert!(project_ws304_report(&view, &safe, &items, 8).is_err());
+    let wrong_report = {
+        let other_items = [super::consumer::Ws304Item::test_item(
+            43,
+            CheckId::ColdIaObjects,
+            items[0].classification,
+        )];
+        let mut other_log = FindingLog::new();
+        record_ws304_findings(&mut other_log, &other_items, 9, b"123456789012")?;
+        let (other_view, other_safe) = ws304_view(&other_log, &ia_key, &archive_key)?;
+        project_ws304_report(&view, &other_safe, &items, 9).is_err()
+    };
+    assert!(wrong_report);
+    let wrong_resource = {
+        let wrong_ia_key = ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::S3::Object")?,
+            id: ResourceId::parse("s3-obj-43")?,
+        };
+        let (wrong_view, wrong_safe) = ws304_view(&log, &wrong_ia_key, &archive_key)?;
+        project_ws304_report(&wrong_view, &wrong_safe, &items, 9).is_err()
+    };
+    assert!(wrong_resource);
+    let wrong_subject = [super::consumer::Ws304Item::test_item(
+        43,
+        CheckId::ColdIaObjects,
+        items[0].classification,
+    )];
+    assert!(project_ws304_report(&view, &safe, &wrong_subject, 9).is_err());
+    let duplicate_items = [items[0], items[0]];
+    assert!(project_ws304_report(&view, &safe, &duplicate_items, 9).is_err());
     Ok(())
 }
 
