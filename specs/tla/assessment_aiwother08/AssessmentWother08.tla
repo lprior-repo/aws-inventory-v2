@@ -203,13 +203,7 @@ SetPartialUsageInterval(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].usageInterval = "partial"]
   /\ phase' = "dirty"
-SetFutureMonthlyUsage(s) ==
-  /\ phase = "assess"
-  /\ evidence' = [evidence EXCEPT ![s].usageInterval = "full_month",
-                                      ![s].usageEndTiming = "future"]
-  /\ phase' = "dirty"
-  /\ adverseSeen' = TRUE
-  /\ UNCHANGED <<assessed, published, recovered, periodRejected, periodRecovered, periodSubject>>
+  /\ UNCHANGED <<assessed, published, adverseSeen, recovered, periodRejected, periodRecovered, periodSubject>>
 SetFutureMonthlyUsage(s) ==
   /\ phase = "assess"
   /\ evidence' = [evidence EXCEPT ![s].usageInterval = "full_month",

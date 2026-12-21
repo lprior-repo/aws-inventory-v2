@@ -1038,14 +1038,14 @@ mod tests {
                 Assessment {
                     subject: 7,
                     stack_id: good.stack_id,
-                    resource_id: None,
+                    resource_id: good.resource_id,
                     check: CheckId::SandboxStackExpiredCleanup,
                     classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
                 },
                 Assessment {
                     subject: 7,
                     stack_id: good.stack_id,
-                    resource_id: None,
+                    resource_id: good.resource_id,
                     check: CheckId::SandboxStackExpiredRetained,
                     classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
                 },
