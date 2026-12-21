@@ -134,7 +134,10 @@ BindingValid(input) ==
               /\ e.samples[i].utilization_milli >= 0
               /\ e.samples[i].utilization_milli <= 1000
          /\ IF Len(e.samples) > 0
-               THEN Max({e.samples[i].utilization_milli : i \in 1..Len(e.samples)}) = e.peak_milli
+               THEN /\ \E i \in 1..Len(e.samples) :
+                         e.samples[i].utilization_milli = e.peak_milli
+                    /\ \A i \in 1..Len(e.samples) :
+                         e.samples[i].utilization_milli <= e.peak_milli
                ELSE e.peak_milli = 0
          /\     \A windowIndex \in 2..Len(e.samples) :
               e.samples[windowIndex].at - e.samples[windowIndex - 1].at >= MinuteMillis

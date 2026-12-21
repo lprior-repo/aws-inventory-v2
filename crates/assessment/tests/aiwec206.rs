@@ -2545,7 +2545,10 @@ fn wec206_public_binding_property_case(
         expected
     );
     let mut amount_buffer = None;
-    if policy == 1 && windows < 6 || policy == 1 && peak_milli < 0 || policy == 1 && peak_milli > 1000 {
+    if policy == 1 && windows < 6
+        || policy == 1 && peak_milli < 0
+        || policy == 1 && peak_milli > 1000
+    {
         check_eq!(
             recommendation_for_finding(
                 &finding,

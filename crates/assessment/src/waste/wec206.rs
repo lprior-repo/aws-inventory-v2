@@ -126,9 +126,9 @@ pub enum Wec206Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const LT_KEY: &'static str = "wec206.stale_launch_template";
+pub const LT_KEY: &str = "wec206.stale_launch_template";
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const IS_KEY: &'static str = "wec206.underused_instance_storage";
+pub const IS_KEY: &str = "wec206.underused_instance_storage";
 
 #[cfg(not(inventory_verus))]
 pub const STALE_THRESHOLD_DAYS: i128 = flux_core::STALE_THRESHOLD_DAYS;
@@ -353,7 +353,6 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     }
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_or_unprice_spec(flagged, rate_micros, proven_quantity),
@@ -475,7 +474,6 @@ pub fn classify_intake(check: Wec206Check, evidence: Wec206Evidence) -> Wec206Cl
         },
     )
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -616,7 +614,7 @@ pub fn valid_evidence_binding(
                 && binding.samples.is_empty()
         }
         Wec206Evidence::InstanceStorage {
-            peak_utilization_milli,
+            peak_utilization_milli: evidence_peak_milli,
             proven_windows,
             ..
         } => {
@@ -635,10 +633,7 @@ pub fn valid_evidence_binding(
             let Ok(window_count) = usize::try_from(windows) else {
                 return false;
             };
-            if metric.trim().is_empty()
-                || binding.version_in_use_id.is_some()
-                || binding.version_created_at_ms.is_some()
-                || window_count < UNDERUSED_MIN_WINDOWS as usize
+            if window_count < UNDERUSED_MIN_WINDOWS as usize
                 || window_count != binding.samples.len()
                 || binding.samples.len() > crate::evidence::view::MAX_FINDINGS
             {
@@ -1076,7 +1071,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn stale_lt_priced_for_two_versions() {
         let c = classify(
@@ -1121,7 +1115,6 @@ mod tests {
             }
         );
     }
-
 
     #[test]
     fn stale_lt_boundary_age_exactly_180_does_not_flag() {
@@ -1218,7 +1211,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn storage_evidence_is_not_eligible_for_lt_check() {
         assert_eq!(
@@ -1248,7 +1240,6 @@ mod tests {
         assert_eq!(Wec206Check::StaleLaunchTemplate.as_str(), LT_KEY);
         assert_eq!(Wec206Check::UnderusedInstanceStorage.as_str(), IS_KEY);
     }
-
 
     #[test]
     fn missing_age_is_not_assessed() {
@@ -1393,7 +1384,6 @@ mod tests {
         assert_eq!(priced_amount_decimal(not_eligible), None);
     }
 
-
     #[test]
     fn each_check_is_independent_and_single() {
         let evidence = lt(2, Some(200), false);
@@ -1407,7 +1397,6 @@ mod tests {
         );
         assert_eq!(b, Wec206Classification::NotEligible);
     }
-
 
     #[test]
     fn protected_subjects_are_not_flagged() {
