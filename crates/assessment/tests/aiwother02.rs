@@ -98,15 +98,15 @@ fn observation(policy: PolicyId) -> ScopedEvidence {
 
 fn catalog() -> TestResult<PriceIndex> {
     let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
-        let rate_code = dimension;
+        let rate_code = format!("{sku}.ondemand.{dimension}");
         json!({
             "sku": sku,
             "offerTermCode": "ondemand",
             "effectiveDate": "2026-12-01",
             "termAttributes": {"operation": ""},
             "priceDimensions": {
-                (dimension): {
-                    "rateCode": rate_code,
+            (rate_code): {
+                "rateCode": rate_code,
                     "description": "deterministic public-consumer fixture",
                     "unit": unit,
                     "beginRange": "0",
@@ -129,8 +129,8 @@ fn catalog() -> TestResult<PriceIndex> {
             }}
         },
         "terms": {"OnDemand": {
-            "OS-SKU": {"OS-term": term("OS-SKU", "OS-hourly", "Hrs", "0.08")},
-            "EFS-SKU": {"EFS-term": term("EFS-SKU", "EFS-throughput", "MBps-Mo", "3.00")}
+            "OS-SKU": {"OS-SKU.ondemand": term("OS-SKU", "OS-hourly", "Hrs", "0.08")},
+            "EFS-SKU": {"EFS-SKU.ondemand": term("EFS-SKU", "EFS-throughput", "MBps-Mo", "3.00")}
         }}
     }))?;
     let region = AwsRegion::parse("us-east-1")?;
@@ -145,8 +145,8 @@ fn report_for(
     sku: &str,
 ) -> TestResult<PolicyReport> {
     let dimension = match policy {
-        PolicyId::IdleOpenSearchDomain => "OS-hourly",
-        PolicyId::UnusedEfsThroughput => "EFS-throughput",
+        PolicyId::IdleOpenSearchDomain => "OS-SKU.ondemand.OS-hourly",
+        PolicyId::UnusedEfsThroughput => "EFS-SKU.ondemand.EFS-throughput",
     };
     let candidates = [RateCandidate {
         sku,

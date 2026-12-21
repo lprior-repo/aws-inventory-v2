@@ -564,15 +564,15 @@ mod tests {
 
     fn price_index() -> TestResult<PriceIndex> {
         let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
-            let rate_code = dimension;
+            let rate_code = format!("{sku}.ondemand.{dimension}");
             json!({
                 "sku": sku,
                 "offerTermCode": "ondemand",
                 "effectiveDate": "2026-12-01",
                 "termAttributes": {"operation": ""},
                 "priceDimensions": {
-                    (dimension): {
-                        "rateCode": rate_code,
+                (rate_code): {
+                    "rateCode": rate_code,
                         "description": "fixture rate",
                         "unit": unit,
                         "beginRange": "0",
@@ -596,8 +596,8 @@ mod tests {
                 }}
             },
             "terms": {"OnDemand": {
-                "OS-SKU": {"OS-term": term("OS-SKU", "OS-hourly", "Hrs", "0.08")},
-                "EFS-SKU": {"EFS-term": term("EFS-SKU", "EFS-throughput", "MBps-Mo", "3.00")}
+                "OS-SKU": {"OS-SKU.ondemand": term("OS-SKU", "OS-hourly", "Hrs", "0.08")},
+                "EFS-SKU": {"EFS-SKU.ondemand": term("EFS-SKU", "EFS-throughput", "MBps-Mo", "3.00")}
             }}
             })),
             "fixture JSON serializes",
@@ -616,8 +616,8 @@ mod tests {
         index: &PriceIndex,
     ) -> TestResult<PolicyReport> {
         let (sku, dimension) = match policy {
-            PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-hourly"),
-            PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-throughput"),
+            PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-SKU.ondemand.OS-hourly"),
+            PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-SKU.ondemand.EFS-throughput"),
         };
         let candidates = [RateCandidate {
             sku,
@@ -694,13 +694,13 @@ mod tests {
             let (sku, dimension, expected_rate, expected_effective) = match policy {
                 PolicyId::IdleOpenSearchDomain => (
                     "OS-SKU",
-                    "OS-hourly",
+                    "OS-SKU.ondemand.OS-hourly",
                     58_400_000,
                     test_result(PriceDate::parse("2026-12-01"), "date")?,
                 ),
                 PolicyId::UnusedEfsThroughput => (
                     "EFS-SKU",
-                    "EFS-throughput",
+                    "EFS-SKU.ondemand.EFS-throughput",
                     3_000_000,
                     test_result(PriceDate::parse("2026-12-01"), "date")?,
                 ),
@@ -762,7 +762,7 @@ mod tests {
         let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
         let candidates = [RateCandidate {
             sku: "OS-SKU",
-            dimension_code: "OS-hourly",
+            dimension_code: "OS-SKU.ondemand.OS-hourly",
         }];
         let term_attributes = [("operation", "")];
         let query = ItemRateQuery {
@@ -833,7 +833,7 @@ mod tests {
             usd_threshold(0),
             &index,
             "EFS-SKU",
-            "EFS-throughput",
+            "EFS-SKU.ondemand.EFS-throughput",
             PriceCurrency::EUR,
         )?;
         assert_eq!(eur.quote, None);
@@ -848,10 +848,10 @@ mod tests {
             "products": {"EFS-SKU": {"sku": "EFS-SKU", "attributes": {
                 "regionCode": "us-east-1", "servicecode": "AmazonEFS"
             }}},
-            "terms": {"OnDemand": {"EFS-SKU": {"EFS-term": {
+            "terms": {"OnDemand": {"EFS-SKU": {"EFS-SKU.ondemand": {
                 "sku": "EFS-SKU", "offerTermCode": "ondemand", "effectiveDate": "2026-12-01",
-                "termAttributes": {"operation": ""}, "priceDimensions": {"EFS-throughput": {
-                    "rateCode": "EFS-throughput", "description": "inexact", "unit": "MBps-Mo",
+                "termAttributes": {"operation": ""}, "priceDimensions": {"EFS-SKU.ondemand.EFS-throughput": {
+                    "rateCode": "EFS-SKU.ondemand.EFS-throughput", "description": "inexact", "unit": "MBps-Mo",
                     "beginRange": "0", "endRange": "Inf", "appliesTo": [],
                     "pricePerUnit": {"USD": "0.0000000001"}
                 }}
@@ -869,7 +869,7 @@ mod tests {
             usd_threshold(0),
             &inexact_index,
             "EFS-SKU",
-            "EFS-throughput",
+            "EFS-SKU.ondemand.EFS-throughput",
             PriceCurrency::USD,
         )?;
         assert_eq!(inexact.quote, None);
@@ -981,8 +981,8 @@ mod tests {
                 ("servicecode", specification.price_service.code()),
             ];
             let dimension_code = match policy {
-                PolicyId::IdleOpenSearchDomain => "OS-hourly",
-                PolicyId::UnusedEfsThroughput => "EFS-throughput",
+                PolicyId::IdleOpenSearchDomain => "OS-SKU.ondemand.OS-hourly",
+                PolicyId::UnusedEfsThroughput => "EFS-SKU.ondemand.EFS-throughput",
             };
             let candidates = [RateCandidate {
                 sku: "missing-sku",
@@ -1065,8 +1065,8 @@ mod tests {
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, expected_cost) in deployed_cases() {
             let (sku, dimension) = match policy {
-                PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-hourly"),
-                PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-throughput"),
+                PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-SKU.ondemand.OS-hourly"),
+                PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-SKU.ondemand.EFS-throughput"),
             };
             let candidates = [RateCandidate {
                 sku,
@@ -1131,8 +1131,8 @@ mod tests {
         let threshold = usd_threshold(100_000_000);
         for (policy, observation, expected_cost) in deployed_cases() {
             let (sku, dimension) = match policy {
-                PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-hourly"),
-                PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-throughput"),
+                PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-SKU.ondemand.OS-hourly"),
+                PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-SKU.ondemand.EFS-throughput"),
             };
             let candidates = [RateCandidate {
                 sku,
