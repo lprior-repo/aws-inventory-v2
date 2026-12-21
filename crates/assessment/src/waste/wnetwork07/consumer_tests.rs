@@ -624,10 +624,15 @@ proptest! {
     })]
 
     #[test]
-    fn public_consumer_tracks_network_evidence_and_hourly_offer(policy_index in 0_u8..=1, hourly_millis in 1_u8..=10, gate in 0_u8..=6) {
+    fn public_consumer_tracks_network_evidence_and_hourly_offer(policy_index in 0_u8..=1, hourly_millis in 1_u8..=10, gate in 0_u8..=7) {
         let (id, kind, threshold, active) = match policy_index {
             0 => (PolicyId::UnreferencedEndpoint, "AWS::EC2::VPCEndpoint", 100, gate != 1),
-            _ => (PolicyId::DisabledRegionRetainedAddress, "AWS::EC2::EIP", 200, gate != 1),
+            _ => (
+                PolicyId::DisabledRegionRetainedAddress,
+                "AWS::EC2::EIP",
+                200,
+                gate != 1 && gate != 7,
+            ),
         };
         let rate = format!("0.{hourly_millis:03}");
         let index = index_with_amounts(&rate, &rate);
@@ -646,7 +651,7 @@ proptest! {
                 3 => Some(true),
                 _ => Some(!active),
             };
-            evidence.address_retained = Some(true);
+            evidence.address_retained = Some(gate != 7);
         }
         if gate == 4 {
             evidence.interval = None;
@@ -674,6 +679,7 @@ proptest! {
             prop_assert!(result.amount.is_none());
             prop_assert!(result.provenance.is_none());
         } else {
+            prop_assert_eq!(evidence.address_retained, Some(true));
             let expected_minor = i128::from(hourly_millis) * 72;
             prop_assert_eq!(result.assessment.charge.quantity_scaled, Some(720 * super::super::HOUR_SCALE));
             prop_assert_eq!(result.assessment.charge.amount_minor, Some(expected_minor));
