@@ -27,6 +27,7 @@ Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
      lookback |-> lookback, rate |-> rate, threshold |-> Threshold,
      policy |-> RetentionPolicy,
      deployed_identity |-> 7,
+     resource_digest |-> 7,
      retry_count |-> IF retries THEN 1000 ELSE 0,
      recursive_cycles |-> IF recursion THEN 500 ELSE 0,
      subject |-> "fn-0abc1234",
@@ -55,6 +56,9 @@ RetriesAbsent == [RetryPriced EXCEPT !.retries_observed = FALSE]
 RecursionAbsent == [RecursionPriced EXCEPT !.recursion_observed = FALSE]
 OtherKind == [RetryPriced EXCEPT !.kind = "other"]
 NoIdentity == [RetryPriced EXCEPT !.deployed_identity = Missing]
+MismatchedIdentity(base) == [base EXCEPT !.deployed_identity = 99]
+RetryMismatchedIdentity == MismatchedIdentity(RetryPriced)
+RecursionMismatchedIdentity == MismatchedIdentity(RecursionPriced)
 
 PeriodAdverse(base) == [base EXCEPT !.period = 7, !.bound_period = 7]
 RetryPeriodAdverse == PeriodAdverse(RetryPriced)
@@ -75,7 +79,8 @@ AllInputs == {RetryPriced, RecursionPriced, RetryZeroCount, RecursionZeroCycles,
               NegativeLookback, Young, NoRate, NoRetryQty, NoRecQty,
               NegativeQty, NegativeRate, ZeroCost, RetriesAbsent,
               RecursionAbsent, OtherKind, NoIdentity, RetryTampered, RecursionTampered,
-              OtherKindTampered, RetryPeriodAdverse, RecursionPeriodAdverse}
+              OtherKindTampered, RetryPeriodAdverse, RecursionPeriodAdverse,
+              RetryMismatchedIdentity, RecursionMismatchedIdentity}
 BindingCalls == <<RetryPriced, RetryTampered, RetryPriced,
                   RetryPeriodAdverse, RetryPriced,
                   RecursionPriced, RecursionTampered, RecursionPriced>>
@@ -98,6 +103,7 @@ BindingMatches(input) ==
 
 ObservationBindingValid(input) ==
     /\ BindingMatches(input)
+    /\ input.deployed_identity = input.resource_digest
     /\ input.evidence = input.check
     /\ (input.lookback = Missing \/ input.period = input.lookback)
 
@@ -109,6 +115,7 @@ CountValid(input) ==
 SignalEligible(input) ==
     /\ input.kind = "AWS::Lambda::Function"
      /\ input.deployed_identity >= 0
+     /\ input.deployed_identity = input.resource_digest
      /\ IF input.check = "high-retry-spend"
        THEN input.retries_observed
        ELSE input.recursion_observed
@@ -158,20 +165,30 @@ Savings(input) == IF Classify(input) = "priced" THEN Cost(input) ELSE 0
 Result(input) == [check |-> input.check, classification |-> Classify(input),
                   reason |-> Reason(input), savings |-> Savings(input),
                   evidence |-> input.evidence, period |-> input.period]
+
+\\ This independently models the consumer projection; production caller coverage is
+\\ exercised by the Rust assess_lambda_savings_csv consumer test.
+ModelConsumerProject(result) ==
+    [check |-> result.check,
+     classification |-> result.classification,
+     reason |-> result.reason,
+     savings |-> IF result.classification = "priced" THEN result.savings ELSE 0,
+     evidence |-> result.evidence,
+     period |-> result.period]
 NoResult == [check |-> "none", classification |-> "not-eligible",
              reason |-> "none", savings |-> 0, evidence |-> "none",
              period |-> 0]
 Publication(input) == [check |-> input.check, savings |-> Savings(input),
                        evidence |-> input.evidence, period |-> input.period]
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, modeled_consumer_result, history, publication
+vars == <<phase, call, public_result, modeled_consumer_result, history, publication>>
 
 Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ modeled_consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
 
@@ -180,7 +197,7 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET input == Calls[call]
        IN /\ public_result' = Result(input)
-          /\ consumer_result' = Result(input)
+          /\ modeled_consumer_result' = ModelConsumerProject(Result(input))
           /\ history' = Append(history, Result(input))
           /\ publication' = IF Classify(input) = "priced"
                             THEN <<Publication(input)>> ELSE <<>>
@@ -197,7 +214,7 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Len(history) <= CallLimit
     /\ public_result \in {NoResult} \cup {Result(i) : i \in AllInputs}
-    /\ consumer_result \in {NoResult} \cup {Result(i) : i \in AllInputs}
+    /\ modeled_consumer_result \in {NoResult} \cup {ModelConsumerProject(Result(i)) : i \in AllInputs}
     /\ history \in Seq({Result(i) : i \in AllInputs})
     /\ publication \in {<<>>} \cup {<<Publication(i)>> : i \in AllInputs}
     /\ \A input \in AllInputs:
@@ -274,9 +291,9 @@ HistoryMatchesCalls ==
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
-ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+ModeledConsumerProjectionMatches ==
+    /\ modeled_consumer_result = ModelConsumerProject(public_result)
+    /\ (Len(history) > 0 => modeled_consumer_result = ModelConsumerProject(history[Len(history)]))
 
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
@@ -297,6 +314,12 @@ TamperedEvidenceNeverPublishes ==
     /\ Reason(RetryTampered) = "invalid-binding"
     /\ Savings(RetryTampered) = 0
     /\ Classify(RecursionTampered) = "not-assessed"
+    /\ Classify(RetryMismatchedIdentity) = "not-assessed"
+    /\ Reason(RetryMismatchedIdentity) = "invalid-binding"
+    /\ Savings(RetryMismatchedIdentity) = 0
+    /\ Classify(RecursionMismatchedIdentity) = "not-assessed"
+    /\ Reason(RecursionMismatchedIdentity) = "invalid-binding"
+    /\ Savings(RecursionMismatchedIdentity) = 0
     /\ Reason(RecursionTampered) = "invalid-binding"
     /\ Savings(RecursionTampered) = 0
     /\ ~BindingMatches(RetryTampered)
@@ -322,7 +345,7 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(RetryPriced) /\ history[1].savings = 10000000
     /\ history[2] = Result(RecursionPriced) /\ history[2].savings = 12000000
-    /\ public_result = history[2] /\ consumer_result = history[2]
+    /\ public_result = history[2] /\ modeled_consumer_result = ModelConsumerProject(history[2])
     /\ publication = <<Publication(RecursionPriced)>>
 
 FailureWitness ==
@@ -343,7 +366,7 @@ FailureWitness ==
     /\ history[9] = Result(RecursionAbsent) /\ history[9].classification = "not-eligible"
     /\ history[10] = Result(RecursionPriced) /\ history[10].classification = "priced"
     /\ history[10].savings = 12000000
-    /\ public_result = history[10] /\ consumer_result = history[10]
+    /\ public_result = history[10] /\ modeled_consumer_result = ModelConsumerProject(history[10])
     /\ publication = <<Publication(RecursionPriced)>>
 
 EdgeWitness ==
@@ -352,7 +375,7 @@ EdgeWitness ==
     /\ history[1] = Result(AtThreshold) /\ history[1].savings = Threshold
     /\ history[2] = Result(Below) /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
-    /\ public_result = history[2] /\ consumer_result = history[2]
+    /\ public_result = history[2] /\ modeled_consumer_result = ModelConsumerProject(history[2])
     /\ publication = <<>>
 
 BindingWitness ==
@@ -374,9 +397,13 @@ BindingWitness ==
     /\ history[7].reason = "invalid-binding" /\ history[7].savings = 0
     /\ history[8] = Result(RecursionPriced) /\ history[8].classification = "priced"
     /\ history[8].savings = 12000000
-    /\ public_result = history[8] /\ consumer_result = history[8]
+    /\ public_result = history[8] /\ modeled_consumer_result = ModelConsumerProject(history[8])
     /\ publication = <<Publication(RecursionPriced)>>
     /\ TamperedEvidenceNeverPublishes
+    /\ Classify(RetryMismatchedIdentity) = "not-assessed"
+    /\ Savings(RetryMismatchedIdentity) = 0
+    /\ Classify(RecursionMismatchedIdentity) = "not-assessed"
+    /\ Savings(RecursionMismatchedIdentity) = 0
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
@@ -395,7 +422,7 @@ BindingRecoveryAfterReject ==
     /\ history[5].classification = "priced" /\ history[5].savings = 10000000
     /\ history[7].classification = "not-assessed" /\ history[7].savings = 0
     /\ history[8].classification = "priced" /\ history[8].savings = 12000000
-    /\ public_result = history[8] /\ consumer_result = history[8]
+    /\ public_result = history[8] /\ modeled_consumer_result = ModelConsumerProject(history[8])
     /\ publication = <<Publication(RecursionPriced)>>
 
 NotReachedBindingRecovery == ~BindingRecoveryAfterReject

@@ -240,6 +240,10 @@ fn lambda_binding_matches(result: &LambdaResult, finding: FindingView<'_>) -> bo
             .as_bytes()
             == &result.input.binding.evidence_reference
         && finding.finding().period() == result.input.binding.period
+        && decision::deployed_identity_matches(
+            result.input.evidence,
+            *finding.resource().digest().as_bytes(),
+        )
         && result
             .input
             .evidence
@@ -294,12 +298,24 @@ pub fn assess_lambda_bound(
                     Some(NotAssessedReason::InvalidPeriod)
                 }
                 Some(finding)
+                    if input.evidence.deployed_identity
+                        != Some(*finding.resource().digest().as_bytes()) =>
+                {
+                    Some(NotAssessedReason::InvalidIdentity)
+                }
+                Some(finding)
                     if input
                         .evidence
                         .lookback_days
                         .is_some_and(|days| days != i128::from(finding.finding().period())) =>
                 {
                     Some(NotAssessedReason::InvalidPeriod)
+                }
+                Some(finding)
+                    if input.evidence.deployed_identity
+                        != Some(*finding.resource().digest().as_bytes()) =>
+                {
+                    Some(NotAssessedReason::InvalidIdentity)
                 }
                 Some(finding) if finding.stable_id().as_bytes() != &input.binding.stable_id => {
                     Some(NotAssessedReason::InvalidIdentity)

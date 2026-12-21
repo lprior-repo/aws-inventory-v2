@@ -65,6 +65,33 @@ pub struct LambdaEvidence {
     pub deployed_identity: Option<[u8; 32]>,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn deployed_identity_matches_spec(
+    evidence: LambdaEvidence,
+    resource_digest: [u8; 32],
+) -> bool {
+    evidence.deployed_identity == Some(resource_digest)
+}
+
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == deployed_identity_matches_spec(evidence, resource_digest),
+))]
+pub fn deployed_identity_matches(evidence: LambdaEvidence, resource_digest: [u8; 32]) -> bool {
+    let result = evidence.deployed_identity == Some(resource_digest);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == deployed_identity_matches_spec(evidence, resource_digest)) by {
+            reveal(deployed_identity_matches_spec);
+        }
+    }
+    result
+}
+
 /// Reviewable policy contract for each stable Lambda cost signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

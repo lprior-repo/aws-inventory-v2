@@ -106,6 +106,24 @@ proof fn recursion_missing_quantity_is_not_assessed(e: LambdaEvidence)
 }
 
 /// The same missing resource scope blocks either ID independently.
+/// The proof consumes the same helper used by the public assessment binding.
+proof fn deployed_identity_is_bound_to_resource(e: LambdaEvidence, digest: [u8; 32])
+    ensures
+        decision::deployed_identity_matches(e, digest) == (e.deployed_identity == Some(digest)),
+{
+    reveal(decision::deployed_identity_matches_spec);
+}
+
+proof fn other_subject_digest_cannot_bind(e: LambdaEvidence, resource: [u8; 32], other: [u8; 32])
+    requires
+        e.deployed_identity == Some(other),
+        other != resource,
+    ensures
+        !decision::deployed_identity_matches(e, resource),
+{
+    reveal(decision::deployed_identity_matches_spec);
+}
+
 proof fn missing_identity_blocks_retry_and_recursion(e: LambdaEvidence)
     requires
         e.deployed_identity.is_none(),

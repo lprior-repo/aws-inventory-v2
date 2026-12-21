@@ -33,7 +33,7 @@ fn recursive_evidence() -> super::LambdaEvidence {
         retry_gb_seconds: None,
         recursive_gb_seconds: Some(12_000),
         lookback_days: Some(30),
-        deployed_identity: Some([8; 32]),
+        deployed_identity: Some(*resource().digest().as_bytes()),
     }
 }
 
@@ -47,7 +47,7 @@ fn evidence() -> super::LambdaEvidence {
         retry_gb_seconds: Some(10_000),
         recursive_gb_seconds: None,
         lookback_days: Some(30),
-        deployed_identity: Some([7; 32]),
+        deployed_identity: Some(*resource().digest().as_bytes()),
     }
 }
 
@@ -386,6 +386,86 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         )
         .expect("duplicate consumer CSV");
         assert_eq!(repeated_csv, valid_csv);
+    }
+}
+
+#[test]
+fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
+    for (check, check_evidence, amount) in [
+        (CheckId::HighRetrySpend, evidence(), "10.000000"),
+        (
+            CheckId::RecursiveInvocationCost,
+            recursive_evidence(),
+            "12.000000",
+        ),
+    ] {
+        let key = resource();
+        let other_key = ResourceKey {
+            id: ResourceId::parse("other-lambda").expect("other function"),
+            ..key.clone()
+        };
+        let finding = finding_for(check);
+        let view = view(&finding, &key);
+        let finding_view = view.sections()[0].findings()[0];
+        let mut mismatched = LambdaInput {
+            check,
+            resource: key.clone(),
+            evidence: check_evidence,
+            binding: LambdaBinding::from_finding(finding_view),
+        };
+        mismatched.evidence.deployed_identity = Some(*other_key.digest().as_bytes());
+        let mut authentic = mismatched.clone();
+        authentic.evidence.deployed_identity = Some(*key.digest().as_bytes());
+        let policy = LambdaPolicy::default_policy();
+        let rates = LambdaRates::resolved(1_000);
+        let rejected = assess_lambda_bound(&view, &[mismatched.clone()], policy, rates);
+        assert!(rejected.publication().is_empty());
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        assert!(matches!(
+            rejected.items()[0].classification,
+            super::Classification::NotAssessed(super::NotAssessedReason::InvalidIdentity)
+        ));
+        let rejected_report_policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        let rejected_report =
+            share_view(&view, &rejected_report_policy).expect("share-safe report");
+        assert_eq!(
+            assess_lambda_savings_csv(
+                &view,
+                &rejected_report,
+                &[mismatched.clone()],
+                policy,
+                rates
+            )
+            .expect("mismatched identity CSV"),
+            SAVINGS_CSV_HEADER
+        );
+
+        let recovered = assess_lambda_bound(&view, &[mismatched, authentic.clone()], policy, rates);
+        assert_eq!(recovered.items().len(), 1);
+        assert_eq!(recovered.items()[0].input.evidence, authentic.evidence);
+        assert_eq!(
+            recovered.items()[0].classification,
+            super::Classification::Priced {
+                monthly_savings: if check == CheckId::HighRetrySpend {
+                    10_000_000
+                } else {
+                    12_000_000
+                },
+            }
+        );
+        assert_eq!(recovered.publication().len(), 1);
+        let report_policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        let report = share_view(&view, &report_policy).expect("share-safe report");
+        let csv = assess_lambda_savings_csv(&view, &report, &[authentic.clone()], policy, rates)
+            .expect("authentic CSV");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
+        );
+        let recovered_csv =
+            assess_lambda_savings_csv(&view, &report, &[mismatched, authentic], policy, rates)
+                .expect("recovered duplicate CSV");
+        assert_eq!(recovered_csv, csv);
     }
 }
 
