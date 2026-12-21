@@ -180,6 +180,44 @@ fn text_matches(value: &str, expected: &str) -> bool {
 #[cfg(inventory_verus)]
 verus! {
 
+pub open spec fn idle_signal_matches_spec(invocations: i128) -> bool {
+    invocations == 0
+}
+
+pub open spec fn oversized_signal_matches_spec(invocations: i128) -> bool {
+    invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+}
+
+pub open spec fn hours_fit_window_spec(minutes: i128, hours: i128) -> bool {
+    minutes >= 0 && hours >= 0 && hours <= minutes / 60
+}
+
+pub open spec fn lookback_sufficient_spec(present: bool, minutes: i128) -> bool {
+    present && minutes >= MIN_LOOKBACK_MINUTES
+}
+
+pub open spec fn savings_meets_threshold_spec(delta: i128, threshold: i128) -> bool {
+    delta > 0 && delta >= threshold
+}
+
+pub open spec fn source_and_scope_present_spec(
+    source_present: bool, dependency_scope_present: bool,
+) -> bool {
+    source_present && dependency_scope_present
+}
+
+pub open spec fn oversized_can_reduce_spec(instances: u64) -> bool {
+    instances > 1
+}
+
+pub open spec fn valid_rate_quote_spec(present: bool, micros_per_hour: i128) -> bool {
+    present && micros_per_hour >= 0
+}
+
+pub open spec fn removed_instances_spec(instances: u64) -> i128 {
+    instances as i128 - 1
+}
+
 pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     match value {
         Some(v) => v >= 0,
@@ -192,21 +230,21 @@ pub open spec fn quantities_valid(e: EndpointEvidence) -> bool {
         && opt_nonneg(e.lookback_minutes)
         && opt_nonneg(e.instance_hours_per_instance)
         && match (e.lookback_minutes, e.instance_hours_per_instance) {
-            (Some(minutes), Some(hours)) => hours <= minutes / 60,
+            (Some(minutes), Some(hours)) => hours_fit_window_spec(minutes, hours),
             _ => true,
         }
 }
 
 pub open spec fn resolved_rate(rate: RateQuote) -> Option<i128> {
     match rate.usd_micros_per_instance_hour {
-        Some(value) if value >= 0 => Some(value),
+        Some(value) if valid_rate_quote_spec(true, value) => Some(value),
         _ => None,
     }
 }
 
 pub open spec fn interval_valid(e: EndpointEvidence) -> bool {
     match e.lookback_minutes {
-        Some(minutes) => minutes >= MIN_LOOKBACK_MINUTES,
+        Some(minutes) => lookback_sufficient_spec(minutes),
         None => false,
     }
 }
@@ -216,7 +254,7 @@ pub open spec fn idle_matches(e: EndpointEvidence) -> bool {
         && !e.protection_blocks_cleanup
         && interval_valid(e)
         && match e.invocations_per_minute {
-            Some(invocations) => invocations == 0,
+            Some(invocations) => idle_signal_matches_spec(invocations),
             None => false,
         }
 }
@@ -226,9 +264,7 @@ pub open spec fn oversized_matches(e: EndpointEvidence) -> bool {
         && !e.protection_blocks_cleanup
         && interval_valid(e)
         && match e.invocations_per_minute {
-            Some(invocations) => {
-                invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
-            }
+            Some(invocations) => oversized_signal_matches_spec(invocations),
             None => false,
         }
         && match e.deployed_instances {
@@ -255,6 +291,7 @@ pub open spec fn savings_delta(instance_hours: i128, instances: i128, rate: i128
     recommends
         instance_hours >= 0,
         instances >= 0,
+        rate >= 0,
 {
     match instance_hours.checked_mul(instances) {
         Some(total) => total.checked_mul(rate),
@@ -263,7 +300,7 @@ pub open spec fn savings_delta(instance_hours: i128, instances: i128, rate: i128
 }
 
 pub open spec fn threshold_class(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if savings_meets_threshold_spec(delta, threshold) {
         Classification::Priced { period_savings_micros: delta }
     } else {
         Classification::BelowThreshold
@@ -315,7 +352,10 @@ pub open spec fn classify_idle_spec(e: EndpointEvidence, rate: i128, threshold: 
         Classification::NotEligible
     } else if !interval_valid(e) {
         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-    } else if e.invocations_per_minute != Some(0) {
+    } else if !match e.invocations_per_minute {
+        Some(invocations) => idle_signal_matches_spec(invocations),
+        None => false,
+    } {
         Classification::NotEligible
     } else {
         match e.instance_hours_per_instance {
@@ -345,21 +385,19 @@ pub open spec fn classify_oversized_spec(e: EndpointEvidence, rate: i128, thresh
     } else if e.invocations_per_minute.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingInvocations)
     } else if !match e.invocations_per_minute {
-        Some(invocations) => {
-            invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
-        }
+        Some(invocations) => oversized_signal_matches_spec(invocations),
         None => false,
     } {
         Classification::NotEligible
     } else {
         match e.deployed_instances {
             None => Classification::NotAssessed(NotAssessedReason::MissingInstanceCount),
-            Some(count) if count <= 1 => Classification::NotEligible,
+            Some(count) if !oversized_can_reduce_spec(count) => Classification::NotEligible,
             Some(count) =>
                 match e.instance_hours_per_instance {
                     None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
                     Some(hours) =>
-                        match savings_delta(hours, (count - 1) as i128, rate) {
+                        match savings_delta(hours, removed_instance_count(count) as i128, rate) {
                             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                             Some(delta) => threshold_class(
                                 delta,
@@ -384,10 +422,15 @@ pub open spec fn classify_spec(
         Classification::NotEligible
     } else if !quantities_valid(e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if e.source.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingMeterObservations)
-    } else if e.dependency_scope.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    } else if !source_and_scope_present_spec(
+        e.source.is_some(),
+        e.dependency_scope.is_some(),
+    ) {
+        if e.source.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingMeterObservations)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        }
     } else if e.invocations_per_minute.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingInvocations)
     } else if e.lookback_minutes.is_none() {
@@ -415,6 +458,103 @@ pub open spec fn classify_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == idle_signal_matches_spec(invocations),
+))]
+#[cfg_attr(flux, flux::sig(fn(invocations: i128) -> bool[invocations == 0]))]
+pub(crate) fn idle_signal_matches(invocations: i128) -> bool {
+    invocations == 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == oversized_signal_matches_spec(invocations),
+))]
+#[cfg_attr(flux, flux::sig(fn(invocations: i128) -> bool[
+    invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+]))]
+pub(crate) fn oversized_signal_matches(invocations: i128) -> bool {
+    invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == hours_fit_window_spec(minutes, hours),
+))]
+#[cfg_attr(flux, flux::sig(fn(minutes: i128, hours: i128) -> bool[
+    minutes >= 0 && hours >= 0 && hours <= minutes / 60
+]))]
+pub(crate) fn hours_fit_window(minutes: i128, hours: i128) -> bool {
+    minutes >= 0 && hours >= 0 && hours <= minutes / 60
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == lookback_sufficient_spec(present, minutes),
+))]
+#[cfg_attr(flux, flux::sig(fn(present: bool, minutes: i128) -> bool[
+    present && minutes >= MIN_LOOKBACK_MINUTES
+]))]
+pub(crate) fn lookback_sufficient(present: bool, minutes: i128) -> bool {
+    present && minutes >= MIN_LOOKBACK_MINUTES
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == savings_meets_threshold_spec(delta, threshold),
+))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[
+    delta > 0 && delta >= threshold
+]))]
+pub(crate) fn savings_meets_threshold(delta: i128, threshold: i128) -> bool {
+    delta > 0 && delta >= threshold
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == source_and_scope_present_spec(source_present, dependency_scope_present),
+))]
+#[cfg_attr(flux, flux::sig(fn(
+    source_present: bool, dependency_scope_present: bool,
+) -> bool[source_present && dependency_scope_present]))]
+pub(crate) fn source_and_scope_present(
+    source_present: bool,
+    dependency_scope_present: bool,
+) -> bool {
+    source_present && dependency_scope_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == valid_rate_quote_spec(present, micros_per_hour),
+))]
+#[cfg_attr(flux, flux::sig(fn(present: bool, micros_per_hour: i128) -> bool[
+    present && micros_per_hour >= 0
+]))]
+pub(crate) fn valid_rate_quote(present: bool, micros_per_hour: i128) -> bool {
+    present && micros_per_hour >= 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == oversized_can_reduce_spec(instances),
+))]
+#[cfg_attr(flux, flux::sig(fn(instances: u64) -> bool[instances > 1]))]
+pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
+    instances > 1
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(recommends instances > 1))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == removed_instances_spec(instances),
+))]
+#[cfg_attr(flux, flux::sig(fn(instances: u64{instances > 1}) -> i128[instances - 1]))]
+pub(crate) fn removed_instance_count(instances: u64) -> i128 {
+    i128::from(instances - 1)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == !quantities_valid(*e),
 ))]
 fn quantities_are_invalid(e: &EndpointEvidence) -> bool {
@@ -423,7 +563,7 @@ fn quantities_are_invalid(e: &EndpointEvidence) -> bool {
         || matches!(e.instance_hours_per_instance, Some(v) if v < 0)
         || matches!(
             (e.lookback_minutes, e.instance_hours_per_instance),
-            (Some(minutes), Some(hours)) if hours > minutes / 60
+            (Some(minutes), Some(hours) if !hours_fit_window(minutes, hours))
         )
 }
 
@@ -433,7 +573,7 @@ fn quantities_are_invalid(e: &EndpointEvidence) -> bool {
 ))]
 fn exec_resolved_rate(rate: RateQuote) -> Option<i128> {
     match rate.usd_micros_per_instance_hour {
-        Some(value) if value >= 0 => Some(value),
+        Some(value) if valid_rate_quote(true, value) => Some(value),
         _ => None,
     }
 }
@@ -443,14 +583,24 @@ fn exec_resolved_rate(rate: RateQuote) -> Option<i128> {
     result == interval_valid(*e),
 ))]
 fn exec_interval_valid(e: &EndpointEvidence) -> bool {
-    matches!(e.lookback_minutes, Some(minutes) if minutes >= MIN_LOOKBACK_MINUTES)
+    match e.lookback_minutes {
+        Some(minutes) => lookback_sufficient(true, minutes),
+        None => lookback_sufficient(false, 0),
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == oversized_policy_threshold(threshold),
 ))]
-fn exec_oversized_policy_threshold(threshold: i128) -> i128 {
+#[cfg_attr(flux, flux::sig(fn(threshold: i128) -> i128[
+    if threshold < MIN_OVERSIZED_SAVINGS_MICROS {
+        MIN_OVERSIZED_SAVINGS_MICROS
+    } else {
+        threshold
+    }
+]))]
+pub(crate) fn exec_oversized_policy_threshold(threshold: i128) -> i128 {
     if threshold < MIN_OVERSIZED_SAVINGS_MICROS {
         MIN_OVERSIZED_SAVINGS_MICROS
     } else {
@@ -463,7 +613,7 @@ fn exec_oversized_policy_threshold(threshold: i128) -> i128 {
     result == threshold_class(delta, threshold),
 ))]
 fn exec_threshold_class(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if savings_meets_threshold(delta, threshold) {
         Classification::Priced {
             period_savings_micros: delta,
         }
@@ -482,6 +632,22 @@ fn priced_delta(instance_hours: i128, instances: i128, rate: i128) -> Option<i12
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(recommends
+    instance_hours >= 0 && instances >= 0 && rate >= 0,
+))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == savings_delta(instance_hours, instances, rate),
+))]
+#[cfg_attr(flux, flux::sig(fn(
+    instance_hours: i128{instance_hours >= 0},
+    instances: i128{instances >= 0},
+    rate: i128{rate >= 0},
+) -> Option<i128{v: v == instance_hours * instances * rate && v >= 0}>))]
+pub(crate) fn flux_priced_delta(instance_hours: i128, instances: i128, rate: i128) -> Option<i128> {
+    priced_delta(instance_hours, instances, rate)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_idle_spec(*e, rate, threshold),
 ))]
@@ -492,7 +658,7 @@ fn classify_idle(e: &EndpointEvidence, rate: i128, threshold: i128) -> Classific
     if !exec_interval_valid(e) {
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
-    if e.invocations_per_minute != Some(0) {
+    if !matches!(e.invocations_per_minute, Some(invocations) if idle_signal_matches(invocations)) {
         return Classification::NotEligible;
     }
     match e.instance_hours_per_instance {
@@ -520,20 +686,22 @@ fn classify_oversized(e: &EndpointEvidence, rate: i128, threshold: i128) -> Clas
     let Some(invocations) = e.invocations_per_minute else {
         return Classification::NotAssessed(NotAssessedReason::MissingInvocations);
     };
-    if invocations <= 0 || invocations > MAX_OVERSIZED_INVOCATIONS_PER_MINUTE {
+    if !oversized_signal_matches(invocations) {
         return Classification::NotEligible;
     }
     match e.deployed_instances {
         None => Classification::NotAssessed(NotAssessedReason::MissingInstanceCount),
-        Some(count) if count <= 1 => Classification::NotEligible,
+        Some(count) if !oversized_can_reduce(count) => Classification::NotEligible,
         Some(count) => match e.instance_hours_per_instance {
             None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
-            Some(hours) => match priced_delta(hours, i128::from(count - 1), rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => {
-                    exec_threshold_class(delta, exec_oversized_policy_threshold(threshold))
+            Some(hours) => {
+                match priced_delta(hours, i128::from(removed_instance_count(count)), rate) {
+                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                    Some(delta) => {
+                        exec_threshold_class(delta, exec_oversized_policy_threshold(threshold))
+                    }
                 }
-            },
+            }
         },
     }
 }
@@ -572,10 +740,10 @@ pub fn classify(
     if quantities_are_invalid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if e.source.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingMeterObservations);
-    }
-    if e.dependency_scope.is_none() {
+    if !source_and_scope_present(e.source.is_some(), e.dependency_scope.is_some()) {
+        if e.source.is_none() {
+            return Classification::NotAssessed(NotAssessedReason::MissingMeterObservations);
+        }
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
     if e.invocations_per_minute.is_none() {
