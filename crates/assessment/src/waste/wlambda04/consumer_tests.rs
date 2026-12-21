@@ -211,7 +211,9 @@ proptest! {
     fn public_boundary_routes_each_check_to_its_own_quantity(retry_gb_seconds in 0_i128..20_001) {
         const RATE: i128 = 1_000;
         const THRESHOLD: i128 = 10_000_000;
-        let recursion_gb_seconds = 20_000 - retry_gb_seconds;
+        let recursion_gb_seconds = 20_000_i128
+            .checked_sub(retry_gb_seconds)
+            .expect("generated retry quantity is bounded by 20,000");
 
         for (check, expected_quantity) in [
             (CheckId::HighRetrySpend, retry_gb_seconds),
@@ -243,15 +245,23 @@ proptest! {
                 LambdaPolicy::default_policy(),
                 LambdaRates::resolved(RATE),
             );
-            let cost = expected_quantity * RATE;
+            let cost = expected_quantity
+                .checked_mul(RATE)
+                .expect("generated quantity and rate fit i128");
             let expected = if cost > 0 && cost >= THRESHOLD {
                 super::Classification::Priced { monthly_savings: cost }
             } else {
                 super::Classification::BelowThreshold { monthly_cost: cost }
             };
             prop_assert_eq!(assessment.items().len(), 1);
-            prop_assert_eq!(assessment.items()[0].input.check, check);
-            prop_assert_eq!(assessment.items()[0].classification, expected);
+            let Some(result) = assessment.items().first() else {
+                prop_assert!(false, "single input must produce one assessment item");
+                continue;
+            };
+            let result_check = result.input.check;
+            let result_classification = result.classification;
+            prop_assert_eq!(result_check, check);
+            prop_assert_eq!(result_classification, expected);
             let expected_publication_count = if matches!(expected, super::Classification::Priced { .. }) {
                 1
             } else {
