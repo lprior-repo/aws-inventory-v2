@@ -1283,6 +1283,27 @@ mod tests {
         assert_eq!(assessment.check.as_str(), "wother04.unused_directory");
         assert_eq!(assessment.edition, Some(DirectoryEdition::MicrosoftAd));
 
+        let locked = SubjectEvidence {
+            retention_locked: true,
+            ..evidence
+        };
+        let locked_rows = assess_other(&[("dir-1", locked)], rates).expect("assessment");
+        let Some(locked_result) = locked_rows.first().copied() else {
+            assert!(false, "locked directory still produces one assessment");
+            return;
+        };
+        assert_eq!(locked_result.check, DIR);
+        assert_eq!(
+            locked_result.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+            "retention blocks cleanup guidance and unavailable pricing remains explicit"
+        );
+        assert_eq!(
+            project_assessment_csv(&locked_result, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "a retention-locked directory cannot publish a cleanup saving"
+        );
+
         let active = SubjectEvidence {
             active_dependencies: Some(1),
             ..evidence
