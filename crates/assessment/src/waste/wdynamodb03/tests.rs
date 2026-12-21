@@ -545,6 +545,11 @@ fn removing_required_evidence_yields_unknown_not_savings() {
 /// counterexample for the billing comparison, not a savings.
 #[test]
 fn billing_comparison_rejects_nonpositive_and_checks_thresholds() {
+    assert_eq!(
+        super::flux_core::rate_delta(2, 5),
+        Some(-3),
+        "the raw rate-delta helper is signed; only classification makes negative savings ineligible"
+    );
     let policy = DynamoDbPolicy::default_policy();
     let on_demand_costlier = DynamoDbEvidence {
         billing_quantity_observed: true,

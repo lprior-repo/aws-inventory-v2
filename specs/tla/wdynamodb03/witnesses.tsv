@@ -1,9 +1,11 @@
 Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 Wdynamodb03.billing.expect-violation.cfg	12	Invariant NotReachedBilling is violated.
 Wdynamodb03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+Wdynamodb03.recovery-missing-rate.expect-violation.cfg	12	Invariant NotReachedMissingRateAdverse is violated; one-call MissingRate rejection, not recovery.
 Wdynamodb03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 # TLC finds each expected adverse by violating its reachability-negation invariant at publication.
 Wdynamodb03.mismatched-quantity.expect-violation.cfg	12	Invariant NotReachedQuantityAdverse is violated.
 Wdynamodb03.negative-quantity.expect-violation.cfg	12	Invariant NotReachedNegativeQuantityAdverse is violated.
 Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Invariant NotReachedNegativePremiumProvisionedAdverse is violated.
 Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Invariant NotReachedNegativePremiumOnDemandAdverse is violated.
+Wdynamodb03.negative-rate-delta.expect-violation.cfg	12	Invariant NotReachedNegativeRateDelta is violated.

@@ -64,6 +64,11 @@ pub fn equal_rates_produce_zero_delta() -> bool {
 }
 
 #[flux::sig(fn() -> bool[true])]
+pub fn lower_provisioned_rate_has_negative_signed_delta() -> bool {
+    decision::rate_delta(2, 5) == Some(-3)
+}
+
+#[flux::sig(fn() -> bool[true])]
 pub fn comparable_request_cost_is_exact() -> bool {
     decision::billing_interval_cost(3, 4) == Some(12)
 }

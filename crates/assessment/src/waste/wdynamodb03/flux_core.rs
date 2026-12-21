@@ -102,7 +102,7 @@ pub(super) fn excess_capacity_units(
 #[cfg_attr(flux, flux::sig(fn(
     provisioned_rate: i128{0 <= provisioned_rate},
     on_demand_rate: i128{0 <= on_demand_rate}
-) -> Option<i128{v: v >= 0}>))]
+) -> Option<i128{v: v == provisioned_rate - on_demand_rate}>))]
 pub(super) fn rate_delta(provisioned_rate: i128, on_demand_rate: i128) -> Option<i128> {
     provisioned_rate.checked_sub(on_demand_rate)
 }
