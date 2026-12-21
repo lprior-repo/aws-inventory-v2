@@ -548,7 +548,7 @@ impl FindingLog {
         self.insert_finding(finding)
     }
 
-    pub(crate) fn record_observations_atomic(
+    pub fn record_observations_atomic(
         &mut self,
         inputs: &[ObservationInput<'_>],
     ) -> Result<(), FactError> {

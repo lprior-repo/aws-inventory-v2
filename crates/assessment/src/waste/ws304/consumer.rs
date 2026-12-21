@@ -2,6 +2,17 @@
 use sha2::{Digest, Sha256};
 
 #[cfg(not(inventory_verus))]
+fn update_optional_i128(hasher: &mut Sha256, value: Option<i128>) {
+    match value {
+        Some(value) => {
+            hasher.update([1]);
+            hasher.update(value.to_le_bytes());
+        }
+        None => hasher.update([0]),
+    }
+}
+
+#[cfg(not(inventory_verus))]
 use super::{
     CheckId, Classification, MAX_WS304_OBJECTS, NotAssessedReason, ObjectEvidence, Ws304Policy,
     Ws304Rates, classify_ws304_core, row_for, ws304_classification_from_core,
@@ -50,6 +61,7 @@ pub struct Ws304Item {
     pub check: CheckId,
     pub classification: Classification,
     pricing_evidence: PricingEvidenceStatus,
+    evidence: ObjectEvidence,
 }
 
 #[cfg(all(test, not(inventory_verus)))]
@@ -66,6 +78,16 @@ impl Ws304Item {
             pricing_evidence: PricingEvidenceStatus::Unavailable(
                 PricingUnavailableReason::NoAuthoritativeCatalogQuote,
             ),
+            evidence: ObjectEvidence {
+                subject_id,
+                resource_kind: super::ResourceKind::Object,
+                storage_class: super::StorageClass::StandardIa,
+                scope_complete: true,
+                stored_gib: None,
+                last_accessed_days_ago: None,
+                retrieval_cost_month: None,
+                retention_locked: false,
+            },
         }
     }
 }
@@ -142,6 +164,7 @@ pub fn evaluate_ws304(
                     }
                     _ => PricingEvidenceStatus::NotRequired,
                 },
+                evidence: *ev,
             });
         }
     }
@@ -171,11 +194,28 @@ pub fn publish_ws304_savings(_items: &[Ws304Item]) -> SavingsPublication {
 pub const WS304_RULE_VERSION: &[u8] = b"1";
 
 #[cfg(not(inventory_verus))]
-fn ws304_evidence_reference(check: CheckId, subject_id: i128, period: u64) -> EvidenceReference {
+fn ws304_evidence_reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceReference {
     let mut hasher = Sha256::new();
-    hasher.update(b"aws-inventory-v2/ws304-observation/v1\0");
+    hasher.update(b"aws-inventory-v2/ws304-observation/v2\0");
     hasher.update(check.as_str().as_bytes());
-    hasher.update(subject_id.to_le_bytes());
+    hasher.update(evidence.subject_id.to_le_bytes());
+    hasher.update([match evidence.resource_kind {
+        super::ResourceKind::Object => 0,
+        super::ResourceKind::Bucket => 1,
+        super::ResourceKind::MultipartUpload => 2,
+    }]);
+    hasher.update([match evidence.storage_class {
+        super::StorageClass::Standard => 0,
+        super::StorageClass::StandardIa => 1,
+        super::StorageClass::OneZoneIa => 2,
+        super::StorageClass::GlacierFlexibleRetrieval => 3,
+        super::StorageClass::DeepArchive => 4,
+    }]);
+    hasher.update([u8::from(evidence.scope_complete)]);
+    update_optional_i128(&mut hasher, evidence.stored_gib);
+    update_optional_i128(&mut hasher, evidence.last_accessed_days_ago);
+    update_optional_i128(&mut hasher, evidence.retrieval_cost_month);
+    hasher.update([u8::from(evidence.retention_locked)]);
     hasher.update(period.to_le_bytes());
     EvidenceReference::from_bytes(hasher.finalize().into())
 }
@@ -264,7 +304,7 @@ pub fn record_ws304_findings(
             rule_version: WS304_RULE_VERSION,
             subject_key,
             evidence_source: row_for(item.check).aws_source.as_bytes(),
-            evidence_reference: ws304_evidence_reference(item.check, item.subject_id, period),
+            evidence_reference: ws304_evidence_reference(item.check, item.evidence, period),
             period,
             context: EvidenceContext::known(Eligibility::Eligible, account_scope)
                 .map_err(intake_error)?,
@@ -400,7 +440,9 @@ fn bind_report_items(
         }
         let (coverage, reason, amount_basis) = ws304_envelope_parts(item.classification);
         let envelope = finding.finding().envelope();
-        if envelope.coverage_class() != coverage
+        if finding.finding().selected_provenance().evidence_reference()
+            != ws304_evidence_reference(item.check, item.evidence, period)
+            || envelope.coverage_class() != coverage
             || envelope.reason_code() != reason
             || envelope.amount_basis() != amount_basis
         {
