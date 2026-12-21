@@ -173,19 +173,19 @@ fn standard_one_day_shortfall_quantity_is_exact() -> i128 {
     production_exact_decimal_quantity(1_u64 << 30, 3)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[30000000000]))]
+#[cfg_attr(flux, flux::sig(fn() -> i128[29000000000]))]
 fn standard_29_day_shortfall_quantity_is_exact() -> i128 {
-    production_exact_decimal_quantity(3_u64 << 30, 29)
+    production_quantity_or_sentinel(3_u64 << 30, 29)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[89000000000]))]
 fn glacier_89_day_shortfall_quantity_is_exact() -> i128 {
-    production_exact_decimal_quantity(3_u64 << 30, 89)
+    production_quantity_or_sentinel(3_u64 << 30, 89)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[179000000000]))]
 fn deep_archive_179_day_shortfall_quantity_is_exact() -> i128 {
-    production_exact_decimal_quantity(3_u64 << 30, 179)
+    production_quantity_or_sentinel(3_u64 << 30, 179)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[240000000000]))]
