@@ -41,6 +41,9 @@ MismatchedReservationScope == [Reserved EXCEPT !.scope = 2]
 UnmatchedLookbackBelowThreshold == [Reserved EXCEPT !.lookback = 23]
 UnmatchedObservedBelowThreshold == [Reserved EXCEPT !.observed = 23]
 UnmatchedExactThreshold == Reserved
+UnmatchedMissingLookbackFalseContinuity == [Reserved EXCEPT !.lookback = Missing, !.continuous = FlagFalse]
+UnmatchedMissingQuantityMismatchedScope == [Reserved EXCEPT !.scope = 2, !.reserved = Missing]
+UnmatchedNegativeReserved == [Reserved EXCEPT !.reserved = -1]
 \* Available lifecycle requires the unmatched-reserved finding; zero reserved units make it ineligible.
 Active == [Stopped EXCEPT !.status = "available", !.id = "wrds07.unmatched_reserved_db", !.finding_id = "wrds07.unmatched_reserved_db"]
 BelowThreshold == [Stopped EXCEPT !.observed = StoppedThreshold - 1]
@@ -51,7 +54,7 @@ WrongFindingBinding == [Reserved EXCEPT !.finding_id = "stale-finding"]
 DuplicateBatchProbe == Reserved
 ConflictingBatchProbe == Reserved
 ConflictingBatchRow == [Reserved EXCEPT !.gib = 200]
-Inputs == {Reserved, Stopped, WrongFindingBinding, DuplicateBatchProbe, ConflictingBatchProbe, ConflictingBatchRow, MissingLookback, ZeroLookback, InvalidLookback, MissingScope, MissingProtection, MissingStatusAge, InvalidStatusAge, MissingUnmatchedScope, MissingUnmatchedContinuity, UnmatchedMissingProtection, MatchedReservation, MismatchedReservationScope, UnmatchedLookbackBelowThreshold, UnmatchedObservedBelowThreshold, UnmatchedExactThreshold, Active, BelowThreshold, BelowStatusAge, ExactThreshold, Protected}
+Inputs == {Reserved, Stopped, WrongFindingBinding, DuplicateBatchProbe, ConflictingBatchProbe, ConflictingBatchRow, MissingLookback, ZeroLookback, InvalidLookback, MissingScope, MissingProtection, MissingStatusAge, InvalidStatusAge, MissingUnmatchedScope, MissingUnmatchedContinuity, UnmatchedMissingProtection, MatchedReservation, MismatchedReservationScope, UnmatchedLookbackBelowThreshold, UnmatchedObservedBelowThreshold, UnmatchedExactThreshold, UnmatchedMissingLookbackFalseContinuity, UnmatchedMissingQuantityMismatchedScope, UnmatchedNegativeReserved, Active, BelowThreshold, BelowStatusAge, ExactThreshold, Protected}
 Calls == CASE Scenario = "happy" -> <<Reserved, Stopped, Reserved, Stopped>>
           [] Scenario = "binding-fault" -> <<Reserved, WrongFindingBinding, Stopped>>
           [] Scenario = "adverse" -> <<Reserved, MissingUnmatchedScope, MissingUnmatchedContinuity, UnmatchedMissingProtection, MatchedReservation, MismatchedReservationScope, Stopped, MissingLookback, MissingScope, MissingProtection, MissingStatusAge, Active, ZeroLookback, InvalidLookback, Stopped, InvalidStatusAge, Stopped>>
@@ -63,12 +66,13 @@ Classify(i) ==
     IF ~Eligible(i) THEN "not-eligible"
     ELSE IF i.id = "wrds07.unmatched_reserved_db" THEN
         IF i.scope = Missing THEN "not-assessed"
-        ELSE IF i.continuous = Missing THEN "not-assessed"
-        ELSE IF i.continuous = FlagFalse THEN "not-eligible"
-        ELSE IF i.lookback = Missing \/ i.observed = Missing THEN "not-assessed"
+        ELSE IF i.lookback = Missing \/ i.observed = Missing \/ i.continuous = Missing THEN "not-assessed"
+        ELSE IF i.lookback < 0 \/ i.observed < 0 THEN "not-assessed"
         ELSE IF i.lookback < 24 \/ i.observed < 24 THEN "not-assessed"
-        ELSE IF i.scope # 1 THEN "not-eligible"
+        ELSE IF i.continuous = FlagFalse THEN "not-eligible"
         ELSE IF i.reserved = Missing \/ i.active = Missing THEN "not-assessed"
+        ELSE IF i.scope # 1 THEN "not-eligible"
+        ELSE IF i.reserved < 0 \/ i.active < 0 THEN "not-assessed"
         ELSE IF i.reserved > i.active THEN "unpriced" ELSE "not-eligible"
     ELSE IF i.scope = Missing \/ i.lookback = Missing \/ i.observed = Missing \/ i.age = Missing \/ i.continuous = Missing \/ i.protection = Missing \/ i.retention = Missing THEN "not-assessed"
     ELSE IF i.lookback < 0 \/ i.observed < 0 \/ i.age < 0 THEN "not-assessed"
@@ -104,6 +108,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Evaluate) /\ WF_vars(Consume)
 ConsumerValues == {NoConsumer} \cup {Result(i) : i \in Inputs} \cup {<<Result(Reserved)>>, <<>>}
 TypeOK == /\ phase \in {"ready", "consume", "done"} /\ call \in 1..CallsLimit /\ public \in {Result(i) : i \in Inputs} /\ consumer \in ConsumerValues /\ Len(history) \in 0..CallsLimit /\ Len(publication) \in 0..CallsLimit /\ consumer_binding_valid \in BOOLEAN /\ Len(batch_history) \in 0..2
 NoUnverifiedBilling == \A index \in 1..Len(publication) : publication[index].amount = 0
+UnmatchedNativePrecedence == Classify(UnmatchedMissingLookbackFalseContinuity) = "not-assessed" /\ Classify(UnmatchedMissingQuantityMismatchedScope) = "not-assessed" /\ Classify(UnmatchedNegativeReserved) = "not-assessed"
 CurrentFindingBinding(result) == result.finding_id = result.id /\ result.id = RequiredFindingID(result.input.status) /\ result.subject_digest = "resource-key" /\ result.evidence_source_digest = "source" /\ result.evidence_reference = "reference" /\ result.period = 1
 BindingFaultHandled == Scenario = "binding-fault" /\ phase = "done" => history = <<Result(Reserved), Result(WrongFindingBinding), Result(Stopped)>> /\ history[1].finding_id = history[1].id /\ history[1].classification = "unpriced" /\ history[2].finding_id # history[2].id /\ history[3].finding_id = history[3].id /\ consumer_binding_valid = TRUE /\ consumer = Result(Stopped) /\ publication = <<Result(Stopped)>>
 RejectedBindingClears == Scenario = "binding-fault" /\ Len(history) = 2 => ~consumer_binding_valid /\ consumer = NoConsumer /\ publication = <<>>
