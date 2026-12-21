@@ -854,6 +854,6 @@ proptest! {
         let expected_csv = format!(
             "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
         );
-        prop_ensure_eq!(recovered.savings_csv, expected_csv);
+        prop_assert_eq!(recovered.savings_csv, expected_csv);
     }
 }
