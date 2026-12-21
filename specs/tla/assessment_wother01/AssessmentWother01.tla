@@ -2,7 +2,8 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "active", "combined", "missing-window"}
+Scenarios == {"happy", "failure", "edge", "active", "combined", "missing-window",
+              "partial-first", "partial-last"}
 ASSUME Scenario \in Scenarios
 
 CacheCheck == "wother01.idle_elasticache_cluster"
@@ -43,7 +44,7 @@ RecoveryCases == {"cache-recovered"}
 ProtectedCases == {"cache-protected", "redshift-protected", "redshift-protected-missing"}
 RetainedCases == {"cache-retained", "redshift-retained"}
 InvalidCases == {"cache-partial", "cache-duplicate", "cache-wrong-unit",
-                 "cache-bad-lookback", "cache-missing-node", "redshift-partial-cpu",
+                 "cache-bad-lookback", "cache-missing-node", "cache-missing-window", "redshift-partial-cpu",
                  "redshift-partial-connections", "redshift-node-scoped",
                  "redshift-wrong-metric", "redshift-wrong-unit", "redshift-scope-mismatch",
                  "redshift-bad-lookback", "redshift-missing-connections",
@@ -215,9 +216,9 @@ Result(case) ==
         finding_count |-> IF classification = "idle" \/ classification = "no-finding" THEN 1 ELSE 0,
         unknown_resources |-> IF case = "cache-missing-window" THEN 1 ELSE 0,
         source_links |-> IF classification \in {"idle", "no-finding"} \/ case = "cache-missing-window" THEN 1 ELSE 0,
-        resource_observed |-> case = "cache-missing-window",
-        resource_eligibility_unknown |-> case = "cache-missing-window",
-        eligible_resources_unknown |-> case = "cache-missing-window",
+        resource_observed |-> classification \in {"idle", "no-finding"} \/ case = "cache-missing-window",
+        resource_eligibility_unknown |-> classification = "no-finding" \/ case = "cache-missing-window",
+        eligible_resources_unknown |-> classification = "no-finding" \/ case = "cache-missing-window",
         eligible_denominator |-> IF case = "cache-missing-window" THEN "unknown" ELSE "known",
         resource_id |-> input.cluster_id,
         case |-> case]
@@ -248,6 +249,8 @@ Calls ==
       [] Scenario = "combined" -> <<"cache-idle", "redshift-idle", "cache-active",
                                      "redshift-cpu-active", "redshift-connection-active">>
       [] Scenario = "missing-window" -> <<"cache-missing-window">>
+      [] Scenario = "partial-first" -> <<"cache-active", "cache-idle">>
+      [] Scenario = "partial-last" -> <<"cache-idle", "cache-active">>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(c) : c \in Cases}
 
@@ -272,11 +275,19 @@ Evaluate ==
           /\ history' = Append(history, result)
           /\ LET current == SelectSeq(
                    publication,
-         LAMBDA item : item.check # result.check \/ item.subject # result.subject)
+                   LAMBDA item : item.check # result.check \/ item.subject # result.subject)
+                 existing == SelectSeq(
+                   publication,
+                   LAMBDA item : item.check = result.check /\ item.subject = result.subject)
              IN publication' =
                   IF result.classification \in {"idle", "no-finding"}
                      \/ result.case = "cache-missing-window"
-                  THEN Append(current, Published(result))
+                  THEN Append(current,
+                       IF Len(existing) > 0
+                          /\ existing[1].state = "unknown"
+                          /\ result.classification = "idle"
+                       THEN existing[1]
+                       ELSE Published(result))
                   ELSE current
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -327,9 +338,9 @@ PublicationDomain ==
          e \in {"none", [covered_nodes |-> 2, days |-> Lookback],
                [cpu_days |-> Lookback, connection_days |-> Lookback],
                [coverage |-> "partial", reason |-> "partial-coverage"]},
-        state \in {"idle", "unknown", "coverage-only"}, savings \in {"none", "unknown"},
-        reason \in {"none", UnpricedReason, "partial-coverage"},
-        count \in 0..1, unknown \in 0..1, sources \in 0..1,
+         state \in {"idle", "unknown", "coverage-only"}, savings \in {"none", "unknown"},
+         reason \in {"none", UnpricedReason, "partial-coverage"},
+         count \in 0..1, unknown \in 0..1, sources \in 0..1,
         observed \in BOOLEAN, resource_unknown \in BOOLEAN,
         eligible_unknown \in BOOLEAN, denominator \in {"known", "unknown"},
         rid \in {"cache-1", "redshift-1"}}
@@ -390,7 +401,7 @@ ProtectionAndRetentionGate ==
     /\ ClassifyInput(InputOf("redshift-protected-missing"), RedshiftCheck) = "not-eligible"
     /\ ClassifyInput(InputOf("cache-protected"), CacheCheck) = "not-eligible"
 
-NoUnverifiedPublication ==
+OrdinaryNoUnverifiedPublication ==
     /\ \A i \in 1..Len(publication) :
          \E j \in 1..Len(history) :
              /\ history[j].check = publication[i].check
@@ -400,7 +411,9 @@ NoUnverifiedPublication ==
              /\ publication[i] = Published(history[j])
              /\ \A k \in (j + 1)..Len(history) :
                   ~(history[k].check = publication[i].check
-                    /\ history[k].subject = publication[i].subject)
+                    /\ history[k].subject = publication[i].subject
+                    /\ (publication[i].state # "unknown"
+                        \/ history[k].classification # "idle"))
              /\ (publication[i].state = "idle" => history[j].classification = "idle")
              /\ (publication[i].state = "unknown" => history[j].classification = "no-finding")
              /\ (publication[i].state = "coverage-only" => history[j].case = "cache-missing-window")
@@ -410,6 +423,11 @@ NoUnverifiedPublication ==
          /\ \A j \in (i + 1)..Len(history) :
               ~(history[j].check = history[i].check
                 /\ history[j].subject = history[i].subject)
+         /\ ~(history[i].classification = "idle"
+              /\ \E j \in 1..(i - 1) :
+                    history[j].check = history[i].check
+                    /\ history[j].subject = history[i].subject
+                    /\ history[j].classification = "no-finding")
          => \E k \in 1..Len(publication) :
                 publication[k].check = history[i].check
                 /\ publication[k].subject = history[i].subject
@@ -431,6 +449,42 @@ NoUnverifiedPublication ==
          i # j => publication[i].check # publication[j].check
                    \/ publication[i].subject # publication[j].subject
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+PartialReplacementInvariant ==
+    /\ Scenario \in {"partial-first", "partial-last"}
+    /\ phase = "done"
+    /\ Len(history) = 2
+    /\ IF Scenario = "partial-first"
+       THEN /\ history[1] = Result("cache-active")
+            /\ history[2] = Result("cache-idle")
+       ELSE /\ history[1] = Result("cache-idle")
+            /\ history[2] = Result("cache-active")
+    /\ history[1].check = CacheCheck
+    /\ history[2].check = CacheCheck
+    /\ history[1].subject = "cache-1"
+    /\ history[2].subject = history[1].subject
+    /\ history[1].classification = "no-finding"
+    /\ history[2].classification = "idle"
+    /\ Len(publication) = 1
+    /\ publication[1].check = CacheCheck
+    /\ publication[1].subject = history[1].subject
+    /\ publication[1].resource_id = publication[1].subject
+    /\ publication[1].state = "unknown"
+    /\ publication[1].finding_count = 1
+    /\ publication[1].unknown_resources = 0
+    /\ publication[1].resource_observed = TRUE
+    /\ publication[1].resource_eligibility_unknown = TRUE
+    /\ publication[1].eligible_resources_unknown = TRUE
+    /\ publication[1].eligible_denominator = "known"
+    /\ publication[1].evidence.coverage = "partial"
+    /\ publication[1].evidence.reason = "partial-coverage"
+    /\ publication[1].savings = "none"
+    /\ publication[1].unpriced_reason = "partial-coverage"
+
+NoUnverifiedPublication ==
+    IF Scenario \in {"partial-first", "partial-last"} /\ phase = "done"
+    THEN PartialReplacementInvariant
+    ELSE OrdinaryNoUnverifiedPublication
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -657,5 +711,6 @@ MissingWindowWitness ==
     /\ publication[1].savings = "none"
 
 NotReachedMissingWindow == ~MissingWindowWitness
+NotReachedPartialReplacement == ~PartialReplacementInvariant
 
 ====

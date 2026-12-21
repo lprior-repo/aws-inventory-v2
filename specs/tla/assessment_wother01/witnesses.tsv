@@ -3,4 +3,6 @@ AssessmentWother01.failure.expect-violation.cfg	12	Invariant NotReachedFailure i
 AssessmentWother01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWother01.active.expect-violation.cfg	12	Invariant NotReachedActive is violated; active outcomes retain unknown eligibility, partial coverage, partial-coverage reason, absent savings amount, and their evidence.
 AssessmentWother01.missing-window.expect-violation.cfg	12	Invariant NotReachedMissingWindow is violated; the missing-window singleton is not assessed and publishes coverage-only for the same cache resource with zero findings, one observed unknown-eligibility resource, unknown eligible denominator and source evidence, and no savings.
+AssessmentWother01.partial-first.expect-violation.cfg	12	Invariant NotReachedPartialReplacement is violated; active evidence followed by same-subject idle retains unknown partial evidence instead of publishing the later idle success.
+AssessmentWother01.partial-last.expect-violation.cfg	12	Invariant NotReachedPartialReplacement is violated; same-subject idle followed by active evidence replaces success with partial evidence and no savings.
 AssessmentWother01.combined.expect-violation.cfg	12	Invariant NotReachedCombined is violated.

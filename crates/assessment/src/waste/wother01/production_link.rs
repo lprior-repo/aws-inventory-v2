@@ -576,6 +576,12 @@ fn record_batch_outcome(
     match record_idle_observation(classification, observation, log) {
         Ok(_) => {
             if let Classification::Idle { finding } = classification.classification()
+                && log.entries().iter().any(|recorded| {
+                    recorded.rule_id() == check.as_str().as_bytes()
+                        && recorded.subject_key() == finding.resource_id.as_bytes()
+                        && recorded.envelope().amount_basis()
+                            == crate::evidence::fact::AmountBasis::KnownZero
+                })
                 && !unpriced_findings
                     .iter()
                     .any(|item| item.check == check && item.resource_id == finding.resource_id)
