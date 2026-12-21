@@ -36,7 +36,7 @@ fn deployed_same_table_dual_ids_project_independently() {
     // A neighboring DynamoDB policy's same-table finding is present in the
     // same report view, but must never be reclassified as a wdynamodb03 result.
     let neighboring_finding = consumer::dynamo_finding_version(
-        b"wdynamodb01",
+        b"wdynamodb01.idle_provisioned_table",
         b"1",
         subject,
         b"cur://dynamodb",
@@ -45,6 +45,10 @@ fn deployed_same_table_dual_ids_project_independently() {
         19,
     )
     .expect("neighboring-policy fixture finding");
+    assert_eq!(
+        neighboring_finding.rule_id(),
+        b"wdynamodb01.idle_provisioned_table"
+    );
     let findings = [&premium_finding, &billing_finding, &neighboring_finding];
     let key = premium.binding.resource.clone();
     assert_eq!(key, billing.binding.resource);
