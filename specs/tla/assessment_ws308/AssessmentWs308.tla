@@ -1,0 +1,117 @@
+---- MODULE AssessmentWs308 ----
+EXTENDS Naturals, Integers, Sequences, FiniteSets
+
+\* Bounded abstract boundary for ws308::assess and assess_batch. The pure Rust
+\* classifier's per-item outcomes are abstracted by Classify; batch publication
+\* is atomic as in assess_batch returning Result<Vec<_>, _>.
+\* Rust mapping: assess(id, evidence, rate, currency), assess_batch, and the
+\* caller consuming BatchItem.result. This model is not Rust implementation proof.
+
+CONSTANT Scenario
+Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "unpriced"}
+IDs == {"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep"}
+Kinds == IDs \cup {"other"}
+MinimumDays == ["standard-ia" |-> 30, "one-zone-ia" |-> 30,
+                 "glacier-instant" |-> 90, "glacier-flexible" |-> 90,
+                 "glacier-deep" |-> 180]
+Missing == -1
+
+ExpectedKind(id) == id
+ExpectedDays(id) == IF Scenario = "threshold" THEN MinimumDays[id]
+                    ELSE MinimumDays[id] - 1
+Evidence(id) == [id |-> id, kind |-> ExpectedKind(id), subject |-> "bucket/key/version-7",
+    reference |-> "s3-delete-event-17", stored |-> 10, deleted |-> 10 + ExpectedDays(id),
+    lookbackStart |-> 0, scope |-> Scenario # "scope",
+    observed |-> IF Scenario = "missing" THEN "missing"
+                 ELSE IF Scenario = "counterexample" THEN "absent" ELSE "observed",
+    protected |-> FALSE, bytes |-> 3, rate |-> Scenario # "unpriced"]
+
+ItemClassify(e) ==
+    IF e.kind \notin IDs THEN "no-match"
+    ELSE IF ~e.scope THEN "not-assessed"
+    ELSE IF e.observed = "missing" THEN "not-assessed"
+    ELSE IF e.observed = "absent" THEN "no-match"
+    ELSE IF e.stored = Missing \/ e.lookbackStart = Missing \/ e.reference = "" THEN "not-assessed"
+    ELSE IF e.deleted - e.stored < 0 THEN "not-assessed"
+    ELSE IF e.deleted - e.stored >= MinimumDays[e.id] THEN "no-match"
+    ELSE IF ~e.rate THEN "not-assessed" ELSE "cost"
+
+Item(e) == IF ItemClassify(e) = "cost"
+    THEN [status |-> "cost", id |-> e.id, subject |-> e.subject, evidence |-> e.reference,
+          period |-> e.deleted, daysShort |-> MinimumDays[e.id] - (e.deleted - e.stored),
+          quantityUnit |-> "GBMonth", amount |-> (MinimumDays[e.id] - (e.deleted - e.stored)) * e.bytes,
+          reason |-> "none"]
+    ELSE [status |-> ItemClassify(e), id |-> "none", subject |-> "none", evidence |-> "none",
+          period |-> 0, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0,
+          reason |-> IF Scenario = "duplicate" THEN "duplicate-evidence" ELSE "not-assessed"]
+
+DuplicateItem == [status |-> "not-assessed", id |-> "none", subject |-> "none", evidence |-> "none",
+    period |-> 0, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0, reason |-> "duplicate-evidence"]
+
+GoodItems == [id \in IDs |-> Item(Evidence(id))]
+OnlyEligibleID == Scenario = "happy" =>
+    \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].id = id
+MissingUnknown == Scenario = "missing" => ItemClassify([Evidence("standard-ia") EXCEPT !.observed = "missing"]) = "not-assessed"
+ScopeUnknown == Scenario = "scope" => ItemClassify([Evidence("standard-ia") EXCEPT !.scope = FALSE]) = "not-assessed"
+CounterexampleNoMatch == Scenario = "counterexample" => ItemClassify([Evidence("standard-ia") EXCEPT !.observed = "absent"]) = "no-match"
+ThresholdNoMatch == Scenario = "threshold" => ItemClassify(Evidence("standard-ia")) = "no-match"
+UnpricedNoAssessment == Scenario = "unpriced" =>
+    \A id \in IDs: GoodItems[id].status = "not-assessed"
+HappyCaseIsPriced == Scenario = "happy" =>
+    \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
+MissingEvidenceIsUnknown == Scenario = "missing" =>
+    \A id \in IDs: GoodItems[id].status = "not-assessed"
+ScopeEvidenceIsUnknown == Scenario = "scope" =>
+    \A id \in IDs: GoodItems[id].status = "not-assessed"
+ObservedAbsenceIsNoMatch == Scenario = "counterexample" =>
+    \A id \in IDs: GoodItems[id].status = "no-match"
+ThresholdBoundaryIsNoMatch == Scenario = "threshold" =>
+    \A id \in IDs: GoodItems[id].status = "no-match"
+DuplicateEvidenceCannotDoubleCount == Scenario = "duplicate" =>
+    Len(consumerResult) = 1 /\ consumerResult[1].status = "not-assessed"
+
+VARIABLES phase, result, publicResult, consumerResult
+vars == <<phase, result, publicResult, consumerResult>>
+Init == /\ Scenario \in Scenarios
+        /\ phase = "ready"
+        /\ result = <<>>
+        /\ publicResult = <<>>
+        /\ consumerResult = <<>>
+Assess == /\ phase = "ready"
+         /\ IF Scenario = "duplicate"
+               THEN result' = <<DuplicateItem>>
+               ELSE result' = [i \in 1..5 |-> GoodItems[SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i)]]
+         /\ publicResult' = result'
+         /\ consumerResult' = publicResult'
+         /\ phase' = "published"
+PublishedStutter == /\ phase = "published" /\ UNCHANGED vars
+Next == Assess \/ PublishedStutter
+Spec == Init /\ [][Next]_vars
+
+TypeOK == /\ phase \in {"ready", "published"}
+          /\ result \in Seq([status : {"cost", "no-match", "not-assessed"}, id : IDs \cup {"none"},
+              subject : {"bucket/key/version-7", "none"}, evidence : {"s3-delete-event-17", "none"},
+              period : 0..1000, daysShort : 0..180, quantityUnit : {"GBMonth", "none"},
+              amount : 0..54000, reason : {"none", "duplicate-evidence", "not-assessed"}])
+          /\ publicResult \in Seq([status : {"cost", "no-match", "not-assessed"}, id : IDs \cup {"none"},
+              subject : {"bucket/key/version-7", "none"}, evidence : {"s3-delete-event-17", "none"},
+              period : 0..1000, daysShort : 0..180, quantityUnit : {"GBMonth", "none"},
+              amount : 0..54000, reason : {"none", "duplicate-evidence", "not-assessed"}])
+          /\ consumerResult \in Seq([status : {"cost", "no-match", "not-assessed"}, id : IDs \cup {"none"},
+              subject : {"bucket/key/version-7", "none"}, evidence : {"s3-delete-event-17", "none"},
+              period : 0..1000, daysShort : 0..180, quantityUnit : {"GBMonth", "none"},
+              amount : 0..54000, reason : {"none", "duplicate-evidence", "not-assessed"}])
+EligibilityIsolatesCheck == OnlyEligibleID
+ThresholdEitherSide == IF Scenario = "threshold" THEN ThresholdNoMatch
+                      ELSE (Scenario = "happy") => \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
+NotAssessedHasNoSavings == MissingUnknown /\ ScopeUnknown
+ActiveCounterexampleHasNoMatch == CounterexampleNoMatch
+UnpricedIsUnknown == UnpricedNoAssessment
+PricedCostsHaveProvenSubjectAndEvidence == \A i \in 1..Len(result):
+    result[i].status = "cost" => result[i].subject = "bucket/key/version-7" /\ result[i].evidence = "s3-delete-event-17"
+NoUnverifiedPublication == Scenario \in {"missing", "scope"} =>
+    \A i \in 1..Len(consumerResult): consumerResult[i].status # "cost"
+NoDoubleCount == Scenario = "duplicate" => Len(consumerResult) = 1 /\
+    \A i \in 1..Len(consumerResult): consumerResult[i].status = "not-assessed"
+PublicationCoherent == consumerResult = publicResult /\ publicResult = result
+====

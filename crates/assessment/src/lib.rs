@@ -50,11 +50,19 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    pub mod wbackup02;
     pub mod wcontainers03;
     pub mod webs02;
+    pub mod webs05;
+    pub mod wec202;
+    pub mod wec205;
     pub mod wec207;
+    pub mod wlambda02;
+    pub mod wlambda05;
+    pub mod wml02;
     pub mod wml03;
     pub mod wml04;
+    pub mod ws308;
 }
 pub mod experience {
     pub mod x05;
@@ -153,8 +161,8 @@ pub mod prices {
     pub mod p03;
     pub mod p04;
     pub mod p05;
-    pub mod p07;
     pub mod p06;
+    pub mod p07;
     pub mod p08;
     pub mod quote;
     pub mod rate;
