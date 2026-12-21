@@ -21,6 +21,7 @@ GraphEdges == CASE Scenario = "disconnected" -> <<EdgeAB>>
     [] OTHER -> <<EdgeAB, EdgeBC>>
 GraphEdgeSet == {EdgeAB, EdgeAC, EdgeBC, EdgeCD, EdgeDE, UnresolvedAB}
 CandidateEdgeSet == GraphEdgeSet \cup {StaleEvidenceAB, StaleProvenanceBC}
+ActualGraphEdge(edge) == \E index \in 1..Len(GraphEdges): GraphEdges[index] = edge
 SourceForAttempt == IF Scenario = "absent" THEN "none" ELSE IF Scenario = "foreign" THEN "outside" ELSE "a"
 TargetForAttempt == IF Scenario = "invalid" \/ Scenario = "target-foreign" THEN "outside" ELSE IF Scenario = "target-absent" THEN "none" ELSE IF Scenario \in {"edge", "output", "unverified"} THEN "b" ELSE IF Scenario = "depth" THEN "e" ELSE IF Scenario = "bounded" THEN "d" ELSE IF Scenario = "visits" THEN "e" ELSE IF Scenario \in {"no-path-recovery", "consecutive"} /\ attempt = 2 THEN "e" ELSE "c"
 Attempts == IF Scenario \in {"recovery", "no-path-recovery", "consecutive"} THEN 2 ELSE 1
@@ -360,7 +361,6 @@ TypeOK ==
 Aligned == (status = "paths" => Len(edges) = Len(provenance) /\ Len(edges) = Len(evidence) /\ Len(edges) + 1 = Len(pathNodes) /\ provenance = PathProvenance(edges) /\ evidence = PathEvidence(edges))
     /\ (status = "invalid-route" => renderRejected /\ edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>> /\ candidateEdges = <<>> /\ candidateNodes = <<>> /\ candidateProvenance = <<>> /\ candidateEvidence = <<>>)
 PathHasCorrectEndpoints == status = "paths" => Len(edges) > 0 /\ pathNodes[1] = sourceInput /\ pathNodes[Len(pathNodes)] = targetInput /\ \A i \in 1..Len(edges): edges[i].from = pathNodes[i] /\ edges[i].to = pathNodes[i + 1]
-ActualGraphEdge(edge) == \E index \in 1..Len(GraphEdges): GraphEdges[index] = edge
 PathContainsOnlyVerifiedGraphEdges == status = "paths" => \A i \in 1..Len(edges): ActualGraphEdge(edges[i]) /\ edges[i].resolved
 SelectionValidBeforeQuery == pathQueries > 0 => validSelection /\ sourceInput \in Nodes /\ targetInput \in Nodes
 NoQueryForInvalidSelection == status = "invalid" => pathQueries = 0
