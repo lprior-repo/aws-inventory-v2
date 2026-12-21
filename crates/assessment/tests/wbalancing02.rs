@@ -36,7 +36,7 @@ fn scope_for(resource: &ResourceKey) -> &'static [u8] {
     match resource.account.as_str() {
         "123456789012" => SCOPE,
         "210987654321" => OTHER_SCOPE,
-        account => panic!("unexpected test account: {account}"),
+        _ => MALFORMED_SCOPE,
     }
 }
 
@@ -107,7 +107,9 @@ fn resolved_price<'a>(
         ("servicecode", "AWSAppELB"),
     ];
     let mut components = all_specs();
-    components[3] = spec(
+    *components
+        .get_mut(3)
+        .ok_or("missing load-balancer specification")? = spec(
         support::NetworkingComponent::LoadBalancer,
         "LB-SKU",
         "AWSAppELB",
@@ -115,7 +117,9 @@ fn resolved_price<'a>(
         "LB-SKU.T1.SharedRate",
     );
     if missing_lb_rate {
-        components[3] = spec(
+        *components
+            .get_mut(3)
+            .ok_or("missing load-balancer specification")? = spec(
             support::NetworkingComponent::LoadBalancer,
             "MISSING-LB-SKU",
             "AWSAppELB",
@@ -320,12 +324,15 @@ proptest! {
     #[test]
     fn public_consumer_tracks_bounded_policy_transition_sequences(
         events in prop::collection::vec(0_u8..4, 1..=8),
-    ) {
-        let fixtures = Fixtures::new().expect("test fixtures are valid");
-        let key = fixtures.resource(KIND).expect("test resource is valid");
-        let index = fixtures.index().expect("test price index is valid");
+    ) -> Result<(), TestCaseError> {
+        let fixtures = Fixtures::new()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let key = fixtures.resource(KIND)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let index = fixtures.index()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let price = resolved_price(&fixtures, &key, &index, false)
-            .expect("fixed load-balancer rate is supported");
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
 
         for (check, kind, signal) in [
             (CheckId::ZeroRequests, BalancerKind::Application, Signal::Requests),
@@ -334,15 +341,23 @@ proptest! {
             let mut log = BalancingLog::new();
             let mut oracle_current = None;
             for (step, event) in events.iter().enumerate() {
-                let mut observed = shifted(observation(kind, signal), step as u64 + 1);
+                let step_offset = u64::try_from(step)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let offset = step_offset.checked_add(1)
+                    .ok_or_else(|| TestCaseError::fail("observation offset overflow"))?;
+                let reference_number = step.checked_add(1)
+                    .ok_or_else(|| TestCaseError::fail("evidence reference overflow"))?;
+                let reference = u8::try_from(reference_number)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let mut observed = shifted(observation(kind, signal), offset);
                 match event {
                     1 => observed.value = Some(1),
                     2 => observed.interval = None,
                     3 => observed.retention = Retention::Required,
                     _ => (),
                 }
-                let actual = record(&mut log, input(check, observed, (step + 1) as u8, &key), &price)
-                    .expect("bounded deterministic input records successfully");
+                let actual = record(&mut log, input(check, observed, reference, &key), &price)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 match event {
                     0 => {
                         prop_assert_eq!(actual.classification.priced_micros(), Some(4_200_000));
@@ -363,14 +378,18 @@ proptest! {
                 }
 
                 let report = if let Some(finding) = log.entries().first() {
-                    let view = view_for(finding, &key).expect("current finding forms a view");
-                    savings_report_csv(&log, &view, &safe_report(&view).expect("view is shareable"), &[&price])
-                        .expect("current finding reaches savings consumer")
+                    let view = view_for(finding, &key)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                    let safe = safe_report(&view)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                    savings_report_csv(&log, &view, &safe, &[&price])
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?
                 } else {
                     let view = ViewBuilder::new().finish();
-                    let safe = safe_report(&view).expect("empty view is shareable");
+                    let safe = safe_report(&view)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?;
                     savings_report_csv(&log, &view, &safe, &[&price])
-                        .expect("empty current state reaches savings consumer")
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?
                 };
                 match oracle_current {
                     Some((true, true)) => {
@@ -389,6 +408,7 @@ proptest! {
                 }
             }
         }
+        Ok(())
     }
 }
 #[test]
@@ -546,11 +566,34 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     let prices = [&price, &price, &price];
     let results = record_batch(&mut log, &inputs, &prices)?;
     assert_eq!(results.len(), 3);
-    assert_eq!(results[0].classification.priced_micros(), Some(4_200_000));
-    assert_eq!(results[0].outcome, Some(RecordOutcome::Added));
-    assert_eq!(results[1].outcome, Some(RecordOutcome::Duplicate));
-    assert_eq!(results[2].classification.priced_micros(), Some(4_200_000));
-    assert_eq!(results[2].outcome, Some(RecordOutcome::Added));
+    assert_eq!(
+        results
+            .get(0)
+            .ok_or("missing first batch result")?
+            .classification
+            .priced_micros(),
+        Some(4_200_000)
+    );
+    assert_eq!(
+        results.get(0).ok_or("missing first batch result")?.outcome,
+        Some(RecordOutcome::Added)
+    );
+    assert_eq!(
+        results.get(1).ok_or("missing second batch result")?.outcome,
+        Some(RecordOutcome::Duplicate)
+    );
+    assert_eq!(
+        results
+            .get(2)
+            .ok_or("missing third batch result")?
+            .classification
+            .priced_micros(),
+        Some(4_200_000)
+    );
+    assert_eq!(
+        results.get(2).ok_or("missing third batch result")?.outcome,
+        Some(RecordOutcome::Added)
+    );
     assert_eq!(log.len(), 2);
     let repeated_connections = record(
         &mut log,
@@ -559,7 +602,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     )?;
     assert_eq!(repeated_connections.outcome, Some(RecordOutcome::Duplicate));
     assert_eq!(log.len(), 2);
-    let repeated_view = view_for(&log.entries()[1], &key)?;
+    let repeated_view = view_for(log.entries().get(1).ok_or("missing second finding")?, &key)?;
     let repeated_report = savings_report_csv(
         &log,
         &repeated_view,
@@ -606,7 +649,10 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         ));
     }
 
-    let both_findings = [&log.entries()[0], &log.entries()[1]];
+    let both_findings = [
+        log.entries().first().ok_or("missing first finding")?,
+        log.entries().get(1).ok_or("missing second finding")?,
+    ];
     let full_view = view_for_many(&both_findings, &key)?;
     let full_report = savings_report_csv(&log, &full_view, &safe_report(&full_view)?, &[&price])?;
     assert_eq!(

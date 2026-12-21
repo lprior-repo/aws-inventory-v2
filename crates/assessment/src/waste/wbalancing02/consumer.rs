@@ -31,7 +31,7 @@ where
         let index = log
             .active_position(finding.finding(), finding.resource())
             .ok_or(BalanceError::StaleFinding)?;
-        if &log.entries()[index] != finding.finding() {
+        if log.entries().get(index) != Some(finding.finding()) {
             return Err(BalanceError::StaleFinding);
         }
         let price = prices

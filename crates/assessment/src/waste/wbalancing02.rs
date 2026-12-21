@@ -229,8 +229,7 @@ balancing_core! {
     pub const HOUR_MS: u64 = 3_600_000;
     pub const DECIMAL_SCALE: i128 = 10_000_000_000;
 
-    pub const POLICIES: [Policy; 2] = [
-        Policy {
+    const ZERO_REQUESTS_POLICY: Policy = Policy {
             id: CheckId::ZeroRequests,
             eligible_kind: BalancerKind::Application,
             signal: Signal::Requests,
@@ -240,8 +239,8 @@ balancing_core! {
             lookback_ms: LOOKBACK_MS,
             exclusions: PolicyExclusions::ProtectionAndRetention,
             remediation: Remediation::ReviewDependenciesThenRemove,
-        },
-        Policy {
+        };
+    const ZERO_CONNECTIONS_POLICY: Policy = Policy {
             id: CheckId::ZeroConnections,
             eligible_kind: BalancerKind::Network,
             signal: Signal::Connections,
@@ -251,16 +250,16 @@ balancing_core! {
             lookback_ms: LOOKBACK_MS,
             exclusions: PolicyExclusions::ProtectionAndRetention,
             remediation: Remediation::ReviewDependenciesThenRemove,
-        },
-    ];
+        };
+    pub const POLICIES: [Policy; 2] = [ZERO_REQUESTS_POLICY, ZERO_CONNECTIONS_POLICY];
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
 pub fn policy(id: CheckId) -> Policy {
     match id {
-        CheckId::ZeroRequests => POLICIES[0],
-        CheckId::ZeroConnections => POLICIES[1],
+        CheckId::ZeroRequests => ZERO_REQUESTS_POLICY,
+        CheckId::ZeroConnections => ZERO_CONNECTIONS_POLICY,
     }
 }
 
@@ -283,7 +282,9 @@ pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == expected_hours_spec(id)))]
 pub fn expected_hours_scaled(id: CheckId) -> i128 {
-    (policy(id).lookback_ms as i128) * DECIMAL_SCALE / (HOUR_MS as i128)
+    match id {
+        CheckId::ZeroRequests | CheckId::ZeroConnections => 1_680_000_000_000,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -581,6 +582,8 @@ mod public {
         NetworkingCost(#[from] NetworkingCostError),
         #[error("finding, view, and price resource keys differ")]
         ResourceMismatch,
+        #[error("balancing log position no longer identifies an entry")]
+        LogInvariant,
         #[error("finding view is not the log's current active finding")]
         StaleFinding,
         #[error("savings recommendation rejected: {0}")]
@@ -842,9 +845,15 @@ mod public {
             });
         };
         let existing = if active.is_some() {
-            log.entries[index]
+            log.entries
+                .get(index)
+                .copied()
+                .ok_or(BalanceError::LogInvariant)?
         } else {
-            log.retired[index]
+            log.retired
+                .get(index)
+                .copied()
+                .ok_or(BalanceError::LogInvariant)?
         };
         // Unknown and no-match classifications can produce identical Finding values.
         // Deduplicate only when classification matches its active/retired location.
@@ -859,7 +868,9 @@ mod public {
                 log.retired.push(finding);
                 log.retired_resources.push(resource);
             } else {
-                log.retired[index] = finding;
+                *log.retired
+                    .get_mut(index)
+                    .ok_or(BalanceError::LogInvariant)? = finding;
             }
             RecordOutcome::Removed
         } else if active.is_none() {
@@ -875,7 +886,9 @@ mod public {
         {
             return Err(conflict(&existing, &finding));
         } else {
-            log.entries[index] = finding;
+            *log.entries
+                .get_mut(index)
+                .ok_or(BalanceError::LogInvariant)? = finding;
             RecordOutcome::Replaced
         };
         Ok(RecordResult {
@@ -919,7 +932,7 @@ mod public {
         let Some(index) = log.active_position(finding.finding(), finding.resource()) else {
             return Err(BalanceError::StaleFinding);
         };
-        if &log.entries[index] != finding.finding() {
+        if log.entries.get(index) != Some(finding.finding()) {
             return Err(BalanceError::StaleFinding);
         }
         let check = CheckId::from_rule_id(finding.finding().rule_id())
