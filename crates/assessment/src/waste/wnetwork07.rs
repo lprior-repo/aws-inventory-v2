@@ -253,7 +253,7 @@ pub fn priced(amount: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_valid_spec(interval)))]
 pub const fn interval_valid(interval: Interval) -> bool {
-    interval.end_hour as i128 - interval.start_hour as i128 == LOOKBACK_HOURS as i128
+    interval.end_hour.checked_sub(interval.start_hour) == Some(LOOKBACK_HOURS)
 }
 
 #[cfg(inventory_verus)]
@@ -434,7 +434,7 @@ pub fn charge_decision(charge: ChargeEvidence, threshold: i128) -> Decision {
         match charge.quantity_scaled {
             None => Decision::Unknown(UnknownReason::MissingQuantity),
             Some(quantity) if quantity < 0 => Decision::Unknown(UnknownReason::InvalidQuantity),
-            Some(quantity) if quantity != LOOKBACK_HOURS as i128 * HOUR_SCALE => {
+            Some(quantity) if quantity != i128::from(LOOKBACK_HOURS) * HOUR_SCALE => {
                 Decision::Unknown(UnknownReason::QuantityIntervalMismatch)
             }
             Some(_) => match charge.amount_minor {
@@ -587,7 +587,7 @@ mod tests {
 
     fn charge(amount_minor: Option<i128>) -> ChargeEvidence {
         ChargeEvidence {
-            quantity_scaled: Some(LOOKBACK_HOURS as i128 * HOUR_SCALE),
+            quantity_scaled: Some(i128::from(LOOKBACK_HOURS) * HOUR_SCALE),
             amount_minor,
             currency: if amount_minor.is_some() {
                 Some(Currency::Usd)

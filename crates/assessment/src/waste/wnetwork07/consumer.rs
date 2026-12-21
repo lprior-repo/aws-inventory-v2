@@ -102,6 +102,10 @@ pub enum ConsumerError {
     Pricing(#[from] NetworkingCostError),
     #[error("a subject must have exactly one component usage record")]
     AmbiguousSubjectComponents,
+    #[error("the requested networking policy has no metadata")]
+    MissingPolicyMetadata,
+    #[error("the production pricer returned no charge for a requested component")]
+    MissingComponentCharge,
     #[error("the production pricer returned a non-USD charge")]
     UnsupportedCurrency,
     #[error("the production pricer returned an unrepresentable monetary amount")]
@@ -385,7 +389,7 @@ pub fn consume(
     let policy = *POLICIES
         .iter()
         .find(|policy| policy.id == input.id)
-        .expect("every policy id has table metadata");
+        .ok_or(ConsumerError::MissingPolicyMetadata)?;
     if !supports_kind(input.id, resource) {
         let observed_kind = match policy_kind(input.id) {
             NetworkKind::VpcEndpoint => NetworkKind::PublicIpv4,
@@ -444,10 +448,10 @@ pub fn consume(
         .resources
         .iter()
         .find(|usage| usage.component == wanted)
-        .expect("the matching usage was counted")
+        .ok_or(ConsumerError::AmbiguousSubjectComponents)?
         .hours
         .scaled_units();
-    if quantity < 0 || quantity != LOOKBACK_HOURS as i128 * HOUR_SCALE {
+    if quantity < 0 || quantity != i128::from(LOOKBACK_HOURS) * HOUR_SCALE {
         let charge = ChargeEvidence {
             quantity_scaled: Some(quantity),
             ..empty_charge()
@@ -471,7 +475,7 @@ pub fn consume(
         .iter()
         .find(|charge| charge.component() == wanted)
         .copied()
-        .expect("p06 emits every networking component");
+        .ok_or(ConsumerError::MissingComponentCharge)?;
     if let ComponentCharge::Priced(priced) = charge {
         if priced.billed_hours().scaled_units() != quantity {
             return Ok(conflict_assessment(&input, policy));

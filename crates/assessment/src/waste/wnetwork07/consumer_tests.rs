@@ -589,31 +589,90 @@ fn public_batch_deduplicates_suppresses_conflicts_and_recovers() {
         ..valid
     };
 
-    let duplicate = assess_batch(&index, &[valid, valid]).expect("duplicate batch");
+    let duplicate_result = assess_batch(&index, &[valid, valid]);
+    assert!(duplicate_result.is_ok());
+    let duplicate = duplicate_result.ok();
+    assert!(duplicate.is_some());
+    let Some(duplicate) = duplicate else {
+        return;
+    };
     assert_eq!(duplicate.assessments.len(), 1);
     assert_eq!(
-        duplicate.assessments[0].assessment.decision,
-        Decision::Priced { amount_minor: 720 }
+        duplicate
+            .assessments
+            .first()
+            .map(|item| item.assessment.decision),
+        Some(Decision::Priced { amount_minor: 720 })
     );
     assert_eq!(duplicate.total_savings_minor, 720);
 
-    let rejected = assess_batch(&index, &[valid, rejected]).expect("conflicting batch");
+    let rejected_result = assess_batch(&index, &[valid, rejected]);
+    assert!(rejected_result.is_ok());
+    let rejected = rejected_result.ok();
+    assert!(rejected.is_some());
+    let Some(rejected) = rejected else {
+        return;
+    };
     assert_eq!(rejected.assessments.len(), 1);
     assert_eq!(
-        rejected.assessments[0].assessment.decision,
-        Decision::Unknown(UnknownReason::ConflictingEvidence)
+        rejected
+            .assessments
+            .first()
+            .map(|item| item.assessment.decision),
+        Some(Decision::Unknown(UnknownReason::ConflictingEvidence))
     );
     assert_eq!(rejected.total_savings_minor, 0);
-    assert!(rejected.assessments[0].amount.is_none());
-    assert!(rejected.assessments[0].provenance.is_none());
+    assert!(
+        rejected
+            .assessments
+            .first()
+            .is_some_and(|item| item.amount.is_none())
+    );
+    assert!(
+        rejected
+            .assessments
+            .first()
+            .is_some_and(|item| item.provenance.is_none())
+    );
 
-    let recovered = assess_batch(&index, &[valid, rejected, valid]).expect("recovery batch");
+    let recovered_result = assess_batch(&index, &[valid, rejected, valid]);
+    assert!(recovered_result.is_ok());
+    let recovered = recovered_result.ok();
+    assert!(recovered.is_some());
+    let Some(recovered) = recovered else {
+        return;
+    };
     assert_eq!(recovered.assessments.len(), 1);
     assert_eq!(
-        recovered.assessments[0].assessment.decision,
-        Decision::Priced { amount_minor: 720 }
+        recovered
+            .assessments
+            .first()
+            .map(|item| item.assessment.decision),
+        Some(Decision::Priced { amount_minor: 720 })
     );
     assert_eq!(recovered.total_savings_minor, 720);
+}
+
+#[test]
+fn public_consumer_rejects_released_address_in_disabled_region() {
+    let mut evidence = observation();
+    evidence.region_enabled = Some(false);
+    evidence.address_retained = Some(false);
+    let outcome = evaluate(
+        &index(true),
+        PolicyId::DisabledRegionRetainedAddress,
+        "AWS::EC2::EIP",
+        evidence,
+    )
+    .map(|result| {
+        (
+            result.assessment.decision,
+            result.amount.is_none(),
+            result.provenance.is_none(),
+        )
+    })
+    .map_err(|error| error.to_string());
+    assert_eq!(outcome, Ok((Decision::NoMatch, true, true)));
 }
 
 proptest! {
@@ -665,7 +724,10 @@ proptest! {
         evidence.protected = gate == 5;
         evidence.retention_required = gate == 6;
 
-        let result = evaluate(&index, id, kind, evidence).expect("supported fixed hourly offer");
+        let result = match evaluate(&index, id, kind, evidence) {
+            Ok(result) => result,
+            Err(error) => return Err(TestCaseError::fail(format!("supported fixed hourly offer: {error}"))),
+        };
         prop_assert_eq!(result.policy.id, id);
         prop_assert_eq!(result.observation, evidence);
         prop_assert_eq!(result.assessment.id, id);
@@ -693,7 +755,9 @@ proptest! {
             prop_assert_eq!(result.assessment.charge.source, Some(PriceSource::AwsPriceIndex));
             prop_assert!(result.assessment.charge.provenance_present);
             prop_assert!(result.provenance.is_some());
-            let amount = result.amount.expect("eligible offer yields public amount");
+            let Some(amount) = result.amount else {
+                return Err(TestCaseError::fail("eligible offer yields public amount"));
+            };
             prop_assert_eq!(amount.currency(), crate::prices::p01::Currency::USD);
             prop_assert_eq!(amount.scaled_units(), expected_minor * 100_000_000);
             let expected_decision = if expected_minor >= threshold {
@@ -1468,7 +1532,8 @@ fn batch_keeps_endpoint_and_address_policy_results_isolated() {
 fn foreign_component_sku_is_explicitly_unpriced() {
     let index = index_with_endpoint_offer_service("AmazonEC2");
     let mut components = specs();
-    components[2] = spec(
+    let [_, _, component, _] = &mut components;
+    *component = spec(
         NetworkingComponent::VpcEndpoint,
         "EP-SKU",
         "AmazonVPC",
