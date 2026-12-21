@@ -2046,6 +2046,133 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     Ok(())
 }
 
+fn wec206_public_binding_property_case(
+    policy: u8,
+    age_days: i64,
+    peak_milli: i16,
+    windows: u8,
+) -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::waste::wec206::{Wec206IntakeError, recommendation_for_finding};
+
+    let (finding, key, source, check, evidence, expected) = if policy == 0 {
+        let age = i128::from(age_days);
+        (
+            lt_finding(AmountBasis::KnownZero)?,
+            launch_template_key("lt-0wec206")?,
+            LT_SOURCE,
+            Wec206Check::StaleLaunchTemplate,
+            Wec206Evidence::LaunchTemplate {
+                total_versions: 2,
+                version_in_use_age_days: Some(age),
+                protected: false,
+            },
+            if age > 180 {
+                Wec206Classification::Unpriced {
+                    reason: Wec206NotAssessedReason::MissingRate,
+                }
+            } else {
+                Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+            },
+        )
+    } else {
+        let peak = i128::from(peak_milli);
+        (
+            is_finding(AmountBasis::KnownZero)?,
+            resource_key("i-0wec206is")?,
+            IS_SOURCE,
+            Wec206Check::UnderusedInstanceStorage,
+            Wec206Evidence::InstanceStorage {
+                peak_utilization_milli: peak,
+                proven_windows: Some(i128::from(windows)),
+                protected: false,
+            },
+            if peak < 200 {
+                Wec206Classification::Unpriced {
+                    reason: Wec206NotAssessedReason::MissingRate,
+                }
+            } else {
+                Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+            },
+        )
+    };
+    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view_finding = view.findings().next().ok_or("missing view finding")?;
+    let (observation, price_context) = scoped_inputs(&finding, check, evidence);
+    let id = if policy == 0 {
+        "wec206.stale_launch_template"
+    } else {
+        "wec206.underused_instance_storage"
+    };
+    assert_eq!(check.as_str(), id);
+    assert_eq!(finding.rule_id(), id.as_bytes());
+    assert_eq!(
+        classify_intake(check, observation.evidence.clone()),
+        expected
+    );
+    let mut amount_buffer = None;
+    assert!(
+        recommendation_for_finding(
+            &finding,
+            view_finding,
+            observation.clone(),
+            price_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        )?
+        .is_none()
+    );
+    assert_eq!(amount_buffer, None);
+
+    let mut invalid_binding = observation;
+    if policy == 0 {
+        invalid_binding.binding.version_created_at_ms = invalid_binding
+            .binding
+            .version_created_at_ms
+            .and_then(|created_at| created_at.checked_add(86_400_000));
+    } else if let Some(sample) = invalid_binding.binding.samples.last_mut() {
+        sample.window_start_ms = sample.window_end_ms;
+    }
+    amount_buffer = Some("stale-result".to_owned());
+    assert_eq!(
+        recommendation_for_finding(
+            &finding,
+            view_finding,
+            invalid_binding,
+            price_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        )
+        .err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    assert_eq!(amount_buffer, None);
+    Ok(())
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x206_2026),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn wec206_bounded_public_binding_property(
+        policy in 0u8..2,
+        age_days in 0i64..=4_000,
+        peak_milli in 0i16..=250,
+        windows in 6u8..=10,
+    ) {
+        prop_assert_eq!(
+            wec206_public_binding_property_case(policy, age_days, peak_milli, windows)
+                .map_err(|error| error.to_string()),
+            Ok(()),
+        );
+    }
+}
+
 #[test]
 fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box<dyn Error>> {
     let key = resource_key("i-0wec206is")?;
