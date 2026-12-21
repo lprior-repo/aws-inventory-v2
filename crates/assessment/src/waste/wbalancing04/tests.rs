@@ -298,6 +298,10 @@ fn verify(control: &Control) {
             assert_eq!(actual, expected, "{}", control.name);
             let item = assessment.item.as_ref().unwrap();
             assert_eq!(item.amount(), None, "{}", control.name);
+            assert_eq!(item.check, control.observation.check, "{}", control.name);
+            assert_eq!(item.id, control.observation.check.as_str(), "{}", control.name);
+            assert_eq!(item.subject, control.observation.subject.as_deref().unwrap(), "{}", control.name);
+            assert_eq!(item.evidence_id, control.observation.evidence_id.as_deref().unwrap(), "{}", control.name);
             assert_eq!(
                 item.priced,
                 Some(PricedComponent::Unpriced(expected)),
@@ -942,8 +946,20 @@ fn caller_minted_rates_never_publish_savings_or_unpriced_reasons() {
             Decision::Match(PricedComponent::Unpriced(UnpricedReason::RateNotResolved))
         ));
         assert_eq!(assessment.item.as_ref().and_then(WasteItem::amount), None);
+        let assessment_item = assessment.item.as_ref().unwrap();
+        assert_eq!(assessment_item.check, observation.check);
+        assert_eq!(assessment_item.id, observation.check.as_str());
+        assert_eq!(assessment_item.subject, observation.subject.as_deref().unwrap());
+        assert_eq!(assessment_item.evidence_id, observation.evidence_id.as_deref().unwrap());
         let pack = assess_pack(&[observation.clone()], PriceRequest::Rate(foreign)).unwrap();
         assert!(pack.priced_totals().unwrap().is_empty());
+        assert_eq!(pack.assessments.len(), 1);
+        let packed = pack.items().next().unwrap();
+        assert_eq!(packed.check, observation.check);
+        assert_eq!(packed.id, observation.check.as_str());
+        assert_eq!(packed.subject, observation.subject.as_deref().unwrap());
+        assert_eq!(packed.evidence_id, observation.evidence_id.as_deref().unwrap());
+        assert_eq!(packed.amount(), None);
 
         let unavailable = assess(
             &observation,
@@ -963,6 +979,11 @@ fn caller_minted_rates_never_publish_savings_or_unpriced_reasons() {
         assert_eq!(retry, unavailable);
         let repeated = assess(&observation, PriceRequest::Rate(foreign));
         assert_eq!(repeated, assessment);
+        let repeated_item = repeated.item.as_ref().unwrap();
+        assert_eq!(repeated_item.check, observation.check);
+        assert_eq!(repeated_item.id, observation.check.as_str());
+        assert_eq!(repeated_item.subject, observation.subject.as_deref().unwrap());
+        assert_eq!(repeated_item.evidence_id, observation.evidence_id.as_deref().unwrap());
     }
 }
 #[test]
@@ -976,6 +997,11 @@ fn public_consumer_repeats_then_recovers_without_stale_success() {
             Decision::Match(PricedComponent::Unpriced(UnpricedReason::RateNotResolved))
         ));
         assert_eq!(first.decision.priced_amount(), None);
+        let item = first.item.as_ref().unwrap();
+        assert_eq!(item.check, observation.check);
+        assert_eq!(item.id, observation.check.as_str());
+        assert_eq!(item.subject, observation.subject.as_deref().unwrap());
+        assert_eq!(item.evidence_id, observation.evidence_id.as_deref().unwrap());
 
         let mut rejected = observation.clone();
         rejected.interval = None;
@@ -998,6 +1024,11 @@ fn public_consumer_repeats_then_recovers_without_stale_success() {
         let recovered = assess(&observation, caller_rate());
         assert_eq!(recovered, first);
         assert_eq!(recovered.item.as_ref().and_then(WasteItem::amount), None);
+        let recovered_item = recovered.item.as_ref().unwrap();
+        assert_eq!(recovered_item.check, observation.check);
+        assert_eq!(recovered_item.id, observation.check.as_str());
+        assert_eq!(recovered_item.subject, observation.subject.as_deref().unwrap());
+        assert_eq!(recovered_item.evidence_id, observation.evidence_id.as_deref().unwrap());
     }
 }
 

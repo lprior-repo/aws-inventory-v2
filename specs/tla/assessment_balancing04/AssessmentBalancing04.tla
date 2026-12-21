@@ -5,7 +5,7 @@ EXTENDS Integers, Sequences
 \* Assessment, history is the deduplicated consumer pack, and publication is its total.
 \* Each Scenario selects at most four fixed calls. Terminal stutters; no symmetry or liveness.
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "missing", "conflict",
+Scenarios == {"happy", "failure", "edge", "missing", "conflict", "scope-provenance-kind",
     "identity-nomatch-forward", "identity-nomatch-reverse",
     "identity-unknown-forward", "identity-unknown-reverse"}
 ASSUME Scenario \in Scenarios
@@ -25,27 +25,28 @@ OffhoursThreshold == 10
 Interval(present, complete, elapsed, buckets) ==
     [present |-> present, complete |-> complete, elapsed |-> elapsed, buckets |-> buckets]
 
-Input(id, subject, evidence, interval, requests, offhours_requests, targets, environment, source, offhours, active, protection, retention, price_hours, quote, amount) ==
+Input(id, subject, evidence, interval, requests, offhours_requests, targets, environment, source, kind, provenance, dependency, offhours, active, protection, retention, price_hours, quote, amount) ==
     [id |-> id, subject |-> subject, evidence |-> evidence, interval |-> interval,
      requests |-> requests, offhours_requests |-> offhours_requests,
      targets |-> targets, environment |-> environment, source |-> source,
+     kind |-> kind, provenance |-> provenance, dependency |-> dependency,
      offhours |-> offhours, active |-> active, protection |-> protection,
      retention |-> retention, price_hours |-> price_hours, quote |-> quote,
      amount |-> amount]
 
 OrphanValid == Input(OrphanID, "classic-a", "evidence-a",
     Interval(TRUE, TRUE, OrphanLookback, 14 * 24), 0, 0, 0, "nonproduction",
-    "classic+cw", "yes", FALSE, "none", "none", 2, CallerMintedRate, NoAmount)
+    "classic+cw", "classic", "classic+cw", "complete", "yes", FALSE, "none", "none", 2, CallerMintedRate, NoAmount)
 OrphanDuplicate == OrphanValid
 OrphanMissingInterval == Input(OrphanID, "classic-missing", "evidence-missing",
     Interval(FALSE, FALSE, 0, 0), 0, 0, 0, "nonproduction",
-    "classic+cw", "yes", FALSE, "none", "none", 2, NoAuthority, NoAmount)
+    "classic+cw", "classic", "classic+cw", "complete", "yes", FALSE, "none", "none", 2, NoAuthority, NoAmount)
 OffhoursValid == Input(OffhoursID, "app-a", "evidence-b",
     Interval(TRUE, TRUE, OffhoursLookback, 30 * 8), 5, 5, 2, "nonproduction",
-    "alb+cw", "yes", FALSE, "none", "none", 2, CallerMintedRate, NoAmount)
+    "alb+cw", "application", "lb+cw", "complete", "yes", FALSE, "none", "none", 2, CallerMintedRate, NoAmount)
 OffhoursActive == Input(OffhoursID, "app-a", "evidence-b",
     Interval(TRUE, TRUE, OffhoursLookback, 30 * 8), 5, 5, 2, "nonproduction",
-    "alb+cw", "yes", TRUE, "none", "none", 2, NoAuthority, NoAmount)
+    "alb+cw", "application", "lb+cw", "complete", "yes", TRUE, "none", "none", 2, NoAuthority, NoAmount)
 SameIdentityUnknown == [OffhoursValid EXCEPT !.offhours_requests = -1]
 OffhoursExact == [OffhoursValid EXCEPT !.subject = "app-exact", !.evidence = "evidence-exact",
     !.requests = OffhoursThreshold, !.offhours_requests = OffhoursThreshold]
@@ -63,13 +64,41 @@ OrphanUnknownSource == [OrphanValid EXCEPT !.subject = "classic-unknown-source",
     !.evidence = "evidence-unknown-source", !.source = "unknown"]
 OffhoursUnknownSource == [OffhoursValid EXCEPT !.subject = "app-unknown-source",
     !.evidence = "evidence-unknown-source", !.source = "unknown"]
+OrphanMissingDependency == [OrphanValid EXCEPT !.subject = "classic-missing-dependency",
+    !.evidence = "evidence-missing-dependency", !.dependency = "unknown"]
+OrphanPartialDependency == [OrphanValid EXCEPT !.subject = "classic-partial-dependency",
+    !.evidence = "evidence-partial-dependency", !.dependency = "partial"]
+OffhoursMissingDependency == [OffhoursValid EXCEPT !.subject = "app-missing-dependency",
+    !.evidence = "evidence-missing-dependency", !.dependency = "unknown"]
+OffhoursPartialDependency == [OffhoursValid EXCEPT !.subject = "app-partial-dependency",
+    !.evidence = "evidence-partial-dependency", !.dependency = "partial"]
+OrphanWrongProvenance == [OrphanValid EXCEPT !.subject = "classic-wrong-provenance",
+    !.evidence = "evidence-wrong-provenance", !.provenance = "lb+cw"]
+OffhoursWrongProvenance == [OffhoursValid EXCEPT !.subject = "app-wrong-provenance",
+    !.evidence = "evidence-wrong-provenance", !.provenance = "classic+cw"]
+OrphanWrongKind == [OrphanValid EXCEPT !.subject = "classic-wrong-kind",
+    !.evidence = "evidence-wrong-kind", !.kind = "application"]
+OffhoursWrongKind == [OffhoursValid EXCEPT !.subject = "app-wrong-kind",
+    !.evidence = "evidence-wrong-kind", !.kind = "classic"]
+OrphanMissingKind == [OrphanValid EXCEPT !.subject = "classic-missing-kind",
+    !.evidence = "evidence-missing-kind", !.kind = "unknown"]
+OffhoursMissingKind == [OffhoursValid EXCEPT !.subject = "app-missing-kind",
+    !.evidence = "evidence-missing-kind", !.kind = "unknown"]
+OrphanMissingProvenance == [OrphanValid EXCEPT !.subject = "classic-missing-provenance",
+    !.evidence = "evidence-missing-provenance", !.provenance = "unknown"]
+OffhoursMissingProvenance == [OffhoursValid EXCEPT !.subject = "app-missing-provenance",
+    !.evidence = "evidence-missing-provenance", !.provenance = "unknown"]
 CrossOrphan == [OrphanValid EXCEPT !.subject = "shared", !.evidence = "shared-evidence"]
 CrossOffhours == [OffhoursValid EXCEPT !.subject = "shared-other", !.evidence = "shared-evidence"]
 
 AllInputs == {OrphanValid, OrphanMissingInterval, OffhoursValid, OffhoursActive,
     OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected,
     OffhoursMissingOffhours, OffhoursMissingRequests, OrphanUnknownSource,
-    OffhoursUnknownSource, CrossOrphan, CrossOffhours, SameIdentityUnknown}
+    OffhoursUnknownSource, CrossOrphan, CrossOffhours, SameIdentityUnknown,
+    OrphanMissingDependency, OrphanPartialDependency, OffhoursMissingDependency,
+    OffhoursPartialDependency, OrphanWrongProvenance, OffhoursWrongProvenance,
+    OrphanWrongKind, OffhoursWrongKind, OrphanMissingKind, OffhoursMissingKind,
+    OrphanMissingProvenance, OffhoursMissingProvenance}
 
 Calls ==
     CASE Scenario = "happy" -> <<OrphanValid, OrphanDuplicate, OffhoursValid>>
@@ -77,6 +106,10 @@ Calls ==
       [] Scenario = "edge" -> <<OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected>>
       [] Scenario = "missing" -> <<OffhoursMissingOffhours, OffhoursMissingRequests,
            OrphanUnknownSource, OffhoursUnknownSource>>
+      [] Scenario = "scope-provenance-kind" -> <<OrphanMissingDependency, OrphanPartialDependency,
+           OffhoursMissingDependency, OffhoursPartialDependency, OrphanWrongProvenance,
+           OffhoursWrongProvenance, OrphanWrongKind, OffhoursWrongKind,
+           OrphanMissingProvenance, OffhoursMissingProvenance, OrphanMissingKind, OffhoursMissingKind>>
       [] Scenario = "conflict" -> <<CrossOrphan, CrossOffhours>>
       [] Scenario = "identity-nomatch-forward" -> <<OffhoursValid, OffhoursActive>>
       [] Scenario = "identity-nomatch-reverse" -> <<OffhoursActive, OffhoursValid>>
@@ -88,6 +121,11 @@ RequiredUnknown(input) ==
     IF input.subject = "" THEN "missing-subject"
     ELSE IF input.evidence = "" THEN "missing-evidence"
     ELSE IF input.source = "unknown" THEN "missing-source"
+    ELSE IF input.kind = "unknown" THEN "missing-kind"
+    ELSE IF input.provenance = "unknown" THEN "missing-provenance"
+    ELSE IF input.provenance # (IF input.id = OrphanID THEN "classic+cw" ELSE "lb+cw") THEN "conflicting-provenance"
+    ELSE IF input.dependency = "unknown" THEN "missing-dependency-scope"
+    ELSE IF input.dependency = "partial" THEN "incomplete-dependency-scope"
     ELSE IF ~input.interval.present THEN "missing-interval"
     ELSE IF ~input.interval.complete THEN "incomplete-interval"
     ELSE IF input.requests < 0 THEN "missing-or-invalid-requests"
@@ -101,6 +139,8 @@ NoMatchReason(input) ==
     IF input.interval.elapsed # (IF input.id = OrphanID THEN OrphanLookback ELSE OffhoursLookback)
          THEN "wrong-lookback"
     ELSE IF input.source # (IF input.id = OrphanID THEN "classic+cw" ELSE "alb+cw") THEN "wrong-source"
+    ELSE IF input.kind # (IF input.id = OrphanID THEN "classic" ELSE "application")
+         /\ ~(input.id = OffhoursID /\ input.kind = "network") THEN "wrong-kind"
     ELSE IF input.id = OffhoursID /\ input.environment # "nonproduction" THEN "wrong-environment"
     ELSE IF input.active THEN "active-counterexample"
     ELSE IF input.id = OrphanID /\ input.targets > 0 THEN "active-targets"
@@ -261,7 +301,23 @@ ProtectionBlocksCleanup ==
 
 MissingEvidenceIsUnknown ==
     /\ \A input \in {OffhoursMissingOffhours, OffhoursMissingRequests,
-         OrphanUnknownSource, OffhoursUnknownSource} :
+         OrphanUnknownSource, OffhoursUnknownSource,
+         OrphanMissingDependency, OrphanPartialDependency,
+         OffhoursMissingDependency, OffhoursPartialDependency} :
+        /\ Result(input).decision = "unknown"
+        /\ Result(input).amount = NoAmount
+        /\ ~Result(input).item
+
+WrongProvenanceAndKindRejected ==
+    /\ \A input \in {OrphanWrongProvenance, OffhoursWrongProvenance,
+         OrphanWrongKind, OffhoursWrongKind} :
+        /\ Result(input).decision = "unknown" \/ Result(input).decision = "no-match"
+        /\ Result(input).amount = NoAmount
+        /\ ~Result(input).item
+
+MissingProvenanceAndKindAreUnknown ==
+    /\ \A input \in {OrphanMissingProvenance, OffhoursMissingProvenance,
+         OrphanMissingKind, OffhoursMissingKind} :
         /\ Result(input).decision = "unknown"
         /\ Result(input).amount = NoAmount
         /\ ~Result(input).item
@@ -402,6 +458,14 @@ EdgeWitness ==
     /\ consumer_result = history[4]
     /\ publication = NoAmount
 
+ScopeProvenanceKindWitness ==
+    /\ Scenario = "scope-provenance-kind"
+    /\ phase = "done"
+    /\ Len(history) = 12
+    /\ \A index \in 1..12 : history[index].decision = "unknown" \/ history[index].decision = "no-match"
+    /\ \A index \in 1..12 : history[index].amount = NoAmount /\ ~history[index].item
+    /\ publication = NoAmount
+
 MissingWitness ==
     /\ Scenario = "missing"
     /\ phase = "done"
@@ -426,6 +490,7 @@ NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedMissing == ~MissingWitness
+NotReachedScopeProvenanceKind == ~ScopeProvenanceKindWitness
 NotReachedConflict == ~ConflictWitness
 
 IdentityWitness(first, second) ==

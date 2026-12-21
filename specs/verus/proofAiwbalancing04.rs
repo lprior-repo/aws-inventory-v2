@@ -148,6 +148,56 @@ fn witness_missing_evidence_is_not_no_match() {
         == Decision::Unknown(UnknownReason::MissingOffHours));
 }
 
+/// Missing or partial dependency scope, provenance, and kind never qualify as a match.
+fn witness_dependency_provenance_kind_rejected() {
+    let mut orphan_missing_scope = orphan();
+    orphan_missing_scope.dependency_scope = None;
+    assert(decide(
+        CheckId::OrphanedClassicBalancer,
+        orphan_missing_scope,
+        PriceQuote::NotRequested,
+    ) == Decision::Unknown(UnknownReason::MissingDependencyScope));
+
+    let mut offhours_partial_scope = offhours();
+    offhours_partial_scope.dependency_scope = Some(DependencyScope::Partial);
+    assert(decide(
+        CheckId::NonproductionOffHoursLb,
+        offhours_partial_scope,
+        PriceQuote::NotRequested,
+    ) == Decision::Unknown(UnknownReason::IncompleteDependencyScope));
+
+    let mut orphan_missing_provenance = orphan();
+    orphan_missing_provenance.provenance = None;
+    assert(decide(
+        CheckId::OrphanedClassicBalancer,
+        orphan_missing_provenance,
+        PriceQuote::NotRequested,
+    ) == Decision::Unknown(UnknownReason::MissingProvenance));
+
+    let mut offhours_wrong_provenance = offhours();
+    offhours_wrong_provenance.provenance = Some(Provenance::ClassicElbAndCloudWatch);
+    assert(decide(
+        CheckId::NonproductionOffHoursLb,
+        offhours_wrong_provenance,
+        PriceQuote::NotRequested,
+    ) == Decision::Unknown(UnknownReason::ConflictingEvidence));
+
+    let mut orphan_wrong_kind = orphan();
+    orphan_wrong_kind.kind = Kind::Application;
+    assert(decide(
+        CheckId::OrphanedClassicBalancer,
+        orphan_wrong_kind,
+        PriceQuote::NotRequested,
+    ) == Decision::NoMatch(NoMatchReason::WrongKind));
+
+    let mut offhours_missing_kind = offhours();
+    offhours_missing_kind.kind = Kind::Unknown;
+    assert(decide(
+        CheckId::NonproductionOffHoursLb,
+        offhours_missing_kind,
+        PriceQuote::NotRequested,
+    ) == Decision::Unknown(UnknownReason::MissingKind));
+}
 /// Active counterexamples are no-match, never unpriced or successful matches.
 fn witness_active_counterexample_no_match_for_both() {
     let mut orphan_active = orphan();
