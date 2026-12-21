@@ -144,7 +144,7 @@ fn rejected_scope_after_success_publishes_no_public_savings_row() -> Result<(), 
             1_772_323_200_000,
             "ws305.scope-report-rejection",
         ),
-        Err(BucketIntakeError::InvalidProvenance)
+        Err(BucketIntakeError::ProvenanceBindingMismatch)
     ));
     let mut amount_buffer = String::new();
     assert!(
