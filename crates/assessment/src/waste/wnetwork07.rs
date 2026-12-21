@@ -122,27 +122,40 @@ pub enum Decision {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(start_hour: int, end_hour: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interval {
+    #[cfg_attr(flux, flux::field(i64[start_hour]))]
     pub start_hour: i64,
+    #[cfg_attr(flux, flux::field(i64[end_hour]))]
     pub end_hour: i64,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(active_references: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependencyScope {
+    #[cfg_attr(flux, flux::variant((u64[@active_references]) -> DependencyScope[active_references]))]
     Complete { active_references: u64 },
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(deployed_present: bool, deployed_value: bool, interval_present: bool, interval_start: int, interval_end: int, dependency_scope_present: bool, active_references: int, region_enabled_present: bool, region_enabled_value: bool, address_retained_present: bool, address_retained_value: bool, protected: bool, retention_required: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
+    #[cfg_attr(flux, flux::field(Option<bool[deployed_value]>[deployed_present]))]
     pub deployed: Option<bool>,
+    #[cfg_attr(flux, flux::field(Option<Interval[interval_start, interval_end]>[interval_present]))]
     pub interval: Option<Interval>,
+    #[cfg_attr(flux, flux::field(Option<DependencyScope[active_references]>[dependency_scope_present]))]
     pub dependency_scope: Option<DependencyScope>,
+    #[cfg_attr(flux, flux::field(Option<bool[region_enabled_value]>[region_enabled_present]))]
     pub region_enabled: Option<bool>,
+    #[cfg_attr(flux, flux::field(Option<bool[address_retained_value]>[address_retained_present]))]
     pub address_retained: Option<bool>,
+    #[cfg_attr(flux, flux::field(bool[protected]))]
     pub protected: bool,
+    #[cfg_attr(flux, flux::field(bool[retention_required]))]
     pub retention_required: bool,
 }
 
@@ -158,12 +171,13 @@ pub struct ChargeEvidence {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(policy_index: int))]
+#[cfg_attr(flux, flux::refined_by(policy_index: int, deployed_present: bool, deployed_value: bool, interval_present: bool, interval_start: int, interval_end: int, dependency_scope_present: bool, active_references: int, region_enabled_present: bool, region_enabled_value: bool, address_retained_present: bool, address_retained_value: bool, evidence_protected: bool, evidence_retention_required: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
     #[cfg_attr(flux, flux::field(PolicyId[policy_index]))]
     pub id: PolicyId,
     pub kind: NetworkKind,
+    #[cfg_attr(flux, flux::field(Evidence[deployed_present, deployed_value, interval_present, interval_start, interval_end, dependency_scope_present, active_references, region_enabled_present, region_enabled_value, address_retained_present, address_retained_value, evidence_protected, evidence_retention_required]))]
     pub evidence: Evidence,
     pub charge: ChargeEvidence,
     pub decision: Decision,
@@ -568,7 +582,7 @@ pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence, charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy}))]
+#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence[@input_deployed_present, @input_deployed_value, @input_interval_present, @input_interval_start, @input_interval_end, @input_dependency_scope_present, @input_active_references, @input_region_enabled_present, @input_region_enabled_value, @input_address_retained_present, @input_address_retained_value, @input_protected, @input_retention_required], charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy && result.deployed_present == input_deployed_present && result.deployed_value == input_deployed_value && result.interval_present == input_interval_present && result.interval_start == input_interval_start && result.interval_end == input_interval_end && result.dependency_scope_present == input_dependency_scope_present && result.active_references == input_active_references && result.region_enabled_present == input_region_enabled_present && result.region_enabled_value == input_region_enabled_value && result.address_retained_present == input_address_retained_present && result.address_retained_value == input_address_retained_value && result.evidence_protected == input_protected && result.evidence_retention_required == input_retention_required}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.id == id
