@@ -408,6 +408,11 @@ fn dispatch_failure_kind(
     let Some(connector) = failure.as_connector_error() else {
         return SdkErrorKind::Transient;
     };
+    // Credential resolution and signing failures reach the wire as
+    // dispatch failures; classify them like construction failures.
+    if let Some(kind) = connector.source().and_then(credential_failure_kind) {
+        return kind;
+    }
     if connector.source().is_some_and(|source| {
         source
             .downcast_ref::<crate::BodyLimitError>()

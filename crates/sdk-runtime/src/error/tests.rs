@@ -339,3 +339,27 @@ fn narrow_f32_rounds_printed_extremes_before_overflow_check() {
     assert_eq!(super::narrow_f32(3.402_823_567_797_336_6e38), None);
     assert_eq!(super::narrow_f32(-3.402_823_567_797_336_6e38), None);
 }
+
+#[test]
+fn credential_failures_wrapped_as_dispatch_failures_keep_their_kind() {
+    use aws_credential_types::provider::error::CredentialsError;
+
+    let absent = SdkServiceError::dispatch_failure(Box::new(
+        CredentialsError::not_loaded_no_source(),
+    ));
+    assert_eq!(absent.kind, SdkErrorKind::Permanent);
+    let throttled = SdkServiceError::dispatch_failure(Box::new(
+        CredentialsError::provider_error(std::io::Error::other(
+            super::CREDENTIAL_PROVIDER_THROTTLED,
+        )),
+    ));
+    assert_eq!(throttled.kind, SdkErrorKind::Throttled);
+    let timed_out = SdkServiceError::dispatch_failure(Box::new(
+        CredentialsError::provider_timed_out(Duration::from_secs(5)),
+    ));
+    assert_eq!(timed_out.kind, SdkErrorKind::Timeout);
+    let refresh = SdkServiceError::dispatch_failure(Box::new(CredentialsError::provider_error(
+        std::io::Error::other("refresh failed"),
+    )));
+    assert_eq!(refresh.kind, SdkErrorKind::Transient);
+}
