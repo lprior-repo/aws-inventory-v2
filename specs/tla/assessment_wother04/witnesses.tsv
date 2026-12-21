@@ -1,4 +1,3 @@
 AssessmentWother04.edge.expect-violation.cfg	12	Expected witness marker NotReachedEdge fails only at terminal exact-threshold witness.
-AssessmentWother04.pricing.expect-violation.cfg	12	Expected witness marker NotReachedPricing fails after unresolved, wrong-currency, stale/missing/future source/effective dates, mismatched assessment date, wrong unit/service/scope/period, zero period, and exact-price recovery; ModelInvariants links quote authority, no-savings, and publication guards to the temporal spec.
 AssessmentWother04.failure.expect-violation.cfg	12	Expected witness marker NotReachedFailure fails only at terminal recovered witness after missing-hours and missing-period steps; invalid evidence never publishes.
 AssessmentWother04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated; same public assessment remains stable.

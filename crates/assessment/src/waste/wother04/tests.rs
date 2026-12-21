@@ -1389,9 +1389,12 @@ mod tests {
             return;
         };
         assert_eq!(
-            project_assessment_csv(recovered, &view, &safe, "10.00")
-                .expect("recovered directory projection"),
-            csv
+            recovered.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        assert_eq!(
+            project_assessment_csv(recovered, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
         );
     }
 
