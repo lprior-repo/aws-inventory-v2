@@ -198,7 +198,7 @@ NotReachedNatActive == ~(result /= Nil /\ result.status = "NoMatch"
     /\ input.check = "NAT" /\ input.signal = "ZeroRoutes" /\ input.active = "Active" /\ ~published)
 NotReachedEdge == ~EdgeWitness
 
-\* Rust refinement: Evaluate(i) is wnetwork01::classify/assess_deployed;
-\* RemoveRequiredField and Recover are consecutive consumer calls. The model
-\* intentionally excludes AWS I/O, parser behavior, and the p06 rate lookup.
+\* Bounded policy abstraction only: Result(i) encodes expected classifier and
+\* consumer outcomes for the finite cases above. This model does not establish
+\* Rust dispatch, resource-identity binding, parser behavior, or p06 pricing.
 ====

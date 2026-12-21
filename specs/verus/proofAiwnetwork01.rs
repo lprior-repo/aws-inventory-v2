@@ -8,9 +8,10 @@ use network_decision::*;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// The specification model is local to this ID's proof.  The executable
-// witnesses below are shared by native and Verus builds and are tied to these
-// specifications by their production verus_spec contracts.
+// This target verifies the pure `decision::classify` boundary only. Its
+// synthetic subjects and absent resource identities are not deployed resource
+// attestations; the real `assess_deployed` identity/dispatch boundary is
+// exercised separately by the ID-local API fixtures.
 #[cfg(inventory_verus)]
 verus! {
 
@@ -138,11 +139,11 @@ fn witness_price(check: CheckId, amount: i128) -> PriceEvidence {
     })
 }
 
-/// Happy witness: each deployed kind produces only its own ID and the
-/// exact p06-shaped quantity/amount binding. Both results are returned so
-/// the verifier establishes the accepted result for each isolated ID.
+/// Classifier witness: each policy kind produces only its own ID and the
+/// exact shape of the accepted quantity/amount binding. This is not evidence
+/// that deployed identity dispatch or a production p06 lookup succeeded.
 #[cfg_attr(inventory_verus, verus_verify)]
-fn HappyWitness() -> (Decision, Decision) {
+fn ClassifierHappyWitness() -> (Decision, Decision) {
     let eip = classify(
         CheckId::UnassociatedElasticIp,
         eip_evidence(),
@@ -210,10 +211,10 @@ fn HappyWitness() -> (Decision, Decision) {
     (eip, nat_decision)
 }
 
-/// Failure witness: removing the interval or scope makes the affected ID
-/// unknown, and an active counterexample is not a match.
+/// Classifier failure witness: removing the interval or scope makes the
+/// affected policy ID unknown, and an active counterexample is not a match.
 #[cfg_attr(inventory_verus, verus_verify)]
-fn FailureWitness() {
+fn ClassifierFailureWitness() {
     let missing_interval = Evidence { interval: None, ..eip_evidence() };
     let expected = Decision::Unknown {
         check: CheckId::UnassociatedElasticIp,
@@ -299,10 +300,10 @@ fn FailureWitness() {
     ) == Decision::NoMatch);
 }
 
-/// Edge witness: exact threshold, either side, explicit unpriced evidence,
-/// and protection/retention behavior are all distinct outcomes.
+/// Classifier edge witness: exact threshold, either side, explicit unpriced
+/// evidence, and protection/retention behavior are distinct outcomes.
 #[cfg_attr(inventory_verus, verus_verify)]
-fn EdgeWitness() {
+fn ClassifierEdgeWitness() {
     let check = CheckId::UnassociatedElasticIp;
     assert!(classify(check, eip_evidence(), witness_price(check, 49_999_999)).savings()
         == Some(0));
@@ -337,10 +338,12 @@ fn EdgeWitness() {
     });
 }
 
+// Native harness entry point for the classifier-only witnesses. This does not
+// invoke or claim success from the deployed consumer or real pricing resolver.
 fn main() {
-    let (eip, nat) = HappyWitness();
+    let (eip, nat) = ClassifierHappyWitness();
     assert!(eip.savings() == Some(50_000_000));
     assert!(nat.savings() == Some(450_000_000));
-    FailureWitness();
-    EdgeWitness();
+    ClassifierFailureWitness();
+    ClassifierEdgeWitness();
 }
