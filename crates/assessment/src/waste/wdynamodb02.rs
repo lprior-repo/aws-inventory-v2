@@ -564,6 +564,7 @@ where
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
+    (cost == 0 && threshold == 0) ==> result == Classification::BelowThreshold { monthly_cost: 0 },
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if flux_core::cost_meets_threshold(cost, threshold) {
