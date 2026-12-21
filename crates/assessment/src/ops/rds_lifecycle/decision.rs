@@ -66,13 +66,18 @@ pub(crate) enum KeyError {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(extended: bool))]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
+#[cfg_attr(flux, flux::invariant(0 <= kind && kind <= 3))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RdsMilestoneKind {
-    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[false]))]
+    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[0]))]
     StandardSupportEnd,
-    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[true]))]
+    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[1]))]
     ExtendedSupportEnd,
+    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[2]))]
+    Deprecation,
+    #[cfg_attr(flux, flux::variant(RdsMilestoneKind[3]))]
+    Block,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -145,11 +150,11 @@ pub(crate) fn retain_key<'a>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(extended: bool))]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct MilestoneDecision<K, D> {
     pub(crate) key: K,
-    #[cfg_attr(flux, flux::field(RdsMilestoneKind[extended]))]
+    #[cfg_attr(flux, flux::field(RdsMilestoneKind[kind]))]
     pub(crate) kind: RdsMilestoneKind,
     pub(crate) date: D,
 }

@@ -226,7 +226,8 @@ verus! {
         match kind {
             MilestoneKind::StandardSupportEnd => Some(RdsMilestoneKind::StandardSupportEnd),
             MilestoneKind::ExtendedSupportEnd => Some(RdsMilestoneKind::ExtendedSupportEnd),
-            MilestoneKind::Deprecation | MilestoneKind::Block => None,
+            MilestoneKind::Deprecation => Some(RdsMilestoneKind::Deprecation),
+            MilestoneKind::Block => Some(RdsMilestoneKind::Block),
         }
     }
 
@@ -325,7 +326,8 @@ fn rds_milestone_kind(kind: MilestoneKind) -> Option<RdsMilestoneKind> {
     match kind {
         MilestoneKind::StandardSupportEnd => Some(RdsMilestoneKind::StandardSupportEnd),
         MilestoneKind::ExtendedSupportEnd => Some(RdsMilestoneKind::ExtendedSupportEnd),
-        MilestoneKind::Deprecation | MilestoneKind::Block => None,
+        MilestoneKind::Deprecation => Some(RdsMilestoneKind::Deprecation),
+        MilestoneKind::Block => Some(RdsMilestoneKind::Block),
     }
 }
 
@@ -380,12 +382,16 @@ fn map_key_error(error: KeyError) -> LifecycleInputError {
     result == match kind {
         RdsMilestoneKind::StandardSupportEnd => MilestoneKind::StandardSupportEnd,
         RdsMilestoneKind::ExtendedSupportEnd => MilestoneKind::ExtendedSupportEnd,
+        RdsMilestoneKind::Deprecation => MilestoneKind::Deprecation,
+        RdsMilestoneKind::Block => MilestoneKind::Block,
     },
 ))]
 fn milestone_kind(kind: RdsMilestoneKind) -> MilestoneKind {
     match kind {
         RdsMilestoneKind::StandardSupportEnd => MilestoneKind::StandardSupportEnd,
         RdsMilestoneKind::ExtendedSupportEnd => MilestoneKind::ExtendedSupportEnd,
+        RdsMilestoneKind::Deprecation => MilestoneKind::Deprecation,
+        RdsMilestoneKind::Block => MilestoneKind::Block,
     }
 }
 
