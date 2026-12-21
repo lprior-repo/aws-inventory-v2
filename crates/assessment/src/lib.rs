@@ -50,8 +50,8 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
-    pub mod wdynamodb02;
     pub mod wcontainers03;
+    pub mod wdynamodb02;
     pub mod webs02;
     pub mod wec207;
     pub mod wml03;
