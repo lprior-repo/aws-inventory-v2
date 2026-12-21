@@ -36,12 +36,13 @@ ProfileEvid(days, tasks, scope) ==
      lastTask |-> days, tasks |-> tasks, scopeComplete |-> scope,
      protected |-> FALSE, retention |-> 0]
 
-PriceIndex(eksPremium) == ["eks-premium" |-> eksPremium]
+PriceIndex(eksPremium) == [item \in PriceItems |-> eksPremium]
 FullRates == PriceIndex(2)
 
 Input(check, evid, rates, account, subject) ==
     [check |-> check, evid |-> evid, rates |-> rates, threshold |-> Threshold,
-     account |-> account, subject |-> subject, unitValid |-> TRUE, currencyValid |-> TRUE]
+     account |-> account, subject |-> subject, unitValid |-> TRUE, currencyValid |-> TRUE,
+     tierValid |-> TRUE, wholeDollar |-> TRUE]
 
 ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                       "123456789012", 1)
@@ -69,10 +70,14 @@ InvalidUnitInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), 
                            "123456789012", 1) EXCEPT !.unitValid = FALSE]
 InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                                "123456789012", 1) EXCEPT !.currencyValid = FALSE]
-MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput}
+InvalidTierInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+                           "123456789012", 1) EXCEPT !.tierValid = FALSE]
+InvalidFractionInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+                               "123456789012", 1) EXCEPT !.wholeDollar = FALSE]
+MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, InvalidFractionInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
-              InvalidUnitInput, InvalidCurrencyInput}
+              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, InvalidFractionInput}
 
 \* Missing quantity is its own state, never folded into 0; a known zero
 \* quantity stays 0 and can only ever reach BelowThreshold.
@@ -104,7 +109,7 @@ RateOracleIsEksOnly ==
         input.check = "extended-support-premium"
         /\ PriceItem(input.check) = "eks-premium"
         /\ IndexedOfferPresent(input)
-        /\ ~(input.unitValid /\ input.currencyValid)
+        /\ ~(input.unitValid /\ input.currencyValid /\ input.tierValid /\ input.wholeDollar)
         /\ Classify(input) = "not-assessed"
         /\ PricedSavings(input) = 0
     /\ Classify(NoProfileRateInput) = "hygiene-only"
@@ -148,6 +153,7 @@ Classify(input) ==
     ELSE IF QuantityMissing(input)
          THEN "not-assessed"
     ELSE IF RateMissing(input) \/ Rate(input) <= 0 \/ ~input.unitValid \/ ~input.currencyValid
+              \/ ~input.tierValid \/ ~input.wholeDollar
          THEN "not-assessed"
     ELSE IF Delta(input) >= input.threshold
          THEN "priced"
@@ -469,8 +475,74 @@ ProfileActiveWitness ==
     /\ publication = <<>>
     /\ publication_history = <<<<>>, <<>>>>
 
+PremiumWrongUnitWitness ==
+    /\ Scenario = "premium-wrong-unit"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(InvalidUnitInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ ~history[1].input.unitValid
+    /\ history[1].classification # "priced"
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<>>
+    /\ publication_history = <<<<>>>>
+
+PremiumWrongCurrencyWitness ==
+    /\ Scenario = "premium-wrong-currency"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(InvalidCurrencyInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ ~history[1].input.currencyValid
+    /\ history[1].classification # "priced"
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<>>
+    /\ publication_history = <<<<>>>>
+
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness
+NotReachedPremiumWrongUnit == ~PremiumWrongUnitWitness
+NotReachedPremiumWrongCurrency == ~PremiumWrongCurrencyWitness
+NotReachedPremiumWrongTier == ~PremiumWrongTierWitness
+NotReachedPremiumFraction == ~PremiumFractionWitness
+PremiumWrongTierWitness ==
+    /\ Scenario = "premium-wrong-tier"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(InvalidTierInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ ~history[1].input.tierValid
+    /\ history[1].classification # "priced"
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<>>
+    /\ publication_history = <<<<>>>>
+
+PremiumFractionWitness ==
+    /\ Scenario = "premium-fractional-dollar"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(InvalidFractionInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ ~history[1].input.wholeDollar
+    /\ history[1].classification # "priced"
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<>>
+    /\ publication_history = <<<<>>>>
+
+NotReachedPremiumWrongTier == ~PremiumWrongTierWitness
+NotReachedPremiumFraction == ~PremiumFractionWitness
 ====
 \* Local Variables:
 \* mode: tla

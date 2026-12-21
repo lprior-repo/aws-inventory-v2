@@ -11,22 +11,26 @@
 //! protection or a
 //! positive retention hold blocks cleanup guidance and suppresses savings.
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::fact::AmountBasis;
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::prices::p01::Currency;
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::prices::p02::PriceIndex;
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::prices::quote::{ItemRateQuery, resolve_item_rate};
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
+use crate::report::evidence::EvidenceReference;
+#[cfg(all(not(inventory_verus), not(flux)))]
 use inventory_fleet_core::Partition;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[cfg(flux)]
+extern crate flux_core;
 
 /// Stable check IDs — one per Containers waste signal; never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -108,7 +112,7 @@ pub struct ContainerRates {
     pub extended_support_premium_per_hour: Option<i128>,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 impl ContainerRates {
     /// Resolve the regional EKS premium price from an AWS PriceIndex. Idle
     /// profile hygiene is not a billing estimate and never resolves a rate.
@@ -121,7 +125,27 @@ impl ContainerRates {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(flux, flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, whole_dollar: bool) -> bool{valid: valid == (hour_unit && full_range && usd && whole_dollar)}))]
+pub(crate) fn valid_extended_support_offer(
+    hour_unit: bool,
+    full_range: bool,
+    usd: bool,
+    whole_dollar: bool,
+) -> bool {
+    hour_unit && full_range && usd && whole_dollar
+}
+
+#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{expired: expired == (days > 0)}))]
+pub(crate) fn standard_support_expired(days: i128) -> bool {
+    days > 0
+}
+
+#[cfg_attr(flux, flux::sig(fn(idle_days: i128, lookback_days: i128) -> bool{idle: idle == (lookback_days > 0 && idle_days > lookback_days)}))]
+pub(crate) fn profile_idle_beyond_lookback(idle_days: i128, lookback_days: i128) -> bool {
+    lookback_days > 0 && idle_days > lookback_days
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i128> {
     if !price_query_matches_check(query, CheckId::ExtendedSupportPremium) {
         return None;
@@ -129,12 +153,10 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
     let selected = resolve_item_rate(index, query).ok()?;
     let rate = selected.rate();
     let expected_unit = matches!(rate.unit(), "Hrs" | "Hours" | "hours");
-    if !expected_unit
-        || rate.begin_range() != "0"
-        || rate.end_range() != "Inf"
-        || rate.amount().currency() != Currency::USD
-        || rate.amount().scaled_units() % 10_000_000_000 != 0
-    {
+    let full_range = rate.begin_range() == "0" && rate.end_range() == "Inf";
+    let usd = rate.amount().currency() == Currency::USD;
+    let whole_dollar = rate.amount().scaled_units() % 10_000_000_000 == 0;
+    if !valid_extended_support_offer(expected_unit, full_range, usd, whole_dollar) {
         return None;
     }
     Some(rate.amount().scaled_units() / 10_000_000_000)
@@ -166,18 +188,24 @@ pub enum NotAssessedReason {
 
 /// The outcome for one (check, resource) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int, amount: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Priced monthly savings from the check's remediation.
+    #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[0, amount]))]
     Priced { monthly_savings: i128 },
     /// Cost computed but strictly below the check's flag threshold.
+    #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[1, amount]))]
     BelowThreshold { monthly_cost: i128 },
     /// Idle-profile lifecycle and dependency evidence supports hygiene guidance only.
     /// This outcome is never monetized or published as savings.
+    #[cfg_attr(flux, flux::variant(Classification[2, 0]))]
     HygieneOnly,
     /// Evidence insufficient or cleanup blocked — no savings claim is made.
+    #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[3, 0]))]
     NotAssessed(NotAssessedReason),
     /// Resource kind or signal does not match this check.
+    #[cfg_attr(flux, flux::variant(Classification[4, 0]))]
     NotEligible,
 }
 
@@ -331,7 +359,7 @@ fn classify_extended_support(
     }
     match ev.standard_support_ended_days_ago {
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(d) if d <= 0 => return Classification::NotEligible,
+        Some(d) if !standard_support_expired(d) => return Classification::NotEligible,
         Some(_) => {}
     }
     if let Some(reason) = protection_gate(ev) {
@@ -388,7 +416,7 @@ fn classify_idle_fargate(ev: ContainerEvidence, policy: ContainerPolicy) -> Clas
     if policy.idle_lookback_days <= 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if idle_days <= policy.idle_lookback_days {
+    if !profile_idle_beyond_lookback(idle_days, policy.idle_lookback_days) {
         return Classification::NotEligible;
     }
     match ev.running_tasks {
@@ -419,6 +447,7 @@ fn classify_idle_fargate(ev: ContainerEvidence, policy: ContainerPolicy) -> Clas
         _ => false,
     },
 ))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> Classification[if cost > 0 && cost >= threshold { 0 } else { 1 }, cost]))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if cost > 0 && cost >= threshold {
         Classification::Priced {
@@ -476,7 +505,7 @@ pub struct AssessmentReport {
 }
 
 /// A real current-view finding bound to the observation it represents.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug)]
 pub struct BoundObservation<'view> {
     pub observation: Observation,
@@ -484,7 +513,7 @@ pub struct BoundObservation<'view> {
 }
 
 /// Failure to safely connect a priced observation to its current report finding.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Debug, thiserror::Error)]
 pub enum ReportProjectionError {
     #[error("container assessment failed: {0:?}")]
@@ -502,14 +531,14 @@ pub enum ReportProjectionError {
 }
 
 /// An assessment connected to exact findings in the authoritative current view.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Debug)]
 pub struct ReportProjection<'view> {
     pub assessment: AssessmentReport,
     findings: Vec<(FindingView<'view>, Classification, Option<String>)>,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 impl<'view> ReportProjection<'view> {
     /// Build inputs for the existing savings CSV consumer. The finding and any
     /// amount originate from this projection, not caller-supplied claims.
@@ -550,7 +579,7 @@ pub fn assess(observations: &[Observation]) -> Result<AssessmentReport, NotAsses
 /// exactly one current finding in the supplied complete view. Priced savings
 /// publish only when identity, provenance and amount basis all agree; profile
 /// hygiene rows are linked with no billing amount.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess_to_report<'view>(
     view: &AssessmentView<'view>,
     observations: &[BoundObservation<'view>],
@@ -638,7 +667,7 @@ pub fn assess_to_report<'view>(
     })
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     if check != CheckId::ExtendedSupportPremium {
         return false;
@@ -668,7 +697,7 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
         && query.candidates[0].dimension_code == "WCONT4CLUSTER.OD.rate"
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_matches_classification(
     finding: FindingView<'_>,
     classification: Classification,
@@ -713,10 +742,11 @@ fn finding_matches_classification(
     envelope.coverage_class() == expected.0 && envelope.reason_code() == expected.1
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn price_period(at: crate::prices::p02::PriceInstant) -> u64 {
     u64::from(at.date().year()) * 100 + u64::from(at.date().month())
 }
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) -> bool {
     let expected_kind = match item.check {
         CheckId::ExtendedSupportPremium => "AWS::EKS::Cluster",
@@ -729,7 +759,7 @@ fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) 
         && resource.kind.as_str() == expected_kind
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_is_current_complete(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
     let mut matches = view.sections().iter().filter(|section| {
         section.status() == SectionStatus::Complete
@@ -762,7 +792,7 @@ fn finding_is_current_complete(view: &AssessmentView<'_>, finding: FindingView<'
 /// index, then assess observations. Idle-profile hygiene does not consume a
 /// rate. Failed or unsafe EKS price resolution remains unresolved and cannot
 /// publish savings.
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess_with_price_index(
     observations: &[Observation],
     index: &PriceIndex,
@@ -816,7 +846,7 @@ fn assess_with_rate_source(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(flux)))]
 mod tests {
     use super::*;
 
@@ -860,6 +890,18 @@ mod tests {
             dependency_scope_complete: true,
             ..cluster(id, None, None)
         }
+    }
+
+    #[test]
+    fn threshold_classification_keeps_nonpositive_amounts_unpriced() {
+        assert_eq!(
+            threshold_classification(0, 0),
+            Classification::BelowThreshold { monthly_cost: 0 }
+        );
+        assert_eq!(
+            threshold_classification(-5, -10),
+            Classification::BelowThreshold { monthly_cost: -5 }
+        );
     }
 
     #[test]
