@@ -394,17 +394,31 @@ RetentionBlocksGuidance ==
     /\ Remediation(LockedInput) = "none"
     /\ Savings(LockedInput) = 800
 
-ConsumerBoundary(rows) ==
-    IF Len(rows) = 0
-    THEN <<>>
-    ELSE LET subject == rows[1].subject
-             conflicting == \E i, j \in 1..Len(rows) : rows[i].vol # rows[j].vol
-         IN << IF conflicting
-              THEN RejectedConsumerOutput("unattached-volume", subject)
-              ELSE ConsumerOutput("unattached-volume", rows[1], subject),
-               IF conflicting
-              THEN RejectedConsumerOutput("detached-stale-iops", subject)
-              ELSE ConsumerOutput("detached-stale-iops", rows[1], subject) >>
+RECURSIVE ConsumerBoundaryAt(_, _, _)
+ConsumerBoundaryAt(rows, index, outputs) ==
+    IF index > Len(rows)
+    THEN outputs
+    ELSE LET subject == rows[index].subject
+             seen == \E i \in 1..(index - 1) : rows[i].subject = subject
+             same_subject_conflict ==
+                 \E i, j \in 1..Len(rows) :
+                     /\ rows[i].subject = subject
+                     /\ rows[j].subject = subject
+                     /\ rows[i].vol # rows[j].vol
+             unattached ==
+                 IF same_subject_conflict
+                 THEN RejectedConsumerOutput("unattached-volume", subject)
+                 ELSE ConsumerOutput("unattached-volume", rows[index], subject)
+             stale_iops ==
+                 IF same_subject_conflict
+                 THEN RejectedConsumerOutput("detached-stale-iops", subject)
+                 ELSE ConsumerOutput("detached-stale-iops", rows[index], subject)
+         IN IF seen
+            THEN ConsumerBoundaryAt(rows, index + 1, outputs)
+            ELSE ConsumerBoundaryAt(rows, index + 1,
+                                    Append(Append(outputs, unattached), stale_iops))
+
+ConsumerBoundary(rows) == ConsumerBoundaryAt(rows, 1, <<>>)
 
 ConsumerRows(input) ==
     <<[subject |-> "vol-1", vol |-> input.vol, rates |-> input.rates,
@@ -428,6 +442,23 @@ ConflictRows ==
        [subject |-> "vol-1", rates |-> FullRates,
         evidence_source |-> "ec2:DescribeVolumes",
         vol |-> Vol("available", "gp3", 200, 4000, 14, FALSE, "ec2-describe-volumes")] >>
+DifferentSubjectRows ==
+    << [subject |-> "vol-1", rates |-> FullRates,
+        evidence_source |-> "ec2:DescribeVolumes",
+        vol |-> Vol("available", "gp3", 100, 4000, 14, FALSE, "ec2-describe-volumes")],
+       [subject |-> "vol-2", rates |-> FullRates,
+        evidence_source |-> "ec2:DescribeVolumes",
+        vol |-> Vol("available", "gp3", 200, 4000, 14, FALSE, "ec2-describe-volumes")] >>
+MixedSubjectRows ==
+    << [subject |-> "vol-1", rates |-> FullRates,
+        evidence_source |-> "ec2:DescribeVolumes",
+        vol |-> Vol("available", "gp3", 100, 4000, 14, FALSE, "ec2-describe-volumes")],
+       [subject |-> "vol-1", rates |-> FullRates,
+        evidence_source |-> "ec2:DescribeVolumes",
+        vol |-> Vol("available", "gp3", 200, 4000, 14, FALSE, "ec2-describe-volumes")],
+       [subject |-> "vol-2", rates |-> FullRates,
+        evidence_source |-> "ec2:DescribeVolumes",
+        vol |-> Vol("available", "gp3", 300, 4000, 14, FALSE, "ec2-describe-volumes")] >>
 
 ConsumerDedupesAndFailsClosed ==
     /\ Len(ConsumerBoundary(DuplicateRows)) = 2
@@ -446,6 +477,40 @@ ConsumerDedupesAndFailsClosed ==
     /\ ConsumerBoundary(ConflictRows)[2].classification = "not-assessed"
     /\ ConsumerBoundary(ConflictRows)[2].check = "detached-stale-iops"
     /\ ConsumerBoundary(ConflictRows)[2].savings = 0
+    /\ Len(ConsumerBoundary(DifferentSubjectRows)) = 4
+    /\ ConsumerBoundary(DifferentSubjectRows)[1].subject = "vol-1"
+    /\ ConsumerBoundary(DifferentSubjectRows)[1].check = "unattached-volume"
+    /\ ConsumerBoundary(DifferentSubjectRows)[1].classification = "priced"
+    /\ ConsumerBoundary(DifferentSubjectRows)[1].savings = 800000000
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].subject = "vol-1"
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].check = "detached-stale-iops"
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].classification = "priced"
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].savings = 1000000000
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].subject = "vol-2"
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].check = "unattached-volume"
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].classification = "priced"
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].savings = 1600000000
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].subject = "vol-2"
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].check = "detached-stale-iops"
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].classification = "priced"
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].savings = 1000000000
+    /\ Len(ConsumerBoundary(MixedSubjectRows)) = 4
+    /\ ConsumerBoundary(MixedSubjectRows)[1].subject = "vol-1"
+    /\ ConsumerBoundary(MixedSubjectRows)[1].check = "unattached-volume"
+    /\ ConsumerBoundary(MixedSubjectRows)[1].classification = "not-assessed"
+    /\ ConsumerBoundary(MixedSubjectRows)[2].subject = "vol-1"
+    /\ ConsumerBoundary(MixedSubjectRows)[2].check = "detached-stale-iops"
+    /\ ConsumerBoundary(MixedSubjectRows)[2].classification = "not-assessed"
+    /\ ConsumerBoundary(MixedSubjectRows)[1].savings = 0
+    /\ ConsumerBoundary(MixedSubjectRows)[2].savings = 0
+    /\ ConsumerBoundary(MixedSubjectRows)[3].subject = "vol-2"
+    /\ ConsumerBoundary(MixedSubjectRows)[3].check = "unattached-volume"
+    /\ ConsumerBoundary(MixedSubjectRows)[3].classification = "priced"
+    /\ ConsumerBoundary(MixedSubjectRows)[3].savings = 2400000000
+    /\ ConsumerBoundary(MixedSubjectRows)[4].subject = "vol-2"
+    /\ ConsumerBoundary(MixedSubjectRows)[4].check = "detached-stale-iops"
+    /\ ConsumerBoundary(MixedSubjectRows)[4].classification = "priced"
+    /\ ConsumerBoundary(MixedSubjectRows)[4].savings = 1000000
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -463,15 +528,17 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
     /\ (Len(history) > 0 =>
         LET result == history[Len(history)]
-            output == consumer_result[IF result.check = "unattached-volume" THEN 1 ELSE 2]
-        IN /\ output.check = result.check
-           /\ output.classification = result.classification
-           /\ output.savings = result.savings
-           /\ output.remediation = result.remediation
-           /\ consumer_result[1].check = "unattached-volume"
-           /\ consumer_result[1].subject = "vol-1"
-           /\ consumer_result[2].check = "detached-stale-iops"
-           /\ consumer_result[2].subject = "vol-1")
+        IN \E i \in 1..Len(consumer_result) :
+             /\ consumer_result[i].subject = "vol-1"
+             /\ consumer_result[i].check = result.check
+             /\ consumer_result[i].classification = result.classification
+             /\ consumer_result[i].savings = result.savings
+             /\ consumer_result[i].remediation = result.remediation
+        /\ Len(consumer_result) = 2
+        /\ consumer_result[1].check = "unattached-volume"
+        /\ consumer_result[1].subject = "vol-1"
+        /\ consumer_result[2].check = "detached-stale-iops"
+        /\ consumer_result[2].subject = "vol-1")
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
