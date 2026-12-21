@@ -27,7 +27,7 @@ ActiveReservationInput == [id |-> ReservationID, kind |-> "reservation", reserve
                            used |-> 1, minSize |-> Missing, peak |-> Missing,
                            days |-> 30, scope |-> TRUE]
 ActiveAsgInput == [id |-> AsgID, kind |-> "asg", reserved |-> Missing,
-                   used |-> Missing, minSize |-> 2, peak |-> 2,
+                   used |-> Missing, minSize |-> 2, peak |-> 3,
                    days |-> 30, scope |-> TRUE]
 MissingInput == [id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                  used |-> 0, minSize |-> Missing, peak |-> Missing,
@@ -126,6 +126,10 @@ HistoryMatchesCalls ==
 NoSavingsFromUnpricedEvidence ==
     publicResult.classification = "unpriced" => published = 0
 
+SavingsComponentsStayZero ==
+    /\ \A j \in 1..Len(history) : history[j].component = 0
+    /\ publicResult.component = 0
+
 ReservationWitness ==
     Scenario = "reservation" /\ phase = "done" /\ Len(history) = 1
     /\ history[1].id = ReservationID /\ history[1].classification = "unpriced"
@@ -172,13 +176,9 @@ ScopeRecoveryWitness ==
     /\ history[4].excess = 4 /\ history[4].component = 0
     /\ publicResult = history[4] /\ consumedResult = history[4] /\ published = 0
 
-AllUnpricedComponentsAreZero ==
-    \A i \in {ReservationInput, AsgInput, ReservationEdgeInput, AsgEdgeInput} :
-        Classify(i) = "unpriced" => Result(i).component = 0
-
-NotReachedReservation == ~ReservationWitness
-NotReachedAsg == ~AsgWitness
-NotReachedFailure == ~FailureWitness
-NotReachedScopeRecovery == ~ScopeRecoveryWitness
-NotReachedActiveCounterexample == ~ActiveCounterexampleWitness
+ReservationReached == <>ReservationWitness
+AsgReached == <>AsgWitness
+FailureReached == <>FailureWitness
+ScopeRecoveryReached == <>ScopeRecoveryWitness
+ActiveCounterexampleReached == <>ActiveCounterexampleWitness
 ====

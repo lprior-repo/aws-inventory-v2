@@ -347,6 +347,18 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         consume(PolicyId::OverprovisionedAsgFloor, active_asg).outcome,
         Outcome::NoMatch
     );
+
+    let demand_above_floor = Evidence {
+        asg: Some(AsgSignal {
+            min_size: Some(2),
+            peak_in_service: Some(3),
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, demand_above_floor).outcome,
+        Outcome::NoMatch
+    );
 }
 
 #[test]

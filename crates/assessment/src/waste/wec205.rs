@@ -6,6 +6,8 @@
 //! potential waste, not a savings estimate. This API has no authoritative quote
 //! input, so qualifying signals stay unpriced.
 
+mod decision;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyId {
     UnusedCapacityReservation,
@@ -177,140 +179,111 @@ pub const fn policy(id: PolicyId) -> &'static Policy {
     }
 }
 
-/// Classify exactly one subject/check pair. This is the public consuming
-/// boundary as well as the calculation core; each call creates a fresh result.
+/// Classify exactly one subject/check pair through the shared executable core.
 pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
-    if !eligible(id, evidence.kind) {
-        return result(id, Outcome::NotEligible);
-    }
-    if let Some(exclusion) = evidence.exclusion {
-        if policy(id).exclusions.contains(&exclusion) {
-            return result(id, Outcome::Excluded(exclusion));
-        }
-    }
-    if let Err(reason) = validate_observation(id, evidence.observation) {
-        return result(id, Outcome::NotAssessed(reason));
-    }
-    let excess = match excess_units(id, evidence) {
-        Ok(Some(excess)) if excess >= policy(id).threshold_units => excess,
-        Ok(Some(_)) | Ok(None) => return result(id, Outcome::NoMatch),
-        Err(reason) => return result(id, Outcome::NotAssessed(reason)),
+    let policy = policy(id);
+    let (check, kind) = match id {
+        PolicyId::UnusedCapacityReservation => (
+            decision::Check::Reservation,
+            match evidence.kind {
+                SubjectKind::CapacityReservation => decision::Kind::Reservation,
+                SubjectKind::AutoScalingGroup => decision::Kind::Asg,
+                SubjectKind::Other => decision::Kind::Other,
+            },
+        ),
+        PolicyId::OverprovisionedAsgFloor => (
+            decision::Check::Asg,
+            match evidence.kind {
+                SubjectKind::CapacityReservation => decision::Kind::Reservation,
+                SubjectKind::AutoScalingGroup => decision::Kind::Asg,
+                SubjectKind::Other => decision::Kind::Other,
+            },
+        ),
     };
-    let lookback_days = match evidence.observation.and_then(|o| o.lookback_days) {
-        Some(days) => days,
-        None => {
-            return result(
-                id,
-                Outcome::NotAssessed(NotAssessedReason::MissingObservation),
-            );
-        }
+    let input = decision::Input {
+        check,
+        kind,
+        lookback_days: evidence.observation.and_then(|observation| observation.lookback_days),
+        dependency_scope_complete: evidence
+            .observation
+            .is_some_and(|observation| observation.dependency_scope_complete),
+        reserved_units: evidence.reservation.and_then(|signal| signal.reserved_units),
+        peak_used_units: evidence.reservation.and_then(|signal| signal.peak_used_units),
+        min_size: evidence.asg.and_then(|signal| signal.min_size),
+        peak_in_service: evidence.asg.and_then(|signal| signal.peak_in_service),
+        exclusion: match evidence.exclusion {
+            Some(Exclusion::Protection) => Some(decision::Exclusion::Protection),
+            Some(Exclusion::Retention) => Some(decision::Exclusion::Retention),
+            None => None,
+        },
+        threshold_units: policy.threshold_units,
+        required_lookback_days: policy.required_lookback_days,
     };
-    let signal_evidence = match id {
-        PolicyId::UnusedCapacityReservation => match evidence.reservation {
-            Some(signal) => match (signal.reserved_units, signal.peak_used_units) {
-                (Some(reserved_units), Some(peak_used_units)) => {
-                    SignalEvidence::UnusedReservation {
-                        reserved_units,
-                        peak_used_units,
-                        lookback_days,
-                    }
+    match decision::classify(input) {
+        decision::Outcome::NoMatch => result(id, Outcome::NoMatch),
+        decision::Outcome::NotEligible => result(id, Outcome::NotEligible),
+        decision::Outcome::Excluded(exclusion) => result(
+            id,
+            Outcome::Excluded(match exclusion {
+                decision::Exclusion::Protection => Exclusion::Protection,
+                decision::Exclusion::Retention => Exclusion::Retention,
+            }),
+        ),
+        decision::Outcome::NotAssessed(reason) => result(
+            id,
+            Outcome::NotAssessed(match reason {
+                decision::Reason::MissingObservation => NotAssessedReason::MissingObservation,
+                decision::Reason::ShortObservation => NotAssessedReason::ShortObservation,
+                decision::Reason::IncompleteDependencyScope => {
+                    NotAssessedReason::IncompleteDependencyScope
                 }
-                _ => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+                decision::Reason::MissingSignal => NotAssessedReason::MissingSignal,
+                decision::Reason::InvalidQuantity => NotAssessedReason::InvalidQuantity,
+                decision::Reason::ArithmeticOverflow => NotAssessedReason::ArithmeticOverflow,
+            }),
+        ),
+        decision::Outcome::ReservationExcess {
+            reserved_units,
+            peak_used_units,
+            lookback_days,
+            excess_units,
+        } => classify_unpriced(
+            id,
+            SignalEvidence::UnusedReservation {
+                reserved_units,
+                peak_used_units,
+                lookback_days,
             },
-            None => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
-        },
-        PolicyId::OverprovisionedAsgFloor => match evidence.asg {
-            Some(signal) => match (signal.min_size, signal.peak_in_service) {
-                (Some(min_size), Some(peak_in_service)) => SignalEvidence::OverprovisionedAsg {
-                    min_size,
-                    peak_in_service,
-                    lookback_days,
-                },
-                _ => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+            excess_units,
+        ),
+        decision::Outcome::AsgExcess {
+            min_size,
+            peak_in_service,
+            lookback_days,
+            excess_units,
+        } => classify_unpriced(
+            id,
+            SignalEvidence::OverprovisionedAsg {
+                min_size,
+                peak_in_service,
+                lookback_days,
             },
-            None => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
-        },
-    };
-    classify_unpriced(id, signal_evidence, excess)
+            excess_units,
+        ),
+    }
 }
 
 fn eligible(id: PolicyId, kind: SubjectKind) -> bool {
     matches!(
         (policy(id).eligible_kind, kind),
-        (
-            EligibleKind::CapacityReservation,
-            SubjectKind::CapacityReservation
-        ) | (
-            EligibleKind::AutoScalingGroup,
-            SubjectKind::AutoScalingGroup
-        )
+        (EligibleKind::CapacityReservation, SubjectKind::CapacityReservation)
+            | (EligibleKind::AutoScalingGroup, SubjectKind::AutoScalingGroup)
     )
 }
 
-fn validate_observation(
-    id: PolicyId,
-    observation: Option<Observation>,
-) -> Result<(), NotAssessedReason> {
-    let observation = observation.ok_or(NotAssessedReason::MissingObservation)?;
-    let days = observation
-        .lookback_days
-        .ok_or(NotAssessedReason::MissingObservation)?;
-    if days < 0 {
-        return Err(NotAssessedReason::InvalidQuantity);
-    }
-    if days < policy(id).required_lookback_days {
-        return Err(NotAssessedReason::ShortObservation);
-    }
-    if !observation.dependency_scope_complete {
-        return Err(NotAssessedReason::IncompleteDependencyScope);
-    }
-    Ok(())
-}
-
-fn excess_units(id: PolicyId, evidence: Evidence) -> Result<Option<i128>, NotAssessedReason> {
-    match id {
-        PolicyId::UnusedCapacityReservation => reservation_excess(evidence.reservation),
-        PolicyId::OverprovisionedAsgFloor => asg_excess(evidence.asg),
-    }
-}
-
-fn reservation_excess(
-    signal: Option<ReservationSignal>,
-) -> Result<Option<i128>, NotAssessedReason> {
-    let signal = signal.ok_or(NotAssessedReason::MissingSignal)?;
-    let reserved = signal
-        .reserved_units
-        .ok_or(NotAssessedReason::MissingSignal)?;
-    let used = signal
-        .peak_used_units
-        .ok_or(NotAssessedReason::MissingSignal)?;
-    if reserved <= 0 || used < 0 || used > reserved {
-        return Err(NotAssessedReason::InvalidQuantity);
-    }
-    Ok((used == 0).then_some(reserved))
-}
-
-fn asg_excess(signal: Option<AsgSignal>) -> Result<Option<i128>, NotAssessedReason> {
-    let signal = signal.ok_or(NotAssessedReason::MissingSignal)?;
-    let min_size = signal.min_size.ok_or(NotAssessedReason::MissingSignal)?;
-    let peak = signal
-        .peak_in_service
-        .ok_or(NotAssessedReason::MissingSignal)?;
-    if min_size < 0 || peak < 0 {
-        return Err(NotAssessedReason::InvalidQuantity);
-    }
-    if min_size <= peak {
-        return Ok(None);
-    }
-    min_size
-        .checked_sub(peak)
-        .map(Some)
-        .ok_or(NotAssessedReason::ArithmeticOverflow)
-}
-
 fn classify_unpriced(id: PolicyId, signal_evidence: SignalEvidence, excess: i128) -> Assessment {
-    // This policy input has no dated, currency-bound exact EC2 offer and the
-    // assessment API has no PriceIndex parameter. Never infer savings from cents.
+    // No authoritative quote is supplied to this policy; an evidenced unit count
+    // cannot be converted to currency or a savings component.
     result(
         id,
         Outcome::Unpriced {
@@ -418,6 +391,33 @@ mod tests {
                 evidence: SignalEvidence::UnusedReservation {
                     reserved_units: 4,
                     peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+    }
+
+    #[test]
+    fn asg_scope_recovery_remains_unpriced_without_authoritative_quote() {
+        let invalid = Evidence {
+            observation: Some(Observation {
+                lookback_days: Some(30),
+                dependency_scope_complete: false,
+            }),
+            ..asg()
+        };
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, invalid).outcome,
+            Outcome::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, asg()).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::OverprovisionedAsg {
+                    min_size: 6,
+                    peak_in_service: 2,
                     lookback_days: 30
                 },
                 excess_units: 4,
