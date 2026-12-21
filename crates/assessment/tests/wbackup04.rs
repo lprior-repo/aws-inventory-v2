@@ -157,6 +157,49 @@ fn valid_then_rejected_then_recovered_through_savings_boundary() -> TestResult {
 }
 
 #[test]
+fn successful_prefix_is_rejected_atomically_then_recovery_publishes_full_batch() -> TestResult {
+    let warm_key = resource_key("atomic-recovery-warm")?;
+    let hold_key = resource_key("atomic-recovery-held")?;
+    let warm_observation = warm(&warm_key);
+    let valid_hold = legal_hold(&hold_key);
+    let mut rejected_hold = valid_hold;
+    rejected_hold.scope = None;
+
+    assert!(matches!(
+        publish(&[warm_observation, rejected_hold]),
+        Err(PublishError::MissingDependencyScope)
+    ));
+
+    let recovered = publish(&[warm_observation, valid_hold])?;
+    assert_eq!(recovered.items.len(), 2);
+    let warm_item = recovered.items.first().ok_or("missing warm-tier result")?;
+    assert_eq!(warm_item.subject, &warm_key);
+    assert_eq!(warm_item.check, CheckId::UnneededWarmTier);
+    assert_eq!(
+        warm_item.classification,
+        Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
+    );
+    assert_eq!(warm_item.amount, None);
+    assert_eq!(warm_item.remediation, None);
+    let hold_item = recovered.items.get(1).ok_or("missing legal-hold result")?;
+    assert_eq!(hold_item.subject, &hold_key);
+    assert_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
+    assert_eq!(
+        hold_item.classification,
+        Classification::Excluded(ExclusionReason::LegalHold)
+    );
+    assert_eq!(hold_item.amount, None);
+    assert_eq!(hold_item.remediation, None);
+    assert_eq!(
+        recovered.savings_csv,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
+        )
+    );
+    Ok(())
+}
+
+#[test]
 fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestResult {
     let key = resource_key("adverse-recovery-point")?;
     let valid = warm(&key);

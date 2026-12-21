@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "missing-tier-subject", "empty-publication"}
+Scenarios == {"happy", "failure", "edge", "missing-tier-subject", "empty-publication", "recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwbackup04"
@@ -74,6 +74,7 @@ MissingScopeSubject ==
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
      offer |-> "unmapped", source |-> TRUE, source_match |-> TRUE,
      scope |-> FALSE, window |-> 90, protection |-> "released"]
+RecoveryScopeSubject == [MissingScopeSubject EXCEPT !.scope = TRUE]
 WrongKindSubject ==
     [check |-> "unneeded-warm-tier", kind |-> "AWS::Backup::BackupPlan",
      tier |-> "standard", bytes |-> ByteQuantity(90, 0), rate |-> 2,
@@ -87,7 +88,8 @@ UnmatchedSubject ==
 AllSubjects == {WarmSubject, ColdSubject, HoldSubject, UnverifiedHoldSubject,
                 ActiveRetentionHoldSubject, MissingTierSubject, MissingWindowSubject,
                 MissingEvidenceSubject, PartialEvidenceSubject, MissingScopeSubject,
-                NoSourceSubject, WrongSourceSubject, WrongKindSubject, UnmatchedSubject}
+                NoSourceSubject, WrongSourceSubject, WrongKindSubject, UnmatchedSubject,
+                RecoveryScopeSubject}
 
 WarmCheck(s) == s.check = "unneeded-warm-tier"
 HoldCheck(s) == s.check = "legal-hold-excluded-cleanup"
@@ -146,18 +148,20 @@ Calls ==
       [] Scenario = "edge" -> <<WrongKindSubject, WrongSourceSubject>>
       [] Scenario = "missing-tier-subject" -> <<MissingTierSubject, WarmSubject>>
       [] Scenario = "empty-publication" -> <<WrongKindSubject, UnmatchedSubject>>
+      [] Scenario = "recovery" -> <<MissingWindowSubject, MissingScopeSubject>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(s) : s \in AllSubjects}
 
 (* history records each completed preparation attempt, including the NoResult
    sentinel for None; staging contains only actual prepared findings. *)
-VARIABLES phase, call, direct_result, caller_error, history, staging, consumer_result, publication
-vars == <<phase, call, direct_result, caller_error, history, staging, consumer_result, publication>>
+VARIABLES phase, call, recovery_started, direct_result, caller_error, history, staging, consumer_result, publication
+vars == <<phase, call, recovery_started, direct_result, caller_error, history, staging, consumer_result, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
+    /\ recovery_started = FALSE
     /\ direct_result = NoResult
     /\ caller_error = "none"
     /\ history = <<>>
@@ -165,42 +169,64 @@ Init ==
     /\ consumer_result = <<>>
     /\ publication = <<>>
 
+CallSubject(s) ==
+    IF recovery_started /\ Scenario = "recovery" /\ s = MissingScopeSubject
+    THEN RecoveryScopeSubject
+    ELSE s
 Prepare ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ CallerError(Calls[call]) = "none"
-    /\ direct_result' = PreparedResult(Calls[call])
-    /\ history' = Append(history, PreparedResult(Calls[call]))
+    /\ CallerError(CallSubject(Calls[call])) = "none"
+    /\ direct_result' = PreparedResult(CallSubject(Calls[call]))
+    /\ history' = Append(history, PreparedResult(CallSubject(Calls[call])))
     /\ IF direct_result' = NoResult
           THEN staging' = staging
           ELSE staging' = Append(staging, direct_result')
     /\ call' = call + 1
     /\ caller_error' = "none"
-    /\ UNCHANGED <<phase, consumer_result, publication>>
+    /\ UNCHANGED <<phase, recovery_started, consumer_result, publication>>
 RejectCallerInput ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ CallerError(Calls[call]) # "none"
+    /\ CallerError(CallSubject(Calls[call])) # "none"
     /\ phase' = "rejected"
-    /\ caller_error' = CallerError(Calls[call])
+    /\ caller_error' = CallerError(CallSubject(Calls[call]))
     /\ direct_result' = NoResult
-    /\ UNCHANGED <<call, history, staging, consumer_result, publication>>
+    /\ UNCHANGED <<call, recovery_started, history, staging, consumer_result, publication>>
+RecoverBatch ==
+    /\ Scenario = "recovery"
+    /\ phase = "rejected"
+    /\ recovery_started = FALSE
+    /\ caller_error = "missing-dependency-scope"
+    /\ call = 2
+    /\ history = <<Result(MissingWindowSubject)>>
+    /\ staging = <<Result(MissingWindowSubject)>>
+    /\ phase' = "ready"
+    /\ call' = 1
+    /\ recovery_started' = TRUE
+    /\ direct_result' = NoResult
+    /\ caller_error' = "none"
+    /\ history' = <<>>
+    /\ staging' = <<>>
+    /\ consumer_result' = <<>>
+    /\ publication' = <<>>
 CommitBatch ==
     /\ phase = "ready"
     /\ call = CallLimit + 1
     /\ phase' = "committed"
     /\ publication' = staging
     /\ consumer_result' = staging
-    /\ UNCHANGED <<call, direct_result, caller_error, history, staging>>
+    /\ UNCHANGED <<call, recovery_started, direct_result, caller_error, history, staging>>
 Terminal ==
     /\ phase \in {"committed", "rejected"}
     /\ UNCHANGED vars
-Next == Prepare \/ RejectCallerInput \/ CommitBatch \/ Terminal
+Next == Prepare \/ RejectCallerInput \/ RecoverBatch \/ CommitBatch \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "committed", "rejected"}
+    /\ recovery_started \in BOOLEAN
     /\ call \in 1..(CallLimit + 1)
     /\ Calls \in Seq(AllSubjects)
     /\ Len(Calls) = CallLimit
@@ -282,7 +308,7 @@ AtomicPublicationBoundary ==
     /\ (phase = "rejected" => caller_error # "none")
     /\ (phase # "rejected" => caller_error = "none")
     /\ (phase = "rejected" => publication = <<>> /\ consumer_result = <<>>)
-    /\ (phase = "rejected" => staging = IF Scenario = "failure" THEN <<Result(MissingWindowSubject)>> ELSE <<>>)
+    /\ (phase = "rejected" => staging = IF Scenario = "failure" \/ (Scenario = "recovery" /\ ~recovery_started) THEN <<Result(MissingWindowSubject)>> ELSE <<>>)
 NoDirectResultCopy ==
     /\ (phase = "rejected" => direct_result = NoResult)
     /\ (phase = "committed" /\ Len(staging) > 1 => consumer_result # <<direct_result>>)
@@ -336,8 +362,8 @@ HistoryMatchesCalls ==
     /\ (phase = "committed" => Len(history) = CallLimit)
     /\ (phase = "rejected" => Len(history) = call - 1)
     /\ \A i \in 1..Len(history) :
-        history[i] = (IF CallerError(Calls[i]) = "none"
-                      THEN PreparedResult(Calls[i]) ELSE NoResult)
+        history[i] = (IF CallerError(CallSubject(Calls[i])) = "none"
+                      THEN PreparedResult(CallSubject(Calls[i])) ELSE NoResult)
     /\ (Len(history) = 0 => direct_result = NoResult)
     /\ (phase = "ready" /\ Len(history) > 0 => direct_result = history[Len(history)])
     /\ (phase = "committed" => direct_result = history[Len(history)])
@@ -378,41 +404,32 @@ EmptyPublicationWitness ==
     /\ history[2] = NoResult
     /\ direct_result = NoResult
     /\ staging = <<>> /\ publication = <<>> /\ consumer_result = <<>>
+RecoveryWitness ==
+    /\ Scenario = "recovery" /\ recovery_started = TRUE
+    /\ phase = "committed" /\ call = CallLimit + 1
+    /\ Len(history) = 2
+    /\ history[1] = Result(MissingWindowSubject)
+    /\ history[2] = Result(RecoveryScopeSubject)
+    /\ Len(staging) = 2
+    /\ publication = staging /\ consumer_result = publication
+    /\ caller_error = "none"
+RecoveryFailsClosed ==
+    /\ Scenario = "recovery"
+    /\ (phase = "rejected" =>
+        /\ caller_error = "missing-dependency-scope"
+        /\ publication = <<>>
+        /\ consumer_result = <<>>)
+    /\ (phase = "committed" => publication = staging)
+RecoveryCanCompleteAfterEvidenceRestored ==
+    /\ Scenario = "recovery"
+    /\ (recovery_started =>
+        /\ (phase = "ready" => Len(history) = call - 1)
+        /\ (phase = "committed" => RecoveryWitness))
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedMissingTierSubject == ~MissingTierSubjectNotPriced
 NotReachedEmptyPublication == ~EmptyPublicationWitness
+NotReachedRecovery == ~RecoveryWitness
 
-Restored(subject) ==
-    IF subject = MissingTierSubject
-        \/ subject = MissingEvidenceSubject
-        \/ subject = PartialEvidenceSubject
-        \/ subject = MissingWindowSubject
-        \/ subject = MissingScopeSubject
-        \/ subject = NoSourceSubject
-        \/ subject = WrongSourceSubject
-    THEN WarmSubject
-    ELSE IF subject = UnverifiedHoldSubject THEN HoldSubject
-    ELSE subject
-Recover(subject, action) ==
-    IF action = "complete" THEN Result(Restored(subject))
-    ELSE [classification |-> "not-assessed", exclusion |-> "none", savings |-> 0,
-          subject |-> subject]
-RecoveryFailsClosed ==
-    \A s \in {MissingTierSubject, MissingEvidenceSubject, PartialEvidenceSubject,
-                MissingWindowSubject, MissingScopeSubject, NoSourceSubject, WrongSourceSubject} :
-        /\ Recover(s, "reset").classification = "not-assessed"
-        /\ Recover(s, "reset").savings = 0
-RecoveryCanCompleteAfterEvidenceRestored ==
-    /\ Recover(MissingTierSubject, "complete").classification = "not-assessed"
-    /\ Recover(MissingTierSubject, "complete").savings = 0
-    /\ Recover(MissingTierSubject, "complete").subject = WarmSubject
-    /\ Recover(MissingEvidenceSubject, "complete").classification = "not-assessed"
-    /\ Recover(PartialEvidenceSubject, "complete").classification = "not-assessed"
-    /\ Recover(MissingWindowSubject, "complete").classification = "not-assessed"
-    /\ Recover(UnverifiedHoldSubject, "complete").classification = "excluded"
-    /\ Recover(UnverifiedHoldSubject, "complete").exclusion = "legal-hold"
-    /\ Recover(HoldSubject, "complete").classification = "excluded"
-    /\ Recover(HoldSubject, "complete").exclusion = "legal-hold"
 ====
