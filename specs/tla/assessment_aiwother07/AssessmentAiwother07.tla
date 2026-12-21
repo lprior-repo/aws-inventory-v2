@@ -195,12 +195,14 @@ Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 NoPriceEvidenceHasNoSavings ==
-    \A ev \in AllEvidence :
-        Classify(ev) = "not-assessed" /\ PricedSavings(ev) = 0
-        /\ Classify(IdleMemoryDb) = "not-assessed"
-        /\ Classify(UnusedHealthCheck) = "not-assessed"
-        /\ RecommendationStatus(IdleMemoryDb, "USD") = "not-priced"
-        /\ RecommendationStatus(UnusedHealthCheck, "USD") = "not-priced"
+    /\ \A ev \in AllEvidence :
+         (Classify(ev) = "not-assessed" => PricedSavings(ev) = 0)
+    /\ Classify(IdleMemoryDb) = "not-assessed"
+    /\ PricedSavings(IdleMemoryDb) = 0
+    /\ RecommendationStatus(IdleMemoryDb, "USD") = "not-priced"
+    /\ Classify(UnusedHealthCheck) = "not-assessed"
+    /\ PricedSavings(UnusedHealthCheck) = 0
+    /\ RecommendationStatus(UnusedHealthCheck, "USD") = "not-priced"
 
 ResultHistoryMatchesPublic ==
     \A i \in 1..Len(history) :
