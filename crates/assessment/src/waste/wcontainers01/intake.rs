@@ -237,7 +237,7 @@ struct CurrentFinding {
 #[derive(Debug)]
 struct ContainersSection {
     id: String,
-    current: Option<CurrentFinding>,
+    current: Vec<CurrentFinding>,
 }
 
 /// Mutable container ledger plus an owned, stable snapshot for fresh views.
@@ -265,58 +265,47 @@ impl ContainersIntake {
     pub fn view(&self) -> Result<ViewBuilder<'_>, ContainersIntakeError> {
         let mut builder = ViewBuilder::new();
         for section in &self.sections {
-            let Some(current) = section.current.as_ref() else {
+            if section.current.is_empty() {
                 continue;
+            }
+            let findings = section.current.iter().map(|item| &item.finding).collect::<Vec<_>>();
+            let resource_coverage = section.current.iter().map(|item| {
+                ResourceCoverageEvidence::new(
+                    &item.resource,
+                    if item.unknown { Eligibility::Unknown } else { Eligibility::Eligible },
+                    !item.unknown,
+                    item.finding.evidence_source(),
+                )
+            }).collect::<Vec<_>>();
+            let links = section.current.iter().map(|item| {
+                (&item.resource, item.finding.evidence_source())
+            }).collect::<Vec<_>>();
+            let bindings = section.current.iter().map(|item| {
+                FindingResourceBinding::new_scoped(&item.finding, &item.resource)
+            }).collect::<Vec<_>>();
+            let has_unknown = section.current.iter().any(|item| item.unknown);
+            let observed_at_ms = section.current.iter()
+                .map(|item| item.finding.envelope().observed_at_ms())
+                .max()
+                .unwrap_or(0);
+            let eligible_resources = if has_unknown {
+                ResourceDenominator::Unknown
+            } else {
+                let count = u32::try_from(section.current.len()).map_err(|_| ViewError::InvalidDenominator)?;
+                ResourceDenominator::Known { eligible: count, observed: count }
             };
-            let findings = [&current.finding];
-            let resource_coverage = [ResourceCoverageEvidence::new(
-                &current.resource,
-                if current.unknown {
-                    Eligibility::Unknown
-                } else {
-                    Eligibility::Eligible
-                },
-                !current.unknown,
-                current.finding.evidence_source(),
-            )];
-            let links = [(
-                &current.resource,
-                current.finding.evidence_source(),
-            )];
-            let bindings = [FindingResourceBinding::new_scoped(
-                &current.finding,
-                &current.resource,
-            )];
             let input = SectionInput {
                 id: section.id.as_str(),
-                status: if current.unknown {
-                    SectionStatus::Unavailable
-                } else {
-                    SectionStatus::Complete
-                },
+                status: if has_unknown { SectionStatus::Partial } else { SectionStatus::Complete },
                 findings: &findings,
-                eligible_resources: if current.unknown {
-                    ResourceDenominator::Unknown
-                } else {
-                    ResourceDenominator::Known {
-                        eligible: 1,
-                        observed: 1,
-                    }
-                },
-                default_resources: if current.unknown {
-                    ResourceDenominator::Unknown
-                } else {
-                    ResourceDenominator::Known {
-                        eligible: 0,
-                        observed: 0,
-                    }
-                },
+                eligible_resources,
+                default_resources: if has_unknown { ResourceDenominator::Unknown } else { ResourceDenominator::Known { eligible: 0, observed: 0 } },
                 resource_coverage: &resource_coverage,
                 expected_scopes: ScopeDenominator::Known { expected: 0 },
                 scope_outcomes: &[],
                 source_links: &links,
                 scope_explanations: &[],
-                observed_at_ms: current.finding.envelope().observed_at_ms(),
+                observed_at_ms,
             };
             builder.add_section_with_finding_resources(input, &bindings)?;
         }
@@ -331,12 +320,12 @@ impl ContainersIntake {
         self.sections
             .iter()
             .find(|section| section.id == section_id)
-            .and_then(|section| section.current.as_ref())
-            .is_some_and(|current| {
+            .and_then(|section| section.current.iter().find(|current| {
                 current.finding.rule_id() == observation.check.rule_id()
                     && current.finding.rule_version() == RULE_VERSION
                     && &current.resource == observation.resource
-            })
+            }))
+            .is_some()
     }
 
     fn section_mut(&mut self, section_id: &str) -> &mut ContainersSection {
@@ -349,7 +338,7 @@ impl ContainersIntake {
         }
         self.sections.push(ContainersSection {
             id: section_id.to_owned(),
-            current: None,
+            current: Vec::new(),
         });
         self.sections
             .last_mut()
@@ -427,11 +416,18 @@ pub fn record_containers_observation(
     let replaces_current = intake.replaces_current(section_id, observation);
     let dedup = intake.log.record_observation(input)?;
     let finding = recorded_finding(&intake.log, observation, false);
-    intake.section_mut(section_id).current = Some(CurrentFinding {
-        finding,
-        resource: observation.resource.clone(),
-        unknown: false,
+    let section = intake.section_mut(section_id);
+    let current = section.current.iter_mut().find(|current| {
+        current.finding.rule_id() == observation.check.rule_id()
+            && current.finding.rule_version() == RULE_VERSION
+            && current.resource == *observation.resource
     });
+    let item = CurrentFinding { finding, resource: observation.resource.clone(), unknown: false };
+    if let Some(current) = current {
+        *current = item;
+    } else {
+        section.current.push(item);
+    }
     Ok(match dedup {
         DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
         DedupOutcome::Replaced { .. } => ContainersIntakeOutcome::Replaced,
@@ -463,23 +459,19 @@ fn record_unknown_observation(
     intake.log.record_observation(input)?;
     let finding = recorded_finding(&intake.log, observation, true);
     let section = intake.section_mut(section_id);
-    let replaces_current = match section.current.as_ref() {
-        None => true,
-        Some(current) => {
-            current.finding.rule_id() == observation.check.rule_id()
-                && current.finding.rule_version() == RULE_VERSION
-                && &current.resource == observation.resource
-        }
-    };
+    let current = section.current.iter_mut().find(|current| {
+        current.finding.rule_id() == observation.check.rule_id()
+            && current.finding.rule_version() == RULE_VERSION
+            && current.resource == *observation.resource
+    });
     // An unknown observation invalidates only its own check/resource identity.
     // It must not retire an unrelated identity's current section merely because
     // both observations share a section id or a bare resource id.
-    if replaces_current {
-        section.current = Some(CurrentFinding {
-            finding,
-            resource: observation.resource.clone(),
-            unknown: true,
-        });
+    let item = CurrentFinding { finding, resource: observation.resource.clone(), unknown: true };
+    if let Some(current) = current {
+        *current = item;
+    } else {
+        section.current.push(item);
     }
     Ok(())
 }

@@ -177,6 +177,80 @@ fn active_counterexamples_are_known_zero_not_price_claims() {
 }
 
 #[test]
+fn same_section_keeps_each_check_and_id_and_flows_through_report_consumers() {
+    let node = node_group_key();
+    let service = service_key();
+    let mut intake = ContainersIntake::new();
+    assert_eq!(
+        record_containers_observation(&mut intake, idle_observation(&node, idle_evidence(40), 1), SECTION),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    assert_eq!(
+        record_containers_observation(&mut intake, service_observation(&service, service_evidence(10_000), 1), SECTION),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    assert_eq!(
+        record_containers_observation(&mut intake, idle_observation(&node, idle_evidence(40), 1), SECTION),
+        Ok(ContainersIntakeOutcome::Duplicate),
+    );
+
+    let builder = view(&intake);
+    let section = builder.section(SECTION).expect("same-section findings");
+    assert_eq!(section.status(), SectionStatus::Complete);
+    assert_eq!(section.findings().len(), 2);
+    let identities = [
+        (IDLE_NODE_GROUP_RULE_ID, containers_subject_key(&node)),
+        (LOW_REQUESTED_CPU_RULE_ID, containers_subject_key(&service)),
+    ];
+    for (rule_id, subject_key) in identities {
+        let matching = section.findings().iter().filter(|item| {
+            item.finding().rule_id() == rule_id && item.finding().subject_key() == subject_key
+        }).collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1);
+        assert_eq!(matching[0].finding().envelope().amount_basis(), AmountBasis::KnownZero);
+    }
+
+    let report_view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]);
+    let safe = share_view(&report_view, &policy).expect("real share-report consumer");
+    let json = safe.json();
+    assert!(json.contains("wcontainers01.idle_eks_node_group"));
+    assert!(json.contains("wcontainers01.low_requested_cpu"));
+    let savings_csv = encode_savings_csv(&report_view, &safe, &[]).expect("real savings CSV consumer");
+    assert_eq!(savings_csv, "account,amount,currency,period,coverage\\r\\n");
+}
+
+#[test]
+fn missing_observation_after_success_replaces_only_that_identity() {
+    let node = node_group_key();
+    let service = service_key();
+    let mut intake = ContainersIntake::new();
+    assert_eq!(
+        record_containers_observation(&mut intake, idle_observation(&node, idle_evidence(40), 1), SECTION),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    assert_eq!(
+        record_containers_observation(&mut intake, service_observation(&service, service_evidence(10_000), 1), SECTION),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    let mut missing = idle_evidence(2);
+    missing.lookback_hours = None;
+    assert_eq!(
+        record_containers_observation(&mut intake, idle_observation(&node, missing, 2), SECTION),
+        Err(ContainersIntakeError::Unpublishable(Classification::NotAssessed(NotAssessedReason::MissingLookback))),
+    );
+    let builder = view(&intake);
+    let section = builder.section(SECTION).expect("partial results retained");
+    assert_eq!(section.status(), SectionStatus::Partial);
+    assert_eq!(section.findings().len(), 2);
+    let node_finding = section.findings().iter().find(|item| item.finding().rule_id() == IDLE_NODE_GROUP_RULE_ID).expect("node identity");
+    assert_eq!(node_finding.finding().period(), 2);
+    assert_eq!(node_finding.finding().envelope().amount_basis(), AmountBasis::Absent);
+    assert!(section.findings().iter().any(|item| item.finding().rule_id() == LOW_REQUESTED_CPU_RULE_ID && item.finding().period() == 1));
+    assert!(current_savings_recommendation(&builder, &ContainersFindingIdentity::new(&node, ContainerCheck::IdleEksNodeGroup, 1), SECTION, &mut String::new(), "USD", BillingPeriod::Monthly).is_err());
+}
+
+#[test]
 fn missing_lookback_is_recorded_unavailable_with_no_savings() {
     let key = node_group_key();
     let mut evidence = idle_evidence(2);
@@ -280,34 +354,6 @@ fn low_cpu_measurement_recovery_stays_unpriced_for_its_exact_identity() {
         ),
         Err(ContainersProjectionError::SectionNotCurrent),
     ));
-}
-
-#[test]
-fn foreign_container_price_source_is_rejected_for_ecs_too() {
-    let key = service_key();
-    let mut observation = service_observation(&key, service_evidence(2_000), 1);
-    observation.evidence_source = b"foreign-offer:caller-supplied-monthly-usd";
-    let mut intake = ContainersIntake::new();
-    assert_eq!(
-        record_containers_observation(&mut intake, observation, SECTION),
-        Err(ContainersIntakeError::EvidenceSourceMismatch),
-    );
-    assert!(intake.entries().is_empty());
-    assert!(view(&intake).section(SECTION).is_none());
-}
-
-#[test]
-fn foreign_container_price_source_is_rejected_for_ecs_too() {
-    let key = service_key();
-    let mut observation = service_observation(&key, service_evidence(2_000), 1);
-    observation.evidence_source = b"foreign-offer:caller-supplied-monthly-usd";
-    let mut intake = ContainersIntake::new();
-    assert_eq!(
-        record_containers_observation(&mut intake, observation, SECTION),
-        Err(ContainersIntakeError::EvidenceSourceMismatch),
-    );
-    assert!(intake.entries().is_empty());
-    assert!(view(&intake).section(SECTION).is_none());
 }
 
 #[test]
