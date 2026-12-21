@@ -11,13 +11,13 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 #[path = "wbalancing03/flux_core.rs"]
-mod flux_core;
-use flux_core::{
+mod balancing_kernel;
+use balancing_kernel::{
     CAPACITY_RESERVATION_THRESHOLD, TARGET_GROUP_THRESHOLD, capacity_quantity_within,
     capacity_reservation_threshold_reached, interval_matches, scope_matches,
     target_group_quantity_within, target_group_threshold_reached,
 };
-pub use flux_core::{LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE};
+pub use balancing_kernel::{LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE};
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_BATCH_INPUTS: usize = 64;
 
@@ -779,18 +779,20 @@ fn validate_complete(
     let policy = policy(request.check);
     // Required signal measurements are handled below as Unknown::MissingSignal, not as a policy mismatch.
     let inputs_admitted = match request.check {
-        CheckId::UnattachedTargetGroup => flux_core::target_group_inputs_admitted(
+        CheckId::UnattachedTargetGroup => balancing_kernel::target_group_inputs_admitted(
             subject.kind == policy.kind,
             source == policy.source,
             unit == policy.unit,
             signal.kind() == policy.kind,
         ),
-        CheckId::UnusedCapacityReservation => flux_core::capacity_reservation_inputs_admitted(
-            subject.kind == policy.kind,
-            source == policy.source,
-            unit == policy.unit,
-            signal.kind() == policy.kind,
-        ),
+        CheckId::UnusedCapacityReservation => {
+            balancing_kernel::capacity_reservation_inputs_admitted(
+                subject.kind == policy.kind,
+                source == policy.source,
+                unit == policy.unit,
+                signal.kind() == policy.kind,
+            )
+        }
     };
     if !inputs_admitted {
         return Err(no_match(request, NoMatchReason::NotEligible));
@@ -823,7 +825,7 @@ fn validate_complete(
             max_attachments,
             unattached_hours,
         } => {
-            if !flux_core::target_group_measurements_present(
+            if !balancing_kernel::target_group_measurements_present(
                 max_attachments.is_some(),
                 unattached_hours.is_some(),
             ) {
@@ -835,7 +837,7 @@ fn validate_complete(
             if !target_group_quantity_within(hours) {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
-            if !flux_core::target_group_is_unattached(attachments) {
+            if !balancing_kernel::target_group_is_unattached(attachments) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             if hours == 0 {
@@ -851,7 +853,7 @@ fn validate_complete(
             platform,
             tenancy,
         } => {
-            if !flux_core::capacity_reservation_measurements_present(
+            if !balancing_kernel::capacity_reservation_measurements_present(
                 total_instances.is_some(),
                 max_available_instances.is_some(),
                 unused_instance_hours.is_some(),
@@ -871,15 +873,15 @@ fn validate_complete(
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            if !flux_core::capacity_reservation_counts_valid(total, available)
+            if !balancing_kernel::capacity_reservation_counts_valid(total, available)
                 || !capacity_quantity_within(hours, available)
             {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
-            if !flux_core::capacity_reservation_counts_agree(available, hours) {
+            if !balancing_kernel::capacity_reservation_counts_agree(available, hours) {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
             }
-            if !flux_core::capacity_reservation_is_idle(available, hours) {
+            if !balancing_kernel::capacity_reservation_is_idle(available, hours) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             hours

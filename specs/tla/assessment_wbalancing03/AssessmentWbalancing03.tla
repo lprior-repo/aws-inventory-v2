@@ -25,12 +25,12 @@ Classifications == {"none", "priced", "unpriced", "unknown", "no-match"}
 Subjects == {0, 11, 21}
 Scopes == {77, 78}
 Regions == {1, 2}
-\* Model scale: TLC cannot represent the production 10^10 scale (1 scale unit
-\* = 10^-10 USD, 1_000_000 scale units per micro). The model uses Scale = 1000
-\* and one micro per Scale so every amount stays in TLC's numeric range while
-\* keeping the publication divisor nonzero and exact.
-Scale == 1000
-ScaledPerMicro == Scale
+\* Production stores SCALE units per USD: one scale unit is 10^-10 USD and
+\* MicroUSD scale units make one micro-USD. TLC integers represent the production
+\* values directly, so the publication divisor remains exact and nonzero.
+Scale == 10000000000
+MicroUSD == 1000000
+ScaledPerMicro == Scale \div MicroUSD
 TargetThreshold == 24 * Scale
 CapacityThreshold == Scale
 LookbackQuantity == 168 * Scale
@@ -488,11 +488,11 @@ NoUnverifiedPublication ==
     /\ Decision(NonUnitTarget).classification = "priced"
     /\ PublicationFor(Result(NonUnitTarget)) # {}
     /\ \A item \in PublicationFor(Result(NonUnitTarget)) :
-        item.scaled_usd = 3 * 168 * Scale /\ item.micros = 3 * 168
+        item.scaled_usd = 3 * 168 * Scale /\ item.micros = 3 * 168 * MicroUSD
     /\ Decision(FractionalTarget).classification = "priced"
     /\ PublicationFor(Result(FractionalTarget)) # {}
     /\ \A item \in PublicationFor(Result(FractionalTarget)) :
-        item.scaled_usd = 24 * Scale /\ item.micros = 24
+        item.scaled_usd = 24 * Scale /\ item.micros = 24 * MicroUSD
     /\ Decision(CrossAccountTarget).classification = "priced"
     /\ PublicationFor(Result(TargetInput)) # {}
     /\ PublicationFor(Result(CrossAccountTarget)) # {}
@@ -537,6 +537,9 @@ TargetWitness ==
     /\ consumer_result.status = "ok"
     /\ Cardinality(consumer_result.publications) = 1
     /\ Cardinality(publication) = 1
+    /\ \A item \in publication :
+        /\ item.scaled_usd = LookbackQuantity
+        /\ item.micros = 168 * MicroUSD
 
 CapacityWitness ==
     /\ Scenario = "capacity"
@@ -551,6 +554,9 @@ CapacityWitness ==
     /\ consumer_result.status = "ok"
     /\ Cardinality(consumer_result.publications) = 1
     /\ Cardinality(publication) = 1
+    /\ \A item \in publication :
+        /\ item.scaled_usd = 12 * Scale
+        /\ item.micros = 12 * MicroUSD
 
 FailureWitness ==
     /\ Scenario = "failure"

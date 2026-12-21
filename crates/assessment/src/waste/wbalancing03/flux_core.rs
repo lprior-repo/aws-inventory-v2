@@ -116,7 +116,11 @@ pub fn reaches_threshold(quantity: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= TARGET_GROUP_THRESHOLD)))]
 pub fn target_group_threshold_reached(quantity: i128) -> bool {
-    reaches_threshold(quantity, TARGET_GROUP_THRESHOLD)
+    if quantity >= 0 {
+        reaches_threshold(quantity, TARGET_GROUP_THRESHOLD)
+    } else {
+        false
+    }
 }
 
 #[cfg_attr(
@@ -126,7 +130,11 @@ pub fn target_group_threshold_reached(quantity: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= CAPACITY_RESERVATION_THRESHOLD)))]
 pub fn capacity_reservation_threshold_reached(quantity: i128) -> bool {
-    reaches_threshold(quantity, CAPACITY_RESERVATION_THRESHOLD)
+    if quantity >= 0 {
+        reaches_threshold(quantity, CAPACITY_RESERVATION_THRESHOLD)
+    } else {
+        false
+    }
 }
 
 #[cfg_attr(

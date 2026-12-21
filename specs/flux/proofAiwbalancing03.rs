@@ -1,16 +1,15 @@
 //! Flux contracts are attached to the same arithmetic kernel used by production.
 
 #[path = "../../crates/assessment/src/waste/wbalancing03/flux_core.rs"]
-mod flux_core;
+mod balancing_kernel;
 
-use flux_core::{
-    CAPACITY_RESERVATION_THRESHOLD, LOOKBACK_MS, LOOKBACK_SCALED_HOURS,
-    TARGET_GROUP_THRESHOLD, capacity_maximum, capacity_quantity_within,
-    capacity_reservation_counts_agree, capacity_reservation_counts_valid,
-    capacity_reservation_inputs_admitted, capacity_reservation_is_idle,
-    capacity_reservation_measurements_present, interval_matches, scope_matches,
-    target_group_inputs_admitted, target_group_is_unattached, target_group_measurements_present,
-    target_group_quantity_within,
+use balancing_kernel::{
+    CAPACITY_RESERVATION_THRESHOLD, LOOKBACK_MS, LOOKBACK_SCALED_HOURS, TARGET_GROUP_THRESHOLD,
+    capacity_maximum, capacity_quantity_within, capacity_reservation_counts_agree,
+    capacity_reservation_counts_valid, capacity_reservation_inputs_admitted,
+    capacity_reservation_is_idle, capacity_reservation_measurements_present, interval_matches,
+    scope_matches, target_group_inputs_admitted, target_group_is_unattached,
+    target_group_measurements_present, target_group_quantity_within,
 };
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[target_group_inputs_admitted(true, true, true, true)]))]
@@ -329,6 +328,11 @@ fn target_group_one_below_threshold_is_excluded() -> bool {
     target_group_threshold_reached(TARGET_GROUP_THRESHOLD - 1)
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> bool[!target_group_threshold_reached(-1)]))]
+fn target_group_negative_quantity_is_rejected() -> bool {
+    target_group_threshold_reached(-1)
+}
+
 #[cfg_attr(flux, flux::sig(fn() -> bool[target_group_threshold_reached(TARGET_GROUP_THRESHOLD + 1)]))]
 fn target_group_one_over_threshold_is_included() -> bool {
     target_group_threshold_reached(TARGET_GROUP_THRESHOLD + 1)
@@ -342,6 +346,11 @@ fn capacity_exact_threshold_is_included() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[!capacity_reservation_threshold_reached(CAPACITY_RESERVATION_THRESHOLD - 1)]))]
 fn capacity_one_below_threshold_is_excluded() -> bool {
     capacity_reservation_threshold_reached(CAPACITY_RESERVATION_THRESHOLD - 1)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[!capacity_reservation_threshold_reached(-1)]))]
+fn capacity_negative_quantity_is_rejected() -> bool {
+    capacity_reservation_threshold_reached(-1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[capacity_reservation_threshold_reached(CAPACITY_RESERVATION_THRESHOLD + 1)]))]
