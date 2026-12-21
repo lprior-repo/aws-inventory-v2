@@ -272,6 +272,13 @@ pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
         Ok(hours) => hours,
         Err(_) => return result(Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)),
     };
+    if evidence.currency != crate::prices::p01::Currency::USD {
+        return result(Outcome::Flagged {
+            observed_on_demand_cost: ObservedCost::Unpriced(
+                NotAssessedReason::PriceCurrencyMismatch,
+            ),
+        });
+    }
     let Some(priced) = evidence.price.ec2 else {
         return result(Outcome::Flagged {
             observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice),
@@ -294,7 +301,9 @@ pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
             observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::PriceRegionMismatch),
         });
     }
-    if priced.rate().amount().currency() != evidence.currency {
+    if priced.rate().amount().currency() != crate::prices::p01::Currency::USD
+        || priced.amount().currency() != crate::prices::p01::Currency::USD
+    {
         return result(Outcome::Flagged {
             observed_on_demand_cost: ObservedCost::Unpriced(
                 NotAssessedReason::PriceCurrencyMismatch,

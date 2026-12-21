@@ -48,7 +48,7 @@ fn evidence<'a>(
 }
 
 fn price_index() -> crate::prices::p02::PriceIndex {
-    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"S":{"sku":"S","productFamily":"Compute Instance","attributes":{"regionCode":"us-east-1","instanceType":"m7i.large","operatingSystem":"Linux","platform":"NA","tenancy":"Shared","licenseModel":"No License required","servicecode":"AmazonEC2"}}},"terms":{"OnDemand":{"S":{"S.od":{"sku":"S","offerTermCode":"od","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.od.hourly":{"rateCode":"S.od.hourly","description":"Hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.20"}}}}}}}}"#;
+    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"S":{"sku":"S","productFamily":"Compute Instance","attributes":{"regionCode":"us-east-1","instanceType":"m7i.large","operatingSystem":"Linux","platform":"NA","tenancy":"Shared","licenseModel":"No License required","servicecode":"AmazonEC2"}}},"terms":{"OnDemand":{"S":{"S.od":{"sku":"S","offerTermCode":"od","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.od.hourly":{"rateCode":"S.od.hourly","description":"Hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.20","EUR":"0.20"}}}}}}}}"#;
     crate::prices::p02::ingest_offer_file(
         Partition::Aws,
         Region::parse("us-east-1").unwrap(),
@@ -60,6 +60,14 @@ fn price_index() -> crate::prices::p02::PriceIndex {
 fn priced<'a>(
     index: &'a crate::prices::p02::PriceIndex,
     hours: UsageQuantity,
+) -> crate::prices::p04::Ec2Price<'a> {
+    priced_in_currency(index, hours, Currency::USD)
+}
+
+fn priced_in_currency<'a>(
+    index: &'a crate::prices::p02::PriceIndex,
+    hours: UsageQuantity,
+    currency: Currency,
 ) -> crate::prices::p04::Ec2Price<'a> {
     let region = Region::parse("us-east-1").unwrap();
     crate::prices::p04::price_ec2_hours(
@@ -74,7 +82,7 @@ fn priced<'a>(
             tenancy: crate::prices::p04::Tenancy::Shared,
             license_model: crate::prices::p04::LicenseModel::NoLicenseRequired,
             hours,
-            currency: crate::prices::p01::Currency::USD,
+            currency,
             at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").unwrap(),
         },
     )
@@ -114,6 +122,86 @@ fn deployed_ec2_subject_isolated_and_exact_ec2_rate_prices_current_cost() {
             )),
         }
     );
+}
+
+#[test]
+fn exact_non_usd_quote_is_typed_unpriced_and_usd_observation_recovers() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let usd_price = priced(&index, hours);
+    let eur_price = priced_in_currency(&index, hours, Currency::EUR);
+    assert_eq!(eur_price.rate().amount().currency(), Currency::EUR);
+    assert_eq!(eur_price.amount().currency(), Currency::EUR);
+
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        let valid = evidence(&resource, hours, Some(usd_price), plan_kind);
+        let mut eur_evidence = evidence(&resource, hours, Some(eur_price), plan_kind);
+        eur_evidence.currency = Currency::EUR;
+        assert_eq!(
+            assess(id, &eur_evidence).outcome,
+            Outcome::Flagged {
+                observed_on_demand_cost: ObservedCost::Unpriced(
+                    NotAssessedReason::PriceCurrencyMismatch,
+                ),
+            }
+        );
+
+        let mut mismatched_currency = evidence(&resource, hours, Some(eur_price), plan_kind);
+        mismatched_currency.currency = Currency::USD;
+        assert_eq!(
+            assess(id, &mismatched_currency).outcome,
+            Outcome::Flagged {
+                observed_on_demand_cost: ObservedCost::Unpriced(
+                    NotAssessedReason::PriceCurrencyMismatch,
+                ),
+            }
+        );
+
+        let mut mismatch_log = FindingLog::new();
+        let mismatch_csv = publish(
+            id,
+            &mismatched_currency,
+            publication(30, 1),
+            &mut mismatch_log,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(mismatch_csv.contains("flagged_unpriced"));
+        assert!(mismatch_csv.contains("price_currency_mismatch"));
+        assert!(!mismatch_csv.contains("flagged_priced"));
+
+        let mut log = FindingLog::new();
+        let eur_csv = publish(id, &eur_evidence, publication(31, 1), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(eur_csv.contains("flagged_unpriced"));
+        assert!(eur_csv.contains("price_currency_mismatch"));
+        assert!(!eur_csv.contains("flagged_priced"));
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        );
+
+        let recovered_csv = publish(id, &valid, publication(32, 2), &mut log)
+            .unwrap()
+            .unwrap();
+        assert!(recovered_csv.contains("flagged_priced"));
+        assert!(recovered_csv.contains("144000000"));
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log.entries()[0].envelope().amount_basis(),
+            AmountBasis::Gross {
+                usd_micros: 144_000_000,
+            }
+        );
+        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+    }
 }
 
 #[test]
