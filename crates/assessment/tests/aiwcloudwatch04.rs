@@ -26,41 +26,67 @@ const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const SCOPE: &[u8] = b"aws/123456789012";
 const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
 macro_rules! result_assertions {
-    () => {
+    ($d:tt) => {
         macro_rules! assert_eq {
-            ($left:expr, $right:expr $(,)?) => {
-                if &($left) != &($right) {
+            ($d left:expr, $d right:expr) => {
+                if &($d left) != &($d right) {
                     return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($left), " == ", stringify!($right)
+                        "assertion failed: ", stringify!($d left), " == ", stringify!($d right)
                     )).into());
                 }
             };
-            ($left:expr, $right:expr, $($arg:tt)+) => {
-                if &($left) != &($right) {
-                    return Err(std::io::Error::other(format!($($arg)+)).into());
+            ($d left:expr, $d right:expr,) => {
+                if &($d left) != &($d right) {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($d left), " == ", stringify!($d right)
+                    )).into());
+                }
+            };
+            ($d left:expr, $d right:expr, $d($d arg:tt)+) => {
+                if &($d left) != &($d right) {
+                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
                 }
             };
         }
         macro_rules! assert_ne {
-            ($left:expr, $right:expr $(,)?) => {
-                if &($left) == &($right) {
+            ($d left:expr, $d right:expr) => {
+                if &($d left) == &($d right) {
                     return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($left), " != ", stringify!($right)
+                        "assertion failed: ", stringify!($d left), " != ", stringify!($d right)
                     )).into());
                 }
             };
-            ($left:expr, $right:expr, $($arg:tt)+) => {
-                if &($left) == &($right) {
-                    return Err(std::io::Error::other(format!($($arg)+)).into());
+            ($d left:expr, $d right:expr,) => {
+                if &($d left) == &($d right) {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($d left), " != ", stringify!($d right)
+                    )).into());
+                }
+            };
+            ($d left:expr, $d right:expr, $d($d arg:tt)+) => {
+                if &($d left) == &($d right) {
+                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
                 }
             };
         }
         macro_rules! assert {
-            ($condition:expr $(, $arg:tt)*) => {
-                if !$condition {
+            ($d condition:expr) => {
+                if !$d condition {
                     return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($condition)
+                        "assertion failed: ", stringify!($d condition)
                     )).into());
+                }
+            };
+            ($d condition:expr,) => {
+                if !$d condition {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($d condition)
+                    )).into());
+                }
+            };
+            ($d condition:expr, $d($d arg:tt)+) => {
+                if !$d condition {
+                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
                 }
             };
         }
@@ -78,7 +104,7 @@ fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
 
 #[test]
 fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let first_key = stream_key()?;
     let first = assess(input(
         CheckId::UnusedMetricStream,
@@ -107,7 +133,7 @@ fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<d
 
 #[test]
 fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let mut missing_quantity = input(
         CheckId::UnusedMetricStream,
@@ -517,7 +543,7 @@ fn cloudwatch_rule_table_pins_sources_policy_units_and_remediation() {
 
 #[test]
 fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let dashboard_key = dashboard_key()?;
     let stream_key = stream_key()?;
     let cases = [
@@ -570,7 +596,7 @@ fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), 
 
 #[test]
 fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = dashboard_key()?;
     let mut at_boundary = input(
         CheckId::DormantDashboard,
@@ -624,7 +650,7 @@ fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<()
 #[test]
 fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let valid_index =
         ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
@@ -914,7 +940,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 
 #[test]
 fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let transition = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
     let before = OBSERVED_AT_MS;
@@ -967,7 +993,7 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
 }
 #[test]
 fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let assessment = assess(input(
         CheckId::UnusedMetricStream,
@@ -1016,7 +1042,7 @@ fn assert_rejected_after_valid(
     expected: Classification,
     expected_csv: &str,
 ) -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let valid = assess(input(
         CheckId::UnusedMetricStream,
@@ -1045,7 +1071,7 @@ fn assert_rejected_after_valid(
 
 #[test]
 fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     let unknown = expected_row(None, UNKNOWN_SAVINGS_COVERAGE);
 
@@ -1192,7 +1218,7 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
 
 #[test]
 fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = stream_key()?;
     const REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND: i128 = 3_000_000;
     let threshold = 34 * REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND;
@@ -1435,7 +1461,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
 
 #[test]
 fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>> {
-    result_assertions!();
+    result_assertions!($);
     let key = dashboard_key()?;
     let result = assess_cloudwatch_resource(input(
         CheckId::DormantDashboard,
@@ -1451,6 +1477,19 @@ fn property_try<T, E: std::fmt::Display>(
     result: Result<T, E>,
 ) -> Result<T, proptest::test_runner::TestCaseError> {
     result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+}
+
+fn expected_thousands(records: i128) -> Result<i128, proptest::test_runner::TestCaseError> {
+    let records = u128::try_from(records)
+        .map_err(|_| proptest::test_runner::TestCaseError::fail("negative record count"))?;
+    let rounded = records
+        .checked_add(999)
+        .ok_or_else(|| proptest::test_runner::TestCaseError::fail("record ceiling overflow"))?;
+    let thousands = rounded
+        .checked_div(1_000)
+        .ok_or_else(|| proptest::test_runner::TestCaseError::fail("invalid record divisor"))?;
+    i128::try_from(thousands)
+        .map_err(|_| proptest::test_runner::TestCaseError::fail("thousand count overflow"))
 }
 
 proptest! {
@@ -1589,7 +1628,7 @@ proptest! {
         Classification::Priced { monthly_savings } => {
             prop_assert!(days > policy.stream_lookback_days);
             prop_assert!(records >= 0);
-            let thousands = records.div_ceil(1000);
+            let thousands = expected_thousands(records)?;
             let expected_cost = thousands
                 .checked_mul(3_000_000)
                 .ok_or_else(|| proptest::test_runner::TestCaseError::fail("expected cost overflow"))?;
@@ -1598,7 +1637,7 @@ proptest! {
         Classification::BelowThreshold { monthly_cost } => {
             prop_assert!(days > policy.stream_lookback_days);
             prop_assert!(records >= 0);
-            let thousands = records.div_ceil(1000);
+            let thousands = expected_thousands(records)?;
             let expected_cost = thousands
                 .checked_mul(3_000_000)
                 .ok_or_else(|| proptest::test_runner::TestCaseError::fail("expected cost overflow"))?;
