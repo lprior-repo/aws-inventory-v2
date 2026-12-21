@@ -33,6 +33,9 @@ use vstd::prelude::*;
 // The pure core is shared by cargo and Verus.  The executable functions have
 // matching specifications and `when_used_as_spec` links, so proof witnesses
 // exercise the deployed classifier rather than a Verus-only mirror.
+#[path = "ws306/flux_core.rs"]
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -469,7 +472,7 @@ fn tier_rate(rates: TierRates, tier: StorageTier) -> Option<i128> {
     result == threshold_classification_spec(premium, threshold),
 ))]
 pub fn threshold_classification(premium: i128, threshold: i128) -> Classification {
-    if premium > 0 && premium >= threshold {
+    if flux_core::premium_meets_threshold(premium, threshold) {
         Classification::Priced {
             monthly_premium: premium,
         }
@@ -488,16 +491,8 @@ fn replica_premium(
     replica_rate: i128,
     source_rate: i128,
 ) -> Result<i128, NotAssessedReason> {
-    match gib.checked_mul(replica_rate) {
-        None => Err(NotAssessedReason::ArithmeticOverflow),
-        Some(replica_cost) => match gib.checked_mul(source_rate) {
-            None => Err(NotAssessedReason::ArithmeticOverflow),
-            Some(source_cost) => match replica_cost.checked_sub(source_cost) {
-                Some(premium) => Ok(premium),
-                None => Err(NotAssessedReason::ArithmeticOverflow),
-            },
-        },
-    }
+    flux_core::replica_premium(gib, replica_rate, source_rate)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -539,12 +534,11 @@ fn classify_replica_premium(
                     Classification::NotAssessed(NotAssessedReason::MissingTieredQuantity)
                 }
                 (Some(_), Some(replica), Some(source), Some(gib)) => {
-                    match (tier_rate(rates, replica), tier_rate(rates, source)) {
-                        (None, _) | (_, None) => {
-                            Classification::NotAssessed(NotAssessedReason::MissingTierRate)
-                        }
-                        (Some(replica_rate), Some(source_rate)) => {
-                            if replica_rate < 0 || source_rate < 0 {
+                    match flux_core::pair_rates(tier_rate(rates, replica), tier_rate(rates, source))
+                    {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingTierRate),
+                        Some((replica_rate, source_rate)) => {
+                            if !flux_core::replica_rates_admissible(replica_rate, source_rate) {
                                 Classification::NotAssessed(NotAssessedReason::InvalidRate)
                             } else {
                                 match replica_premium(gib, replica_rate, source_rate) {
@@ -574,15 +568,10 @@ fn classify_export_expiry(ev: S3ObjectEvidence) -> Classification {
     } else {
         match validate_quantities(ev) {
             Err(reason) => Classification::NotAssessed(reason),
-            Ok(()) => match ev.retention_ttl_ms {
+            Ok(()) => match flux_core::expiry_decision(ev.age_ms, ev.retention_ttl_ms) {
                 None => Classification::NotAssessed(NotAssessedReason::MissingRetentionTtl),
-                Some(ttl) => {
-                    if ev.age_ms > ttl {
-                        Classification::HygieneFlag
-                    } else {
-                        Classification::BelowThreshold { premium: 0 }
-                    }
-                }
+                Some(true) => Classification::HygieneFlag,
+                Some(false) => Classification::BelowThreshold { premium: 0 },
             },
         }
     }
@@ -678,9 +667,9 @@ fn recommendation_usd_micros(
     match classification {
         Classification::Priced { monthly_premium } if monthly_premium > 0 => match basis {
             AmountBasis::Gross { usd_micros } => {
-                let expected = u64::try_from(monthly_premium)
-                    .ok()
-                    .and_then(|dollars| dollars.checked_mul(1_000_000))
+                let dollars = u64::try_from(monthly_premium)
+                    .map_err(|_| Ws306ProjectionError::InvalidPriceBasis)?;
+                let expected = flux_core::whole_usd_to_micros(dollars)
                     .ok_or(Ws306ProjectionError::InvalidPriceBasis)?;
                 if expected == usd_micros {
                     Ok(Some(usd_micros))
