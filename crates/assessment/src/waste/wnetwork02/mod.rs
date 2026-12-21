@@ -1091,7 +1091,7 @@ pub fn assess_fixed<'a>(
     input: FixedAssessmentInput<'a, '_, '_>,
 ) -> Result<Assessment<'a>, FixedAssessmentError> {
     let preliminary = evaluate(input.id, input.subject, input.observation, None);
-    let matched = match preliminary {
+    let mut matched = match preliminary {
         Evaluation::Match(matched)
             if matched.decision
                 == (PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence)) =>
@@ -1136,13 +1136,23 @@ pub fn assess_fixed<'a>(
         hours,
         shared_address: None,
     };
-    let priced = price_networking_fixed(
+    let priced = match price_networking_fixed(
         input.index,
         input.query,
         std::slice::from_ref(&resource),
         None,
         None,
-    )?;
+    ) {
+        Ok(priced) => priced,
+        Err(NetworkingPriceError::UnsupportedFixedRate) => {
+            matched.decision = PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit);
+            return Ok(Assessment::Match {
+                subject: input.subject,
+                matched,
+            });
+        }
+        Err(error) => return Err(error.into()),
+    };
     let charge = priced
         .charges()
         .iter()

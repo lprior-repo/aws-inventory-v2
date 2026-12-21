@@ -57,7 +57,6 @@ pub mod waste {
     pub mod wec207;
     pub mod wml03;
     pub mod wml04;
-    pub mod wnetwork02;
 }
 pub mod experience {
     pub mod x05;

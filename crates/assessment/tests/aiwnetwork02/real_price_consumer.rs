@@ -21,6 +21,10 @@ static EP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "Am
 static LB_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AWSAppELB")];
 
 fn offer_bytes() -> Vec<u8> {
+    offer_bytes_with_endpoint_unit("Hrs")
+}
+
+fn offer_bytes_with_endpoint_unit(endpoint_unit: &str) -> Vec<u8> {
     let mut products = Map::new();
     for (sku, service) in [
         ("NAT-SKU", "AmazonNAT"),
@@ -48,7 +52,7 @@ fn offer_bytes() -> Vec<u8> {
             json!({
                 "rateCode": rate_code,
                 "description": "fixed hourly component",
-                "unit": "Hrs",
+                "unit": if sku == "EP-SKU" { endpoint_unit } else { "Hrs" },
                 "beginRange": "0",
                 "endRange": "Inf",
                 "appliesTo": [],
@@ -502,6 +506,15 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
     )
     .expect("real batch consumer emits canonical report rows");
     assert_eq!(projected, expected);
+    let duplicate_endpoint = project_fixed_savings_batch(
+        &[nat, endpoint, endpoint],
+        &[nat_key.clone(), endpoint_key.clone(), endpoint_key.clone()],
+        EvidenceReference::from_bytes([7; 32]),
+        1_735_689_600_000,
+        true,
+    )
+    .expect("duplicate endpoint evidence collapses through the report boundary");
+    assert_eq!(duplicate_endpoint, expected);
     assert_eq!(
         project_fixed_savings_batch(
             &[endpoint, nat],
@@ -565,6 +578,56 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         )
         .expect("valid case recovers after rejection"),
         format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n")
+    );
+}
+
+#[test]
+fn selected_indexed_non_hour_rate_is_unpriced_without_savings() {
+    let index = ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("fixture region"),
+        &offer_bytes_with_endpoint_unit("GB-Mo"),
+    )
+    .expect("supported monthly-unit endpoint rate indexes");
+    let region = Region::parse(REGION).expect("fixture region");
+    let input = FixedAssessmentInput {
+        id: ENDPOINT,
+        subject: Subject {
+            resource_id: "vpce-0123456789abcdef0",
+            ..SUBJECT
+        },
+        observation: observation_for_subject(
+            ENDPOINT,
+            Subject {
+                resource_id: "vpce-0123456789abcdef0",
+                ..SUBJECT
+            },
+        ),
+        index: &index,
+        query: query(&region, specs()),
+    };
+    let assessment =
+        assess_fixed(input).expect("unsupported fixed unit becomes unpriced assessment");
+    assert_eq!(assessment.savings_minor(), None);
+    assert!(matches!(
+        assessment,
+        Assessment::Match {
+            matched: Match {
+                decision: PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit),
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(
+        project(
+            input,
+            &ResourceKey {
+                id: ResourceId::parse("vpce-0123456789abcdef0").expect("fixture endpoint"),
+                ..key(ENDPOINT)
+            }
+        ),
+        Some(expected_row("", "unknown"))
     );
 }
 
