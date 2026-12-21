@@ -987,6 +987,20 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         export_log.entries()[0].period(),
         fresh_observation.report_period
     );
+    let fresh_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
+    let fresh_row = project_for_period(
+        &fresh_view,
+        fresh_export,
+        CheckId::TemporaryExportExpiry,
+        rates(),
+        true,
+        18,
+    )?;
+    assert_eq!(fresh_row.lines().count(), 2);
+    assert_eq!(
+        fresh_row,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
     assert_eq!(
         row,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
