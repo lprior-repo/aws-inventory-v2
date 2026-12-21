@@ -50,3 +50,17 @@ fn given_shared_exclusions_when_observations_are_created_then_backing_paths_are_
     assert_eq!(first.hash_exclusions(), second.hash_exclusions());
     Ok(())
 }
+
+#[test]
+fn given_a_display_name_with_nul_when_observed_then_it_is_rejected() -> TestResult {
+    let key = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-west-2")?,
+        kind: Kind::parse("AWS::Test::Resource")?,
+        id: ResourceId::parse("one")?,
+    };
+    let record = Record::encode(&Value::Map(BTreeMap::new()))?;
+    let result = Observation::new(key, record, &Exclusions::none(), Some(Arc::from("a\0b")));
+    assert!(matches!(result, Err(InventoryError::Name)), "{result:?}");
+    Ok(())
+}
