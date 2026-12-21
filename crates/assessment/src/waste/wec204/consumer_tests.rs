@@ -263,12 +263,14 @@ proptest! {
             let period = 111;
             let reference = EvidenceReference::from_bytes([111; 32]);
             let (fact, resource) = current_finding(check, subject, period, reference)
-                .expect("generated policy case has a valid current finding");
-            let report = view(&fact, &resource).expect("generated finding has a valid view");
-            let safe_report = safe(&report).expect("generated view has a share-safe projection");
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let report = view(&fact, &resource)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let safe_report = safe(&report)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let classified = ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
             let batch = consume_batch(&report, &safe_report, &[classified])
-                .expect("unpriced classified result remains consumable");
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
 
             let row = match batch.publications() {
                 [Publication::Unpriced(row)] => row,
