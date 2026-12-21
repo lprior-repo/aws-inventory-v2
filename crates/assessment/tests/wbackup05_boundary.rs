@@ -861,7 +861,12 @@ proptest! {
         prop_assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
         let other = &result.assessments[0].findings[1 - selected];
         prop_assert_ne!(other.check_id, check.as_str());
-        prop_assert_eq!(other.outcome, Classification::NotMatched);
+        let other_expected = if interval_covers {
+            Classification::NotMatched
+        } else {
+            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+        };
+        prop_assert_eq!(other.outcome, other_expected);
     }
 }
 
