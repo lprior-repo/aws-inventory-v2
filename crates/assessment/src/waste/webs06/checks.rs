@@ -275,9 +275,6 @@ fn core_legacy(
         Some(rate) => rate,
         None => return CoreClassification::NotAssessed(CoreReason::MissingSourceRate),
     };
-    if !super::flux_core::rate_admissible(magnetic) {
-        return CoreClassification::NotAssessed(CoreReason::InvalidRate);
-    }
     if !super::flux_core::target_rate_present(gp3.is_some()) {
         return CoreClassification::NotAssessed(CoreReason::MissingTargetRate);
     }
@@ -285,6 +282,9 @@ fn core_legacy(
         Some(rate) => rate,
         None => return CoreClassification::NotAssessed(CoreReason::MissingTargetRate),
     };
+    if !super::flux_core::rate_admissible(magnetic) {
+        return CoreClassification::NotAssessed(CoreReason::InvalidRate);
+    }
     if !super::flux_core::rate_admissible(gp3) {
         return CoreClassification::NotAssessed(CoreReason::InvalidRate);
     }
@@ -1106,6 +1106,16 @@ mod tests {
         assert_eq!(
             c,
             Classification::NotAssessed(NotAssessedReason::MissingTargetRate)
+        );
+    }
+
+    #[test]
+    fn legacy_missing_target_takes_priority_over_invalid_source_rate() {
+        assert_eq!(
+            classify_core(
+                true, true, false, 0, 24, None, false, Some(-1), None, 100, true,
+            ),
+            CoreClassification::NotAssessed(CoreReason::MissingTargetRate)
         );
     }
 

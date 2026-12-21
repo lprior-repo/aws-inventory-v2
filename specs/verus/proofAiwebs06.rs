@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 #[path = "../../crates/assessment/src/waste/webs06/checks.rs"]
 mod webs06;
+#[path = "../../crates/assessment/src/waste/webs06/flux_core.rs"]
+mod flux_core;
 
 use vstd::prelude::*;
 use webs06::*;
