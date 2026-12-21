@@ -15,11 +15,11 @@
 use crate::evidence::fact::AmountBasis;
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{
-    BillingPeriod, CurrencyCode, SavingsInputError, SavingsProjectionError,
-    SavingsRecommendationInput, encode_savings_csv,
+    encode_savings_csv, BillingPeriod, CurrencyCode, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput,
 };
 use crate::report::redaction::ShareSafeReport;
-use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, classify, rule};
+use crate::waste::webs05::{classify, rule, CheckId, Component, Evidence, Outcome, RULES};
 
 /// Why a classifier outcome could not be projected into the savings boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -324,6 +324,18 @@ pub fn project_assessment_csv<'data>(
         period,
         assessment.check,
     )?;
+    if has_same_subject_stopped_credit(
+        assessment.evidence,
+        &finding,
+        view.sections(),
+        section_id,
+        rule_version,
+        period,
+        assessment.check,
+        micros,
+    ) {
+        return Ok(encode_savings_csv(view, safe_report, &[])?);
+    }
     let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
     let recommendation = recommendation(
         finding,
@@ -370,9 +382,9 @@ pub fn project_observations_csv<'data>(
         .map_err(|_| ProjectionError::AssessmentLimit)?;
     for assessment in &assessments {
         let amount = match priced_monthly_micros(assessment.outcome) {
-            Some(micros) => Some(
-                savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?,
-            ),
+            Some(micros) => {
+                Some(savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?)
+            }
             None => None,
         };
         amounts.push(amount);
@@ -385,7 +397,8 @@ pub fn project_observations_csv<'data>(
             && assessments.iter().any(|candidate| {
                 candidate.subject_key == assessment.subject_key
                     && candidate.check == CheckId::StoppedInstanceRetention
-                    && priced_monthly_micros(candidate.outcome).is_some()
+                    && priced_monthly_micros(candidate.outcome)
+                        == priced_monthly_micros(assessment.outcome)
             });
         if has_canonical_priced_sibling {
             continue;

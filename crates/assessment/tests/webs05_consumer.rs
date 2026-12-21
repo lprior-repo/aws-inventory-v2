@@ -6,6 +6,9 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -15,13 +18,13 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
-use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
-use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
+use inventory_assessment::prices::p02::{ingest_offer_file, PriceInstant};
+use inventory_assessment::prices::rate::{resolve_rate, RateQuery};
 use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
-use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::report::redaction::{share_view, RedactionPolicy, ShareSafeReport};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
-    Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
+    assess_observations, Assessment, AssessmentError, Observation, ProjectionError,
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
@@ -83,8 +86,7 @@ fn rate_for_usage_type(
         }}}}
     });
     if let Some(usage_type) = usage_type {
-        offer["products"]["WEB-S05"]["attributes"]["usagetype"] =
-            serde_json::json!(usage_type);
+        offer["products"]["WEB-S05"]["attributes"]["usagetype"] = serde_json::json!(usage_type);
     }
     let bytes = serde_json::to_vec(&offer).ok()?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
@@ -103,13 +105,7 @@ fn rate_for_usage_type(
         },
     )
     .ok()?;
-    MonthlyRateEvidence::from_resolved(
-        resolved,
-        &region,
-        at,
-        "WEB-S05",
-        VolumeApiName::Gp3,
-    )
+    MonthlyRateEvidence::from_resolved(resolved, &region, at, "WEB-S05", VolumeApiName::Gp3)
 }
 
 fn evidence(
@@ -475,7 +471,162 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
     Ok(())
 }
 
-#[test]
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0x05EB_5105),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn same_subject_monthly_capacity_is_credited_once_for_bounded_valid_evidence(
+        observed_days in 0_i128..=90,
+        provisioned_gib in 1_i128..=128,
+        reverse_order in any::<bool>(),
+    ) {
+        let subject = b"vol-0web05property";
+        let mut shared_evidence = evidence(
+            Some(InstanceState::Stopped),
+            Some(ClaimState::Released),
+            observed_days,
+            90,
+        );
+        shared_evidence.provisioned_gib = Some(provisioned_gib);
+        shared_evidence.priced_gib = Some(provisioned_gib);
+        let stopped = Observation {
+            subject_key: subject,
+            check: STOPPED,
+            evidence: shared_evidence,
+        };
+        let unclaimed = Observation {
+            subject_key: subject,
+            check: UNCLAIMED,
+            evidence: shared_evidence,
+        };
+        let observations = if reverse_order {
+            [unclaimed, stopped]
+        } else {
+            [stopped, unclaimed]
+        };
+        let assessments = assess_observations(&observations).unwrap();
+        prop_assert_eq!(assessments.len(), 2);
+        let expected_micros = provisioned_gib * RATE_MICROS;
+        let expected_amount = format!(
+            "{}.{:06}",
+            expected_micros / 1_000_000,
+            expected_micros % 1_000_000,
+        );
+        let stopped_expected = if observed_days < 30 {
+            Outcome::NoMatch(Exclusion::BelowThreshold)
+        } else {
+            Outcome::Match {
+                check: STOPPED,
+                observed_days,
+                component: Component::Priced { monthly_micros: expected_micros },
+            }
+        };
+        let unclaimed_expected = if observed_days < 14 {
+            Outcome::NoMatch(Exclusion::BelowThreshold)
+        } else {
+            Outcome::Match {
+                check: UNCLAIMED,
+                observed_days,
+                component: Component::Priced { monthly_micros: expected_micros },
+            }
+        };
+        prop_assert_eq!(
+            assessments.iter().find(|item| item.check == STOPPED).unwrap().outcome,
+            stopped_expected,
+        );
+        prop_assert_eq!(
+            assessments.iter().find(|item| item.check == UNCLAIMED).unwrap().outcome,
+            unclaimed_expected,
+        );
+
+        let findings = [
+            finding_for(&assessments[0], expected_micros as u64).unwrap(),
+            finding_for(&assessments[1], expected_micros as u64).unwrap(),
+        ];
+        let finding_refs = [&findings[0], &findings[1]];
+        let key = volume_key(subject).unwrap();
+        let keys = [key];
+        let view = view_for_batch(&finding_refs, &keys).unwrap();
+        let safe = safe_report(&view).unwrap();
+        let csv = savings::project_observations_csv(
+            &observations,
+            &view,
+            &safe,
+            "webs05-consumer",
+            RULE_VERSION,
+            PERIOD,
+            "USD",
+            BillingPeriod::Monthly,
+        ).unwrap();
+        let expected_row_count = if observed_days >= 14 { 1 } else { 0 };
+        prop_assert_eq!(csv.matches("123456789012,").count(), expected_row_count);
+        let expected_csv = if observed_days < 14 {
+            SAVINGS_CSV_HEADER.to_owned()
+        } else {
+            format!(
+                "{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"
+            )
+        };
+        prop_assert_eq!(csv, expected_csv);
+
+        // Project both IDs separately against one joint view; exactly one
+        // standalone output may credit the same proven monthly capacity.
+        let mut standalone_outputs = Vec::new();
+        for assessment in &assessments {
+            standalone_outputs.push(savings::project_assessment_csv(
+                assessment,
+                &view,
+                &safe,
+                "webs05-consumer",
+                RULE_VERSION,
+                PERIOD,
+                "USD",
+                BillingPeriod::Monthly,
+            ).unwrap());
+        }
+        let standalone_rows = standalone_outputs.iter()
+            .map(|output| output.matches("123456789012,").count())
+            .sum::<usize>();
+        prop_assert_eq!(standalone_rows, expected_row_count);
+        if expected_row_count == 1 {
+            prop_assert_eq!(
+                standalone_outputs.iter().find(|output| output.contains("123456789012,")),
+                Some(&expected_csv),
+            );
+        } else {
+            prop_assert!(standalone_outputs.iter().all(|output| output == SAVINGS_CSV_HEADER));
+        }
+        if observed_days >= 14 {
+            let unclaimed = assessments
+                .iter()
+                .find(|assessment| assessment.check == UNCLAIMED)
+                .unwrap();
+            let unclaimed_finding = finding_for(unclaimed, expected_micros as u64).unwrap();
+            let unclaimed_key = volume_key(subject).unwrap();
+            let unclaimed_view = view_for(unclaimed, &unclaimed_finding, &unclaimed_key).unwrap();
+            let unclaimed_safe = safe_report(&unclaimed_view).unwrap();
+            let independent_csv = savings::project_assessment_csv(
+                unclaimed,
+                &unclaimed_view,
+                &unclaimed_safe,
+                "webs05-consumer",
+                RULE_VERSION,
+                PERIOD,
+                "USD",
+                BillingPeriod::Monthly,
+            ).unwrap();
+            prop_assert_eq!(
+                independent_csv,
+                format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"),
+            );
+        }
+    }
+}
+
 fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
 {
     for case in cases() {
@@ -675,8 +826,8 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
 }
 
 #[test]
-fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
--> Result<(), Box<dyn Error>> {
+fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly(
+) -> Result<(), Box<dyn Error>> {
     for case in cases() {
         let assessment = one(&case, case.valid)?;
         let key = volume_key(assessment.subject_key)?;
