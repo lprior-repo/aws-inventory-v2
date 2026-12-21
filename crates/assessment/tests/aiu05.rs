@@ -382,7 +382,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         ownership: publication.get(),
     }]);
     assert_eq!(repeated.render(), rendered);
-
     publication.replace(&graph, &adverse)?;
     let failed = publication
         .get()
@@ -416,7 +415,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     );
     assert!(adverse_rendered.contains("service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=0/1(0.00%)\tconflicting=0/1(0.00%)\tunmapped=0/1(0.00%)\tunavailable=1/1(100.00%)"));
     assert!(!adverse_rendered.contains("\nteam\t"));
-
     publication.replace(&graph, &good)?;
     let recovered_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
@@ -432,7 +430,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         recovered_composed.ownership_coverage(),
         Some(expected_coverage.as_str())
     );
-
     publication.replace(&graph, &conflicting_query)?;
     let conflict = publication
         .get()
@@ -571,7 +568,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         .ok_or("unowned report missing")?;
     assert!(unowned_coverage.contains("unmapped=1/1(100.00%)"));
     assert!(!unowned_coverage.contains("team\t"));
-
     publication.replace(&graph, &not_assigned_query)?;
     let not_assigned = publication
         .get()
@@ -634,7 +630,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + with_unassigned.total.not_assigned,
         with_unassigned.total.denominator
     );
-
     let generated_services = [ServiceId::parse("payments")?, ServiceId::parse("search")?];
     let ownership_states = [
         Some(&accepted),
@@ -962,7 +957,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         )?];
         let collision_query = InheritedOwnershipQuery {
             account_class: AccountClass::Dedicated,
-            edges: &[],
+            edges: &edges,
             direct_owner_queries: &[],
             directory_facts: &collision_facts,
             shared_opt_in: None,
@@ -973,6 +968,11 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
         let collision_contacts = [contact];
         let collision_policy = RedactionPolicy::new(&[], resources, &collision_contacts);
+        let permissive_coverage = compose_main!(&permitted_policy, &[collision_binding])?
+            .ownership_coverage()
+            .ok_or("missing permissive collision coverage")?;
+        assert!(permissive_coverage.contains("service\t\"payments\""));
+        assert!(permissive_coverage.contains(&format!("team\t{owner:?}")));
         let collision = compose_main!(&collision_policy, &[collision_binding]);
         if expect_error {
             assert!(matches!(
@@ -990,8 +990,9 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             assert!(coverage.contains("service\t\"[redacted]\""));
             assert!(coverage.contains("team\t\"[redacted]\""));
         }
-        let recovered = compose_main!(&permitted_policy, &[collision_binding])?;
-        let recovered_coverage = recovered.ownership_coverage().ok_or("missing coverage")?;
+        let recovered_coverage = compose_main!(&permitted_policy, &[collision_binding])?
+            .ownership_coverage()
+            .ok_or("missing coverage")?;
         assert!(recovered_coverage.contains("service\t\"payments\""));
         assert!(recovered_coverage.contains(&format!("team\t{owner:?}")));
     }
