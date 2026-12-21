@@ -471,6 +471,8 @@ mod tests {
     use crate::waste::wother02::{DeployedQuantity, Measurement, ResourceKind};
     use inventory_core::inventory::Region as PriceRegion;
     use inventory_fleet_core::Partition;
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config as ProptestConfig, RngSeed, TestRunner};
     use serde_json::json;
 
     const ACCOUNT: u64 = 123456789012;
@@ -915,6 +917,54 @@ mod tests {
             inexact.result.classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate),
         );
+    }
+
+    #[test]
+    fn public_policy_reports_match_independent_bounded_monthly_cost_oracle() {
+        let mut runner = TestRunner::new(ProptestConfig {
+            cases: 48,
+            rng_seed: RngSeed::Fixed(0xA1_02_2026),
+            ..ProptestConfig::default()
+        });
+        let cases = (0i128..65, 0i128..200_000_001);
+        let index = price_index();
+
+        runner
+            .run(&cases, |(unused, threshold_micros)| {
+                for (policy, mut observation, _) in deployed_cases() {
+                    let (unit_rate, deployed) = match policy {
+                        PolicyId::IdleOpenSearchDomain => (58_400_000i128, 5i128),
+                        PolicyId::UnusedEfsThroughput => (3_000_000i128, 64i128),
+                    };
+                    let unused = unused.min(deployed);
+                    observation.evidence.measurement.unused_quantity = Some(unused);
+                    let threshold = usd_threshold(threshold_micros);
+                    let report = report_for_deployed_case(policy, observation, threshold, &index);
+                    let actual_cost = unused * unit_rate;
+                    let expected = if actual_cost > 0 && actual_cost >= threshold_micros {
+                        Classification::Priced {
+                            monthly_savings: actual_cost,
+                        }
+                    } else {
+                        Classification::BelowThreshold { cost: actual_cost }
+                    };
+                    prop_assert_eq!(report.policy_id, policy.as_str());
+                    prop_assert_eq!(report.entries.len(), 1);
+                    prop_assert_eq!(report.entries[0].result.classification, expected);
+                    prop_assert_eq!(
+                        report.entries[0].result.guidance,
+                        if matches!(expected, Classification::Priced { .. }) {
+                            Guidance::Cleanup
+                        } else {
+                            Guidance::NotRecommended
+                        }
+                    );
+                    prop_assert!(report.entries[0].quote.is_some());
+                    prop_assert_eq!(report.entries[0].quote_failure, None);
+                }
+                Ok(())
+            })
+            .expect("bounded consumer property should pass");
     }
 
     #[test]
