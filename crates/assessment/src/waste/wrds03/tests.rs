@@ -187,6 +187,15 @@ fn proxy_overflow_is_not_assessed_not_panicked() {
 }
 
 #[test]
+fn proxy_zero_excess_zero_cost_is_below_threshold() {
+    let e = proxy_evidence(Some(0), Some(0), Some(720));
+    assert_eq!(
+        classify(CheckId::OverprovisionedProxyCapacity, e, cost(0), THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+}
+
+#[test]
 fn direct_proxy_zero_excess_has_zero_delta_with_negative_cost() {
     let e = proxy_evidence(Some(0), Some(0), Some(720));
     assert_eq!(
@@ -203,6 +212,15 @@ fn direct_idle_negative_connections_keep_incomplete_scope() {
     let e = aurora_evidence(Some(-1), Some(720));
     assert_eq!(
         classify_idle(e, 5_000, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
+    );
+}
+
+#[test]
+fn direct_idle_zero_connections_keep_incomplete_scope() {
+    let e = aurora_evidence(Some(0), Some(720));
+    assert_eq!(
+        classify_idle(e, 108, THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
     );
 }

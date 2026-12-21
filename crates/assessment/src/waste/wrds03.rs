@@ -498,10 +498,18 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
             None => NotAssessedReason::MissingLookbackHours,
         });
     }
-    match capacity
-        .checked_sub(needed)
-        .and_then(|units| units.checked_mul(cost))
+    // Valid public intake uses the admissible kernel; direct callers retain
+    // the original checked arithmetic for other signed inputs.
+    let savings = if flux_core::proxy_evidence_quantities_valid(capacity, needed)
+        && flux_core::admissible_monthly_cost(true, cost)
     {
+        flux_core::proxy_candidate_savings(true, capacity, true, needed, true, cost)
+    } else {
+        capacity
+            .checked_sub(needed)
+            .and_then(|units| units.checked_mul(cost))
+    };
+    match savings {
         Some(delta) => threshold_classification(delta, threshold),
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
@@ -533,7 +541,15 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             None => NotAssessedReason::MissingLookbackHours,
         });
     }
-    if connections > 0 {
+    if connections >= 0
+        && !flux_core::idle_aurora_candidate(
+            e.kind == EligibleKind::AuroraCluster,
+            true,
+            connections,
+            lookback_present,
+            lookback_hours,
+        )
+    {
         // Observed activity over the lookback: the cluster is not idle, no claim.
         return Classification::BelowThreshold { delta: 0 };
     }
