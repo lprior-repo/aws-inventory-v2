@@ -696,14 +696,17 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
     let cases = [
         (
             CheckId::StaleNoncurrentVersions,
-            stale_evidence(),
+            BucketEvidence {
+                noncurrent_gib: Some(1),
+                ..stale_at_age(Some(90), BucketProtection::Unprotected)
+            },
             stale_at_age(None, BucketProtection::Unprotected),
             NotAssessedReason::MissingNoncurrentAge,
             "ws302.stale_noncurrent_versions",
         ),
         (
             CheckId::ExpiredDeleteMarkers,
-            marker_evidence(),
+            markers_at_count(Some(1000), Some(true), BucketProtection::Unprotected),
             markers_at_count(None, Some(true), BucketProtection::Unprotected),
             NotAssessedReason::MissingMarkerCount,
             "ws302.expired_delete_markers",
@@ -799,7 +802,10 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
 {
     let resource = resource_key()?;
     for age in [89, 90, 91] {
-        let evidence = stale_at_age(Some(age), BucketProtection::Unprotected);
+        let evidence = BucketEvidence {
+            noncurrent_gib: Some(1),
+            ..stale_at_age(Some(age), BucketProtection::Unprotected)
+        };
         let report = publish_unpriced(
             CheckId::StaleNoncurrentVersions,
             evidence,
