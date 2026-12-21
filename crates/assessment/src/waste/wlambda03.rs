@@ -187,6 +187,8 @@ pub struct LambdaRates {
     #[cfg(not(inventory_verus))]
     quote: Option<LambdaRateQuote>,
     #[cfg(inventory_verus)]
+    verified_check: Option<CheckId>,
+    #[cfg(inventory_verus)]
     verified_usd_scaled_units_per_gb_second: Option<i128>,
 }
 
@@ -366,23 +368,35 @@ impl LambdaRateQuote {
 
 #[cfg(inventory_verus)]
 impl LambdaRates {
-    /// Proof abstraction only: models the validated output of the quote
-    /// resolver. Concrete offer authentication and scope checks are enforced
-    /// by the non-Verus resolver and are not proved by this scalar abstraction.
+    /// Proof abstraction only: models a validated quote bound to `check`.
+    pub(super) fn modeled_verified_quote_for(check: CheckId, rate: i128) -> Self {
+        Self {
+            verified_check: Some(check),
+            verified_usd_scaled_units_per_gb_second: Some(rate),
+        }
+    }
+
+    /// Proof abstraction only: an unscoped quote cannot authorize either check.
     pub fn modeled_verified_quote(rate: i128) -> Self {
         Self {
+            verified_check: None,
             verified_usd_scaled_units_per_gb_second: Some(rate),
         }
     }
 
     pub fn unpriced() -> Self {
         Self {
+            verified_check: None,
             verified_usd_scaled_units_per_gb_second: None,
         }
     }
 
-    fn rate_for(&self, _check: CheckId) -> Option<i128> {
-        self.verified_usd_scaled_units_per_gb_second
+    fn rate_for(&self, check: CheckId) -> Option<i128> {
+        if self.verified_check == Some(check) {
+            self.verified_usd_scaled_units_per_gb_second
+        } else {
+            None
+        }
     }
 }
 #[cfg(inventory_verus)]
@@ -405,7 +419,12 @@ pub open spec fn classify_spec(
     } else if e.observation_seconds <= 0 {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     } else {
-        match rates.verified_usd_scaled_units_per_gb_second {
+        let rate = if rates.verified_check == Some(check) {
+            rates.verified_usd_scaled_units_per_gb_second
+        } else {
+            None
+        };
+        match rate {
             None => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(rate) if rate <= 0 => Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(_) if measured == allocated => Classification::NotEligible,
