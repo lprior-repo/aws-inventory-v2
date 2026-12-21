@@ -241,6 +241,81 @@ proptest::proptest! {
     }
 }
 
+#[test]
+fn public_assessment_applies_threshold_at_exact_boundary_for_both_policy_ids() {
+    for (check, subject, evidence) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-public-threshold-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-public-threshold-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ] {
+        let input = input(check, subject, evidence);
+        let view_inputs = [input.clone()];
+        let findings = view_findings(&view_inputs);
+        let keys = view_keys(&view_inputs);
+        let finding_refs: Vec<_> = findings.iter().collect();
+        let view = view_for(&finding_refs, &keys).expect("deployed threshold fixture");
+        let mut request = request(vec![input.clone()], DynamoDbRates::resolved(1));
+        request.threshold = 7_300;
+
+        let at_threshold = assess_dynamodb(&view, &request);
+        assert_eq!(at_threshold.items().len(), 1);
+        assert_eq!(at_threshold.items()[0].check, check);
+        assert_eq!(
+            at_threshold.items()[0].classification,
+            Classification::Priced {
+                monthly_savings: 7_300,
+            }
+        );
+        assert_eq!(at_threshold.publication().len(), 1);
+        let priced_recommendations = current_recommendations(&view, &at_threshold);
+        assert_eq!(priced_recommendations.len(), 1);
+        assert_eq!(
+            priced_recommendations[0].outcome,
+            SavingsOutcome::Priced {
+                monthly_savings_micros: 7_300,
+            }
+        );
+
+        request.inputs[0].evidence.provisioned_units = Some(9);
+        let below_threshold = assess_dynamodb(&view, &request);
+        assert_eq!(below_threshold.items().len(), 1);
+        assert_eq!(below_threshold.items()[0].check, check);
+        assert_eq!(
+            below_threshold.items()[0].classification,
+            Classification::BelowThreshold {
+                monthly_cost: 6_570,
+            }
+        );
+        assert!(below_threshold.publication().is_empty());
+        assert_eq!(below_threshold.priced_total_monthly_savings(), 0);
+        let below_recommendations = current_recommendations(&view, &below_threshold);
+        assert_eq!(below_recommendations.len(), 1);
+        assert_eq!(
+            below_recommendations[0].outcome,
+            SavingsOutcome::BelowThreshold
+        );
+        assert!(
+            savings_input(
+                &view,
+                &below_threshold,
+                &below_recommendations[0],
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("below-threshold recommendation is not savings")
+            .is_none()
+        );
+    }
+}
+
 // ---------------------------------------------------------------------
 // Positive isolation: each check ID prices only its own dimension
 // ---------------------------------------------------------------------
