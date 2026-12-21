@@ -325,6 +325,7 @@ fn public_consumer_withholds_deletion_advice_for_unbound_callers() -> TestResult
     Ok(())
 }
 
+#[test]
 fn public_consumer_marks_missing_cost_explicitly_unpriced() -> TestResult {
     let publication = published(observation("preview-a", expired(8 * DAY_MS, None)))?;
     let item = only_item(&publication)?;
