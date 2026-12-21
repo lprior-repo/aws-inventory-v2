@@ -169,8 +169,9 @@ fn cost_from_proxy_item_price(
     }
     if price.priced().amount().currency() != Currency::USD
         || price.priced().unit() != Unit::Hours
-        || price.priced().amount().scaled_units() < 0
-        || price.priced().amount().scaled_units() % 10_000 != 0
+        || !super::flux_core::exact_usd_micros_scale(
+            price.priced().amount().scaled_units(),
+        )
     {
         return Err(RdsPricingError::InexactMonthlyCost);
     }
@@ -195,7 +196,10 @@ fn cost_from_proxy_item_price(
     {
         return Err(RdsPricingError::StalePrice);
     }
-    let monthly_micros = price.priced().amount().scaled_units() / 10_000;
+    let monthly_micros = super::flux_core::scaled_usd_to_micros(
+        price.priced().amount().scaled_units(),
+    )
+    .ok_or(RdsPricingError::InexactMonthlyCost)?;
     Ok(ComponentCost {
         usd_micros_per_month: Some(monthly_micros),
         pricing_binding: Some(PricingBinding {
