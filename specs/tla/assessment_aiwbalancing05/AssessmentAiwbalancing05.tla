@@ -256,8 +256,9 @@ ScenarioCalls ==
       [] Scenario = "failure" ->
            <<{DuplicateInput}, {DuplicateMissingInterval}, {DuplicateActive}, {DuplicateInput}>>
       [] Scenario = "edge" ->
-           <<{ListenerInput, ListenerWest}, {ListenerInput, ListenerInput},
-             {DuplicateBelow}, {DuplicateExact}, {DuplicateAbove}, {ConflictA, ConflictB}>>
+           <<{ListenerInput, ListenerWest, DuplicateInput, DuplicateWest},
+             {ListenerInput, ListenerInput}, {DuplicateBelow}, {DuplicateExact},
+             {DuplicateAbove}, {ConflictA, ConflictB}>>
 CallLimit == Len(ScenarioCalls)
 ExtraInputs == {ListenerNear, DuplicateWest, ListenerWest,
                 DuplicateMissingDependency, DuplicatePartialScope, ListenerActive,
@@ -514,25 +515,50 @@ FailureWitness ==
     /\ consumer_result = public_result /\ public_result = history[4]
 
 EdgeWitness ==
-    /\ Scenario = "edge" /\ phase = "done" /\ call = 5
-    /\ Len(history) = 5
-    /\ Cardinality(history[1]) = 1
+    /\ Scenario = "edge" /\ phase = "done" /\ call = 6
+    /\ Len(history) = 6
+    /\ Cardinality(history[1]) = 4
+    /\ {result.evidence.region : result \in history[1]} = {"us-east-1", "eu-west-1"}
+    /\ {result.id : result \in history[1]} = {ListenerID, DuplicateID}
     /\ \A result \in history[1] :
-         result.id = ListenerID /\ result.evidence.signal.count = 0 /\ result.amount = NoAmount
-    /\ history[2] = {}
-    /\ Cardinality(history[3]) = 1
-    /\ \A result \in history[3] :
-         result.id = DuplicateID /\ result.evidence.signal.count = 1 /\ result.amount = 25
+         /\ result.subject = IF result.id = ListenerID THEN 7 ELSE 8
+         /\ result.evidence.signal.count = IF result.id = ListenerID THEN 0 ELSE 1
+         /\ result.amount = IF result.id = ListenerID THEN NoAmount ELSE 25
+    /\ Cardinality({result \in history[1] : result.id = ListenerID
+                    /\ result.evidence.region = "us-east-1"}) = 1
+    /\ Cardinality({result \in history[1] : result.id = ListenerID
+                    /\ result.evidence.region = "eu-west-1"}) = 1
+    /\ Cardinality({result \in history[1] : result.id = DuplicateID
+                    /\ result.evidence.region = "us-east-1"}) = 1
+    /\ Cardinality({result \in history[1] : result.id = DuplicateID
+                    /\ result.evidence.region = "eu-west-1"}) = 1
+    /\ Cardinality(history[2]) = 1
+    /\ \A result \in history[2] :
+         /\ result.id = ListenerID /\ result.subject = 7
+         /\ result.evidence.region = "us-east-1"
+         /\ result.evidence.signal.count = 0 /\ result.amount = NoAmount
+    /\ history[3] = {}
     /\ Cardinality(history[4]) = 1
     /\ \A result \in history[4] :
-         result.id = DuplicateID /\ result.subject = 9
-         /\ result.evidence.signal.count = 2 /\ result.amount = 25
+         /\ result.id = DuplicateID /\ result.subject = 8
+         /\ result.evidence.signal.count = 1 /\ result.amount = 25
     /\ Cardinality(history[5]) = 1
     /\ \A result \in history[5] :
+         /\ result.id = DuplicateID /\ result.subject = 9
+         /\ result.evidence.signal.count = 2 /\ result.amount = 25
+    /\ Cardinality(history[6]) = 1
+    /\ \A result \in history[6] :
          /\ result.id = ListenerID /\ result.subject = 10
          /\ result.classification = "unknown"
          /\ result.reason = "conflicting-evidence" /\ result.amount = NoAmount
-    /\ publications[1] = {} /\ publications[2] = {} /\ publications[5] = {}
+    /\ Cardinality(publications[1]) = 2
+    /\ \A result \in publications[1] :
+         /\ result.id = DuplicateID /\ result.subject = 8
+         /\ result.evidence.region \in {"us-east-1", "eu-west-1"}
+         /\ result.amount = 25
+    /\ publications[2] = {} /\ publications[3] = {}
+    /\ publications[4] # {} /\ publications[5] # {}
+    /\ publications[6] = {}
     /\ Classify(ListenerMislabeledInterval).reason = "interval-mismatch"
     /\ Publication({Classify(ListenerMislabeledInterval)}) = {}
     /\ Classify(DuplicateExpiresBeforeEnd).reason = "stale-rate"
