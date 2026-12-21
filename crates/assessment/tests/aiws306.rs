@@ -1153,6 +1153,52 @@ fn consumer_without_quote_projects_unknown_and_retention_blocks_cleanup()
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_30_06),
+        ..ProptestConfig::default()
+    })]
+
+    /// An object observation cannot create a finding under the sibling policy ID.
+    #[test]
+    fn consumer_rejects_evidence_for_the_sibling_policy(
+        expiry_check in prop::bool::ANY,
+        age_ms in 0u32..=100_000,
+        ttl_ms in 0u32..=100_000,
+        gib in 0u32..=10_000,
+    ) {
+        let key = resource_key().expect("fixed test resource is valid");
+        let source = b"inventory://s3-object";
+        let (check, evidence) = if expiry_check {
+            (
+                CheckId::TemporaryExportExpiry,
+                replica(Some(i128::from(gib))),
+            )
+        } else {
+            (
+                CheckId::DuplicateReplicaTierPremium,
+                export(i128::from(age_ms), Some(i128::from(ttl_ms))),
+            )
+        };
+        let observation = S3ObjectObservation {
+            resource: &key,
+            source,
+            evidence_reference: EvidenceReference::from_bytes([31; 32]),
+            report_period: 17,
+            observed_at_ms: 1_735_689_600_001,
+            evidence,
+            check,
+        };
+        let mut log = FindingLog::new();
+        let assessed = assess_object(&mut log, &observation, rates(), 100)
+            .expect("mismatched evidence is rejected without recording errors");
+        prop_assert_eq!(assessed.classification, Classification::NotEligible);
+        prop_assert_eq!(assessed.finding, None);
+        prop_assert_eq!(log.len(), 0);
+    }
+}
+
+proptest! {
     /// The threshold decision is exact on both sides for every premium and
     /// threshold: priced iff premium > 0 and premium >= threshold, and the
     /// priced amount equals the premium exactly.
