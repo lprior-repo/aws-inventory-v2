@@ -47,7 +47,8 @@ const SOURCE: &[u8] = b"containers://wcontainers04";
 const CURRENCY: &str = "USD";
 const REGION: &str = "us-east-1";
 const CLUSTER_SKU: &str = "WCONT4CLUSTER";
-const CLUSTER_DIM: &str = "WCONT4CLUSTER.OD.rate";
+const CLUSTER_TERM: &str = "WCONT4CLUSTER.JRTCKXETXF";
+const CLUSTER_DIM: &str = "WCONT4CLUSTER.JRTCKXETXF.6YS6EN2CT7";
 const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
 const APPLICABLE_TO: [&str; 0] = [];
 
@@ -121,7 +122,7 @@ fn fixture_price_index_override(
         .get_mut("terms")
         .and_then(|terms| terms.get_mut("OnDemand"))
         .and_then(|offers| offers.get_mut(sku))
-        .and_then(|offer| offer.get_mut(&format!("{sku}.OD")))
+        .and_then(|offer| offer.get_mut(CLUSTER_TERM))
         .and_then(|term| term.get_mut("priceDimensions"))
         .and_then(|dimensions| dimensions.get_mut(dimension))
         .ok_or("fixture offer dimension missing")?;
@@ -167,7 +168,7 @@ fn fixture_price_index_missing(
     let term = |sku: &str, dimension: &str, unit: &str, description: &str| {
         json!({
             "sku": sku,
-            "offerTermCode": "OD",
+            "offerTermCode": "JRTCKXETXF",
             "effectiveDate": "2026-01-01T00:00:00Z",
             "termAttributes": {},
             "priceDimensions": {(dimension): {
@@ -182,18 +183,40 @@ fn fixture_price_index_missing(
         })
     };
     let mut offers = serde_json::Map::new();
-    if !missing_eks_premium {
+    let mut products = serde_json::Map::new();
+    if missing_eks_premium {
+        let unrelated_sku = "UNRELATED";
+        let unrelated_dimension = "UNRELATED.hourly.amount";
+        products.insert(unrelated_sku.to_owned(), product(unrelated_sku));
+        offers.insert(
+            unrelated_sku.to_owned(),
+            json!({(format!("{unrelated_sku}.hourly")): {
+                "sku": unrelated_sku,
+                "offerTermCode": "hourly",
+                "effectiveDate": "2026-01-01T00:00:00Z",
+                "termAttributes": {},
+                "priceDimensions": {(unrelated_dimension): {
+                    "rateCode": unrelated_dimension,
+                    "description": "unrelated hourly offer",
+                    "unit": "Hrs",
+                    "beginRange": "0",
+                    "endRange": "Inf",
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": "2"}
+                }}
+            }}),
+        );
+    } else {
+        products.insert(CLUSTER_SKU.to_owned(), product(CLUSTER_SKU));
         offers.insert(
             CLUSTER_SKU.to_owned(),
-            json!({(format!("{CLUSTER_SKU}.OD")): term(CLUSTER_SKU, CLUSTER_DIM, "Hrs", "EKS extended support premium")}),
+            json!({(CLUSTER_TERM): term(CLUSTER_SKU, CLUSTER_DIM, "Hrs", "EKS extended support premium")}),
         );
     }
     let document = json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T12:30:45Z",
-        "products": {
-            (CLUSTER_SKU): product(CLUSTER_SKU)
-        },
+        "products": products,
         "terms": {"OnDemand": offers}
     });
     let bytes = serde_json::to_vec(&document)?;
@@ -328,7 +351,11 @@ fn actual_usd_amount(
     let usd_micros = u64::try_from(amount.scaled_units() / 10_000)
         .map_err(|_| "USD amount exceeds report basis")?;
     let text = format!("{}.{:02}", cents / 100, cents % 100);
-    if i128::from(usd_micros) != cents * 10_000 {
+    if i128::from(usd_micros)
+        != cents
+            .checked_mul(10_000)
+            .ok_or("USD precision check overflow")?
+    {
         return Err("USD report basis loses precision".into());
     }
     Ok((amount, text, usd_micros))
@@ -377,12 +404,12 @@ fn current_finding(
 ) -> Result<(Finding, Option<String>), Box<dyn Error>> {
     let resource_id = item.subject_id.to_string();
     let account = std::str::from_utf8(&item.account_id)?;
-    let subject = format!("{account}/{resource_id}");
+    let subject = resource_id.clone();
     let rule_version = format!("1-{account}");
     let (coverage_class, reason_code, amount_basis, amount) = match item.classification {
         Classification::HygieneOnly => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
             AmountBasis::Absent,
             None,
         ),
@@ -396,6 +423,12 @@ fn current_finding(
                 Some(amount),
             )
         }
+        Classification::BelowThreshold { .. } => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+            None,
+        ),
         Classification::NotAssessed(
             NotAssessedReason::MissingObservation
             | NotAssessedReason::MissingQuantity
@@ -408,7 +441,7 @@ fn current_finding(
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Partial,
-            ReasonCode::FieldAbsent,
+            ReasonCode::PartialCoverage,
             AmountBasis::Absent,
             None,
         ),
@@ -427,10 +460,23 @@ fn current_finding(
         CheckId::IdleFargateProfile => "AWS::EKS::FargateProfile",
     };
     let scope_len = 4usize
-        .saturating_add(account.len())
-        .saturating_add(1 + REGION.len())
-        .saturating_add(1 + resource_kind.len())
-        .saturating_add(1 + resource_id.len());
+        .checked_add(account.len())
+        .and_then(|length| {
+            1usize
+                .checked_add(REGION.len())
+                .and_then(|part| length.checked_add(part))
+        })
+        .and_then(|length| {
+            1usize
+                .checked_add(resource_kind.len())
+                .and_then(|part| length.checked_add(part))
+        })
+        .and_then(|length| {
+            1usize
+                .checked_add(resource_id.len())
+                .and_then(|part| length.checked_add(part))
+        })
+        .ok_or("finding scope length overflow")?;
     scope.try_reserve_exact(scope_len)?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(account.as_bytes());
@@ -454,8 +500,6 @@ fn current_finding(
         subject.as_bytes(),
         SOURCE,
         match item.classification {
-            Classification::Priced { .. } => EvidenceReference::from_bytes(*index.source_sha256()),
-            Classification::HygieneOnly => EvidenceReference::from_bytes([7; 32]),
             _ => EvidenceReference::from_bytes(*index.source_sha256()),
         },
         PERIOD,
@@ -475,25 +519,32 @@ fn current_view<'a>(
         SOURCE,
     )];
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "containers-waste",
-        status: SectionStatus::Complete,
-        findings: &[finding],
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "containers-waste",
+            status: if matches!(finding.envelope().amount_basis(), AmountBasis::Gross { .. }) {
+                SectionStatus::Complete
+            } else {
+                SectionStatus::Partial
+            },
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, SOURCE)],
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &[(key, SOURCE)],
-        scope_explanations: &[],
-        observed_at_ms: OBSERVED_AT_MS,
-    })?;
+        &[inventory_assessment::evidence::view::FindingResourceBinding::new(finding, key)],
+    )?;
     Ok(builder.finish())
 }
 
@@ -530,7 +581,10 @@ fn historical_view<'a>(
         observed_at_ms: OBSERVED_AT_MS,
     };
     let mut builder = ViewBuilder::new();
-    builder.add_section(prior)?;
+    builder.add_section_with_finding_resources(
+        prior,
+        &[inventory_assessment::evidence::view::FindingResourceBinding::new(finding, key)],
+    )?;
     let superseded = SectionInput {
         id: "containers-waste",
         status: SectionStatus::Complete,
@@ -554,8 +608,8 @@ fn historical_view<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
     cost_consent: bool,
 ) -> Result<inventory_assessment::report::redaction::ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
@@ -1191,7 +1245,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     let wrong_period_finding = Finding::new(
         item.check.as_str().as_bytes(),
         b"1-123456789012",
-        b"123456789012/1",
+        b"1",
         SOURCE,
         EvidenceReference::from_bytes(*index.source_sha256()),
         202602,
@@ -1314,15 +1368,20 @@ proptest! {
         cases in prop::collection::vec((0_u8..=100, 0_u8..=64), 1..=8),
     ) {
         let account = *b"123456789012";
-        let mut observations = Vec::with_capacity(cases.len() * 4);
-        let mut expected = Vec::with_capacity(cases.len() * 2);
+        let observation_capacity = cases.len().checked_mul(4).ok_or("observation capacity overflow")?;
+        let expected_capacity = cases.len().checked_mul(2).ok_or("expected capacity overflow")?;
+        let mut observations = Vec::with_capacity(observation_capacity);
+        let mut expected = Vec::with_capacity(expected_capacity);
         let mut expected_total = 0_i128;
 
         for (position, (hours, idle_days)) in cases.iter().copied().enumerate() {
-            let cluster_id = position as u64 + 1;
-            let cluster_cost = i128::from(hours) * 2;
+            let cluster_id = u64::try_from(position).map_err(|_| "cluster position exceeds u64")?
+                .checked_add(1).ok_or("cluster ID overflow")?;
+            let cluster_cost = i128::from(hours)
+                .checked_mul(2)
+                .ok_or("cluster cost overflow")?;
             let cluster_classification = if cluster_cost > 0 && cluster_cost >= 100 {
-                expected_total += cluster_cost;
+                expected_total = expected_total.checked_add(cluster_cost).ok_or("expected total overflow")?;
                 Classification::Priced {
                     monthly_savings: cluster_cost,
                 }
@@ -1345,7 +1404,9 @@ proptest! {
             ));
 
             let mut profile = profile_observation_at_idle_days(account, i128::from(idle_days));
-            profile.evidence.subject_id = cluster_id + 1_000;
+            profile.evidence.subject_id = cluster_id
+                .checked_add(1_000)
+                .ok_or("profile ID overflow")?;
             observations.extend([profile, profile]);
             if idle_days > 30 {
                 expected.push((

@@ -67,3 +67,73 @@ pub fn below_positive_threshold_is_unpriced() -> Classification {
 pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
     threshold_classification(0, 0)
 }
+
+fn sample_cluster() -> wcontainers04::ContainerEvidence {
+    wcontainers04::ContainerEvidence {
+        resource_kind: wcontainers04::ResourceKind::EksCluster,
+        account_id: *b"123456789012",
+        subject_id: 1,
+        standard_support_ended_days_ago: Some(45),
+        extended_support_hours: Some(100),
+        last_task_days_ago: None,
+        running_tasks: None,
+        dependency_scope_complete: true,
+        deletion_protected: false,
+        retention_days: 0,
+    }
+}
+
+fn sample_profile() -> wcontainers04::ContainerEvidence {
+    wcontainers04::ContainerEvidence {
+        resource_kind: wcontainers04::ResourceKind::FargateProfile,
+        account_id: *b"123456789012",
+        subject_id: 2,
+        standard_support_ended_days_ago: None,
+        extended_support_hours: None,
+        last_task_days_ago: Some(200),
+        running_tasks: Some(0),
+        dependency_scope_complete: true,
+        deletion_protected: false,
+        retention_days: 0,
+    }
+}
+
+#[flux::sig(fn() -> Classification[0, 200])]
+pub fn production_cluster_signal_prices_with_proven_hours() -> Classification {
+    wcontainers04::classify(
+        wcontainers04::CheckId::ExtendedSupportPremium,
+        sample_cluster(),
+        wcontainers04::ContainerPolicy::default_policy(),
+        wcontainers04::ContainerRates::resolved(2),
+    )
+}
+
+#[flux::sig(fn() -> Classification[2, 0])]
+pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classification {
+    wcontainers04::classify(
+        wcontainers04::CheckId::IdleFargateProfile,
+        sample_profile(),
+        wcontainers04::ContainerPolicy::default_policy(),
+        wcontainers04::ContainerRates {
+            extended_support_premium_per_hour: None,
+        },
+    )
+}
+
+pub fn policy_rows_cover_both_container_checks() -> bool {
+    wcontainers04::POLICY_TABLE[0].check == wcontainers04::CheckId::ExtendedSupportPremium
+        && wcontainers04::POLICY_TABLE[1].check == wcontainers04::CheckId::IdleFargateProfile
+        && wcontainers04::POLICY_TABLE[0].remediation
+            == "upgrade the EKS cluster to a standard-support version"
+        && wcontainers04::POLICY_TABLE[1].remediation
+            == "delete the idle Fargate profile after confirming no dependents"
+}
+
+pub fn remediation_reflects_the_classified_signal() -> bool {
+    wcontainers04::remediation(
+        wcontainers04::CheckId::ExtendedSupportPremium,
+        sample_cluster(),
+    ) == "upgrade the EKS cluster to a standard-support version"
+        && wcontainers04::remediation(wcontainers04::CheckId::IdleFargateProfile, sample_profile())
+            == "delete the idle Fargate profile after confirming no dependents"
+}

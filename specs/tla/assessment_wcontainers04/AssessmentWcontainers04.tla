@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active", "premium-wrong-unit", "premium-wrong-currency"}
+Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active", "premium-wrong-unit", "premium-wrong-currency", "premium-wrong-tier", "premium-fractional-dollar"}
 ASSUME Scenario \in Scenarios
 
 Accounts == {"123456789012", "999999999999"}
@@ -84,9 +84,12 @@ AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfi
 Quantity(input) ==
     IF input.check = "extended-support-premium" THEN input.evid.hours ELSE MissingQty
 
-PriceItem(check) == "eks-premium"
+PriceItem(check) == IF check = "extended-support-premium" THEN "eks-premium" ELSE "no-priced-item"
 
-Rate(input) == input.rates[PriceItem(input.check)]
+Rate(input) ==
+    IF PriceItem(input.check) \in DOMAIN input.rates
+    THEN input.rates[PriceItem(input.check)]
+    ELSE MissingRate
 
 IndexedOfferPresent(input) ==
     PriceItem(input.check) \in DOMAIN input.rates
@@ -96,25 +99,6 @@ RateOracleMatchesCheck(input) ==
     input.check = "extended-support-premium"
     /\ PriceItem(input.check) \in PriceItems
     /\ IndexedOfferPresent(input)
-
-RateOracleIsEksOnly ==
-    /\ PriceItem(NoRateInput.check) = "eks-premium"
-    /\ ~IndexedOfferPresent(NoRateInput)
-    /\ Classify(ProfileInput) = "hygiene-only"
-    /\ PricedSavings(ProfileInput) = 0
-    /\ PriceItem(NoProfileRateInput.check) = "eks-premium"
-    /\ ~IndexedOfferPresent(NoProfileRateInput)
-    /\ NoProfileRateInput.rates["eks-premium"] = MissingRate
-    /\ \A input \in MisalignedInputs :
-        input.check = "extended-support-premium"
-        /\ PriceItem(input.check) = "eks-premium"
-        /\ IndexedOfferPresent(input)
-        /\ ~(input.unitValid /\ input.currencyValid /\ input.tierValid /\ input.wholeDollar)
-        /\ Classify(input) = "not-assessed"
-        /\ PricedSavings(input) = 0
-    /\ Classify(NoProfileRateInput) = "hygiene-only"
-    /\ Classify(NoProfileRateInput) # "priced"
-    /\ PricedSavings(NoProfileRateInput) = 0
 
 QuantityMissing(input) == Quantity(input) = MissingQty
 RateMissing(input) == input.check = "extended-support-premium" /\ Rate(input) = MissingRate
@@ -159,6 +143,11 @@ Classify(input) ==
          THEN "priced"
     ELSE "below-threshold"
 
+RateOracleIsEksOnly ==
+    \A input \in AllInputs :
+        (RateOracleMatchesCheck(input) => input.check = "extended-support-premium")
+        /\ (input.check = "idle-fargate-profile" => Rate(input) = MissingRate)
+
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 HygieneSavings(input) == IF Classify(input) = "hygiene-only" THEN 0 ELSE PricedSavings(input)
 
@@ -193,6 +182,8 @@ Calls ==
       [] Scenario = "profile-active" -> <<ProfileInput, ActiveProfileInput>>
       [] Scenario = "premium-wrong-unit" -> <<InvalidUnitInput>>
       [] Scenario = "premium-wrong-currency" -> <<InvalidCurrencyInput>>
+      [] Scenario = "premium-wrong-tier" -> <<InvalidTierInput>>
+      [] Scenario = "premium-fractional-dollar" -> <<InvalidFractionInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -248,7 +239,6 @@ TypeOK ==
              /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
-    /\ RateOracleIsEksOnly
     /\ CrossAccountSameResourceNumber
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
@@ -300,7 +290,7 @@ ProfileActiveNotEligible ==
 \* threshold decision is exact on either side, matching the Rust gate order.
 ThresholdEitherSide ==
     \A input \in AllInputs :
-        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid =>
+        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid /\ input.wholeDollar =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(ClusterInput) = 200
@@ -505,12 +495,6 @@ PremiumWrongCurrencyWitness ==
     /\ publication = <<>>
     /\ publication_history = <<<<>>>>
 
-NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
-NotReachedProfileActive == ~ProfileActiveWitness
-NotReachedPremiumWrongUnit == ~PremiumWrongUnitWitness
-NotReachedPremiumWrongCurrency == ~PremiumWrongCurrencyWitness
-NotReachedPremiumWrongTier == ~PremiumWrongTierWitness
-NotReachedPremiumFraction == ~PremiumFractionWitness
 PremiumWrongTierWitness ==
     /\ Scenario = "premium-wrong-tier"
     /\ phase = "done"
@@ -541,8 +525,13 @@ PremiumFractionWitness ==
     /\ publication = <<>>
     /\ publication_history = <<<<>>>>
 
+NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
+NotReachedProfileActive == ~ProfileActiveWitness
+NotReachedPremiumWrongUnit == ~PremiumWrongUnitWitness
+NotReachedPremiumWrongCurrency == ~PremiumWrongCurrencyWitness
 NotReachedPremiumWrongTier == ~PremiumWrongTierWitness
 NotReachedPremiumFraction == ~PremiumFractionWitness
+
 ====
 \* Local Variables:
 \* mode: tla

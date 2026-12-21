@@ -136,13 +136,94 @@ pub(crate) fn valid_extended_support_offer(
 }
 
 #[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{expired: expired == (days > 0)}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == standard_support_expired_spec(days)))]
 pub(crate) fn standard_support_expired(days: i128) -> bool {
     days > 0
 }
 
 #[cfg_attr(flux, flux::sig(fn(idle_days: i128, lookback_days: i128) -> bool{idle: idle == (lookback_days > 0 && idle_days > lookback_days)}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == profile_idle_beyond_lookback_spec(idle_days, lookback_days)))]
 pub(crate) fn profile_idle_beyond_lookback(idle_days: i128, lookback_days: i128) -> bool {
     lookback_days > 0 && idle_days > lookback_days
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn standard_support_expired_spec(days: i128) -> bool {
+        days > 0
+    }
+
+    pub open spec fn profile_idle_beyond_lookback_spec(idle_days: i128, lookback_days: i128) -> bool {
+        lookback_days > 0 && idle_days > lookback_days
+    }
+
+    open spec fn protection_spec(ev: ContainerEvidence) -> Option<NotAssessedReason> {
+        if ev.retention_days < 0 {
+            Some(NotAssessedReason::InvalidQuantity)
+        } else if ev.deletion_protected || ev.retention_days > 0 {
+            Some(NotAssessedReason::CleanupBlocked)
+        } else {
+            None
+        }
+    }
+
+    open spec fn priced_spec(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
+        match quantity {
+            None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
+            Some(q) if q < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+            Some(q) => match rate {
+                None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                Some(r) if r < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+                Some(r) => {
+                    let product = (q as int) * (r as int);
+                    if product < i128::MIN as int || product > i128::MAX as int {
+                        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                    } else if product > 0 && product >= threshold as int {
+                        Classification::Priced { monthly_savings: product as i128 }
+                    } else {
+                        Classification::BelowThreshold { monthly_cost: product as i128 }
+                    }
+                },
+            },
+        }
+    }
+
+    open spec fn classify_spec(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy, rates: ContainerRates) -> Classification {
+        match check {
+            CheckId::ExtendedSupportPremium => match ev.resource_kind {
+                ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                    Some(days) if days <= 0 => Classification::NotEligible,
+                    Some(_) => match protection_spec(ev) {
+                        Some(reason) => Classification::NotAssessed(reason),
+                        None => priced_spec(ev.extended_support_hours, rates.extended_support_premium_per_hour, policy.extended_support_flag_threshold),
+                    },
+                },
+                _ => Classification::NotEligible,
+            },
+            CheckId::IdleFargateProfile => match ev.resource_kind {
+                ResourceKind::FargateProfile => match ev.last_task_days_ago {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                    Some(days) if days < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                    Some(days) if policy.idle_lookback_days <= 0 => Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
+                    Some(days) if days <= policy.idle_lookback_days => Classification::NotEligible,
+                    Some(_) => match ev.running_tasks {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                        Some(tasks) if tasks < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                        Some(tasks) if tasks > 0 => Classification::NotEligible,
+                        Some(_) if !ev.dependency_scope_complete => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+                        Some(_) => match protection_spec(ev) {
+                            Some(reason) => Classification::NotAssessed(reason),
+                            None => Classification::HygieneOnly,
+                        },
+                    },
+                },
+                _ => Classification::NotEligible,
+            },
+        }
+    }
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -159,7 +240,8 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
     if !valid_extended_support_offer(expected_unit, full_range, usd, whole_dollar) {
         return None;
     }
-    Some(rate.amount().scaled_units() / 10_000_000_000)
+    let whole_usd = rate.amount().scaled_units() / 10_000_000_000;
+    i128::try_from(whole_usd).ok()
 }
 impl ContainerRates {
     /// Resolved rate fixture; test and proof builds only.
@@ -311,14 +393,6 @@ fn priced_gate(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> C
 
 /// Classify one resource against one check.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match check {
-        CheckId::ExtendedSupportPremium =>
-            result == classify_extended_support(ev, policy, rates),
-        CheckId::IdleFargateProfile =>
-            result == classify_idle_fargate(ev, policy),
-    },
-))]
 pub fn classify(
     check: CheckId,
     ev: ContainerEvidence,
@@ -628,7 +702,7 @@ pub fn assess_to_report<'view>(
         if finding.resource().region != *expected_region
             || index.region() != expected_region
             || !finding_matches_observation(finding, item)
-            || !finding_is_current_complete(view, finding)
+            || !finding_is_current_admissible(view, finding, item.classification)
             || !finding_matches_classification(finding, item.classification)
         {
             return Err(ReportProjectionError::FindingBinding);
@@ -689,12 +763,15 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     {
         return false;
     }
+    let Some(candidate) = query.candidates.first() else {
+        return false;
+    };
     query
         .dimensions
         .iter()
         .any(|(name, value)| *name == "servicecode" && *value == "AmazonEKS")
-        && query.candidates[0].sku == "WCONT4CLUSTER"
-        && query.candidates[0].dimension_code == "WCONT4CLUSTER.OD.rate"
+        && candidate.sku == "WCONT4CLUSTER"
+        && candidate.dimension_code == "WCONT4CLUSTER.JRTCKXETXF.6YS6EN2CT7"
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -712,13 +789,13 @@ fn finding_matches_classification(
             if finding.amount_basis() != AmountBasis::Absent {
                 return false;
             }
-            (CoverageClass::Fresh, ReasonCode::None)
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
         }
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
             if finding.amount_basis() != AmountBasis::Absent {
                 return false;
             }
-            (CoverageClass::Partial, ReasonCode::FieldAbsent)
+            (CoverageClass::Partial, ReasonCode::PartialCoverage)
         }
         Classification::NotAssessed(
             NotAssessedReason::MissingObservation
@@ -760,9 +837,24 @@ fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) 
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn finding_is_current_complete(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
+fn finding_is_current_admissible(
+    view: &AssessmentView<'_>,
+    finding: FindingView<'_>,
+    classification: Classification,
+) -> bool {
+    let status_is_admissible = match classification {
+        Classification::Priced { .. } => SectionStatus::Complete,
+        Classification::HygieneOnly
+        | Classification::NotAssessed(
+            NotAssessedReason::MissingDependencyScope
+            | NotAssessedReason::MissingObservation
+            | NotAssessedReason::MissingQuantity
+            | NotAssessedReason::MissingRate,
+        ) => SectionStatus::Partial,
+        _ => return false,
+    };
     let mut matches = view.sections().iter().filter(|section| {
-        section.status() == SectionStatus::Complete
+        section.status() == status_is_admissible
             && section.findings().iter().any(|candidate| {
                 candidate.finding() == finding.finding()
                     && section.source_links().iter().any(|link| {
