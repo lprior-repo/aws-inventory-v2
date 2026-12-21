@@ -13,6 +13,7 @@ use crate::report::csv::savings::{
 };
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 
 fn dynamodb_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
@@ -1467,6 +1468,119 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         valid.binding.evidence_reference
     );
     assert_eq!(recovered.priced_total_monthly_savings(), 200);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(10101),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn changing_any_bound_observation_blocks_both_policy_ids(
+        quantity in 100i128..10_000,
+        mutation in 0u8..11,
+    ) {
+        for check in [CheckId::IdleProvisionedTable, CheckId::UnusedSecondaryIndex] {
+            let original = match check {
+                CheckId::IdleProvisionedTable => table_input("tb-0propbound", quantity),
+                CheckId::UnusedSecondaryIndex => index_input("tb-0propbound", quantity),
+            };
+            let finding = consumer::dynamodb_finding_for_input(&original)
+                .expect("valid original finding");
+            let keys = [original.binding.resource.clone()];
+            let findings = [&finding];
+            let view = consumer::view_for(&findings, &keys).expect("original finding view");
+            let accepted = assess_dynamodb(
+                &view,
+                &request(vec![original.clone()], DynamoDbRates::resolved(1)),
+            );
+            prop_assert_eq!(accepted.items().len(), 1);
+            prop_assert_eq!(
+                accepted.items()[0].classification,
+                Classification::Priced {
+                    monthly_savings: quantity
+                }
+            );
+            prop_assert_eq!(accepted.publication().len(), 1);
+            prop_assert_eq!(accepted.priced_total_monthly_savings(), quantity);
+
+            let mut changed = original.clone();
+            match mutation {
+                0 => {
+                    changed.evidence.resource_kind = match changed.evidence.resource_kind {
+                        ResourceKind::Table => ResourceKind::SecondaryIndex,
+                        ResourceKind::SecondaryIndex => ResourceKind::Table,
+                    };
+                }
+                1 => {
+                    changed.evidence.billing_mode = match changed.evidence.billing_mode {
+                        BillingMode::ProvisionedOnly => BillingMode::OnDemand,
+                        BillingMode::OnDemand => BillingMode::ProvisionedOnly,
+                    };
+                }
+                2 => {
+                    changed.evidence.observations_available =
+                        !changed.evidence.observations_available;
+                }
+                3 => {
+                    changed.evidence.lookback_hours = Some(337);
+                }
+                4 => {
+                    changed.evidence.observed_read_units = Some(1);
+                }
+                5 => {
+                    changed.evidence.table_read_units =
+                        Some(changed.evidence.table_read_units.map_or(1, |value| value + 1));
+                }
+                6 => {
+                    changed.evidence.age_days = 46;
+                }
+                7 => {
+                    changed.evidence.read_capacity_unit_hours = Some(quantity + 1);
+                }
+                8 => {
+                    changed.evidence.write_capacity_unit_hours = Some(1);
+                }
+                9 => {
+                    changed.evidence.index_identity = Some(
+                        changed
+                            .evidence
+                            .index_identity
+                            .map_or([0xA5; 32], |mut identity| {
+                                identity[0] ^= 1;
+                                identity
+                            }),
+                    );
+                }
+                _ => {
+                    changed.evidence.deployed_resource_digest = Some(
+                        changed
+                            .evidence
+                            .deployed_resource_digest
+                            .map_or([0xA5; 32], |mut digest| {
+                                digest[0] ^= 1;
+                                digest
+                            }),
+                    );
+                }
+            }
+            let assessment = assess_dynamodb(
+                &view,
+                &request(vec![changed], DynamoDbRates::resolved(1)),
+            );
+
+            prop_assert_eq!(assessment.items().len(), 1);
+            prop_assert_eq!(assessment.items()[0].check, check);
+            prop_assert_eq!(
+                assessment.items()[0].classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+            );
+            prop_assert!(assessment.publication().is_empty());
+            prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        }
+    }
 }
 
 #[test]
