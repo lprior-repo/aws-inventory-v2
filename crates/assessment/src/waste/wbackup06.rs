@@ -49,8 +49,11 @@ pub struct BackupEvidence {
     pub stored_gib: Option<i128>,
     /// Continuous observation interval in days.
     pub observed_days: Option<i128>,
-    /// Resolved regional monthly price in currency minor units per GiB-month.
+    /// Resolved rate in minor currency units per GiB-month. This value is not
+    /// independently authoritative until bound to a production price source.
     pub rate_per_gib_month: Option<i128>,
+    /// ISO currency carried by the candidate rate, not a price-source binding.
+    pub rate_currency: Option<[u8; 3]>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -60,6 +63,7 @@ pub enum NotAssessedReason {
     InsufficientLookback,
     InvalidQuantity,
     InvalidRate,
+    UnknownCurrency,
     ArithmeticOverflow,
     ConflictingEvidence,
 }
@@ -122,15 +126,6 @@ verus! {
         }
     }
 
-    pub open spec fn checked_cost_spec(gib: i128, rate: i128) -> Option<i128> {
-        let product = gib as int * rate as int;
-        if product < i128::MIN as int || product > i128::MAX as int {
-            None
-        } else {
-            Some(product as i128)
-        }
-    }
-
     pub open spec fn classify_spec(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i128) -> Classification {
         if ev.recovery_point_id.is_none() || ev.kind.is_none() || ev.scope_id.is_none()
             || ev.dependent_resource_present.is_none() || ev.protection_or_retention_active.is_none() || ev.age_days.is_none()
@@ -140,8 +135,6 @@ verus! {
                 CheckId::ExpiredAmiArchive => ev.archive_expired.is_none(),
             }) {
             Classification::NotAssessed(NotAssessedReason::MissingEvidence)
-        } else if ev.rate_per_gib_month.is_none() {
-            Classification::NotAssessed(NotAssessedReason::MissingPrice)
         } else {
             let age = match ev.age_days { Some(value) => value, None => 0 };
             let gib = match ev.stored_gib { Some(value) => value, None => 0 };
@@ -170,11 +163,12 @@ verus! {
                         Classification::Excluded(ExclusionReason::DependencyPresent)
                     } else if ev.protection_or_retention_active == Some(true) {
                         Classification::Excluded(ExclusionReason::ProtectionOrRetentionActive)
+                    } else if ev.rate_currency.is_some()
+                        && ev.rate_currency != Some([b'U', b'S', b'D'])
+                    {
+                        Classification::NotAssessed(NotAssessedReason::UnknownCurrency)
                     } else {
-                        match checked_cost_spec(gib, rate) {
-                            Some(cost) => threshold_classification_spec(cost, threshold),
-                            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        }
+                        Classification::NotAssessed(NotAssessedReason::MissingPrice)
                     }
                 }
             }
@@ -227,9 +221,6 @@ pub fn classify(
     {
         return Classification::NotAssessed(NotAssessedReason::MissingEvidence);
     }
-    if ev.rate_per_gib_month.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingPrice);
-    }
     let age = match ev.age_days {
         Some(value) => value,
         None => 0,
@@ -281,10 +272,13 @@ pub fn classify(
     if ev.protection_or_retention_active == Some(true) {
         return Classification::Excluded(ExclusionReason::ProtectionOrRetentionActive);
     }
-    match gib.checked_mul(rate) {
-        Some(cost) => threshold_classification(cost, threshold),
-        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    if ev.rate_currency.is_some() && ev.rate_currency != Some([b'U', b'S', b'D']) {
+        return Classification::NotAssessed(NotAssessedReason::UnknownCurrency);
     }
+    // Backup has no authoritative price-source binding in the deployed inputs.
+    // A bare rate and caller-supplied currency cannot substantiate USD savings.
+    let _ = (gib, rate, threshold);
+    Classification::NotAssessed(NotAssessedReason::MissingPrice)
 }
 
 #[cfg(not(inventory_verus))]
@@ -434,8 +428,8 @@ fn priced_from_evidence(
 }
 
 /// Project a proven priced component through the existing public savings input.
-/// Rates and thresholds are in USD cents per GiB-month and cents respectively;
-/// the public savings amount is formatted as decimal USD.
+/// Rates must carry an explicit USD currency from the resolved-price source;
+/// thresholds are USD cents and the public amount is formatted as decimal USD.
 #[cfg(not(inventory_verus))]
 pub fn priced_recommendation<'a>(
     check: CheckId,
@@ -657,6 +651,7 @@ mod tests {
             stored_gib: Some(500),
             observed_days: Some(45),
             rate_per_gib_month: Some(25),
+            rate_currency: Some([b'U', b'S', b'D']),
         }
     }
     fn archive(id: u64) -> BackupEvidence {
@@ -667,6 +662,7 @@ mod tests {
             migration_completed: Some(false),
             archive_expired: Some(true),
             age_days: Some(91),
+            rate_currency: Some([b'U', b'S', b'D']),
             ..migration(id)
         }
     }
@@ -686,16 +682,22 @@ mod tests {
             && !p.remediation.is_empty()));
     }
     #[test]
-    fn migration_backup_and_ami_archive_are_isolated_and_priced_from_proven_gib() {
-        let m = assess(migration(1), THRESHOLD, LOOKBACK);
-        assert_eq!(priced_component(&m.temporary_migration_backup), Some(12500));
-        assert!(matches!(m.expired_ami_archive, Finding::NoMatch { .. }));
-        let a = assess(archive(2), THRESHOLD, LOOKBACK);
-        assert_eq!(priced_component(&a.expired_ami_archive), Some(12500));
-        assert!(matches!(
-            a.temporary_migration_backup,
-            Finding::NoMatch { .. }
-        ));
+    fn backup_rates_without_authoritative_price_binding_remain_unpriced() {
+        for (check, evidence) in [
+            (CheckId::TemporaryMigrationBackup, migration(1)),
+            (CheckId::ExpiredAmiArchive, archive(2)),
+        ] {
+            let finding = match check {
+                CheckId::TemporaryMigrationBackup =>
+                    assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup,
+                CheckId::ExpiredAmiArchive => assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive,
+            };
+            assert!(matches!(finding, Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }));
+            assert_eq!(priced_component(&finding), None);
+        }
     }
     #[test]
     fn near_misses_are_not_matched() {
@@ -807,6 +809,24 @@ mod tests {
         ));
     }
     #[test]
+    fn non_usd_rate_currency_is_unknown_and_unpriced() {
+        for (check, mut evidence) in [
+            (CheckId::TemporaryMigrationBackup, migration(45)),
+            (CheckId::ExpiredAmiArchive, archive(46)),
+        ] {
+            evidence.rate_currency = Some([b'E', b'U', b'R']);
+            let finding = match check {
+                CheckId::TemporaryMigrationBackup => assess(evidence, THRESHOLD, LOOKBACK).temporary_migration_backup,
+                CheckId::ExpiredAmiArchive => assess(evidence, THRESHOLD, LOOKBACK).expired_ami_archive,
+            };
+            assert!(matches!(finding, Finding::Unknown {
+                reason: NotAssessedReason::UnknownCurrency,
+                ..
+            }));
+            assert_eq!(priced_component(&finding), None);
+        }
+    }
+    #[test]
     fn negative_rate_is_invalid_not_below_threshold() {
         let mut ev = archive(44);
         ev.rate_per_gib_month = Some(-1);
@@ -886,24 +906,20 @@ mod tests {
             at_cost_threshold.rate_per_gib_month = Some(25);
             assert_eq!(
                 classify(check, at_cost_threshold, THRESHOLD, LOOKBACK),
-                Classification::Priced {
-                    monthly_savings: 100
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingPrice)
             );
             let mut below_cost_threshold = valid;
             below_cost_threshold.stored_gib = Some(99);
             below_cost_threshold.rate_per_gib_month = Some(1);
             assert_eq!(
                 classify(check, below_cost_threshold, THRESHOLD, LOOKBACK),
-                Classification::BelowThreshold { monthly_cost: 99 }
+                Classification::NotAssessed(NotAssessedReason::MissingPrice)
             );
             let mut at_age_threshold = valid;
             at_age_threshold.age_days = Some(policy.age_threshold_days);
             assert_eq!(
                 classify(check, at_age_threshold, THRESHOLD, LOOKBACK),
-                Classification::Priced {
-                    monthly_savings: 12500
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingPrice)
             );
             let mut below_age_threshold = valid;
             below_age_threshold.age_days = Some(policy.age_threshold_days - 1);
@@ -917,19 +933,19 @@ mod tests {
         e.rate_per_gib_month = Some(2);
         assert_eq!(
             classify(CheckId::ExpiredAmiArchive, e, 1, LOOKBACK),
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+            Classification::NotAssessed(NotAssessedReason::MissingPrice)
         );
         e = migration(9);
         e.stored_gib = Some(i128::MAX);
         e.rate_per_gib_month = Some(2);
         assert_eq!(
             classify(CheckId::TemporaryMigrationBackup, e, 1, LOOKBACK),
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+            Classification::NotAssessed(NotAssessedReason::MissingPrice)
         );
         assert!(matches!(
             assess(e, 1, LOOKBACK).temporary_migration_backup,
             Finding::Unknown {
-                reason: NotAssessedReason::ArithmeticOverflow,
+                reason: NotAssessedReason::MissingPrice,
                 ..
             }
         ));
@@ -948,14 +964,18 @@ mod tests {
                 CheckId::TemporaryMigrationBackup => assessment.temporary_migration_backup,
                 CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
             };
-            assert_eq!(priced_component(&finding), Some(12500));
+            assert_eq!(priced_component(&finding), None);
+            assert!(matches!(finding, Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }));
             assert_eq!(
                 assessment
                     .all()
                     .iter()
                     .filter(|finding| priced_component(finding).is_some())
                     .count(),
-                1
+                0
             );
         }
     }
@@ -984,12 +1004,17 @@ mod tests {
                 CheckId::TemporaryMigrationBackup => recovered.temporary_migration_backup,
                 CheckId::ExpiredAmiArchive => recovered.expired_ami_archive,
             };
-            assert_eq!(priced_component(&recovered_finding), Some(12_500));
+            assert_eq!(priced_component(&recovered_finding), None);
+            assert!(matches!(recovered_finding, Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }));
         }
     }
 
     fn evidence_with_price(mut evidence: BackupEvidence) -> BackupEvidence {
         evidence.rate_per_gib_month = Some(25);
+        evidence.rate_currency = Some([b'U', b'S', b'D']);
         evidence
     }
 
@@ -1000,6 +1025,7 @@ mod tests {
                 archive(93),
                 BackupEvidence {
                     stored_gib: Some(499),
+                    rate_currency: Some([b'U', b'S', b'D']),
                     ..archive(93)
                 },
                 Some(93),
@@ -1057,7 +1083,10 @@ mod tests {
         assert!(
             results
                 .iter()
-                .all(|a| priced_component(&a.expired_ami_archive) == Some(12500))
+                .all(|a| matches!(a.expired_ami_archive, Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }))
         );
         assert!(
             results

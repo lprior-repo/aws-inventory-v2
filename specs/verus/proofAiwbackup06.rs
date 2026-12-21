@@ -28,6 +28,7 @@ pub fn migration(id: u64, scope: u64) -> (ev: BackupEvidence)
         stored_gib: Some(500),
         observed_days: Some(45),
         rate_per_gib_month: Some(25),
+        rate_currency: Some([b'U', b'S', b'D']),
     }
 }
 
@@ -53,22 +54,23 @@ pub fn archive(id: u64, scope: u64) -> (ev: BackupEvidence)
         stored_gib: Some(500),
         observed_days: Some(45),
         rate_per_gib_month: Some(25),
+        rate_currency: Some([b'U', b'S', b'D']),
     }
 }
 
 fn witness_temporary_migration_backup() {
     let ev = migration(11, 7);
-    assert(classify(CheckId::TemporaryMigrationBackup, ev, 100, 30) == Classification::Priced {
-        monthly_savings: 12500,
-    });
+    assert(classify(CheckId::TemporaryMigrationBackup, ev, 100, 30) == Classification::NotAssessed(
+        NotAssessedReason::MissingPrice,
+    ));
     assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::NotEligible);
 }
 
 fn witness_expired_ami_archive() {
     let ev = archive(22, 7);
-    assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::Priced {
-        monthly_savings: 12500,
-    });
+    assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::NotAssessed(
+        NotAssessedReason::MissingPrice,
+    ));
     assert(classify(CheckId::TemporaryMigrationBackup, ev, 100, 30) == Classification::NotEligible);
 }
 
@@ -89,6 +91,13 @@ fn witness_missing_dependency_scope_is_unknown() {
     ));
 }
 
+fn witness_non_usd_rate_is_unknown() {
+    let ev = BackupEvidence { rate_currency: Some([b'E', b'U', b'R']), ..archive(34, 7) };
+    assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::NotAssessed(
+        NotAssessedReason::UnknownCurrency,
+    ));
+}
+
 fn witness_missing_price_is_distinct_from_missing_evidence() {
     let ev = BackupEvidence { rate_per_gib_month: None, ..archive(33, 7) };
     assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::NotAssessed(
@@ -96,9 +105,9 @@ fn witness_missing_price_is_distinct_from_missing_evidence() {
     ));
     assert(ev.recovery_point_id == Some(33) && ev.scope_id == Some(7));
     let recovered = BackupEvidence { rate_per_gib_month: Some(25), ..ev };
-    assert(classify(CheckId::ExpiredAmiArchive, recovered, 100, 30) == Classification::Priced {
-        monthly_savings: 12500,
-    });
+    assert(classify(CheckId::ExpiredAmiArchive, recovered, 100, 30) == Classification::NotAssessed(
+        NotAssessedReason::MissingPrice,
+    ));
 }
 
 fn witness_live_dependency_blocks_pricing() {
@@ -136,7 +145,7 @@ fn witness_overflow_is_unknown() {
         ..archive(50, 7)
     };
     assert(classify(CheckId::ExpiredAmiArchive, ev, 100, 30) == Classification::NotAssessed(
-        NotAssessedReason::ArithmeticOverflow,
+        NotAssessedReason::MissingPrice,
     ));
 }
 

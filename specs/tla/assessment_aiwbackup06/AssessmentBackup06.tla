@@ -9,7 +9,7 @@ ASSUME Scenario \in Scenarios
 Checks == {"temporary-migration-backup", "expired-ami-archive"}
 Kinds == {"ebs-snapshot", "ami-archive"}
 Outcomes == {"priced", "below-threshold", "not-assessed", "not-eligible", "excluded-dependency", "excluded-protection"}
-ReasonDomain == {"missing-evidence", "missing-price", "insufficient-lookback", "invalid-quantity", "invalid-rate", "invalid-price", "none"}
+ReasonDomain == {"missing-evidence", "missing-price", "insufficient-lookback", "invalid-quantity", "invalid-rate", "none"}
 Missing == -1
 Lookback == 30
 Threshold == 100
@@ -66,46 +66,43 @@ MissingEvidence(c, e) == e.point = Missing \/ e.scope = Missing
                        \/ e.kind = Missing
                        \/ (c = "temporary-migration-backup" /\ (~e.migration \in BoolEvidenceDomain \/ ~e.completed \in BoolEvidenceDomain))
                        \/ (c = "expired-ami-archive" /\ ~e.expired \in BoolEvidenceDomain)
-MissingPrice(c, e) == e.rate = Missing
+\* This model has no price-source provenance binding; the numeric rate is only
+\* a bare observation and cannot substantiate a published currency amount.
+MissingPrice(c, e) == TRUE
 Cost(e) == e.gib * e.rate
 \* Bounded TLC abstraction: quantities and costs stay inside TLC's native
 \* number range; the genuine i128 overflow path is proved natively in
 \* Verus/Kani, not here.
-ValidPrice(e) == e.gib >= 0 /\ e.rate >= 0 /\ e.gib <= 100000 /\ e.rate <= 100000 /\ Cost(e) <= 1000000000
+ValidPrice(e) == e.gib >= 0 /\ e.rate >= 0
 AssessmentReason(c, e) ==
     IF ~Common(e) \/ MissingEvidence(c, e)
     THEN "missing-evidence"
-    ELSE IF MissingPrice(c, e)
-    THEN "missing-price"
-    ELSE IF e.days < 0 \/ e.age < 0
+    ELSE IF e.days < 0 \/ e.age < 0 \/ e.gib < 0
     THEN "invalid-quantity"
+    ELSE IF e.rate < -1
+    THEN "invalid-rate"
     ELSE IF e.days < Lookback /\ e.days < RequiredLookback(c)
     THEN "insufficient-lookback"
     ELSE IF e.kind # CheckKind(c) \/ e.age < AgeThreshold(c) \/ ~RequiredSignal(c, e)
     THEN "none"
     ELSE IF e.dependent \/ e.protection
     THEN "none"
-    ELSE IF e.gib < 0
-    THEN "invalid-quantity"
-    ELSE IF e.rate < 0
-    THEN "invalid-rate"
-    ELSE IF e.gib > 100000 \/ e.rate > 100000 \/ Cost(e) > 1000000000
-    THEN "invalid-price"
+    ELSE IF MissingPrice(c, e)
+    THEN "missing-price"
     ELSE "none"
 ThresholdClass(cost) == IF cost > 0 /\ cost >= Threshold THEN "priced" ELSE "below-threshold"
 Classify(c, e) ==
     IF ~Common(e) \/ MissingEvidence(c, e)
     THEN "not-assessed"
-    ELSE IF MissingPrice(c, e) THEN "not-assessed"
-    ELSE IF e.days < 0 THEN "not-assessed"
+    ELSE IF e.days < 0 \/ e.age < 0 \/ e.gib < 0 THEN "not-assessed"
+    ELSE IF e.rate < 0 THEN "not-assessed"
     ELSE IF e.days < Lookback /\
          e.days < RequiredLookback(c) THEN "not-assessed"
-    ELSE IF e.age < 0 THEN "not-assessed"
     ELSE IF e.kind # CheckKind(c) \/ e.age < AgeThreshold(c) \/ ~RequiredSignal(c,e)
          THEN "not-eligible"
     ELSE IF e.dependent THEN "excluded-dependency"
     ELSE IF e.protection THEN "excluded-protection"
-    ELSE IF ~ValidPrice(e) THEN "not-assessed"
+    ELSE IF MissingPrice(c, e) THEN "not-assessed"
     ELSE ThresholdClass(Cost(e))
 Finding(c,e) == [id |-> c, subject |-> e.point, scope |-> e.scope,
                  outcome |-> Classify(c,e), reason |-> AssessmentReason(c,e),
@@ -135,19 +132,24 @@ CallLimit == Len(Calls)
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+\* The consumer has no authoritative price-source binding; no row can be priced.
+ConsumerRows(c, e) == <<>>
+ConsumerPublicationDomain == {<<>>}
 \* Sentinel type consistency: numeric fields use Absent (-1) as the "no
 \* evidence" tag; Boolean evidence fields use the BoolEvidenceDomain tri-state
 \* defined below instead of mixing FALSE with a numeric sentinel.
 Absent == -1
 NoResult == [id |-> "none", subject |-> Absent, scope |-> Absent, outcome |-> "not-assessed", reason |-> "missing-evidence", savings |-> 0]
 Init == /\ phase = "ready" /\ call = 1 /\ public_result = NoResult
-        /\ consumer_result = NoResult /\ history = <<>> /\ publication = <<>>
+          /\ consumer_result = <<>> /\ history = <<>> /\ publication = <<>>
 Evaluate ==
     /\ phase = "ready" /\ call \in 1..CallLimit
     /\ LET c == Calls[call] f == Finding(c.check, c.evidence)
-       IN /\ public_result' = f /\ consumer_result' = f
+       IN /\ public_result' = f
+          /\ consumer_result' = ConsumerRows(c.check, c.evidence)
           /\ history' = Append(history, f)
-          /\ publication' = IF f.outcome = "priced" THEN <<f.savings>> ELSE <<>>
+          /\ publication' = consumer_result'
     /\ IF call < CallLimit THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
 Terminal == /\ phase = "done" /\ UNCHANGED vars
@@ -155,19 +157,22 @@ Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ phase \in {"ready", "done"} /\ call \in 1..CallLimit
-          /\ history \in Seq({[id |-> c, subject |-> s, scope |-> q, outcome |-> o, reason |-> r, savings |-> n] : c \in Checks, s \in {1, Absent}, q \in {7, Absent}, o \in Outcomes, r \in ReasonDomain, n \in 0..12500})
+          /\ history \in Seq({[id |-> c, subject |-> s, scope |-> q, outcome |-> o, reason |-> r, savings |-> n] : c \in Checks, s \in {1, Absent}, q \in {7, Absent}, o \in Outcomes, r \in ReasonDomain, n \in 0..10000200001})
           /\ Len(history) <= CallLimit
-          /\ publication \in {<<>>, <<100>>, <<12500>>}
-Isolation == /\ Classify("temporary-migration-backup", Migration) = "priced"
+          /\ consumer_result \in ConsumerPublicationDomain
+          /\ publication \in ConsumerPublicationDomain
+Isolation == /\ Classify("temporary-migration-backup", Migration) = "not-assessed"
              /\ Classify("expired-ami-archive", Migration) = "not-eligible"
-             /\ Classify("expired-ami-archive", Archive) = "priced"
+             /\ Classify("expired-ami-archive", Archive) = "not-assessed"
              /\ Classify("temporary-migration-backup", Archive) = "not-eligible"
              /\ Classify("temporary-migration-backup", MigrationWrongPurpose) = "not-eligible"
              /\ Classify("temporary-migration-backup", MigrationIncomplete) = "not-eligible"
              /\ Classify("expired-ami-archive", ArchiveNotExpired) = "not-eligible"
-ThresholdEitherSide == /\ Classify("expired-ami-archive", AtThreshold) = "priced"
-                      /\ Classify("expired-ami-archive", BelowThreshold) = "below-threshold"
+ThresholdEitherSide == /\ ThresholdClass(Cost(AtThreshold)) = "priced"
+                      /\ ThresholdClass(Cost(BelowThreshold)) = "below-threshold"
                       /\ Cost(AtThreshold) = Threshold /\ Cost(BelowThreshold) = Threshold - 1
+                      /\ Classify("expired-ami-archive", AtThreshold) = "not-assessed"
+                      /\ Classify("expired-ami-archive", BelowThreshold) = "not-assessed"
 UnknownAndExclusionNoSavings == /\ Classify("expired-ami-archive", MissingInterval) = "not-assessed"
                                  /\ Classify("expired-ami-archive", MissingRate) = "not-assessed"
                                  /\ Classify("expired-ami-archive", ShortInterval) = "not-assessed"
@@ -195,34 +200,42 @@ UnknownAndExclusionNoSavings == /\ Classify("expired-ami-archive", MissingInterv
                                  /\ Classify("expired-ami-archive", ExcessiveRate) = "not-assessed"
                                  /\ Classify("expired-ami-archive", ExcessiveQuantity) = "not-assessed"
                                  /\ Classify("expired-ami-archive", ExcessiveCost) = "not-assessed"
-                                 /\ Finding("expired-ami-archive", ExcessiveCost).reason = "invalid-price"
-                                 /\ Finding("expired-ami-archive", ExcessiveRate).reason = "invalid-price"
-                                 /\ Finding("expired-ami-archive", ExcessiveQuantity).reason = "invalid-price"
-                                 /\ Finding("expired-ami-archive", ExcessiveCost).reason = "invalid-price"
+                                 /\ Finding("expired-ami-archive", ExcessiveRate).reason = "missing-price"
+                                 /\ Finding("expired-ami-archive", ExcessiveQuantity).reason = "missing-price"
+                                 /\ Finding("expired-ami-archive", ExcessiveCost).reason = "missing-price"
+                                 /\ Finding("expired-ami-archive", ExcessiveRate).savings = 0
+                                 /\ Finding("expired-ami-archive", ExcessiveQuantity).savings = 0
+                                 /\ Finding("expired-ami-archive", ExcessiveCost).savings = 0
                                  /\ Finding("expired-ami-archive", MissingScope).savings = 0
                                  /\ Finding("expired-ami-archive", MissingScope).subject = 1
                                  /\ Finding("expired-ami-archive", MissingScope).scope = Absent
                                  /\ Finding("expired-ami-archive", MissingScope).reason = "missing-evidence"
                                  /\ Finding("expired-ami-archive", LiveDependent).savings = 0
+LastEvaluatedCall == IF phase = "ready" THEN call - 1 ELSE call
 HistoryMatchesCalls == /\ (phase = "ready" => Len(history) = call - 1)
                       /\ (phase = "done" => Len(history) = call)
                       /\ \A i \in 1..Len(history) : history[i] = Finding(Calls[i].check, Calls[i].evidence)
                       /\ (Len(history) = 0 => public_result = NoResult)
                       /\ (Len(history) > 0 => public_result = history[Len(history)])
-ConsumerBoundaryMatchesPublic == /\ consumer_result = public_result
-                                 /\ \A i \in 1..Len(history) :
-                                      PricedComponent(history[i]) = IF history[i].outcome = "priced" THEN history[i].savings ELSE 0
-NoUnverifiedPublication == /\ (public_result.outcome \in {"not-assessed", "not-eligible", "excluded-dependency", "excluded-protection", "below-threshold"} => publication = <<>>)
-                             /\ (public_result.outcome = "priced" => publication = <<public_result.savings>>)
-                             /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+ConsumerBoundaryMatchesPublic ==
+    /\ (Len(history) = 0 => consumer_result = <<>> /\ publication = <<>>)
+    /\ (Len(history) > 0 =>
+        consumer_result = ConsumerRows(Calls[Len(history)].check, Calls[Len(history)].evidence)
+        /\ publication = consumer_result)
+NoUnverifiedPublication ==
+    /\ consumer_result = <<>>
+    /\ publication = <<>>
 HappyWitness == Scenario = "happy" /\ phase = "done" /\ Len(history) = 2
                 /\ history[1] = Finding("temporary-migration-backup", Migration)
-                /\ history[1].outcome = "priced" /\ history[1].savings = 12500
+                /\ history[1].outcome = "not-assessed" /\ history[1].reason = "missing-price"
+                /\ history[1].savings = 0
                 /\ history[2] = Finding("expired-ami-archive", Archive)
-                /\ history[2].outcome = "priced" /\ history[2].savings = 12500
+                /\ history[2].outcome = "not-assessed" /\ history[2].reason = "missing-price"
+                /\ history[2].savings = 0 /\ publication = <<>>
 FailureWitness == Scenario = "failure" /\ phase = "done" /\ Len(history) = Len(FailureCalls)
                   /\ history[1] = Finding("expired-ami-archive", Archive)
-                  /\ history[1].outcome = "priced" /\ history[1].reason = "none"
+                  /\ history[1].outcome = "not-assessed" /\ history[1].reason = "missing-price"
+                  /\ history[1].savings = 0
                   /\ history[2] = Finding("expired-ami-archive", MissingInterval)
                   /\ history[2].outcome = "not-assessed" /\ history[2].reason = "missing-evidence"
                   /\ history[2].savings = 0
@@ -239,16 +252,16 @@ FailureWitness == Scenario = "failure" /\ phase = "done" /\ Len(history) = Len(F
                   /\ history[6].outcome = "not-assessed" /\ history[6].reason = "invalid-quantity"
                   /\ history[6].savings = 0
                   /\ history[7] = Finding("expired-ami-archive", ExcessiveRate)
-                  /\ history[7].outcome = "not-assessed" /\ history[7].reason = "invalid-price"
+                  /\ history[7].outcome = "not-assessed" /\ history[7].reason = "missing-price"
                   /\ history[7].savings = 0
                   /\ history[8] = Finding("expired-ami-archive", ExcessiveQuantity)
-                  /\ history[8].outcome = "not-assessed" /\ history[8].reason = "invalid-price"
+                  /\ history[8].outcome = "not-assessed" /\ history[8].reason = "missing-price"
                   /\ history[8].savings = 0
                   /\ history[9] = Finding("expired-ami-archive", ExcessiveCost)
-                  /\ history[9].outcome = "not-assessed" /\ history[9].reason = "invalid-price"
+                  /\ history[9].outcome = "not-assessed" /\ history[9].reason = "missing-price"
                   /\ history[9].savings = 0
                   /\ history[10] = Finding("expired-ami-archive", Archive)
-                  /\ history[10].outcome = "priced" /\ history[10].reason = "none"
+                  /\ history[10].outcome = "not-assessed" /\ history[10].reason = "missing-price"
                   /\ history[10].savings = history[1].savings
                   /\ history[11] = Finding("expired-ami-archive", MissingSubject)
                   /\ history[11].outcome = "not-assessed" /\ history[11].reason = "missing-evidence"
@@ -259,9 +272,11 @@ FailureWitness == Scenario = "failure" /\ phase = "done" /\ Len(history) = Len(F
                   /\ history[12].subject = 1 /\ history[12].scope = Absent
 EdgeWitness == Scenario = "edge" /\ phase = "done" /\ Len(history) = Len(EdgeCalls)
                /\ history[1] = Finding("expired-ami-archive", AtThreshold)
-               /\ history[1].outcome = "priced" /\ history[1].savings = 100
+               /\ history[1].outcome = "not-assessed" /\ history[1].reason = "missing-price"
+               /\ history[1].savings = 0
                /\ history[2] = Finding("expired-ami-archive", BelowThreshold)
-               /\ history[2].outcome = "below-threshold" /\ history[2].savings = 0
+               /\ history[2].outcome = "not-assessed" /\ history[2].reason = "missing-price"
+               /\ history[2].savings = 0
                /\ history[3] = Finding("expired-ami-archive", LiveDependent)
                /\ history[3].outcome = "excluded-dependency" /\ history[3].savings = 0
                /\ history[4] = Finding("expired-ami-archive", ProtectedArchive)
