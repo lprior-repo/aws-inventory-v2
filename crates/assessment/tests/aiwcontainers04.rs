@@ -612,16 +612,16 @@ fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<
         rates: indexed_rates(index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
         policy: ContainerPolicy::default_policy(),
     };
-    let finding = safe.findings().next().ok_or("projected finding missing")?;
+    let finding = view.findings().next().ok_or("projected finding missing")?;
     let bound = BoundObservation {
         observation,
         finding,
     };
     let queries = QueryFixture::new()?;
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
-    let projection = assess_to_report(&safe, &[bound], index, queries.extended_support_query(at))?;
+    let projection = assess_to_report(&view, &[bound], index, queries.extended_support_query(at))?;
     let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
-    Ok(encode_savings_csv(&inputs)?)
+    Ok(encode_savings_csv(&view, &safe, &inputs)?)
 }
 
 /// The typed policy result for the valid cluster observation: 100 proven hours
@@ -746,7 +746,7 @@ fn assert_valid_rejected_recovery(
         current_csv(valid_item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n")
     );
-    let (finding, report_amount) = current_finding(valid_item, &index)?;
+    let (_finding, report_amount) = current_finding(valid_item, &index)?;
     ensure_eq!(report_amount.as_deref(), Some("200.00"));
     let (priced_amount, _, report_micros) = actual_usd_amount(valid_item, &index, at)?;
     ensure_eq!(priced_amount.currency(), Currency::USD);
@@ -777,7 +777,8 @@ fn assert_valid_rejected_recovery(
     let rejected_index = missing_index.as_ref().unwrap_or(&index);
     let (rejected_finding, rejected_amount) = current_finding(rejected_item, rejected_index)?;
     ensure!(rejected_amount.is_none());
-    let rejected_view = current_view(&rejected_finding, &resource_key(rejected_item)?)?;
+    let rejected_key = resource_key(rejected_item)?;
+    let rejected_view = current_view(&rejected_finding, &rejected_key)?;
     let rejected_recommendation = recommendation_for(&rejected_view, rejected_item, None)?;
     ensure_eq!(
         rejected_recommendation.evidence_reference(),
@@ -856,10 +857,10 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
     let safe = safe_report(&view, true)?;
     let bound = BoundObservation {
         observation: profile,
-        finding: safe.findings().next().ok_or("hygiene finding missing")?,
+        finding: view.findings().next().ok_or("hygiene finding missing")?,
     };
     let projection = assess_to_report(
-        &safe,
+        &view,
         &[bound],
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
@@ -874,7 +875,7 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
         None
     );
     ensure_eq!(
-        encode_savings_csv(&inputs)?,
+        encode_savings_csv(&view, &safe, &inputs)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
@@ -910,13 +911,13 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             ensure_eq!(report.total_savings, 0);
             let bound = BoundObservation {
                 observation,
-                finding: seed_safe
+                finding: seed_view
                     .findings()
                     .next()
                     .ok_or("seed hygiene finding missing")?,
             };
             let projection = assess_to_report(
-                &seed_safe,
+                &seed_view,
                 &[bound],
                 &index,
                 queries.extended_support_query(at),
@@ -924,7 +925,10 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             ensure!(projection.assessment.items.is_empty());
             let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
             ensure!(inputs.is_empty());
-            ensure_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
+            ensure_eq!(
+                encode_savings_csv(&seed_view, &seed_safe, &inputs)?.as_str(),
+                SAVINGS_CSV_HEADER
+            );
             continue;
         }
 
@@ -943,10 +947,10 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
         let safe = safe_report(&view, true)?;
         let bound = BoundObservation {
             observation,
-            finding: safe.findings().next().ok_or("hygiene finding missing")?,
+            finding: view.findings().next().ok_or("hygiene finding missing")?,
         };
         let projection = assess_to_report(
-            &safe,
+            &view,
             &[bound, bound],
             &index,
             queries.extended_support_query(at),
@@ -981,7 +985,7 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             None
         );
         ensure_eq!(
-            encode_savings_csv(&inputs)?,
+            encode_savings_csv(&view, &safe, &inputs)?,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
     }
@@ -1000,7 +1004,16 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     ensure_eq!(valid_report.total_savings, 0);
     let (hygiene_finding, amount) = current_finding(hygiene, &index)?;
     ensure!(amount.is_none());
-    ensure_eq!(hygiene_finding.amount_basis(), AmountBasis::Absent);
+    let hygiene_key = resource_key(hygiene)?;
+    let hygiene_view = current_view(&hygiene_finding, &hygiene_key)?;
+    ensure_eq!(
+        hygiene_view
+            .findings()
+            .next()
+            .ok_or("hygiene finding missing")?
+            .amount_basis(),
+        AmountBasis::Absent
+    );
     ensure_eq!(
         current_csv(hygiene, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -1039,23 +1052,20 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     };
     let rejected_bound = BoundObservation {
         observation: rejected_observation,
-        finding: rejected_safe
-            .findings()
-            .next()
-            .ok_or("scope finding missing")?,
+        finding: view.findings().next().ok_or("scope finding missing")?,
     };
     let rejected_projection = assess_to_report(
-        &rejected_safe,
+        &view,
         &[rejected_bound],
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
     ensure!(matches!(
         assess_to_report(
-            &rejected_safe,
+            &view,
             &[BoundObservation {
                 observation: valid,
-                finding: rejected_safe
+                finding: view
                     .findings()
                     .next()
                     .ok_or("incomplete-scope finding missing")?,
@@ -1066,14 +1076,12 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         ),
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
-    let hygiene_view = current_view(&hygiene_finding, &resource_key(hygiene)?)?;
-    let hygiene_safe = safe_report(&hygiene_view, true)?;
     ensure!(matches!(
         assess_to_report(
-            &hygiene_safe,
+            &hygiene_view,
             &[BoundObservation {
                 observation: incomplete,
-                finding: hygiene_safe
+                finding: hygiene_view
                     .findings()
                     .next()
                     .ok_or("hygiene finding missing")?,
@@ -1094,7 +1102,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         None
     );
     ensure_eq!(
-        encode_savings_csv(&rejected_inputs)?,
+        encode_savings_csv(&view, &rejected_safe, &rejected_inputs)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
@@ -1121,7 +1129,8 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
             fixture_price_index_override(CheckId::ExtendedSupportPremium, unit, currency)?.0;
         let observation = cluster_observation(Some(100), *b"123456789012");
         let report =
-            assess_with_price_index(&[observation], &index, fixture.extended_support_query(at))?;
+            assess_with_price_index(&[observation], &index, fixture.extended_support_query(at))
+                .map_err(|reason| format!("{reason:?}"))?;
         ensure_eq!(report.items.len(), 1);
         let item = report.items.first().ok_or("missing-rate item missing")?;
         ensure_eq!(
@@ -1146,8 +1155,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     let (finding, _) = current_finding(item, &index)?;
     let key = resource_key(item)?;
     let view = current_view(&finding, &key)?;
-    let safe = safe_report(&view, true)?;
-    let finding = safe.findings().next().ok_or("projected finding missing")?;
+    let finding = view.findings().next().ok_or("projected finding missing")?;
     let observation = Observation {
         check: item.check,
         evidence: item.evidence,
@@ -1172,11 +1180,11 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     ));
     let mut wrong_currency_bridge = queries.extended_support_query(at);
     wrong_currency_bridge.currency = Currency::EUR;
-    ensure!(assess_to_report(&safe, &[bound], &index, wrong_currency_bridge).is_err());
+    ensure!(assess_to_report(&view, &[bound], &index, wrong_currency_bridge).is_err());
 
     let stale_query = queries.extended_support_query(PriceInstant::parse("2026-02-28T23:59:59Z")?);
     ensure!(matches!(
-        assess_to_report(&safe, &[bound], &index, stale_query),
+        assess_to_report(&view, &[bound], &index, stale_query),
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
 
@@ -1202,17 +1210,16 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         )?,
     )?;
     let wrong_period_view = current_view(&wrong_period_finding, &key)?;
-    let wrong_period_safe = safe_report(&wrong_period_view, true)?;
     let wrong_period_bound = BoundObservation {
         observation,
-        finding: wrong_period_safe
+        finding: wrong_period_view
             .findings()
             .next()
             .ok_or("wrong-period finding missing")?,
     };
     ensure!(matches!(
         assess_to_report(
-            &wrong_period_safe,
+            &wrong_period_view,
             &[wrong_period_bound],
             &index,
             queries.extended_support_query(at),
@@ -1223,14 +1230,13 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         fixture_price_index_override(CheckId::ExtendedSupportPremium, None, Some("EUR"))?;
     let foreign = current_finding(item, &foreign_index)?.0;
     let foreign_view = current_view(&foreign, &key)?;
-    let foreign_safe = safe_report(&foreign_view, true)?;
-    let foreign_finding = foreign_safe
+    let foreign_finding = foreign_view
         .findings()
         .next()
         .ok_or("foreign finding missing")?;
     ensure!(
         assess_to_report(
-            &foreign_safe,
+            &foreign_view,
             &[BoundObservation {
                 observation,
                 finding: foreign_finding
@@ -1277,10 +1283,10 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     let safe = safe_report(&view, true)?;
     let bound = BoundObservation {
         observation: active,
-        finding: safe.findings().next().ok_or("profile finding missing")?,
+        finding: view.findings().next().ok_or("profile finding missing")?,
     };
     let projection = assess_to_report(
-        &safe,
+        &view,
         &[bound],
         &index,
         QueryFixture::new()?.extended_support_query(at),
@@ -1289,7 +1295,10 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     ensure_eq!(projection.assessment.total_savings, 0);
     let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
     ensure!(inputs.is_empty());
-    ensure_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
+    ensure_eq!(
+        encode_savings_csv(&view, &safe, &inputs)?.as_str(),
+        SAVINGS_CSV_HEADER
+    );
     Ok(())
 }
 
