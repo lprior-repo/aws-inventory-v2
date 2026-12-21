@@ -303,3 +303,79 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles() -> Res
         Ok(())
     })
 }
+
+proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA10_0024),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn public_enrollment_ids_gate_report_without_stale_charges(id in 0_u16..256) {
+        let (accepted_json, adverse_json, recovered_json, accepted_id, unknown_id) = with_fixture(|fixture| {
+            let view = ViewBuilder::new().finish();
+            let as_of = CalendarDate::from_calendar_date(2027, time::Month::January, 2)?;
+            let lifecycle = major_fee_lifecycle_with_minor_upgrade("5.7.44-RDS.20240208.R2")?;
+            let start = instant("2029-06-30T23:00:00Z")?;
+            let end = instant(SUPPORT_EXCLUSIVE_END)?;
+            let usage_window = SupportUsageWindow::new(start, end)?;
+            let tier = fixture.windows.get(1).ok_or("missing third tier")?;
+            let deployed = deployment_ref(
+                fixture.deployment.resource(), fixture.deployment.engine(), fixture.deployment.version(),
+            ).map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
+            let segments = [SupportUsageSegment::new(
+                &deployed, start, end, vcpu_hours("1")?, tier, "usage:property",
+            )?];
+            let accepted_id = format!("support:property:{id}");
+            let accepted_enrollment = SupportEnrollment::new(
+                &deployed, EnrollmentState::Enrolled, &accepted_id,
+            )?;
+            let accepted = public_report(
+                &fixture, &deployed, accepted_enrollment, &lifecycle, &segments, usage_window, as_of,
+            )?;
+            let accepted_json: serde_json::Value = serde_json::from_str(
+                &encode_with_rds_support(&view, &accepted)?,
+            )?;
+
+            let unknown_id = format!("support:unknown:{id}");
+            let unknown_enrollment = SupportEnrollment::new(
+                &deployed, EnrollmentState::Unknown, &unknown_id,
+            )?;
+            let adverse = public_report(
+                &fixture, &deployed, unknown_enrollment, &lifecycle, &segments, usage_window, as_of,
+            )?;
+            let adverse_json: serde_json::Value = serde_json::from_str(
+                &encode_with_rds_support(&view, &adverse)?,
+            )?;
+
+            let recovered = public_report(
+                &fixture, &deployed, accepted_enrollment, &lifecycle, &segments, usage_window, as_of,
+            )?;
+            let recovered_json: serde_json::Value = serde_json::from_str(
+                &encode_with_rds_support(&view, &recovered)?,
+            )?;
+            Ok((accepted_json, adverse_json, recovered_json, accepted_id, unknown_id))
+        }).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(accepted_json["rds_extended_support"]["status"], "charged");
+        let charges = accepted_json["rds_extended_support"]["charges"]
+            .as_array().ok_or("charged policy omitted its charge array")?;
+        prop_assert!(!charges.is_empty());
+        for charge in charges {
+            prop_assert_eq!(charge["enrollment_source"], accepted_id.as_str());
+        }
+
+        // Independent policy oracle: unknown enrollment is conditional regardless of valid pricing evidence.
+        prop_assert_eq!(adverse_json["rds_extended_support"]["status"], "conditional");
+        prop_assert_eq!(adverse_json["rds_extended_support"]["reason"], "enrollment_unknown");
+        prop_assert_eq!(adverse_json["rds_extended_support"]["enrollment_source"], unknown_id.as_str());
+        prop_assert!(adverse_json["rds_extended_support"].get("total").is_none());
+        prop_assert!(adverse_json["rds_extended_support"].get("charges").is_none());
+
+        prop_assert_eq!(recovered_json["rds_extended_support"]["status"], "charged");
+        prop_assert_eq!(
+            &recovered_json["rds_extended_support"]["charges"],
+            &accepted_json["rds_extended_support"]["charges"],
+        );
+    }
+}

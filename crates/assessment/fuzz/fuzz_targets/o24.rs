@@ -249,6 +249,33 @@ fn assert_report_codec(data: &[u8]) {
     assert_eq!(value["rds_extended_support"]["milestones"].as_array().map(Vec::len), Some(2));
     assert_eq!(value["rds_extended_support"]["milestones"][0]["source"], "fuzz:minor-support-end");
     assert_eq!(value["rds_extended_support"]["milestones"][1]["source"], "fuzz:minor-upgrade");
+
+    let Ok(unknown_enrollment) = SupportEnrollment::new(
+        &deployment, EnrollmentState::Unknown, "fuzz:unknown-enrollment",
+    ) else { return; };
+    let unknown_request = ExtendedSupportRequest {
+        deployment: &deployment,
+        lifecycle: &lifecycle,
+        enrollment: unknown_enrollment,
+        tier_windows: &tier_windows,
+        usage_window: window,
+        segments: &[segment],
+        index: &index,
+    };
+    let Ok(unknown_report) = assess_rds_cost_report(
+        &deployment, unknown_request, as_of, 1095, ScopeOutcome::Complete,
+    ) else { return; };
+    let Ok(unknown_encoded) = encode_with_rds_support(&ViewBuilder::new().finish(), &unknown_report) else { return; };
+    let Ok(unknown_value) = serde_json::from_str::<serde_json::Value>(&unknown_encoded) else { return; };
+    assert!(matches!(unknown_report.extended_support(), ExtendedSupportAssessment::Conditional {
+        reason: inventory_assessment::ops::o24::ConditionalReason::EnrollmentUnknown,
+        source_id: "fuzz:unknown-enrollment",
+    }));
+    assert_eq!(unknown_value["rds_extended_support"]["status"], "conditional");
+    assert_eq!(unknown_value["rds_extended_support"]["reason"], "enrollment_unknown");
+    assert_eq!(unknown_value["rds_extended_support"]["enrollment_source"], "fuzz:unknown-enrollment");
+    assert!(unknown_value["rds_extended_support"].get("total").is_none());
+    assert!(unknown_value["rds_extended_support"].get("charges").is_none());
 }
 
 fn codec_offer_bytes() -> Result<Vec<u8>, serde_json::Error> {
