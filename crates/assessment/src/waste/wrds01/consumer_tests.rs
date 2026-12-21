@@ -414,6 +414,48 @@ mod consumer {
     }
 
     #[test]
+    fn low_cpu_rejection_after_valid_evidence_through_csv_then_recovery() {
+        let subject = "db-0abc1234";
+        let key = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let finding = rds_finding(
+            CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            AmountBasis::Gross { usd_micros: 24_000_000 },
+            23,
+            17,
+        )
+        .expect("finding");
+        let keys = [key.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("view");
+        let input = low_cpu_input(subject, 24);
+        let priced = priced_rates(subject, Some(1));
+        let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
+        let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
+        assert!(accepted_csv.contains(",1681.920000,USD,monthly,known\r\n"));
+
+        let mut unavailable = input.clone();
+        unavailable.evidence.memory_observed = false;
+        let rejected = assess_rds(&view, &request(vec![unavailable], priced.clone()));
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let recommendations = current_recommendations(&view, &rejected);
+        assert_eq!(recommendations.len(), 1);
+        assert_eq!(recommendations[0].check, CheckId::LowCpuMemoryHeadroom);
+        assert_eq!(recommendations[0].outcome,
+            SavingsOutcome::NotPriced { reason: NotAssessedReason::MissingObservation });
+        assert_eq!(
+            consume_assessment(&view, &rejected, true).expect("rejected consumer"),
+            SAVINGS_CSV_HEADER
+        );
+
+        let recovered = assess_rds(&view, &request(vec![input], priced));
+        assert_eq!(
+            consume_assessment(&view, &recovered, true).expect("recovery consumer"),
+            accepted_csv
+        );
+    }
+    #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
         let volume_key =
             rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("volume resource key");
