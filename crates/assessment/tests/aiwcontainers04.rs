@@ -24,20 +24,21 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
+use inventory_assessment::prices::p01::{Currency, Money};
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate, resolve_item_rate};
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, UNKNOWN_SAVINGS_COVERAGE,
     encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
-use inventory_assessment::prices::p01::{Currency, DecimalScaled, Money, Unit, UsageQuantity};
-use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
-use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
-use inventory_fleet_core::Partition;
 use inventory_assessment::waste::wcontainers04::{
     AssessmentItem, CheckId, Classification, ContainerEvidence, ContainerPolicy, ContainerRates,
-    NotAssessedReason, Observation, ResourceKind, assess,
+    NotAssessedReason, Observation, ResourceKind, assess_with_price_index,
 };
+use inventory_assessment::waste::wcontainers04::{BoundObservation, assess_to_report};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000_u64;
 const PERIOD: u64 = 17;
@@ -45,62 +46,92 @@ const SOURCE: &[u8] = b"containers://wcontainers04";
 const CURRENCY: &str = "USD";
 const REGION: &str = "us-east-1";
 const CLUSTER_SKU: &str = "WCONT4CLUSTER";
-const PROFILE_SKU: &str = "WCONT4PROFILE";
 const CLUSTER_DIM: &str = "WCONT4CLUSTER.OD.rate";
-const PROFILE_DIM: &str = "WCONT4PROFILE.OD.rate";
 const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
 const APPLICABLE_TO: [&str; 0] = [];
 
 fn fixture_price_index() -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
-    fixture_price_index_missing(None)
+    fixture_price_index_missing(false)
+}
+
+fn fixture_price_index_override(
+    check: CheckId,
+    unit: Option<&str>,
+    currency: Option<&str>,
+) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+    let (_, bytes) = fixture_price_index()?;
+    let mut document: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if check != CheckId::ExtendedSupportPremium {
+        return Err("only EKS premium pricing is resolved".into());
+    }
+    let (sku, dimension) = (CLUSTER_SKU, CLUSTER_DIM);
+    let offer = document
+        .get_mut("terms")
+        .and_then(|terms| terms.get_mut("OnDemand"))
+        .and_then(|offers| offers.get_mut(sku))
+        .and_then(|offer| offer.get_mut(&format!("{sku}.OD")))
+        .and_then(|term| term.get_mut("priceDimensions"))
+        .and_then(|dimensions| dimensions.get_mut(dimension))
+        .ok_or("fixture offer dimension missing")?;
+    if let Some(unit) = unit {
+        offer["unit"] = serde_json::Value::String(unit.to_owned());
+    }
+    if let Some(currency) = currency {
+        let amount = offer
+            .get_mut("pricePerUnit")
+            .and_then(|prices| prices.get("USD"))
+            .cloned()
+            .ok_or("fixture USD amount missing")?;
+        offer["pricePerUnit"] = serde_json::json!({(currency): amount});
+    }
+    let bytes = serde_json::to_vec(&document)?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, &bytes)?;
+    Ok((index, bytes))
 }
 
 fn fixture_price_index_missing(
-    missing: Option<CheckId>,
+    missing_eks_premium: bool,
 ) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     use serde_json::json;
-    let product = |sku: &str| json!({
-        "sku": sku,
-        "attributes": {
-            "location": "US East (N. Virginia)",
-            "regionCode": REGION,
-            "servicecode": if sku == CLUSTER_SKU { "AmazonEKS" } else { "AmazonECS" }
-        }
-    });
-    let term = |sku: &str, dimension: &str, unit: &str, description: &str| json!({
-        "sku": sku,
-        "offerTermCode": "OD",
-        "effectiveDate": "2026-01-01T00:00:00Z",
-        "termAttributes": {},
-        "priceDimensions": {(dimension): {
-            "rateCode": dimension,
-            "description": description,
-            "unit": unit,
-            "beginRange": "0",
-            "endRange": "Inf",
-            "appliesTo": [],
-            "pricePerUnit": {"USD": "2"}
-        }}
-    });
+    let product = |sku: &str| {
+        json!({
+            "sku": sku,
+            "attributes": {
+                "location": "US East (N. Virginia)",
+                "regionCode": REGION,
+                "servicecode": "AmazonEKS"
+            }
+        })
+    };
+    let term = |sku: &str, dimension: &str, unit: &str, description: &str| {
+        json!({
+            "sku": sku,
+            "offerTermCode": "OD",
+            "effectiveDate": "2026-01-01T00:00:00Z",
+            "termAttributes": {},
+            "priceDimensions": {(dimension): {
+                "rateCode": dimension,
+                "description": description,
+                "unit": unit,
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": "2"}
+            }}
+        })
+    };
     let mut offers = serde_json::Map::new();
-    if missing != Some(CheckId::ExtendedSupportPremium) {
+    if !missing_eks_premium {
         offers.insert(
             CLUSTER_SKU.to_owned(),
             json!({(format!("{CLUSTER_SKU}.OD")): term(CLUSTER_SKU, CLUSTER_DIM, "Hrs", "EKS extended support premium")}),
-        );
-    }
-    if missing != Some(CheckId::IdleFargateProfile) {
-        offers.insert(
-            PROFILE_SKU.to_owned(),
-            json!({(format!("{PROFILE_SKU}.OD")): term(PROFILE_SKU, PROFILE_DIM, "vCPU-hour", "Fargate vCPU-hour")}),
         );
     }
     let document = json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T12:30:45Z",
         "products": {
-            (CLUSTER_SKU): product(CLUSTER_SKU),
-            (PROFILE_SKU): product(PROFILE_SKU)
+            (CLUSTER_SKU): product(CLUSTER_SKU)
         },
         "terms": {"OnDemand": offers}
     });
@@ -109,35 +140,57 @@ fn fixture_price_index_missing(
     Ok((index, bytes))
 }
 
-fn candidate_for(check: CheckId) -> RateCandidate<'static> {
-    match check {
-        CheckId::ExtendedSupportPremium => RateCandidate { sku: CLUSTER_SKU, dimension_code: CLUSTER_DIM },
-        CheckId::IdleFargateProfile => RateCandidate { sku: PROFILE_SKU, dimension_code: PROFILE_DIM },
+fn candidate() -> RateCandidate<'static> {
+    RateCandidate {
+        sku: CLUSTER_SKU,
+        dimension_code: CLUSTER_DIM,
     }
 }
 
-fn indexed_rate_units(
-    index: &PriceIndex,
-    check: CheckId,
-    at: PriceInstant,
-) -> Result<i128, Box<dyn Error>> {
-    let region = Region::parse(REGION)?;
-    let candidate = [candidate_for(check)];
-    let service_code = match check {
-        CheckId::ExtendedSupportPremium => "AmazonEKS",
-        CheckId::IdleFargateProfile => "AmazonECS",
-    };
-    let dimensions = [
-        ("location", "US East (N. Virginia)"),
-        ("regionCode", REGION),
-        ("servicecode", service_code),
-    ];
-    let query = ItemRateQuery {
+struct QueryFixture {
+    region: Region,
+    cluster_candidate: [RateCandidate<'static>; 1],
+    cluster_dimensions: [(&'static str, &'static str); 3],
+}
+
+impl QueryFixture {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        Ok(Self {
+            region: Region::parse(REGION)?,
+            cluster_candidate: [candidate()],
+            cluster_dimensions: [
+                ("location", "US East (N. Virginia)"),
+                ("regionCode", REGION),
+                ("servicecode", "AmazonEKS"),
+            ],
+        })
+    }
+
+    fn extended_support_query(&self, at: PriceInstant) -> ItemRateQuery<'_> {
+        ItemRateQuery {
+            partition: Partition::Aws,
+            region: &self.region,
+            service_code: "AmazonEKS",
+            dimensions: &self.cluster_dimensions,
+            candidates: &self.cluster_candidate,
+            term_attributes: &TERM_ATTRIBUTES,
+            applicable_to: &APPLICABLE_TO,
+            term_type: "OnDemand",
+            currency: Currency::USD,
+            at,
+            tier: 0,
+        }
+    }
+}
+
+fn indexed_rates(index: &PriceIndex, at: PriceInstant) -> Result<ContainerRates, Box<dyn Error>> {
+    let fixture = QueryFixture::new()?;
+    let cluster_query = ItemRateQuery {
         partition: Partition::Aws,
-        region: &region,
-        service_code,
-        dimensions: &dimensions,
-        candidates: &candidate,
+        region: &fixture.region,
+        service_code: "AmazonEKS",
+        dimensions: &fixture.cluster_dimensions,
+        candidates: &fixture.cluster_candidate,
         term_attributes: &TERM_ATTRIBUTES,
         applicable_to: &APPLICABLE_TO,
         term_type: "OnDemand",
@@ -145,40 +198,7 @@ fn indexed_rate_units(
         at,
         tier: 0,
     };
-    let unit = match check {
-        CheckId::ExtendedSupportPremium => Unit::Hours,
-        CheckId::IdleFargateProfile => Unit::VcpuHours,
-    };
-    let resolved = inventory_assessment::prices::quote::resolve_item_rate_for_quantity(index, query, unit)?;
-    let amount = resolved.rate().amount();
-    if amount.currency() != Currency::USD || amount.scaled_units() % 10_000_000_000 != 0 {
-        return Err("indexed USD rate is not an exact whole-dollar container rate".into());
-    }
-    Ok(amount.scaled_units() / 10_000_000_000)
-}
-
-fn indexed_rates(index: &PriceIndex, at: PriceInstant) -> Result<ContainerRates, Box<dyn Error>> {
-    Ok(ContainerRates::resolved(
-        indexed_rate_units(index, CheckId::ExtendedSupportPremium, at)?,
-        indexed_rate_units(index, CheckId::IdleFargateProfile, at)?,
-    ))
-}
-
-fn indexed_rates_with_missing(
-    index: &PriceIndex,
-    at: PriceInstant,
-    missing: CheckId,
-) -> Result<ContainerRates, Box<dyn Error>> {
-    let cluster = (missing != CheckId::ExtendedSupportPremium)
-        .then(|| indexed_rate_units(index, CheckId::ExtendedSupportPremium, at))
-        .transpose()?;
-    let profile = (missing != CheckId::IdleFargateProfile)
-        .then(|| indexed_rate_units(index, CheckId::IdleFargateProfile, at))
-        .transpose()?;
-    Ok(ContainerRates {
-        extended_support_premium_per_hour: cluster,
-        fargate_vcpu_per_hour: profile,
-    })
+    Ok(ContainerRates::from_price_index(index, cluster_query))
 }
 
 fn actual_usd_amount(
@@ -186,18 +206,19 @@ fn actual_usd_amount(
     index: &PriceIndex,
     at: PriceInstant,
 ) -> Result<(Money, String, u64), Box<dyn Error>> {
-    let (quantity, unit) = match item.check {
-        CheckId::ExtendedSupportPremium => (item.evidence.extended_support_hours, Unit::Hours),
-        CheckId::IdleFargateProfile => (item.evidence.idle_vcpu_hours, Unit::VcpuHours),
-    };
-    let quantity = quantity.ok_or("priced assessment item has no source quantity")?;
-    let scaled_quantity = quantity.checked_mul(10_000_000_000).ok_or("quantity overflow")?;
+    let quantity = match item.check {
+        CheckId::ExtendedSupportPremium => item.evidence.extended_support_hours,
+        CheckId::IdleFargateProfile => {
+            return Err("idle-profile hygiene has no price quantity".into());
+        }
+    }
+    .ok_or("priced assessment item has no source quantity")?;
     let region = Region::parse(REGION)?;
-    let candidate = [candidate_for(item.check)];
-    let service_code = match item.check {
-        CheckId::ExtendedSupportPremium => "AmazonEKS",
-        CheckId::IdleFargateProfile => "AmazonECS",
-    };
+    if item.check != CheckId::ExtendedSupportPremium {
+        return Err("idle-profile hygiene has no price quote".into());
+    }
+    let candidate = [candidate()];
+    let service_code = "AmazonEKS";
     let dimensions = [
         ("location", "US East (N. Virginia)"),
         ("regionCode", REGION),
@@ -216,16 +237,26 @@ fn actual_usd_amount(
         at,
         tier: 0,
     };
-    let priced = price_item_quantity(
-        index,
-        query,
-        UsageQuantity::new(unit, DecimalScaled::from_scaled(scaled_quantity))?,
-    )?;
-    let amount = priced.priced().amount();
+    let selected = resolve_item_rate(index, query)?;
+    let rate = selected.rate();
+    if rate.amount().currency() != Currency::USD
+        || rate.amount().scaled_units() % 10_000_000_000 != 0
+    {
+        return Err("indexed rate cannot be represented as whole USD".into());
+    }
+    let amount = Money::new(
+        rate.amount()
+            .scaled_units()
+            .checked_mul(quantity)
+            .ok_or("indexed assessment amount overflow")?,
+        Currency::USD,
+    );
     let Classification::Priced { monthly_savings } = item.classification else {
         return Err("non-priced item cannot produce a USD quote".into());
     };
-    let expected_minor = monthly_savings.checked_mul(10_000_000_000).ok_or("assessment amount overflow")?;
+    let expected_minor = monthly_savings
+        .checked_mul(10_000_000_000)
+        .ok_or("assessment amount overflow")?;
     if amount.currency() != Currency::USD || amount.scaled_units() != expected_minor {
         return Err("price index quote differs from the production assessment".into());
     }
@@ -233,7 +264,8 @@ fn actual_usd_amount(
         return Err("indexed USD amount is not exact to cents".into());
     }
     let cents = amount.scaled_units() / 100_000_000;
-    let usd_micros = u64::try_from(amount.scaled_units() / 10_000).map_err(|_| "USD amount exceeds report basis")?;
+    let usd_micros = u64::try_from(amount.scaled_units() / 10_000)
+        .map_err(|_| "USD amount exceeds report basis")?;
     let text = format!("{}.{:02}", cents / 100, cents % 100);
     if i128::from(usd_micros) != cents * 10_000 {
         return Err("USD report basis loses precision".into());
@@ -244,7 +276,21 @@ fn actual_usd_amount(
 fn assess_checked(
     observations: &[Observation],
 ) -> Result<inventory_assessment::waste::wcontainers04::AssessmentReport, Box<dyn Error>> {
-    assess(observations).map_err(|reason| format!("assessment failed: {reason:?}").into())
+    let (index, _) = fixture_price_index()?;
+    assess_index_checked(observations, &index)
+}
+
+fn assess_index_checked(
+    observations: &[Observation],
+    index: &PriceIndex,
+) -> Result<inventory_assessment::waste::wcontainers04::AssessmentReport, Box<dyn Error>> {
+    let query_fixture = QueryFixture::new()?;
+    assess_with_price_index(
+        observations,
+        index,
+        query_fixture.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+    )
+    .map_err(|reason| format!("assessment failed: {reason:?}").into())
 }
 
 fn resource_key(item: &AssessmentItem) -> Result<ResourceKey, Box<dyn Error>> {
@@ -262,20 +308,26 @@ fn resource_key(item: &AssessmentItem) -> Result<ResourceKey, Box<dyn Error>> {
 }
 
 /// Project the production item's own check ID, subject ID, classification and
-/// computed savings into the report boundary. Missing evidence remains absent;
-/// no independent fixture supplies a finding ID or savings amount.
-fn current_finding(item: &AssessmentItem, index: &PriceIndex) -> Result<(Finding, Option<String>), Box<dyn Error>> {
+/// computed savings into the report boundary. Hygiene and unresolved evidence
+/// preserve absent amounts; no fixture supplies a finding ID or savings claim.
+fn current_finding(
+    item: &AssessmentItem,
+    index: &PriceIndex,
+) -> Result<(Finding, Option<String>), Box<dyn Error>> {
     let resource_id = item.subject_id.to_string();
     let account = std::str::from_utf8(&item.account_id)?;
     let subject = format!("{account}/{resource_id}");
     let rule_version = format!("1-{account}");
     let (coverage_class, reason_code, amount_basis, amount) = match item.classification {
+        Classification::HygieneOnly => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Absent,
+            None,
+        ),
         Classification::Priced { .. } => {
-            let (_money, amount, usd_micros) = actual_usd_amount(
-                item,
-                index,
-                PriceInstant::parse("2026-03-15T00:00:00Z")?,
-            )?;
+            let (_money, amount, usd_micros) =
+                actual_usd_amount(item, index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?;
             (
                 CoverageClass::Fresh,
                 ReasonCode::None,
@@ -293,14 +345,22 @@ fn current_finding(item: &AssessmentItem, index: &PriceIndex) -> Result<(Finding
             AmountBasis::Absent,
             None,
         ),
-        NotAssessed(NotAssessedReason::MissingDependencyScope) => (
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Unknown,
             ReasonCode::FieldAbsent,
             AmountBasis::Absent,
             None,
         ),
+        Classification::NotEligible => (
+            CoverageClass::Excluded,
+            ReasonCode::ScopeExcluded,
+            AmountBasis::Absent,
+            None,
+        ),
         other => {
-            return Err(format!("unsupported classification for report projection: {other:?}").into());
+            return Err(
+                format!("unsupported classification for report projection: {other:?}").into(),
+            );
         }
     };
     let mut scope = Vec::new();
@@ -335,7 +395,11 @@ fn current_finding(item: &AssessmentItem, index: &PriceIndex) -> Result<(Finding
         rule_version.as_bytes(),
         subject.as_bytes(),
         SOURCE,
-        EvidenceReference::from_bytes(*index.source_sha256()),
+        match item.classification {
+            Classification::Priced { .. } => EvidenceReference::from_bytes(*index.source_sha256()),
+            Classification::HygieneOnly => EvidenceReference::from_bytes([7; 32]),
+            _ => EvidenceReference::from_bytes(*index.source_sha256()),
+        },
         PERIOD,
         envelope,
     )?;
@@ -448,11 +512,6 @@ fn safe_report<'view, 'data>(
     Ok(share_view(view, &policy)?)
 }
 
-/// Production link from the typed policy output to the report boundary: a
-/// priced classification becomes a savings recommendation with the exact
-/// computed amount and proven currency; any non-priced or unknown-price state
-/// is forwarded as `None` so the projection renders coverage "unknown" instead
-/// of a fabricated zero.
 fn recommendation_for<'a>(
     view: &AssessmentView<'a>,
     item: &AssessmentItem,
@@ -474,18 +533,37 @@ fn recommendation_for<'a>(
         _ => None,
     };
     Ok(SavingsRecommendationInput::new(
-        finding, amount, CURRENCY, BillingPeriod::Monthly,
+        finding,
+        amount,
+        CURRENCY,
+        BillingPeriod::Monthly,
     )?)
 }
 
+/// Link to the production report projection and serialize its result through
+/// the savings CSV consumer; finding and amount are generated from the current
+/// evidence, PriceIndex, and check-specific query.
 fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<dyn Error>> {
     let key = resource_key(item)?;
-    let (finding, amount) = current_finding(item, index)?;
+    let (finding, _) = current_finding(item, index)?;
     let view = current_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
-    let recommendation = recommendation_for(&view, item, amount.as_deref())?;
-    assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes(*index.source_sha256()));
-    Ok(encode_savings_csv(&view, &safe, &[recommendation])?)
+    let observation = Observation {
+        check: item.check,
+        evidence: item.evidence,
+        rates: indexed_rates(index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
+        policy: ContainerPolicy::default_policy(),
+    };
+    let finding = safe.findings().next().ok_or("projected finding missing")?;
+    let bound = BoundObservation {
+        observation,
+        finding,
+    };
+    let queries = QueryFixture::new()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let projection = assess_to_report(&safe, &[bound], index, queries.extended_support_query(at))?;
+    let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
+    Ok(encode_savings_csv(&inputs)?)
 }
 
 /// The typed policy result for the valid cluster observation: 100 proven hours
@@ -501,7 +579,6 @@ fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             extended_support_hours: hours,
             last_task_days_ago: None,
             running_tasks: None,
-            idle_vcpu_hours: None,
             dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
@@ -509,7 +586,6 @@ fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
         policy: ContainerPolicy::default_policy(),
         rates: ContainerRates {
             extended_support_premium_per_hour: None,
-            fargate_vcpu_per_hour: None,
         },
     }
 }
@@ -518,13 +594,12 @@ fn cluster_without_rate(hours: Option<i128>, account_id: [u8; 12]) -> Observatio
     Observation {
         rates: ContainerRates {
             extended_support_premium_per_hour: None,
-            fargate_vcpu_per_hour: None,
         },
         ..cluster_observation(hours, account_id)
     }
 }
 
-fn profile_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
+fn profile_observation(account_id: [u8; 12]) -> Observation {
     Observation {
         check: CheckId::IdleFargateProfile,
         evidence: ContainerEvidence {
@@ -535,7 +610,6 @@ fn profile_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             extended_support_hours: None,
             last_task_days_ago: Some(200),
             running_tasks: Some(0),
-            idle_vcpu_hours: hours,
             dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
@@ -543,28 +617,17 @@ fn profile_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
         policy: ContainerPolicy::default_policy(),
         rates: ContainerRates {
             extended_support_premium_per_hour: None,
-            fargate_vcpu_per_hour: None,
         },
     }
 }
 
-fn profile_without_scope(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
+fn profile_without_scope(account_id: [u8; 12]) -> Observation {
     Observation {
         evidence: ContainerEvidence {
             dependency_scope_complete: false,
-            ..profile_observation(hours, account_id).evidence
+            ..profile_observation(account_id).evidence
         },
-        ..profile_observation(hours, account_id)
-    }
-}
-
-fn profile_without_rate(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
-    Observation {
-        rates: ContainerRates {
-            extended_support_premium_per_hour: None,
-            fargate_vcpu_per_hour: None,
-        },
-        ..profile_observation(hours, account_id)
+        ..profile_observation(account_id)
     }
 }
 
@@ -575,20 +638,29 @@ fn assert_valid_rejected_recovery(
     subject_id: u64,
     rejected_reason: NotAssessedReason,
 ) -> Result<(), Box<dyn Error>> {
+    if check != CheckId::ExtendedSupportPremium {
+        return Err("billing recovery helper is only for extended-support premiums".into());
+    }
     let (index, _) = fixture_price_index()?;
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
     let resolved_rates = indexed_rates(&index, at)?;
     let missing_index = if rejected_reason == NotAssessedReason::MissingRate {
-        Some(fixture_price_index_missing(Some(check))?.0)
+        Some(fixture_price_index_missing(true)?.0)
     } else {
         None
     };
     let rejected_rates = if let Some(missing_index) = missing_index.as_ref() {
-        indexed_rates_with_missing(missing_index, at, check)?
+        ContainerRates::from_price_index(
+            missing_index,
+            QueryFixture::new()?.extended_support_query(at),
+        )
     } else {
         resolved_rates
     };
-    let rejected = Observation { rates: rejected_rates, ..rejected };
+    let rejected = Observation {
+        rates: rejected_rates,
+        ..rejected
+    };
     let valid = Observation {
         rates: resolved_rates,
         ..valid
@@ -600,7 +672,9 @@ fn assert_valid_rejected_recovery(
     assert_eq!(valid_item.subject_id, subject_id);
     assert_eq!(
         valid_item.classification,
-        Classification::Priced { monthly_savings: 200 }
+        Classification::Priced {
+            monthly_savings: 200
+        }
     );
     assert_eq!(valid_report.total_savings, 200);
     assert_eq!(
@@ -613,44 +687,16 @@ fn assert_valid_rejected_recovery(
     assert_eq!(priced_amount.currency(), Currency::USD);
     assert_eq!(priced_amount.scaled_units(), 2_000_000_000_000);
     assert_eq!(report_micros, 200_000_000);
-    assert_eq!(resource_key(valid_item)?.account, AccountId::parse("123456789012")?);
+    assert_eq!(
+        resource_key(valid_item)?.account,
+        AccountId::parse("123456789012")?
+    );
 
-    if rejected_reason == NotAssessedReason::MissingRate {
-        let missing_unit = match check {
-            CheckId::ExtendedSupportPremium => Unit::Hours,
-            CheckId::IdleFargateProfile => Unit::VcpuHours,
-        };
-        let candidate = [candidate_for(check)];
-        let region = Region::parse(REGION)?;
-        let service_code = match check {
-            CheckId::ExtendedSupportPremium => "AmazonEKS",
-            CheckId::IdleFargateProfile => "AmazonECS",
-        };
-        let dimensions = [
-            ("location", "US East (N. Virginia)"),
-            ("regionCode", REGION),
-            ("servicecode", service_code),
-        ];
-        let query = ItemRateQuery {
-            partition: Partition::Aws,
-            region: &region,
-            service_code,
-            dimensions: &dimensions,
-            candidates: &candidate,
-            term_attributes: &TERM_ATTRIBUTES,
-            applicable_to: &APPLICABLE_TO,
-            term_type: "OnDemand",
-            currency: Currency::USD,
-            at,
-            tier: 0,
-        };
-        assert!(inventory_assessment::prices::quote::resolve_item_rate_for_quantity(
-            &missing_index,
-            query,
-            missing_unit,
-        ).is_err());
-    }
-    let rejected_report = assess_checked(&[rejected])?;
+    let rejected_report = if let Some(missing_index) = missing_index.as_ref() {
+        assess_index_checked(&[rejected], missing_index)?
+    } else {
+        assess_checked(&[rejected])?
+    };
     assert_eq!(rejected_report.items.len(), 1);
     let rejected_item = &rejected_report.items[0];
     assert_eq!(rejected_item.check, check);
@@ -681,7 +727,9 @@ fn assert_valid_rejected_recovery(
     assert_eq!(recovery_item.subject_id, subject_id);
     assert_eq!(
         recovery_item.classification,
-        Classification::Priced { monthly_savings: 200 }
+        Classification::Priced {
+            monthly_savings: 200
+        }
     );
     assert_eq!(recovery_report.total_savings, 200);
     assert_eq!(
@@ -703,7 +751,8 @@ fn cluster_valid_rejected_recovery_through_report_boundary() -> Result<(), Box<d
 }
 
 #[test]
-fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary() -> Result<(), Box<dyn Error>> {
+fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary()
+-> Result<(), Box<dyn Error>> {
     assert_valid_rejected_recovery(
         cluster_observation(Some(100), *b"123456789012"),
         cluster_without_rate(Some(100), *b"123456789012"),
@@ -714,63 +763,223 @@ fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary() -> R
 }
 
 #[test]
-fn idle_profile_valid_rejected_recovery_through_report_boundary() -> Result<(), Box<dyn Error>> {
-    assert_valid_rejected_recovery(
-        profile_observation(Some(100), *b"123456789012"),
-        profile_observation(None, *b"123456789012"),
-        CheckId::IdleFargateProfile,
-        2,
-        NotAssessedReason::MissingQuantity,
-    )
-}
+fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index_missing(true)?;
+    let profile = profile_observation(*b"123456789012");
+    let report = assess_index_checked(&[profile], &index)?;
+    assert_eq!(report.items.len(), 1);
+    assert_eq!(report.items[0].classification, Classification::HygieneOnly);
+    assert_eq!(report.total_savings, 0);
+    assert_eq!(
+        current_csv(&report.items[0], &index)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
 
-#[test]
-fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report_boundary() -> Result<(), Box<dyn Error>> {
-    let (index, _) = fixture_price_index()?;
-    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
-    let rates = indexed_rates(&index, at)?;
-    let valid = Observation {
-        rates,
-        ..profile_observation(Some(100), *b"123456789012")
+    let item = &report.items[0];
+    let finding = current_finding(item, &index)?.0;
+    let key = resource_key(item)?;
+    let view = current_view(&finding, &key)?;
+    let safe = safe_report(&view, true)?;
+    let bound = BoundObservation {
+        observation: profile,
+        finding: safe.findings().next().ok_or("hygiene finding missing")?,
     };
-    let incomplete = Observation {
-        rates,
-        ..profile_without_scope(Some(100), *b"123456789012")
-    };
-    let valid_report = assess_checked(&[valid])?;
-    let priced = &valid_report.items[0];
-    assert_eq!(priced.classification, Classification::Priced { monthly_savings: 200 });
-    assert_eq!(current_csv(priced, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n"));
-
-    let rejected_report = assess_checked(&[incomplete])?;
-    let rejected = &rejected_report.items[0];
-    assert_eq!(rejected.classification, Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
-    assert_eq!(rejected_report.total_savings, 0);
-    assert!(rejected.remediation.starts_with("unknown:"));
-    let (finding, amount) = current_finding(rejected, &index)?;
-    assert!(amount.is_none());
-    let view = current_view(&finding, &resource_key(rejected)?)?;
-    let recommendation = recommendation_for(&view, rejected, None)?;
-    assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes(*index.source_sha256()));
-    assert_eq!(current_csv(rejected, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"));
-
-    let recovered_report = assess_checked(&[valid])?;
-    let recovered = &recovered_report.items[0];
-    assert_eq!(recovered.classification, Classification::Priced { monthly_savings: 200 });
-    assert_eq!(recovered_report.total_savings, 200);
-    assert_eq!(current_csv(recovered, &index)?, format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n"));
+    let projection = assess_to_report(
+        &safe,
+        &[bound],
+        &index,
+        QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+    )?;
+    let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].amount(), None);
+    assert_eq!(
+        encode_savings_csv(&inputs)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
     Ok(())
 }
 
 #[test]
-fn idle_profile_missing_price_is_unknown_then_recovers_through_report_boundary() -> Result<(), Box<dyn Error>> {
-    assert_valid_rejected_recovery(
-        profile_observation(Some(100), *b"123456789012"),
-        profile_without_rate(Some(100), *b"123456789012"),
-        CheckId::IdleFargateProfile,
-        2,
-        NotAssessedReason::MissingRate,
-    )
+fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report_boundary()
+-> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let valid = profile_observation(*b"123456789012");
+    let incomplete = profile_without_scope(*b"123456789012");
+    let valid_report = assess_checked(&[valid])?;
+    let hygiene = &valid_report.items[0];
+    assert_eq!(hygiene.classification, Classification::HygieneOnly);
+    assert_eq!(valid_report.total_savings, 0);
+    let (hygiene_finding, amount) = current_finding(hygiene, &index)?;
+    assert!(amount.is_none());
+    assert_eq!(hygiene_finding.amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        current_csv(hygiene, &index)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let rejected_report = assess_checked(&[incomplete])?;
+    let rejected = &rejected_report.items[0];
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(rejected_report.total_savings, 0);
+    assert!(rejected.remediation.starts_with("unknown:"));
+    let (finding, amount) = current_finding(rejected, &index)?;
+    assert!(amount.is_none());
+    let rejected_key = resource_key(rejected)?;
+    let view = current_view(&finding, &rejected_key)?;
+    let recommendation = recommendation_for(&view, rejected, None)?;
+    assert_eq!(
+        recommendation.evidence_reference(),
+        EvidenceReference::from_bytes(*index.source_sha256())
+    );
+    assert_eq!(
+        current_csv(rejected, &index)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    let rejected_safe = safe_report(&view, true)?;
+    let rejected_observation = Observation {
+        check: rejected.check,
+        evidence: rejected.evidence,
+        rates: indexed_rates(&index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
+        policy: ContainerPolicy::default_policy(),
+    };
+    let rejected_bound = BoundObservation {
+        observation: rejected_observation,
+        finding: rejected_safe
+            .findings()
+            .next()
+            .ok_or("scope finding missing")?,
+    };
+    let rejected_projection = assess_to_report(
+        &rejected_safe,
+        &[rejected_bound],
+        &index,
+        QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+    )?;
+    let rejected_inputs = rejected_projection.savings_inputs(BillingPeriod::Monthly)?;
+    assert_eq!(rejected_inputs.len(), 1);
+    assert_eq!(rejected_inputs[0].amount(), None);
+    assert_eq!(
+        encode_savings_csv(&rejected_inputs)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let recovered_report = assess_checked(&[valid])?;
+    let recovered = &recovered_report.items[0];
+    assert_eq!(recovered.classification, Classification::HygieneOnly);
+    assert_eq!(recovered_report.total_savings, 0);
+    assert_eq!(
+        current_csv(recovered, &index)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<dyn Error>> {
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let fixture = QueryFixture::new()?;
+    for (unit, currency) in [(Some("Seconds"), None), (None, Some("EUR"))] {
+        let index =
+            fixture_price_index_override(CheckId::ExtendedSupportPremium, unit, currency)?.0;
+        let observation = cluster_observation(Some(100), *b"123456789012");
+        let report =
+            assess_with_price_index(&[observation], &index, fixture.extended_support_query(at))?;
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(
+            report.items[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(report.total_savings, 0);
+        assert_eq!(
+            current_csv(&report.items[0], &index)?,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
+-> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let item = assess_checked(&[cluster_observation(Some(100), *b"123456789012")])?;
+    let item = item.items.first().ok_or("priced assessment item missing")?;
+    let (finding, _) = current_finding(item, &index)?;
+    let key = resource_key(item)?;
+    let view = current_view(&finding, &key)?;
+    let safe = safe_report(&view, true)?;
+    let finding = safe.findings().next().ok_or("projected finding missing")?;
+    let observation = Observation {
+        check: item.check,
+        evidence: item.evidence,
+        rates: indexed_rates(&index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
+        policy: ContainerPolicy::default_policy(),
+    };
+    let bound = BoundObservation {
+        observation,
+        finding,
+    };
+    let queries = QueryFixture::new()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let mut wrong_currency_assessment = queries.extended_support_query(at);
+    wrong_currency_assessment.currency = Currency::EUR;
+    assert!(matches!(
+        assess_with_price_index(
+            &[cluster_observation(Some(100), *b"123456789012")],
+            &index,
+            wrong_currency_assessment,
+        ),
+        Err(NotAssessedReason::MissingRate)
+    ));
+    let mut wrong_currency_bridge = queries.extended_support_query(at);
+    wrong_currency_bridge.currency = Currency::EUR;
+    assert!(assess_to_report(&safe, &[bound], &index, wrong_currency_bridge).is_err());
+
+    let (foreign_index, _) =
+        fixture_price_index_override(CheckId::ExtendedSupportPremium, None, Some("EUR"))?;
+    let foreign = current_finding(item, &foreign_index)?.0;
+    let foreign_view = current_view(&foreign, &key)?;
+    let foreign_safe = safe_report(&foreign_view, true)?;
+    let foreign_finding = foreign_safe
+        .findings()
+        .next()
+        .ok_or("foreign finding missing")?;
+    assert!(
+        assess_to_report(
+            &foreign_safe,
+            &[BoundObservation {
+                observation,
+                finding: foreign_finding
+            }],
+            &index,
+            queries.extended_support_query(at),
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let rates = indexed_rates(&index, at)?;
+    let active = Observation {
+        evidence: ContainerEvidence {
+            running_tasks: Some(1),
+            ..profile_observation(*b"123456789012").evidence
+        },
+        rates,
+        ..profile_observation(*b"123456789012")
+    };
+    let report = assess_checked(&[active])?;
+    assert!(report.items.is_empty());
+    assert_eq!(report.total_savings, 0);
+    Ok(())
 }
 
 #[test]
@@ -796,12 +1005,12 @@ fn report_boundary_preserves_same_numeric_id_across_accounts() -> Result<(), Box
     assert_eq!(report.items[0].evidence, first_account.evidence);
     assert_eq!(report.items[1].evidence, second_account.evidence);
     assert_eq!(report.total_savings, 400);
-    assert_ne!(resource_key(&report.items[0])?, resource_key(&report.items[1])?);
-    assert_eq!(report.items[0].subject_id, report.items[1].subject_id);
-    assert_eq!(
-        report.items[0].account_id,
-        *b"123456789012"
+    assert_ne!(
+        resource_key(&report.items[0])?,
+        resource_key(&report.items[1])?
     );
+    assert_eq!(report.items[0].subject_id, report.items[1].subject_id);
+    assert_eq!(report.items[0].account_id, *b"123456789012");
     assert_eq!(report.items[1].account_id, *b"999999999999");
     let (first_finding, _) = current_finding(&report.items[0], &index)?;
     let (second_finding, _) = current_finding(&report.items[1], &index)?;
@@ -833,7 +1042,10 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     let view = historical_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
     let recommendation = recommendation_for(&view, item, amount.as_deref())?;
-    assert_eq!(recommendation.evidence_reference(), EvidenceReference::from_bytes(*index.source_sha256()));
+    assert_eq!(
+        recommendation.evidence_reference(),
+        EvidenceReference::from_bytes(*index.source_sha256())
+    );
     assert_eq!(recommendation.amount(), None);
     assert_eq!(
         view.historical_sections()
@@ -842,7 +1054,9 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
             .next()
             .ok_or("historical view has no finding")?
             .amount_basis(),
-        AmountBasis::Gross { usd_micros: 200_000_000 },
+        AmountBasis::Gross {
+            usd_micros: 200_000_000
+        },
     );
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     // The row still carries exact provenance but its coverage is the historical

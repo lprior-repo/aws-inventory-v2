@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active"}
+Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active", "premium-wrong-unit", "premium-wrong-currency"}
 ASSUME Scenario \in Scenarios
 
 Accounts == {"123456789012", "999999999999"}
@@ -14,12 +14,12 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"extended-support-premium", "idle-fargate-profile"}
 Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
-PriceItems == {"eks-premium", "fargate-vcpu"}
+Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "hygiene-only"}
+PriceItems == {"eks-premium"}
 MissingRate == -1
 RateDomain == {MissingRate, 2}
 \* Missing quantity is a distinct state from a known zero quantity (TLC cannot
-\* put None in an integer record), so absent evidence is modelled as MissingQty.
+\* put None in an integer record); it affects only EKS premium pricing.
 MissingQty == -1
 
 Threshold == 100
@@ -29,22 +29,19 @@ EligibleKind(check) == IF check = "extended-support-premium" THEN "eks-cluster" 
 
 ClusterEvid(days, hours, tasks) ==
     [kind |-> "eks-cluster", ended |-> days, hours |-> hours,
-     lastTask |-> 0, tasks |-> tasks, idleHours |-> 0, scopeComplete |-> TRUE,
+     lastTask |-> 0, tasks |-> tasks, scopeComplete |-> TRUE,
      protected |-> FALSE, retention |-> 0]
-ProfileEvid(days, hours, tasks, idle, scope) ==
+ProfileEvid(days, tasks, scope) ==
     [kind |-> "fargate-profile", ended |-> 0, hours |-> 0,
-     lastTask |-> days, tasks |-> tasks, idleHours |-> idle, scopeComplete |-> scope,
+     lastTask |-> days, tasks |-> tasks, scopeComplete |-> scope,
      protected |-> FALSE, retention |-> 0]
 
-PriceIndex(eksPremium, fargateVcpu) ==
-    ["eks-premium" |-> eksPremium, "fargate-vcpu" |-> fargateVcpu]
-FullRates == PriceIndex(2, 2)
-NoPremiumRates == PriceIndex(MissingRate, 2)
-NoProfileRates == PriceIndex(2, MissingRate)
+PriceIndex(eksPremium) == ["eks-premium" |-> eksPremium]
+FullRates == PriceIndex(2)
 
 Input(check, evid, rates, account, subject) ==
     [check |-> check, evid |-> evid, rates |-> rates, threshold |-> Threshold,
-     account |-> account, subject |-> subject]
+     account |-> account, subject |-> subject, unitValid |-> TRUE, currencyValid |-> TRUE]
 
 ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                       "123456789012", 1)
@@ -52,13 +49,13 @@ ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullR
 \* BelowThreshold(0) rather than NotAssessed.
 NoQtyInput == Input("extended-support-premium", ClusterEvid(45, MissingQty, 0), FullRates,
                     "123456789012", 1)
-NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), NoPremiumRates,
+NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), PriceIndex(MissingRate),
                      "123456789012", 1)
-NoProfileRateInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100, TRUE), NoProfileRates,
+NoProfileRateInput == Input("idle-fargate-profile", ProfileEvid(200, 0, TRUE), PriceIndex(MissingRate),
                             "123456789012", 2)
-NoProfileScopeInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100, FALSE), FullRates,
+NoProfileScopeInput == Input("idle-fargate-profile", ProfileEvid(200, 0, FALSE), FullRates,
                              "123456789012", 2)
-ActiveProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 1, 100, TRUE), FullRates,
+ActiveProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 1, TRUE), FullRates,
                             "123456789012", 2)
 BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 50, 0), FullRates,
                        "123456789012", 1)
@@ -66,19 +63,23 @@ InsideSupportInput == Input("extended-support-premium", ClusterEvid(0, 100, 0), 
                             "123456789012", 1)
 FutureSupportInput == Input("extended-support-premium", ClusterEvid(-3, 100, 0), FullRates,
                             "123456789012", 1)
-ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, 0, 100, TRUE), FullRates,
+ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, TRUE), FullRates,
                       "123456789012", 2)
+InvalidUnitInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+                           "123456789012", 1) EXCEPT !.unitValid = FALSE]
+InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+                               "123456789012", 1) EXCEPT !.currencyValid = FALSE]
+MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
-              ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput}
+              ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
+              InvalidUnitInput, InvalidCurrencyInput}
 
 \* Missing quantity is its own state, never folded into 0; a known zero
 \* quantity stays 0 and can only ever reach BelowThreshold.
 Quantity(input) ==
-    CASE input.check = "extended-support-premium" -> input.evid.hours
-      [] input.check = "idle-fargate-profile" -> input.evid.idleHours
+    IF input.check = "extended-support-premium" THEN input.evid.hours ELSE MissingQty
 
-PriceItem(check) ==
-    IF check = "extended-support-premium" THEN "eks-premium" ELSE "fargate-vcpu"
+PriceItem(check) == "eks-premium"
 
 Rate(input) == input.rates[PriceItem(input.check)]
 
@@ -87,21 +88,31 @@ IndexedOfferPresent(input) ==
     /\ Rate(input) # MissingRate
 
 RateOracleMatchesCheck(input) ==
-    PriceItem(input.check) \in PriceItems
+    input.check = "extended-support-premium"
+    /\ PriceItem(input.check) \in PriceItems
     /\ IndexedOfferPresent(input)
 
-RateOracleIsPerCheck ==
+RateOracleIsEksOnly ==
     /\ PriceItem(NoRateInput.check) = "eks-premium"
     /\ ~IndexedOfferPresent(NoRateInput)
-    /\ NoRateInput.rates["fargate-vcpu"] = 2
-    /\ PriceItem(ProfileInput.check) = "fargate-vcpu"
-    /\ IndexedOfferPresent(ProfileInput)
-    /\ PriceItem(NoProfileRateInput.check) = "fargate-vcpu"
+    /\ Classify(ProfileInput) = "hygiene-only"
+    /\ PricedSavings(ProfileInput) = 0
+    /\ PriceItem(NoProfileRateInput.check) = "eks-premium"
     /\ ~IndexedOfferPresent(NoProfileRateInput)
-    /\ NoProfileRateInput.rates["eks-premium"] = 2
+    /\ NoProfileRateInput.rates["eks-premium"] = MissingRate
+    /\ \A input \in MisalignedInputs :
+        input.check = "extended-support-premium"
+        /\ PriceItem(input.check) = "eks-premium"
+        /\ IndexedOfferPresent(input)
+        /\ ~(input.unitValid /\ input.currencyValid)
+        /\ Classify(input) = "not-assessed"
+        /\ PricedSavings(input) = 0
+    /\ Classify(NoProfileRateInput) = "hygiene-only"
+    /\ Classify(NoProfileRateInput) # "priced"
+    /\ PricedSavings(NoProfileRateInput) = 0
 
 QuantityMissing(input) == Quantity(input) = MissingQty
-RateMissing(input) == Rate(input) = MissingRate
+RateMissing(input) == input.check = "extended-support-premium" /\ Rate(input) = MissingRate
 
 Eligible(input) == input.evid.kind = EligibleKind(input.check)
 
@@ -128,17 +139,22 @@ Classify(input) ==
          THEN "not-eligible"
     ELSE IF ~SignalReady(input)
          THEN "not-eligible"
+    ELSE IF input.check = "idle-fargate-profile" /\ input.evid.tasks > 0
+         THEN "not-eligible"
     ELSE IF ~DependencyScopeComplete(input)
          THEN "not-assessed"
+    ELSE IF input.check = "idle-fargate-profile"
+         THEN "hygiene-only"
     ELSE IF QuantityMissing(input)
          THEN "not-assessed"
-    ELSE IF RateMissing(input)
+    ELSE IF RateMissing(input) \/ Rate(input) <= 0 \/ ~input.unitValid \/ ~input.currencyValid
          THEN "not-assessed"
     ELSE IF Delta(input) >= input.threshold
          THEN "priced"
     ELSE "below-threshold"
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+HygieneSavings(input) == IF Classify(input) = "hygiene-only" THEN 0 ELSE PricedSavings(input)
 
 Result(input) ==
     [classification |-> Classify(input),
@@ -160,7 +176,7 @@ NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> Input("extended-support-premium", ClusterEvid(0, 0, 0),
-                     PriceIndex(MissingRate, MissingRate), "123456789012", 1)]
+                     PriceIndex(MissingRate), "123456789012", 1)]
 
 Calls ==
     CASE Scenario = "happy" -> <<ClusterInput, ClusterInput>>
@@ -169,6 +185,8 @@ Calls ==
       [] Scenario = "profile-missing-rate" -> <<NoProfileRateInput>>
       [] Scenario = "profile-scope-recovery" -> <<ProfileInput, NoProfileScopeInput, ProfileInput>>
       [] Scenario = "profile-active" -> <<ProfileInput, ActiveProfileInput>>
+      [] Scenario = "premium-wrong-unit" -> <<InvalidUnitInput>>
+      [] Scenario = "premium-wrong-currency" -> <<InvalidCurrencyInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -224,7 +242,7 @@ TypeOK ==
              /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
-    /\ RateOracleIsPerCheck
+    /\ RateOracleIsEksOnly
     /\ CrossAccountSameResourceNumber
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
@@ -236,15 +254,16 @@ EvidenceTypes ==
          /\ input.evid.lastTask \in 0..300
          /\ input.evid.tasks \in 0..2
          /\ input.evid.scopeComplete \in BOOLEAN
-         /\ (input.evid.idleHours \in {-1} \/ 0..200)
+         /\ "eks-premium" \in DOMAIN input.rates
          /\ input.rates["eks-premium"] \in RateDomain
-         /\ input.rates["fargate-vcpu"] \in RateDomain
+         /\ input.unitValid \in BOOLEAN
+         /\ input.currencyValid \in BOOLEAN
          /\ input.threshold = Threshold
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
         (Eligible(input) \/ Classify(input) = "not-eligible")
-    /\ Classify(ProfileInput) = "priced"
+    /\ Classify(ProfileInput) = "hygiene-only"
     /\ Classify(ClusterInput) = "priced"
 
 SignalGatesEligibility ==
@@ -255,6 +274,16 @@ SignalGatesEligibility ==
     /\ Classify(FutureSupportInput) = "not-eligible"
     /\ Classify(FutureSupportInput) # "below-threshold"
 
+ProfileHygieneNeverBills ==
+    /\ Classify(ProfileInput) = "hygiene-only"
+    /\ QuantityMissing(ProfileInput)
+    /\ DependencyScopeComplete(ProfileInput)
+    /\ ProfileInput.evid.tasks = 0
+    /\ ProfileInput.evid.lastTask > LookbackDays
+    /\ Classify(ProfileInput) # "priced"
+    /\ PricedSavings(ProfileInput) = 0
+    /\ HygieneSavings(ProfileInput) = 0
+    /\ ProfileInput.evid.scopeComplete
 ProfileActiveNotEligible ==
     /\ Classify(ActiveProfileInput) = "not-eligible"
     /\ Classify(ActiveProfileInput) # "priced"
@@ -265,16 +294,25 @@ ProfileActiveNotEligible ==
 \* threshold decision is exact on either side, matching the Rust gate order.
 ThresholdEitherSide ==
     \A input \in AllInputs :
-        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ ~QuantityMissing(input) /\ ~RateMissing(input) =>
+        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(ClusterInput) = 200
     /\ Delta(BoundaryInput) = 100
-    /\ Delta(ProfileInput) = 200
     /\ Classify(BoundaryInput) = "priced"
 
 \* A missing quantity observation is NotAssessed with no savings — it is
 \* never recast as a known zero that would fall through to BelowThreshold.
+PriceMisalignedRatesNeverEarnSavings ==
+    /\ ~InvalidUnitInput.unitValid
+    /\ ~InvalidCurrencyInput.currencyValid
+    /\ Classify(InvalidUnitInput) = "not-assessed"
+    /\ Classify(InvalidUnitInput) # "priced"
+    /\ Classify(InvalidCurrencyInput) = "not-assessed"
+    /\ Classify(InvalidCurrencyInput) # "priced"
+    /\ PricedSavings(InvalidUnitInput) = 0
+    /\ PricedSavings(InvalidCurrencyInput) = 0
+
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
         Classify(input) = "not-assessed" => PricedSavings(input) = 0
@@ -293,6 +331,7 @@ ProfileScopeIsUnknown ==
     /\ ~DependencyScopeComplete(NoProfileScopeInput)
     /\ Classify(NoProfileScopeInput) = "not-assessed"
     /\ Classify(NoProfileScopeInput) # "below-threshold"
+    /\ Classify(NoProfileScopeInput) # "hygiene-only"
     /\ PricedSavings(NoProfileScopeInput) = 0
 
 PricedSavingsEqualsDelta ==
@@ -317,6 +356,7 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
     /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
+    /\ (public_result.classification = "hygiene-only" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
@@ -324,7 +364,7 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-     /\ Len(history) = 2
+    /\ Len(history) = 2
     /\ history[1] = Result(ClusterInput)
     /\ history[2] = Result(ClusterInput)
     /\ history[1] = history[2]
@@ -356,18 +396,17 @@ FailureWitness ==
 
 ProfileMissingRateWitness ==
     /\ Scenario = "profile-missing-rate"
-    /\ PriceItem(NoProfileRateInput.check) = "fargate-vcpu"
-    /\ NoProfileRateInput.rates["eks-premium"] = 2
-    /\ NoProfileRateInput.rates["fargate-vcpu"] = MissingRate
-    /\ ~IndexedOfferPresent(NoProfileRateInput)
-    /\ ~RateOracleMatchesCheck(NoProfileRateInput)
+    /\ Classify(NoProfileRateInput) = "hygiene-only"
+    /\ QuantityMissing(NoProfileRateInput)
+    /\ Classify(NoProfileRateInput) # "priced"
+    /\ PricedSavings(NoProfileRateInput) = 0
+    /\ ~RateMissing(NoProfileRateInput)
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
     /\ history[1] = Result(NoProfileRateInput)
-    /\ history[1].classification = "not-assessed"
+    /\ history[1].classification = "hygiene-only"
     /\ history[1].savings = 0
-    /\ RateMissing(history[1].input)
     /\ history[1].input.check = "idle-fargate-profile"
     /\ public_result = history[1]
     /\ consumer_result = history[1]
@@ -397,20 +436,20 @@ ProfileScopeRecoveryWitness ==
     /\ call = CallLimit
     /\ Len(history) = 3
     /\ history[1] = Result(ProfileInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].classification = "hygiene-only"
+    /\ history[1].savings = 0
     /\ history[2] = Result(NoProfileScopeInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ ~history[2].input.evid.scopeComplete
     /\ history[2].classification # "below-threshold"
     /\ history[3] = Result(ProfileInput)
-    /\ history[3].classification = "priced"
-    /\ history[3].savings = 200
+    /\ history[3].classification = "hygiene-only"
+    /\ history[3].savings = 0
     /\ public_result = history[3]
     /\ consumer_result = history[3]
-    /\ publication = <<200>>
-    /\ publication_history = <<<<200>>, <<>>, <<200>>>>
+    /\ publication = <<>>
+    /\ publication_history = <<<<>>, <<>>, <<>>>>
 
 ProfileActiveWitness ==
     /\ Scenario = "profile-active"
@@ -418,16 +457,17 @@ ProfileActiveWitness ==
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Result(ProfileInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].classification = "hygiene-only"
+    /\ history[1].savings = 0
     /\ history[2] = Result(ActiveProfileInput)
     /\ history[2].classification = "not-eligible"
     /\ history[2].savings = 0
+    /\ history[2].classification # "priced"
     /\ history[2].input.evid.tasks > 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
     /\ publication = <<>>
-    /\ publication_history = <<<<200>>, <<>>>>
+    /\ publication_history = <<<<>>, <<>>>>
 
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness

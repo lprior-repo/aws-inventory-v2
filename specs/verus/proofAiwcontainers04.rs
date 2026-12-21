@@ -20,7 +20,6 @@ verus! {
             extended_support_hours: hours,
             last_task_days_ago: None,
             running_tasks: None,
-            idle_vcpu_hours: None,
             dependency_scope_complete: true,
             deletion_protected: protected,
             retention_days: retention,
@@ -30,7 +29,6 @@ verus! {
     pub open spec fn profile_evidence(
         last_task_days_ago: Option<i128>,
         running_tasks: Option<i128>,
-        idle_vcpu_hours: Option<i128>,
         dependency_scope_complete: bool,
         protected: bool,
         retention: i128,
@@ -43,7 +41,6 @@ verus! {
             extended_support_hours: None,
             last_task_days_ago,
             running_tasks,
-            idle_vcpu_hours,
             dependency_scope_complete,
             deletion_protected: protected,
             retention_days: retention,
@@ -58,28 +55,26 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(45), Some(100), false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::Priced { monthly_savings: 200 });
     }
 
     /// Deployed idle Fargate profile: last task 200 days ago (> 30 lookback),
-    /// zero running tasks, 100 proven idle vCPU-hours at 2 per hour => Priced(200).
-    fn witness_profile_priced() {
+    /// zero running tasks and complete dependent scope => hygiene only, no billing claim.
+    fn witness_profile_hygiene_only() {
         assert(classify(
             CheckId::IdleFargateProfile,
-            profile_evidence(Some(200), Some(0), Some(100), false, 0),
+            profile_evidence(Some(200), Some(0), true, false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
-        ) == Classification::Priced { monthly_savings: 200 });
+            ContainerRates { extended_support_premium_per_hour: None },
+        ) == Classification::HygieneOnly);
     }
 
-    /// Removing the required rate (unresolved premium) makes the check
-    /// NotAssessed with MissingRate — no savings is claimed, the hygiene flag
-    /// alone never prices.
+    /// Missing extended-support rate makes the billing check NotAssessed;
+    /// profile hygiene is independent of any billing rate.
     fn witness_missing_rate_not_assessed() {
         let rates = ContainerRates {
             extended_support_premium_per_hour: None,
-            fargate_vcpu_per_hour: Some(2),
         };
         assert(classify(
             CheckId::ExtendedSupportPremium,
@@ -95,7 +90,7 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(45), None, false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
     }
 
@@ -104,34 +99,44 @@ verus! {
     fn witness_wrong_kind_not_eligible() {
         assert(classify(
             CheckId::ExtendedSupportPremium,
-            profile_evidence(Some(200), Some(0), Some(100), true, false, 0),
+            profile_evidence(Some(200), Some(0), true, false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotEligible);
     }
 
     /// Incomplete dependent-resource discovery suppresses guidance and savings;
-    /// a successful complete-scope retry recovers the priced classification.
+    /// a successful complete-scope retry recovers hygiene guidance only.
     fn witness_profile_scope_missing_then_recovered() {
-        let missing = profile_evidence(Some(200), Some(0), Some(100), false, false, 0);
-        let recovered = profile_evidence(Some(200), Some(0), Some(100), true, false, 0);
+        let missing = profile_evidence(Some(200), Some(0), false, false, 0);
+        let recovered = profile_evidence(Some(200), Some(0), true, false, 0);
         let policy = ContainerPolicy::default_policy();
-        let rates = ContainerRates::resolved(2, 2);
+        let rates = ContainerRates { extended_support_premium_per_hour: None };
         assert(classify(CheckId::IdleFargateProfile, missing, policy, rates)
             == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
         assert(classify(CheckId::IdleFargateProfile, recovered, policy, rates)
-            == Classification::Priced { monthly_savings: 200 });
+            == Classification::HygieneOnly);
     }
 
-    /// Observed active tasks make the profile ineligible even when scope is
-    /// complete and price/quantity are otherwise sufficient to flag.
+    /// Observed active tasks make the profile ineligible even when the profile
+    /// would otherwise satisfy the hygiene signal, regardless of rates.
     fn witness_active_profile_not_eligible() {
         assert(classify(
             CheckId::IdleFargateProfile,
-            profile_evidence(Some(200), Some(1), Some(100), true, true, 0),
+            profile_evidence(Some(200), Some(1), true, false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates { extended_support_premium_per_hour: None },
         ) == Classification::NotEligible);
+    }
+
+    /// Rates do not participate in a validated hygiene signal.
+    fn witness_profile_hygiene_needs_no_billing_inputs() {
+        assert(classify(
+            CheckId::IdleFargateProfile,
+            profile_evidence(Some(200), Some(0), true, false, 0),
+            ContainerPolicy::default_policy(),
+            ContainerRates { extended_support_premium_per_hour: None },
+        ) == Classification::HygieneOnly);
     }
 
     /// Boundary exactness on the real executable gate: == flags, one below
@@ -147,7 +152,7 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(45), Some(20), false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::BelowThreshold { monthly_cost: 40 });
     }
 
@@ -173,13 +178,13 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(45), Some(100), true, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
         assert(classify(
             CheckId::IdleFargateProfile,
-            profile_evidence(Some(200), Some(0), Some(100), true, false, 7),
+            profile_evidence(Some(200), Some(0), true, false, 7),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
     }
 
@@ -190,7 +195,7 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(0), Some(100), false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotEligible);
     }
 
@@ -201,13 +206,13 @@ verus! {
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(-3), Some(-1), false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotEligible);
         assert(classify(
             CheckId::ExtendedSupportPremium,
             cluster_evidence(Some(45), Some(-1), false, 0),
             ContainerPolicy::default_policy(),
-            ContainerRates::resolved(2, 2),
+            ContainerRates::resolved(2),
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     }
 
