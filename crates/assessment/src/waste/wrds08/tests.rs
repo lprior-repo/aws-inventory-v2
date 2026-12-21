@@ -6,8 +6,11 @@ const SUBJECT: [u8; 32] = [7; 32];
 const BASE_TIME: i64 = 1_800_000_000;
 
 #[cfg(not(inventory_verus))]
-fn resolved_quote(input: AssessmentInput) -> PriceEvidence {
-    use crate::prices::p01::{Currency, PriceDate};
+fn resolved_quote(
+    input: AssessmentInput,
+    currency: crate::prices::p01::Currency,
+) -> Option<PriceEvidence> {
+    use crate::prices::p01::PriceDate;
     use crate::prices::p02::{PriceInstant, ingest_offer_file};
     use crate::prices::rate::{RateQuery, resolve_rate};
     use inventory_fleet_core::Partition;
@@ -21,7 +24,7 @@ fn resolved_quote(input: AssessmentInput) -> PriceEvidence {
         "terms":{"OnDemand":{"S":{"S.ondemand":{"sku":"S","offerTermCode":"ondemand",
             "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.dim":{
                 "rateCode":"S.dim","description":"DB storage","unit":"GB-Mo",
-                "beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0"}}}}}}}
+                "beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0","EUR":"0.8"}}}}}}}
     });
     let bytes = serde_json::to_vec(&source).unwrap();
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).unwrap();
@@ -39,13 +42,13 @@ fn resolved_quote(input: AssessmentInput) -> PriceEvidence {
             dimensions: &dimensions,
             term_type: "OnDemand",
             dimension_code: "S.dim",
-            currency: Currency::USD,
+            currency,
             at: PriceInstant::midnight(date),
             tier: 0,
         },
     )
     .unwrap();
-    PriceEvidence::from_resolved_rate(input.evidence, &region, resolved).unwrap()
+    PriceEvidence::from_resolved_rate(input.evidence, &region, resolved)
 }
 
 #[cfg(not(inventory_verus))]
@@ -91,7 +94,7 @@ fn valid() -> AssessmentInput {
         },
         price: None,
     };
-    input.price = Some(resolved_quote(input));
+    input.price = Some(resolved_quote(input, crate::prices::p01::Currency::USD).unwrap());
     input
 }
 
@@ -307,6 +310,37 @@ fn each_missing_policy_fact_fails_closed_without_publication() {
             Classification::NotAssessed(reason)
         );
     }
+}
+
+#[test]
+fn non_usd_resolved_quote_is_unpriced() {
+    let mut input = valid();
+    assert!(resolved_quote(input, crate::prices::p01::Currency::EUR).is_none());
+    input.price = None;
+
+    let result = project_consumer(&[input]);
+    assert!(result.publication().is_empty());
+    assert_eq!(
+        result.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+}
+
+#[test]
+fn price_that_cuts_over_before_observation_is_not_published() {
+    let mut input = valid();
+    let Some(price) = input.price.as_mut() else {
+        panic!("fixture has a resolved quote");
+    };
+    let interval = input.evidence.observation.unwrap();
+    price.effective_until = Some(interval.ended_at);
+
+    let result = project_consumer(&[input]);
+    assert!(result.publication().is_empty());
+    assert_eq!(
+        result.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
+    );
 }
 
 #[test]

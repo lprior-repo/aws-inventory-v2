@@ -103,6 +103,16 @@ fn active_counterexample_is_not_eligible() {
     ) == Classification::NotEligible);
 }
 
+fn production_price_decisions_are_linked_to_verifiable_policy_guards() {
+    assert(wrds08::effective_date_not_after_source((2026, 1, 1), (2026, 1, 1)));
+    assert(!wrds08::effective_date_not_after_source((2026, 1, 2), (2026, 1, 1)));
+    assert(wrds08::effective_interval_covers_observation(None, 100));
+    assert(wrds08::effective_interval_covers_observation(Some(101), 100));
+    assert(!wrds08::effective_interval_covers_observation(Some(100), 100));
+    assert(wrds08::resolved_identity_matches(true, true, true, true, true, true, true));
+    assert(!wrds08::resolved_identity_matches(true, true, true, true, true, true, false));
+}
+
 fn quote_currency_date_unit_and_dimensions_match_authenticated_index_contract() {
     let price = PriceEvidence::proof_witness();
     assert(price.quote_metadata_valid());

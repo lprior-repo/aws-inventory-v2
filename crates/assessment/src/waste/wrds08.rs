@@ -6,7 +6,6 @@
 //! proven. A hygiene signal alone never creates savings; a price quote must be
 //! bound to the same resource, region, storage class, engine, deployment, and
 //! dependency scope, and use GB-month units.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
@@ -210,6 +209,9 @@ pub struct PriceEvidence {
     source_digest: [u8; 32],
     source_date: (u16, u8, u8),
     effective_date: (u16, u8, u8),
+    effective_at: i64,
+    effective_until: Option<i64>,
+    identity_verified: bool,
     currency: [u8; 3],
     storage_type: StorageType,
     database_engine: DatabaseEngine,
@@ -248,22 +250,35 @@ impl PriceEvidence {
         let offer = resolved.offer();
         let resolved_rate = resolved.rate();
         let rate = resolved_rate.as_rate()?;
+        let effective_interval = resolved_rate.effective_interval();
+        let effective_at = price_instant_unix_timestamp(effective_interval.starts_at())?;
+        let effective_until = effective_interval
+            .ends_at()
+            .map(price_instant_unix_timestamp)
+            .transpose()?;
+        if !effective_window_contains_observation(effective_at, effective_until, interval.ended_at) {
+            return None;
+        }
         let dimensions = offer.dimensions();
         let dimension = |name: &str| dimensions.iter().find(|(key, _)| key == name).map(|(_, value)| *value);
-        if index.region() != region
-            || !index.partition().accepts_region(region.as_str())
-            || offer.product_family() != Some("Database Storage")
-            || dimensions.len() != 4
-            || dimension("regionCode")? != region.as_str()
-            || dimension("usagetype")? != usage_type
-            || dimension("databaseEngine")? != database_engine.indexed()
-            || dimension("deploymentOption")? != deployment.indexed()
-            || resolved_rate.rate().term_type() != "OnDemand"
-            || rate.unit() != Unit::GBMonth
-            || rate.amount().currency() != Currency::USD
-            || !resolved_rate.effective_interval().contains_instant(PriceInstant::midnight(rate.rate_date()))
-            || rate.rate_date() > index.source_date()
-        {
+        if !resolved_identity_matches(
+            index.region() == region,
+            index.partition().accepts_region(region.as_str()),
+            offer.product_family() == Some("Database Storage"),
+            dimensions.len() == 4
+                && dimension("regionCode")? == region.as_str()
+                && dimension("usagetype")? == usage_type
+                && dimension("databaseEngine")? == database_engine.indexed()
+                && dimension("deploymentOption")? == deployment.indexed(),
+            resolved_rate.rate().term_type() == "OnDemand"
+                && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
+                && effective_date_not_after_source(
+                    (rate.rate_date().year(), rate.rate_date().month(), rate.rate_date().day()),
+                    (index.source_date().year(), index.source_date().month(), index.source_date().day()),
+                ),
+            rate.unit() == Unit::GBMonth,
+            rate.amount().currency() == Currency::USD,
+        ) {
             return None;
         }
         if !date_is_at_or_before_interval(index.source_date(), interval.ended_at)
@@ -281,6 +296,9 @@ impl PriceEvidence {
             source_digest: *index.source_sha256(),
             source_date: (index.source_date().year(), index.source_date().month(), index.source_date().day()),
             effective_date: (rate.rate_date().year(), rate.rate_date().month(), rate.rate_date().day()),
+            effective_at,
+            effective_until,
+            identity_verified: true,
             currency: *b"USD",
             storage_type,
             database_engine,
@@ -293,19 +311,46 @@ impl PriceEvidence {
 }
 
 #[cfg(not(inventory_verus))]
-fn tuple_date_at_or_before(date: (u16, u8, u8), timestamp: i64) -> bool {
-    let (year, month, day) = date;
-    let Ok(month) = time::Month::try_from(month) else { return false; };
-    let Ok(effective) = time::Date::from_calendar_date(i32::from(year), month, day) else {
-        return false;
-    };
-    let Ok(observed) = time::OffsetDateTime::from_unix_timestamp(timestamp) else { return false; };
-    effective <= observed.date()
+fn price_instant_unix_timestamp(instant: PriceInstant) -> Option<i64> {
+    let date = instant.date();
+    let month = time::Month::try_from(date.month()).ok()?;
+    let date = time::Date::from_calendar_date(i32::from(date.year()), month, date.day()).ok()?;
+    date.midnight().unix_timestamp().checked_add(i64::from(instant.second_of_day()))
 }
 
-#[cfg(not(inventory_verus))]
-fn price_effective_on_or_before_observation(price: PriceEvidence, interval: ObservationInterval) -> bool {
-    tuple_date_at_or_before(price.effective_date, interval.ended_at)
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures
+    valid == (start <= observation && effective_interval_covers_observation(end, observation)),
+))]
+fn effective_window_contains_observation(start: i64, end: Option<i64>, observation: i64) -> bool {
+    start <= observation && effective_interval_covers_observation(end, observation)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures
+    valid == (effective.0 < source.0 || (effective.0 == source.0 && effective.1 < source.1)
+        || (effective.0 == source.0 && effective.1 == source.1 && effective.2 <= source.2)),
+))]
+pub(crate) fn effective_date_not_after_source(effective: (u16, u8, u8), source: (u16, u8, u8)) -> bool {
+    effective <= source
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(matches => ensures
+    matches == (region_matches && partition_matches && product_matches && dimensions_match
+        && term_matches && unit_matches && currency_matches),
+))]
+pub(crate) fn resolved_identity_matches(
+    region_matches: bool,
+    partition_matches: bool,
+    product_matches: bool,
+    dimensions_match: bool,
+    term_matches: bool,
+    unit_matches: bool,
+    currency_matches: bool,
+) -> bool {
+    region_matches && partition_matches && product_matches && dimensions_match
+        && term_matches && unit_matches && currency_matches
 }
 
 #[cfg(not(inventory_verus))]
@@ -332,6 +377,10 @@ impl PriceEvidence {
     #[cfg(not(inventory_verus))]
     pub const fn effective_date(self) -> (u16, u8, u8) { self.effective_date }
     #[cfg(not(inventory_verus))]
+    pub const fn effective_at(self) -> i64 { self.effective_at }
+    #[cfg(not(inventory_verus))]
+    pub const fn effective_until(self) -> Option<i64> { self.effective_until }
+    #[cfg(not(inventory_verus))]
     pub const fn currency(self) -> [u8; 3] { self.currency }
     #[cfg(not(inventory_verus))]
     pub const fn storage_type(self) -> StorageType { self.storage_type }
@@ -356,11 +405,18 @@ impl PriceEvidence {
             None => false,
         }
     }
+    pub open spec fn effective_at_observation(self, observed_at: i64) -> bool {
+        self.effective_at <= observed_at
+            && match self.effective_until {
+                Some(end) => observed_at < end,
+                None => true,
+            }
+    }
     pub open spec fn quote_metadata_valid(self) -> bool {
-        self.currency == *b"USD" && self.unit == PriceUnit::GbMonth
-            && self.source_digest != [0; 32] && self.source_date != (0, 0, 0)
+        self.identity_verified && self.currency == *b"USD" && self.unit == PriceUnit::GbMonth
+            && self.source_digest != [0; 32]             && self.source_date != (0, 0, 0)
             && self.effective_date != (0, 0, 0)
-            && self.effective_date.0 <= self.source_date.0
+            && effective_date_not_after_source(self.effective_date, self.source_date)
     }
 
     #[cfg(inventory_verus)]
@@ -368,6 +424,9 @@ impl PriceEvidence {
         Self {
             resource_digest: [7; 32], region_digest: [8; 32], source_digest: [9; 32],
             source_date: (2026, 1, 1), effective_date: (2026, 1, 1),
+            effective_at: 1_767_225_600,
+            effective_until: None,
+            identity_verified: true,
             currency: *b"USD", storage_type: StorageType::Gp3,
             database_engine: DatabaseEngine::MySql, deployment: Deployment::Instance,
             scope_digest: [10; 32], unit: PriceUnit::GbMonth,
@@ -386,6 +445,17 @@ pub enum PriceUnit {
 pub const EXPIRY_THRESHOLD_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub const LOOKBACK_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub const MONTHLY_THRESHOLD_MICROS: i128 = 10_000_000;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures
+    valid == (end.is_none() || observation < end.unwrap()),
+))]
+pub(crate) fn effective_interval_covers_observation(end: Option<i64>, observation: i64) -> bool {
+    match end {
+        Some(end) => observation < end,
+        None => true,
+    }
+}
 
 /// Policy facts are static and table-driven; expiry grace/lookback is 30 days
 /// and the minimum priced monthly component is USD 10.00.
@@ -556,7 +626,8 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(price) = price else {
         return Classification::NotAssessed(NotAssessedReason::MissingPrice);
     };
-    if price.resource_digest != resource
+    if !price.identity_verified
+        || price.resource_digest != resource
         || price.region_digest != region
         || price.unit != PriceUnit::GbMonth
         || price.storage_type != storage_type
@@ -564,8 +635,8 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         || price.source_digest == [0; 32]
         || price.source_date == (0, 0, 0)
         || price.effective_date == (0, 0, 0)
-        || price.effective_date > price.source_date
-        || !price_effective_on_or_before_observation(price, interval)
+        || !effective_date_not_after_source(price.effective_date, price.source_date)
+        || !price.effective_at_observation(interval.ended_at)
         || price.scope_digest != scope.scope_digest
         || evidence.database_engine != Some(price.database_engine)
         || evidence.deployment != Some(price.deployment)
