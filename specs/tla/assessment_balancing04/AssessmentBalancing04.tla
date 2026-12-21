@@ -3,7 +3,7 @@ EXTENDS Integers, Sequences
 
 \* Runtime map: Calls are Observation inputs, Evaluate is assess_pack, Result is
 \* Assessment, history is the deduplicated consumer pack, and publication is its total.
-\* Each Scenario selects at most four fixed calls. Terminal stutters; no symmetry or liveness.
+\* Each Scenario selects a bounded sequence of fixed calls. Terminal stutters; no symmetry or liveness.
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "missing", "conflict", "scope-provenance-kind",
     "identity-nomatch-forward", "identity-nomatch-reverse",
@@ -56,6 +56,8 @@ OffhoursAbove == [OffhoursValid EXCEPT !.subject = "app-above", !.evidence = "ev
     !.requests = OffhoursThreshold + 1, !.offhours_requests = OffhoursThreshold + 1]
 OffhoursProtected == [OffhoursValid EXCEPT !.subject = "app-protected",
     !.evidence = "evidence-protected", !.protection = "enabled"]
+OffhoursRetained == [OffhoursValid EXCEPT !.subject = "app-retained",
+    !.evidence = "evidence-retained", !.retention = "enabled"]
 OffhoursMissingOffhours == [OffhoursValid EXCEPT !.subject = "app-missing-offhours",
     !.evidence = "evidence-missing-offhours", !.offhours = "unknown"]
 OffhoursMissingRequests == [OffhoursValid EXCEPT !.subject = "app-missing-requests",
@@ -92,7 +94,7 @@ CrossOrphan == [OrphanValid EXCEPT !.subject = "shared", !.evidence = "shared-ev
 CrossOffhours == [OffhoursValid EXCEPT !.subject = "shared-other", !.evidence = "shared-evidence"]
 
 AllInputs == {OrphanValid, OrphanMissingInterval, OffhoursValid, OffhoursActive,
-    OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected,
+    OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected, OffhoursRetained,
     OffhoursMissingOffhours, OffhoursMissingRequests, OrphanUnknownSource,
     OffhoursUnknownSource, CrossOrphan, CrossOffhours, SameIdentityUnknown,
     OrphanMissingDependency, OrphanPartialDependency, OffhoursMissingDependency,
@@ -103,7 +105,7 @@ AllInputs == {OrphanValid, OrphanMissingInterval, OffhoursValid, OffhoursActive,
 Calls ==
     CASE Scenario = "happy" -> <<OrphanValid, OrphanDuplicate, OffhoursValid>>
       [] Scenario = "failure" -> <<OrphanValid, OrphanMissingInterval, OffhoursActive>>
-      [] Scenario = "edge" -> <<OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected>>
+      [] Scenario = "edge" -> <<OffhoursExact, OffhoursBelow, OffhoursAbove, OffhoursProtected, OffhoursRetained>>
       [] Scenario = "missing" -> <<OffhoursMissingOffhours, OffhoursMissingRequests,
            OrphanUnknownSource, OffhoursUnknownSource>>
       [] Scenario = "scope-provenance-kind" -> <<OrphanMissingDependency, OrphanPartialDependency,
@@ -299,6 +301,11 @@ ProtectionBlocksCleanup ==
     /\ Result(OffhoursProtected).amount = NoAmount
     /\ Result(OffhoursProtected).remediation = "none"
 
+RetentionBlocksCleanup ==
+    /\ Result(OffhoursRetained).decision = "blocked"
+    /\ Result(OffhoursRetained).amount = NoAmount
+    /\ Result(OffhoursRetained).remediation = "none"
+
 MissingEvidenceIsUnknown ==
     /\ \A input \in {OffhoursMissingOffhours, OffhoursMissingRequests,
          OrphanUnknownSource, OffhoursUnknownSource,
@@ -449,13 +456,15 @@ FailureWitness ==
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
-    /\ Len(history) = 4
+    /\ Len(history) = 5
     /\ history[1].decision = "unpriced"
     /\ history[2].decision = "unpriced"
     /\ history[3].decision = "no-match"
     /\ history[4].decision = "blocked"
     /\ history[4].remediation = "none"
-    /\ consumer_result = history[4]
+    /\ history[5].decision = "blocked"
+    /\ history[5].remediation = "none"
+    /\ consumer_result = history[5]
     /\ publication = NoAmount
 
 ScopeProvenanceKindWitness ==

@@ -8,21 +8,20 @@ mod decision;
 mod tests;
 
 pub use decision::{
-    duration_matches, policy, signal, within_threshold, AwsSource, BlockedReason, CheckId,
-    Decision, DependencyScope, EligibleKind, Environment, Evidence, Exclusions, Interval, Kind,
-    NoMatchReason, Policy, PriceAmount, PriceUnit, PricedComponent, Protection, Provenance,
-    Remediation, Retention, Signal, SignalKind, SignalUnit, UnknownReason, UnpricedReason,
-    DECIMAL_SCALE, POLICIES,
+    AwsSource, BlockedReason, CheckId, DECIMAL_SCALE, Decision, DependencyScope, EligibleKind,
+    Environment, Evidence, Exclusions, Interval, Kind, NoMatchReason, POLICIES, Policy,
+    PriceAmount, PriceUnit, PricedComponent, Protection, Provenance, Remediation, Retention,
+    Signal, SignalKind, SignalUnit, UnknownReason, UnpricedReason, duration_matches, policy,
+    signal, within_threshold,
 };
 // Keep raw quote and decision entry points crate-private so callers cannot inject
 // unverified rates into the public assessment path.
-pub(crate) use decision::{decide, decide_from_signal, BoundPrice, PriceQuote, RateIdentity};
+pub(crate) use decision::{BoundPrice, PriceQuote, RateIdentity, decide, decide_from_signal};
 
 use crate::prices::p01::{Currency, Rate};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_PACK_OBSERVATIONS: usize = 256;
-
 
 /// All fields are observations, not assumptions. `None` means not assessed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,9 +165,7 @@ fn price_quote(_observation: &Observation, request: PriceRequest) -> PriceQuote 
         // PriceBinding, does not prove that it came from the published regional
         // price index or matches the resource's offer and dimensions. Until this
         // boundary receives a resolved item quote, never publish savings.
-        PriceRequest::Rate(_) | PriceRequest::RateFor(_, _) => {
-            decision::unverified_rate_quote()
-        }
+        PriceRequest::Rate(_) | PriceRequest::RateFor(_, _) => decision::unverified_rate_quote(),
     }
 }
 

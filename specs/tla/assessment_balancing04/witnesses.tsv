@@ -3,6 +3,8 @@ AssessmentBalancing04.failure.safety.cfg	11	TLC exited with 0 violations
 AssessmentBalancing04.edge.safety.cfg	11	TLC exited with 0 violations
 AssessmentBalancing04.missing.safety.cfg	11	TLC exited with 0 violations
 AssessmentBalancing04.scope-provenance-kind.safety.cfg	NOT RUN	Expected invariants: dependency scope, provenance and kind adverse inputs produce no savings/item
+AssessmentBalancing04.scope-provenance-kind.expect-violation.cfg	NOT RUN	Expected NotReachedScopeProvenanceKind violation proves the adverse scenario is reachable
+AssessmentBalancing04.edge.safety.cfg	NOT RUN	Updated edge model includes enabled protection and retention exclusions; expected both block with no remediation
 AssessmentBalancing04.conflict.safety.cfg	11	TLC exited with 0 violations
 AssessmentBalancing04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentBalancing04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

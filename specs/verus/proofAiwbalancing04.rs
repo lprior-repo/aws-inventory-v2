@@ -62,33 +62,25 @@ pub open spec fn offhours() -> Evidence {
 /// Production core routing rejects caller-minted rates because this leaf has
 /// no authoritative item-rate resolver inputs.
 fn witness_caller_rate_is_unpriced_for_both_ids() {
-    let orphan_result = decide(
-        CheckId::OrphanedClassicBalancer,
-        orphan(),
-        unverified_rate_quote(),
-    );
+    let orphan_result = decide(CheckId::OrphanedClassicBalancer, orphan(), unverified_rate_quote());
     let offhours_result = decide(
         CheckId::NonproductionOffHoursLb,
         offhours(),
         unverified_rate_quote(),
     );
-    assert(orphan_result == Decision::Match(PricedComponent::Unpriced(
-        UnpricedReason::RateNotResolved,
-    )));
-    assert(offhours_result == Decision::Match(PricedComponent::Unpriced(
-        UnpricedReason::RateNotResolved,
-    )));
+    assert(orphan_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
+    assert(offhours_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
     assert(orphan_result.priced_amount().is_none());
     assert(offhours_result.priced_amount().is_none());
 }
 
 /// This consumer scope has no authoritative price query, so no catalog-priced recovery is reachable.
 fn witness_authority_resolution_unavailable_for_both_ids() {
-    let orphan_result = decide(
-        CheckId::OrphanedClassicBalancer,
-        orphan(),
-        unverified_rate_quote(),
-    );
+    let orphan_result = decide(CheckId::OrphanedClassicBalancer, orphan(), unverified_rate_quote());
     let offhours_result = decide(
         CheckId::NonproductionOffHoursLb,
         offhours(),
@@ -96,15 +88,13 @@ fn witness_authority_resolution_unavailable_for_both_ids() {
     );
     assert(orphan_result.priced_amount().is_none());
     assert(offhours_result.priced_amount().is_none());
-    assert(orphan_result == Decision::Match(PricedComponent::Unpriced(
-        UnpricedReason::RateNotResolved,
-    )));
-    assert(offhours_result == Decision::Match(PricedComponent::Unpriced(
-        UnpricedReason::RateNotResolved,
-    )));
+    assert(orphan_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
+    assert(offhours_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
 }
-
-
 
 /// Removing the observation interval invalidates both IDs and cannot leave savings.
 fn witness_missing_interval_unknown_for_both() {
@@ -152,11 +142,8 @@ fn witness_missing_evidence_is_not_no_match() {
 fn witness_dependency_provenance_kind_rejected() {
     let mut orphan_missing_scope = orphan();
     orphan_missing_scope.dependency_scope = None;
-    assert(decide(
-        CheckId::OrphanedClassicBalancer,
-        orphan_missing_scope,
-        PriceQuote::NotRequested,
-    ) == Decision::Unknown(UnknownReason::MissingDependencyScope));
+    assert(decide(CheckId::OrphanedClassicBalancer, orphan_missing_scope, PriceQuote::NotRequested)
+        == Decision::Unknown(UnknownReason::MissingDependencyScope));
 
     let mut offhours_partial_scope = offhours();
     offhours_partial_scope.dependency_scope = Some(DependencyScope::Partial);
@@ -184,20 +171,15 @@ fn witness_dependency_provenance_kind_rejected() {
 
     let mut orphan_wrong_kind = orphan();
     orphan_wrong_kind.kind = Kind::Application;
-    assert(decide(
-        CheckId::OrphanedClassicBalancer,
-        orphan_wrong_kind,
-        PriceQuote::NotRequested,
-    ) == Decision::NoMatch(NoMatchReason::WrongKind));
+    assert(decide(CheckId::OrphanedClassicBalancer, orphan_wrong_kind, PriceQuote::NotRequested)
+        == Decision::NoMatch(NoMatchReason::WrongKind));
 
     let mut offhours_missing_kind = offhours();
     offhours_missing_kind.kind = Kind::Unknown;
-    assert(decide(
-        CheckId::NonproductionOffHoursLb,
-        offhours_missing_kind,
-        PriceQuote::NotRequested,
-    ) == Decision::Unknown(UnknownReason::MissingKind));
+    assert(decide(CheckId::NonproductionOffHoursLb, offhours_missing_kind, PriceQuote::NotRequested)
+        == Decision::Unknown(UnknownReason::MissingKind));
 }
+
 /// Active counterexamples are no-match, never unpriced or successful matches.
 fn witness_active_counterexample_no_match_for_both() {
     let mut orphan_active = orphan();
@@ -252,18 +234,14 @@ fn witness_zero_is_not_unknown() {
 fn witness_public_rate_requests_are_unpriced() {
     let caller_minted_quote = unverified_rate_quote();
     assert(caller_minted_quote == PriceQuote::Unpriced(UnpricedReason::RateNotResolved));
-    let orphan_result = decide(
-        CheckId::OrphanedClassicBalancer,
-        orphan(),
-        caller_minted_quote,
-    );
-    let offhours_result = decide(
-        CheckId::NonproductionOffHoursLb,
-        offhours(),
-        caller_minted_quote,
-    );
-    assert(orphan_result == Decision::Match(PricedComponent::Unpriced(UnpricedReason::RateNotResolved)));
-    assert(offhours_result == Decision::Match(PricedComponent::Unpriced(UnpricedReason::RateNotResolved)));
+    let orphan_result = decide(CheckId::OrphanedClassicBalancer, orphan(), caller_minted_quote);
+    let offhours_result = decide(CheckId::NonproductionOffHoursLb, offhours(), caller_minted_quote);
+    assert(orphan_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
+    assert(offhours_result == Decision::Match(
+        PricedComponent::Unpriced(UnpricedReason::RateNotResolved),
+    ));
     assert(orphan_result.priced_amount().is_none());
     assert(offhours_result.priced_amount().is_none());
 }
