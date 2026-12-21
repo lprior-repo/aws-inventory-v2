@@ -16,6 +16,9 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
     EvidenceReference, Finding, FindingLog, ObservationInput, ReasonCode,
@@ -357,6 +360,7 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
     Ok(())
 }
 
+
 #[test]
 fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result<(), Box<dyn Error>>
 {
@@ -390,6 +394,7 @@ fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result
     );
     Ok(())
 }
+
 
 #[test]
 fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), Box<dyn Error>> {
@@ -456,6 +461,7 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
     Ok(())
 }
 
+
 #[test]
 fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Box<dyn Error>> {
     let subject = b"ws303-cold-standard-bucket";
@@ -490,6 +496,7 @@ fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Bo
     );
     Ok(())
 }
+
 
 #[test]
 fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_observation()
@@ -648,6 +655,7 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
     Ok(())
 }
 
+
 #[test]
 fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<(), Box<dyn Error>>
 {
@@ -695,6 +703,7 @@ fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<
     }
     Ok(())
 }
+
 
 #[test]
 fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
@@ -750,6 +759,7 @@ fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
     Ok(())
 }
 
+
 #[test]
 fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Error>> {
     let subject = b"ws303-no-evidence-bucket";
@@ -775,3 +785,83 @@ fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Er
     );
     Ok(())
 }
+
+proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0x303_2026),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn policy_thresholds_and_decimal_amounts_remain_unknown_at_consumer(
+        version_count in 9_998i128..10_003,
+        cold_days in 88i128..93,
+        bytes_gib in 0i128..=1_000,
+        whole_dollars in 0u32..1_000,
+        fraction in 0u16..10_000,
+    ) {
+        let amount = format!("{whole_dollars}.{fraction:04}");
+        let policies = [
+            (
+                CheckId::S3VersionAccumulation,
+                versioned_bucket(version_count, bytes_gib),
+                version_count,
+                version_count >= VERSION_COUNT_THRESHOLD,
+                "ws303-property-version",
+            ),
+            (
+                CheckId::S3ColdStandardObjects,
+                cold_bucket(cold_days, bytes_gib),
+                cold_days,
+                cold_days >= COLD_DAYS_THRESHOLD,
+                "ws303-property-cold",
+            ),
+        ];
+        for (check, evidence, signal, signal_reached, subject) in policies {
+            let source = format!("cur://{subject}");
+            let assessment = assess(
+                check,
+                evidence,
+                resolved_rates(),
+                subject.as_bytes(),
+                19,
+                VERSION_COUNT_THRESHOLD,
+                COLD_DAYS_THRESHOLD,
+                SAVINGS_THRESHOLD,
+            ).expect("bounded subject must bind");
+            if signal_reached {
+                prop_assert!(matches!(
+                    assessment.classification(),
+                    Classification::NotAssessed(_)
+                ));
+            } else {
+                prop_assert_eq!(
+                    assessment.classification(),
+                    Classification::BelowThreshold { signal }
+                );
+            }
+            prop_assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+            let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
+                .expect("production finding construction must succeed");
+            prop_assert_eq!(finding.rule_id(), check.as_str().as_bytes());
+            let key = bucket_key(subject).expect("fixed S3 subject must parse");
+            let view = view_for(&finding, &key, source.as_bytes(), SectionStatus::Partial)
+                .expect("production view construction must succeed");
+            let safe = safe_report(&view, true).expect("share-safe view must build");
+            let row = recommendation(
+                &view,
+                assessment,
+                Some(&amount),
+                "USD",
+                BillingPeriod::Monthly,
+            ).expect("bounded decimal amount must validate");
+            prop_assert!(row.amount().is_none());
+            prop_assert_eq!(
+                encode_savings_csv(&view, &safe, &[row]).expect("CSV must encode"),
+                format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+            );
+        }
+    }
+}
+
