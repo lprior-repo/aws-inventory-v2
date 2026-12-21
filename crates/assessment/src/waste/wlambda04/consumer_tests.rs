@@ -164,14 +164,14 @@ fn project_single_priced_csv<'a>(
 }
 
 #[test]
-fn public_constructor_returns_only_unobserved_bound_evidence() {
+fn public_constructor_returns_only_unobserved_bound_evidence()
+-> Result<(), super::LambdaEvidenceBindingError> {
     for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
         let key = resource();
         let finding = finding_for(check);
         let view = view(&finding, &key);
         let finding_view = view.sections()[0].findings()[0];
-        let evidence = super::LambdaEvidence::from_finding(check, finding_view)
-            .expect("bound no-observation evidence");
+        let evidence = super::LambdaEvidence::from_finding(check, finding_view)?;
         let wrong_check = match check {
             CheckId::HighRetrySpend => CheckId::RecursiveInvocationCost,
             CheckId::RecursiveInvocationCost => CheckId::HighRetrySpend,
@@ -198,6 +198,7 @@ fn public_constructor_returns_only_unobserved_bound_evidence() {
             super::Classification::NotEligible
         ));
     }
+    Ok(())
 }
 
 proptest! {
@@ -211,9 +212,7 @@ proptest! {
     fn public_boundary_routes_each_check_to_its_own_quantity(retry_gb_seconds in 0_i128..20_001) {
         const RATE: i128 = 1_000;
         const THRESHOLD: i128 = 10_000_000;
-        let recursion_gb_seconds = 20_000_i128
-            .checked_sub(retry_gb_seconds)
-            .expect("generated retry quantity is bounded by 20,000");
+        let recursion_gb_seconds = 20_000_i128 - retry_gb_seconds;
 
         for (check, expected_quantity) in [
             (CheckId::HighRetrySpend, retry_gb_seconds),
@@ -245,9 +244,7 @@ proptest! {
                 LambdaPolicy::default_policy(),
                 LambdaRates::resolved(RATE),
             );
-            let cost = expected_quantity
-                .checked_mul(RATE)
-                .expect("generated quantity and rate fit i128");
+            let cost = expected_quantity * RATE;
             let expected = if cost > 0 && cost >= THRESHOLD {
                 super::Classification::Priced { monthly_savings: cost }
             } else {

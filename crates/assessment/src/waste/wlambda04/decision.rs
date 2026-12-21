@@ -2,6 +2,9 @@
 use vstd::prelude::*;
 
 /// Stable check IDs — one per Lambda cost signal. Never renumbered.
+#[path = "flux_core.rs"]
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -442,7 +445,7 @@ pub open spec fn classify_spec(
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if flux_core::threshold_met(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
