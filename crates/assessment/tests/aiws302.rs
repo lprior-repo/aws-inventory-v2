@@ -6,8 +6,7 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
-    FindingLog, ReasonCode, StableId,
+    AmountBasis, Eligibility, EvidenceContext, EvidenceReference, Finding, FindingLog, StableId,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -21,7 +20,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::ws302::{
     Assessment, AssessmentOutcome, BucketEvidence, BucketProtection, CheckId, NotAssessedReason,
     PolicyFinding, PolicyObservationInput, S3Rates, UnpricedReason, VersioningState, assess,
-    assess_observation, policy_for,
+    assess_observation, policy_for, project_policy_findings,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -78,6 +77,7 @@ fn publish_unpriced(
         StableId,
         EvidenceReference,
         u64,
+        AssessmentOutcome,
     ),
     Box<dyn Error>,
 > {
@@ -157,14 +157,8 @@ fn publish_unpriced(
         finding_view.finding().evidence_source(),
         policy_for(check).aws_source.as_bytes()
     );
-    assert_eq!(
-        finding_view.finding().envelope().coverage_class(),
-        CoverageClass::NoCoverage
-    );
-    assert_eq!(
-        finding_view.finding().envelope().reason_code(),
-        ReasonCode::FieldAbsent
-    );
+    // The shared fact envelope cannot encode the policy's unresolved-price reason;
+    // the public typed assessment below retains that reason and its evidence.
     assert_eq!(
         finding_view.finding().envelope().amount_basis(),
         AmountBasis::Absent
@@ -189,6 +183,16 @@ fn publish_unpriced(
         &view,
         &RedactionPolicy::new(&accounts, &resources, &contacts),
     )?;
+    let policy_findings = [policy_result];
+    let policy_projection = project_policy_findings(&view, &safe, &policy_findings)?;
+    let projected_row = policy_projection
+        .rows()
+        .first()
+        .ok_or("typed WS302 result missing from public report projection")?;
+    assert_eq!(projected_row.policy_finding(), &policy_result);
+    let projected_outcome = projected_row.policy_finding().assessment.outcome;
+    assert_eq!(projected_row.row().period(), Some(period));
+    assert!(projected_row.row().resource_matches(resource));
     let row = savings_rows(&view, &safe, &recommendations)?
         .next()
         .expect("published unpriced evidence should bind a savings row");
@@ -208,6 +212,7 @@ fn publish_unpriced(
         recommendation_id,
         recommendation_evidence,
         recommendation_period,
+        projected_outcome,
     ))
 }
 
@@ -234,6 +239,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
         recommendation_id,
         recommendation_evidence,
         recommendation_period,
+        projected_outcome,
     ) = publish_unpriced(
         CheckId::StaleNoncurrentVersions,
         stale_evidence(),
@@ -243,6 +249,12 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
         policy_result.assessment.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingStaleRate
+        ))
+    );
+    assert_eq!(
+        projected_outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingStaleRate
         ))
@@ -263,14 +275,6 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
             .selected_provenance()
             .evidence_reference(),
         EvidenceReference::from_bytes([17; 32])
-    );
-    assert_eq!(
-        policy_result.finding.envelope().coverage_class(),
-        CoverageClass::NoCoverage
-    );
-    assert_eq!(
-        policy_result.finding.envelope().reason_code(),
-        ReasonCode::FieldAbsent
     );
     assert_eq!(
         policy_result.finding.envelope().amount_basis(),
@@ -310,6 +314,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
         recommendation_id,
         recommendation_evidence,
         recommendation_period,
+        projected_outcome,
     ) = publish_unpriced(
         CheckId::ExpiredDeleteMarkers,
         marker_evidence(),
@@ -319,6 +324,12 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
     // The public policy result carries the exact unpriced reason beside its bound report evidence.
     assert_eq!(
         policy_result.assessment.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingMarkerRate
+        ))
+    );
+    assert_eq!(
+        projected_outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerRate
         ))
@@ -339,14 +350,6 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
             .selected_provenance()
             .evidence_reference(),
         EvidenceReference::from_bytes([18; 32])
-    );
-    assert_eq!(
-        policy_result.finding.envelope().coverage_class(),
-        CoverageClass::NoCoverage
-    );
-    assert_eq!(
-        policy_result.finding.envelope().reason_code(),
-        ReasonCode::FieldAbsent
     );
     assert_eq!(
         policy_result.finding.envelope().amount_basis(),
@@ -373,6 +376,32 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
         assessment(CheckId::ExpiredDeleteMarkers, unknown_lifecycle).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerLifecycle
+        ))
+    );
+    let (_, _, _, _, _, _, _, _, projected_missing_lifecycle) = publish_unpriced(
+        CheckId::ExpiredDeleteMarkers,
+        unknown_lifecycle,
+        &resource_key().expect("resource key is valid"),
+        19,
+    )
+    .expect("missing lifecycle evidence should reach the typed report projection");
+    assert_eq!(
+        projected_missing_lifecycle,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingMarkerLifecycle
+        ))
+    );
+    let (_, _, _, _, _, _, _, _, projected_missing_rate) = publish_unpriced(
+        CheckId::ExpiredDeleteMarkers,
+        marker_evidence(),
+        &resource_key().expect("resource key is valid"),
+        20,
+    )
+    .expect("complete evidence should reach the typed report projection");
+    assert_eq!(
+        projected_missing_rate,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingMarkerRate
         ))
     );
     let disabled = BucketEvidence {

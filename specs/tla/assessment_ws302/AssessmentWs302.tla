@@ -54,6 +54,7 @@ MarkerInput(count, lifecycle_enabled, versioning) ==
 StaleExample == StaleInput(100, 95, "enabled", "unprotected")
 MarkerExample == MarkerInput(2500, TRUE, "enabled")
 MissingAge == StaleInput(100, Missing, "enabled", "unprotected")
+MissingGibNegativeAge == StaleInput(Missing, -1, "enabled", "unprotected")
 MissingLifecycle == MarkerInput(2500, Missing, "enabled")
 DisabledLifecycle == MarkerInput(2500, FALSE, "enabled")
 MissingMarkerCount == MarkerInput(Missing, TRUE, "enabled")
@@ -64,7 +65,7 @@ BelowMinimumStale == StaleInput(0, 95, "enabled", "unprotected")
 MinimumStale == StaleInput(1, 95, "enabled", "unprotected")
 BelowMinimumMarkers == MarkerInput(999, TRUE, "enabled")
 MinimumMarkers == MarkerInput(1000, TRUE, "enabled")
-AllInputs == {StaleExample, MarkerExample, MissingAge, MissingLifecycle,
+AllInputs == {StaleExample, MarkerExample, MissingAge, MissingGibNegativeAge, MissingLifecycle,
               MissingMarkerCount, InvalidMarkerCount, DisabledLifecycle, SuspendedExample, BelowMinimumStale,
               MinimumStale, BelowMinimumMarkers, MinimumMarkers}
 
@@ -81,6 +82,10 @@ PositiveEvidence(input) ==
     IF input.check = StaleRuleId
     THEN input.gib >= 0 /\ input.age >= 0
     ELSE input.count >= 0
+StaleQuantityInvalid(input) ==
+    input.check = StaleRuleId
+        /\ ((input.age # Missing /\ input.age < 0)
+            \/ (input.gib # Missing /\ input.gib < 0))
 MeetsMinimumBillableQuantity(input) ==
     IF input.check = StaleRuleId
         THEN input.gib >= StaleMinimumBillableQuantity
@@ -91,7 +96,7 @@ MarkerCountInvalid(input) ==
 Classify(input) ==
     IF ~ValidCheck(input) THEN "not-eligible"
     ELSE IF ~Eligible(input) THEN "not-eligible"
-    ELSE IF MarkerCountInvalid(input) THEN "not-assessed"
+    ELSE IF MarkerCountInvalid(input) \/ StaleQuantityInvalid(input) THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = FALSE THEN "not-eligible"
     ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = Missing THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ input.count = Missing THEN "not-assessed"
@@ -106,7 +111,7 @@ Classify(input) ==
 Savings(input) == NoPrice
 UnpricedReason(input) ==
     IF Classify(input) = "not-eligible" THEN "NotEligible"
-    ELSE IF MarkerCountInvalid(input) THEN "InvalidQuantity"
+    ELSE IF MarkerCountInvalid(input) \/ StaleQuantityInvalid(input) THEN "InvalidQuantity"
     ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "MissingNoncurrentAge"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "MissingNoncurrentGib"
     ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = Missing THEN "MissingMarkerLifecycle"
@@ -197,6 +202,8 @@ AssessmentReasonsAreExplicit ==
     /\ UnpricedReason(StaleExample) = "MissingStaleRate"
     /\ UnpricedReason(MarkerExample) = "MissingMarkerRate"
     /\ UnpricedReason(MissingAge) = "MissingNoncurrentAge"
+    /\ UnpricedReason(MissingGibNegativeAge) = "InvalidQuantity"
+    /\ Classify(MissingGibNegativeAge) = "not-assessed"
     /\ UnpricedReason(MissingLifecycle) = "MissingMarkerLifecycle"
     /\ UnpricedReason(MissingMarkerCount) = "MissingMarkerCount"
     /\ UnpricedReason(BelowMinimumMarkers) = "NotEligible"

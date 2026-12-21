@@ -85,7 +85,125 @@ pub fn assess_observation(
         input.period,
         envelope,
     )?;
-    Ok(PolicyFinding { assessment, finding })
+    Ok(PolicyFinding {
+        assessment,
+        finding,
+    })
+}
+
+/// Report-side association between a canonical redacted finding row and its
+/// typed WS302 policy result. The generic report schema remains unchanged.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug)]
+pub struct PolicyFindingReportRow<'a> {
+    row: crate::report::redaction::SafeFindingRow<'a>,
+    policy_finding: &'a PolicyFinding,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> PolicyFindingReportRow<'a> {
+    pub fn row(&self) -> crate::report::redaction::SafeFindingRow<'a> {
+        self.row
+    }
+
+    pub fn policy_finding(&self) -> &'a PolicyFinding {
+        self.policy_finding
+    }
+}
+
+/// WS302's private typed sidecar for canonical public report rows.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug)]
+pub struct PolicyFindingReportProjection<'a> {
+    rows: Vec<PolicyFindingReportRow<'a>>,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> PolicyFindingReportProjection<'a> {
+    pub fn rows(&self) -> &[PolicyFindingReportRow<'a>] {
+        &self.rows
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PolicyFindingReportError {
+    #[error("WS302 policy result does not match its finding rule")]
+    InvalidPolicyBinding,
+    #[error("WS302 policy finding is not present in the assessment view")]
+    FindingNotInView,
+    #[error("WS302 policy finding matches multiple assessment rows")]
+    AmbiguousFinding,
+    #[error("WS302 finding has no canonical public report row")]
+    FindingNotInReport,
+    #[error("WS302 report projection allocation failed")]
+    Allocation,
+}
+
+/// Attach each typed WS302 result to its exact canonical redacted report row.
+/// This preserves missing-evidence and missing-price reasons without changing
+/// the shared finding or report schema.
+#[cfg(not(inventory_verus))]
+pub fn project_policy_findings<'a>(
+    view: &crate::evidence::view::AssessmentView<'_>,
+    safe_report: &'a crate::report::redaction::ShareSafeReport<'_>,
+    policy_findings: &'a [PolicyFinding],
+) -> Result<PolicyFindingReportProjection<'a>, PolicyFindingReportError> {
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(policy_findings.len())
+        .map_err(|_| PolicyFindingReportError::Allocation)?;
+
+    for policy_finding in policy_findings {
+        let assessment = policy_finding.assessment;
+        if assessment.check.as_str() != assessment.id
+            || assessment != assess(assessment.check, assessment.evidence, S3Rates::unresolved())
+            || policy_finding.finding.rule_id() != assessment.id.as_bytes()
+        {
+            return Err(PolicyFindingReportError::InvalidPolicyBinding);
+        }
+
+        let mut matched_view = None;
+        for finding_view in view.findings() {
+            if finding_view.finding() == &policy_finding.finding {
+                if matched_view.is_some() {
+                    return Err(PolicyFindingReportError::AmbiguousFinding);
+                }
+                matched_view = Some(finding_view);
+            }
+        }
+        let finding_view = matched_view.ok_or(PolicyFindingReportError::FindingNotInView)?;
+
+        let mut matched_row = None;
+        for row in safe_report.findings() {
+            let Some(report_local_id) = row.report_local_id() else {
+                continue;
+            };
+            if safe_report.finding_matches(
+                report_local_id,
+                finding_view.finding(),
+                finding_view.resource(),
+                finding_view.rank(),
+            ) && row.period() == Some(policy_finding.finding.period())
+            {
+                if matched_row.is_some() {
+                    return Err(PolicyFindingReportError::AmbiguousFinding);
+                }
+                matched_row = Some(row);
+            }
+        }
+        let row = matched_row.ok_or(PolicyFindingReportError::FindingNotInReport)?;
+        if rows.iter().any(|projected: &PolicyFindingReportRow<'_>| {
+            projected.row.report_local_id() == row.report_local_id()
+        }) {
+            return Err(PolicyFindingReportError::AmbiguousFinding);
+        }
+        rows.push(PolicyFindingReportRow {
+            row,
+            policy_finding,
+        });
+    }
+
+    Ok(PolicyFindingReportProjection { rows })
 }
 
 // =====================================================================
