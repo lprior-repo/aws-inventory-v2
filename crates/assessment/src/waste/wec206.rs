@@ -233,16 +233,11 @@ mod specs {
                                         Wec206NotAssessedReason::InvalidQuantity,
                                     )
                                 } else if stale_lt_signal(age, total_versions) {
-                                    match total_versions.checked_sub(1) {
-                                        Some(stale_versions) => price_or_unprice(
-                                            true,
-                                            rates.stale_version_monthly_micros,
-                                            stale_versions,
-                                        ),
-                                        None => Wec206Classification::NotAssessed(
-                                            Wec206NotAssessedReason::InvalidQuantity,
-                                        ),
-                                    }
+                                    price_or_unprice(
+                                        true,
+                                        rates.stale_version_monthly_micros,
+                                        flux_core::stale_version_count(total_versions),
+                                    )
                                 } else {
                                     Wec206Classification::NotAssessed(
                                         Wec206NotAssessedReason::MissingSignal,
@@ -508,6 +503,16 @@ pub enum Wec206IntakeError {
     InvalidEvidenceBinding,
 }
 
+#[cfg(not(inventory_verus))]
+impl std::fmt::Display for Wec206IntakeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl std::error::Error for Wec206IntakeError {}
+
 #[must_use]
 pub fn rule_id_for(check: Wec206Check) -> &'static str {
     check.as_str()
@@ -603,7 +608,9 @@ pub fn valid_evidence_binding(
             ) else {
                 return false;
             };
-            let elapsed = i128::from(observed_at) - i128::from(created_at);
+            let Some(elapsed) = i128::from(observed_at).checked_sub(i128::from(created_at)) else {
+                return false;
+            };
             !version_id.is_empty()
                 && version_id == binding.deployed_version_id
                 && created_at >= 0
@@ -633,7 +640,10 @@ pub fn valid_evidence_binding(
             let Ok(window_count) = usize::try_from(windows) else {
                 return false;
             };
-            if window_count < UNDERUSED_MIN_WINDOWS as usize
+            let Ok(min_windows) = usize::try_from(UNDERUSED_MIN_WINDOWS) else {
+                return false;
+            };
+            if window_count < min_windows
                 || window_count != binding.samples.len()
                 || binding.samples.len() > crate::evidence::view::MAX_FINDINGS
             {
@@ -643,7 +653,22 @@ pub fn valid_evidence_binding(
             let mut previous_window_end = None;
             let mut measured_peak_milli = None;
             for sample in &binding.samples {
-                let age = i128::from(observed_at) - i128::from(sample.observed_at_ms);
+                let Some(age) =
+                    i128::from(observed_at).checked_sub(i128::from(sample.observed_at_ms))
+                else {
+                    return false;
+                };
+                let Some(window_duration) =
+                    sample.window_end_ms.checked_sub(sample.window_start_ms)
+                else {
+                    return false;
+                };
+                let spacing_too_short = previous_observed_at.is_some_and(|last| {
+                    sample
+                        .observed_at_ms
+                        .checked_sub(last)
+                        .is_none_or(|spacing| spacing < WEC206_MIN_SAMPLE_SPACING_MS)
+                });
                 if sample.account_id != binding.account_id
                     || sample.region != binding.region
                     || sample.resource_id.as_bytes() != resource.id.as_str().as_bytes()
@@ -660,15 +685,13 @@ pub fn valid_evidence_binding(
                     || sample.window_end_ms <= sample.window_start_ms
                     || sample.cadence_ms <= 0
                     || sample.window_end_ms > sample.observed_at_ms
-                    || sample.window_end_ms - sample.window_start_ms < sample.cadence_ms
+                    || window_duration < sample.cadence_ms
                     || previous_window_end.is_some_and(|end| sample.window_start_ms < end)
                     || !sample.query_complete
                     || sample.observed_at_ms < 0
                     || age < 0
                     || age > i128::from(WEC206_MAX_SAMPLE_AGE_MS)
-                    || previous_observed_at.is_some_and(|last| {
-                        sample.observed_at_ms - last < WEC206_MIN_SAMPLE_SPACING_MS
-                    })
+                    || spacing_too_short
                 {
                     return false;
                 }

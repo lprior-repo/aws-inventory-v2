@@ -1,9 +1,4 @@
 use std::error::Error;
-use std::fmt::Debug;
-
-fn assert_equal<T: Debug + PartialEq>(actual: &T, expected: &T) {
-    std::assert_eq!(actual, expected);
-}
 
 fn assert_condition(condition: bool) {
     std::assert!(condition);
@@ -11,7 +6,7 @@ fn assert_condition(condition: bool) {
 
 macro_rules! check_eq {
     ($actual:expr, $expected:expr $(,)?) => {
-        assert_equal(&$actual, &$expected);
+        std::assert_eq!($actual, $expected);
     };
 }
 
@@ -1619,16 +1614,16 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         kind: Kind::parse("AWS::EC2::LaunchTemplate")?,
         id: ResourceId::parse("i-0wec206is")?,
     };
-    let is_finding = is_finding(AmountBasis::KnownZero)?;
+    let storage_finding = is_finding(AmountBasis::KnownZero)?;
     let wrong_kind_view = view_for(
-        &is_finding,
+        &storage_finding,
         &wrong_kind_key,
         IS_SOURCE,
         SectionStatus::Complete,
     )?;
     let wrong_kind = wrong_kind_view.findings().next().ok_or("no finding")?;
     let (observation, price_context) = scoped_inputs(
-        &is_finding,
+        &storage_finding,
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
@@ -1658,7 +1653,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         IS_SOURCE,
         SectionStatus::Complete,
     )?;
-    check_eq!(
+    assert_eq!(
         public_intake_amount(
             &finding,
             &foreign_view,
@@ -1666,8 +1661,9 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
             evidence,
             Some(1200),
         )
-        .err(),
-        Some(Box::new(Wec206IntakeError::ForeignSubject) as Box<dyn Error>),
+        .unwrap_err()
+        .to_string(),
+        Wec206IntakeError::ForeignSubject.to_string(),
     );
     Ok(())
 }
@@ -2625,10 +2621,9 @@ proptest::proptest! {
         peak_milli in 0i16..=250,
         windows in 5u8..=10,
     ) {
-        prop_assert_eq!(
+        proptest::prop_assert!(
             wec206_public_binding_property_case(policy, age_days, peak_milli, windows)
-                .map_err(|error| error.to_string()),
-            Ok(()),
+                .is_ok(),
         );
     }
 }

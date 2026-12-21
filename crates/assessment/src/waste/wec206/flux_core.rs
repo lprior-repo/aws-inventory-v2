@@ -5,7 +5,7 @@ pub const MILLIS_PER_DAY: i128 = 86_400_000;
 
 #[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> i128{count: count >= 1 && count + 1 == total_versions}))]
 pub fn stale_version_count(total_versions: i128) -> i128 {
-    total_versions - 1
+    total_versions.saturating_sub(1)
 }
 
 #[cfg_attr(flux, flux::sig(fn(elapsed_ms: i128, age_days: i128) -> bool[elapsed_ms >= 0 && elapsed_ms / 86400000 == age_days]))]
@@ -32,7 +32,6 @@ pub fn underused_is_signal(
 ) -> bool {
     !protected
         && has_windows
-        && peak_milli >= 0
-        && peak_milli < UNDERUSED_STORAGE_MIN_PEAK_MILLI
+        && (0..UNDERUSED_STORAGE_MIN_PEAK_MILLI).contains(&peak_milli)
         && windows >= UNDERUSED_MIN_WINDOWS
 }
