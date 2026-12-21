@@ -885,6 +885,28 @@ fn unmounted_protected_volume_is_priced_but_guidance_blocked() {
 // ---- item surface: one item per subject and ID ----
 
 #[test]
+fn duplicate_available_gp3_evidence_is_rejected_by_the_batch_evaluator() {
+    let first = gp3_vol(100);
+    let conflicting = VolumeEvidence {
+        provisioned_gib: Some(200),
+        ..first
+    };
+    let region = Region::parse("us-east-1").unwrap();
+    let items = evaluate_webs04(
+        &[first, conflicting],
+        &indexed_ebs_prices(region.clone()),
+        pricing_context(&region),
+    );
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].volume_id, first.volume_id);
+    assert_eq!(items[0].check, CheckId::UnmountedProvisionedCapacity);
+    assert_eq!(
+        items[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+    );
+}
+
+#[test]
 fn duplicate_conflicting_evidence_never_keeps_first_savings() {
     let first = io2_vol(100, Some(6000), Some(1000));
     let conflicting = VolumeEvidence {

@@ -22,7 +22,7 @@
 //! proven quantities; missing required evidence yields [`Disposition::NotAssessed`],
 //! never a zero, a negative, or a savings claim.
 
-use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity, price_quantity};
+use crate::prices::p01::{Currency, Unit};
 #[cfg(not(inventory_verus))]
 use crate::prices::p02::{PriceIndex, PriceInstant};
 #[cfg(not(inventory_verus))]
@@ -496,6 +496,22 @@ fn monthly_quote_from_usd_micros(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+fn monthly_quote_from_indexed_rate(
+    scaled_amount: i128,
+    actual_unit: Unit,
+    currency_is_usd: bool,
+    expected_unit: Unit,
+) -> Result<EbsMonthlyQuote, NotAssessedReason> {
+    if actual_unit != expected_unit || !currency_is_usd {
+        return Err(NotAssessedReason::InvalidPriceUnitOrCurrency);
+    }
+    if scaled_amount < 0 || scaled_amount % 10_000 != 0 {
+        return Err(NotAssessedReason::UnrepresentablePrice);
+    }
+    monthly_quote_from_usd_micros(scaled_amount / 10_000, expected_unit)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 fn classify_with_monthly_quote(
     check: CheckId,
     ev: &VolumeEvidence,
@@ -570,18 +586,12 @@ fn resolve_ebs_monthly_unit_price(
     let Some(rate) = resolved.rate().as_rate() else {
         return Err(NotAssessedReason::MissingPriceEvidence);
     };
-    if rate.unit() != unit || rate.amount().currency() != Currency::USD {
-        return Err(NotAssessedReason::InvalidPriceUnitOrCurrency);
-    }
-    let quantity = UsageQuantity::new(unit, DecimalScaled::from_scaled(10_000_000_000))
-        .map_err(|_| NotAssessedReason::UnrepresentablePrice)?;
-    let priced =
-        price_quantity(rate, quantity).map_err(|_| NotAssessedReason::UnrepresentablePrice)?;
-    let scaled_usd = priced.amount().scaled_units();
-    if priced.amount().currency() != Currency::USD || scaled_usd % 10_000 != 0 {
-        return Err(NotAssessedReason::UnrepresentablePrice);
-    }
-    monthly_quote_from_usd_micros(scaled_usd / 10_000, unit)
+    monthly_quote_from_indexed_rate(
+        rate.amount().scaled_units(),
+        rate.unit(),
+        rate.amount().currency() == Currency::USD,
+        unit,
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -842,6 +852,9 @@ impl SavingsProjection {
 }
 
 #[cfg(not(inventory_verus))]
+const EBS_VOLUME_EVIDENCE_SOURCE: &[u8] = b"ec2://DescribeVolumes";
+
+#[cfg(not(inventory_verus))]
 #[derive(Debug, thiserror::Error)]
 pub enum Webs04ReportError {
     #[error("webs04 results exceed the savings recommendation limit")]
@@ -888,12 +901,20 @@ pub fn encode_webs04_savings_csv(
         }) {
             return Err(Webs04ReportError::DuplicateResult);
         }
-        let mut candidates = view.findings().filter(|finding| {
-            finding.finding().rule_id() == result.check.finding_rule_id()
-                && finding.finding().subject_key() == result.volume_id.0.as_bytes()
-                && finding.finding().period() == period
-                && finding.resource().id.as_str() == result.volume_id.0
-                && finding.resource().kind.as_str() == "AWS::EC2::Volume"
+        let mut candidates = view.sections().iter().flat_map(|section| {
+            let source_links = section.source_links();
+            section.findings().iter().copied().filter(move |finding| {
+                finding.finding().rule_id() == result.check.finding_rule_id()
+                    && finding.finding().subject_key() == result.volume_id.0.as_bytes()
+                    && finding.finding().period() == period
+                    && finding.resource().id.as_str() == result.volume_id.0
+                    && finding.resource().kind.as_str() == "AWS::EC2::Volume"
+                    && finding.finding().evidence_source() == EBS_VOLUME_EVIDENCE_SOURCE
+                    && source_links.iter().any(|link| {
+                        link.resource() == finding.resource()
+                            && link.evidence_source() == finding.finding().evidence_source()
+                    })
+            })
         });
         let finding = candidates
             .next()
@@ -919,6 +940,21 @@ pub fn encode_webs04_savings_csv(
         recommendations.push(projection.recommendation(*finding)?);
     }
     encode_savings_csv(view, safe_report, &recommendations).map_err(Into::into)
+}
+
+/// Evaluate observed EBS volumes with the dated AWS price index and project
+/// both webs04 checks into the current share-safe report.
+#[cfg(not(inventory_verus))]
+pub fn evaluate_webs04_report_csv(
+    volumes: &[VolumeEvidence],
+    index: &PriceIndex,
+    context: EbsPricingContext<'_>,
+    period: u64,
+    view: &crate::evidence::view::AssessmentView<'_>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'_>,
+) -> Result<String, Webs04ReportError> {
+    let results = evaluate_webs04(volumes, index, context);
+    encode_webs04_savings_csv(&results, period, view, safe_report)
 }
 
 #[cfg(test)]

@@ -51,77 +51,6 @@ pub open spec fn obs(p95: i128) -> UtilizationObservation {
     UtilizationObservation { p95, window_complete_30d: true }
 }
 
-/// The claimed io2 savings is linked to the exact removable quantity and a
-/// unit-qualified USD-micro per IOPS-month fixture rate.
-proof fn witness_io2_savings_quantity_and_unit() {
-    let quantity: i128 = 16_000 - 5_000;
-    let rate_usd_micros_per_iops_month: i128 = 1;
-    let savings = quantity * rate_usd_micros_per_iops_month;
-    assert(quantity == 11_000);
-    assert(savings == 11_000);
-    assert(rate_usd_micros_per_iops_month >= 0);
-}
-
-/// EBS Price List authority bindings are pinned by the integration oracle
-/// tests (which ingest the offer and call `resolve_rate`); this proof
-/// records the source identity, scope, units and dated assessment witness.
-proof fn witness_price_authority_scope_unit_and_date() {
-    let partition: &str = "aws";
-    let region: &str = "us-east-1";
-    let source: &str = "AmazonEC2 EBS Price List OnDemand";
-    let sku_iops: &str = "IOPS-SKU";
-    let dimension_iops: &str = "IOPS-RATE";
-    let unit_iops: &str = "IOPS-Mo";
-    let sku_capacity: &str = "STORAGE-SKU";
-    let dimension_capacity: &str = "STORAGE-RATE";
-    let unit_capacity: &str = "GB-Mo";
-    let currency: &str = "USD";
-    let publication: &str = "2026-02-01";
-    let effective: &str = "2026-01-01";
-    let assessed: &str = "2026-02-15";
-    let io2_cost_micro_usd: i128 = 1;
-    let gp3_cost_micro_usd: i128 = 8;
-    let io2_billable_quantity_iops_month: i128 = 11_000;
-    let gp3_billable_quantity_gib_month: i128 = 100;
-    assert(partition == "aws" && region == "us-east-1");
-    assert(source == "AmazonEC2 EBS Price List OnDemand");
-    assert(sku_iops == "IOPS-SKU" && dimension_iops == "IOPS-RATE");
-    assert(sku_capacity == "STORAGE-SKU" && dimension_capacity == "STORAGE-RATE");
-    assert(unit_iops == "IOPS-Mo" && unit_capacity == "GB-Mo");
-    assert(currency == "USD");
-    assert(publication == "2026-02-01" && effective == "2026-01-01");
-    assert(effective <= assessed && publication <= assessed);
-    assert(io2_cost_micro_usd * io2_billable_quantity_iops_month == 11_000);
-    assert(gp3_cost_micro_usd * gp3_billable_quantity_gib_month == 800);
-}
-
-/// Deployed io2 example: 16,000 provisioned IOPS, p95=4,000 over a complete
-/// 30d window; the pure verification fixture assumes 1 USD micro/IOPS-month,
-/// producing removable 11,000, savings 11,000, and only
-/// the io2 ID fires (the unmounted ID on this volume is NotEligible).
-fn witness_io2_iops_priced() {
-    let vol = io2_vol(Some(16_000), Some(obs(4_000)), None, ProtectionState::Unprotected, None);
-    assert(classify(CheckId::UnderusedIo2Iops, vol) == Disposition::Finding {
-        removable_quantity: 11_000,
-        monthly_savings: 11_000,
-        guidance: Guidance::Available,
-    });
-    assert(classify(CheckId::UnmountedProvisionedCapacity, vol) == Disposition::NotEligible);
-}
-
-/// Deployed unmounted example: 100 GiB available 7 days; pure verification
-/// fixture assumes 8 USD micros/GB-month => savings 800, and only the
-/// unmounted ID fires (the io2 IOPS ID is NotEligible).
-fn witness_unmounted_priced() {
-    let vol = available_vol(Some(100), Some(7), ProtectionState::Unprotected);
-    assert(classify(CheckId::UnmountedProvisionedCapacity, vol) == Disposition::Finding {
-        removable_quantity: 100,
-        monthly_savings: 800,
-        guidance: Guidance::Available,
-    });
-    assert(classify(CheckId::UnderusedIo2Iops, vol) == Disposition::NotEligible);
-}
-
 /// Boundary exactness either side for io2 IOPS: provisioned at the target is
 /// no finding; one IOPS above is a finding of exactly 1.
 fn witness_iops_boundary_either_side() {
@@ -220,9 +149,16 @@ fn witness_wrong_class_not_eligible() {
     assert(classify(CheckId::UnderusedIo2Iops, gp3) == Disposition::NotEligible);
 }
 
-/// The verified conversion used by the production index resolver retains the
-/// IOPS-month versus GiB-month unit and USD-micro amount.
+/// The indexed resolver's Rate fields retain monthly unit and USD-micro scale.
 proof fn witness_production_quote_conversion() {
+    assert(monthly_quote_from_indexed_rate(80_001, Unit::GBMonth, true, Unit::GBMonth) == Err(
+        NotAssessedReason::UnrepresentablePrice,
+    ));
+    assert(monthly_quote_from_indexed_rate(80_000, Unit::MonthlyIOPS, true, Unit::GBMonth) == Err(
+        NotAssessedReason::InvalidPriceUnitOrCurrency,
+    ));
+    assert(monthly_quote_from_indexed_rate(-10_000, Unit::MonthlyIOPS, true, Unit::MonthlyIOPS)
+        == Err(NotAssessedReason::UnrepresentablePrice));
     assert(monthly_quote_from_usd_micros(8, Unit::GBMonth) == Ok(
         EbsMonthlyQuote {
             amount_micros_per_unit_month: 8,
@@ -243,7 +179,12 @@ proof fn witness_production_quote_conversion() {
 /// Price List resolver calls for both pricing units.
 proof fn witness_production_quote_bridge_both_eligible_units() {
     let io2 = io2_vol(Some(16_000), Some(obs(4_000)), None, ProtectionState::Unprotected, None);
-    let io2_quote = monthly_quote_from_usd_micros(1, Unit::MonthlyIOPS);
+    let io2_quote = monthly_quote_from_indexed_rate(
+        10_000,
+        Unit::MonthlyIOPS,
+        true,
+        Unit::MonthlyIOPS,
+    );
     assert(io2_quote == Ok(
         EbsMonthlyQuote {
             amount_micros_per_unit_month: 1,
@@ -269,7 +210,12 @@ proof fn witness_production_quote_bridge_both_eligible_units() {
         == Disposition::NotAssessed(NotAssessedReason::InvalidPriceUnitOrCurrency));
 
     let available = available_vol(Some(100), Some(7), ProtectionState::Unprotected);
-    let capacity_quote = monthly_quote_from_usd_micros(8, Unit::GBMonth);
+    let capacity_quote = monthly_quote_from_indexed_rate(
+        80_000,
+        Unit::GBMonth,
+        true,
+        Unit::GBMonth,
+    );
     assert(capacity_quote == Ok(
         EbsMonthlyQuote {
             amount_micros_per_unit_month: 8,
@@ -303,7 +249,7 @@ proof fn witness_unmounted_quote_rejection_and_recovery() {
     let vol = available_vol(Some(100), Some(7), ProtectionState::Unprotected);
     assert(classify_with_monthly_quote(CheckId::UnmountedProvisionedCapacity, &vol, None)
         == Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence));
-    let quote_result = monthly_quote_from_usd_micros(8, Unit::GBMonth);
+    let quote_result = monthly_quote_from_indexed_rate(80_000, Unit::GBMonth, true, Unit::GBMonth);
     assert(quote_result == Ok(
         EbsMonthlyQuote {
             amount_micros_per_unit_month: 8,

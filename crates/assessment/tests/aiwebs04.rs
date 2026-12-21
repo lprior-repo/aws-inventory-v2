@@ -24,7 +24,7 @@ use inventory_assessment::waste::webs04::{
     NoFindingReason, NotAssessedReason, ProtectionState, UtilizationObservation, VolumeEvidence,
     VolumeId, VolumeState, VolumeType, Webs04ProjectionError, Webs04ReportError,
     Webs04SavingsRecommendation, classify_with_price_index, encode_webs04_savings_csv,
-    evaluate_webs04,
+    evaluate_webs04, evaluate_webs04_report_csv,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -153,13 +153,17 @@ fn batch_view<'a>(
     findings: &'a [Finding],
     keys: &'a [ResourceKey],
     status: SectionStatus,
+    evidence_source: &'a [u8],
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let finding_refs = findings.iter().collect::<Vec<_>>();
     let coverage = keys
         .iter()
-        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, evidence_source))
         .collect::<Vec<_>>();
-    let source_links = keys.iter().map(|key| (key, SOURCE)).collect::<Vec<_>>();
+    let source_links = keys
+        .iter()
+        .map(|key| (key, evidence_source))
+        .collect::<Vec<_>>();
     let observed = u32::try_from(keys.len())?;
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
@@ -234,11 +238,20 @@ fn report_fixture(
     volume_id: VolumeId,
     amount: AmountBasis,
 ) -> Result<Finding, Box<dyn Error>> {
+    report_fixture_with_source(check, volume_id, amount, SOURCE)
+}
+
+fn report_fixture_with_source(
+    check: CheckId,
+    volume_id: VolumeId,
+    amount: AmountBasis,
+    evidence_source: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     Finding::new(
         check.finding_rule_id(),
         b"1",
         volume_id.0.as_bytes(),
-        SOURCE,
+        evidence_source,
         EvidenceReference::from_bytes([18; 32]),
         PERIOD,
         envelope(amount)?,
@@ -294,12 +307,32 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
         rejected[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
     );
-    let absent = report_finding_without_amount(rejected[0].check, rejected[0].volume_id)?;
+    let stale_priced = report_fixture(
+        rejected[0].check,
+        rejected[0].volume_id,
+        AmountBasis::Gross { usd_micros: 800 },
+    )?;
     let key = resource_key_for(rejected[0].volume_id.0)?;
+    let stale_view = view_for(&stale_priced, &key, SectionStatus::Complete)?;
+    let stale_safe = safe_report(&stale_view, true)?;
+    assert!(matches!(
+        evaluate_webs04_report_csv(&[volume], &index, missing, PERIOD, &stale_view, &stale_safe,),
+        Err(Webs04ReportError::Projection(
+            Webs04ProjectionError::AmountMismatch
+        ))
+    ));
+    let absent = report_finding_without_amount(rejected[0].check, rejected[0].volume_id)?;
     let rejected_view = view_for(&absent, &key, SectionStatus::Partial)?;
     let rejected_safe = safe_report(&rejected_view, true)?;
     assert_eq!(
-        encode_webs04_savings_csv(&rejected, PERIOD, &rejected_view, &rejected_safe)?,
+        evaluate_webs04_report_csv(
+            &[volume],
+            &index,
+            missing,
+            PERIOD,
+            &rejected_view,
+            &rejected_safe,
+        )?,
         SAVINGS_CSV_HEADER
     );
 
@@ -321,7 +354,14 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let recovered_view = view_for(&priced, &key, SectionStatus::Complete)?;
     let recovered_safe = safe_report(&recovered_view, true)?;
     assert_eq!(
-        encode_webs04_savings_csv(&recovered, PERIOD, &recovered_view, &recovered_safe)?,
+        evaluate_webs04_report_csv(
+            &[volume],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &recovered_view,
+            &recovered_safe,
+        )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000800,USD,monthly,known\r\n")
     );
     Ok(())
@@ -374,10 +414,60 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
             Webs04ProjectionError::AmountMismatch
         ))
     ));
-    let view = batch_view(&evidence_findings, &keys, SectionStatus::Complete)?;
+    let view = batch_view(&evidence_findings, &keys, SectionStatus::Complete, SOURCE)?;
     let safe = safe_report(&view, true)?;
     assert_eq!(
         encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n123456789012,0.000800,USD,monthly,known\r\n"
+        )
+    );
+    let bad_source = b"cloudwatch://GetMetricData";
+    let bad_source_findings = [
+        report_fixture_with_source(
+            findings[0].check,
+            findings[0].volume_id,
+            AmountBasis::Gross { usd_micros: 4_750 },
+            bad_source,
+        )?,
+        report_fixture_with_source(
+            findings[1].check,
+            findings[1].volume_id,
+            AmountBasis::Gross { usd_micros: 800 },
+            bad_source,
+        )?,
+    ];
+    let bad_source_view = batch_view(
+        &bad_source_findings,
+        &keys,
+        SectionStatus::Complete,
+        bad_source,
+    )?;
+    let bad_source_safe = safe_report(&bad_source_view, true)?;
+    assert!(matches!(
+        encode_webs04_savings_csv(&findings, PERIOD, &bad_source_view, &bad_source_safe),
+        Err(Webs04ReportError::MissingReportFinding)
+    ));
+    assert!(matches!(
+        evaluate_webs04_report_csv(
+            &[io2, available],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &bad_source_view,
+            &bad_source_safe,
+        ),
+        Err(Webs04ReportError::MissingReportFinding)
+    ));
+    assert_eq!(
+        evaluate_webs04_report_csv(
+            &[io2, available],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &view,
+            &safe,
+        )?,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n123456789012,0.000800,USD,monthly,known\r\n"
         )
@@ -427,16 +517,15 @@ fn conflicting_duplicates_reach_report_without_savings() -> Result<(), Box<dyn E
     let raw = report_finding_without_amount(findings[0].check, findings[0].volume_id)?;
     let view = view_for(&raw, &key, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
-    let csv = encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?;
+    let csv = evaluate_webs04_report_csv(
+        &[first, conflicting],
+        &index,
+        ebs_context(&region),
+        PERIOD,
+        &view,
+        &safe,
+    )?;
     assert_eq!(csv, SAVINGS_CSV_HEADER);
-    let stale_view = view_for(&stale_report_finding, &key, SectionStatus::Complete)?;
-    let stale_safe = safe_report(&stale_view, true)?;
-    assert!(matches!(
-        encode_webs04_savings_csv(&findings, PERIOD, &stale_view, &stale_safe),
-        Err(Webs04ReportError::Projection(
-            Webs04ProjectionError::AmountMismatch
-        ))
-    ));
     Ok(())
 }
 

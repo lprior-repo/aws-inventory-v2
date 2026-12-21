@@ -178,7 +178,7 @@ Calls ==
     CASE Scenario = "happy" -> <<Io2Priced, Gp3Unmounted>>
       [] Scenario = "failure" -> <<Io2Priced, Io2NoUsage>>
       [] Scenario = "edge" -> <<Io2Boundary, Io2OneAbove, Io2Active>>
-      [] Scenario = "recovery" -> <<UnmountedNoQuote, UnmountedRecovered>>
+      [] Scenario = "recovery" -> <<Gp3Unmounted, UnmountedNoQuote, UnmountedRecovered>>
       [] Scenario = "conflict" -> <<Io2Priced, ConflictingIo2Duplicate, Io2Priced>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -352,7 +352,8 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced"
         => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
-    /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 2 => publication = <<>>)
+    /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 2 => publication = <<800>>)
+    /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 3 => publication = <<>>)
     /\ (Scenario = "conflict" /\ phase = "ready" /\ call = 2 => publication = <<>>)
 
 HappyWitness ==
@@ -387,15 +388,18 @@ FailureWitness ==
 UnmountedRecoveryWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
-    /\ Len(history) = 2
-    /\ history[1] = Result(UnmountedNoQuote)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = NoSavings
-    /\ history[2] = Result(UnmountedRecovered)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 800
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ Len(history) = 3
+    /\ history[1] = Result(Gp3Unmounted)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 800
+    /\ history[2] = Result(UnmountedNoQuote)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = NoSavings
+    /\ history[3] = Result(UnmountedRecovered)
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 800
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
     /\ publication = <<800>>
 
 ConflictRecoveryWitness ==
