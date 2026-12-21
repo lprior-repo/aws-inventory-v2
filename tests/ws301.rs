@@ -12,7 +12,6 @@ use inventory_assessment::waste::ws301::{
 use inventory_fleet_core::Partition;
 use std::sync::LazyLock;
 
-
 /// AWS storage accounting scale: bytes per GiB (2^30).
 const GIB: i128 = 1_073_741_824;
 const THRESHOLD: i128 = 100;
@@ -50,8 +49,8 @@ const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"
 
 fn test_price_context() -> S3PriceContext<'static> {
     static INDEX: LazyLock<(inventory_core::inventory::Region, PriceIndex)> = LazyLock::new(|| {
-        let region = inventory_core::inventory::Region::parse("us-east-1")
-            .expect("valid fixture region");
+        let region =
+            inventory_core::inventory::Region::parse("us-east-1").expect("valid fixture region");
         let index = ingest_offer_file(Partition::Aws, region.clone(), S3_STANDARD_OFFER)
             .expect("valid S3 price fixture");
         (region, index)
@@ -129,9 +128,18 @@ fn abandoned_multipart_bytes_id_isolated_with_priced_component() {
     assert_eq!(price.tier, 0);
     assert_eq!(price.currency, Currency::USD);
     assert_eq!(price.monthly_rate_scaled, 230_000_000);
-    assert_eq!(price.source_date, PriceDate::new(2026, 12, 15).expect("valid date"));
-    assert_eq!(price.rate_date, PriceDate::new(2026, 12, 1).expect("valid date"));
-    assert_eq!(price.source_sha256, test_price_context().index.source_sha256());
+    assert_eq!(
+        price.source_date,
+        PriceDate::new(2026, 12, 15).expect("valid date")
+    );
+    assert_eq!(
+        price.rate_date,
+        PriceDate::new(2026, 12, 1).expect("valid date")
+    );
+    assert_eq!(
+        price.source_sha256,
+        test_price_context().index.source_sha256()
+    );
     assert_eq!(
         output.classification,
         Classification::Priced {
@@ -139,9 +147,21 @@ fn abandoned_multipart_bytes_id_isolated_with_priced_component() {
         }
     );
     assert_eq!(output.check_id.policy().eligible_kind, "AWS::S3::Bucket");
-    assert!(output.check_id.policy().aws_source.contains("ListMultipartUploads"));
+    assert!(
+        output
+            .check_id
+            .policy()
+            .aws_source
+            .contains("ListMultipartUploads")
+    );
     assert!(output.check_id.policy().units.contains("bytes"));
-    assert!(output.check_id.policy().remediation.contains("abort abandoned parts"));
+    assert!(
+        output
+            .check_id
+            .policy()
+            .remediation
+            .contains("abort abandoned parts")
+    );
 }
 
 #[test]
@@ -154,13 +174,26 @@ fn policy_gap_id_isolated_hygiene_only_no_billing_claim() {
     );
     assert_eq!(output.evidence, "evidence-policy-gap");
     assert_eq!(output.classification, Classification::PolicyGap);
+    assert!(
+        output.price.is_none(),
+        "policy gaps never carry billing evidence"
+    );
     assert!(!matches!(
         output.classification,
         Classification::Priced { .. } | Classification::BelowThreshold { .. }
     ));
-    assert_eq!(output.check_id.policy().aws_source, "S3 GetBucketLifecycleConfiguration");
+    assert_eq!(
+        output.check_id.policy().aws_source,
+        "S3 GetBucketLifecycleConfiguration"
+    );
     assert!(output.check_id.policy().units.contains("no billing units"));
-    assert!(output.check_id.policy().remediation.contains("AbortIncompleteMultipartUpload"));
+    assert!(
+        output
+            .check_id
+            .policy()
+            .remediation
+            .contains("AbortIncompleteMultipartUpload")
+    );
 }
 
 #[test]
@@ -206,7 +239,9 @@ fn wrong_currency_and_expired_offer_are_not_assessed() {
         .expect("wrong currency is an explicit unpriced result");
     assert_eq!(
         abandoned_classification(&outputs),
-        Some(Classification::NotAssessed(NotAssessedReason::UnpricedCurrency))
+        Some(Classification::NotAssessed(
+            NotAssessedReason::UnpricedCurrency
+        ))
     );
     assert!(outputs.iter().all(|output| output.price.is_none()));
 
@@ -228,6 +263,61 @@ fn wrong_currency_and_expired_offer_are_not_assessed() {
 }
 
 #[test]
+fn price_instant_must_match_current_period_label() {
+    let accepted_before = assess_one("evidence-period-mismatch", abandoned_bucket());
+    assert_eq!(accepted_before.len(), 1);
+    assert!(accepted_before[0].price.is_some());
+
+    let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+    let region = inventory_core::inventory::Region::parse("us-east-1").expect("valid region");
+    let index = ingest_offer_file(Partition::Aws, region.clone(), january_offer)
+        .expect("valid January S3 price fixture");
+    let mut january = test_price_context();
+    january.index = &index;
+    january.region = &region;
+    january.at = PriceInstant::parse("2027-01-20T00:00:00Z").expect("valid instant");
+    let stale_label = PolicyInput {
+        price: Some(january),
+        ..input("evidence-period-mismatch", abandoned_bucket())
+    };
+
+    let outputs = assess_all(&[stale_label], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+        .expect("period mismatch is an explicit unpriced result");
+    assert_eq!(
+        abandoned_classification(&outputs),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidPriceContext
+        ))
+    );
+    assert!(outputs.iter().all(|output| output.price.is_none()));
+    let accepted_after = assess_one("evidence-period-mismatch", abandoned_bucket());
+    assert_eq!(accepted_after, accepted_before);
+}
+
+#[test]
+fn successful_rejected_then_repeated_successful_public_intake_has_no_stale_result() {
+    let accepted = input("evidence-replay", abandoned_bucket());
+    let first = assess_all(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+        .expect("valid call is accepted");
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].check_id, CheckId::AbandonedMultipartBytes);
+    assert!(first[0].price.is_some());
+
+    let rejected = PolicyInput {
+        period: "2026-11",
+        ..accepted
+    };
+    assert_eq!(
+        assess_all(&[rejected], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        Err(IntakeError::StalePeriod)
+    );
+
+    let repeated = assess_all(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+        .expect("a rejected prior call cannot contaminate a later call");
+    assert_eq!(repeated, first);
+}
+
+#[test]
 fn future_price_source_cannot_authorize_savings() {
     let mut future_source = test_price_context();
     future_source.at = PriceInstant::parse("2026-12-10T00:00:00Z").expect("valid instant");
@@ -239,7 +329,9 @@ fn future_price_source_cannot_authorize_savings() {
         .expect("future source is an explicit unpriced result");
     assert_eq!(
         abandoned_classification(&outputs),
-        Some(Classification::NotAssessed(NotAssessedReason::InvalidPriceContext))
+        Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidPriceContext
+        ))
     );
     assert!(outputs.iter().all(|output| output.price.is_none()));
 }
@@ -342,7 +434,9 @@ fn public_intake_adverse_fields_never_fabricate_a_match() {
         .expect("missing rate is an assessment outcome, not an intake error");
     assert_eq!(
         abandoned_classification(&outputs),
-        Some(Classification::NotAssessed(NotAssessedReason::MissingPriceContext))
+        Some(Classification::NotAssessed(
+            NotAssessedReason::MissingPriceContext
+        ))
     );
 
     let mut missing_rule = abandoned_bucket();

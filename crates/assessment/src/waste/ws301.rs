@@ -29,7 +29,6 @@
 //! guidance. The public [`assess_all`] intake preserves exact subject, evidence
 //! and current-period identity, deduplicates only identical records, and
 //! rejects conflicts without partial publication.
-
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
 #[cfg(inventory_verus)]
@@ -39,7 +38,7 @@ use vstd::prelude::*;
 use crate::prices::{
     p01::{Currency, DecimalScaled, Unit, UsageQuantity},
     p02::{PriceIndex, PriceInstant},
-    quote::{ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason, price_item_quantity},
+    quote::{price_item_quantity, ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason},
 };
 #[cfg(not(inventory_verus))]
 use inventory_fleet_core::Partition;
@@ -185,21 +184,14 @@ pub struct ResolvedRateFacts {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn resolved_rate_admitted_spec(facts: ResolvedRateFacts) -> bool {
-        facts.aws_partition
-            && facts.matching_region
-            && facts.source_not_future
-            && facts.exact_sku
-            && facts.exact_dimension
-            && facts.standard_storage
-            && facts.exact_term
-            && facts.usd_currency
-            && facts.effective_at_observation
-            && facts.gb_month_unit
-            && facts.base_tier
-    }
+
+pub open spec fn resolved_rate_admitted_spec(facts: ResolvedRateFacts) -> bool {
+    facts.aws_partition && facts.matching_region && facts.source_not_future && facts.exact_sku
+        && facts.exact_dimension && facts.standard_storage && facts.exact_term && facts.usd_currency
+        && facts.effective_at_observation && facts.gb_month_unit && facts.base_tier
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == resolved_rate_admitted_spec(facts),
@@ -245,7 +237,9 @@ impl MultipartRates {
 #[cfg(not(inventory_verus))]
 impl MultipartRates {
     const fn unpriced() -> Self {
-        Self { standard_per_gib_month: None }
+        Self {
+            standard_per_gib_month: None,
+        }
     }
 
     fn from_resolved(price: ResolvedS3Price<'_>) -> Self {
@@ -320,138 +314,132 @@ pub static POLICY_TABLE: [PolicySpec; 2] = [
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn quantities_valid_spec(ev: MultipartEvidence) -> bool {
-        ev.incomplete_part_bytes >= 0
-            && match ev.oldest_part_age_days {
-                Some(age) => age >= 0,
-                None => true,
-            }
-    }
 
-    pub open spec fn rates_valid_spec(rates: MultipartRates) -> bool {
-        match rates.standard_per_gib_month {
-            Some(rate) => rate >= 0,
-            None => true,
-        }
+pub open spec fn quantities_valid_spec(ev: MultipartEvidence) -> bool {
+    ev.incomplete_part_bytes >= 0 && match ev.oldest_part_age_days {
+        Some(age) => age >= 0,
+        None => true,
     }
+}
 
-    pub open spec fn size_gib_spec(bytes: int) -> int {
-        bytes / BYTES_PER_GIB as int
+pub open spec fn rates_valid_spec(rates: MultipartRates) -> bool {
+    match rates.standard_per_gib_month {
+        Some(rate) => rate >= 0,
+        None => true,
     }
+}
 
-    /// The mathematical product is returned only when checked i128 multiplication
-    /// can represent it; overflow is an explicit assessment outcome.
-    pub open spec fn abandoned_delta_spec(
-        bytes: i128,
-        rate: i128,
-    ) -> Result<i128, NotAssessedReason> {
-        let delta = size_gib_spec(bytes as int) * (rate as int);
-        if i128::MIN as int <= delta && delta <= i128::MAX as int {
-            Ok(delta as i128)
-        } else {
-            Err(NotAssessedReason::ArithmeticOverflow)
-        }
+pub open spec fn size_gib_spec(bytes: int) -> int {
+    bytes / BYTES_PER_GIB as int
+}
+
+/// The mathematical product is returned only when checked i128 multiplication
+/// can represent it; overflow is an explicit assessment outcome.
+pub open spec fn abandoned_delta_spec(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
+    let delta = size_gib_spec(bytes as int) * (rate as int);
+    if i128::MIN as int <= delta && delta <= i128::MAX as int {
+        Ok(delta as i128)
+    } else {
+        Err(NotAssessedReason::ArithmeticOverflow)
     }
+}
 
-    pub open spec fn threshold_classification_spec(
-        delta: i128,
-        threshold: i128,
-    ) -> Classification {
-        if delta > 0 && delta >= threshold {
-            Classification::Priced { monthly_savings: delta }
-        } else {
-            Classification::BelowThreshold { delta }
-        }
+pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
+    if delta > 0 && delta >= threshold {
+        Classification::Priced { monthly_savings: delta }
+    } else {
+        Classification::BelowThreshold { delta }
     }
+}
 
-    pub open spec fn classify_policy_gap_spec(ev: MultipartEvidence) -> Classification {
-        match ev.has_abort_rule {
-            None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
-            Some(true) => Classification::NotEligible,
-            Some(false) => Classification::PolicyGap,
-        }
+pub open spec fn classify_policy_gap_spec(ev: MultipartEvidence) -> Classification {
+    match ev.has_abort_rule {
+        None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+        Some(true) => Classification::NotEligible,
+        Some(false) => Classification::PolicyGap,
     }
+}
 
-    pub open spec fn rate_absence_reason_spec(price_context_present: bool) -> NotAssessedReason {
-        if price_context_present {
-            NotAssessedReason::MissingRate
-        } else {
-            NotAssessedReason::MissingPriceContext
-        }
+pub open spec fn rate_absence_reason_spec(price_context_present: bool) -> NotAssessedReason {
+    if price_context_present {
+        NotAssessedReason::MissingRate
+    } else {
+        NotAssessedReason::MissingPriceContext
     }
+}
 
-    pub open spec fn classify_abandoned_spec(
-        ev: MultipartEvidence,
-        rates: MultipartRates,
-        lookback_days: i128,
-        threshold: i128,
-    ) -> Classification {
-        if !quantities_valid_spec(ev) {
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else if ev.incomplete_part_bytes == 0 {
-            Classification::NotEligible
-        } else if ev.standard_storage == None {
-            Classification::NotAssessed(NotAssessedReason::MissingStorageClass)
-        } else if ev.standard_storage == Some(false) {
-            Classification::NotEligible
-        } else if !rates_valid_spec(rates) {
-            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-        } else {
-            match ev.oldest_part_age_days {
-                None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
-                Some(age) => {
-                    if age < lookback_days {
-                        Classification::NotEligible
-                    } else {
-                        match rates.standard_per_gib_month {
-                            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                            Some(rate) => match abandoned_delta_spec(ev.incomplete_part_bytes, rate) {
-                                Ok(delta) => threshold_classification_spec(delta, threshold),
-                                Err(reason) => Classification::NotAssessed(reason),
-                            },
-                        }
+pub open spec fn classify_abandoned_spec(
+    ev: MultipartEvidence,
+    rates: MultipartRates,
+    lookback_days: i128,
+    threshold: i128,
+) -> Classification {
+    if !quantities_valid_spec(ev) {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if ev.incomplete_part_bytes == 0 {
+        Classification::NotEligible
+    } else if ev.standard_storage == None {
+        Classification::NotAssessed(NotAssessedReason::MissingStorageClass)
+    } else if ev.standard_storage == Some(false) {
+        Classification::NotEligible
+    } else if !rates_valid_spec(rates) {
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    } else {
+        match ev.oldest_part_age_days {
+            None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+            Some(age) => {
+                if age < lookback_days {
+                    Classification::NotEligible
+                } else {
+                    match rates.standard_per_gib_month {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                        Some(rate) => match abandoned_delta_spec(ev.incomplete_part_bytes, rate) {
+                            Ok(delta) => threshold_classification_spec(delta, threshold),
+                            Err(reason) => Classification::NotAssessed(reason),
+                        },
                     }
                 }
-            }
-        }
-    }
-
-    pub open spec fn classify_spec(
-        check: CheckId,
-        ev: MultipartEvidence,
-        rates: MultipartRates,
-        lookback_days: i128,
-        threshold: i128,
-    ) -> Classification {
-        match check {
-            CheckId::AbandonedMultipartBytes => {
-                classify_abandoned_spec(ev, rates, lookback_days, threshold)
-            }
-            CheckId::IncompleteMultipartPolicyGap => classify_policy_gap_spec(ev),
-        }
-    }
-
-    pub open spec fn cleanup_guidance_spec(protection: Option<bool>) -> CleanupGuidance {
-        match protection {
-            Some(false) => CleanupGuidance::Allowed,
-            Some(true) => CleanupGuidance::Blocked,
-            None => CleanupGuidance::Unknown,
-        }
-    }
-
-    pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
-        match threshold_classification_spec(delta, threshold) {
-            Classification::Priced { monthly_savings } => {
-                monthly_savings == delta && delta > 0 && delta >= threshold
-            }
-            Classification::BelowThreshold { delta: d } => {
-                d == delta && (delta <= 0 || delta < threshold)
-            }
-            _ => false,
+            },
         }
     }
 }
 
+pub open spec fn classify_spec(
+    check: CheckId,
+    ev: MultipartEvidence,
+    rates: MultipartRates,
+    lookback_days: i128,
+    threshold: i128,
+) -> Classification {
+    match check {
+        CheckId::AbandonedMultipartBytes => {
+            classify_abandoned_spec(ev, rates, lookback_days, threshold)
+        },
+        CheckId::IncompleteMultipartPolicyGap => classify_policy_gap_spec(ev),
+    }
+}
+
+pub open spec fn cleanup_guidance_spec(protection: Option<bool>) -> CleanupGuidance {
+    match protection {
+        Some(false) => CleanupGuidance::Allowed,
+        Some(true) => CleanupGuidance::Blocked,
+        None => CleanupGuidance::Unknown,
+    }
+}
+
+pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
+    match threshold_classification_spec(delta, threshold) {
+        Classification::Priced { monthly_savings } => {
+            monthly_savings == delta && delta > 0 && delta >= threshold
+        },
+        Classification::BelowThreshold { delta: d } => {
+            d == delta && (delta <= 0 || delta < threshold)
+        },
+        _ => false,
+    }
+}
+
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if quantities_valid_spec(ev) {
@@ -530,10 +518,12 @@ fn classify_policy_gap(ev: MultipartEvidence) -> Classification {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn storage_valid_spec(ev: MultipartEvidence) -> bool {
-        ev.standard_storage == Some(true)
-    }
+
+pub open spec fn storage_valid_spec(ev: MultipartEvidence) -> bool {
+    ev.standard_storage == Some(true)
 }
+
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_abandoned_spec(ev, rates, lookback_days, threshold),
@@ -705,9 +695,15 @@ pub fn assess<'a>(
     validate_input(&input, current_period)?;
     let [abandoned, policy_gap] = &POLICY_TABLE;
     let guidance = cleanup_guidance(input.observation.protection);
-    let resolution = input.price.map(resolve_s3_price);
+    let resolution = input
+        .price
+        .map(|context| resolve_s3_price(context, current_period));
     let (rates, resolved_price, price_error) = match resolution {
-        None => (MultipartRates::unpriced(), None, Some(price_absence_reason(false))),
+        None => (
+            MultipartRates::unpriced(),
+            None,
+            Some(price_absence_reason(false)),
+        ),
         Some(Ok(price)) => (MultipartRates::from_resolved(price), Some(price), None),
         Some(Err(reason)) => (MultipartRates::unpriced(), None, Some(reason)),
     };
@@ -718,10 +714,12 @@ pub fn assess<'a>(
         lookback_days,
         threshold,
     );
-    if matches!(abandoned_result, Classification::NotAssessed(NotAssessedReason::MissingRate)) {
-        abandoned_result = Classification::NotAssessed(
-            price_error.unwrap_or(price_absence_reason(true)),
-        );
+    if matches!(
+        abandoned_result,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    ) {
+        abandoned_result =
+            Classification::NotAssessed(price_error.unwrap_or(price_absence_reason(true)));
     }
     let price = if matches!(abandoned_result, Classification::Priced { .. }) {
         resolved_price
@@ -757,7 +755,8 @@ fn inspect_price_contract(
     let mut matching_currency = false;
     let mut matching_other_unit = false;
     for (position, rate) in offer.rates().iter().enumerate() {
-        if rate.dimension_code() != context.dimension_code || rate.term_type() != context.term_type {
+        if rate.dimension_code() != context.dimension_code || rate.term_type() != context.term_type
+        {
             continue;
         }
         let metadata = offer
@@ -765,18 +764,43 @@ fn inspect_price_contract(
             .ok_or(NotAssessedReason::InvalidPriceContext)?;
         let term_matches = metadata.term_attributes().len() == context.term_attributes.len()
             && metadata.term_attributes().iter().all(|(key, value)| {
-                context.term_attributes.iter().filter(|(expected_key, _)| *expected_key == key).count() == 1
-                    && context.term_attributes.contains(&(key.as_str(), value.as_str()))
+                context
+                    .term_attributes
+                    .iter()
+                    .filter(|(expected_key, _)| *expected_key == key)
+                    .count()
+                    == 1
+                    && context
+                        .term_attributes
+                        .contains(&(key.as_str(), value.as_str()))
             })
-            && context.term_attributes.iter().all(|(expected_key, expected_value)| {
-                metadata.term_attributes().iter().filter(|(key, value)| key == expected_key && value == expected_value).count() == 1
-            });
+            && context
+                .term_attributes
+                .iter()
+                .all(|(expected_key, expected_value)| {
+                    metadata
+                        .term_attributes()
+                        .iter()
+                        .filter(|(key, value)| key == expected_key && value == expected_value)
+                        .count()
+                        == 1
+                });
         let applicability_matches = metadata.applies_to().len() == context.applicable_to.len()
             && metadata.applies_to().iter().all(|value| {
-                context.applicable_to.iter().filter(|expected| *expected == value).count() == 1
+                context
+                    .applicable_to
+                    .iter()
+                    .filter(|expected| *expected == value)
+                    .count()
+                    == 1
             })
             && context.applicable_to.iter().all(|expected| {
-                metadata.applies_to().iter().filter(|value| *value == expected).count() == 1
+                metadata
+                    .applies_to()
+                    .iter()
+                    .filter(|value| *value == expected)
+                    .count()
+                    == 1
             });
         if !term_matches || !applicability_matches {
             continue;
@@ -804,19 +828,49 @@ fn inspect_price_contract(
 }
 #[cfg(not(inventory_verus))]
 fn valid_s3_price_dimensions(region: &str, dimensions: &[(&str, &str)]) -> bool {
-    let region_count = dimensions.iter().filter(|(key, _)| *key == "regionCode").count();
-    let service_count = dimensions.iter().filter(|(key, _)| *key == "servicecode").count();
-    let has_expected_region = dimensions.iter().any(|(key, value)| {
-        *key == "regionCode" && *value == region
-    });
-    let has_s3_service = dimensions.iter().any(|(key, value)| {
-        *key == "servicecode" && *value == "AmazonS3"
-    });
+    let region_count = dimensions
+        .iter()
+        .filter(|(key, _)| *key == "regionCode")
+        .count();
+    let service_count = dimensions
+        .iter()
+        .filter(|(key, _)| *key == "servicecode")
+        .count();
+    let has_expected_region = dimensions
+        .iter()
+        .any(|(key, value)| *key == "regionCode" && *value == region);
+    let has_s3_service = dimensions
+        .iter()
+        .any(|(key, value)| *key == "servicecode" && *value == "AmazonS3");
     region_count == 1 && service_count == 1 && has_expected_region && has_s3_service
 }
 
 #[cfg(not(inventory_verus))]
-fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, NotAssessedReason> {
+fn price_in_period(at: PriceInstant, period: &str) -> bool {
+    let bytes = period.as_bytes();
+    if bytes.len() != 7
+        || bytes[4] != b'-'
+        || bytes
+            .iter()
+            .enumerate()
+            .any(|(index, byte)| !matches!(index, 4) && !byte.is_ascii_digit())
+    {
+        return false;
+    }
+    let year = u16::from(bytes[0] - b'0') * 1_000
+        + u16::from(bytes[1] - b'0') * 100
+        + u16::from(bytes[2] - b'0') * 10
+        + u16::from(bytes[3] - b'0');
+    let month = (bytes[5] - b'0') * 10 + (bytes[6] - b'0');
+    let date = at.date();
+    month >= 1 && month <= 12 && date.year() == year && date.month() == month
+}
+
+#[cfg(not(inventory_verus))]
+fn resolve_s3_price(
+    context: S3PriceContext<'_>,
+    current_period: &str,
+) -> Result<ResolvedS3Price<'_>, NotAssessedReason> {
     if context.index.partition() != Partition::Aws
         || context.index.region() != context.region
         || context.index.source_date().parts() > context.at.date().parts()
@@ -826,18 +880,38 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
         || context.dimension_code.is_empty()
         || context.term_type.is_empty()
         || context.dimensions.is_empty()
-        || context.dimensions.iter().any(|(key, value)| key.is_empty() || value.is_empty())
-        || context.dimensions.iter().enumerate().any(|(position, (key, _))| {
-            context.dimensions[..position].iter().any(|(prior, _)| prior == key)
-        })
-        || context.term_attributes.iter().any(|(key, value)| key.is_empty() || value.is_empty())
-        || context.term_attributes.iter().enumerate().any(|(position, (key, _))| {
-            context.term_attributes[..position].iter().any(|(prior, _)| prior == key)
-        })
+        || context
+            .dimensions
+            .iter()
+            .any(|(key, value)| key.is_empty() || value.is_empty())
+        || context
+            .dimensions
+            .iter()
+            .enumerate()
+            .any(|(position, (key, _))| {
+                context.dimensions[..position]
+                    .iter()
+                    .any(|(prior, _)| prior == key)
+            })
+        || context
+            .term_attributes
+            .iter()
+            .any(|(key, value)| key.is_empty() || value.is_empty())
+        || context
+            .term_attributes
+            .iter()
+            .enumerate()
+            .any(|(position, (key, _))| {
+                context.term_attributes[..position]
+                    .iter()
+                    .any(|(prior, _)| prior == key)
+            })
         || context.applicable_to.iter().any(|value| value.is_empty())
-        || context.applicable_to.iter().enumerate().any(|(position, value)| {
-            context.applicable_to[..position].contains(value)
-        })
+        || context
+            .applicable_to
+            .iter()
+            .enumerate()
+            .any(|(position, value)| context.applicable_to[..position].contains(value))
     {
         return Err(NotAssessedReason::InvalidPriceContext);
     }
@@ -845,32 +919,45 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
         return Err(NotAssessedReason::InvalidPriceContext);
     }
     if context.index.sku(context.sku, context.dimensions).is_none() {
-        return Err(if context.index.products().iter().any(|offer| offer.sku() == context.sku) {
-            NotAssessedReason::UnpricedDimension
-        } else {
-            NotAssessedReason::UnpricedSku
-        });
+        return Err(
+            if context
+                .index
+                .products()
+                .iter()
+                .any(|offer| offer.sku() == context.sku)
+            {
+                NotAssessedReason::UnpricedDimension
+            } else {
+                NotAssessedReason::UnpricedSku
+            },
+        );
     }
     if context.currency != Currency::USD {
         return Err(NotAssessedReason::UnpricedCurrency);
     }
     let at = context.at;
-    let matching_offer = context.index.sku(context.sku, context.dimensions)
+    let matching_offer = context
+        .index
+        .sku(context.sku, context.dimensions)
         .ok_or(NotAssessedReason::UnpricedDimension)?;
     if matching_offer.sku() != context.sku
         || matching_offer.dimensions().iter().any(|(key, value)| {
-            !context.dimensions.iter().any(|(expected_key, expected_value)| {
-                expected_key == key && expected_value == value
-            })
+            !context
+                .dimensions
+                .iter()
+                .any(|(expected_key, expected_value)| {
+                    expected_key == key && expected_value == value
+                })
         })
         || matching_offer.dimensions().len() != context.dimensions.len()
     {
         return Err(NotAssessedReason::InvalidPriceContext);
     }
     if matching_offer.product_family() != Some("Storage")
-        || !matching_offer.dimensions().iter().any(|(key, value)| {
-            key == "storageClass" && value == "General Purpose"
-        })
+        || !matching_offer
+            .dimensions()
+            .iter()
+            .any(|(key, value)| key == "storageClass" && value == "General Purpose")
     {
         return Err(NotAssessedReason::UnsupportedStorageClass);
     }
@@ -905,37 +992,64 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
         at,
         tier: context.tier,
     };
-    let quantity = UsageQuantity::new(
-        Unit::GBMonth,
-        DecimalScaled::from_scaled(10_000_000_000),
-    )
-    .map_err(|_| NotAssessedReason::PriceCalculation)?;
-    let quote = price_item_quantity(context.index, query, quantity).map_err(|error| match error {
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::SkuAbsent)) => NotAssessedReason::UnpricedSku,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions)) => NotAssessedReason::UnpricedDimension,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TermAbsent)) => NotAssessedReason::UnpricedTerm,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::CurrencyAbsent)) => NotAssessedReason::UnpricedCurrency,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::EffectiveDateAbsent)) => NotAssessedReason::UnpricedEffectiveDate,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TierAbsent)) => NotAssessedReason::UnpricedTier,
-        ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku | UnpricedReason::AmbiguousDimension | UnpricedReason::AmbiguousRate)) => NotAssessedReason::AmbiguousPrice,
-        ItemPricingError::Selection(ItemRateError::PartitionMismatch) => NotAssessedReason::InvalidPriceContext,
-        ItemPricingError::Selection(ItemRateError::RegionAbsent) => NotAssessedReason::InvalidPriceContext,
-        ItemPricingError::Selection(ItemRateError::TooManyCandidates) => NotAssessedReason::InvalidPriceContext,
-        ItemPricingError::Selection(ItemRateError::UnitMismatch) => NotAssessedReason::IncompatiblePriceUnit,
-        ItemPricingError::Selection(_) => NotAssessedReason::InvalidPriceContext,
-        ItemPricingError::ProgressiveTierTotalRequired => NotAssessedReason::UnpricedTier,
-        ItemPricingError::UnsupportedRate => NotAssessedReason::UnsupportedRate,
-        ItemPricingError::Tiered(_) | ItemPricingError::Calculation(_) => NotAssessedReason::PriceCalculation,
-    })?;
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .map_err(|_| NotAssessedReason::PriceCalculation)?;
+    let quote =
+        price_item_quantity(context.index, query, quantity).map_err(|error| match error {
+            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::SkuAbsent)) => {
+                NotAssessedReason::UnpricedSku
+            }
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions,
+            )) => NotAssessedReason::UnpricedDimension,
+            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TermAbsent)) => {
+                NotAssessedReason::UnpricedTerm
+            }
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::CurrencyAbsent,
+            )) => NotAssessedReason::UnpricedCurrency,
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::EffectiveDateAbsent,
+            )) => NotAssessedReason::UnpricedEffectiveDate,
+            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TierAbsent)) => {
+                NotAssessedReason::UnpricedTier
+            }
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::AmbiguousSku
+                | UnpricedReason::AmbiguousDimension
+                | UnpricedReason::AmbiguousRate,
+            )) => NotAssessedReason::AmbiguousPrice,
+            ItemPricingError::Selection(ItemRateError::PartitionMismatch) => {
+                NotAssessedReason::InvalidPriceContext
+            }
+            ItemPricingError::Selection(ItemRateError::RegionAbsent) => {
+                NotAssessedReason::InvalidPriceContext
+            }
+            ItemPricingError::Selection(ItemRateError::TooManyCandidates) => {
+                NotAssessedReason::InvalidPriceContext
+            }
+            ItemPricingError::Selection(ItemRateError::UnitMismatch) => {
+                NotAssessedReason::IncompatiblePriceUnit
+            }
+            ItemPricingError::Selection(_) => NotAssessedReason::InvalidPriceContext,
+            ItemPricingError::ProgressiveTierTotalRequired => NotAssessedReason::UnpricedTier,
+            ItemPricingError::UnsupportedRate => NotAssessedReason::UnsupportedRate,
+            ItemPricingError::Tiered(_) | ItemPricingError::Calculation(_) => {
+                NotAssessedReason::PriceCalculation
+            }
+        })?;
     let selected = quote.selected();
     let selected_rate = selected.rate();
     if selected.candidate().sku != context.sku
         || selected.candidate().dimension_code != context.dimension_code
         || selected.offer().product_family() != Some("Storage")
         || selected.offer().dimensions().iter().any(|(key, value)| {
-            !context.dimensions.iter().any(|(expected_key, expected_value)| {
-                expected_key == key && expected_value == value
-            })
+            !context
+                .dimensions
+                .iter()
+                .any(|(expected_key, expected_value)| {
+                    expected_key == key && expected_value == value
+                })
         })
         || selected.offer().dimensions().len() != context.dimensions.len()
         || quote.priced().amount().currency() != context.currency
@@ -951,6 +1065,9 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
     if selected_rate.unit() != "GB-Mo" {
         return Err(NotAssessedReason::IncompatiblePriceUnit);
     }
+    if !price_in_period(context.at, current_period) {
+        return Err(NotAssessedReason::InvalidPriceContext);
+    }
     let rate_facts = ResolvedRateFacts {
         aws_partition: context.index.partition() == Partition::Aws,
         matching_region: context.index.region() == context.region,
@@ -958,9 +1075,11 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
         exact_sku: selected.candidate().sku == context.sku,
         exact_dimension: selected.candidate().dimension_code == context.dimension_code,
         standard_storage: selected.offer().product_family() == Some("Storage")
-            && selected.offer().dimensions().iter().any(|(key, value)| {
-                key == "storageClass" && value == "General Purpose"
-            }),
+            && selected
+                .offer()
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "storageClass" && value == "General Purpose"),
         exact_term: selected.rate().dimension_code() == context.dimension_code
             && selected.rate().term_type() == context.term_type,
         usd_currency: quote.priced().amount().currency() == Currency::USD
@@ -996,9 +1115,7 @@ fn resolve_s3_price(context: S3PriceContext<'_>) -> Result<ResolvedS3Price<'_>, 
 fn publishable(classification: Classification) -> bool {
     matches!(
         classification,
-        Classification::Priced { .. }
-            | Classification::PolicyGap
-            | Classification::NotAssessed(_)
+        Classification::Priced { .. } | Classification::PolicyGap | Classification::NotAssessed(_)
     )
 }
 
@@ -1068,7 +1185,11 @@ mod tests {
             region,
             sku: "S3STANDARD",
             dimension_code: "S3STANDARDTERM.MONTH",
-            dimensions: &[("regionCode", "us-east-1"), ("servicecode", "AmazonS3"), ("storageClass", "General Purpose")],
+            dimensions: &[
+                ("regionCode", "us-east-1"),
+                ("servicecode", "AmazonS3"),
+                ("storageClass", "General Purpose"),
+            ],
             term_attributes: &[],
             applicable_to: &[],
             term_type: "OnDemand",
@@ -1096,18 +1217,37 @@ mod tests {
     #[test]
     fn priced_fixture_resolves_published_index_and_preserves_provenance() {
         let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
-        let index = crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), S3_STANDARD_OFFER).unwrap();
+        let index = crate::prices::p02::ingest_offer_file(
+            Partition::Aws,
+            region.clone(),
+            S3_STANDARD_OFFER,
+        )
+        .unwrap();
         let input = PolicyInput {
-            subject: "bucket-a", evidence: "evidence-a", period: "2026-12", observation: abandoned_ev(),
+            subject: "bucket-a",
+            evidence: "evidence-a",
+            period: "2026-12",
+            observation: abandoned_ev(),
             price: Some(test_price_context(&index, &region)),
         };
         let outputs = assess(input, "2026-12", LOOKBACK_DAYS, 100).unwrap();
-        assert_eq!(outputs[0].classification, Classification::Priced { monthly_savings: 11_500_000_000 });
+        assert_eq!(
+            outputs[0].classification,
+            Classification::Priced {
+                monthly_savings: 11_500_000_000
+            }
+        );
         let price = outputs[0].price.unwrap();
         assert_eq!(price.monthly_rate_scaled, 230_000_000);
         assert_eq!(price.currency, Currency::USD);
-        assert_eq!(price.source_date, crate::prices::p01::PriceDate::new(2026, 12, 15).unwrap());
-        assert_eq!(price.rate_date, crate::prices::p01::PriceDate::new(2026, 12, 1).unwrap());
+        assert_eq!(
+            price.source_date,
+            crate::prices::p01::PriceDate::new(2026, 12, 15).unwrap()
+        );
+        assert_eq!(
+            price.rate_date,
+            crate::prices::p01::PriceDate::new(2026, 12, 1).unwrap()
+        );
         assert_eq!(outputs[1].classification, Classification::PolicyGap);
         assert_eq!(outputs[1].price, None);
     }
@@ -1117,27 +1257,86 @@ mod tests {
         let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
         let mut wrong_unit = S3_STANDARD_OFFER.to_vec();
         let from = b"GB-Mo";
-        let position = wrong_unit.windows(from.len()).position(|window| window == from).unwrap();
+        let position = wrong_unit
+            .windows(from.len())
+            .position(|window| window == from)
+            .unwrap();
         wrong_unit.splice(position..position + from.len(), b"Bytes".iter().copied());
-        let wrong_index = crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &wrong_unit).unwrap();
+        let wrong_index =
+            crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &wrong_unit)
+                .unwrap();
         let input = PolicyInput {
-            subject: "bucket-a", evidence: "evidence-a", period: "2026-12", observation: abandoned_ev(),
+            subject: "bucket-a",
+            evidence: "evidence-a",
+            period: "2026-12",
+            observation: abandoned_ev(),
             price: Some(test_price_context(&wrong_index, &region)),
         };
         let output = assess(input, "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
-        assert_eq!(output[0].classification, Classification::NotAssessed(NotAssessedReason::IncompatiblePriceUnit));
+        assert_eq!(
+            output[0].classification,
+            Classification::NotAssessed(NotAssessedReason::IncompatiblePriceUnit)
+        );
         assert_eq!(output[0].price, None);
 
         let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
-        let expired_index = crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
+        let expired_index =
+            crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
         context.at = PriceInstant::parse("2027-01-01T00:00:00Z").unwrap();
-        let input = PolicyInput { subject: "bucket-a", evidence: "evidence-a", period: "2026-12", observation: abandoned_ev(), price: Some(context) };
+        let input = PolicyInput {
+            subject: "bucket-a",
+            evidence: "evidence-a",
+            period: "2026-12",
+            observation: abandoned_ev(),
+            price: Some(context),
+        };
         let output = assess(input, "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
-        assert_eq!(output[0].classification, Classification::NotAssessed(NotAssessedReason::UnpricedEffectiveDate));
+        assert_eq!(
+            output[0].classification,
+            Classification::NotAssessed(NotAssessedReason::UnpricedEffectiveDate)
+        );
         assert_eq!(output[0].price, None);
     }
 
+    #[test]
+    fn price_instant_must_match_current_period_label() {
+        let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
+        let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let index =
+            crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), january_offer)
+                .unwrap();
+        let input = PolicyInput {
+            subject: "bucket-a",
+            evidence: "evidence-a",
+            period: "2026-12",
+            observation: abandoned_ev(),
+            price: Some(S3PriceContext {
+                index: &index,
+                region: &region,
+                sku: "S3STANDARD",
+                dimension_code: "S3STANDARDTERM.MONTH",
+                dimensions: &[
+                    ("regionCode", "us-east-1"),
+                    ("servicecode", "AmazonS3"),
+                    ("storageClass", "General Purpose"),
+                ],
+                term_attributes: &[],
+                applicable_to: &[],
+                term_type: "OnDemand",
+                currency: Currency::USD,
+                tier: 0,
+                at: crate::prices::p02::PriceInstant::parse("2027-01-20T00:00:00Z").unwrap(),
+            }),
+        };
+        let outputs = assess_all(&[input], "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(
+            outputs[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidPriceContext)
+        );
+        assert_eq!(outputs[0].price, None);
+    }
     #[test]
     fn price_dimensions_require_one_exact_s3_service_and_region() {
         let good = [("regionCode", "us-east-1"), ("servicecode", "AmazonS3")];
@@ -1540,7 +1739,6 @@ mod tests {
         );
         assert_eq!(c, Classification::PolicyGap);
     }
-
 }
 
 #[cfg(kani)]
