@@ -1,4 +1,5 @@
+# Reachability-probe configs intentionally violate their NotReached* invariant; TLC invariant failures use exit 12.
 AssessmentWnetwork03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWnetwork03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWnetwork03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWnetwork03.negative-tunnel-recovery.expect-violation.cfg	13	Invariant NotReachedNegativeTunnelRecovery is violated.
+AssessmentWnetwork03.negative-tunnel-recovery.expect-violation.cfg	12	Invariant NotReachedNegativeTunnelRecovery is violated.
