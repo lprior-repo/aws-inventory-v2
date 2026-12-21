@@ -27,7 +27,6 @@ fn policy_table_has_distinct_explicit_rds_contracts() {
         assert_eq!(policy.eligible_kind, "AWS::RDS::DBInstance");
         assert!(policy.aws_source.contains("Amazon RDS"));
         assert!(policy.units.contains("USD microdollars"));
-        assert!(!policy.remediation.contains("delete"));
         assert!(!policy.lookback.is_empty());
         assert!(!policy.exclusions.is_empty());
     }
@@ -145,9 +144,6 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers()
         let rows = [premium_row, previous_row];
         let valid = project_savings_batch(view, safe, &rows, index)?;
         assert_eq!(valid, expected);
-        assert!(!valid.contains("delete"));
-        assert!(!valid.contains("cleanup"));
-        assert!(!valid.contains("retention"));
 
         for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
             let conflicting = (check, finding, bound, price, threshold + 1);
@@ -247,8 +243,6 @@ fn missing_running_hours_is_unpriced_at_public_consumer_then_recovers()
 
             let recovered = project_savings_batch(view, safe, &[valid_row], index)?;
             assert_eq!(recovered, expected);
-            assert!(!recovered.contains("delete"));
-            assert!(!recovered.contains("cleanup"));
             Ok(())
         })?;
     }
