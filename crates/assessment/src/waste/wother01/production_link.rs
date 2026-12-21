@@ -1,0 +1,330 @@
+use super::*;
+
+// =====================================================================
+// Production link: idle findings -> shared fact intake.
+//
+// An idle classification becomes one `evidence::fact::ObservationInput`
+// bound to the cluster's resource id, with a fresh, verified-zero envelope
+// scoped to the owning account. Savings are never priced here: the
+// observation carries `AmountBasis::KnownZero` for the utilization basis
+// only, while the savings recommendation (report::csv::savings) is built
+// with no amount, so coverage renders "unknown".
+// =====================================================================
+
+/// Rule version for every idle observation this module emits.
+pub const IDLE_RULE_VERSION: &[u8] = b"v1";
+
+/// Confidence attached to complete all-zero-window evidence.
+pub const IDLE_CONFIDENCE_PERMILLE: u16 = 900;
+
+/// Byte length of an `aws/<12-digit-account>` scope id.
+const SCOPE_BYTES: usize = 16;
+
+/// Typed inputs for one idle observation at the shared fact intake.
+///
+/// Account, region, cluster, and period must match the classification's
+/// telemetry scope; `observed_at_ms` must be at or after the completed window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdleObservation<'a> {
+    pub check: CheckId,
+    pub cluster_id: &'a str,
+    pub account_id: &'a str,
+    pub region_id: &'a str,
+    pub evidence_source: &'a [u8],
+    pub evidence_reference: [u8; crate::evidence::fact::STABLE_ID_BYTES],
+    pub period: u64,
+    pub observed_at_ms: u64,
+}
+
+impl Classification {
+    fn check(&self) -> CheckId {
+        match self {
+            Self::Idle { finding } => finding.check,
+            Self::NotAssessed { check, .. }
+            | Self::NotEligible { check, .. }
+            | Self::NoFinding { check } => *check,
+        }
+    }
+}
+
+impl CheckId {
+    /// Inventory kind string for the classified resource.
+    pub const fn kind_str(self) -> &'static str {
+        match self {
+            Self::IdleElastiCacheCluster => "AWS::ElastiCache::CacheCluster",
+            Self::IdleRedshiftCluster => "AWS::Redshift::Cluster",
+        }
+    }
+}
+
+fn scope_bytes(account_id: &str) -> Option<[u8; SCOPE_BYTES]> {
+    if !super::valid_account_id(account_id) {
+        return None;
+    }
+    let mut scope = [0_u8; SCOPE_BYTES];
+    let prefix = b"aws/";
+    let mut cursor = 0usize;
+    for byte in prefix.iter().copied().chain(account_id.bytes()) {
+        *scope.get_mut(cursor)? = byte;
+        cursor += 1;
+    }
+    Some(scope)
+}
+
+fn observation_period(window_start_ms: i64) -> Option<u64> {
+    u64::try_from(window_start_ms).ok()
+}
+
+fn observation_window_end(window_start_ms: i64, lookback_days: u16) -> Option<u64> {
+    window_end(window_start_ms, lookback_days)
+        .ok()
+        .and_then(|end| u64::try_from(end).ok())
+}
+
+pub fn classify_cache_bound(input: &CacheInput) -> BoundClassification {
+    BoundClassification {
+        resource_id: input.cluster_id.clone(),
+        account_id: input.account_id.clone(),
+        period: observation_period(input.window_start_ms),
+        window_end_ms: observation_window_end(input.window_start_ms, input.lookback_days),
+        region_id: input.region_id.clone(),
+        classification: classify_cache(input),
+    }
+}
+
+pub fn classify_redshift_bound(input: &RedshiftInput) -> BoundClassification {
+    BoundClassification {
+        resource_id: input.cluster_id.clone(),
+        account_id: input.account_id.clone(),
+        period: observation_period(input.window_start_ms),
+        window_end_ms: observation_window_end(input.window_start_ms, input.lookback_days),
+        region_id: input.region_id.clone(),
+        classification: classify_redshift(input),
+    }
+}
+
+fn idle_observation_input<'a>(
+    observation: IdleObservation<'a>,
+    scope: &'a [u8; SCOPE_BYTES],
+) -> Result<crate::evidence::fact::ObservationInput<'a>, crate::evidence::fact::FactError> {
+    Ok(crate::evidence::fact::ObservationInput {
+        rule_id: observation.check.as_str().as_bytes(),
+        rule_version: IDLE_RULE_VERSION,
+        subject_key: observation.cluster_id.as_bytes(),
+        evidence_source: observation.evidence_source,
+        evidence_reference: crate::evidence::fact::EvidenceReference::from_bytes(
+            observation.evidence_reference,
+        ),
+        period: observation.period,
+        context: crate::evidence::fact::EvidenceContext::known(
+            crate::evidence::fact::Eligibility::Eligible,
+            scope,
+        )?,
+        coverage_class: crate::evidence::fact::CoverageClass::Fresh,
+        reason_code: crate::evidence::fact::ReasonCode::None,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: IDLE_CONFIDENCE_PERMILLE,
+        amount_basis: crate::evidence::fact::AmountBasis::KnownZero,
+    })
+}
+
+fn unknown_observation_input<'a>(
+    observation: IdleObservation<'a>,
+    scope: &'a [u8; SCOPE_BYTES],
+) -> Result<crate::evidence::fact::ObservationInput<'a>, crate::evidence::fact::FactError> {
+    Ok(crate::evidence::fact::ObservationInput {
+        rule_id: observation.check.as_str().as_bytes(),
+        rule_version: IDLE_RULE_VERSION,
+        subject_key: observation.cluster_id.as_bytes(),
+        evidence_source: observation.evidence_source,
+        evidence_reference: crate::evidence::fact::EvidenceReference::from_bytes(
+            observation.evidence_reference,
+        ),
+        period: observation.period,
+        context: crate::evidence::fact::EvidenceContext::known(
+            crate::evidence::fact::Eligibility::Unknown,
+            scope,
+        )?,
+        coverage_class: crate::evidence::fact::CoverageClass::Partial,
+        reason_code: crate::evidence::fact::ReasonCode::PartialCoverage,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: IDLE_CONFIDENCE_PERMILLE,
+        amount_basis: crate::evidence::fact::AmountBasis::Absent,
+    })
+}
+
+/// Record a resource-bound classification at the shared fact intake.
+///
+/// A current adverse classification replaces a prior success with unknown,
+/// partial evidence with no amount; mismatched subjects are rejected.
+pub fn record_idle_observation(
+    classification: &BoundClassification,
+    observation: IdleObservation<'_>,
+    log: &mut crate::evidence::fact::FindingLog,
+) -> Result<crate::evidence::fact::DedupOutcome, RecordError> {
+    let bound = classification;
+    if bound.classification.check() != observation.check {
+        return Err(RecordError::CheckMismatch);
+    }
+    let scope = scope_bytes(observation.account_id).ok_or(RecordError::InvalidAccount)?;
+    if classification.resource_id() != observation.cluster_id {
+        return Err(RecordError::ResourceMismatch);
+    }
+    if !valid_region_id(observation.region_id) {
+        return Err(RecordError::InvalidRegion);
+    }
+    if bound.account_id != observation.account_id {
+        return Err(RecordError::AccountMismatch);
+    }
+    if bound.region_id != observation.region_id {
+        return Err(RecordError::RegionMismatch);
+    }
+    if bound.period != Some(observation.period) {
+        return Err(RecordError::PeriodMismatch);
+    }
+    let Some(window_end) = bound.window_end_ms else {
+        return Err(RecordError::InvalidWindow);
+    };
+    if observation.observed_at_ms < window_end {
+        return Err(RecordError::StaleObservation);
+    }
+    if let Classification::Idle { finding } = &bound.classification {
+        if finding.resource_id != observation.cluster_id {
+            return Err(RecordError::ResourceMismatch);
+        }
+        return log
+            .record_observation(idle_observation_input(observation, &scope)?)
+            .map_err(RecordError::from);
+    }
+    log.record_observation(unknown_observation_input(observation, &scope)?)?;
+    Err(RecordError::NotIdle)
+}
+
+/// Why an idle observation was not recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordError {
+    /// The classification was not [`Classification::Idle`].
+    NotIdle,
+    /// The classification belongs to a different check.
+    CheckMismatch,
+    /// The observation subject differs from the classified resource.
+    ResourceMismatch,
+    /// `account_id` is not a 12-digit AWS account.
+    InvalidAccount,
+    /// The observation account differs from the account bound to telemetry.
+    AccountMismatch,
+    /// The observation region differs from the region bound to telemetry.
+    RegionMismatch,
+    /// `region_id` is not a valid AWS region identifier.
+    InvalidRegion,
+    /// The observation period differs from the telemetry window start.
+    PeriodMismatch,
+    /// The observation predates completion of its telemetry lookback window.
+    StaleObservation,
+    /// The classification has no valid complete telemetry window to bind.
+    InvalidWindow,
+    /// The shared fact intake rejected the observation.
+    Fact(crate::evidence::fact::FactError),
+}
+
+impl From<crate::evidence::fact::FactError> for RecordError {
+    fn from(error: crate::evidence::fact::FactError) -> Self {
+        Self::Fact(error)
+    }
+}
+
+/// Savings terms for one idle finding: no amount, USD, monthly.
+///
+/// Zero utilization is proven, but no billable quantity is, so the
+/// recommendation carries no amount and `report::csv::savings` renders
+/// coverage `unknown` with an empty amount cell.
+pub const IDLE_CURRENCY: &str = "USD";
+pub const IDLE_BILLING_PERIOD: crate::report::csv::savings::BillingPeriod =
+    crate::report::csv::savings::BillingPeriod::Monthly;
+
+/// Why a finding cannot be projected as an idle-resource recommendation.
+#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdleRecommendationError {
+    #[cfg_attr(not(inventory_verus), error("finding is not a verified idle ElastiCache or Redshift result"))]
+    NotIdleFinding,
+    #[cfg_attr(not(inventory_verus), error("idle evidence does not prove billable quantity"))]
+    PricedIdleFinding,
+    #[cfg_attr(not(inventory_verus), error("invalid idle recommendation terms: {0}"))]
+    InvalidTerms(crate::report::csv::savings::SavingsInputError),
+}
+
+/// Build the policy-owned recommendation for a verified idle fact.
+///
+/// Idle checks prove utilization only. This policy boundary rejects supplied
+/// amounts because the finding establishes no billable quantity; successful
+/// recommendations always remain unpriced.
+pub fn idle_savings_recommendation<'a>(
+    finding: crate::evidence::view::FindingView<'a>,
+    amount: Option<&'a str>,
+) -> Result<
+    crate::report::csv::savings::SavingsRecommendationInput<'a>,
+    IdleRecommendationError,
+> {
+    use crate::evidence::fact::{AmountBasis, CoverageClass, Eligibility, ResourceScope};
+
+    let fact = finding.finding();
+    let check = if fact.rule_id() == CheckId::IdleElastiCacheCluster.as_str().as_bytes() {
+        CheckId::IdleElastiCacheCluster
+    } else if fact.rule_id() == CheckId::IdleRedshiftCluster.as_str().as_bytes() {
+        CheckId::IdleRedshiftCluster
+    } else {
+        return Err(IdleRecommendationError::NotIdleFinding);
+    };
+    let account_scope_matches = match fact.selected_context().scope() {
+        ResourceScope::Known(scope) => {
+            let expected = scope_bytes(finding.resource().account.as_str());
+            expected.is_some_and(|expected| scope.as_bytes() == expected.as_slice())
+        }
+        ResourceScope::Unknown => false,
+    };
+    if fact.subject_key() != finding.resource().id.as_str().as_bytes()
+        || finding.resource().kind.as_str() != check.kind_str()
+        || finding.amount_basis() != AmountBasis::KnownZero
+        || finding.coverage_class() != CoverageClass::Fresh
+        || fact.selected_context().eligibility() != Eligibility::Eligible
+        || !account_scope_matches
+    {
+        return Err(IdleRecommendationError::NotIdleFinding);
+    }
+
+    if amount.is_some() {
+        return Err(IdleRecommendationError::PricedIdleFinding);
+    }
+    crate::report::csv::savings::SavingsRecommendationInput::new(
+        finding,
+        None,
+        IDLE_CURRENCY,
+        IDLE_BILLING_PERIOD,
+    )
+    .map_err(IdleRecommendationError::InvalidTerms)
+}
+
+/// Errors while projecting a validated idle finding into savings CSV.
+#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdleSavingsProjectionError {
+    #[cfg_attr(not(inventory_verus), error("idle recommendation rejected: {0}"))]
+    Recommendation(IdleRecommendationError),
+    #[cfg_attr(not(inventory_verus), error("idle savings projection rejected: {0}"))]
+    Projection(crate::report::csv::savings::SavingsProjectionError),
+}
+
+/// Project one policy-validated idle finding through the shared savings
+/// consumer. The policy owns the no-amount rule; the shared encoder still
+/// enforces view binding, redaction consent, and output limits.
+pub fn encode_idle_savings_csv<'view, 'data: 'view>(
+    view: &'view crate::evidence::view::AssessmentView<'data>,
+    safe_report: &crate::report::redaction::ShareSafeReport,
+    finding: crate::evidence::view::FindingView<'data>,
+) -> Result<String, IdleSavingsProjectionError> {
+    let recommendation = idle_savings_recommendation(finding, None)
+        .map_err(IdleSavingsProjectionError::Recommendation)?;
+    crate::report::csv::savings::encode_savings_csv(view, safe_report, &[recommendation])
+        .map_err(IdleSavingsProjectionError::Projection)
+}
