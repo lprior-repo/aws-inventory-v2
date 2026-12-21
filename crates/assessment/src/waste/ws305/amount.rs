@@ -112,9 +112,7 @@ pub open spec fn priced_amount_micros_spec(
         Classification::Priced { monthly_cents } => {
             let amount = (monthly_cents as int) * 10000;
             if amount > 0 && amount <= u64::MAX as int {
-                u64::try_from(amount)
-                    .map(Some)
-                    .map_err(|_| PricedAmountError::InvalidPricedAmount)
+                Ok(Some(amount as u64))
             } else {
                 Err(PricedAmountError::InvalidPricedAmount)
             }
@@ -374,6 +372,7 @@ pub fn priced_amount_micros_from_classification(
                 assert((monthly_cents as int) * 10000 == micros as int);
                 assert(micros as int > 0);
                 assert(micros as int <= u64::MAX as int);
+                assert(amount as u64 == micros) by(bit_vector);
                 assert(Ok(Some(micros)) == priced_amount_micros_spec(Classification::Priced { monthly_cents })) by {
                     reveal(priced_amount_micros_spec);
                 }
@@ -510,6 +509,14 @@ mod tests {
                 Err(PricedAmountError::InvalidPricedAmount)
             );
         }
+    }
+
+    #[test]
+    fn one_cent_converts_to_ten_thousand_micros() {
+        assert_eq!(
+            priced_amount_micros_from_classification(Classification::Priced { monthly_cents: 1 }),
+            Ok(Some(10_000))
+        );
     }
 
     #[test]
