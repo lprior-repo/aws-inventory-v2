@@ -40,6 +40,44 @@ const EXPECTED_CSV_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
 const SUBJECT_KEY: &[u8] = b"vol-0web05e2e";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PERIOD: u64 = 90;
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    }};
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!($($message)+).into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!(
+                "assertion failed: {}",
+                stringify!($condition)
+            )
+            .into());
+        }
+    }};
+    ($condition:expr, $($message:tt)+) => {{
+        if !$condition {
+            return Err(format!($($message)+).into());
+        }
+    }};
+}
 
 fn projection_context(
     currency: &str,
@@ -62,9 +100,9 @@ fn finding_identity(key: &ResourceKey, check: CheckId) -> savings::FindingIdenti
     }
 }
 
-fn classify(check: CheckId, evidence: Evidence) -> Outcome {
-    let region = Region::parse("us-east-1").expect("valid fixture region");
-    classify_with_region(check, evidence, &region)
+fn classify(check: CheckId, evidence: Evidence) -> Result<Outcome, Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    Ok(classify_with_region(check, evidence, &region))
 }
 
 fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error>> {
@@ -90,7 +128,12 @@ fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error
         RateQuery {
             region: &region,
             sku: "WEB-S05",
-            dimensions: &[("regionCode", "us-east-1")],
+            dimensions: &[
+                ("regionCode", "us-east-1"),
+                ("servicecode", "AmazonEC2"),
+                ("volumeApiName", "gp3"),
+                ("usagetype", "EBS:VolumeUsage.gp3"),
+            ],
             term_type: "OnDemand",
             dimension_code: "WEB-S05.TERM.RATE",
             currency,
@@ -199,8 +242,8 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -244,19 +287,19 @@ fn valid_unclaimed_evidence(observed_days: i128) -> Result<Evidence, Box<dyn Err
 }
 
 #[test]
-fn micros_render_as_exact_usd_decimals() {
-    assert_eq!(
+fn micros_render_as_exact_usd_decimals() -> Result<(), Box<dyn Error>> {
+    ensure_eq!(
         savings_amount_text(MONTHLY_MICROS).as_deref(),
         Some("0.320000")
     );
-    assert_eq!(savings_amount_text(1_000_000).as_deref(), Some("1.000000"));
-    assert_eq!(savings_amount_text(1).as_deref(), Some("0.000001"));
-    assert_eq!(savings_amount_text(1_500_000).as_deref(), Some("1.500000"));
-    assert_eq!(savings_amount_text(0), None);
-    assert_eq!(savings_amount_text(-1), None);
-    assert_eq!(savings_amount_text(1_500_001).as_deref(), Some("1.500001"));
-    assert_eq!(savings_amount_text(320_001).as_deref(), Some("0.320001"));
-    assert_eq!(
+    ensure_eq!(savings_amount_text(1_000_000).as_deref(), Some("1.000000"));
+    ensure_eq!(savings_amount_text(1).as_deref(), Some("0.000001"));
+    ensure_eq!(savings_amount_text(1_500_000).as_deref(), Some("1.500000"));
+    ensure_eq!(savings_amount_text(0), None);
+    ensure_eq!(savings_amount_text(-1), None);
+    ensure_eq!(savings_amount_text(1_500_001).as_deref(), Some("1.500001"));
+    ensure_eq!(savings_amount_text(320_001).as_deref(), Some("0.320001"));
+    ensure_eq!(
         priced_monthly_micros(Outcome::Match {
             check: STOPPED,
             observed_days: 30,
@@ -264,12 +307,13 @@ fn micros_render_as_exact_usd_decimals() {
         }),
         None
     );
+    Ok(())
 }
 
 #[test]
 fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
-    assert_eq!(
+    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    ensure_eq!(
         outcome,
         Outcome::Match {
             check: STOPPED,
@@ -279,7 +323,7 @@ fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
             },
         }
     );
-    assert_eq!(priced_amount(outcome)?, EXPECTED_AMOUNT_TEXT);
+    ensure_eq!(priced_amount(outcome)?, EXPECTED_AMOUNT_TEXT);
     let key = volume_key()?;
     let finding = finding_for(b"cur://webs05-success", MONTHLY_MICROS_U64)?;
     let view = view_for(
@@ -289,16 +333,16 @@ fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let csv = project_priced(&view, outcome)?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
     let view_finding = view.findings().next().ok_or("view has no finding")?;
-    assert_eq!(view_finding.finding().period(), PERIOD);
+    ensure_eq!(view_finding.finding().period(), PERIOD);
     Ok(())
 }
 
 #[test]
 fn released_claim_prices_only_the_unclaimed_id() -> Result<(), Box<dyn Error>> {
-    let outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?);
-    assert!(matches!(
+    let outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?)?;
+    ensure!(matches!(
         outcome,
         Outcome::Match {
             check: CheckId::UnclaimedKubernetesDisk,
@@ -315,7 +359,7 @@ fn released_claim_prices_only_the_unclaimed_id() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let csv = project_priced(&view, outcome)?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
     Ok(())
 }
 
@@ -323,8 +367,8 @@ fn released_claim_prices_only_the_unclaimed_id() -> Result<(), Box<dyn Error>> {
 fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
     let mut adverse = valid_stopped_evidence(30)?;
     adverse.dependency_scope_complete = None;
-    let outcome = classify(STOPPED, adverse);
-    assert_eq!(
+    let outcome = classify(STOPPED, adverse)?;
+    ensure_eq!(
         outcome,
         Outcome::NotAssessed(Unknown::MissingDependencyScope)
     );
@@ -337,7 +381,7 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
         SectionStatus::Partial,
     )?;
     let view_finding = view.findings().next().ok_or("view has no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             outcome,
@@ -349,9 +393,9 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
     );
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[])?;
-    assert_eq!(csv, SAVINGS_CSV_HEADER);
-    assert!(!csv.contains(EXPECTED_AMOUNT_TEXT));
-    assert!(!csv.contains(",0,"));
+    ensure_eq!(csv, SAVINGS_CSV_HEADER);
+    ensure!(!csv.contains(EXPECTED_AMOUNT_TEXT));
+    ensure!(!csv.contains(",0,"));
     Ok(())
 }
 
@@ -359,8 +403,8 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
 fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(), Box<dyn Error>> {
     let mut unpriced = valid_stopped_evidence(40)?;
     unpriced.monthly_rate = None;
-    let outcome = classify(STOPPED, unpriced);
-    assert_eq!(
+    let outcome = classify(STOPPED, unpriced)?;
+    ensure_eq!(
         outcome,
         Outcome::Match {
             check: STOPPED,
@@ -377,7 +421,7 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
         SectionStatus::Partial,
     )?;
     let view_finding = view.findings().next().ok_or("view has no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             outcome,
@@ -391,22 +435,22 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
         SavingsRecommendationInput::new(view_finding, None, "USD", BillingPeriod::Monthly)?;
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[unknown_recommendation])?;
-    assert_eq!(
+    ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    assert!(!csv.contains(",0,"));
+    ensure!(!csv.contains(",0,"));
     Ok(())
 }
 
 #[test]
 fn near_miss_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
-    assert_eq!(
-        classify(STOPPED, valid_stopped_evidence(30)?),
+    ensure_eq!(
+        classify(STOPPED, valid_stopped_evidence(30)?)?,
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
-    assert_eq!(
-        classify(UNCLAIMED, valid_unclaimed_evidence(13)?),
+    ensure_eq!(
+        classify(UNCLAIMED, valid_unclaimed_evidence(13)?)?,
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
     Ok(())
@@ -416,7 +460,7 @@ fn near_miss_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
 fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let valid = valid_stopped_evidence(30)?;
-    let first = classify(STOPPED, valid);
+    let first = classify(STOPPED, valid)?;
     let finding = finding_for(b"cur://webs05-recovery", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
@@ -425,12 +469,12 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
         SectionStatus::Complete,
     )?;
     let valid_csv = project_priced(&view, first)?;
-    assert_eq!(valid_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(valid_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
 
     let mut adverse = valid;
     adverse.dependency_scope_complete = None;
-    let adverse_outcome = classify(STOPPED, adverse);
-    assert_eq!(
+    let adverse_outcome = classify(STOPPED, adverse)?;
+    ensure_eq!(
         adverse_outcome,
         Outcome::NotAssessed(Unknown::MissingDependencyScope)
     );
@@ -442,7 +486,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
         SectionStatus::Partial,
     )?;
     let adverse_view_finding = adverse_view.findings().next().ok_or("no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             adverse_view_finding,
             adverse_outcome,
@@ -453,11 +497,11 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
         Ok(None)
     );
     let adverse_csv = encode_savings_csv(&adverse_view, &safe_report(&adverse_view)?, &[])?;
-    assert_eq!(adverse_csv, SAVINGS_CSV_HEADER);
-    assert!(!adverse_csv.contains(EXPECTED_AMOUNT_TEXT));
+    ensure_eq!(adverse_csv, SAVINGS_CSV_HEADER);
+    ensure!(!adverse_csv.contains(EXPECTED_AMOUNT_TEXT));
 
     let recovered = valid_stopped_evidence(30)?;
-    let recovery_outcome = classify(STOPPED, recovered);
+    let recovery_outcome = classify(STOPPED, recovered)?;
     let recovery_finding = finding_for(b"cur://webs05-recovery-restored", MONTHLY_MICROS_U64)?;
     let recovery_view = view_for(
         &recovery_finding,
@@ -466,7 +510,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
         SectionStatus::Complete,
     )?;
     let recovery_csv = project_priced(&recovery_view, recovery_outcome)?;
-    assert_eq!(
+    ensure_eq!(
         recovery_csv,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}")
     );
@@ -477,8 +521,8 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
 fn active_counterexample_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
     let mut running = valid_stopped_evidence(30)?;
     running.instance_state = Some(InstanceState::Running);
-    let running_outcome = classify(STOPPED, running);
-    assert_eq!(
+    let running_outcome = classify(STOPPED, running)?;
+    ensure_eq!(
         running_outcome,
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
@@ -491,7 +535,7 @@ fn active_counterexample_is_rejected_never_projected() -> Result<(), Box<dyn Err
         SectionStatus::Partial,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             running_outcome,
@@ -503,8 +547,8 @@ fn active_counterexample_is_rejected_never_projected() -> Result<(), Box<dyn Err
     );
     let mut bound = valid_unclaimed_evidence(20)?;
     bound.claim_state = Some(ClaimState::Bound);
-    assert_eq!(
-        classify(UNCLAIMED, bound),
+    ensure_eq!(
+        classify(UNCLAIMED, bound)?,
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
     Ok(())
@@ -514,14 +558,14 @@ fn active_counterexample_is_rejected_never_projected() -> Result<(), Box<dyn Err
 fn protected_and_retained_states_are_excluded_from_projection() -> Result<(), Box<dyn Error>> {
     let mut protected = valid_stopped_evidence(30)?;
     protected.protected = true;
-    assert_eq!(
-        classify(STOPPED, protected),
+    ensure_eq!(
+        classify(STOPPED, protected)?,
         Outcome::NoMatch(Exclusion::Protected)
     );
     let mut retained = valid_unclaimed_evidence(20)?;
     retained.retained = true;
-    assert_eq!(
-        classify(UNCLAIMED, retained),
+    ensure_eq!(
+        classify(UNCLAIMED, retained)?,
         Outcome::NoMatch(Exclusion::Retained)
     );
     Ok(())
@@ -531,8 +575,8 @@ fn protected_and_retained_states_are_excluded_from_projection() -> Result<(), Bo
 fn missing_priced_quantity_is_explicitly_unpriced() -> Result<(), Box<dyn Error>> {
     let mut unpriced = valid_stopped_evidence(40)?;
     unpriced.priced_gib = None;
-    assert!(matches!(
-        classify(STOPPED, unpriced),
+    ensure!(matches!(
+        classify(STOPPED, unpriced)?,
         Outcome::Match {
             component: Component::Unpriced(Unpriced::MissingQuantity),
             ..
@@ -540,8 +584,8 @@ fn missing_priced_quantity_is_explicitly_unpriced() -> Result<(), Box<dyn Error>
     ));
     let mut mismatch = valid_stopped_evidence(30)?;
     mismatch.priced_gib = Some(PROVISIONED_GIB - 1);
-    assert!(matches!(
-        classify(STOPPED, mismatch),
+    ensure!(matches!(
+        classify(STOPPED, mismatch)?,
         Outcome::Match {
             component: Component::Unpriced(Unpriced::QuantityMismatch),
             ..
@@ -559,8 +603,8 @@ fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Erro
         monthly_rate: Some(monthly_rate(Currency::USD)?),
         ..base
     };
-    assert_eq!(
-        classify(STOPPED, overflowing),
+    ensure_eq!(
+        classify(STOPPED, overflowing)?,
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
     Ok(())
@@ -569,7 +613,7 @@ fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Erro
 #[test]
 fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
+    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
     let finding = finding_for(b"cur://webs05-binding", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
@@ -586,8 +630,8 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
         BillingPeriod::Monthly,
     )?
     .ok_or("priced outcome produced no recommendation")?;
-    assert_eq!(bound.evidence_period(), view_finding.finding().period());
-    assert_eq!(
+    ensure_eq!(bound.evidence_period(), view_finding.finding().period());
+    ensure_eq!(
         bound.evidence_reference(),
         view_finding
             .finding()
@@ -596,7 +640,7 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
     );
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
     Ok(())
 }
 
@@ -611,7 +655,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             Outcome::NoMatch(Exclusion::BelowThreshold),
@@ -621,7 +665,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
         ),
         Ok(None)
     );
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             Outcome::Match {
@@ -650,8 +694,8 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
         b"cur://webs05-misprice-current",
         SectionStatus::Complete,
     )?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
-    assert!(matches!(
+    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    ensure!(matches!(
         outcome,
         Outcome::Match {
             component: Component::Priced { .. },
@@ -665,7 +709,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
             monthly_micros: MONTHLY_MICROS * 10,
         },
     };
-    assert_eq!(
+    ensure_eq!(
         savings::current_recommendation(
             view.sections(),
             inflated,
@@ -685,7 +729,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
     Ok(())
 }
 
@@ -707,7 +751,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
             monthly_micros: MONTHLY_MICROS * 10,
         },
     };
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             inflated,
@@ -724,7 +768,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
             monthly_micros: MONTHLY_MICROS,
         },
     };
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             view_finding,
             honest,
@@ -744,7 +788,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
     let zero_finding = finding_for(b"cur://webs05-misprice-zero", 0)?;
     let zero_view = view_for(
         &zero_finding,
@@ -753,7 +797,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let zero_view_finding = zero_view.findings().next().ok_or("no finding")?;
-    assert_eq!(
+    ensure_eq!(
         recommendation(
             zero_view_finding,
             honest,
@@ -777,8 +821,8 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         SectionStatus::Complete,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    let sibling_outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?);
-    assert_eq!(
+    let sibling_outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?)?;
+    ensure_eq!(
         recommendation(
             view_finding,
             sibling_outcome,
@@ -789,7 +833,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         Err(ProjectionError::IdentityNotBound)
     );
     let sections = view.sections();
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -801,7 +845,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -819,7 +863,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         kind: key.kind.clone(),
         id: key.id.clone(),
     };
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -831,7 +875,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -843,7 +887,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -855,7 +899,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -867,7 +911,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    assert_eq!(
+    ensure_eq!(
         savings::current_finding(
             sections,
             "webs05-absent-section",
@@ -892,7 +936,7 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
         b"cur://webs05-current",
         SectionStatus::Complete,
     )?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
+    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
     let bound = savings::current_recommendation(
         view.sections(),
         outcome,
@@ -903,8 +947,8 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
-    assert_eq!(
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(
         savings::current_recommendation(
             view.sections(),
             Outcome::NoMatch(Exclusion::BelowThreshold),

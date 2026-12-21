@@ -34,11 +34,65 @@ const PERIOD: u64 = 90;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PROVISIONED_GIB: i128 = 40;
 const RATE_MICROS: i128 = 8_000;
-const EXPECTED_MICROS: i128 = PROVISIONED_GIB * RATE_MICROS;
+const EXPECTED_MICROS: i128 = 320_000;
 const EXPECTED_MICROS_U64: u64 = 320_000;
 const EXPECTED_AMOUNT: &str = "0.320000";
 const EXPECTED_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
 const SOURCE: &[u8] = b"cur://webs05-consumer";
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    }};
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!($($message)+).into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!(
+                "assertion failed: {}",
+                stringify!($condition)
+            )
+            .into());
+        }
+    }};
+    ($condition:expr, $($message:tt)+) => {{
+        if !$condition {
+            return Err(format!($($message)+).into());
+        }
+    }};
+}
+
+macro_rules! ensure_ne {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left == right {
+            return Err(format!(
+                "assertion failed: {} != {}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    }};
+}
 
 fn projection_context(
     currency: &str,
@@ -108,7 +162,12 @@ fn rate_for_usage_type(
         RateQuery {
             region: &region,
             sku: "WEB-S05",
-            dimensions: &[("regionCode", "us-east-1")],
+            dimensions: &[
+                ("regionCode", "us-east-1"),
+                ("servicecode", "AmazonEC2"),
+                ("volumeApiName", "gp3"),
+                ("usagetype", usage_type?),
+            ],
             term_type: "OnDemand",
             dimension_code: "WEB-S05.TERM.RATE",
             currency,
@@ -253,7 +312,10 @@ fn finding_with_reference_and_source(
     source: &[u8],
 ) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
-    scope.try_reserve_exact(4 + assessment.resource.account.as_str().len())?;
+    let scope_capacity = 4usize
+        .checked_add(assessment.resource.account.as_str().len())
+        .ok_or("account scope capacity overflow")?;
+    scope.try_reserve_exact(scope_capacity)?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(assessment.resource.account.as_str().as_bytes());
     let envelope = Envelope::new(
@@ -321,8 +383,8 @@ fn view_for_findings<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -430,8 +492,8 @@ fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
     )?)
 }
 
-fn assert_priced(assessment: &Assessment<'_>) {
-    assert!(matches!(
+fn assert_priced(assessment: &Assessment<'_>) -> Result<(), Box<dyn Error>> {
+    ensure!(matches!(
         assessment.outcome,
         Outcome::Match {
             check,
@@ -439,13 +501,15 @@ fn assert_priced(assessment: &Assessment<'_>) {
             component: Component::Priced { monthly_micros: EXPECTED_MICROS },
         } if check == assessment.check && Some(observed_days) == assessment.evidence.observed_days
     ));
-    assert!(assessment.remediation().is_some());
+    ensure!(assessment.remediation().is_some());
+    Ok(())
 }
 
-fn assert_header_only(csv: &str) {
-    assert_eq!(csv, SAVINGS_CSV_HEADER);
-    assert!(!csv.contains(EXPECTED_AMOUNT));
-    assert!(!csv.contains(",0,"));
+fn assert_header_only(csv: &str) -> Result<(), Box<dyn Error>> {
+    ensure_eq!(csv, SAVINGS_CSV_HEADER);
+    ensure!(!csv.contains(EXPECTED_AMOUNT));
+    ensure!(!csv.contains(",0,"));
+    Ok(())
 }
 
 #[test]
@@ -457,7 +521,7 @@ fn unbound_claim_is_priced_through_public_assessment_and_csv() -> Result<(), Box
     let mut unbound_evidence = case.valid;
     unbound_evidence.claim_state = Some(ClaimState::Unbound);
     let assessment = one(&case, unbound_evidence)?;
-    assert!(matches!(
+    ensure!(matches!(
         assessment.outcome,
         Outcome::Match {
             check: UNCLAIMED,
@@ -467,7 +531,7 @@ fn unbound_claim_is_priced_through_public_assessment_and_csv() -> Result<(), Box
             ..
         }
     ));
-    assert_eq!(
+    ensure_eq!(
         publish(&assessment)?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -479,11 +543,11 @@ fn rate_from_another_region_cannot_be_priced_or_published() -> Result<(), Box<dy
     let [case, _] = cases()?;
 
     let assessment = one_in_region(&case, case.valid, "us-west-2")?;
-    assert_eq!(
+    ensure_eq!(
         assessment.outcome,
         Outcome::NotAssessed(Unknown::PriceRegionMismatch)
     );
-    assert_header_only(&publish(&assessment)?);
+    assert_header_only(&publish(&assessment)?)?;
     Ok(())
 }
 
@@ -491,7 +555,7 @@ fn rate_from_another_region_cannot_be_priced_or_published() -> Result<(), Box<dy
 fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(), Box<dyn Error>> {
     let [case, _] = cases()?;
     let accepted = one(&case, case.valid)?;
-    assert_eq!(
+    ensure_eq!(
         publish(&accepted)?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -502,10 +566,10 @@ fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(),
         .into_iter()
         .next()
         .ok_or("wrong-kind assessment missing")?;
-    assert_eq!(rejected.resource.kind.as_str(), "AWS::RDS::DBInstance");
-    assert_eq!(rejected.outcome, Outcome::NoMatch(Exclusion::WrongKind));
-    assert_eq!(rejected.remediation(), None);
-    assert_header_only(&publish(&rejected)?);
+    ensure_eq!(rejected.resource.kind.as_str(), "AWS::RDS::DBInstance");
+    ensure_eq!(rejected.outcome, Outcome::NoMatch(Exclusion::WrongKind));
+    ensure_eq!(rejected.remediation(), None);
+    assert_header_only(&publish(&rejected)?)?;
     Ok(())
 }
 
@@ -514,7 +578,7 @@ fn unclaimed_gp2_volume_with_gp3_rate_is_unpriced_at_public_boundary() -> Result
 {
     let [_, case] = cases()?;
     let accepted = one(&case, case.valid)?;
-    assert_eq!(
+    ensure_eq!(
         publish(&accepted)?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -522,8 +586,8 @@ fn unclaimed_gp2_volume_with_gp3_rate_is_unpriced_at_public_boundary() -> Result
     let mut mismatched_volume = case.valid;
     mismatched_volume.volume_api_name = Some(VolumeApiName::Gp2);
     let rejected = one(&case, mismatched_volume)?;
-    assert_eq!(rejected.resource.kind.as_str(), "AWS::EC2::Volume");
-    assert!(matches!(
+    ensure_eq!(rejected.resource.kind.as_str(), "AWS::EC2::Volume");
+    ensure!(matches!(
         rejected.outcome,
         Outcome::Match {
             check: UNCLAIMED,
@@ -531,40 +595,40 @@ fn unclaimed_gp2_volume_with_gp3_rate_is_unpriced_at_public_boundary() -> Result
             ..
         }
     ));
-    assert_header_only(&publish(&rejected)?);
+    assert_header_only(&publish(&rejected)?)?;
     Ok(())
 }
 
 #[test]
 fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>> {
-    assert!(rate_for_usage_type(Currency::USD, None).is_none());
-    assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2")).is_none());
-    assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp3-extra")).is_none());
+    ensure!(rate_for_usage_type(Currency::USD, None).is_none());
+    ensure!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2")).is_none());
+    ensure!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp3-extra")).is_none());
 
     let [case, _] = cases()?;
     let mut missing = case.valid;
     missing.volume_api_name = None;
     let assessed = one(&case, missing)?;
-    assert!(matches!(
+    ensure!(matches!(
         assessed.outcome,
         Outcome::Match {
             component: Component::Unpriced(Unpriced::MissingRate),
             ..
         }
     ));
-    assert_header_only(&publish(&assessed)?);
+    assert_header_only(&publish(&assessed)?)?;
 
     let mut wrong_meter = case.valid;
     wrong_meter.volume_api_name = Some(VolumeApiName::Gp2);
     let assessed = one(&case, wrong_meter)?;
-    assert!(matches!(
+    ensure!(matches!(
         assessed.outcome,
         Outcome::Match {
             component: Component::Unpriced(Unpriced::MissingRate),
             ..
         }
     ));
-    assert_header_only(&publish(&assessed)?);
+    assert_header_only(&publish(&assessed)?)?;
     Ok(())
 }
 
@@ -598,9 +662,9 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
         [second_observation, first_observation],
     ] {
         let assessments = assess_observations(&ordered)?;
-        assert_eq!(assessments.len(), 2);
+        ensure_eq!(assessments.len(), 2);
         for assessment in &assessments {
-            assert_priced(assessment);
+            assert_priced(assessment)?;
         }
 
         let first = assessments.first().ok_or("first assessment missing")?;
@@ -621,7 +685,7 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
             &safe,
             projection_context("USD", BillingPeriod::Monthly),
         )?;
-        assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+        ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
     }
     Ok(())
 }
@@ -649,32 +713,33 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     };
     let same_evidence_scopes = [first.clone(), same_evidence_in_other_scope];
     let same_evidence_assessments = assess_observations(&same_evidence_scopes)?;
-    assert_eq!(same_evidence_assessments.len(), 2);
-    assert_eq!(
-        same_evidence_assessments[0].evidence,
-        same_evidence_assessments[1].evidence
-    );
-    assert_eq!(
-        same_evidence_assessments[0].check,
-        same_evidence_assessments[1].check
-    );
-    assert_ne!(
-        same_evidence_assessments[0].resource,
-        same_evidence_assessments[1].resource
-    );
+    ensure_eq!(same_evidence_assessments.len(), 2);
+    let mut same_evidence_iter = same_evidence_assessments.iter();
+    let same_evidence_first = same_evidence_iter
+        .next()
+        .ok_or("same-evidence first assessment missing")?;
+    let same_evidence_second = same_evidence_iter
+        .next()
+        .ok_or("same-evidence second assessment missing")?;
+    ensure_eq!(same_evidence_first.evidence, same_evidence_second.evidence);
+    ensure_eq!(same_evidence_first.check, same_evidence_second.check);
+    ensure_ne!(same_evidence_first.resource, same_evidence_second.resource);
     let same_evidence_findings = [
         finding_for_resource(
-            &same_evidence_assessments[0],
+            same_evidence_first,
             320_000,
             b"inventory://east-same",
         )?,
         finding_for_resource(
-            &same_evidence_assessments[1],
+            same_evidence_second,
             320_000,
             b"inventory://west-same",
         )?,
     ];
-    let same_evidence_refs = [&same_evidence_findings[0], &same_evidence_findings[1]];
+    let same_evidence_refs = [
+        same_evidence_findings.first().ok_or("first same-evidence finding missing")?,
+        same_evidence_findings.get(1).ok_or("second same-evidence finding missing")?,
+    ];
     let same_evidence_keys = [first_resource.clone(), second_resource.clone()];
     let same_evidence_view = view_for_batch(&same_evidence_refs, &same_evidence_keys)?;
     let same_evidence_safe = safe_report(&same_evidence_view)?;
@@ -684,8 +749,8 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         &same_evidence_safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    assert_eq!(same_evidence_csv.matches(SAVINGS_CSV_HEADER).count(), 1);
-    assert_eq!(same_evidence_csv.matches(EXPECTED_ROW).count(), 2);
+    ensure_eq!(same_evidence_csv.matches(SAVINGS_CSV_HEADER).count(), 1);
+    ensure_eq!(same_evidence_csv.matches(EXPECTED_ROW).count(), 2);
     let mut second_evidence = first_evidence;
     second_evidence.provisioned_gib = Some(80);
     second_evidence.priced_gib = Some(80);
@@ -697,13 +762,16 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     };
     let replay = [first.clone(), second.clone(), first.clone()];
     let assessments = assess_observations(&replay)?;
-    assert_eq!(assessments.len(), 2);
-    assert_eq!(assessments[0].resource, first_resource);
-    assert_eq!(assessments[1].resource, second_resource);
-    assert_eq!(assessments[0].evidence, first.evidence);
-    assert_eq!(assessments[1].evidence, second.evidence);
-    let first_finding = finding_for_resource(&assessments[0], 320_000, b"inventory://east")?;
-    let second_finding = finding_for_resource(&assessments[1], 640_000, b"inventory://west")?;
+    ensure_eq!(assessments.len(), 2);
+    let mut assessment_iter = assessments.iter();
+    let first_assessment = assessment_iter.next().ok_or("first replay assessment missing")?;
+    let second_assessment = assessment_iter.next().ok_or("second replay assessment missing")?;
+    ensure_eq!(first_assessment.resource, first_resource);
+    ensure_eq!(second_assessment.resource, second_resource);
+    ensure_eq!(first_assessment.evidence, first.evidence);
+    ensure_eq!(second_assessment.evidence, second.evidence);
+    let first_finding = finding_for_resource(first_assessment, 320_000, b"inventory://east")?;
+    let second_finding = finding_for_resource(second_assessment, 640_000, b"inventory://west")?;
     let second_policy_same_evidence = Observation {
         subject_key: subject,
         resource: first_resource.clone(),
@@ -711,31 +779,31 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         evidence: first_evidence,
     };
     let alternate_policy = [first.clone(), second_policy_same_evidence];
-    let alternate_policy_order = [alternate_policy[1].clone(), alternate_policy[0].clone()];
+    let alternate_policy_order = [
+        alternate_policy
+            .get(1)
+            .ok_or("second alternate policy observation missing")?
+            .clone(),
+        alternate_policy
+            .first()
+            .ok_or("first alternate policy observation missing")?
+            .clone(),
+    ];
     let alternate_policy_reverse_assessments = assess_observations(&alternate_policy_order)?;
-    assert_eq!(alternate_policy_reverse_assessments.len(), 2);
-    assert_eq!(
-        alternate_policy_reverse_assessments[0].resource,
-        alternate_policy_reverse_assessments[1].resource
-    );
-    assert_ne!(
-        alternate_policy_reverse_assessments[0].check,
-        alternate_policy_reverse_assessments[1].check
-    );
+    ensure_eq!(alternate_policy_reverse_assessments.len(), 2);
+    let mut reverse_iter = alternate_policy_reverse_assessments.iter();
+    let reverse_first = reverse_iter.next().ok_or("first reversed policy assessment missing")?;
+    let reverse_second = reverse_iter.next().ok_or("second reversed policy assessment missing")?;
+    ensure_eq!(reverse_first.resource, reverse_second.resource);
+    ensure_ne!(reverse_first.check, reverse_second.check);
     let alternate_policy_assessments = assess_observations(&alternate_policy)?;
-    assert_eq!(alternate_policy_assessments.len(), 2);
-    assert_eq!(
-        alternate_policy_assessments[0].evidence,
-        alternate_policy_assessments[1].evidence
-    );
-    assert_eq!(
-        alternate_policy_assessments[0].resource,
-        alternate_policy_assessments[1].resource
-    );
-    assert_ne!(
-        alternate_policy_assessments[0].check,
-        alternate_policy_assessments[1].check
-    );
+    ensure_eq!(alternate_policy_assessments.len(), 2);
+    let mut policy_iter = alternate_policy_assessments.iter();
+    let policy_first = policy_iter.next().ok_or("first policy assessment missing")?;
+    let policy_second = policy_iter.next().ok_or("second policy assessment missing")?;
+    ensure_eq!(policy_first.evidence, policy_second.evidence);
+    ensure_eq!(policy_first.resource, policy_second.resource);
+    ensure_ne!(policy_first.check, policy_second.check);
     let findings = [&first_finding, &second_finding];
     let keys = [first_resource.clone(), second_resource.clone()];
     let view = view_for_batch(&findings, &keys)?;
@@ -749,12 +817,12 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         )
     };
     let csv = project_batch(&replay)?;
-    assert_eq!(
+    ensure_eq!(
         csv.matches("123456789012,0.320000,USD,monthly,known\r\n")
             .count(),
         1
     );
-    assert_eq!(
+    ensure_eq!(
         csv.matches("123456789012,0.640000,USD,monthly,known\r\n")
             .count(),
         1
@@ -771,7 +839,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         [first.clone(), conflict.clone()],
         [conflict.clone(), first.clone()],
     ] {
-        assert_eq!(
+        ensure_eq!(
             assess_observations(&ordered),
             Err(AssessmentError::ConflictingEvidence)
         );
@@ -784,7 +852,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         ..first.clone()
     };
     let adverse_batch = [adverse_observation, second.clone()];
-    assert_eq!(
+    ensure_eq!(
         project_batch(&adverse_batch)?
             .matches("123456789012,")
             .count(),
@@ -797,13 +865,13 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         evidence: changed_repriced,
         ..first.clone()
     };
-    assert_eq!(
+    ensure_eq!(
         project_batch(&[recovery, second.clone()])?
             .matches("123456789012,")
             .count(),
         2
     );
-    assert_eq!(project_batch(&replay)?.matches("123456789012,").count(), 2);
+    ensure_eq!(project_batch(&replay)?.matches("123456789012,").count(), 2);
     Ok(())
 }
 
@@ -839,9 +907,9 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
         },
     ];
     let assessments = assess_observations(&observations)?;
-    assert_eq!(assessments.len(), 3);
+    ensure_eq!(assessments.len(), 3);
     for assessment in &assessments {
-        assert_priced(assessment);
+        assert_priced(assessment)?;
     }
     let first = assessments.first().ok_or("first assessment missing")?;
     let second = assessments.get(1).ok_or("second assessment missing")?;
@@ -867,7 +935,7 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
         &safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    assert_eq!(
+    ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}{EXPECTED_ROW}"),
     );
@@ -902,7 +970,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         },
     ];
     let assessments = assess_observations(&observations)?;
-    assert_eq!(assessments.len(), 2);
+    ensure_eq!(assessments.len(), 2);
     let stopped_assessment = assessments
         .iter()
         .find(|assessment| assessment.check == STOPPED)
@@ -925,7 +993,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         &safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    assert_eq!(batch_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+    ensure_eq!(batch_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
 
     let standalone_csv = savings::project_assessment_csv(
         unclaimed_assessment,
@@ -933,7 +1001,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         &safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    assert_eq!(
+    ensure_eq!(
         standalone_csv,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -978,7 +1046,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         [second_observation, first_observation],
     ] {
         let assessments = assess_observations(&ordered)?;
-        assert_eq!(assessments.len(), 2);
+        ensure_eq!(assessments.len(), 2);
         let first = assessments.first().ok_or("first assessment missing")?;
         let second = assessments.get(1).ok_or("second assessment missing")?;
         let findings = [
@@ -1013,7 +1081,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
             &safe,
             projection_context("USD", BillingPeriod::Monthly),
         )?;
-        assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
+        ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
 
         for assessment in &assessments {
             let csv = savings::project_assessment_csv(
@@ -1023,9 +1091,9 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
                 projection_context("USD", BillingPeriod::Monthly),
             )?;
             if assessment.check == STOPPED {
-                assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
+                ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
             } else {
-                assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_unclaimed_row}"));
+                ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_unclaimed_row}"));
             }
         }
     }
@@ -1077,14 +1145,16 @@ proptest! {
             [stopped, unclaimed]
         };
         let assessments = try_property_case!(assess_observations(&observations));
-        prop_assert_eq!(assessments.len(), 2);
+        prop_ensure_eq!(assessments.len(), 2);
         let first = assessments
-            .get(0)
+            .first()
             .ok_or_else(|| TestCaseError::fail("first assessment missing"))?;
         let second = assessments
             .get(1)
             .ok_or_else(|| TestCaseError::fail("second assessment missing"))?;
-        let expected_micros = provisioned_gib * RATE_MICROS;
+        let expected_micros = provisioned_gib
+            .checked_mul(RATE_MICROS)
+            .ok_or_else(|| TestCaseError::fail("expected monthly micros overflow"))?;
         let expected_amount = format!(
             "{}.{:06}",
             expected_micros / 1_000_000,
@@ -1116,8 +1186,8 @@ proptest! {
             .iter()
             .find(|item| item.check == UNCLAIMED)
             .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
-        prop_assert_eq!(stopped.outcome, stopped_expected);
-        prop_assert_eq!(unclaimed.outcome, unclaimed_expected);
+        prop_ensure_eq!(stopped.outcome, stopped_expected);
+        prop_ensure_eq!(unclaimed.outcome, unclaimed_expected);
 
         let expected_micros_u64 = u64::try_from(expected_micros)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1134,7 +1204,7 @@ proptest! {
             projection_context("USD", BillingPeriod::Monthly),
         ));
         let expected_row_count = if observed_days >= 14 { 1 } else { 0 };
-        prop_assert_eq!(csv.matches("123456789012,").count(), expected_row_count);
+        prop_ensure_eq!(csv.matches("123456789012,").count(), expected_row_count);
         let expected_csv = if observed_days < 14 {
             SAVINGS_CSV_HEADER.to_owned()
         } else {
@@ -1142,7 +1212,7 @@ proptest! {
                 "{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"
             )
         };
-        prop_assert_eq!(csv, expected_csv.as_str());
+        prop_ensure_eq!(csv, expected_csv.as_str());
 
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
@@ -1163,7 +1233,7 @@ proptest! {
         } else {
             2
         };
-        prop_assert_eq!(standalone_rows, expected_standalone_rows);
+        prop_ensure_eq!(standalone_rows, expected_standalone_rows);
         for (assessment, output) in assessments.iter().zip(&standalone_outputs) {
             let expected = if (assessment.check == UNCLAIMED && observed_days >= 14)
                 || (assessment.check == STOPPED && observed_days >= 30)
@@ -1172,7 +1242,7 @@ proptest! {
             } else {
                 SAVINGS_CSV_HEADER
             };
-            prop_assert_eq!(output.as_str(), expected);
+            prop_ensure_eq!(output.as_str(), expected);
         }
         if observed_days >= 14 {
             let unclaimed = assessments
@@ -1191,7 +1261,7 @@ proptest! {
                 &unclaimed_safe,
                 projection_context("USD", BillingPeriod::Monthly),
             ));
-            prop_assert_eq!(
+            prop_ensure_eq!(
                 independent_csv,
                 format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"),
             );
@@ -1199,6 +1269,7 @@ proptest! {
     }
 }
 
+#[test]
 fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
 {
     for case in cases()? {
@@ -1208,16 +1279,16 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
             observation(&case, case.check, case.valid)?,
             observation(&case, other, case.valid)?,
         ])?;
-        assert_eq!(assessments.len(), 2, "one item per scoped resource and ID");
+        ensure_eq!(assessments.len(), 2, "one item per scoped resource and ID");
         let own = assessments.first().ok_or("own assessment missing")?;
         let other = assessments.get(1).ok_or("other assessment missing")?;
-        assert_eq!(own.rule_id(), case.check.as_str());
-        assert_eq!(own.evidence, case.valid);
-        assert_priced(own);
-        assert!(matches!(other.outcome, Outcome::NotAssessed(_)));
-        assert_eq!(other.remediation(), None);
-        assert_eq!(publish(own)?, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
-        assert_header_only(&publish(other)?);
+        ensure_eq!(own.rule_id(), case.check.as_str());
+        ensure_eq!(own.evidence, case.valid);
+        assert_priced(own)?;
+        ensure!(matches!(other.outcome, Outcome::NotAssessed(_)));
+        ensure_eq!(other.remediation(), None);
+        ensure_eq!(publish(own)?, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+        assert_header_only(&publish(other)?)?;
     }
     Ok(())
 }
@@ -1236,23 +1307,46 @@ fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn
                 observation(&case, case.check, evidence)?,
                 observation(&case, case.check, evidence)?,
             ])?;
-            assert_eq!(assessments.len(), 1);
+            ensure_eq!(assessments.len(), 1);
             let assessment = assessments.first().ok_or("assessment missing")?;
             if matches {
-                assert_priced(assessment);
-                assert_eq!(
+                assert_priced(assessment)?;
+                ensure_eq!(
                     publish(assessment)?,
                     format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
                 );
             } else {
-                assert_eq!(
+                ensure_eq!(
                     assessment.outcome,
                     Outcome::NoMatch(Exclusion::BelowThreshold)
                 );
-                assert_eq!(assessment.remediation(), None);
-                assert_header_only(&publish(assessment)?);
+                ensure_eq!(assessment.remediation(), None);
+                assert_header_only(&publish(assessment)?)?;
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let other = sibling(case.check);
+        let assessments = assess_observations(&[
+            observation(&case, case.check, case.valid)?,
+            observation(&case, case.check, case.valid)?,
+            observation(&case, other, case.valid)?,
+        ])?;
+        ensure_eq!(assessments.len(), 2, "one item per scoped resource and ID");
+        let own = assessments.first().ok_or("own assessment missing")?;
+        let other = assessments.get(1).ok_or("other assessment missing")?;
+        ensure_eq!(own.rule_id(), case.check.as_str());
+        ensure_eq!(own.evidence, case.valid);
+        assert_priced(own)?;
+        ensure!(matches!(other.outcome, Outcome::NotAssessed(_)));
+        ensure_eq!(other.remediation(), None);
+        ensure_eq!(publish(own)?, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+        assert_header_only(&publish(other)?)?;
     }
     Ok(())
 }
@@ -1297,28 +1391,28 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
             (incomplete_scope, Unknown::IncompleteDependencyScope),
         ];
         let rejected_currency = one(&case, mislabeled_rate)?;
-        assert!(matches!(
+        ensure!(matches!(
             rejected_currency.outcome,
             Outcome::Match {
                 component: Component::Unpriced(Unpriced::UnsupportedCurrency),
                 ..
             }
         ));
-        assert_header_only(&publish(&rejected_currency)?);
+        assert_header_only(&publish(&rejected_currency)?)?;
         for (evidence, unknown) in adverse {
             let accepted = one(&case, case.valid)?;
-            assert_eq!(
+            ensure_eq!(
                 publish(&accepted)?,
                 format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
             );
             let rejected = one(&case, evidence)?;
-            assert_eq!(rejected.check, case.check);
-            assert_eq!(rejected.outcome, Outcome::NotAssessed(unknown));
-            assert_eq!(rejected.remediation(), None);
-            assert_header_only(&publish(&rejected)?);
+            ensure_eq!(rejected.check, case.check);
+            ensure_eq!(rejected.outcome, Outcome::NotAssessed(unknown));
+            ensure_eq!(rejected.remediation(), None);
+            assert_header_only(&publish(&rejected)?)?;
             let recovered = one(&case, case.valid)?;
-            assert_priced(&recovered);
-            assert_eq!(
+            assert_priced(&recovered)?;
+            ensure_eq!(
                 publish(&recovered)?,
                 format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
             );
@@ -1331,20 +1425,20 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
 fn active_counterexample_is_rejected_after_a_valid_case() -> Result<(), Box<dyn Error>> {
     for case in cases()? {
         let accepted = one(&case, case.valid)?;
-        assert_eq!(
+        ensure_eq!(
             publish(&accepted)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
         );
         let rejected = one(&case, case.active)?;
-        assert_eq!(
+        ensure_eq!(
             rejected.outcome,
             Outcome::NoMatch(Exclusion::ActiveCounterexample)
         );
-        assert_eq!(rejected.remediation(), None);
-        assert_header_only(&publish(&rejected)?);
+        ensure_eq!(rejected.remediation(), None);
+        assert_header_only(&publish(&rejected)?)?;
         let recovered = one(&case, case.valid)?;
-        assert_priced(&recovered);
-        assert_eq!(
+        assert_priced(&recovered)?;
+        ensure_eq!(
             publish(&recovered)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
         );
@@ -1363,16 +1457,16 @@ fn protection_and_retention_block_guidance_for_both_ids() -> Result<(), Box<dyn 
             evidence.protected = protected;
             evidence.retained = retained;
             let assessment = one(&case, evidence)?;
-            assert_eq!(assessment.outcome, Outcome::NoMatch(exclusion));
-            assert_eq!(assessment.remediation(), None);
+            ensure_eq!(assessment.outcome, Outcome::NoMatch(exclusion));
+            ensure_eq!(assessment.remediation(), None);
 
             let key = volume_key(assessment.subject_key)?;
             let no_finding = view_for_findings(&assessment, &[], &key)?;
-            assert_header_only(&project(&assessment, &no_finding)?);
+            assert_header_only(&project(&assessment, &no_finding)?)?;
 
             let recovered = one(&case, case.valid)?;
-            assert_priced(&recovered);
-            assert_eq!(
+            assert_priced(&recovered)?;
+            ensure_eq!(
                 publish(&recovered)?,
                 format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
             );
@@ -1388,7 +1482,7 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
         let mut evidence = case.valid;
         evidence.monthly_rate = None;
         let assessment = one(&case, evidence)?;
-        assert_eq!(
+        ensure_eq!(
             assessment.outcome,
             Outcome::Match {
                 check: case.check,
@@ -1396,8 +1490,8 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
                 component: Component::Unpriced(Unpriced::MissingRate),
             }
         );
-        assert!(assessment.remediation().is_some());
-        assert_header_only(&publish(&assessment)?);
+        ensure!(assessment.remediation().is_some());
+        assert_header_only(&publish(&assessment)?)?;
     }
     Ok(())
 }
@@ -1412,7 +1506,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
         let second = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [6; 32])?;
         for findings in [[&first, &second], [&second, &first]] {
             let view = view_for_findings(&assessment, &findings, &key)?;
-            assert_eq!(
+            ensure_eq!(
                 savings::current_finding(
                     view.sections(),
                     "webs05-consumer",
@@ -1425,7 +1519,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
                 Err(ProjectionError::IdentityNotBound)
             );
             let safe = safe_report(&view)?;
-            assert!(matches!(
+            ensure!(matches!(
                 savings::project_assessment_csv(
                     &assessment,
                     &view,
@@ -1438,7 +1532,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
             ));
         }
         let recovered = view_for(&assessment, &first, &key)?;
-        assert_eq!(
+        ensure_eq!(
             project(&assessment, &recovered)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
         );
@@ -1451,7 +1545,7 @@ fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>>
     for case in cases()? {
         let mut conflicting = case.valid;
         conflicting.provisioned_gib = Some(PROVISIONED_GIB + 1);
-        assert_eq!(
+        ensure_eq!(
             assess_observations(&[
                 observation(&case, case.check, case.valid)?,
                 observation(&case, case.check, conflicting)?,
@@ -1459,7 +1553,7 @@ fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>>
             Err(AssessmentError::ConflictingEvidence)
         );
         let recovered = one(&case, case.valid)?;
-        assert_eq!(
+        ensure_eq!(
             publish(&recovered)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
         );
@@ -1491,8 +1585,8 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
         &safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    assert_eq!(csv.matches(EXPECTED_ROW).count(), 2);
-    assert_eq!(csv.matches(SAVINGS_CSV_HEADER).count(), 1);
+    ensure_eq!(csv.matches(EXPECTED_ROW).count(), 2);
+    ensure_eq!(csv.matches(SAVINGS_CSV_HEADER).count(), 1);
     Ok(())
 }
 
@@ -1505,7 +1599,7 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
     let view = view_for(&assessment, &finding, &key)?;
     let safe = safe_report(&view)?;
     let observations = [observation(&case, case.check, case.valid)?];
-    assert!(matches!(
+    ensure!(matches!(
         savings::project_observations_csv(
             &observations,
             &view,
@@ -1516,7 +1610,7 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
             ProjectionError::BillingPeriodMismatch
         ))
     ));
-    assert_eq!(
+    ensure_eq!(
         savings::project_observations_csv(
             &observations,
             &view,
@@ -1548,12 +1642,12 @@ fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<()
             projection_context("USD", BillingPeriod::Monthly),
         )
     };
-    assert_eq!(
+    ensure_eq!(
         project_batch(&valid)?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
-    assert_eq!(project_batch(&adverse)?, SAVINGS_CSV_HEADER);
-    assert_eq!(
+    ensure_eq!(project_batch(&adverse)?, SAVINGS_CSV_HEADER);
+    ensure_eq!(
         project_batch(&valid)?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -1568,7 +1662,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
         let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
         let view = view_for(&assessment, &finding, &key)?;
         let safe = safe_report(&view)?;
-        assert!(matches!(
+        ensure!(matches!(
             savings::project_assessment_csv(
                 &assessment,
                 &view,
@@ -1589,7 +1683,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
                 None => None,
             };
             let unpriced = one(&case, unsupported)?;
-            assert_eq!(
+            ensure_eq!(
                 unpriced.outcome,
                 Outcome::Match {
                     check: case.check,
@@ -1597,7 +1691,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
                     component: Component::Unpriced(reason),
                 }
             );
-            assert_eq!(
+            ensure_eq!(
                 savings::project_assessment_csv(
                     &unpriced,
                     &view,
@@ -1607,7 +1701,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
                 SAVINGS_CSV_HEADER
             );
         }
-        assert_eq!(
+        ensure_eq!(
             project(&assessment, &view)?,
             format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
         );

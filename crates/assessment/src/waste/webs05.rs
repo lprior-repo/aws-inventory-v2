@@ -98,7 +98,9 @@ impl MonthlyRateEvidence {
         let region_bytes = region.as_str().as_bytes();
         let region_len = u8::try_from(region_bytes.len()).ok()?;
         let mut bound_region = [0_u8; 64];
-        bound_region.get_mut(..region_bytes.len())?.copy_from_slice(region_bytes);
+        bound_region
+            .get_mut(..region_bytes.len())?
+            .copy_from_slice(region_bytes);
         let indexed = resolved.rate();
         let offer = resolved.offer();
         let rate = indexed.as_rate()?;

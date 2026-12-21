@@ -67,7 +67,7 @@ fn monthly_rate_for_offer(
         let product = products.get_mut(sku)?.as_object_mut()?;
         let attributes = product.get_mut("attributes")?.as_object_mut()?;
         attributes.insert("usagetype".to_owned(), json!(usage_type));
-    }
+        }
     let bytes = serde_json::to_vec(&offer).ok()?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
     let at = PriceInstant::parse("2025-06-01T00:00:00Z").ok()?;
@@ -76,7 +76,12 @@ fn monthly_rate_for_offer(
         RateQuery {
             region: &region,
             sku,
-            dimensions: &[("regionCode", "us-east-1")],
+            dimensions: &[
+                ("regionCode", "us-east-1"),
+                ("servicecode", servicecode),
+                ("volumeApiName", volume_api_name),
+                ("usagetype", usage_type.unwrap_or("")),
+            ],
             term_type,
             dimension_code: "WEB-S05.TERM.RATE",
             currency: Currency::parse(currency).ok()?,
@@ -456,6 +461,7 @@ fn capacity_meter_must_match_volume_api_name() {
     );
 }
 
+#[test]
 fn non_monthly_and_fractional_micro_rates_never_price() {
     let wrong_unit = Evidence {
         monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB"),
