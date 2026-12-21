@@ -371,6 +371,116 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
     }
 }
 #[test]
+fn default_resource_scope_cannot_publish_dynamodb_savings_for_either_policy() {
+    use crate::evidence::fact::{
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
+    };
+
+    for (check, subject, evidence) in [
+        (
+            CheckId::ExcessReadUnits,
+            "tbl-default-scope-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        (
+            CheckId::ExcessWriteUnits,
+            "tbl-default-scope-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ] {
+        let valid_input = input(check, subject, evidence);
+        let inputs = [valid_input.clone()];
+        let valid_findings = view_findings(&inputs);
+        let keys = view_keys(&inputs);
+        let valid_refs: Vec<_> = valid_findings.iter().collect();
+        let valid_view = view_for(&valid_refs, &keys).expect("eligible known-scope view");
+        let rates = DynamoDbRates::resolved(1);
+
+        let accepted = assess_dynamodb(&valid_view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(accepted.publication().len(), 1);
+        assert_eq!(accepted.priced_total_monthly_savings(), 7_300);
+        let accepted_recommendations = current_recommendations(&valid_view, &accepted);
+        assert_eq!(accepted_recommendations.len(), 1);
+        assert_eq!(
+            accepted_recommendations[0].outcome,
+            SavingsOutcome::Priced {
+                monthly_savings_micros: 7_300,
+            }
+        );
+
+        let default_envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::DefaultResource, b"aws/123456789012")
+                .expect("valid default-resource context"),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )
+        .expect("valid default-resource envelope");
+        let default_finding = Finding::new(
+            check.finding_rule_id(),
+            b"1",
+            subject.as_bytes(),
+            SOURCE,
+            valid_input.binding.evidence_reference,
+            valid_input.binding.period,
+            default_envelope,
+        )
+        .expect("default-resource finding");
+        let default_findings = [default_finding];
+        let default_refs: Vec<_> = default_findings.iter().collect();
+        let default_view = view_for_eligibility(&default_refs, &keys, Eligibility::DefaultResource)
+            .expect("default-resource view");
+
+        let rejected = assess_dynamodb(&default_view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(
+            rejected.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+        assert!(rejected.publication().is_empty());
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let rejected_recommendations = current_recommendations(&default_view, &rejected);
+        assert_eq!(rejected_recommendations.len(), 1);
+        assert_eq!(
+            rejected_recommendations[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::InvalidBinding,
+            }
+        );
+        assert_eq!(
+            savings_input(
+                &default_view,
+                &rejected,
+                &rejected_recommendations[0],
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+        assert_eq!(
+            savings_input(
+                &default_view,
+                &accepted,
+                &accepted_recommendations[0],
+                Some("0.007300"),
+                "USD",
+                BillingPeriod::Monthly,
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+
+        let recovered = assess_dynamodb(&valid_view, &request(vec![valid_input], rates));
+        assert_eq!(recovered, accepted);
+        assert_eq!(
+            current_recommendations(&valid_view, &recovered),
+            accepted_recommendations
+        );
+    }
+}
+
+#[test]
 fn protection_and_retention_block_consumer_guidance_for_both_ids() {
     for (check, subject, evidence) in [
         (

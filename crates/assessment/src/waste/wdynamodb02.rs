@@ -799,10 +799,9 @@ fn finding_for_result<'view>(
 
 #[cfg(not(inventory_verus))]
 fn finding_scope_is_known(finding: &FindingView<'_>) -> bool {
-    matches!(
-        finding.finding().selected_provenance().context().scope(),
-        ResourceScope::Known(_)
-    )
+    let context = finding.finding().selected_provenance().context();
+    context.eligibility() == crate::evidence::fact::Eligibility::Eligible
+        && matches!(context.scope(), ResourceScope::Known(_))
 }
 
 #[cfg(not(inventory_verus))]

@@ -157,6 +157,14 @@ fn view_for<'a>(
     findings: &'a [&'a crate::evidence::fact::Finding],
     keys: &'a [ResourceKey],
 ) -> Result<crate::evidence::view::AssessmentView<'a>, Box<dyn std::error::Error>> {
+    view_for_eligibility(findings, keys, crate::evidence::fact::Eligibility::Eligible)
+}
+
+fn view_for_eligibility<'a>(
+    findings: &'a [&'a crate::evidence::fact::Finding],
+    keys: &'a [ResourceKey],
+    eligibility: crate::evidence::fact::Eligibility,
+) -> Result<crate::evidence::view::AssessmentView<'a>, Box<dyn std::error::Error>> {
     use crate::evidence::view::{
         ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
         SectionStatus, ViewBuilder,
@@ -164,14 +172,7 @@ fn view_for<'a>(
     let finding_refs: Vec<&_> = findings.iter().copied().collect();
     let coverage: Vec<_> = keys
         .iter()
-        .map(|key| {
-            ResourceCoverageEvidence::new(
-                key,
-                crate::evidence::fact::Eligibility::Eligible,
-                true,
-                SOURCE,
-            )
-        })
+        .map(|key| ResourceCoverageEvidence::new(key, eligibility, true, SOURCE))
         .collect();
     let source_links: Vec<_> = keys.iter().map(|key| (key, SOURCE)).collect();
     let mut builder = ViewBuilder::new();
@@ -180,12 +181,28 @@ fn view_for<'a>(
         status: SectionStatus::Partial,
         findings: &finding_refs,
         eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(keys.len()).unwrap_or(u32::MAX),
-            observed: u32::try_from(keys.len()).unwrap_or(u32::MAX),
+            eligible: if eligibility == crate::evidence::fact::Eligibility::Eligible {
+                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
+            observed: if eligibility == crate::evidence::fact::Eligibility::Eligible {
+                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
         },
         default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
+            eligible: if eligibility == crate::evidence::fact::Eligibility::DefaultResource {
+                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
+            observed: if eligibility == crate::evidence::fact::Eligibility::DefaultResource {
+                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
         },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
