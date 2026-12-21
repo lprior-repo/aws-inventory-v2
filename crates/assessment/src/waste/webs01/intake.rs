@@ -109,6 +109,8 @@ impl Webs01Observation<'_> {
 pub enum Webs01IntakeError {
     #[error("classification is invalid; no claim can be recorded: {0}")]
     InvalidClassification(ClassificationInvalid),
+    #[error("EBS observations require an AWS::EC2::Volume resource key")]
+    UnsupportedResourceKind,
     #[error("observation rejected by finding log: {0}")]
     Fact(#[from] FactError),
     #[error("section rejected by view builder: {0}")]
@@ -149,6 +151,14 @@ pub fn record_volume_observation(
         CheckId::UnattachedVolume => UNATTACHED_SECTION_ID,
         CheckId::DetachedStaleIops => STALE_IOPS_SECTION_ID,
     };
+    if observation.resource.kind.as_str() != "AWS::EC2::Volume" {
+        return invalidate_after_rejection(
+            builder,
+            observation,
+            section_id,
+            Webs01IntakeError::UnsupportedResourceKind,
+        );
+    }
     let classification = classify(observation.check, observation.volume, observation.rates);
     let (coverage_class, reason_code, amount_basis) = match classification_evidence(classification)
     {

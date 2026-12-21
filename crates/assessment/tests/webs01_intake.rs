@@ -29,6 +29,10 @@ fn key_for(id: &str) -> ResourceKey {
     resource_key("123456789012", "us-east-1", "AWS::EC2::Volume", id).expect("valid resource key")
 }
 
+fn instance_key(id: &str) -> ResourceKey {
+    resource_key("123456789012", "us-east-1", "AWS::EC2::Instance", id).expect("valid resource key")
+}
+
 fn observation<'a>(
     resource: &'a ResourceKey,
     check: CheckId,
@@ -117,6 +121,170 @@ fn priced_unattached_observation_publishes_and_projects() {
     assert_eq!(
         rec.finding_id(),
         identity_digest(CheckId::UnattachedVolume, &key, SOURCE)
+    );
+}
+
+#[test]
+fn non_volume_resource_after_price_invalidates_claim_and_valid_volume_recovers() {
+    let volume = key();
+    let instance = instance_key("i-1");
+    let other_volume = key_for("vol-2");
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&volume, CheckId::UnattachedVolume, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&other_volume, CheckId::UnattachedVolume, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &volume, 1)
+            .expect("initial volume price")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "800000000"
+    );
+
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&instance, CheckId::UnattachedVolume, 2, 2_000),
+        ),
+        Err(Webs01IntakeError::UnsupportedResourceKind)
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &instance, 2),
+        Err(Webs01ProjectionError::IdentityNotBound)
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &volume, 1)
+            .expect("rejecting another resource kind preserves this volume")
+            .amount()
+            .expect("existing volume remains priced")
+            .as_str(),
+        "800000000"
+    );
+
+    assert_eq!(
+        builder
+            .section(UNATTACHED_SECTION)
+            .expect("the unrelated subject keeps the section current")
+            .status(),
+        SectionStatus::Complete
+    );
+
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&other_volume, CheckId::UnattachedVolume, 2, 2_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published),
+        "a separate volume remains publishable after rejection"
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &other_volume, 2)
+            .expect("other subject remains current")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "800000000"
+    );
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&volume, CheckId::UnattachedVolume, 3, 3_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published),
+        "a new valid observation recovers the denied volume"
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &volume, 3)
+            .expect("new volume result recovers")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "800000000"
+    );
+}
+
+#[test]
+fn non_volume_stale_iops_observation_rejects_and_recovers() {
+    let volume = key();
+    let instance = instance_key("i-2");
+    let check = CheckId::DetachedStaleIops;
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&volume, check, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        recommendation(&builder, check, &volume, 1)
+            .expect("initial stale-IOPS price")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "5000000000"
+    );
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&instance, check, 2, 2_000),
+        ),
+        Err(Webs01IntakeError::UnsupportedResourceKind)
+    );
+    assert_eq!(
+        builder
+            .section(STALE_IOPS_SECTION)
+            .expect("rejected subject invalidates the section")
+            .status(),
+        SectionStatus::Unavailable
+    );
+    assert_eq!(
+        recommendation(&builder, check, &volume, 1),
+        Err(Webs01ProjectionError::SectionNotCurrent)
+    );
+    assert_eq!(
+        recommendation(&builder, check, &instance, 2),
+        Err(Webs01ProjectionError::SectionNotCurrent)
+    );
+
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&volume, check, 3, 3_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        recommendation(&builder, check, &volume, 3)
+            .expect("valid stale-IOPS evidence recovers")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "5000000000"
     );
 }
 
@@ -851,11 +1019,7 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         let mut log = FindingLog::new();
         let mut builder = ViewBuilder::new();
         assert_eq!(
-            record_volume_observation(
-                &mut log,
-                &mut builder,
-                observation(&key, check, 1, 1_000),
-            ),
+            record_volume_observation(&mut log, &mut builder, observation(&key, check, 1, 1_000),),
             Ok(Webs01IntakeOutcome::Published)
         );
         assert_eq!(
@@ -905,14 +1069,14 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
             2,
             "the replaced section carries one active result per ID, not the old priced result"
         );
-        assert_eq!(log.len(), 2, "only the priced and active periods are recorded");
+        assert_eq!(
+            log.len(),
+            2,
+            "only the priced and active periods are recorded"
+        );
 
         assert_eq!(
-            record_volume_observation(
-                &mut log,
-                &mut builder,
-                observation(&key, check, 3, 3_000),
-            ),
+            record_volume_observation(&mut log, &mut builder, observation(&key, check, 3, 3_000),),
             Ok(Webs01IntakeOutcome::Published),
             "a valid interval can recover after an active counterexample"
         );
@@ -1017,13 +1181,7 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
         BillingPeriod::Annual,
     ] {
         assert_eq!(
-            current_savings_recommendation(
-                &builder,
-                &identity,
-                UNATTACHED_SECTION,
-                "USD",
-                period,
-            ),
+            current_savings_recommendation(&builder, &identity, UNATTACHED_SECTION, "USD", period,),
             Err(Webs01ProjectionError::UnsupportedBillingPeriod),
             "monthly amount must not be mislabeled {period:?}"
         );
@@ -1202,10 +1360,14 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
                 ..base
             };
             assert_eq!(
-                record_volume_observation(&mut log, &mut builder, Webs01Observation {
-                    observed_at_ms,
-                    ..observation
-                }),
+                record_volume_observation(
+                    &mut log,
+                    &mut builder,
+                    Webs01Observation {
+                        observed_at_ms,
+                        ..observation
+                    }
+                ),
                 Ok(Webs01IntakeOutcome::Published)
             );
         }
@@ -1215,19 +1377,29 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
     let safe = share_view(&view, &policy).expect("actual no-price report is share-safe");
     let findings: Vec<_> = safe.findings().collect();
     assert_eq!(findings.len(), 4);
-    assert!(findings.iter().all(|finding| finding.amount_basis() == Some("absent")));
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.amount_basis() == Some("absent"))
+    );
     assert_eq!(
-        findings.iter().filter(|finding| {
-            finding.rule_id().and_then(serde_json::Value::as_str)
-                == Some("webs01.unattached_volume")
-        }).count(),
+        findings
+            .iter()
+            .filter(|finding| {
+                finding.rule_id().and_then(serde_json::Value::as_str)
+                    == Some("webs01.unattached_volume")
+            })
+            .count(),
         2
     );
     assert_eq!(
-        findings.iter().filter(|finding| {
-            finding.rule_id().and_then(serde_json::Value::as_str)
-                == Some("webs01.detached_stale_iops")
-        }).count(),
+        findings
+            .iter()
+            .filter(|finding| {
+                finding.rule_id().and_then(serde_json::Value::as_str)
+                    == Some("webs01.detached_stale_iops")
+            })
+            .count(),
         2
     );
     assert!(view.findings().all(|finding| !matches!(
