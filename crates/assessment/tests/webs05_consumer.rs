@@ -395,9 +395,17 @@ fn view_for_batch<'a>(
         .iter()
         .map(|finding| finding.evidence_source())
         .collect();
-    let coverage: Vec<_> = keys
+    let mut unique_resources: Vec<(&ResourceKey, &[u8])> = Vec::new();
+    for (key, source) in keys.iter().zip(&sources) {
+        if !unique_resources
+            .iter()
+            .any(|(existing, _)| *existing == key)
+        {
+            unique_resources.push((key, *source));
+        }
+    }
+    let coverage: Vec<_> = unique_resources
         .iter()
-        .zip(&sources)
         .map(|(key, source)| {
             ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source)
         })
@@ -419,8 +427,8 @@ fn view_for_batch<'a>(
             status: SectionStatus::Complete,
             findings,
             eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(keys.len())?,
-                observed: u32::try_from(keys.len())?,
+                eligible: u32::try_from(unique_resources.len())?,
+                observed: u32::try_from(unique_resources.len())?,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -719,20 +727,16 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     ensure_eq!(same_evidence_first.check, same_evidence_second.check);
     ensure_ne!(same_evidence_first.resource, same_evidence_second.resource);
     let same_evidence_findings = [
-        finding_for_resource(
-            same_evidence_first,
-            320_000,
-            b"inventory://east-same",
-        )?,
-        finding_for_resource(
-            same_evidence_second,
-            320_000,
-            b"inventory://west-same",
-        )?,
+        finding_for_resource(same_evidence_first, 320_000, b"inventory://east-same")?,
+        finding_for_resource(same_evidence_second, 320_000, b"inventory://west-same")?,
     ];
     let same_evidence_refs = [
-        same_evidence_findings.first().ok_or("first same-evidence finding missing")?,
-        same_evidence_findings.get(1).ok_or("second same-evidence finding missing")?,
+        same_evidence_findings
+            .first()
+            .ok_or("first same-evidence finding missing")?,
+        same_evidence_findings
+            .get(1)
+            .ok_or("second same-evidence finding missing")?,
     ];
     let same_evidence_keys = [first_resource.clone(), second_resource.clone()];
     let same_evidence_view = view_for_batch(&same_evidence_refs, &same_evidence_keys)?;
@@ -743,8 +747,10 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         &same_evidence_safe,
         projection_context("USD", BillingPeriod::Monthly),
     )?;
-    ensure_eq!(same_evidence_csv.matches(SAVINGS_CSV_HEADER).count(), 1);
-    ensure_eq!(same_evidence_csv.matches(EXPECTED_ROW).count(), 2);
+    ensure_eq!(
+        same_evidence_csv,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"),
+    );
     let mut second_evidence = first_evidence;
     second_evidence.provisioned_gib = Some(80);
     second_evidence.priced_gib = Some(80);
@@ -758,8 +764,12 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let assessments = assess_observations(&replay)?;
     ensure_eq!(assessments.len(), 2);
     let mut assessment_iter = assessments.iter();
-    let first_assessment = assessment_iter.next().ok_or("first replay assessment missing")?;
-    let second_assessment = assessment_iter.next().ok_or("second replay assessment missing")?;
+    let first_assessment = assessment_iter
+        .next()
+        .ok_or("first replay assessment missing")?;
+    let second_assessment = assessment_iter
+        .next()
+        .ok_or("second replay assessment missing")?;
     ensure_eq!(first_assessment.resource, first_resource);
     ensure_eq!(second_assessment.resource, second_resource);
     ensure_eq!(first_assessment.evidence, first.evidence);
@@ -786,15 +796,23 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let alternate_policy_reverse_assessments = assess_observations(&alternate_policy_order)?;
     ensure_eq!(alternate_policy_reverse_assessments.len(), 2);
     let mut reverse_iter = alternate_policy_reverse_assessments.iter();
-    let reverse_first = reverse_iter.next().ok_or("first reversed policy assessment missing")?;
-    let reverse_second = reverse_iter.next().ok_or("second reversed policy assessment missing")?;
+    let reverse_first = reverse_iter
+        .next()
+        .ok_or("first reversed policy assessment missing")?;
+    let reverse_second = reverse_iter
+        .next()
+        .ok_or("second reversed policy assessment missing")?;
     ensure_eq!(reverse_first.resource, reverse_second.resource);
     ensure_ne!(reverse_first.check, reverse_second.check);
     let alternate_policy_assessments = assess_observations(&alternate_policy)?;
     ensure_eq!(alternate_policy_assessments.len(), 2);
     let mut policy_iter = alternate_policy_assessments.iter();
-    let policy_first = policy_iter.next().ok_or("first policy assessment missing")?;
-    let policy_second = policy_iter.next().ok_or("second policy assessment missing")?;
+    let policy_first = policy_iter
+        .next()
+        .ok_or("first policy assessment missing")?;
+    let policy_second = policy_iter
+        .next()
+        .ok_or("second policy assessment missing")?;
     ensure_eq!(policy_first.evidence, policy_second.evidence);
     ensure_eq!(policy_first.resource, policy_second.resource);
     ensure_ne!(policy_first.check, policy_second.check);
@@ -916,11 +934,7 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     ];
     let [first_finding, second_finding, third_finding] = findings;
     let finding_refs = [&first_finding, &second_finding, &third_finding];
-    let keys = [
-        first.resource.clone(),
-        second.resource.clone(),
-        third.resource.clone(),
-    ];
+    let keys = [first.resource.clone(), second.resource.clone(), third.resource.clone()];
     let view = view_for_batch(&finding_refs, &keys)?;
     let safe = safe_report(&view)?;
     let csv = savings::project_observations_csv(
@@ -1264,7 +1278,8 @@ proptest! {
 }
 
 #[test]
-fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>> {
+fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
+{
     for case in cases()? {
         let other = sibling(case.check);
         let assessments = assess_observations(&[

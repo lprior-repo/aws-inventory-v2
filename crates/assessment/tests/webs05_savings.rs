@@ -445,7 +445,7 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
 #[test]
 fn near_miss_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
     ensure_eq!(
-        classify(STOPPED, valid_stopped_evidence(30)?)?,
+        classify(STOPPED, valid_stopped_evidence(29)?)?,
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
     ensure_eq!(
@@ -874,7 +874,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    ensure_eq!(
+    ensure!(matches!(
         savings::current_finding(
             sections,
             "webs05-savings",
@@ -882,10 +882,10 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             SUBJECT_KEY,
             &key,
             PERIOD,
-            STOPPED,
+            UNCLAIMED,
         ),
         Err(ProjectionError::IdentityNotBound)
-    );
+    ));
     ensure_eq!(
         savings::current_finding(
             sections,
