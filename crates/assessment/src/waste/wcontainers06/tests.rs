@@ -1273,28 +1273,23 @@ mod bridge_tests {
             )
         );
         assert!(report.unknown_scope().is_empty());
-        assert_eq!(assessment.publication().len(), 2);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.items().len(), 2);
+        assert_eq!(assessment.items()[0].check, CheckId::UnderutilizedEcsMemory);
+        assert_eq!(assessment.items()[0].subject_id, "svc-1");
+        assert_eq!(assessment.items()[0].evidence, memory_evidence);
         assert_eq!(
-            assessment.publication()[0].check,
-            CheckId::UnderutilizedEcsMemory
-        );
-        assert_eq!(assessment.publication()[0].subject_id, "svc-1");
-        assert_eq!(assessment.publication()[0].evidence, memory_evidence);
-        assert_eq!(
-            assessment.publication()[0].classification,
+            assessment.items()[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
+        assert_eq!(assessment.items()[1].check, CheckId::ExcessDesiredMinimum);
+        assert_eq!(assessment.items()[1].subject_id, "svc-1");
+        assert_eq!(assessment.items()[1].evidence, desired_evidence);
         assert_eq!(
-            assessment.publication()[1].check,
-            CheckId::ExcessDesiredMinimum
-        );
-        assert_eq!(assessment.publication()[1].subject_id, "svc-1");
-        assert_eq!(assessment.publication()[1].evidence, desired_evidence);
-        assert_eq!(
-            assessment.publication()[1].classification,
+            assessment.items()[1].classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
-        assert_eq!(assessment.publication()[1].evidence.age_days, 30);
+        assert_eq!(assessment.items()[1].evidence.age_days, 30);
     }
 
     #[test]
@@ -1346,10 +1341,11 @@ mod bridge_tests {
             let recovered = public_batch_report(&accepted_assessment, &valid_view);
             assert_eq!(recovered, accepted);
             assert_eq!(recovered.csv(), expected);
-            assert_eq!(accepted_assessment.publication().len(), 1);
-            assert_eq!(accepted_assessment.publication()[0].check, check);
+            assert!(accepted_assessment.publication().is_empty());
+            assert_eq!(accepted_assessment.items().len(), 1);
+            assert_eq!(accepted_assessment.items()[0].check, check);
             assert_eq!(
-                accepted_assessment.publication()[0].classification,
+                accepted_assessment.items()[0].classification,
                 Classification::NotAssessed(NotAssessedReason::MissingRate)
             );
         }
