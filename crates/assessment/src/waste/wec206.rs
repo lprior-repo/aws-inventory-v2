@@ -236,7 +236,16 @@ mod specs {
                                     price_or_unprice(
                                         true,
                                         rates.stale_version_monthly_micros,
-                                        flux_core::stale_version_count(total_versions),
+                                        {
+                                            #[cfg(not(inventory_verus))]
+                                            {
+                                                flux_core::stale_version_count(total_versions)
+                                            }
+                                            #[cfg(inventory_verus)]
+                                            {
+                                                (total_versions - 1) as i128
+                                            }
+                                        },
                                     )
                                 } else {
                                     Wec206Classification::NotAssessed(

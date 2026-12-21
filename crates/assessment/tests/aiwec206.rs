@@ -1634,7 +1634,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
     let mut amount_buffer = None;
     check_eq!(
         recommendation_for_finding(
-            &is_finding,
+            &storage_finding,
             wrong_kind,
             observation,
             price_context,
@@ -1702,7 +1702,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     let recommendation = recommendation_for_finding(
         &priced_f,
         view_finding,
-        observation,
+        observation.clone(),
         price_context,
         "USD",
         BillingPeriod::Monthly,
