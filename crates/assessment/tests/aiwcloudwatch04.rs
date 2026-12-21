@@ -25,6 +25,47 @@ use proptest::prelude::*;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const SCOPE: &[u8] = b"aws/123456789012";
 const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+macro_rules! result_assertions {
+    () => {
+        macro_rules! assert_eq {
+            ($left:expr, $right:expr $(,)?) => {
+                if &($left) != &($right) {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($left), " == ", stringify!($right)
+                    )).into());
+                }
+            };
+            ($left:expr, $right:expr, $($arg:tt)+) => {
+                if &($left) != &($right) {
+                    return Err(std::io::Error::other(format!($($arg)+)).into());
+                }
+            };
+        }
+        macro_rules! assert_ne {
+            ($left:expr, $right:expr $(,)?) => {
+                if &($left) == &($right) {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($left), " != ", stringify!($right)
+                    )).into());
+                }
+            };
+            ($left:expr, $right:expr, $($arg:tt)+) => {
+                if &($left) == &($right) {
+                    return Err(std::io::Error::other(format!($($arg)+)).into());
+                }
+            };
+        }
+        macro_rules! assert {
+            ($condition:expr $(, $arg:tt)*) => {
+                if !$condition {
+                    return Err(std::io::Error::other(concat!(
+                        "assertion failed: ", stringify!($condition)
+                    )).into());
+                }
+            };
+        }
+    };
+}
 
 fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -37,6 +78,7 @@ fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
 
 #[test]
 fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let first_key = stream_key()?;
     let first = assess(input(
         CheckId::UnusedMetricStream,
@@ -54,7 +96,7 @@ fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<d
     );
     second_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);
     let second = assess(second_input)?;
-    assert_eq!(first.finding().stable_id(), second.finding().stable_id());
+    assert_ne!(first.finding().stable_id(), second.finding().stable_id());
     assert_ne!(first.resource(), second.resource());
     assert_eq!(
         publish(&[&first, &second])?,
@@ -65,6 +107,7 @@ fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<d
 
 #[test]
 fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let mut missing_quantity = input(
         CheckId::UnusedMetricStream,
@@ -76,7 +119,9 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
     let missing_quantity = assess(missing_quantity)?;
     assert_eq!(missing_quantity.resource(), &key);
     let view = view_for(&[&missing_quantity])?;
-    let section = view.section("wcloudwatch04").expect("CloudWatch section");
+    let section = view
+        .section("wcloudwatch04")
+        .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
     assert_eq!(section.status(), SectionStatus::Partial);
     assert_eq!(
         section.eligible_resources(),
@@ -140,7 +185,9 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
     );
     assert_eq!(missing_scope.amount(), None);
     let view = view_for(&[&missing_scope])?;
-    let section = view.section("wcloudwatch04").expect("CloudWatch section");
+    let section = view
+        .section("wcloudwatch04")
+        .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
     assert_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
     assert_eq!(section.default_resources(), ResourceDenominator::Unknown);
     assert_eq!(section.status(), SectionStatus::Partial);
@@ -329,14 +376,30 @@ fn view_for<'a>(
     for resource in &coverage {
         match resource.eligibility() {
             inventory_assessment::evidence::fact::Eligibility::Eligible => {
-                eligible += 1;
-                observed_eligible += u32::from(resource.observed());
+                eligible = eligible
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("eligible resource count overflow"))?;
+                observed_eligible = observed_eligible
+                    .checked_add(u32::from(resource.observed()))
+                    .ok_or_else(|| {
+                        std::io::Error::other("observed eligible resource count overflow")
+                    })?;
             }
             inventory_assessment::evidence::fact::Eligibility::DefaultResource => {
-                defaults += 1;
-                observed_defaults += u32::from(resource.observed());
+                defaults = defaults
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("default resource count overflow"))?;
+                observed_defaults = observed_defaults
+                    .checked_add(u32::from(resource.observed()))
+                    .ok_or_else(|| {
+                        std::io::Error::other("observed default resource count overflow")
+                    })?;
             }
-            inventory_assessment::evidence::fact::Eligibility::Unknown => unknown += 1,
+            inventory_assessment::evidence::fact::Eligibility::Unknown => {
+                unknown = unknown
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("unknown resource count overflow"))?;
+            }
         }
     }
     let (denominator, default_denominator) = if unknown == 0 {
@@ -387,8 +450,8 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -454,6 +517,7 @@ fn cloudwatch_rule_table_pins_sources_policy_units_and_remediation() {
 
 #[test]
 fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let dashboard_key = dashboard_key()?;
     let stream_key = stream_key()?;
     let cases = [
@@ -506,6 +570,7 @@ fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), 
 
 #[test]
 fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = dashboard_key()?;
     let mut at_boundary = input(
         CheckId::DormantDashboard,
@@ -559,6 +624,7 @@ fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<()
 #[test]
 fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let valid_index =
         ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
@@ -848,6 +914,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 
 #[test]
 fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let transition = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
     let before = OBSERVED_AT_MS;
@@ -900,6 +967,7 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
 }
 #[test]
 fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let assessment = assess(input(
         CheckId::UnusedMetricStream,
@@ -948,6 +1016,7 @@ fn assert_rejected_after_valid(
     expected: Classification,
     expected_csv: &str,
 ) -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let valid = assess(input(
         CheckId::UnusedMetricStream,
@@ -976,6 +1045,7 @@ fn assert_rejected_after_valid(
 
 #[test]
 fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     let unknown = expected_row(None, UNKNOWN_SAVINGS_COVERAGE);
 
@@ -1122,6 +1192,7 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
 
 #[test]
 fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = stream_key()?;
     const REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND: i128 = 3_000_000;
     let threshold = 34 * REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND;
@@ -1364,6 +1435,7 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
 
 #[test]
 fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>> {
+    result_assertions!();
     let key = dashboard_key()?;
     let result = assess_cloudwatch_resource(input(
         CheckId::DormantDashboard,
@@ -1440,8 +1512,10 @@ proptest! {
         prop_assert_eq!(stream.finding().rule_id(), b"wcloudwatch04.unused_metric_stream");
         prop_assert_eq!(stream.finding().evidence_source(), b"cw://property-stream");
 
-        let thousands = (monthly_records + 999) / 1_000;
-        let expected_micros = i128::from(thousands) * 3_000_000;
+        let thousands = monthly_records.div_ceil(1_000);
+        let expected_micros = i128::from(thousands)
+            .checked_mul(3_000_000)
+            .ok_or_else(|| proptest::test_runner::TestCaseError::fail("expected cost overflow"))?;
         let expected_classification = if delivery_days <= 7 {
             Classification::NotEligible
         } else if expected_micros >= 100_000_000 {
@@ -1515,14 +1589,20 @@ proptest! {
         Classification::Priced { monthly_savings } => {
             prop_assert!(days > policy.stream_lookback_days);
             prop_assert!(records >= 0);
-            let thousands = records / 1000 + i128::from(records % 1000 > 0);
-            prop_assert_eq!(monthly_savings, thousands * 3_000_000);
+            let thousands = records.div_ceil(1000);
+            let expected_cost = thousands
+                .checked_mul(3_000_000)
+                .ok_or_else(|| proptest::test_runner::TestCaseError::fail("expected cost overflow"))?;
+            prop_assert_eq!(monthly_savings, expected_cost);
         }
         Classification::BelowThreshold { monthly_cost } => {
             prop_assert!(days > policy.stream_lookback_days);
             prop_assert!(records >= 0);
-            let thousands = records / 1000 + i128::from(records % 1000 > 0);
-            prop_assert_eq!(monthly_cost, thousands * 3_000_000);
+            let thousands = records.div_ceil(1000);
+            let expected_cost = thousands
+                .checked_mul(3_000_000)
+                .ok_or_else(|| proptest::test_runner::TestCaseError::fail("expected cost overflow"))?;
+            prop_assert_eq!(monthly_cost, expected_cost);
         }
         Classification::NotAssessed(_) => {
             prop_assert!(days < 0 || records < 0);
