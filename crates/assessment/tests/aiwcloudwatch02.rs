@@ -387,7 +387,9 @@ fn policy_cases() -> [PolicyCase; 2] {
     let mut duplicate_missing_scope = ingestion(&[(1, 2), (2, 1)]);
     duplicate_missing_scope.link_coverage = LinkCoverage::Partial;
     let mut duplicate_missing_quantity = ingestion(&[(1, 2), (2, 1)]);
-    duplicate_missing_quantity.destinations[1].billed_gb_month = None;
+    if let Some(destination) = duplicate_missing_quantity.destinations.get_mut(1) {
+        destination.billed_gb_month = None;
+    }
 
     [
         PolicyCase {
@@ -560,7 +562,10 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
         };
         assert_eq!(bound.finding().rule_id(), expected_rule);
         assert_eq!(bound.finding().evidence_source(), case.source);
-        assert_eq!(case.check.as_str().as_bytes(), &expected_rule[4..]);
+        assert_eq!(
+            expected_rule.strip_prefix(b"aws."),
+            Some(case.check.as_str().as_bytes()),
+        );
         assert_eq!(
             classify(case.check, case.valid.clone(), case.rate),
             Classification::Priced {
@@ -1380,42 +1385,56 @@ proptest! {
         let bound_debug = view
             .findings()
             .find(|finding| finding.finding().rule_id() == rule_id(CheckId::OldDebugRetention))
-            .expect("deployed debug-retention finding");
+            .ok_or_else(|| TestCaseError::fail("missing deployed debug-retention finding"))?;
         let bound_duplicate = view
             .findings()
             .find(|finding| finding.finding().rule_id() == rule_id(CheckId::DuplicateIngestion))
-            .expect("deployed duplicate-ingestion finding");
+            .ok_or_else(|| TestCaseError::fail("missing deployed duplicate-ingestion finding"))?;
 
         let mut destinations: Vec<_> = matching_rows
             .iter()
             .enumerate()
-            .map(|(index, gb)| DestinationIngestion {
-                group_id: index as i128 + 1,
-                source_fingerprint: 7,
-                billed: true,
-                period_day: 100,
-                ingested_bytes: 1000,
-                billed_gb_month: Some(i128::from(*gb)),
+            .map(|(index, gb)| {
+                Ok(DestinationIngestion {
+                    group_id: i128::try_from(index)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?
+                        + 1,
+                    source_fingerprint: 7,
+                    billed: true,
+                    period_day: 100,
+                    ingested_bytes: 1000,
+                    billed_gb_month: Some(i128::from(*gb)),
+                })
             })
-            .collect();
+            .collect::<Result<_, TestCaseError>>()?;
         // Put a non-primary destination first and force its quantity to differ from the minimum-ID primary.
         destinations.reverse();
-        destinations[0].billed_gb_month = Some(2);
-        let last = destinations.len() - 1;
-        destinations[last].billed_gb_month = Some(1);
-        let next_group = destinations.len() as i128 + 1;
-        destinations.extend(decoys.iter().enumerate().map(
-            |(index, (gb, billed, matching_fingerprint, matching_period))| {
-                DestinationIngestion {
-                    group_id: next_group + index as i128,
+        if let Some(first) = destinations.first_mut() {
+            first.billed_gb_month = Some(2);
+        }
+        if let Some(last) = destinations.last_mut() {
+            last.billed_gb_month = Some(1);
+        }
+        let next_group = i128::try_from(destinations.len())
+            .map_err(|error| TestCaseError::fail(error.to_string()))?
+            + 1;
+        let decoy_destinations = decoys
+            .iter()
+            .enumerate()
+            .map(|(index, (gb, billed, matching_fingerprint, matching_period))| {
+                Ok(DestinationIngestion {
+                    group_id: next_group
+                        + i128::try_from(index)
+                            .map_err(|error| TestCaseError::fail(error.to_string()))?,
                     source_fingerprint: if *matching_fingerprint { 7 } else { 99 },
                     billed: *billed,
                     period_day: if *matching_period { 100 } else { 99 },
                     ingested_bytes: 1000,
                     billed_gb_month: Some(i128::from(*gb)),
-                }
-            },
-        ));
+                })
+            })
+            .collect::<Result<Vec<_>, TestCaseError>>()?;
+        destinations.extend(decoy_destinations);
 
         // Independent reference model filters matching observations and deduplicates group IDs.
         let matching: Vec<_> = destinations
@@ -1439,14 +1458,14 @@ proptest! {
                 .iter()
                 .map(|destination| destination.group_id)
                 .min()
-                .expect("two matched groups");
+                .ok_or_else(|| TestCaseError::fail("matching groups unexpectedly empty"))?;
             let incremental_gb = matching
                 .iter()
                 .filter(|destination| destination.group_id != primary)
                 .try_fold(0_i128, |total, destination| {
-                    total.checked_add(destination.billed_gb_month.expect("generated quantity"))
+                    total.checked_add(destination.billed_gb_month?)
                 })
-                .expect("bounded generated quantities cannot overflow");
+                .ok_or_else(|| TestCaseError::fail("bounded generated quantities overflowed"))?;
             (incremental_gb > 0).then_some(Some(incremental_gb * 30))
         };
 
