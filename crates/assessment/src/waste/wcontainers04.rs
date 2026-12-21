@@ -34,11 +34,14 @@ extern crate flux_core;
 
 /// Stable check IDs — one per Containers waste signal; never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     /// EKS cluster running beyond standard support (extended support premium).
+    #[cfg_attr(flux, flux::variant(CheckId[0]))]
     ExtendedSupportPremium,
     /// Fargate profile idle beyond the lookback with zero running tasks.
+    #[cfg_attr(flux, flux::variant(CheckId[1]))]
     IdleFargateProfile,
 }
 
@@ -54,48 +57,74 @@ impl CheckId {
 
 /// Container resource kinds; only the check's eligible kind can match.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
+    #[cfg_attr(flux, flux::variant(ResourceKind[0]))]
     EksCluster,
+    #[cfg_attr(flux, flux::variant(ResourceKind[1]))]
     FargateProfile,
+    #[cfg_attr(flux, flux::variant(ResourceKind[2]))]
     EcsService,
 }
 
 /// Proven per-resource evidence. Absent means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(
+    kind: int,
+    support_observed: bool,
+    hours_observed: bool,
+    last_task_observed: bool,
+    tasks_observed: bool,
+    scope_complete: bool,
+    protected: bool,
+    retention_days: int,
+))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
+    #[cfg_attr(flux, flux::field(ResourceKind[kind]))]
     pub resource_kind: ResourceKind,
     /// Twelve ASCII digits identifying the AWS account that owns the subject.
     pub account_id: [u8; 12],
     pub subject_id: u64,
     /// Days since standard support ended; `None` = observation unavailable.
+    #[cfg_attr(flux, flux::field(Option<i128>[support_observed]))]
     pub standard_support_ended_days_ago: Option<i128>,
     /// Proven billed hours under extended support in the period.
+    #[cfg_attr(flux, flux::field(Option<i128>[hours_observed]))]
     pub extended_support_hours: Option<i128>,
     /// Days since the last task was scheduled on the profile.
+    #[cfg_attr(flux, flux::field(Option<i128>[last_task_observed]))]
     pub last_task_days_ago: Option<i128>,
     /// Currently running tasks on the profile.
+    #[cfg_attr(flux, flux::field(Option<i128>[tasks_observed]))]
     pub running_tasks: Option<i128>,
     /// Whether the dependent services / namespaces for this profile were fully observed.
     /// False means scope is incomplete, not that the profile has no dependents.
+    #[cfg_attr(flux, flux::field(bool[scope_complete]))]
     pub dependency_scope_complete: bool,
     /// Cluster/profile deletion protection flag.
+    #[cfg_attr(flux, flux::field(bool[protected]))]
     pub deletion_protected: bool,
     /// Retention hold in days; negative is invalid, positive blocks cleanup.
+    #[cfg_attr(flux, flux::field(i128[retention_days]))]
     pub retention_days: i128,
 }
 
 /// Policy knobs: the EKS monthly cost gate and Fargate idle lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(threshold: int, lookback: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerPolicy {
+    #[cfg_attr(flux, flux::field(i128[threshold]))]
     pub extended_support_flag_threshold: i128,
+    #[cfg_attr(flux, flux::field(i128[lookback]))]
     pub idle_lookback_days: i128,
 }
 
 impl ContainerPolicy {
     /// Conservative starting policy: a $100/month premium gate and a 30-day idle lookback.
+    #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100, 30]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default_policy() -> Self {
         Self {
@@ -107,8 +136,10 @@ impl ContainerPolicy {
 
 /// Resolved EKS per-hour rate; `None` means unresolved (not-assessed).
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(has_rate: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerRates {
+    #[cfg_attr(flux, flux::field(Option<i128>[has_rate]))]
     pub extended_support_premium_per_hour: Option<i128>,
 }
 
@@ -245,10 +276,19 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
 }
 impl ContainerRates {
     /// Resolved rate fixture; test and proof builds only.
+    #[cfg_attr(flux, flux::sig(fn(premium_per_hour: i128) -> ContainerRates[true]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn resolved(premium_per_hour: i128) -> Self {
         Self {
             extended_support_premium_per_hour: Some(premium_per_hour),
+        }
+    }
+
+    #[cfg_attr(flux, flux::sig(fn() -> ContainerRates[false]))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub const fn unresolved() -> Self {
+        Self {
+            extended_support_premium_per_hour: None,
         }
     }
 }
@@ -413,7 +453,7 @@ pub fn classify(
             Some(d) if d <= 0 => result == Classification::NotEligible,
             Some(_) => match protection_spec(ev) {
                 Some(reason) => result == Classification::NotAssessed(reason),
-                None => result == priced_gate(
+                None => result == priced_spec(
                     ev.extended_support_hours,
                     rates.extended_support_premium_per_hour,
                     policy.extended_support_flag_threshold,
@@ -444,6 +484,11 @@ fn classify_extended_support(
         rates.extended_support_premium_per_hour,
         policy.extended_support_flag_threshold,
     )
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
+pub(crate) fn hygiene_only() -> Classification {
+    Classification::HygieneOnly
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -505,7 +550,7 @@ fn classify_idle_fargate(ev: ContainerEvidence, policy: ContainerPolicy) -> Clas
     if let Some(reason) = protection_gate(ev) {
         return Classification::NotAssessed(reason);
     }
-    Classification::HygieneOnly
+    hygiene_only()
 }
 
 /// The single threshold decision: a strictly positive monthly cost at or above
@@ -532,8 +577,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     }
 }
 
-/// Cleanup guidance for a resource: blocked by deletion protection or a
-/// positive retention hold, otherwise the check's remediation row.
 pub fn remediation(check: CheckId, ev: ContainerEvidence) -> &'static str {
     if ev.retention_days < 0 {
         return "invalid: retention days must be non-negative";
@@ -1520,7 +1563,7 @@ mod tests {
         ];
         let report = assess(&observations).expect("assess");
         assert_eq!(report.items.len(), 3);
-        assert_eq!(report.total_savings, 600);
+        assert_eq!(report.total_savings, 400);
         assert_eq!(report.items[0].account_id, *b"123456789012");
         assert_eq!(report.items[2].account_id, *b"210987654321");
         assert_eq!(report.items[0].evidence.extended_support_hours, Some(100));

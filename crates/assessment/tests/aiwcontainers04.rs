@@ -1207,7 +1207,8 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         &[cluster_observation(Some(100), *b"123456789012")],
         &index,
         QueryFixture::new()?.extended_support_query(at),
-    )?;
+    )
+    .map_err(|reason| std::io::Error::other(format!("indexed assessment failed: {reason:?}")))?;
     ensure_eq!(
         indexed_rates(&index, at)?.extended_support_premium_per_hour,
         Some(2)
