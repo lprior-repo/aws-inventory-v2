@@ -218,9 +218,10 @@ fn render_panel(
 }
 
 fn edge_belongs_to_graph(graph: &CanonicalGraph<'_>, edge: &ReferenceOutcome<'_>) -> bool {
-    graph.edges().iter().any(|graph_edge| {
-        *graph_edge == edge && graph_edge.resolution() == edge.resolution()
-    })
+    graph
+        .edges()
+        .iter()
+        .any(|graph_edge| *graph_edge == edge && graph_edge.resolution() == edge.resolution())
 }
 
 fn validate_result_graph(

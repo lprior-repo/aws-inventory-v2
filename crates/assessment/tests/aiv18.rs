@@ -96,14 +96,8 @@ fn verified_edge_with_source<'a>(
         to.id(),
         &[to.kind()],
     )?;
-    let edge = ReferenceOutcome::resolved(
-        from,
-        relation,
-        source,
-        target.clone(),
-        to,
-        evidence_keys,
-    )?;
+    let edge =
+        ReferenceOutcome::resolved(from, relation, source, target.clone(), to, evidence_keys)?;
     let observations = [
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
@@ -1003,7 +997,8 @@ fn actual_path_publication_rejects_edge_and_selected_endpoint_mismatches_then_re
 }
 
 #[test]
-fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Result<(), Box<dyn Error>> {
+fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Result<(), Box<dyn Error>>
+{
     let nodes = [key("a")?, key("b")?];
     let evidence_one = ["inventory-record-a"];
     let evidence_two = ["inventory-record-b"];
@@ -1014,12 +1009,7 @@ fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Resul
         &evidence_one,
     )?];
     let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
-    let stale_edge = verified_edge(
-        endpoint("a")?,
-        endpoint("b")?,
-        "attached-to",
-        &evidence_two,
-    )?;
+    let stale_edge = verified_edge(endpoint("a")?, endpoint("b")?, "attached-to", &evidence_two)?;
     let stale_result = PathSearch::Paths {
         coverage: SnapshotCoverage::Complete,
         paths: vec![Path::from_unverified_parts(
@@ -1028,12 +1018,8 @@ fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Resul
         )],
         unresolved: vec![],
     };
-    let stale = HtmlPathSelection::from_search(
-        &graph,
-        node(&nodes, 0)?,
-        node(&nodes, 1)?,
-        stale_result,
-    )?;
+    let stale =
+        HtmlPathSelection::from_search(&graph, node(&nodes, 0)?, node(&nodes, 1)?, stale_result)?;
     expect(
         matches!(
             render_path_panel(&stale),
@@ -1050,12 +1036,8 @@ fn public_path_selection_rejects_stale_verified_edges_with_same_shape() -> Resul
         )],
         unresolved: vec![],
     };
-    let valid = HtmlPathSelection::from_search(
-        &graph,
-        node(&nodes, 0)?,
-        node(&nodes, 1)?,
-        valid_result,
-    )?;
+    let valid =
+        HtmlPathSelection::from_search(&graph, node(&nodes, 0)?, node(&nodes, 1)?, valid_result)?;
     expect(
         render_path_panel(&valid).is_ok(),
         "the matching graph edge must remain publishable",
@@ -1099,12 +1081,8 @@ fn public_path_selection_rejects_stale_provenance_on_one_path_edge() -> Result<(
         )],
         unresolved: vec![],
     };
-    let foreign = HtmlPathSelection::from_search(
-        &graph,
-        node(&nodes, 0)?,
-        node(&nodes, 2)?,
-        foreign_result,
-    )?;
+    let foreign =
+        HtmlPathSelection::from_search(&graph, node(&nodes, 0)?, node(&nodes, 2)?, foreign_result)?;
     expect(
         matches!(
             render_path_panel(&foreign),
