@@ -454,6 +454,7 @@ EdgeWitness ==
     /\ history[11].classification = "priced"
     /\ history[11].savings = 4200000
     /\ history[12].classification = "not-matched"
+    /\ history[12].id = "zero-connections"
     /\ consumer_history[2] = NoResult
     /\ consumer_history[3] = NoResult
     /\ consumer_history[4] = NoResult
@@ -475,8 +476,11 @@ EdgeWitness ==
     /\ publication_history[10] = <<history[10]>>
     /\ publication_history[11] = <<history[10]>>
     /\ publication_history[12] = <<>>
-    /\ current[<<Subject, "zero-requests">>] = history[12]
-    /\ finding_keys = {}
+    /\ current[<<Subject, "zero-requests">>] = history[10]
+    /\ current[<<Subject, "zero-requests">>].savings = 4200000
+    /\ current[<<Subject, "zero-requests">>].amountKnown
+    /\ current[<<Subject, "zero-connections">>] = history[12]
+    /\ finding_keys = {<<Subject, "zero-requests">>}
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ publication = <<>>
