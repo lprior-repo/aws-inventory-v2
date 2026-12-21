@@ -15,6 +15,7 @@ use crate::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
 use crate::report::redaction::{RedactionPolicy, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use serde_json::{Map, json};
 
 // A disabled-by-default region makes the EIP region evidence coherent.
@@ -613,6 +614,94 @@ fn public_batch_deduplicates_suppresses_conflicts_and_recovers() {
         Decision::Priced { amount_minor: 720 }
     );
     assert_eq!(recovered.total_savings_minor, 720);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA107),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_consumer_tracks_network_evidence_and_hourly_offer(policy_index in 0_u8..=1, hourly_millis in 1_u8..=10, gate in 0_u8..=6) {
+        let (id, kind, threshold, active) = match policy_index {
+            0 => (PolicyId::UnreferencedEndpoint, "AWS::EC2::VPCEndpoint", 100, gate != 1),
+            _ => (PolicyId::DisabledRegionRetainedAddress, "AWS::EC2::EIP", 200, gate != 1),
+        };
+        let rate = format!("0.{hourly_millis:03}");
+        let index = index_with_amounts(&rate, &rate);
+        let mut evidence = observation();
+        if id == PolicyId::UnreferencedEndpoint {
+            evidence.dependency_scope = match gate {
+                2 => None,
+                3 => Some(super::super::DependencyScope::Complete { active_references: 1 }),
+                _ => Some(super::super::DependencyScope::Complete {
+                    active_references: if active { 0 } else { 1 },
+                }),
+            };
+        } else {
+            evidence.region_enabled = match gate {
+                2 => None,
+                3 => Some(true),
+                _ => Some(!active),
+            };
+            evidence.address_retained = Some(true);
+        }
+        if gate == 4 {
+            evidence.interval = None;
+        }
+        evidence.protected = gate == 5;
+        evidence.retention_required = gate == 6;
+
+        let result = evaluate(&index, id, kind, evidence).expect("supported fixed hourly offer");
+        prop_assert_eq!(result.policy.id, id);
+        prop_assert_eq!(result.observation, evidence);
+        prop_assert_eq!(result.assessment.id, id);
+        if matches!(gate, 2 | 4) {
+            let reason = if gate == 2 && id == PolicyId::UnreferencedEndpoint {
+                UnknownReason::MissingDependencyScope
+            } else if gate == 2 {
+                UnknownReason::MissingRegionStatus
+            } else {
+                UnknownReason::MissingObservationInterval
+            };
+            prop_assert_eq!(result.assessment.decision, Decision::Unknown(reason));
+            prop_assert!(result.amount.is_none());
+            prop_assert!(result.provenance.is_none());
+        } else if !active {
+            prop_assert_eq!(result.assessment.decision, Decision::NoMatch);
+            prop_assert!(result.amount.is_none());
+            prop_assert!(result.provenance.is_none());
+        } else {
+            let expected_minor = i128::from(hourly_millis) * 72;
+            prop_assert_eq!(result.assessment.charge.quantity_scaled, Some(720 * super::super::HOUR_SCALE));
+            prop_assert_eq!(result.assessment.charge.amount_minor, Some(expected_minor));
+            prop_assert_eq!(result.assessment.charge.currency, Some(Currency::Usd));
+            prop_assert_eq!(result.assessment.charge.source, Some(PriceSource::AwsPriceIndex));
+            prop_assert!(result.assessment.charge.provenance_present);
+            prop_assert!(result.provenance.is_some());
+            let amount = result.amount.expect("eligible offer yields public amount");
+            prop_assert_eq!(amount.currency(), crate::prices::p01::Currency::USD);
+            prop_assert_eq!(amount.scaled_units(), expected_minor * 100_000_000);
+            let expected_decision = if expected_minor >= threshold {
+                Decision::Priced { amount_minor: expected_minor }
+            } else {
+                Decision::BelowThreshold { amount_minor: expected_minor }
+            };
+            prop_assert_eq!(result.assessment.decision, expected_decision);
+            let expected_guidance = if expected_minor >= threshold && gate == 5 {
+                Guidance::BlockedByProtection
+            } else if expected_minor >= threshold && gate == 6 {
+                Guidance::BlockedByRetention
+            } else if expected_minor >= threshold {
+                Guidance::ReviewRemediation
+            } else {
+                Guidance::None
+            };
+            prop_assert_eq!(result.assessment.guidance, expected_guidance);
+        }
+    }
 }
 
 fn deployed_finding<'a>(id: PolicyId, resource: &'a ResourceKey, period: u64) -> Finding {
