@@ -198,6 +198,7 @@ pub(super) mod tests {
     };
     use crate::report::redaction::{RedactionPolicy, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use proptest::prelude::*;
 
     fn make_finding(
         key: &ResourceKey,
@@ -559,5 +560,167 @@ pub(super) mod tests {
             accepted.items(),
         );
         Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 32,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(707),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn report_binding_is_order_and_exact_duplicate_invariant(
+            account in 1_u64..=3,
+            region in 1_u32..=4,
+            engine in 1_u32..=5,
+            db_class in 1_u32..=6,
+            multi_az in any::<bool>(),
+            active in 0_i128..=8,
+            reverse in any::<bool>(),
+            duplicate in any::<bool>(),
+        ) {
+            let scope = ReservationScope { account, region, engine, db_class, multi_az };
+            let keys = match [key("db-prop-live"), key("db-prop-stopped")] {
+                [Ok(live), Ok(stopped)] => [live, stopped],
+                _ => return Err(TestCaseError::fail("fixed RDS fixture key is invalid")),
+            };
+            let findings = match [
+                make_finding(&keys[0], CheckId::UnmatchedReservedDb, 71, 11),
+                make_finding(&keys[1], CheckId::StoppedRetainedCapacity, 72, 12),
+            ] {
+                [Ok(live), Ok(stopped)] => [live, stopped],
+                _ => return Err(TestCaseError::fail("fixed RDS fixture finding is invalid")),
+            };
+            let view = match view_for(&keys, &findings) {
+                Ok(view) => view,
+                Err(_) => return Err(TestCaseError::fail("fixed RDS assessment view is invalid")),
+            };
+            let mut rows = Vec::new();
+            for finding in view.findings() {
+                let (index, lifecycle) = if finding.finding().rule_id()
+                    == CheckId::UnmatchedReservedDb.as_str().as_bytes()
+                {
+                    (0, super::super::Lifecycle::Available)
+                } else {
+                    (1, super::super::Lifecycle::Stopped)
+                };
+                let mut deployed = deployed(&keys[index], lifecycle);
+                deployed.scope = Some(scope);
+                rows.push(BoundDeployedDb { finding, deployed });
+            }
+            if reverse {
+                rows.reverse();
+            }
+            if duplicate {
+                let original = rows.clone();
+                rows.extend(original);
+            }
+            let reservations = [ReservedDbScope {
+                scope,
+                reserved_units: Some(active + 1),
+                active_matching_units: Some(active),
+                continuously_unmatched: Some(true),
+            }];
+            let actual = match assess_report(
+                &view,
+                &rows,
+                &reservations,
+                Some(ObservationWindow { lookback_hours: 24, observed_hours: 24 }),
+            ) {
+                Ok(assessment) => assessment,
+                Err(error) => return Err(TestCaseError::fail(format!("valid generated report rejected: {error}"))),
+            };
+
+            prop_assert_eq!(actual.items().len(), 2);
+            let unmatched = actual.items().iter()
+                .find(|item| item.check() == CheckId::UnmatchedReservedDb);
+            let stopped = actual.items().iter()
+                .find(|item| item.check() == CheckId::StoppedRetainedCapacity);
+            prop_assert!(unmatched.is_some());
+            prop_assert!(stopped.is_some());
+            let unmatched = unmatched.ok_or_else(|| TestCaseError::fail("unmatched RDS result missing"))?;
+            let stopped = stopped.ok_or_else(|| TestCaseError::fail("stopped RDS result missing"))?;
+
+            prop_assert_eq!(unmatched.finding().finding().period(), 11);
+            prop_assert_eq!(unmatched.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([71; 32]));
+            prop_assert_eq!(unmatched.evidence().reservation_scope, Some(scope));
+            prop_assert_eq!(unmatched.evidence().deployed_scope, Some(scope));
+            prop_assert_eq!(unmatched.evidence().reserved_units, Some(active + 1));
+            prop_assert_eq!(unmatched.evidence().active_matching_units, Some(active));
+            prop_assert_eq!(unmatched.classification(), Classification::Unpriced {
+                reason: super::super::UnpricedReason::ReservationCommitmentNotAvoidable,
+            });
+
+            prop_assert_eq!(stopped.finding().finding().period(), 12);
+            prop_assert_eq!(stopped.finding().finding().selected_provenance().evidence_reference(), EvidenceReference::from_bytes([72; 32]));
+            prop_assert_eq!(stopped.evidence().deployed_scope, Some(scope));
+            prop_assert_eq!(stopped.evidence().retained_storage_gib, Some(100));
+            prop_assert_eq!(stopped.classification(), Classification::Unpriced {
+                reason: super::super::UnpricedReason::RetainedStoragePriceUnbound,
+            });
+            prop_assert_eq!(stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
+        }
+
+        #[test]
+        fn report_row_limit_deduplicates_at_bound_and_rejects_above(
+            row_count in prop_oneof![
+                Just(1_usize),
+                Just(MAX_RDS_REPORT_ROWS),
+                Just(MAX_RDS_REPORT_ROWS + 1),
+                1_usize..=MAX_RDS_REPORT_ROWS + 1,
+            ],
+        ) {
+            let resource = match key("db-prop-bound") {
+                Ok(resource) => resource,
+                Err(_) => return Err(TestCaseError::fail("fixed RDS fixture key is invalid")),
+            };
+            let finding = match make_finding(&resource, CheckId::UnmatchedReservedDb, 81, 13) {
+                Ok(finding) => finding,
+                Err(_) => return Err(TestCaseError::fail("fixed RDS fixture finding is invalid")),
+            };
+            let keys = [resource.clone()];
+            let findings = [finding];
+            let view = match view_for(&keys, &findings) {
+                Ok(view) => view,
+                Err(_) => return Err(TestCaseError::fail("fixed RDS assessment view is invalid")),
+            };
+            let finding = match view.findings().next() {
+                Some(finding) => finding,
+                None => return Err(TestCaseError::fail("fixed RDS finding missing from view")),
+            };
+            let row = BoundDeployedDb {
+                finding,
+                deployed: deployed(&resource, super::super::Lifecycle::Available),
+            };
+            let rows = vec![row; row_count];
+            let reservations = [ReservedDbScope {
+                scope: scope(),
+                reserved_units: Some(2),
+                active_matching_units: Some(1),
+                continuously_unmatched: Some(true),
+            }];
+            let result = assess_report(
+                &view,
+                &rows,
+                &reservations,
+                Some(ObservationWindow { lookback_hours: 24, observed_hours: 24 }),
+            );
+            if row_count > MAX_RDS_REPORT_ROWS {
+                prop_assert_eq!(result, Err(ReportAssessmentError::TooManyRows));
+            } else {
+                let assessment = result.map_err(|error| TestCaseError::fail(format!("in-bound duplicate rows rejected: {error}")))?;
+                prop_assert_eq!(assessment.items().len(), 1);
+                let item = assessment.items().first()
+                    .ok_or_else(|| TestCaseError::fail("bounded RDS result missing"))?;
+                prop_assert_eq!(item.check(), CheckId::UnmatchedReservedDb);
+                prop_assert_eq!(item.finding().finding().period(), 13);
+                prop_assert_eq!(item.evidence().reserved_units, Some(2));
+                prop_assert_eq!(item.evidence().active_matching_units, Some(1));
+                prop_assert_eq!(item.classification(), Classification::Unpriced {
+                    reason: super::super::UnpricedReason::ReservationCommitmentNotAvoidable,
+                });
+            }
+        }
     }
 }
