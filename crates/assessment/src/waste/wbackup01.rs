@@ -1544,23 +1544,7 @@ fn policy_source(check: CheckId) -> &'static str {
 
 #[cfg(not(inventory_verus))]
 fn policy_source_matches(check: CheckId, source: &str) -> bool {
-    let declared = policy_source(check);
-    if source == declared {
-        return true;
-    }
-    let Some((service, operations)) = declared.split_once(':') else {
-        return false;
-    };
-    let Some(operation) = source
-        .strip_prefix(service)
-        .and_then(|remainder| remainder.strip_prefix(':'))
-    else {
-        return false;
-    };
-    operations
-        .split('/')
-        .next()
-        .is_some_and(|snapshot_operation| snapshot_operation == operation)
+    source == policy_source(check)
 }
 
 fn observation_interval_matches(

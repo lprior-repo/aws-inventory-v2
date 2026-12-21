@@ -28,7 +28,7 @@ ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", 
 BadRdsSource == "ec2:DescribeSnapshots"
 BadEbsSource == "rds:DescribeDBSnapshots"
 Classifications == {"waste", "below-threshold", "exclusion-protected", "no-finding-automated",
-                     "source-mismatch",
+                     "source-mismatch", "observation-interval-mismatch",
                      "no-finding-referenced", "not-assessed", "not-assessed-scope",
                      "not-assessed-deps", "invalid-observation"}
 Effects == {"hygiene-only", "no-verified-opportunity"}
@@ -54,7 +54,8 @@ OldManualAt90 == OldManualInput(1, Threshold, TRUE, "unprotected", "rds-T2")
 OldManualProtected == OldManualInput(0, 120, TRUE, "legal-hold", "rds-T3")
 OldManualAuto == OldManualInput(0, 120, FALSE, "unprotected", "rds-T4")
 OldManualNoCreated == OldManualInput(CreatedMissing, 120, TRUE, "unprotected", "rds-T5")
-OldManualInvalidInterval == OldManualInput(0, 0, TRUE, "unprotected", "rds-T10")
+OldManualInvalidChronology == OldManualInput(100, 90, TRUE, "unprotected", "rds-T10")
+OldManualStaleInterval == [OldManualP EXCEPT !.end = 0]
 OldManualNoEnd == OldManualInput(0, EndMissing, TRUE, "unprotected", "rds-T6")
 OldManualNoProt == OldManualInput(0, 120, TRUE, ProtMissing, "rds-T7")
 OldManualNegative == OldManualInput(100, 90, TRUE, "unprotected", "rds-T8")
@@ -70,23 +71,27 @@ EbsNoAmiInv == EbsInput(0, 120, TRUE, "missing", FALSE, EbsScaledQuantity, "ebs-
 EbsNoVolRefs == EbsInput(0, 120, TRUE, FALSE, "missing", EbsScaledQuantity, "ebs-T8")
 EbsNoCreated == EbsInput(CreatedMissing, 120, TRUE, FALSE, FALSE, EbsScaledQuantity, "ebs-T9")
 EbsWrongSource == [EbsP EXCEPT !.source = "rds:DescribeDBSnapshots"]
+EbsSnapshotOnlySource == [EbsP EXCEPT !.source = "ec2:DescribeSnapshots"]
 
 AllInputs == {OldManualP, OldManualAt90, OldManualProtected, OldManualAuto,
               OldManualWrongSource,
               OldManualNoCreated, OldManualNoEnd, OldManualNoProt, OldManualNegative,
-              OldManualInvalidInterval,
+              OldManualInvalidChronology, OldManualStaleInterval,
               EbsP, EbsAt90, EbsAmiRef, EbsVolRef, EbsIncompleteScope, EbsPartialScope,
-              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated, EbsWrongSource}
+              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated, EbsWrongSource,
+              EbsSnapshotOnlySource}
 
 Age(input) == IF (input.created = CreatedMissing) \/ (input.end = EndMissing)
               THEN CreatedMissing ELSE input.end - input.created
 
 AgeValid(input) == Age(input) >= 0 /\ Age(input) <= AgeMax
+ChronologyValid(input) == input.created # CreatedMissing
+                      /\ input.end # EndMissing
+                      /\ AgeValid(input)
 IntervalValid(input) == input.end # EndMissing
                   /\ input.observed_at >= input.end
                   /\ input.observed_at - input.end <= input.period
-IntervalInvalid(input) == input.created # CreatedMissing
-                     /\ input.end # EndMissing
+IntervalInvalid(input) == ChronologyValid(input)
                      /\ ~IntervalValid(input)
 
 OldManualEligible(input) ==
@@ -128,26 +133,24 @@ ExpectedSource(input) ==
     THEN "rds:DescribeDBSnapshots"
     ELSE "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages"
 
-SourceValid(input) ==
-    IF input.check = CheckOldManual
-    THEN input.source = ExpectedSource(input)
-    ELSE input.source = ExpectedSource(input)
-         \/ input.source = "ec2:DescribeSnapshots"
+SourceValid(input) == input.source = ExpectedSource(input)
 
 Classify(input) ==
     IF ~SourceValid(input)
     THEN "source-mismatch"
     ELSE IF input.check = CheckOldManual
          THEN IF input.created = CreatedMissing \/ input.end = EndMissing
-         THEN "not-assessed"
-         ELSE IF ~AgeValid(input) \/ ~IntervalValid(input)
-              THEN "invalid-observation"
-              ELSE IF input.manual = FlagMissing
-                   THEN "not-assessed"
-                   ELSE IF input.manual = FALSE
-                        THEN "no-finding-automated"
-                        ELSE IF Age(input) < Threshold
-                             THEN "below-threshold"
+              THEN "not-assessed"
+              ELSE IF ~ChronologyValid(input)
+                   THEN "invalid-observation"
+                   ELSE IF ~IntervalValid(input)
+                        THEN "observation-interval-mismatch"
+                        ELSE IF input.manual = FlagMissing
+                             THEN "not-assessed"
+                             ELSE IF input.manual = FALSE
+                                  THEN "no-finding-automated"
+                                  ELSE IF Age(input) < Threshold
+                                       THEN "below-threshold"
                              ELSE IF input.protection = ProtMissing
                                   THEN "not-assessed"
                                   ELSE IF input.protection # "unprotected"
@@ -155,12 +158,14 @@ Classify(input) ==
                                        ELSE "waste"
     ELSE IF input.created = CreatedMissing \/ input.end = EndMissing
          THEN "not-assessed"
-         ELSE IF ~AgeValid(input) \/ ~IntervalValid(input)
+         ELSE IF ~ChronologyValid(input)
               THEN "invalid-observation"
-              ELSE IF Age(input) < Threshold
-                   THEN "below-threshold"
-                   ELSE IF input.scope = ScopeMissing
-                        THEN "not-assessed-deps"
+              ELSE IF ~IntervalValid(input)
+                   THEN "observation-interval-mismatch"
+                   ELSE IF Age(input) < Threshold
+                        THEN "below-threshold"
+                        ELSE IF input.scope = ScopeMissing
+                             THEN "not-assessed-deps"
                         ELSE IF input.scope = FALSE
                              THEN "not-assessed-scope"
                              ELSE IF input.ami_ref = "missing"
@@ -205,11 +210,12 @@ PublicationIntervalValid(result) == IntervalValid(result.input)
 
 NoResult == Result(OldManualNoCreated)
 StaleSameSubjectResult == ResultWithEvidence(OldManualP, StaleEvidence(OldManualP))
-InvalidIntervalResult == Result(OldManualInvalidInterval)
+InvalidChronologyResult == Result(OldManualInvalidChronology)
+StaleIntervalResult == Result(OldManualStaleInterval)
 
 Calls ==
     CASE Scenario = "happy" -> <<OldManualP, OldManualP, EbsP>>
-      [] Scenario = "failure" -> <<OldManualP, OldManualInvalidInterval, OldManualP, EbsAmiRef>>
+      [] Scenario = "failure" -> <<OldManualP, OldManualStaleInterval, OldManualP, EbsAmiRef>>
       [] Scenario = "edge" -> <<OldManualAt90, EbsAt90, OldManualP>>
       [] Scenario = "stale" -> <<OldManualP, OldManualP, OldManualP>>
       [] Scenario = "source" -> <<OldManualP, OldManualWrongSource, OldManualP, EbsWrongSource, EbsP>>
@@ -242,7 +248,6 @@ Evaluate ==
     /\ LET result == CallResult(call)
        IN           /\ public_result' = result
           /\ consumer_result' = IF result.evidence = Evidence(result.input)
-                                /\ PublicationIntervalValid(result)
                                 THEN result
                                 ELSE NoResult
           /\ history' = Append(history, result)
@@ -253,7 +258,6 @@ Evaluate ==
                             ELSE <<>>
           /\ consumer_history' = Append(consumer_history,
                                IF result.evidence = Evidence(result.input)
-                                  /\ PublicationIntervalValid(result)
                                THEN result ELSE NoResult)
           /\ publication_history' = Append(publication_history,
                                    IF result.classification = "waste"
@@ -291,7 +295,6 @@ TypeOK ==
     /\ \A i \in 1..Len(history) :
           consumer_history[i] =
               IF history[i].evidence = Evidence(history[i].input)
-                 /\ PublicationIntervalValid(history[i])
               THEN history[i] ELSE NoResult
     /\ \A i \in 1..Len(history) :
           publication_history[i] =
@@ -363,9 +366,13 @@ MissingCreationIsNotAssessed ==
             /\ Savings(input) = 0
             /\ Remedy(input) = "none"
     /\ Classify(OldManualNoCreated) = "not-assessed"
-    /\ Classify(OldManualInvalidInterval) = "invalid-observation"
-    /\ Classify(EbsNoCreated) = "not-assessed"
+    /\ Classify(OldManualInvalidChronology) = "invalid-observation"
     /\ Classify(OldManualNoEnd) = "not-assessed"
+    /\ Classify(OldManualStaleInterval) = "observation-interval-mismatch"
+    /\ Effect(OldManualStaleInterval) = "no-verified-opportunity"
+    /\ Savings(OldManualStaleInterval) = 0
+    /\ Remedy(OldManualStaleInterval) = "none"
+    /\ Classify(EbsNoCreated) = "not-assessed"
     /\ Classify(OldManualNoProt) = "not-assessed"
     /\ Classify(EbsPartialScope) = "not-assessed-deps"
     /\ Classify(EbsNoAmiInv) = "not-assessed-deps"
@@ -402,12 +409,13 @@ ConsumerBoundaryMatchesPublic ==
     /\ (consumer_result.classification = "waste" =>
           EvidenceBindingMatches(consumer_result)
           /\ PublicationIntervalValid(consumer_result))
+    /\ (consumer_result.classification = "observation-interval-mismatch"
+          => consumer_result.evidence = Evidence(consumer_result.input)
+             /\ publication = <<>>)
     /\ (Len(history) > 0 =>
-            ((history[Len(history)].evidence = Evidence(history[Len(history)].input)
-             /\ PublicationIntervalValid(history[Len(history)]))
+            (history[Len(history)].evidence = Evidence(history[Len(history)].input)
               => consumer_result = history[Len(history)])
           /\ (history[Len(history)].evidence # Evidence(history[Len(history)].input)
-               \/ ~PublicationIntervalValid(history[Len(history)])
                => consumer_result = NoResult))
 
 SourceMismatchSafety ==
@@ -417,6 +425,10 @@ SourceMismatchSafety ==
     /\ ~SourceValid(OldManualWrongSource)
     /\ Classify(EbsWrongSource) = "source-mismatch"
     /\ ~SourceValid(EbsWrongSource)
+    /\ Classify(EbsSnapshotOnlySource) = "source-mismatch"
+    /\ ~SourceValid(EbsSnapshotOnlySource)
+    /\ Effect(EbsSnapshotOnlySource) = "no-verified-opportunity"
+    /\ Remedy(EbsSnapshotOnlySource) = "none"
     /\ Effect(OldManualWrongSource) = "no-verified-opportunity"
     /\ Effect(EbsWrongSource) = "no-verified-opportunity"
     /\ Remedy(OldManualWrongSource) = "none"
@@ -431,6 +443,8 @@ NoUnverifiedPublication ==
           \/ ~PublicationIntervalValid(public_result)
           => publication = <<>>)
     /\ (public_result.classification = "invalid-observation"
+          => publication = <<>>)
+    /\ (public_result.classification = "observation-interval-mismatch"
           => publication = <<>>)
     /\ (public_result.classification = "source-mismatch"
           => publication = <<>>)
@@ -519,28 +533,36 @@ HappyWitness ==
 
 InvalidIntervalSafety ==
     /\ \A input \in AllInputs :
-          IntervalInvalid(input) => Classify(input) = "invalid-observation"
-    /\ Classify(OldManualInvalidInterval) = "invalid-observation"
-    /\ Effect(OldManualInvalidInterval) = "no-verified-opportunity"
-    /\ Savings(OldManualInvalidInterval) = 0
-    /\ Remedy(OldManualInvalidInterval) = "none"
+          IntervalInvalid(input) => Classify(input) = "observation-interval-mismatch"
+    /\ Classify(OldManualInvalidChronology) = "invalid-observation"
+    /\ Classify(OldManualStaleInterval) = "observation-interval-mismatch"
+    /\ Effect(OldManualInvalidChronology) = "no-verified-opportunity"
+    /\ Savings(OldManualInvalidChronology) = 0
+    /\ Remedy(OldManualInvalidChronology) = "none"
+    /\ Classify(OldManualStaleInterval) = "observation-interval-mismatch"
+    /\ Effect(OldManualStaleInterval) = "no-verified-opportunity"
+    /\ Savings(OldManualStaleInterval) = 0
+    /\ Remedy(OldManualStaleInterval) = "none"
 
 FailureWitness ==
     /\ Scenario = "failure"
+    /\ history[2].input.created = 0
     /\ history[2].input.end = 0
     /\ history[2].input.observed_at = 120
     /\ history[2].input.period = 30
+    /\ ChronologyValid(history[2].input)
     /\ ~IntervalValid(history[2].input)
-    /\ history[2] = InvalidIntervalResult
-    /\ consumer_history[2] = NoResult
+    /\ history[2] = StaleIntervalResult
+    /\ history[2].classification = "observation-interval-mismatch"
+    /\ consumer_history[2] = history[2]
     /\ publication_history[2] = <<>>
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 4
     /\ history[1] = Result(OldManualP)
     /\ history[1].classification = "waste"
-    /\ history[2] = Result(OldManualInvalidInterval)
-    /\ history[2].classification = "invalid-observation"
+    /\ history[2] = StaleIntervalResult
+    /\ history[2].classification = "observation-interval-mismatch"
     /\ history[2].savings = 0
     /\ history[2].cost.status = "unpriced"
     /\ history[2].cost.reason = "no-verified-price-binding"

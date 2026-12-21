@@ -48,6 +48,24 @@ fn mismatched_policy_source_cannot_publish_and_recovers_same_subject() {
         }
     ));
 
+    ebs.evidence_source = "ec2:DescribeSnapshots";
+    let rejected_snapshot_only = evaluate_wbackup01(&ebs);
+    assert_eq!(rejected_snapshot_only.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(
+        rejected_snapshot_only.disposition,
+        Disposition::NotAssessed(NotAssessedReason::EvidenceSourceMismatch {
+            expected_policy_source: EBS_SCOPE_SOURCE,
+            observed_source: "ec2:DescribeSnapshots",
+        })
+    );
+    assert_eq!(rejected_snapshot_only.evidence.age_days, None);
+    assert_eq!(rejected_snapshot_only.evidence.size_bytes, None);
+    assert_eq!(
+        rejected_snapshot_only.economic_effect,
+        no_verified_opportunity()
+    );
+    assert_eq!(rejected_snapshot_only.remediation, None);
+
     ebs.evidence_source = "ec2:DescribeVolumes";
     let rejected_ebs_operation = evaluate_wbackup01(&ebs);
     assert_eq!(
@@ -80,7 +98,7 @@ fn mismatched_policy_source_cannot_publish_and_recovers_same_subject() {
     assert_eq!(rejected_ebs.economic_effect, no_verified_opportunity());
     assert_eq!(rejected_ebs.remediation, None);
 
-    ebs.evidence_source = "ec2:DescribeSnapshots";
+    ebs.evidence_source = EBS_SCOPE_SOURCE;
     let recovered_ebs = evaluate_wbackup01(&ebs);
     assert!(matches!(
         recovered_ebs.disposition,

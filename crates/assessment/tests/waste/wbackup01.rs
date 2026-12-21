@@ -100,7 +100,7 @@ fn ebs_evidence(
     Wbackup01Evidence {
         kind: ResourceKind::EbsSnapshot,
         snapshot_id: EBS_ARN.to_string(),
-        evidence_source: "ec2:DescribeSnapshots",
+        evidence_source: EBS_SCOPE_SOURCE,
         evidence_reference: EvidenceReference::from_bytes([8; 32]),
         evidence_period: 30,
         observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
