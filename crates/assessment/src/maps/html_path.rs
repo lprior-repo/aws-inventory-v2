@@ -70,7 +70,8 @@ impl<'a> HtmlPathSelection<'a> {
     ) -> Result<Self, PathError> {
         let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
         let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
-        let authoritative = graph.explain_paths(source, target, super::path::PathLimits::DEFAULT)?;
+        let authoritative =
+            graph.explain_paths(source, target, super::path::PathLimits::DEFAULT)?;
         let result_matches_search = result == authoritative;
         Ok(Self {
             graph,

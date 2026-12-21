@@ -1052,11 +1052,8 @@ fn public_path_selection_rejects_fabricated_negative_and_incomplete_results()
     }
 
     let disconnected = graph(&nodes, &[], SnapshotCoverage::Complete)?;
-    let legitimate_no_route = disconnected.explain_paths(
-        node(&nodes, 0)?,
-        node(&nodes, 2)?,
-        PathLimits::DEFAULT,
-    )?;
+    let legitimate_no_route =
+        disconnected.explain_paths(node(&nodes, 0)?, node(&nodes, 2)?, PathLimits::DEFAULT)?;
     expect(
         matches!(
             &legitimate_no_route,
