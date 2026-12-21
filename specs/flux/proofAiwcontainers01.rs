@@ -16,13 +16,13 @@ pub fn ecs_service_monthly_offer_is_unsupported() -> bool {
     containers::has_supported_monthly_offer(containers::CheckId::LowRequestedCpu)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Result<i128[2100], containers::NotAssessedReason>))]
+#[cfg_attr(flux, flux::sig(fn() -> Result<i128[2100], containers::NotAssessedReason>[true]))]
 pub fn idle_group_fixture_quantity_multiplies_nodes() -> Result<i128, containers::NotAssessedReason>
 {
     containers::idle_node_group_savings(3, 700)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Result<i128[38400000], containers::NotAssessedReason>))]
+#[cfg_attr(flux, flux::sig(fn() -> Result<i128[384000000], containers::NotAssessedReason>[true]))]
 pub fn ecs_fixture_quantity_uses_remaining_basis_points()
 -> Result<i128, containers::NotAssessedReason> {
     containers::low_requested_cpu_savings(512, 2_500, 1_000_000)

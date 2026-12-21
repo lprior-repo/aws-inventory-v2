@@ -307,6 +307,7 @@ impl ContainersIntake {
                 .map(|item| FindingResourceBinding::new_scoped(&item.finding, &item.resource))
                 .collect::<Vec<_>>();
             let has_unknown = section.current.iter().any(|item| item.unknown);
+            let all_unknown = section.current.iter().all(|item| item.unknown);
             let observed_at_ms = section
                 .current
                 .iter()
@@ -325,7 +326,9 @@ impl ContainersIntake {
             };
             let input = SectionInput {
                 id: section.id.as_str(),
-                status: if has_unknown {
+                status: if all_unknown {
+                    SectionStatus::Unavailable
+                } else if has_unknown {
                     SectionStatus::Partial
                 } else {
                     SectionStatus::Complete
