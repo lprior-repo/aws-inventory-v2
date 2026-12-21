@@ -22,6 +22,32 @@ const GIB: i128 = 1_i128 << 30;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
+macro_rules! ensure_eq {
+    ($actual:expr, $expected:expr $(,)?) => {{
+        let (actual, expected) = (&$actual, &$expected);
+        if actual != expected {
+            return Err(format!("expected {expected:?}, got {actual:?}").into());
+        }
+    }};
+}
+
+macro_rules! ensure_ne {
+    ($actual:expr, $unexpected:expr $(,)?) => {{
+        let (actual, unexpected) = (&$actual, &$unexpected);
+        if actual == unexpected {
+            return Err(format!("unexpected equal values: {actual:?}").into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("condition failed: {}", stringify!($condition)).into());
+        }
+    }};
+}
+
 fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -99,25 +125,25 @@ fn assert_only(
     amount: Option<&str>,
     basis: AmountBasis,
 ) -> TestResult {
-    assert_eq!(publication.items.len(), 1);
+    ensure_eq!(publication.items.len(), 1);
     let item = publication.items.first().ok_or("missing Backup item")?;
-    assert_eq!(item.subject, observation.resource);
-    assert_eq!(item.check, observation.check);
-    assert_eq!(
+    ensure_eq!(item.subject, observation.resource);
+    ensure_eq!(item.check, observation.check);
+    ensure_eq!(
         item.rule_id.as_slice(),
         observation.check.as_str().as_bytes()
     );
-    assert_eq!(item.evidence_reference, observation.evidence_reference);
-    assert_eq!(item.evidence_source.as_slice(), observation.source);
-    assert_eq!(item.signal, observation.evidence);
-    assert_eq!(item.classification, classification);
-    assert_eq!(item.amount_basis, basis);
-    assert_eq!(item.amount.as_deref(), amount);
-    assert_eq!(item.policy.check, observation.check);
+    ensure_eq!(item.evidence_reference, observation.evidence_reference);
+    ensure_eq!(item.evidence_source.as_slice(), observation.source);
+    ensure_eq!(item.signal, observation.evidence);
+    ensure_eq!(item.classification, classification);
+    ensure_eq!(item.amount_basis, basis);
+    ensure_eq!(item.amount.as_deref(), amount);
+    ensure_eq!(item.policy.check, observation.check);
     let remediation_expected = observation.check == CheckId::UnneededWarmTier
         && matches!(classification, Classification::Priced { .. });
-    assert_eq!(item.remediation.is_some(), remediation_expected);
-    assert_eq!(publication.savings_csv, expected_csv(amount));
+    ensure_eq!(item.remediation.is_some(), remediation_expected);
+    ensure_eq!(publication.savings_csv, expected_csv(amount));
     Ok(())
 }
 
@@ -144,13 +170,13 @@ fn valid_then_rejected_then_recovered_through_savings_boundary() -> TestResult {
 
         let mut rejected = observation;
         rejected.scope = None;
-        assert!(matches!(
+        ensure!(matches!(
             publish(std::slice::from_ref(&rejected)),
             Err(PublishError::MissingDependencyScope)
         ));
 
         let recovered = publish(std::slice::from_ref(&observation))?;
-        assert_eq!(recovered, publication);
+        ensure_eq!(recovered, publication);
     }
     Ok(())
 }
@@ -164,32 +190,42 @@ fn successful_prefix_is_rejected_atomically_then_recovery_publishes_full_batch()
     let mut rejected_hold = valid_hold;
     rejected_hold.scope = None;
 
-    assert!(matches!(
+    ensure!(matches!(
         publish(&[warm_observation, rejected_hold]),
         Err(PublishError::MissingDependencyScope)
     ));
 
     let recovered = publish(&[warm_observation, valid_hold])?;
-    assert_eq!(recovered.items.len(), 2);
+    ensure_eq!(recovered.items.len(), 2);
     let warm_item = recovered.items.first().ok_or("missing warm-tier result")?;
-    assert_eq!(warm_item.subject, &warm_key);
-    assert_eq!(warm_item.check, CheckId::UnneededWarmTier);
-    assert_eq!(
+    ensure_eq!(warm_item.subject, &warm_key);
+    ensure_eq!(warm_item.check, CheckId::UnneededWarmTier);
+    ensure_eq!(
+        warm_item.evidence_reference,
+        EvidenceReference::from_bytes([41; 32])
+    );
+    ensure_eq!(
         warm_item.classification,
         Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
     );
-    assert_eq!(warm_item.amount, None);
-    assert_eq!(warm_item.remediation, None);
+    ensure_eq!(warm_item.amount_basis, AmountBasis::Absent);
+    ensure_eq!(warm_item.amount, None);
+    ensure_eq!(warm_item.remediation, None);
     let hold_item = recovered.items.get(1).ok_or("missing legal-hold result")?;
-    assert_eq!(hold_item.subject, &hold_key);
-    assert_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
-    assert_eq!(
+    ensure_eq!(hold_item.subject, &hold_key);
+    ensure_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
+    ensure_eq!(
+        hold_item.evidence_reference,
+        EvidenceReference::from_bytes([42; 32])
+    );
+    ensure_eq!(
         hold_item.classification,
         Classification::Excluded(ExclusionReason::LegalHold)
     );
-    assert_eq!(hold_item.amount, None);
-    assert_eq!(hold_item.remediation, None);
-    assert_eq!(
+    ensure_eq!(hold_item.amount_basis, AmountBasis::Absent);
+    ensure_eq!(hold_item.amount, None);
+    ensure_eq!(hold_item.remediation, None);
+    ensure_eq!(
         recovered.savings_csv,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
@@ -216,15 +252,15 @@ fn three_gib_warm_tier_is_explicitly_unpriced_at_publication_boundary() -> TestR
         AmountBasis::Absent,
     )?;
     let item = publication.items.first().ok_or("missing Backup item")?;
-    assert_eq!(item.policy.aws_source, "aws.backup.describe_recovery_point");
-    assert!(
+    ensure_eq!(item.policy.aws_source, "aws.backup.describe_recovery_point");
+    ensure!(
         item.policy
             .rate_units
             .contains("no mapped AWS Backup offer")
     );
-    assert_eq!(item.remediation, None);
-    assert_eq!(item.amount_basis, AmountBasis::Absent);
-    assert_eq!(publication.savings_csv, expected_csv(None));
+    ensure_eq!(item.remediation, None);
+    ensure_eq!(item.amount_basis, AmountBasis::Absent);
+    ensure_eq!(publication.savings_csv, expected_csv(None));
     Ok(())
 }
 
@@ -270,7 +306,7 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let key = resource_key("adverse-recovery-point")?;
     let valid = warm(&key);
     let accepted = publish(std::slice::from_ref(&valid))?;
-    assert_eq!(accepted.items.len(), 1);
+    ensure_eq!(accepted.items.len(), 1);
 
     let rejected = publish(std::slice::from_ref(&valid))?;
     assert_only(
@@ -318,14 +354,14 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut missing_source = valid;
     missing_source.source = b"";
-    assert!(matches!(
+    ensure!(matches!(
         publish(std::slice::from_ref(&missing_source)),
         Err(PublishError::EvidenceSourceMismatch)
     ));
 
     let mut wrong_source = valid;
     wrong_source.source = HOLD_SOURCE;
-    assert!(matches!(
+    ensure!(matches!(
         publish(std::slice::from_ref(&wrong_source)),
         Err(PublishError::EvidenceSourceMismatch)
     ));
@@ -333,14 +369,14 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let hold_key = resource_key("temporary-hold")?;
     let mut missing_hold_source = legal_hold(&hold_key);
     missing_hold_source.source = WARM_SOURCE;
-    assert!(matches!(
+    ensure!(matches!(
         publish(std::slice::from_ref(&missing_hold_source)),
         Err(PublishError::EvidenceSourceMismatch)
     ));
 
     let mut missing_scope = valid;
     missing_scope.scope = None;
-    assert!(matches!(
+    ensure!(matches!(
         publish(std::slice::from_ref(&missing_scope)),
         Err(PublishError::MissingDependencyScope)
     ));
@@ -349,11 +385,11 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     counterexample.evidence = WarmTierEvidence::NoColdTransition;
     counterexample.lookback_days = WARM_TIER_AGE_DAYS - 1;
     let rejected = publish(std::slice::from_ref(&counterexample))?;
-    assert!(rejected.items.is_empty());
-    assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
+    ensure!(rejected.items.is_empty());
+    ensure_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = publish(std::slice::from_ref(&valid))?;
-    assert_eq!(recovered, accepted);
+    ensure_eq!(recovered, accepted);
     Ok(())
 }
 
@@ -379,7 +415,7 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
             None,
             AmountBasis::Absent,
         )?;
-        assert_eq!(
+        ensure_eq!(
             publication
                 .items
                 .first()
@@ -398,7 +434,7 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
         None,
         AmountBasis::Absent,
     )?;
-    assert_eq!(
+    ensure_eq!(
         publication
             .items
             .first()
@@ -480,8 +516,8 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
     let mut observation = legal_hold(&key);
     observation.protection = Protection::LegalHoldWithActiveRetention;
     let publication = publish(std::slice::from_ref(&observation))?;
-    assert!(publication.items.is_empty());
-    assert_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
+    ensure!(publication.items.is_empty());
+    ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     observation.protection = Protection::LegalHold;
     let publication = publish(std::slice::from_ref(&observation))?;
@@ -492,7 +528,7 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
         None,
         AmountBasis::Absent,
     )?;
-    assert_eq!(
+    ensure_eq!(
         publication
             .items
             .first()
@@ -504,19 +540,70 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
 }
 
 #[test]
+fn minimal_property_case_preserves_csv_line_endings() -> TestResult {
+    let warm_key = resource_key("property-recovery-00-warm")?;
+    let hold_key = resource_key("property-recovery-00-hold")?;
+    let warm_observation = warm(&warm_key);
+    let hold_observation = legal_hold(&hold_key);
+    let mut rejected_hold = hold_observation;
+    rejected_hold.scope = None;
+    ensure!(matches!(
+        publish(&[warm_observation, rejected_hold]),
+        Err(PublishError::MissingDependencyScope)
+    ));
+    let recovered = publish(&[warm_observation, hold_observation])?;
+    ensure_eq!(recovered.items.len(), 2);
+    let warm_item = recovered.items.first().ok_or("missing warm-tier item")?;
+    let hold_item = recovered.items.get(1).ok_or("missing legal-hold item")?;
+    ensure_eq!(warm_item.subject, &warm_key);
+    ensure_eq!(warm_item.check, CheckId::UnneededWarmTier);
+    ensure_eq!(
+        warm_item.evidence_reference,
+        EvidenceReference::from_bytes([41; 32])
+    );
+    ensure_eq!(
+        warm_item.classification,
+        Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
+    );
+    ensure_eq!(warm_item.amount_basis, AmountBasis::Absent);
+    ensure_eq!(warm_item.amount.as_deref(), None);
+    ensure_eq!(warm_item.remediation, None);
+    ensure_eq!(hold_item.subject, &hold_key);
+    ensure_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
+    ensure_eq!(
+        hold_item.evidence_reference,
+        EvidenceReference::from_bytes([42; 32])
+    );
+    ensure_eq!(
+        hold_item.classification,
+        Classification::Excluded(ExclusionReason::LegalHold)
+    );
+    ensure_eq!(hold_item.amount_basis, AmountBasis::Absent);
+    ensure_eq!(hold_item.amount.as_deref(), None);
+    ensure_eq!(hold_item.remediation, None);
+    ensure_eq!(
+        recovered.savings_csv,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
+        )
+    );
+    Ok(())
+}
+
+#[test]
 fn duplicate_evidence_is_isolated_per_subject_and_policy_id() -> TestResult {
     let key = resource_key("shared-recovery-point")?;
     let warm = warm(&key);
     let hold = legal_hold(&key);
     let publication = publish(&[warm, warm, hold, hold])?;
-    assert_eq!(publication.items.len(), 2);
+    ensure_eq!(publication.items.len(), 2);
     let warm_item = publication.items.first().ok_or("missing warm-tier item")?;
     let hold_item = publication.items.get(1).ok_or("missing legal-hold item")?;
-    assert_eq!(warm_item.check, CheckId::UnneededWarmTier);
-    assert_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
-    assert_ne!(warm_item.stable_id, hold_item.stable_id);
-    assert!(publication.items.iter().all(|item| item.subject == &key));
-    assert_eq!(
+    ensure_eq!(warm_item.check, CheckId::UnneededWarmTier);
+    ensure_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
+    ensure_ne!(warm_item.stable_id, hold_item.stable_id);
+    ensure!(publication.items.iter().all(|item| item.subject == &key));
+    ensure_eq!(
         publication.savings_csv,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
@@ -535,23 +622,23 @@ fn cross_account_identity_collision_preserves_binding_through_recovery() -> Test
     second.scope = Some(b"aws/210987654321");
 
     let accepted = publish(&[first, second])?;
-    assert_eq!(accepted.items.len(), 2);
+    ensure_eq!(accepted.items.len(), 2);
     let first_item = accepted.items.first().ok_or("missing first account item")?;
     let second_item = accepted.items.get(1).ok_or("missing second account item")?;
-    assert_eq!(first_item.stable_id, second_item.stable_id);
-    assert_eq!(first_item.subject, &first_key);
-    assert_eq!(second_item.subject, &second_key);
-    assert_eq!(
+    ensure_eq!(first_item.stable_id, second_item.stable_id);
+    ensure_eq!(first_item.subject, &first_key);
+    ensure_eq!(second_item.subject, &second_key);
+    ensure_eq!(
         first_item.classification,
         Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
     );
-    assert_eq!(
+    ensure_eq!(
         second_item.classification,
         Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
     );
-    assert_eq!(first_item.amount, None);
-    assert_eq!(second_item.amount, None);
-    assert_eq!(
+    ensure_eq!(first_item.amount, None);
+    ensure_eq!(second_item.amount, None);
+    ensure_eq!(
         accepted.savings_csv,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n210987654321,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
@@ -560,12 +647,12 @@ fn cross_account_identity_collision_preserves_binding_through_recovery() -> Test
 
     let mut rejected = second;
     rejected.scope = None;
-    assert!(matches!(
+    ensure!(matches!(
         publish(&[first, rejected]),
         Err(PublishError::MissingDependencyScope)
     ));
     let recovered = publish(&[first, second])?;
-    assert_eq!(recovered, accepted);
+    ensure_eq!(recovered, accepted);
     Ok(())
 }
 
@@ -575,7 +662,7 @@ fn foreign_finding_identity_is_rejected_not_silently_projected() -> TestResult {
     let accepted = warm(&key);
     let mut foreign = accepted;
     foreign.evidence_reference = EvidenceReference::from_bytes([99; 32]);
-    assert!(matches!(
+    ensure!(matches!(
         publish(&[accepted, foreign]),
         Err(PublishError::ConflictingDuplicate)
     ));
@@ -588,8 +675,8 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
     key.kind = Kind::parse("AWS::Backup::BackupPlan")?;
     let wrong_kind = warm(&key);
     let publication = publish(std::slice::from_ref(&wrong_kind))?;
-    assert!(publication.items.is_empty());
-    assert_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
+    ensure!(publication.items.is_empty());
+    ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     let key = resource_key("released-hold")?;
     let valid = legal_hold(&key);
@@ -605,11 +692,11 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
     let mut released = valid;
     released.protection = Protection::Released;
     let publication = publish(std::slice::from_ref(&released))?;
-    assert!(publication.items.is_empty());
-    assert_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
+    ensure!(publication.items.is_empty());
+    ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = publish(std::slice::from_ref(&valid))?;
-    assert_eq!(recovered, successful);
+    ensure_eq!(recovered, successful);
     Ok(())
 }
 
@@ -623,7 +710,7 @@ fn foreign_account_scope_is_rejected_for_both_backup_checks() -> TestResult {
             legal_hold(&key)
         };
         evidence.scope = Some(b"aws/210987654321");
-        assert!(matches!(
+        ensure!(matches!(
             publish(std::slice::from_ref(&evidence)),
             Err(PublishError::DependencyScopeMismatch)
         ));
@@ -633,55 +720,55 @@ fn foreign_account_scope_is_rejected_for_both_backup_checks() -> TestResult {
 
 #[test]
 fn policy_table_specifies_sources_units_thresholds_and_remediation() -> TestResult {
-    assert_eq!(POLICIES.len(), 2);
+    ensure_eq!(POLICIES.len(), 2);
     let warm = POLICIES.first().ok_or("missing warm policy")?;
     let warm_id = CheckId::UnneededWarmTier.as_str();
     let hold_id = CheckId::LegalHoldExcludedCleanup.as_str();
-    assert_ne!(warm_id, hold_id);
+    ensure_ne!(warm_id, hold_id);
     let hold = POLICIES.get(1).ok_or("missing legal-hold policy")?;
-    assert_eq!(warm.check, CheckId::UnneededWarmTier);
-    assert_eq!(hold.check, CheckId::LegalHoldExcludedCleanup);
-    assert_eq!(warm.aws_source.as_bytes(), WARM_SOURCE);
+    ensure_eq!(warm.check, CheckId::UnneededWarmTier);
+    ensure_eq!(hold.check, CheckId::LegalHoldExcludedCleanup);
+    ensure_eq!(warm.aws_source.as_bytes(), WARM_SOURCE);
     for policy in POLICIES {
-        assert_eq!(policy.eligible_kind, "AWS::Backup::RecoveryPoint");
-        assert!(policy.aws_source.contains("describe_recovery_point"));
-        assert!(!policy.evidenced_signal.is_empty());
-        assert!(!policy.quantity_units.is_empty());
-        assert!(!policy.exclusions.is_empty());
-        assert!(!policy.remediation.is_empty());
+        ensure_eq!(policy.eligible_kind, "AWS::Backup::RecoveryPoint");
+        ensure!(policy.aws_source.contains("describe_recovery_point"));
+        ensure!(!policy.evidenced_signal.is_empty());
+        ensure!(!policy.quantity_units.is_empty());
+        ensure!(!policy.exclusions.is_empty());
+        ensure!(!policy.remediation.is_empty());
     }
-    assert_eq!(warm.quantity_units, "bytes");
-    assert!(warm.rate_units.contains("bytes per GiB-month"));
-    assert!(warm.rate_units.contains("not priced"));
-    assert!(warm.rate_units.contains("no mapped AWS Backup offer"));
-    assert!(
+    ensure_eq!(warm.quantity_units, "bytes");
+    ensure!(warm.rate_units.contains("bytes per GiB-month"));
+    ensure!(warm.rate_units.contains("not priced"));
+    ensure!(warm.rate_units.contains("no mapped AWS Backup offer"));
+    ensure!(
         warm.rate_units
             .contains("scoped USD rate or effective date")
     );
-    assert_eq!(warm.threshold_minor_units, Some(100));
-    assert_eq!(warm.lookback_days, Some(90));
-    assert!(warm.evidenced_signal.contains("BackupSizeInBytes"));
-    assert!(warm.evidenced_signal.contains("cold-transition"));
-    assert!(warm.exclusions.contains("legal hold"));
-    assert!(warm.remediation.contains("transition"));
-    assert_eq!(warm.aws_source, "aws.backup.describe_recovery_point");
-    assert!(warm.evidenced_signal.contains("90 days observed"));
-    assert_eq!(hold.aws_source.as_bytes(), HOLD_SOURCE);
-    assert_eq!(
+    ensure_eq!(warm.threshold_minor_units, Some(100));
+    ensure_eq!(warm.lookback_days, Some(90));
+    ensure!(warm.evidenced_signal.contains("BackupSizeInBytes"));
+    ensure!(warm.evidenced_signal.contains("cold-transition"));
+    ensure!(warm.exclusions.contains("legal hold"));
+    ensure!(warm.remediation.contains("transition"));
+    ensure_eq!(warm.aws_source, "aws.backup.describe_recovery_point");
+    ensure!(warm.evidenced_signal.contains("90 days observed"));
+    ensure_eq!(hold.aws_source.as_bytes(), HOLD_SOURCE);
+    ensure_eq!(
         HOLD_SOURCE,
         b"aws.backup.describe_recovery_point+aws.backup.get_legal_hold"
     );
-    assert!(hold.evidenced_signal.contains("active LegalHoldStatus"));
-    assert_eq!(hold.threshold_minor_units, None);
-    assert_eq!(hold.lookback_days, None);
-    assert!(hold.aws_source.contains("get_legal_hold"));
-    assert!(hold.evidenced_signal.contains("otherwise cleanup-eligible"));
-    assert!(hold.evidenced_signal.contains("LegalHoldStatus"));
-    assert_eq!(
+    ensure!(hold.evidenced_signal.contains("active LegalHoldStatus"));
+    ensure_eq!(hold.threshold_minor_units, None);
+    ensure_eq!(hold.lookback_days, None);
+    ensure!(hold.aws_source.contains("get_legal_hold"));
+    ensure!(hold.evidenced_signal.contains("otherwise cleanup-eligible"));
+    ensure!(hold.evidenced_signal.contains("LegalHoldStatus"));
+    ensure_eq!(
         hold.rate_units,
         "not applicable; no billing quantity is inferred"
     );
-    assert!(hold.remediation.contains("none"));
+    ensure!(hold.remediation.contains("none"));
     Ok(())
 }
 
@@ -765,8 +852,8 @@ proptest! {
             prop_assert_eq!(item.remediation, None);
         }
         let expected_csv = format!(
-            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n"
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
         );
-        prop_assert_eq!(recovered.savings_csv, expected_csv);
+        prop_ensure_eq!(recovered.savings_csv, expected_csv);
     }
 }

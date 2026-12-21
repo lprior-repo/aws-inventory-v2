@@ -275,57 +275,71 @@ pub fn publish<'a>(
 fn publish_prepared<'a>(
     prepared: Vec<Prepared<'a>>,
 ) -> Result<BackupPublication<'a>, PublishError> {
-    let mut findings = bounded_vec(prepared.len())?;
-    let mut bindings = bounded_vec(prepared.len())?;
-    let mut coverage: Vec<ResourceCoverageEvidence<'a>> = bounded_vec(prepared.len())?;
-    let mut source_links = bounded_vec(prepared.len())?;
-    for item in &prepared {
-        let observation = item.observation;
-        findings.push(&item.finding);
-        bindings.push(FindingResourceBinding::new(
-            &item.finding,
-            observation.resource,
-        ));
-        source_links.push((observation.resource, observation.source));
-        if !coverage
-            .iter()
-            .any(|entry| entry.resource() == observation.resource)
-        {
-            coverage.push(ResourceCoverageEvidence::new(
-                observation.resource,
-                Eligibility::Eligible,
-                true,
-                observation.source,
-            ));
-        }
-    }
-    let eligible = u32::try_from(coverage.len()).map_err(|_| PublishError::TooManyObservations)?;
+    let mut builder = ViewBuilder::new();
     let observed_at_ms = prepared.iter().fold(0, |latest, item| {
         latest.max(item.observation.observed_at_ms)
     });
-    let mut builder = ViewBuilder::new();
-    builder.add_section_with_finding_resources(
-        SectionInput {
-            id: "wbackup04",
-            status: SectionStatus::Partial,
-            findings: &findings,
-            eligible_resources: ResourceDenominator::Known {
-                eligible,
-                observed: eligible,
+    for check in CheckId::ALL {
+        let policy_items: Vec<&Prepared<'a>> = prepared
+            .iter()
+            .filter(|item| item.observation.check == check)
+            .collect();
+        if policy_items.is_empty() {
+            continue;
+        }
+        let mut findings = bounded_vec(policy_items.len())?;
+        let mut bindings = bounded_vec(policy_items.len())?;
+        let mut coverage: Vec<ResourceCoverageEvidence<'a>> = bounded_vec(policy_items.len())?;
+        let mut source_links = bounded_vec(policy_items.len())?;
+        for item in policy_items {
+            let observation = item.observation;
+            findings.push(&item.finding);
+            bindings.push(FindingResourceBinding::new(
+                &item.finding,
+                observation.resource,
+            ));
+            source_links.push((observation.resource, observation.source));
+            if !coverage
+                .iter()
+                .any(|entry| entry.resource() == observation.resource)
+            {
+                coverage.push(ResourceCoverageEvidence::new(
+                    observation.resource,
+                    Eligibility::Eligible,
+                    true,
+                    observation.source,
+                ));
+            }
+        }
+        let eligible =
+            u32::try_from(coverage.len()).map_err(|_| PublishError::TooManyObservations)?;
+        let id = match check {
+            CheckId::UnneededWarmTier => "wbackup04.warm",
+            CheckId::LegalHoldExcludedCleanup => "wbackup04.hold",
+        };
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id,
+                status: SectionStatus::Partial,
+                findings: &findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible,
+                    observed: eligible,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms,
             },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
-            resource_coverage: &coverage,
-            expected_scopes: ScopeDenominator::Known { expected: 0 },
-            scope_outcomes: &[],
-            source_links: &source_links,
-            scope_explanations: &[],
-            observed_at_ms,
-        },
-        &bindings,
-    )?;
+            &bindings,
+        )?;
+    }
     let view = builder.finish();
     let mut recommendations = bounded_vec(prepared.len())?;
     for item in &prepared {

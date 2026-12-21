@@ -793,16 +793,20 @@ mod tests {
     }
 
     #[test]
-    fn legal_hold_check_excludes_blocked_actions_and_never_prices() {
+    fn legal_hold_check_requires_cleanup_eligibility_before_exclusion() {
         for (protection, expected) in [
+            (Protection::RetentionActive, Classification::NotEligible),
             (
-                Protection::RetentionActive,
-                ExclusionReason::RetentionActive,
+                Protection::LegalHold,
+                Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility),
             ),
-            (Protection::LegalHold, ExclusionReason::LegalHold),
-            (Protection::VaultLock, ExclusionReason::VaultLock),
+            (
+                Protection::CleanupEligibleLegalHold,
+                Classification::Excluded(ExclusionReason::LegalHold),
+            ),
+            (Protection::VaultLock, Classification::NotEligible),
         ] {
-            let c = classify(
+            let classification = classify(
                 CheckId::LegalHoldExcludedCleanup,
                 WarmTierEvidence::ColdConfigured,
                 Some(500),
@@ -810,7 +814,7 @@ mod tests {
                 WARM_TIER_AGE_DAYS,
                 THRESHOLD,
             );
-            assert_eq!(c, Classification::Excluded(expected));
+            assert_eq!(classification, expected);
         }
     }
 
@@ -961,7 +965,10 @@ mod tests {
                 monthly_savings: 5000
             }
         );
-        assert_eq!(hold, Classification::Excluded(ExclusionReason::LegalHold));
+        assert_eq!(
+            hold,
+            Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility)
+        );
         assert_ne!(
             CheckId::UnneededWarmTier.as_str(),
             CheckId::LegalHoldExcludedCleanup.as_str()
