@@ -29,6 +29,20 @@ pub(super) fn fixture(
         [ManagedDbQuery<'_>; 4],
     ) -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    fixture_with_peer(check, false, run)
+}
+
+pub(super) fn fixture_with_peer(
+    check: CheckId,
+    include_peer: bool,
+    run: impl FnOnce(
+        &AssessmentView<'_>,
+        &ShareSafeReport<'_>,
+        FindingView<'_>,
+        &PriceIndex,
+        [ManagedDbQuery<'_>; 4],
+    ) -> Result<(), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let key = ResourceKey {
@@ -37,23 +51,39 @@ pub(super) fn fixture(
         kind: Kind::parse("AWS::RDS::DBInstance")?,
         id: ResourceId::parse("db-test")?,
     };
-    let finding = Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        key.id.as_str().as_bytes(),
-        b"cloudwatch://rds-lookback",
-        EvidenceReference::from_bytes([17; 32]),
-        202412,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            OBSERVED_MS,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?,
-    )?;
-    let findings = [&finding];
+    let make_finding = |selected_check: CheckId| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(Finding::new(
+            selected_check.finding_rule_id(),
+            b"1",
+            key.id.as_str().as_bytes(),
+            b"cloudwatch://rds-lookback",
+            EvidenceReference::from_bytes(if include_peer {
+                match selected_check {
+                    CheckId::ExtendedSupportPremium => [18; 32],
+                    CheckId::PreviousGenerationDelta => [19; 32],
+                }
+            } else {
+                [17; 32]
+            }),
+            202412,
+            Envelope::new(
+                EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                OBSERVED_MS,
+                1000,
+                AmountBasis::Gross { usd_micros: 1 },
+            )?,
+        )?)
+    };
+    let mut owned_findings = vec![make_finding(check)?];
+    if include_peer {
+        owned_findings.push(make_finding(match check {
+            CheckId::ExtendedSupportPremium => CheckId::PreviousGenerationDelta,
+            CheckId::PreviousGenerationDelta => CheckId::ExtendedSupportPremium,
+        })?);
+    }
+    let findings = owned_findings.iter().collect::<Vec<_>>();
     let coverage = [ResourceCoverageEvidence::new(
         &key,
         Eligibility::Eligible,
@@ -84,7 +114,10 @@ pub(super) fn fixture(
     let view = builder.finish();
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe = share_view(&view, &policy)?;
-    let current = view.findings().next().ok_or("fixture finding missing")?;
+    let current = view
+        .findings()
+        .find(|finding| finding.finding().rule_id() == check.finding_rule_id())
+        .ok_or("fixture finding missing")?;
     let source = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"BASE":{"sku":"BASE","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREMIUM":{"sku":"PREMIUM","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREVIOUS":{"sku":"PREVIOUS","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"CURRENT":{"sku":"CURRENT","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}}},"terms":{"OnDemand":{"BASE":{"BASE.TERM":{"sku":"BASE","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"BASE.RATE":{"rateCode":"BASE.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0002400000"}}}},"PREMIUM":{"PREMIUM.TERM":{"sku":"PREMIUM","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREMIUM.RATE":{"rateCode":"PREMIUM.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000600000"}}}},"PREVIOUS":{"PREVIOUS.TERM":{"sku":"PREVIOUS","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREVIOUS.RATE":{"rateCode":"PREVIOUS.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0003000000"}}}},"CURRENT":{"CURRENT.TERM":{"sku":"CURRENT","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"CURRENT.RATE":{"rateCode":"CURRENT.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001200000"}}}}}}}}}"#;
     let index = ingest_offer_file(Partition::Aws, region.clone(), source)?;
     let start = 1_733_011_200;

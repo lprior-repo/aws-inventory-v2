@@ -1,4 +1,4 @@
-use super::super::consumer_tests::{evidence, fixture, price_queries};
+use super::super::consumer_tests::{evidence, fixture, fixture_with_peer, price_queries};
 
 use super::super::{CheckId, ClassRates, Classification, GenerationClass, NotAssessedReason};
 use super::{
@@ -107,6 +107,56 @@ fn deployed_rows_isolate_ids_evidence_and_priced_components()
             Ok(())
         })?;
     }
+    Ok(())
+}
+
+#[test]
+fn same_subject_projects_both_ids_and_conflict_then_recovers() -> Result<(), Box<dyn std::error::Error>> {
+    let premium_check = CheckId::ExtendedSupportPremium;
+    fixture_with_peer(premium_check, true, |view, safe, premium_finding, index, queries| {
+        let previous_check = CheckId::PreviousGenerationDelta;
+        let previous_finding = view
+            .findings()
+            .find(|finding| finding.finding().rule_id() == previous_check.finding_rule_id())
+            .ok_or("peer finding missing")?;
+        assert_eq!(premium_finding.resource(), previous_finding.resource());
+
+        let premium_row = (
+            premium_check,
+            premium_finding,
+            evidence(premium_check, premium_finding),
+            price_queries(premium_check, queries),
+            100,
+        );
+        let previous_row = (
+            previous_check,
+            previous_finding,
+            evidence(previous_check, previous_finding),
+            price_queries(previous_check, queries),
+            100,
+        );
+        let expected = format!(
+            "{SAVINGS_CSV_HEADER}123456789012,0.043200,USD,monthly,known\r\n123456789012,0.129600,USD,monthly,known\r\n"
+        );
+        let rows = [premium_row, previous_row];
+        let valid = project_savings_batch(view, safe, &rows, index)?;
+        assert_eq!(valid, expected);
+
+        for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
+            let conflicting = (check, finding, bound, price, threshold + 1);
+            let rejected = project_savings_batch(
+                view,
+                safe,
+                &[premium_row, previous_row, conflicting],
+                index,
+            );
+            assert!(matches!(rejected, Err(SavingsProjectionError::DuplicateBinding)));
+        }
+
+        let recovered = project_savings_batch(view, safe, &rows, index)?;
+        assert_eq!(recovered, expected);
+        Ok(())
+    })?;
     Ok(())
 }
 
