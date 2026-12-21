@@ -396,6 +396,29 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
         assert_eq!(first.items.len(), 1);
         assert_eq!(first.items[0].id(), id);
         assert_eq!(first.items[0].subject(), &77);
+        if id == Listener {
+            let Item::Assessed(assessment) = &first.items[0] else {
+                panic!("listener batch result must preserve the assessed unpriced match");
+            };
+            assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
+            assert_eq!(assessment.decision, Decision::NotAssessed);
+        }
+        let report = assess_report(&[evidence], &[own_price, other_price]).unwrap();
+        assert_eq!(report.items, first.items);
+        match id {
+            Listener => {
+                assert_eq!(report.recommended_savings_minor, 0);
+                let Item::Assessed(assessment) = &report.items[0] else {
+                    panic!(
+                        "listener with complete evidence must remain an assessed unpriced match"
+                    );
+                };
+                assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
+                assert_eq!(assessment.decision, Decision::NotAssessed);
+                assert_eq!(assessment.remediation(), None);
+            }
+            Duplicate => assert_eq!(report.recommended_savings_minor, 25),
+        }
         assert_eq!(
             first.items[0].amount_minor(),
             match id {
@@ -506,14 +529,26 @@ fn active_counterexample_is_no_match_not_unknown_or_zero() {
 #[test]
 fn removed_evidence_and_active_case_leave_no_stale_success_then_recover() {
     let valid = observation(Duplicate, 7);
-    let accepted = assess_batch(&[valid], &[price(Duplicate, 7)]).unwrap();
+    let valid_price = price(Duplicate, 7);
+    let accepted = assess_batch(&[valid], &[valid_price]).unwrap();
     assert_eq!(accepted.items[0].amount_minor(), Some(25));
+    let accepted_report = assess_report(&[valid], &[valid_price]).unwrap();
+    assert_eq!(accepted_report.recommended_savings_minor, 25);
 
     let mut missing = valid;
     missing.interval = None;
-    let rejected = assess_batch(&[missing], &[price(Duplicate, 7)]).unwrap();
+    let rejected = assess_batch(&[missing], &[valid_price]).unwrap();
     assert_eq!(rejected.items.len(), 1);
     assert_eq!(rejected.items[0].amount_minor(), None);
+    let rejected_report = assess_report(&[missing], &[valid_price]).unwrap();
+    assert_eq!(rejected_report.recommended_savings_minor, 0);
+    assert!(matches!(
+        rejected_report.items[0],
+        Item::Unknown {
+            reason: N::MissingInterval,
+            ..
+        }
+    ));
     assert!(matches!(
         rejected.items[0],
         Item::Unknown {

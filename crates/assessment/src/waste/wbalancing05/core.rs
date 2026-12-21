@@ -18,7 +18,7 @@ verus! {
     pub const LOOKBACK_MS: i128 = 7 * 24 * 60 * 60 * 1000;
     pub const MONEY_SCALE: i128 = 10_000_000_000;
 
-    pub open spec fn lookback_ms_spec() -> int { 604_800_000_000int }
+    pub open spec fn lookback_ms_spec() -> int { 604_800_000int }
     pub open spec fn money_scale_spec() -> int { 10_000_000_000int }
 }
 pub const MAX_OBSERVATIONS: usize = 1024;
@@ -445,7 +445,7 @@ impl CheckId {
                 state: SignalState::Shared,
                 threshold: 0,
                 at_least: false,
-                lookback_ms: 604_800_000_000,
+                lookback_ms: 604_800_000,
                 price_unit: PriceUnit::ListenerHours,
             },
             Self::DuplicateOverlappingLoadBalancer => PolicyCore {
@@ -456,7 +456,7 @@ impl CheckId {
                 state: SignalState::Overlapping,
                 threshold: 1,
                 at_least: true,
-                lookback_ms: 604_800_000_000,
+                lookback_ms: 604_800_000,
                 price_unit: PriceUnit::LoadBalancerHours,
             },
         }
@@ -753,6 +753,12 @@ fn matched<S: Copy + PartialEq>(
     selection: PriceSelection<S>,
 ) -> Classification<S> {
     let pricing = match selection {
+        PriceSelection::Missing
+            if observation.id == CheckId::UnreferencedSharedListener
+                && observation_fault(&observation).is_none() =>
+        {
+            Pricing::Unpriced(UnpricedReason::NoAvoidableCharge)
+        }
         PriceSelection::Missing => Pricing::Unpriced(UnpricedReason::MissingPrice),
         PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
         PriceSelection::One(price) => match price_fault(&observation, &price) {
@@ -891,11 +897,19 @@ pub struct Batch<S> {
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BalancingReport<S> {
+    pub items: Vec<Item<S>>,
+    pub recommended_savings_minor: i128,
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BatchError {
     TooManyObservations,
     TooManyPrices,
     AllocationFailed,
+    SavingsOverflow,
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -992,6 +1006,34 @@ pub fn assess_batch<S: Copy + Ord>(
             .then_with(|| left.id().cmp(&right.id()))
     });
     Ok(Batch { items })
+}
+
+/// Build the public Balancing report from one evidence and pricing snapshot.
+/// The report is returned only after the bounded batch has been fully assessed;
+/// its savings total includes only priced remediation recommendations.
+#[cfg(not(any(inventory_verus, flux)))]
+pub fn assess_report<S: Copy + Ord>(
+    observations: &[Observation<S>],
+    prices: &[Price<S>],
+) -> Result<BalancingReport<S>, BatchError> {
+    let batch = assess_batch(observations, prices)?;
+    let recommended_savings_minor = batch.items.iter().try_fold(0i128, |total, item| {
+        let amount = match item {
+            Item::Assessed(assessment)
+                if assessment.decision == Decision::RemediationRecommended => {
+                    match assessment.pricing {
+                        Pricing::Priced(price) => price.amount_minor,
+                        Pricing::Unpriced(_) => 0,
+                    }
+                }
+            Item::Assessed(_) | Item::Unknown { .. } => 0,
+        };
+        total.checked_add(amount).ok_or(BatchError::SavingsOverflow)
+    })?;
+    Ok(BalancingReport {
+        items: batch.items,
+        recommended_savings_minor,
+    })
 }
 
 #[cfg(inventory_verus)]

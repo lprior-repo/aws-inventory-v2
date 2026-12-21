@@ -260,6 +260,11 @@ pub(super) open spec fn matched_selection_spec<S>(
     selection: PriceSelection<S>,
 ) -> Classification<S> {
     let pricing = match selection {
+        PriceSelection::Missing
+            if observation.id == CheckId::UnreferencedSharedListener =>
+        {
+            Pricing::Unpriced(UnpricedReason::NoAvoidableCharge)
+        }
         PriceSelection::Missing => Pricing::Unpriced(UnpricedReason::MissingPrice),
         PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
         PriceSelection::One(price) => match price_fault_spec(observation, price) {

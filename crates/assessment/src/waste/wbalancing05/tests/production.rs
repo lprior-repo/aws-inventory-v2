@@ -10,6 +10,13 @@ fn offer_index(rate: &str) -> crate::prices::p02::PriceIndex {
     offer_index_in_region(rate, &Region::parse("us-east-1").unwrap())
 }
 
+fn catalog_report(
+    observations: &[Observation<u64>],
+    index: &crate::prices::p02::PriceIndex,
+) -> BalancingReport<u64> {
+    assess_priced_report(observations, index).unwrap()
+}
+
 fn offer_index_in_region(rate: &str, region: &Region) -> crate::prices::p02::PriceIndex {
     let source = OFFER_TEMPLATE
         .replace("us-east-1", region.as_str())
@@ -95,6 +102,65 @@ fn adapt(
         Currency::USD,
         PriceInstant::midnight(PriceDate::new(2026, 12, 19).unwrap()),
     )
+}
+
+#[test]
+fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_component() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = offer_index_in_region("0.0000000025", &region);
+    let listener = observation_in_region(Listener, 77, &region);
+    let listener_only = catalog_report(&[listener], &index);
+    assert_eq!(listener_only.recommended_savings_minor, 0);
+    assert_eq!(listener_only.items.len(), 1);
+    assert_eq!(listener_only.items[0].id(), Listener);
+    let Item::Assessed(listener_assessment) = &listener_only.items[0] else {
+        panic!("complete listener evidence must remain an assessed unpriced match");
+    };
+    assert_eq!(
+        listener_assessment.pricing,
+        Pricing::Unpriced(U::NoAvoidableCharge)
+    );
+    assert_eq!(listener_assessment.decision, Decision::NotAssessed);
+
+    let duplicate = observation_in_region(Duplicate, 77, &region);
+    let duplicate_only = catalog_report(&[duplicate], &index);
+    assert_eq!(duplicate_only.recommended_savings_minor, 25);
+    assert_eq!(duplicate_only.items.len(), 1);
+    assert_eq!(duplicate_only.items[0].id(), Duplicate);
+    let Item::Assessed(duplicate_assessment) = &duplicate_only.items[0] else {
+        panic!("duplicate footprint must remain an assessed result");
+    };
+    assert_eq!(
+        duplicate_assessment.pricing,
+        Pricing::Priced(adapt(&duplicate, &index).unwrap())
+    );
+    assert_eq!(duplicate_assessment.decision, RemediationRecommended);
+
+    let report = catalog_report(&[listener, duplicate], &index);
+    assert_eq!(report.recommended_savings_minor, 25);
+    assert_eq!(report.items.len(), 2);
+    let listener_item = report
+        .items
+        .iter()
+        .find(|item| item.id() == Listener)
+        .unwrap();
+    let Item::Assessed(listener_assessment) = listener_item else {
+        panic!("complete listener evidence must remain an assessed unpriced match");
+    };
+    assert_eq!(
+        listener_assessment.pricing,
+        Pricing::Unpriced(U::NoAvoidableCharge)
+    );
+    assert_eq!(listener_assessment.decision, Decision::NotAssessed);
+    assert_eq!(listener_item.publication(), None);
+
+    let duplicate_item = report
+        .items
+        .iter()
+        .find(|item| item.id() == Duplicate)
+        .unwrap();
+    assert_eq!(duplicate_item.amount_minor(), Some(25));
+    assert_eq!(duplicate_item.publication().unwrap().amount_minor, 25);
 }
 
 #[test]
@@ -431,6 +497,151 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
     assert_eq!(recovered_assessment.pricing, Pricing::Priced(recovered));
     assert!(publication(evidence, Some(recovered)).is_some());
     assert!(adapt(&evidence, &offer_index("0.0000000025")).is_ok());
+}
+
+#[test]
+fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_publication() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = offer_index_in_region("0.0000000025", &region);
+    let valid = observation_in_region(Duplicate, 91, &region);
+    let valid_report = catalog_report(&[valid], &index);
+    assert_eq!(valid_report.recommended_savings_minor, 25);
+    assert_eq!(valid_report.items.len(), 1);
+    assert_eq!(
+        valid_report.items[0].publication().unwrap().amount_minor,
+        25
+    );
+
+    let listener = observation_in_region(Listener, 92, &region);
+    let listener_report = catalog_report(&[listener], &index);
+    assert_eq!(listener_report.recommended_savings_minor, 0);
+    assert_eq!(listener_report.items.len(), 1);
+    assert_eq!(listener_report.items[0].id(), Listener);
+    let Item::Assessed(assessment) = &listener_report.items[0] else {
+        panic!("complete listener evidence should be an assessed unpriced item");
+    };
+    assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
+    assert_eq!(assessment.decision, Decision::NotAssessed);
+    assert_eq!(listener_report.items[0].publication(), None);
+
+    let mut missing_interval = valid;
+    missing_interval.interval = None;
+    let rejected = catalog_report(&[missing_interval], &index);
+    assert_eq!(rejected.recommended_savings_minor, 0);
+    assert_eq!(rejected.items.len(), 1);
+    assert!(matches!(
+        rejected.items[0],
+        Item::Unknown {
+            reason: N::MissingInterval,
+            ..
+        }
+    ));
+    assert_eq!(rejected.items[0].publication(), None);
+    assert_eq!(
+        catalog_report(&[valid], &index),
+        valid_report,
+        "rejected input must not poison or partially publish a subsequent report"
+    );
+
+    let mut active = valid;
+    active.signal.as_mut().unwrap().active_counterexample = true;
+    let rejected_active = catalog_report(&[active], &index);
+    assert!(rejected_active.items.is_empty());
+    assert_eq!(rejected_active.recommended_savings_minor, 0);
+}
+
+#[test]
+fn region_price_catalog_rejects_mismatch_and_recovers_in_public_consumer() {
+    let west = Region::parse("us-west-2").unwrap();
+    let east = Region::parse("us-east-1").unwrap();
+    let east_index = offer_index_in_region("0.0000000025", &east);
+    let west_evidence = observation_in_region(Duplicate, 93, &west);
+    let mismatch = catalog_report(&[west_evidence], &east_index);
+    assert_eq!(mismatch.recommended_savings_minor, 0);
+    assert_eq!(mismatch.items.len(), 1);
+    let Item::Assessed(assessment) = &mismatch.items[0] else {
+        panic!("complete mismatched-region evidence remains an assessed item");
+    };
+    assert_eq!(assessment.pricing, Pricing::Unpriced(U::RegionMismatch));
+    assert_eq!(assessment.decision, Decision::NotAssessed);
+    assert_eq!(mismatch.items[0].publication(), None);
+
+    let west_index = offer_index_in_region("0.0000000025", &west);
+    let recovered = catalog_report(&[west_evidence], &west_index);
+    assert_eq!(recovered.recommended_savings_minor, 25);
+    assert_eq!(recovered.items.len(), 1);
+    assert_eq!(recovered.items[0].id(), Duplicate);
+    assert_eq!(recovered.items[0].publication().unwrap().amount_minor, 25);
+}
+
+#[test]
+fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
+    let region = Region::parse("us-east-1").unwrap();
+    let index = offer_index_in_region("0.0000000025", &region);
+
+    let mut below = observation_in_region(Duplicate, 94, &region);
+    below.signal.as_mut().unwrap().count = 0;
+    let below_report = catalog_report(&[below], &index);
+    assert!(below_report.items.is_empty());
+
+    let listener_at = observation_in_region(Listener, 98, &region);
+    let listener_at_report = catalog_report(&[listener_at], &index);
+    assert_eq!(listener_at_report.items.len(), 1);
+    assert_eq!(listener_at_report.items[0].id(), Listener);
+    assert!(matches!(
+        listener_at_report.items[0],
+        Item::Assessed(Assessment {
+            pricing: Pricing::Unpriced(U::NoAvoidableCharge),
+            ..
+        })
+    ));
+    let mut listener_above = listener_at;
+    listener_above.signal.as_mut().unwrap().count = 1;
+    assert!(catalog_report(&[listener_above], &index).items.is_empty());
+
+    let at = observation_in_region(Duplicate, 95, &region);
+    let at_report = catalog_report(&[at], &index);
+    assert_eq!(at_report.items.len(), 1);
+    assert_eq!(at_report.items[0].amount_minor(), Some(25));
+    let mut above = at;
+    above.signal.as_mut().unwrap().count = 2;
+    let above_report = catalog_report(&[above], &index);
+    assert_eq!(above_report.items.len(), 1);
+    assert_eq!(above_report.items[0].amount_minor(), Some(25));
+    let report = catalog_report(&[at, at, at], &index);
+    assert_eq!(report.items.len(), 1);
+    assert_eq!(report.items[0].id(), Duplicate);
+    assert_eq!(report.items[0].subject(), &95);
+    assert_eq!(report.recommended_savings_minor, 0);
+    assert!(matches!(
+        report.items[0],
+        Item::Unknown {
+            reason: N::ConflictingEvidence,
+            ..
+        }
+    ));
+
+    let mut protected = observation_in_region(Duplicate, 96, &region);
+    protected.protection = Prot::Protected;
+    let protected_report = catalog_report(&[protected], &index);
+    assert_eq!(protected_report.recommended_savings_minor, 0);
+    assert_eq!(protected_report.items.len(), 1);
+    let Item::Assessed(assessment) = &protected_report.items[0] else {
+        panic!("protected matching evidence must remain assessed");
+    };
+    assert_eq!(assessment.decision, Decision::Protected);
+    assert_eq!(protected_report.items[0].publication(), None);
+
+    let mut retention = observation_in_region(Duplicate, 97, &region);
+    retention.protection = Prot::RetentionLocked;
+    let retention_report = catalog_report(&[retention], &index);
+    assert_eq!(retention_report.recommended_savings_minor, 0);
+    assert_eq!(retention_report.items.len(), 1);
+    let Item::Assessed(assessment) = &retention_report.items[0] else {
+        panic!("retention-locked matching evidence must remain assessed");
+    };
+    assert_eq!(assessment.decision, Decision::RetentionBlocked);
+    assert_eq!(retention_report.items[0].publication(), None);
 }
 
 #[test]

@@ -14,10 +14,14 @@ use crate::prices::p01::{
 use crate::prices::p02::{PriceIndex, PriceInstant, SkuOffer, ingest_offer_file};
 use crate::prices::rate::{RateQuery, RateResolveError, resolve_rate};
 
+#[cfg(not(any(inventory_verus, flux)))]
+use super::core::{BalancingReport, BatchError, assess_report};
 use super::core::{
     CheckId, Interval, Observation, Price, PriceSource, PriceUnit, RateDate, RateProvenance,
     RateVerification, RegionBinding, interval_dates,
 };
+#[cfg(not(any(inventory_verus, flux)))]
+use std::vec::Vec;
 
 #[cfg(test)]
 use inventory_fleet_core::Partition;
@@ -224,6 +228,113 @@ pub fn proven_price<S: Copy>(
         rate_minor_per_scaled_hour: rate.amount().scaled_units(),
         amount_minor: priced.amount().scaled_units(),
     })
+}
+
+/// Price a bounded evidence snapshot and return its report in one consumer
+/// operation. Each observation is independently matched to a unique product
+/// and currently effective hourly USD rate for the observation's region and
+/// date. A missing or rejected catalog quote leaves that ID explicitly
+/// unpriced in the returned report.
+#[cfg(not(any(inventory_verus, flux)))]
+pub fn assess_priced_report<S: Copy + Ord>(
+    observations: &[Observation<S>],
+    index: &PriceIndex,
+) -> Result<BalancingReport<S>, BatchError> {
+    if observations.len() > super::core::MAX_OBSERVATIONS {
+        return Err(BatchError::TooManyObservations);
+    }
+    let mut prices = Vec::new();
+    prices
+        .try_reserve_exact(observations.len())
+        .map_err(|_| BatchError::AllocationFailed)?;
+    for observation in observations {
+        if observation.id == CheckId::UnreferencedSharedListener {
+            continue;
+        }
+        let Ok((_, usage)) = expected_product(observation.id) else {
+            continue;
+        };
+        let Some(interval) = observation.interval else {
+            continue;
+        };
+        let Ok(date) = PriceDate::new(
+            interval.date.year(),
+            interval.date.month(),
+            interval.date.day(),
+        ) else {
+            continue;
+        };
+        let at = PriceInstant::midnight(date);
+        let mut dimensions = Vec::new();
+        let mut candidate = None;
+        for offer in index.products() {
+            let matches_product = |key: &str, value: &str| {
+                offer
+                    .dimensions()
+                    .iter()
+                    .any(|(candidate_key, candidate_value)| {
+                        candidate_key == key && candidate_value == value
+                    })
+            };
+            if matches_product("servicecode", AWS_ELB_SERVICE)
+                && matches_product("usagetype", usage)
+                && matches_product("regionCode", index.region().as_str())
+            {
+                if candidate.is_some() {
+                    candidate = None;
+                    break;
+                }
+                candidate = Some(offer);
+            }
+        }
+        let Some(offer) = candidate else {
+            continue;
+        };
+        dimensions
+            .try_reserve_exact(offer.dimensions().len())
+            .map_err(|_| BatchError::AllocationFailed)?;
+        dimensions.extend(
+            offer
+                .dimensions()
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str())),
+        );
+        let mut code = None;
+        let mut ambiguous_code = false;
+        for rate in offer.rates() {
+            if rate.term_type() != "OnDemand"
+                || rate.amount().currency() != Currency::USD
+                || !rate.effective_interval().contains_instant(at)
+                || rate
+                    .as_rate()
+                    .is_none_or(|resolved| resolved.unit() != Unit::Hours)
+            {
+                continue;
+            }
+            if code.is_some_and(|current| current != rate.dimension_code()) {
+                ambiguous_code = true;
+                break;
+            }
+            code = Some(rate.dimension_code());
+        }
+        let Some(code) = code.filter(|_| !ambiguous_code) else {
+            continue;
+        };
+        let query = RateQuery {
+            region: index.region(),
+            sku: offer.sku(),
+            dimensions: &dimensions,
+            term_type: "OnDemand",
+            dimension_code: code,
+            currency: Currency::USD,
+            at,
+            tier: 0,
+        };
+        if let Ok(price) = proven_price(observation, index, query) {
+            prices.push(price);
+        }
+    }
+    assess_report(observations, &prices)
 }
 
 /// Ingest an offer file for consumers that do not already own a PriceIndex.
