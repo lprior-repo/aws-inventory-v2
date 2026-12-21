@@ -11,9 +11,12 @@
 use vstd::prelude::*;
 
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
+    #[cfg_attr(flux, flux::variant(CheckId[0]))]
     IdleEksNodeGroup,
+    #[cfg_attr(flux, flux::variant(CheckId[1]))]
     LowRequestedCpu,
 }
 
@@ -28,19 +31,26 @@ impl CheckId {
 }
 
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubjectKind {
+    #[cfg_attr(flux, flux::variant(SubjectKind[0]))]
     EksNodeGroup,
+    #[cfg_attr(flux, flux::variant(SubjectKind[1]))]
     EcsService,
 }
 
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceProvenance {
     /// Node-group utilization measured by CloudWatch.
+    #[cfg_attr(flux, flux::variant(EvidenceProvenance[0]))]
     CloudWatch,
     /// Requested CPU from the ECS task definition plus measured CloudWatch CPU.
+    #[cfg_attr(flux, flux::variant(EvidenceProvenance[1]))]
     TaskDefinitionAndCloudWatch,
+    #[cfg_attr(flux, flux::variant(EvidenceProvenance[2]))]
     Unverified,
 }
 
@@ -49,12 +59,16 @@ pub enum EvidenceProvenance {
 /// no exact monthly offer for either check, and intake never publishes these
 /// scalar rates as savings.
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriceProvenance {
     /// Caller-supplied USD-micros/node-month arithmetic fixture only.
+    #[cfg_attr(flux, flux::variant(PriceProvenance[0]))]
     NodeMonthlyCost,
     /// Caller-supplied USD-micros/CPU-unit-month arithmetic fixture only.
+    #[cfg_attr(flux, flux::variant(PriceProvenance[1]))]
     CpuUnitMonth,
+    #[cfg_attr(flux, flux::variant(PriceProvenance[2]))]
     Unverified,
 }
 
@@ -69,25 +83,59 @@ pub enum PriceProvenance {
 /// binding here. Consumer publication therefore fails closed for priced
 /// classifications.
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
+#[cfg_attr(flux, flux::refined_by(
+    subject_present: bool,
+    subject_code: int,
+    provenance_present: bool,
+    provenance_code: int,
+    price_present: bool,
+    price_code: int,
+    nodes_present: bool,
+    nodes: int,
+    node_cost_present: bool,
+    node_cost: int,
+    utilization_present: bool,
+    utilization: int,
+    requested_present: bool,
+    requested: int,
+    observed_present: bool,
+    observed: int,
+    cpu_rate_present: bool,
+    cpu_rate: int,
+    lookback_present: bool,
+    lookback: int,
+    cleanup_blocked: bool,
+))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersEvidence {
+    #[cfg_attr(flux, flux::field(Option<SubjectKind[subject_code]>[subject_present]))]
     pub subject_kind: Option<SubjectKind>,
+    #[cfg_attr(flux, flux::field(Option<EvidenceProvenance[provenance_code]>[provenance_present]))]
     pub provenance: Option<EvidenceProvenance>,
+    #[cfg_attr(flux, flux::field(Option<PriceProvenance[price_code]>[price_present]))]
     pub price_provenance: Option<PriceProvenance>,
+    #[cfg_attr(flux, flux::field(Option<i128[nodes]>[nodes_present]))]
     pub provisioned_nodes: Option<i128>,
     /// USD micros per node per month.
+    #[cfg_attr(flux, flux::field(Option<i128[node_cost]>[node_cost_present]))]
     pub node_monthly_cost: Option<i128>,
     /// Percent, in 0..=100.
+    #[cfg_attr(flux, flux::field(Option<i128[utilization]>[utilization_present]))]
     pub observed_utilization_pct: Option<i128>,
     /// CPU units requested by the ECS task definition (1,024 units = 1 vCPU).
+    #[cfg_attr(flux, flux::field(Option<i128[requested]>[requested_present]))]
     pub requested_cpu_units: Option<i128>,
     /// CloudWatch AWS/ECS service CPUUtilization Average in basis points of
     /// requested CPU (10,000 = 100%). Values above 10,000 are valid on EC2.
+    #[cfg_attr(flux, flux::field(Option<i128[observed]>[observed_present]))]
     pub observed_avg_cpu_utilization_bp: Option<i128>,
     /// USD micros per ECS CPU unit per month.
+    #[cfg_attr(flux, flux::field(Option<i128[cpu_rate]>[cpu_rate_present]))]
     pub cpu_rate_per_cpu_unit_month: Option<i128>,
     /// Hours in the proven observation interval.
+    #[cfg_attr(flux, flux::field(Option<i128[lookback]>[lookback_present]))]
     pub lookback_hours: Option<i128>,
+    #[cfg_attr(flux, flux::field(bool[cleanup_blocked]))]
     pub cleanup_blocked: bool,
 }
 
@@ -494,6 +542,12 @@ pub fn threshold_classification(savings: i128, threshold: i128) -> Classificatio
     }
 }
 
+#[cfg_attr(flux, flux::sig(fn(savings: i128, threshold: i128, cleanup_blocked: bool) -> Classification[
+    if savings > 0 && savings >= threshold {
+        if cleanup_blocked { 3 } else { 0 }
+    } else { 1 },
+    if savings > 0 && savings >= threshold && cleanup_blocked { 0 } else { savings }
+]))]
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
 #[cfg_attr(any(inventory_verus, verus_only), verus_spec(result => ensures
     match result {
@@ -518,7 +572,57 @@ fn threshold_with_protection(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(check: CheckId, ev: ContainersEvidence, threshold: i128) -> Classification))]
+#[cfg_attr(flux, flux::sig(
+    fn(
+        check: CheckId[@check],
+        ev: ContainersEvidence[
+            @subject_present, @subject_code,
+            @provenance_present, @provenance_code,
+            @price_present, @price_code,
+            @nodes_present, @nodes,
+            @node_cost_present, @node_cost,
+            @utilization_present, @utilization,
+            @requested_present, @requested,
+            @observed_present, @observed,
+            @cpu_rate_present, @cpu_rate,
+            @lookback_present, @lookback,
+            @cleanup_blocked
+        ],
+        threshold: i128
+    ) -> Classification{v:
+        (
+            !lookback_present
+            && (
+                (check == 0 && subject_present && subject_code == 0
+                    && provenance_present && provenance_code == 0)
+                || (check == 1 && subject_present && subject_code == 1
+                    && provenance_present && provenance_code == 1)
+            )
+        ) ==> (v.code == 4 && v.amount == 0)
+        && (
+            (check == 0
+                && subject_present && subject_code == 0
+                && provenance_present && provenance_code == 0
+                && price_present && price_code == 0
+                && lookback_present && lookback >= LOOKBACK_HOURS_MIN
+                && lookback <= LOOKBACK_HOURS_MAX
+                && utilization_present && utilization >= 0 && utilization <= 100
+                && utilization > IDLE_UTILIZATION_PCT_MAX
+                && nodes_present && nodes >= 0
+                && node_cost_present && node_cost >= 0)
+            || (check == 1
+                && subject_present && subject_code == 1
+                && provenance_present && provenance_code == 1
+                && price_present && price_code == 1
+                && lookback_present && lookback >= LOOKBACK_HOURS_MIN
+                && lookback <= LOOKBACK_HOURS_MAX
+                && requested_present && requested >= 0
+                && observed_present && observed >= 0
+                && cpu_rate_present && cpu_rate >= 0
+                && (requested == 0 || observed >= CPU_UTILIZATION_BP_FULL))
+        ) ==> (v.code == 2 && v.amount == 0)
+    }
+))]
 /// Classify one subject against one check.  The postconditions are attached to
 /// this executable function; there is no spec-side copy of its decision tree.
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
@@ -626,6 +730,35 @@ pub fn classify(check: CheckId, ev: ContainersEvidence, threshold: i128) -> Clas
     }
 }
 
+#[cfg_attr(flux, flux::sig(
+    fn(
+        ev: ContainersEvidence[
+            @subject_present, @subject_code,
+            @provenance_present, @provenance_code,
+            @price_present, @price_code,
+            @nodes_present, @nodes,
+            @node_cost_present, @node_cost,
+            @utilization_present, @utilization,
+            @requested_present, @requested,
+            @observed_present, @observed,
+            @cpu_rate_present, @cpu_rate,
+            @lookback_present, @lookback,
+            @cleanup_blocked
+        ],
+        threshold: i128
+    ) -> Classification{v:
+        (subject_present && subject_code == 0
+            && provenance_present && provenance_code == 0
+            && price_present && price_code == 0
+            && lookback_present && lookback >= LOOKBACK_HOURS_MIN
+            && lookback <= LOOKBACK_HOURS_MAX
+            && utilization_present && utilization >= 0 && utilization <= 100
+            && utilization > IDLE_UTILIZATION_PCT_MAX
+            && nodes_present && nodes >= 0
+            && node_cost_present && node_cost >= 0)
+        ==> (v.code == 2 && v.amount == 0)
+    }
+))]
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
 #[cfg_attr(any(inventory_verus, verus_only), verus_spec(result =>
     requires idle_ready(CheckId::IdleEksNodeGroup, ev),
@@ -684,6 +817,35 @@ fn classify_idle(ev: ContainersEvidence, threshold: i128) -> Classification {
     }
 }
 
+#[cfg_attr(flux, flux::sig(
+    fn(
+        ev: ContainersEvidence[
+            @subject_present, @subject_code,
+            @provenance_present, @provenance_code,
+            @price_present, @price_code,
+            @nodes_present, @nodes,
+            @node_cost_present, @node_cost,
+            @utilization_present, @utilization,
+            @requested_present, @requested,
+            @observed_present, @observed,
+            @cpu_rate_present, @cpu_rate,
+            @lookback_present, @lookback,
+            @cleanup_blocked
+        ],
+        threshold: i128
+    ) -> Classification{v:
+        (subject_present && subject_code == 1
+            && provenance_present && provenance_code == 1
+            && price_present && price_code == 1
+            && lookback_present && lookback >= LOOKBACK_HOURS_MIN
+            && lookback <= LOOKBACK_HOURS_MAX
+            && requested_present && requested >= 0
+            && observed_present && observed >= 0
+            && cpu_rate_present && cpu_rate >= 0
+            && (requested == 0 || observed >= CPU_UTILIZATION_BP_FULL))
+        ==> (v.code == 2 && v.amount == 0)
+    }
+))]
 #[cfg_attr(any(inventory_verus, verus_only), verus_verify)]
 #[cfg_attr(any(inventory_verus, verus_only), verus_spec(result =>
     requires low_cpu_ready(CheckId::LowRequestedCpu, ev),
