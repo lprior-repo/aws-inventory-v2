@@ -295,8 +295,8 @@ pub enum AssessmentProjectionError {
     Csv(#[from] SavingsProjectionError),
 }
 
-/// A current stopped finding with positive gross price owns the same subject's
-/// canonical credit, even when the unclaimed observation prices another size.
+/// A current stopped finding owns the same subject's canonical credit only
+/// when its recorded gross basis matches the stopped assessment amount.
 fn has_same_subject_stopped_credit(
     finding: &FindingView<'_>,
     sections: &[SectionView<'_>],
@@ -304,10 +304,14 @@ fn has_same_subject_stopped_credit(
     rule_version: &[u8],
     period: u64,
     check: CheckId,
+    expected_stopped_micros: Option<i128>,
 ) -> bool {
     if check != CheckId::UnclaimedKubernetesDisk {
         return false;
     }
+    let Some(expected_stopped_micros) = expected_stopped_micros else {
+        return false;
+    };
     let Ok(sibling) = current_finding(
         sections,
         section_id,
@@ -318,7 +322,9 @@ fn has_same_subject_stopped_credit(
     ) else {
         return false;
     };
-    recorded_gross_micros(&sibling).is_some()
+    u64::try_from(expected_stopped_micros)
+        .ok()
+        .is_some_and(|micros| recorded_gross_micros(&sibling) == Some(micros))
 }
 
 /// Projects one public assessment through the real finding lookup,
@@ -357,6 +363,10 @@ pub fn project_assessment_csv<'data>(
         rule_version,
         period,
         assessment.check,
+        priced_monthly_micros(classify(
+            CheckId::StoppedInstanceRetention,
+            assessment.evidence,
+        )),
     ) {
         return Ok(encode_savings_csv(view, safe_report, &[])?);
     }
@@ -421,7 +431,19 @@ pub fn project_observations_csv<'data>(
             && assessments.iter().any(|candidate| {
                 candidate.subject_key == assessment.subject_key
                     && candidate.check == CheckId::StoppedInstanceRetention
-                    && priced_monthly_micros(candidate.outcome).is_some()
+                    && priced_monthly_micros(candidate.outcome).is_some_and(|micros| {
+                        current_finding(
+                            view.sections(),
+                            section_id,
+                            rule_version,
+                            candidate.subject_key,
+                            period,
+                            candidate.check,
+                        )
+                        .ok()
+                        .and_then(|finding| recorded_gross_micros(&finding))
+                        == u64::try_from(micros).ok()
+                    })
             });
         if has_canonical_priced_sibling {
             continue;

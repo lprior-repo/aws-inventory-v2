@@ -64,7 +64,10 @@ fn monthly_rate_for_offer(
         }}}}
     });
     if let Some(usage_type) = usage_type {
-        offer["products"][sku]["attributes"]["usagetype"] = json!(usage_type);
+        let products = offer.get_mut("products")?.as_object_mut()?;
+        let product = products.get_mut(sku)?.as_object_mut()?;
+        let attributes = product.get_mut("attributes")?.as_object_mut()?;
+        attributes.insert("usagetype".to_owned(), json!(usage_type));
     }
     let bytes = serde_json::to_vec(&offer).ok()?;
     let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
@@ -333,7 +336,7 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
 }
 
 #[test]
-fn all_supported_volume_api_names_bind_their_capacity_meter() {
+fn all_supported_volume_api_names_bind_their_capacity_meter() -> Result<(), Box<dyn std::error::Error>> {
     for (api_name, api_value) in [
         (VolumeApiName::Gp2, "gp2"),
         (VolumeApiName::Gp3, "gp3"),
@@ -357,7 +360,7 @@ fn all_supported_volume_api_names_bind_their_capacity_meter() {
             api_value,
             Some(&usage_type),
         )
-        .expect("supported EBS capacity meter is admitted");
+        .ok_or("supported EBS capacity meter was rejected")?;
         assert_eq!(rate.volume_api_name(), api_name);
         assert_eq!(
             classify(
@@ -377,6 +380,7 @@ fn all_supported_volume_api_names_bind_their_capacity_meter() {
             }
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -806,7 +810,7 @@ fn rule_table_describes_each_id() {
     assert_eq!(rule(UNCLAIMED).lookback_days, 30);
     assert_eq!(rule(UNCLAIMED).unit, "GiB-month");
     assert_eq!(RULES.len(), 2);
-    assert_eq!(RULES[0].id, STOPPED.as_str());
-    assert_eq!(RULES[1].id, UNCLAIMED.as_str());
-    assert_ne!(RULES[0].id, RULES[1].id);
+    assert_eq!(RULES.first().map(|rule| rule.id), Some(STOPPED.as_str()));
+    assert_eq!(RULES.get(1).map(|rule| rule.id), Some(UNCLAIMED.as_str()));
+    assert_ne!(RULES.first().map(|rule| rule.id), RULES.get(1).map(|rule| rule.id));
 }
