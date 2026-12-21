@@ -100,8 +100,8 @@ proptest::proptest! {
         let mut transit = observation(PolicyId::EmptyTransitGateway);
         transit.attachments = Some(attachments);
         let transit_result = assess(Request::new(transit, None));
-        prop_assert_eq!(transit_result.policy, PolicyId::EmptyTransitGateway);
-        prop_assert_eq!(
+        proptest::prop_assert_eq!(transit_result.policy, PolicyId::EmptyTransitGateway);
+        proptest::prop_assert_eq!(
             transit_result.decision,
             if attachments == 0 { Decision::Match } else { Decision::NoMatch },
         );
@@ -112,13 +112,13 @@ proptest::proptest! {
         samples[VPN_SERIES_DAYS - 1].tunnels_up = i64::from(tunnel_up);
         vpn.series = Some(VpnSeries { samples, present: [true; VPN_SERIES_DAYS] });
         let vpn_result = assess(Request::new(vpn, None));
-        prop_assert_eq!(vpn_result.policy, PolicyId::VpnSustainedIdle);
+        proptest::prop_assert_eq!(vpn_result.policy, PolicyId::VpnSustainedIdle);
         let expected_vpn = if !tunnel_up && traffic <= VPN_IDLE_BYTE_THRESHOLD {
             Decision::Match
         } else {
             Decision::NoMatch
         };
-        prop_assert_eq!(vpn_result.decision, expected_vpn);
+        proptest::prop_assert_eq!(vpn_result.decision, expected_vpn);
 
         let mut second_vpn = observation(PolicyId::VpnSustainedIdle);
         let mut second_samples = second_vpn.series.unwrap().samples;
@@ -129,8 +129,8 @@ proptest::proptest! {
             present: [true; VPN_SERIES_DAYS],
         });
         let second_vpn_result = assess(Request::new(second_vpn, None));
-        prop_assert_eq!(second_vpn_result.policy, PolicyId::VpnSustainedIdle);
-        prop_assert_eq!(
+        proptest::prop_assert_eq!(second_vpn_result.policy, PolicyId::VpnSustainedIdle);
+        proptest::prop_assert_eq!(
             second_vpn_result.decision,
             if !tunnel_up && second_traffic <= VPN_IDLE_BYTE_THRESHOLD {
                 Decision::Match
