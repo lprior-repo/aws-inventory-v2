@@ -39,6 +39,9 @@ macro_rules! wother_codes {
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wother06/flux_core.rs"]
+mod flux_core;
+
 wother_codes! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CheckId {
@@ -129,10 +132,10 @@ pub enum Classification {
 
 /// MQ: zero concurrent connections every day of the lookback.
 pub const LOOKBACK_DAYS: u16 = 30;
-pub const MQ_IDLE_THRESHOLD: i64 = 0;
+pub const MQ_IDLE_THRESHOLD: i64 = flux_core::MQ_IDLE_THRESHOLD;
 /// DocumentDB: CPU utilization at most 1 percent every day of the lookback.
 pub const DOCDB_IDLE_THRESHOLD: i64 = 1;
-pub const DOCDB_IDLE_THRESHOLD_MILLI: i64 = DOCDB_IDLE_THRESHOLD * 1000;
+pub const DOCDB_IDLE_THRESHOLD_MILLI: i64 = flux_core::DOCDB_IDLE_THRESHOLD_MILLI;
 }
 
 #[cfg(inventory_verus)]
@@ -178,6 +181,13 @@ pub open spec fn scope_proven(ev: Evidence) -> bool {
     ev.scope_matches
 }
 
+pub open spec fn idle_measurement_for_id(id: CheckId, value: int) -> bool {
+    match id {
+        CheckId::UnusedMqBroker => value >= 0 && value <= 0,
+        CheckId::IdleDocumentDbCluster => value >= 0 && value <= 1000,
+    }
+}
+
 pub open spec fn classify_spec(id: CheckId, ev: Evidence) -> Classification {
     let rule = rule_for_spec(id);
     if !kinds_match(rule, ev) {
@@ -192,7 +202,7 @@ pub open spec fn classify_spec(id: CheckId, ev: Evidence) -> Classification {
         match ev.max_value {
             None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
             Some(v) if v < 0 => Classification::NotAssessed(NotAssessedReason::InvalidValue),
-            Some(v) if v > rule.idle_threshold_milli => Classification::NotEligible,
+            Some(v) if !idle_measurement_for_id(id, v as int) => Classification::NotEligible,
             Some(_) => Classification::FindingUnpriced,
         }
     }
@@ -201,6 +211,7 @@ pub open spec fn classify_spec(id: CheckId, ev: Evidence) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rule_for_spec(id),))]
+#[cfg_attr(flux, flux::sig(fn(id: CheckId) -> Rule))]
 pub const fn rule_for(id: CheckId) -> Rule {
     match id {
         CheckId::UnusedMqBroker => Rule {
@@ -249,12 +260,23 @@ pub const fn rules() -> &'static [Rule; 2] {
     &RULES
 }
 
-/// The single classify body, compiled by both cargo and Verus; verified equal
-/// to `classify_spec` under `inventory_verus`.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedMqBroker => value == 0,
+    CheckId::IdleDocumentDbCluster => value >= 0 && value <= DOCDB_IDLE_THRESHOLD_MILLI,
+},))]
+fn signal_is_idle_for_check(check: CheckId, value: i64) -> bool {
+    match check {
+        CheckId::UnusedMqBroker => flux_core::mq_signal_is_idle(value),
+        CheckId::IdleDocumentDbCluster => flux_core::docdb_signal_is_idle(value),
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(id, ev),
 ))]
+#[cfg_attr(flux, flux::sig(fn(id: CheckId, ev: Evidence) -> Classification))]
 pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     let rule = rule_for(id);
     if rule.kind != ev.kind {
@@ -272,7 +294,7 @@ pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     match ev.max_value {
         None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
         Some(v) if v < 0 => Classification::NotAssessed(NotAssessedReason::InvalidValue),
-        Some(v) if v > rule.idle_threshold_milli => Classification::NotEligible,
+        Some(v) if !signal_is_idle_for_check(id, v) => Classification::NotEligible,
         Some(_) => Classification::FindingUnpriced,
     }
 }
