@@ -1395,6 +1395,120 @@ fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error
 }
 
 #[test]
+fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let valid = old_manual_p_evidence();
+    let accepted = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&valid),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(accepted.len(), 1);
+    assert_eq!(accepted[0].finding_id(), finding.stable_id());
+    assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
+
+    let mut missing = valid.clone();
+    missing.created_at_epoch_day = Observed::Missing;
+    let rejected = evaluate_pack(std::slice::from_ref(&missing));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(
+        rejected[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+    assert_eq!(rejected[0].evidence.age_days, None);
+    assert_eq!(rejected[0].economic_effect, no_verified_opportunity());
+    assert_eq!(rejected[0].remediation, None);
+    let no_recommendations = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&missing),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(no_recommendations.is_empty());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &no_recommendations)?,
+        SAVINGS_CSV_HEADER
+    );
+
+    let recovered = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&valid),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].finding_id(), finding.stable_id());
+    assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
+    Ok(())
+}
+
+#[test]
+fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
+-> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let at_threshold = old_manual_p_evidence();
+    let threshold_result = evaluate_pack(std::slice::from_ref(&at_threshold));
+    assert_eq!(threshold_result.len(), 1);
+    assert_eq!(threshold_result[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(threshold_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
+    let threshold_recommendation = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&at_threshold),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(threshold_recommendation.len(), 1);
+    assert_eq!(threshold_recommendation[0].finding_id(), finding.stable_id());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &threshold_recommendation)?,
+        expected
+    );
+
+    let below_threshold = rds_evidence(
+        Observed::Known(1),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let below_result = evaluate_pack(std::slice::from_ref(&below_threshold));
+    assert_eq!(below_result.len(), 1);
+    assert_eq!(below_result[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(below_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS - 1));
+    assert_eq!(below_result[0].economic_effect, no_verified_opportunity());
+    let below_recommendation = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&below_threshold),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(below_recommendation.is_empty());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &below_recommendation)?,
+        SAVINGS_CSV_HEADER
+    );
+    Ok(())
+}
+
+#[test]
 fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
 -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
