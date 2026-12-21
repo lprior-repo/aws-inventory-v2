@@ -1271,13 +1271,19 @@ proptest! {
             report_fixture(
                 CheckId::UnderusedIo2Iops,
                 io2.volume_id,
-                AmountBasis::Gross { usd_micros: io2_savings_micros as u64 },
+                AmountBasis::Gross {
+                    usd_micros: u64::try_from(io2_savings_micros)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                },
             )
             .map_err(|error| TestCaseError::fail(error.to_string()))?,
             report_fixture(
                 CheckId::UnmountedProvisionedCapacity,
                 gp3.volume_id,
-                AmountBasis::Gross { usd_micros: gp3_savings_micros as u64 },
+                AmountBasis::Gross {
+                    usd_micros: u64::try_from(gp3_savings_micros)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                },
             )
             .map_err(|error| TestCaseError::fail(error.to_string()))?,
         ];

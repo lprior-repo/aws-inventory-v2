@@ -354,7 +354,8 @@ NoUnverifiedPublication ==
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
     /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 2 => publication = <<800>>)
     /\ (Scenario = "recovery" /\ phase = "ready" /\ call = 3 => publication = <<>>)
-    /\ (Scenario = "conflict" /\ phase = "ready" /\ call = 2 => publication = <<>>)
+    /\ (Scenario = "conflict" /\ phase = "ready" /\ call = 2 => publication = <<11000>>)
+    /\ (Scenario = "conflict" /\ phase = "ready" /\ call = 3 => publication = <<>>)
 
 HappyWitness ==
     /\ Scenario = "happy"

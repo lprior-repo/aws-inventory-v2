@@ -42,7 +42,7 @@ fn indexed_ebs_prices(region: Region) -> Result<PriceIndex, Box<dyn Error>> {
 }
 
 fn scoped_input(volume: VolumeEvidence) -> Result<EbsVolumeInput, Box<dyn Error>> {
-    scoped_input_in(volume, "123456789012", "us-east-1")?
+    scoped_input_in(volume, "123456789012", "us-east-1")
 }
 
 fn scoped_input_in(
