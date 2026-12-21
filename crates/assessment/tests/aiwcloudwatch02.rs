@@ -1308,12 +1308,32 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
+    let eur_query = quote_query(&region, &rate_candidates, Currency::EUR);
+    assert_eq!(
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            &index,
+            eur_query,
+        ),
+        Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
+    );
+    let usd_index = price_index(30_000_000_000, "USD", "GB-Mo")?;
+    assert_eq!(
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            debug_evidence(),
+            &usd_index,
+            eur_query,
+        ),
+        Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
+    );
     let candidate = SavingsCandidate::new(
         bound,
         CheckId::OldDebugRetention,
         debug_evidence(),
         &index,
-        quote_query(&region, &rate_candidates, Currency::EUR),
+        eur_query,
         CleanupSafety::Clear,
     );
     assert_eq!(
@@ -1409,6 +1429,24 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         dimension_code: CW_DIMENSION,
     }];
     let query = quote_query(&region, &rate_candidates, Currency::USD);
+    let crossed_candidate = SavingsCandidate::new(
+        duplicate_view,
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(debug_log(31)),
+        &index,
+        query,
+        CleanupSafety::Clear,
+    );
+    assert_eq!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&crossed_candidate),
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        SAVINGS_CSV_HEADER,
+    );
     let cross_paired = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: duplicate_evidence(),
