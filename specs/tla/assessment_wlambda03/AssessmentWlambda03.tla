@@ -24,14 +24,27 @@ Base(check, allocated, measured, billed, observation, rate, threshold) ==
     [check |-> check, allocated |-> allocated, measured |-> measured,
      billed |-> billed, observation |-> observation, rate |-> rate,
      threshold |-> threshold, subject |-> "lambda-fn",
-     evidence |-> check, period |-> 7, other_allocated |-> 8, other_measured |-> 2,
-     quote |-> "valid", dependency |-> "valid", interval |-> 2592000,
+     evidence |-> check, period |-> 7, binding |-> "bound",
+     binding_identity |-> "evidence-a",
+     kind |-> "function", deployed_age |-> 2592000, protected |-> FALSE,
+     other_allocated |-> 8, other_measured |-> 2,
+     quote |-> "valid",
+     dependency_scope |-> IF check = "low-measured-memory"
+                           THEN "memory-gb-second" ELSE "ephemeral-storage-gb-second",
+     interval |-> 2592000,
      region |-> "us-east-1", currency |-> "USD", unit |-> "Lambda-GB-Second",
      price_scope |-> IF check = "low-measured-memory" THEN "compute" ELSE "ephemeral-storage",
      quote_date |-> "current", counterexample |-> FALSE]
 
 Memory == Base("low-measured-memory", 4, 1, 200, 600, 10000, Threshold)
 MemoryVariant == [Memory EXCEPT !.allocated = 5, !.measured = 1]
+MemoryUnbound == [Memory EXCEPT !.binding = "unbound"]
+MemoryOtherBinding == [Memory EXCEPT !.binding_identity = "evidence-b"]
+MemoryMissingDependency == [Memory EXCEPT !.dependency_scope = "missing"]
+MemoryWrongDependencyScope == [Memory EXCEPT !.dependency_scope = "ephemeral-storage-gb-second"]
+MemoryOtherKind == [Memory EXCEPT !.kind = "other"]
+MemoryRetained == [Memory EXCEPT !.deployed_age = 604799]
+MemoryProtected == [Memory EXCEPT !.protected = TRUE]
 MemoryIrrelevantVariant == [Memory EXCEPT !.other_allocated = 200, !.other_measured = 4]
 Storage == Base("overallocated-ephemeral-storage", 10, 1, 200, 600, 10000, Threshold)
 StorageIrrelevantVariant == [Storage EXCEPT !.other_allocated = 200, !.other_measured = 4]
@@ -48,7 +61,7 @@ WrongRegion == [Memory EXCEPT !.region = "us-west-2"]
 ExpiredQuote == [Memory EXCEPT !.quote = "expired"]
 StaleQuote == [Memory EXCEPT !.quote_date = "stale"]
 AmbiguousStorageQuote == [Storage EXCEPT !.price_scope = "ambiguous"]
-MissingDependency == [Memory EXCEPT !.dependency = "missing"]
+MissingDependency == [Memory EXCEPT !.dependency_scope = "missing"]
 MissingInterval == [Memory EXCEPT !.interval = Missing]
 ShortInterval == [Memory EXCEPT !.interval = 2591999]
 ActiveCounterexample == [Memory EXCEPT !.counterexample = TRUE]
@@ -61,8 +74,10 @@ StorageMissingQuantity == [Storage EXCEPT !.billed = Missing]
 EqualAllocated == [Memory EXCEPT !.measured = 4]
 EqualNoObservation == [EqualAllocated EXCEPT !.observation = 0]
 
-AllInputs == {Memory, MemoryVariant, MemoryIrrelevantVariant, Storage, StorageIrrelevantVariant,
-              StorageBilledVariant, NonDivisible, AtBelow, AtThreshold, AtAbove, NoRate,
+AllInputs == {Memory, MemoryVariant, MemoryUnbound, MemoryMissingDependency, MemoryOtherKind,
+              MemoryRetained, MemoryProtected, MemoryIrrelevantVariant, Storage, StorageIrrelevantVariant,
+              StorageBilledVariant, MemoryOtherBinding, MemoryWrongDependencyScope,
+              NonDivisible, AtBelow, AtThreshold, AtAbove, NoRate,
               NoObservation, MissingQuantity, ZeroQuantity, StorageNoRate, StorageNoObservation,
               StorageMissingQuantity,
               EqualAllocated, EqualNoObservation, WrongUnit, WrongDimension, WrongCurrency, WrongRegion,
@@ -82,7 +97,8 @@ QuoteValid(input) ==
     /\ input.quote = "valid"
     /\ QuoteScopeValid(input)
     /\ input.rate > 0
-    /\ input.dependency = "valid"
+    /\ input.dependency_scope = IF input.check = "low-measured-memory"
+                               THEN "memory-gb-second" ELSE "ephemeral-storage-gb-second"
     /\ input.interval >= 2592000
     /\ input.region = "us-east-1"
     /\ input.currency = "USD"
@@ -102,7 +118,11 @@ Delta(input) ==
         \div (input.allocated * 10000)
 
 Classify(input) ==
-    IF ~RequiredPresent(input) THEN "not-assessed"
+    IF input.kind # "function" THEN "not-eligible"
+    ELSE IF input.protected THEN "not-eligible"
+    ELSE IF input.deployed_age = Missing THEN "not-assessed"
+    ELSE IF input.deployed_age < 604800 THEN "not-eligible"
+    ELSE IF ~RequiredPresent(input) THEN "not-assessed"
     ELSE IF input.counterexample THEN "not-eligible"
     ELSE IF input.measured = input.allocated THEN "not-eligible"
     ELSE IF Delta(input) > 0 /\ Delta(input) >= input.threshold
@@ -112,17 +132,35 @@ Savings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 Result(input) == [classification |-> Classify(input), savings |-> Savings(input), input |-> input]
 NoResult == [classification |-> "not-assessed", savings |-> 0, input |-> MissingQuantity]
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
-PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs}
+PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs} \cup
+                    {<<Savings(i), Savings(j)>> : i \in AllInputs, j \in AllInputs}
 
 SameKey(a, b) == a.input.subject = b.input.subject /\ a.input.check = b.input.check
 SameRelevantEvidence(a, b) ==
+    /\ a.input.subject = b.input.subject
     /\ a.input.check = b.input.check
+    /\ a.input.evidence = b.input.evidence
+    /\ a.input.period = b.input.period
     /\ a.input.billed = b.input.billed
     /\ a.input.observation = b.input.observation
     /\ a.input.rate = b.input.rate
+    /\ a.input.quote = b.input.quote
+    /\ a.input.interval = b.input.interval
+    /\ a.input.region = b.input.region
+    /\ a.input.currency = b.input.currency
+    /\ a.input.unit = b.input.unit
+    /\ a.input.price_scope = b.input.price_scope
+    /\ a.input.quote_date = b.input.quote_date
     /\ a.input.threshold = b.input.threshold
     /\ a.input.allocated = b.input.allocated
     /\ a.input.measured = b.input.measured
+    /\ a.input.binding = b.input.binding
+    /\ a.input.binding_identity = b.input.binding_identity
+    /\ a.input.dependency_scope = b.input.dependency_scope
+    /\ a.input.kind = b.input.kind
+    /\ a.input.deployed_age = b.input.deployed_age
+    /\ a.input.protected = b.input.protected
+    /\ a.input.counterexample = b.input.counterexample
 HasConflict(results, i) ==
     \E j \in 1..Len(results):
         SameKey(results[i], results[j]) /\ ~SameRelevantEvidence(results[i], results[j])
@@ -130,6 +168,7 @@ FirstForKey(results, i) == ~\E j \in 1..(i - 1): SameKey(results[i], results[j])
 Selectable(results, i) ==
     /\ FirstForKey(results, i)
     /\ ~HasConflict(results, i)
+    /\ results[i].input.binding = "bound"
     /\ results[i].classification = "priced"
 RECURSIVE PublicationFrom(_, _)
 PublicationFrom(results, i) ==
@@ -137,7 +176,14 @@ PublicationFrom(results, i) ==
     ELSE IF Selectable(results, i)
          THEN <<results[i].savings>> \o PublicationFrom(results, i + 1)
          ELSE PublicationFrom(results, i + 1)
-PublicationFor(results) == PublicationFrom(results, 1)
+BatchPublication(results) == PublicationFrom(results, 1)
+PublicationFor(results) == BatchPublication(results)
+FreshPublication(input) == PublicationFor(<<Result(input)>>)
+FreshRequests(inputs) == <<FreshPublication(inputs[1]), FreshPublication(inputs[2]), FreshPublication(inputs[3])>>
+FreshRequestSeparation ==
+    /\ BatchPublication(<<Result(Memory), Result(ActiveCounterexample), Result(Memory)>>) = <<>>
+    /\ FreshRequests(<<Memory, ActiveCounterexample, MemoryOtherBinding>>) =
+        << <<150>>, <<>>, <<150>> >>
 
 ConflictSelectionFailsClosed ==
     LET missingFirst == <<Result(NoRate), Result(Memory)>>
@@ -150,6 +196,23 @@ ConflictSelectionFailsClosed ==
         storageIrrelevantReverse == <<Result(StorageIrrelevantVariant), Result(Storage)>>
         storageConflict == <<Result(Storage), Result(StorageBilledVariant)>>
         storageConflictReverse == <<Result(StorageBilledVariant), Result(Storage)>>
+        memoryActiveConflict == <<Result(Memory), Result(ActiveCounterexample)>>
+        memoryActiveConflictReverse == <<Result(ActiveCounterexample), Result(Memory)>>
+        memoryRecovered == <<Result(Memory)>>
+        bindingConflict == <<Result(Memory), Result(MemoryUnbound)>>
+        evidenceBindingConflict == <<Result(Memory), Result(MemoryOtherBinding)>>
+        dependencyConflict == <<Result(Memory), Result(MemoryMissingDependency)>>
+        dependencyScopeConflict == <<Result(Memory), Result(MemoryWrongDependencyScope)>>
+        kindConflict == <<Result(Memory), Result(MemoryOtherKind)>>
+        ageConflict == <<Result(Memory), Result(MemoryRetained)>>
+        protectionConflict == <<Result(Memory), Result(MemoryProtected)>>
+        unboundConflictReverse == <<Result(MemoryUnbound), Result(Memory)>>
+        bindingIdentityConflictReverse == <<Result(MemoryOtherBinding), Result(Memory)>>
+        dependencyConflictReverse == <<Result(MemoryMissingDependency), Result(Memory)>>
+        dependencyScopeConflictReverse == <<Result(MemoryWrongDependencyScope), Result(Memory)>>
+        kindConflictReverse == <<Result(MemoryOtherKind), Result(Memory)>>
+        ageConflictReverse == <<Result(MemoryRetained), Result(Memory)>>
+        protectionConflictReverse == <<Result(MemoryProtected), Result(Memory)>>
     IN /\ PublicationFor(missingFirst) = <<>>
        /\ PublicationFor(validFirst) = <<>>
        /\ PublicationFor(conflictingAmount) = <<>>
@@ -160,6 +223,34 @@ ConflictSelectionFailsClosed ==
        /\ PublicationFor(storageIrrelevantReverse) = <<180>>
        /\ PublicationFor(storageConflict) = <<>>
        /\ PublicationFor(storageConflictReverse) = <<>>
+       /\ PublicationFor(memoryActiveConflict) = <<>>
+       /\ PublicationFor(memoryActiveConflictReverse) = <<>>
+       /\ PublicationFor(memoryRecovered) = <<150>>
+       /\ FreshPublication(Memory) = <<150>>
+       /\ FreshPublication(ActiveCounterexample) = <<>>
+       /\ FreshPublication(MemoryOtherBinding) = <<150>>
+       /\ FreshRequestSeparation
+       /\ PublicationFor(bindingConflict) = <<>>
+       /\ PublicationFor(evidenceBindingConflict) = <<>>
+       /\ PublicationFor(dependencyConflict) = <<>>
+       /\ PublicationFor(dependencyScopeConflict) = <<>>
+       /\ PublicationFor(kindConflict) = <<>>
+       /\ PublicationFor(ageConflict) = <<>>
+       /\ PublicationFor(protectionConflict) = <<>>
+       /\ PublicationFor(unboundConflictReverse) = <<>>
+       /\ PublicationFor(bindingIdentityConflictReverse) = <<>>
+       /\ PublicationFor(dependencyConflictReverse) = <<>>
+       /\ PublicationFor(dependencyScopeConflictReverse) = <<>>
+       /\ PublicationFor(kindConflictReverse) = <<>>
+       /\ PublicationFor(ageConflictReverse) = <<>>
+       /\ PublicationFor(protectionConflictReverse) = <<>>
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryUnbound))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryOtherBinding))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryMissingDependency))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryWrongDependencyScope))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryOtherKind))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryRetained))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryProtected))
        /\ PublicationFor(<<Result(Memory), Result(Memory)>>) = <<150>>
        /\ PublicationFor(<<Result(Memory)>>) = <<150>>
 
@@ -213,13 +304,18 @@ TypeOK ==
         /\ input.threshold = Threshold
         /\ input.subject = "lambda-fn"
         /\ input.period = 7
+        /\ input.binding \in {"bound", "unbound"}
+        /\ input.kind \in {"function", "other"}
+        /\ input.deployed_age \in {Missing, 604799, 604800, 2592000}
+        /\ input.protected \in BOOLEAN
         /\ input.quote \in QuoteDomain
         /\ input.region \in {"us-east-1", "us-west-2"}
         /\ input.currency \in {"USD", "EUR"}
         /\ input.unit \in {"Lambda-GB-Second", "Requests"}
         /\ input.price_scope \in {"compute", "ephemeral-storage", "ambiguous"}
         /\ input.quote_date \in {"current", "stale"}
-        /\ input.dependency \in {"valid", "missing"}
+        /\ input.dependency_scope \in {"memory-gb-second", "ephemeral-storage-gb-second", "missing"}
+        /\ input.binding_identity \in {"evidence-a", "evidence-b"}
         /\ input.interval \in {Missing, 2591999, 2592000}
         /\ input.counterexample \in BOOLEAN
 
@@ -291,7 +387,9 @@ CheckIdsAreIsolated ==
     /\ Savings(StorageMissingQuantity) = 0
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
-            (RequiredPresent(input) /\ ~input.counterexample
+            (input.kind = "function" /\ ~input.protected
+                /\ input.deployed_age # Missing /\ input.deployed_age >= 604800
+                /\ RequiredPresent(input) /\ ~input.counterexample
                 /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
 
 ThresholdEitherSide ==
@@ -303,7 +401,9 @@ ThresholdEitherSide ==
     /\ Delta(AtAbove) = Threshold + 1 /\ Classify(AtAbove) = "priced"
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
-            (RequiredPresent(input) /\ ~input.counterexample
+            (input.kind = "function" /\ ~input.protected
+                /\ input.deployed_age # Missing /\ input.deployed_age >= 604800
+                /\ RequiredPresent(input) /\ ~input.counterexample
                 /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
     /\ ProvenanceAndRecoveryFailClosed
 
@@ -343,6 +443,8 @@ ProvenanceAndRecoveryFailClosed ==
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ PublicationFor(<<Result(Memory), Result(ActiveCounterexample)>>) = <<>>
+    /\ PublicationFor(<<Result(ActiveCounterexample), Result(Memory)>>) = <<>>
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 HappyWitness ==

@@ -25,7 +25,10 @@ use crate::prices::{
     rate::{RateQuery, resolve_rate},
 };
 #[cfg(not(inventory_verus))]
-use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+use crate::report::csv::savings::{
+    BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv,
+};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::{Region, ResourceKey};
 #[cfg(inventory_verus)]
@@ -1141,6 +1144,19 @@ fn format_priced_amount(micros: i128) -> String {
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Debug, thiserror::Error)]
+pub enum LambdaReportError {
+    #[error("Lambda savings input could not be validated: {0}")]
+    Input(#[from] SavingsInputError),
+    #[error("Lambda savings report could not be encoded: {0}")]
+    Projection(#[from] SavingsProjectionError),
+    #[error("unable to allocate Lambda savings report inputs")]
+    Allocation,
+    #[error("Lambda savings report exceeds the supported recommendation limit")]
+    TooManyRecommendations,
+}
+
+#[cfg(not(inventory_verus))]
 fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, SavingsInputError> {
     match outcome {
         Classification::Priced { monthly_savings } if monthly_savings <= 0 => {
@@ -1223,6 +1239,47 @@ where
         return Ok(None);
     }
     SavingsRecommendationInput::new(expected_finding, amount, currency, billing_period).map(Some)
+}
+
+/// Build the existing savings CSV from finding-bound, authentic Lambda results.
+/// No finding or savings claim is synthesized when the assessment has no
+/// matching current observation; report-projection failures are preserved.
+#[cfg(not(inventory_verus))]
+pub fn savings_csv(
+    view: &AssessmentView<'_>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'_>,
+    assessment: &LambdaAssessment,
+    currency: &str,
+    billing_period: BillingPeriod,
+) -> Result<String, LambdaReportError> {
+    let recommendations = recommendations(view, assessment);
+    if recommendations.len() > crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(LambdaReportError::TooManyRecommendations);
+    }
+    let mut amounts = Vec::new();
+    amounts
+        .try_reserve_exact(recommendations.len())
+        .map_err(|_| LambdaReportError::Allocation)?;
+    for recommendation in &recommendations {
+        amounts.push(priced_amount_text(recommendation));
+    }
+    let mut inputs = Vec::new();
+    inputs
+        .try_reserve_exact(recommendations.len())
+        .map_err(|_| LambdaReportError::Allocation)?;
+    for (recommendation, amount) in recommendations.iter().zip(&amounts) {
+        if let Some(input) = savings_input(
+            view,
+            assessment,
+            recommendation,
+            amount.as_deref(),
+            currency,
+            billing_period,
+        )? {
+            inputs.push(input);
+        }
+    }
+    encode_savings_csv(view, safe_report, &inputs).map_err(Into::into)
 }
 
 #[cfg(test)]

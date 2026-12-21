@@ -829,13 +829,15 @@ fn active_counterexample_suppresses_current_quote_and_later_input_recovers() {
                 active.evidence.measured_storage_mb = Some(8);
             }
         }
-        let rejected = assess_lambda([valid, active]);
-        assert_eq!(
-            sole(&rejected).classification(),
-            Classification::NotEligible
-        );
-        assert_eq!(rejected.publication().count(), 0);
-        assert_eq!(rejected.recommendations().count(), 0);
+        for rows in [[valid.clone(), active.clone()], [active, valid]] {
+            let rejected = assess_lambda(rows);
+            assert_eq!(
+                sole(&rejected).classification(),
+                Classification::NotEligible
+            );
+            assert_eq!(rejected.publication().count(), 0);
+            assert_eq!(rejected.recommendations().count(), 0);
+        }
 
         let recovered = assess_lambda([deployed_input("fn-counterexample-recovery", check)]);
         assert_eq!(sole(&recovered).monthly_savings(), Some(150));
@@ -1282,7 +1284,7 @@ mod consumer {
         AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
         ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
     };
-    use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv};
+    use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -1435,30 +1437,9 @@ mod consumer {
             Some(150)
         );
 
-        let savings = [
-            savings_input(
-                &view,
-                &assessment,
-                &recommendations[0],
-                Some("0.000150"),
-                "USD",
-                BillingPeriod::Monthly,
-            )
-            .expect("memory projection")
-            .expect("priced memory row"),
-            savings_input(
-                &view,
-                &assessment,
-                &recommendations[1],
-                Some("0.000150"),
-                "USD",
-                BillingPeriod::Monthly,
-            )
-            .expect("storage projection")
-            .expect("priced storage row"),
-        ];
         let safe = safe_report(&view);
-        let csv = encode_savings_csv(&view, &safe, &savings).expect("savings CSV");
+        let csv = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
+            .expect("production savings CSV");
         assert_eq!(
             csv.matches("123456789012,0.000150,USD,monthly,known")
                 .count(),

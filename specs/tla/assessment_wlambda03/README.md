@@ -27,8 +27,9 @@ asserts `NotReached{Happy,Failure,Edge}` (corresponding to the scenario witness)
 and must produce its named witness counterexample. Root Verus proof imports the
 production `wlambda03.rs` module and witnesses call executable `classify`.
 No Verus or TLC results are claimed here; director must run proof and six TLC
-configs before freeze. Shared consumer/report integration remains unimplemented; only
-waste-module registration for both stable check IDs is provided. The currently visible AWS Price List `IndexedRate` exposes `description` but not typed
+configs before freeze. The public policy module can now build the existing savings CSV
+from current finding-bound recommendations; no shared orchestrator calls this path yet.
+The currently visible AWS Price List `IndexedRate` exposes `description` but not typed
 `operation` or `usageType` metadata. Quote authorization therefore uses exact
 whole-word description qualifiers: compute without ephemeral/storage for memory;
 ephemeral plus storage without compute for storage. A shared Lambda SKU/rate
