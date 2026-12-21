@@ -261,16 +261,7 @@ impl Assessment {
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
-}
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PriceComponent {
-    NotApplicable,
-    Unpriced(UnknownReason),
-}
-
-impl Assessment {
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn price_component(&self) -> PriceComponent {
         match self.check_id {
@@ -300,6 +291,13 @@ impl Assessment {
             },
         }
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceComponent {
+    NotApplicable,
+    Unpriced(UnknownReason),
 }
 
 /// Result of classification bound to the exact finding that can enter the CSV

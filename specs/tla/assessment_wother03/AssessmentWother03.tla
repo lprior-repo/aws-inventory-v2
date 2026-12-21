@@ -160,6 +160,7 @@ ReachedWrongBinding ==
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ ~binding /\ interval /\ scope
   /\ outcome = "unknown" /\ reason = "wrong_binding"
+NotReachedFsxBoundary == ~ReachedFsxBoundary
 NotReachedKinesisHappy == ~ReachedKinesisHappy
 NotReachedIncompleteInterval == ~ReachedIncompleteInterval
 NotReachedIncompleteScope == ~ReachedIncompleteScope

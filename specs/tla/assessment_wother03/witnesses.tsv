@@ -1,3 +1,4 @@
+AssessmentWother03.fsx-boundary.expect-violation.cfg	12	Invariant NotReachedFsxBoundary is violated.
 AssessmentWother03.happy.expect-violation.cfg	12	Invariant NotReachedKinesisHappy is violated.
 AssessmentWother03.failure.expect-violation.cfg	12	Invariant NotReachedIncompleteScope is violated.
 AssessmentWother03.edge.expect-violation.cfg	12	Invariant NotReachedActiveCounterexample is violated.

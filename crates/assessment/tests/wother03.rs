@@ -1349,13 +1349,20 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     let kinesis_capture = kinesis_assessed
         .first()
         .ok_or("missing Kinesis assessment")?;
-    ensure!(matches!(
+    ensure_eq!(
         fsx_capture.assessment().outcome(),
         Outcome::Observed {
             id: CheckId::FsxStaleCapacity,
-            ..
+            signal: Signal::FsxCapacityUnderused {
+                free_bytes: 96 * 1_073_741_824,
+                capacity_bytes: 100 * 1_073_741_824,
+            },
         }
-    ));
+    );
+    ensure_eq!(
+        fsx_capture.assessment().price_component(),
+        inventory_assessment::waste::wother03::PriceComponent::NotApplicable
+    );
     ensure!(matches!(
         kinesis_capture.assessment().outcome(),
         Outcome::Observed {
@@ -1368,6 +1375,25 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     ensure_eq!(
         fsx_projection.assessment().outcome(),
         fsx_capture.assessment().outcome()
+    );
+    ensure_eq!(
+        fsx_projection.assessment().price_component(),
+        inventory_assessment::waste::wother03::PriceComponent::NotApplicable
+    );
+    let fsx_safe = share_view(
+        fsx_batch.view(),
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )?;
+    let fsx_csv = encode_current_savings_csv(
+        fsx_batch.view(),
+        &fsx_safe,
+        &[fsx_projection],
+        CurrencyCode::new("USD")?,
+        BillingPeriod::Monthly,
+    )?;
+    ensure_eq!(
+        fsx_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     let accepted_projections = [savings_projection(
         &accepted_view,

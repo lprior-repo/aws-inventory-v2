@@ -20,14 +20,17 @@ fingerprinting and comparisons type-correct.
 
 `crates/assessment/src/waste/wother03.rs` includes
 `crates/assessment/src/waste/wother03/core.rs`. The production FSx and Kinesis
-classifiers call `free_capacity_at_least_ninety_percent` and
-`kinesis_empty_signal` from that file. The standalone Verus artifact imports the
-same file with `#[path]`; it does not contain a copied or stub decision
-implementation.
+classifiers are intended to call `free_capacity_at_least_ninety_percent` and
+`kinesis_empty_signal` from that file. The standalone Verus artifact imports
+the same file with `#[path]`; it does not contain a copied or stub decision
+implementation. However, the harness imports only those helpers, not the
+production classifier functions or their callers.
 
-The TLA `Classifier` branches correspond to the production `classify_fsx` and
-`classify_kinesis` gates. The model abstracts the surrounding evidence and
-report types, exact CloudWatch byte sources, price lookup, and CSV projection.
+The TLA `Classifier` branches are an abstract policy model matching the
+intended gates in production `classify_fsx` and `classify_kinesis`; TLC does not
+verify either Rust classifier or the path that supplies its inputs. The model
+abstracts the surrounding evidence and report types, exact CloudWatch byte
+sources, price lookup, and CSV projection.
 The production capture boundary requires each metric's exact fixed 30-day
 interval, and publishes an `AssessmentBatch` only after preparing captures,
 building the view, and binding results to the published finding ranks. A failed
@@ -105,11 +108,11 @@ verus --no-cheating --cfg inventory_verus \
   specs/tla/assessment_wother03/wother03_verus.rs
 ```
 
-Final result: `verification results:: 5 verified, 0 errors` (exit 0). The
-artifact verifies the two extracted production pure functions and executable
-boundary witnesses for FSx and Kinesis. It does not verify the complete
-classifier, evidence adapters, pricing, report generation, AWS behavior, or
-native end-to-end tests. No Kani evidence is claimed.
+The proof harness imports only `core.rs`, not the production classifier
+functions. Therefore its pure-helper witness results do not establish that
+production `classify_fsx` or `classify_kinesis` call those helpers correctly.
+The harness does not verify evidence adapters, pricing, report generation,
+AWS behavior, or native end-to-end tests. No Kani evidence is claimed.
 
 The assigned source scan found no `assume`, `admit`, `external_body`,
 `assume_specification`, axiom, or `cfg(verus_only)` trust escape. The remaining
