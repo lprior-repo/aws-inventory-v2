@@ -84,67 +84,27 @@ pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     capacity_gib.checked_mul(1_073_741_824)
 }
 
-/// Raw FSx protection gate. Presence and value are separate so Flux does not
-/// need to reflect a Boolean payload constructor inside standard `Option`.
-#[cfg_attr(flux, flux::sig(fn(protected_present: bool, protected: bool) -> bool[
-    !protected_present || !protected
-]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (!protected_present || !protected),
-))]
-pub(crate) fn fsx_protection_allows_evaluation_kernel(
-    protected_present: bool,
-    protected: bool,
-) -> bool {
-    !protected_present || !protected
-}
-
 /// Preserve the three-way protection evidence distinction for the FSx classifier.
+#[cfg_attr(flux, flux::sig(fn(
+    protected: Option<bool[@protected]>[@protected_present]
+) -> bool[!protected_present || !protected]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (protected != Some(true)),
 ))]
 pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
-    let (protected_present, protected_value) = match protected {
-        Some(value) => (true, value),
-        None => (false, false),
-    };
-    fsx_protection_allows_evaluation_kernel(protected_present, protected_value)
-}
-
-/// Raw FSx required-field extraction with explicit protection evidence.
-#[cfg_attr(flux, flux::sig(fn(
-    capacity_gib: Option<u64>[@capacity_present],
-    minimum_free_bytes: Option<u64>[@free_present],
-    protected_present: bool,
-    protected: bool
-) -> Option<(u64, u64)>[capacity_present && free_present && protected_present && !protected]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match (capacity_gib, minimum_free_bytes, protected_present, protected) {
-        (Some(capacity), Some(free), true, false) => Some((capacity, free)),
-        _ => None,
-    },
-))]
-pub(crate) fn fsx_required_fields_kernel(
-    capacity_gib: Option<u64>,
-    minimum_free_bytes: Option<u64>,
-    protected_present: bool,
-    protected: bool,
-) -> Option<(u64, u64)> {
-    match (
-        capacity_gib,
-        minimum_free_bytes,
-        protected_present,
-        protected,
-    ) {
-        (Some(capacity), Some(free), true, false) => Some((capacity, free)),
-        _ => None,
+    match protected {
+        Some(value) => !value,
+        None => true,
     }
 }
 
 /// Extract capacity only when its evidence is complete and deletion is allowed.
+#[cfg_attr(flux, flux::sig(fn(
+    capacity_gib: Option<u64>[@capacity_present],
+    minimum_free_bytes: Option<u64>[@free_present],
+    protected: Option<bool[@protected]>[@protected_present]
+) -> Option<(u64, u64)>[capacity_present && free_present && protected_present && !protected]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == match (capacity_gib, minimum_free_bytes, protected) {
@@ -157,16 +117,10 @@ pub fn fsx_required_fields(
     minimum_free_bytes: Option<u64>,
     protected: Option<bool>,
 ) -> Option<(u64, u64)> {
-    let (protected_present, protected_value) = match protected {
-        Some(value) => (true, value),
-        None => (false, false),
-    };
-    fsx_required_fields_kernel(
-        capacity_gib,
-        minimum_free_bytes,
-        protected_present,
-        protected_value,
-    )
+    match (capacity_gib, minimum_free_bytes, protected) {
+        (Some(capacity), Some(free), Some(false)) => Some((capacity, free)),
+        _ => None,
+    }
 }
 
 /// The exact invalid-quantity predicate used by FSx classification.
@@ -256,5 +210,29 @@ pub fn kinesis_shard_count(mode: StreamMode, shard_count: Option<u64>) -> Option
         (StreamMode::Provisioned, Some(shards)) => Some(shards),
         (StreamMode::Provisioned, None) => None,
         (StreamMode::OnDemand, _) => Some(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fsx_protection_allows_evaluation, fsx_required_fields};
+
+    #[test]
+    fn fsx_protection_projection_distinguishes_all_three_states() {
+        assert!(fsx_protection_allows_evaluation(None));
+        assert!(fsx_protection_allows_evaluation(Some(false)));
+        assert!(!fsx_protection_allows_evaluation(Some(true)));
+    }
+
+    #[test]
+    fn fsx_required_fields_preserves_complete_unprotected_projection() {
+        assert_eq!(
+            fsx_required_fields(Some(1), Some(90), Some(false)),
+            Some((1, 90))
+        );
+        assert_eq!(fsx_required_fields(None, Some(90), Some(false)), None);
+        assert_eq!(fsx_required_fields(Some(1), None, Some(false)), None);
+        assert_eq!(fsx_required_fields(Some(1), Some(90), None), None);
+        assert_eq!(fsx_required_fields(Some(1), Some(90), Some(true)), None);
     }
 }

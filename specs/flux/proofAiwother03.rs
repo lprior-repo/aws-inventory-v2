@@ -19,17 +19,29 @@ fn fsx_conversion_rejects_above_domain(capacity: u64) -> bool {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(protected_present: bool, protected: bool) -> bool[
-    protected_present && !protected
-]))]
-fn fsx_only_explicitly_unprotected_evidence_is_admitted(
-    protected_present: bool,
-    protected: bool,
-) -> bool {
-    match production::fsx_required_fields_kernel(Some(1), Some(90), protected_present, protected) {
+#[cfg_attr(flux, flux::sig(fn(
+    protected: Option<bool[@protected]>[@protected_present]
+) -> bool[protected_present && !protected]))]
+fn fsx_only_explicitly_unprotected_evidence_is_admitted(protected: Option<bool>) -> bool {
+    match production::fsx_required_fields(Some(1), Some(90), protected) {
         Some(_) => true,
         None => false,
     }
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn fsx_explicitly_unprotected_filesystem_is_allowed() -> bool {
+    production::fsx_protection_allows_evaluation(Some(false))
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn fsx_missing_protection_allows_field_recovery() -> bool {
+    production::fsx_protection_allows_evaluation(None)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn fsx_protected_filesystem_is_rejected_by_public_gate() -> bool {
+    production::fsx_protection_allows_evaluation(Some(true))
 }
 
 #[cfg_attr(flux, flux::sig(fn(interval: bool, dependencies: bool) -> bool[interval && dependencies]))]
@@ -107,7 +119,7 @@ fn fsx_free_above_capacity_is_invalid() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn fsx_complete_required_fields_are_present() -> bool {
-    match production::fsx_required_fields_kernel(Some(1), Some(90), true, false) {
+    match production::fsx_required_fields(Some(1), Some(90), Some(false)) {
         Some(_) => true,
         None => false,
     }
@@ -115,7 +127,7 @@ fn fsx_complete_required_fields_are_present() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn fsx_missing_capacity_is_rejected() -> bool {
-    match production::fsx_required_fields_kernel(None, Some(90), true, false) {
+    match production::fsx_required_fields(None, Some(90), Some(false)) {
         Some(_) => false,
         None => true,
     }
@@ -123,7 +135,7 @@ fn fsx_missing_capacity_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn fsx_missing_free_bytes_is_rejected() -> bool {
-    match production::fsx_required_fields_kernel(Some(1), None, true, false) {
+    match production::fsx_required_fields(Some(1), None, Some(false)) {
         Some(_) => false,
         None => true,
     }
@@ -131,7 +143,7 @@ fn fsx_missing_free_bytes_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn fsx_missing_protection_is_rejected() -> bool {
-    match production::fsx_required_fields_kernel(Some(1), Some(90), false, false) {
+    match production::fsx_required_fields(Some(1), Some(90), None) {
         Some(_) => false,
         None => true,
     }
@@ -139,7 +151,7 @@ fn fsx_missing_protection_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn fsx_protected_filesystem_is_not_admitted() -> bool {
-    match production::fsx_required_fields_kernel(Some(1), Some(90), true, true) {
+    match production::fsx_required_fields(Some(1), Some(90), Some(true)) {
         Some(_) => false,
         None => true,
     }
