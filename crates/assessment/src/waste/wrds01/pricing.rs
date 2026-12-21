@@ -1,4 +1,3 @@
-//! Exact AWS Price List resolution for RDS instance-month rates.
 use super::RdsRates;
 use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity, price_quantity};
 use crate::prices::rate::{RateQuery, resolve_rate};
@@ -32,9 +31,6 @@ pub enum RdsPriceError {
 }
 
 impl RdsRates {
-    /// Resolve the exact current regional RDS offer and bind it to one resource.
-    /// The index must be the caller's current AWS Price List index; `at` is the
-    /// assessment instant, and SKU plus dimensions are exact index selectors.
     pub fn from_price_index(
         index: &crate::prices::p02::PriceIndex,
         resource: &ResourceKey,
@@ -150,7 +146,6 @@ impl RdsRates {
         })
     }
 
-    /// Missing price evidence; no scalar is available to make a savings claim.
     pub const fn unresolved() -> Self {
         Self {
             rate_per_unit: None,
@@ -181,7 +176,6 @@ impl RdsRates {
             && authority.index_sha256.iter().any(|byte| *byte != 0)
     }
 
-    /// Exact AWS Price List provenance carried by this rate, if resolved.
     pub fn authority(&self) -> Option<&RdsPriceAuthority> {
         self.authority.as_ref()
     }

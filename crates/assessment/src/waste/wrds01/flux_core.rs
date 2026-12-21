@@ -1,6 +1,3 @@
-//! Small scalar decision kernels shared with the RDS production classifier and Flux.
-//! Observation conversion and price authority stay at their existing boundaries.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
