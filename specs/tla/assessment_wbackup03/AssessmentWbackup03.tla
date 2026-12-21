@@ -58,6 +58,8 @@ End == 20000
 AmiP == AmiInput(End - ThresholdAmi, DefaultWindowStart, End, TRUE, TRUE, "unprotected", "ami-T1")
 AmiAt89 == AmiInput(End - ThresholdAmi + 1, DefaultWindowStart, End, TRUE, TRUE, "unprotected", "ami-T2")
 AmiEmpty == AmiInput(DayMissing, DefaultWindowStart, End, TRUE, FALSE, "unprotected", "ami-T3")
+AmiEmptyMissingCompleteness == AmiInput(DayMissing, DefaultWindowStart, End, FlagMissing, FALSE, "unprotected", "ami-T18")
+AmiEmptyPartialCompleteness == AmiInput(DayMissing, DefaultWindowStart, End, FALSE, FALSE, "unprotected", "ami-T19")
 AmiProtected == AmiInput(End - ThresholdAmi - 1, DefaultWindowStart, End, TRUE, TRUE, "legal-hold", "ami-T4")
 AmiNoDay == AmiInput(DayMissing, DefaultWindowStart, End, TRUE, TRUE, "unprotected", "ami-T5")
 AmiNoEnd == AmiInput(End - ThresholdAmi, DefaultWindowStart, EndMissing, TRUE, TRUE, "unprotected", "ami-T6")
@@ -87,7 +89,8 @@ DupShort == DupInput(End - PlanLookbackDays + 1, End, TRUE, TRUE, TRUE, 2, "unpr
 
 AllInputs == {AmiP, AmiAt89, AmiEmpty, AmiProtected, AmiNoDay, AmiNoEnd, AmiNoProt,
               AmiConflict, DupConflict,
-              AmiPartialChain, AmiMissingChain, AmiMissingNonempty, AmiInWindow, AmiAtLookback, AmiAfterWindow, AmiNoStart,
+              AmiPartialChain, AmiMissingChain, AmiMissingNonempty, AmiEmptyMissingCompleteness,
+              AmiEmptyPartialCompleteness, AmiInWindow, AmiAtLookback, AmiAfterWindow, AmiNoStart,
               AmiNoChainComplete, AmiNoChainEntries, AmiNoSnapshot,
               DupP, DupAt1, DupProtected, DupNoCount, DupZeroCount, DupNoSched,
               DupPartialEntries, DupPartialSchedules, DupMissingEntries, DupMissingSchedules, DupMissingPair,
@@ -124,10 +127,12 @@ AmiClassify(input) ==
               THEN "not-assessed-deps"
               ELSE IF input.chain_complete = FlagMissing \/ input.chain_nonempty = FlagMissing
                    THEN "not-assessed"
-                   ELSE IF input.chain_complete = FALSE
-                        THEN "not-assessed-deps"
-                        ELSE IF input.chain_nonempty = FALSE
-                             THEN IF input.prot # "unprotected"
+              ELSE IF input.chain_complete = FALSE
+                   THEN "not-assessed-deps"
+                   ELSE IF input.chain_nonempty = FALSE
+                        THEN IF input.chain_complete # TRUE
+                             THEN "not-assessed"
+                             ELSE IF input.prot # "unprotected"
                                   THEN IF input.prot = ProtMissing
                                        THEN "not-assessed"
                                        ELSE "exclusion-protected"
@@ -576,7 +581,16 @@ IsolatesCheck ==
              /\ input.start <= input.end /\ input.end - input.start >= PlanLookbackDays
              /\ input.entries /\ input.schedules /\ ~input.sched)))
     /\ AmiEmpty.chain_nonempty = FALSE
+    /\ AmiEmpty.chain_complete = TRUE
     /\ Classify(AmiEmpty) = "waste"
+    /\ Classify(AmiEmptyMissingCompleteness) = "not-assessed"
+    /\ Classify(AmiEmptyPartialCompleteness) = "not-assessed-deps"
+    /\ Savings(AmiEmptyMissingCompleteness) = 0
+    /\ Savings(AmiEmptyPartialCompleteness) = 0
+    /\ Effect(AmiEmptyMissingCompleteness) = "NoEconomicClaim(NoVerifiedOpportunity)"
+    /\ Effect(AmiEmptyPartialCompleteness) = "NoEconomicClaim(NoVerifiedOpportunity)"
+    /\ Remedy(AmiEmptyMissingCompleteness) = "none"
+    /\ Remedy(AmiEmptyPartialCompleteness) = "none"
     /\ DupClassify(DupShort) = "not-assessed-deps"
 
 HistoryMatchesCalls ==

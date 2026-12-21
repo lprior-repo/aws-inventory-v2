@@ -469,6 +469,28 @@ fn stale_ami_empty_chain_wastes_at_window_age() {
     assert!(!result.evidence.newest_snapshot_present);
     assert_eq!(result.evidence.newest_age_days, Some(684));
 
+    let mut incomplete = ev.clone();
+    incomplete.chain_complete = Observed::Missing;
+    let result = evaluate_wbackup03(&incomplete);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::ChainCompleteness
+        ))
+    ));
+    assert!(!result.evidence.newest_snapshot_present);
+    assert_eq!(result.evidence.newest_age_days, None);
+
+    let mut partial = ev.clone();
+    partial.chain_complete = Observed::Known(false);
+    let result = evaluate_wbackup03(&partial);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage { .. })
+    ));
+    assert!(!result.evidence.newest_snapshot_present);
+    assert_eq!(result.evidence.newest_age_days, None);
+
     // A stale newest-day override cannot fabricate presence or reset chain age.
     let mut overridden = ev;
     overridden.newest_snapshot_epoch_day = Observed::Known(20_000);

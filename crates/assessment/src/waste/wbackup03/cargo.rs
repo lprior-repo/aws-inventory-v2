@@ -588,11 +588,11 @@ mod native {
 
     fn snapshot_summary(ev: &Wbackup03Evidence) -> (bool, Option<i64>) {
         if matches!(ev.chain_nonempty, Observed::Known(false)) {
-            // Absence stays absence; only the observed lookback supplies chain age.
-            return (
-                false,
-                age_days_i64(ev.window_start_epoch_day, ev.window_end_epoch_day),
-            );
+            // Empty-chain age is meaningful only after a complete policy lookback.
+            let age = age_days_i64(ev.window_start_epoch_day, ev.window_end_epoch_day);
+            let sufficiently_covered = matches!(ev.chain_complete, Observed::Known(true))
+                && age.is_some_and(|days| days >= STALE_AMI_AGE_DAYS);
+            return (false, sufficiently_covered.then_some(age).flatten());
         }
         (
             matches!(ev.newest_snapshot_epoch_day, Observed::Known(_)),
