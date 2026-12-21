@@ -17,7 +17,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother07::{
     CheckId, Classification, DependencyStatus, EvidenceProvenanceInput, Exclusion,
     NotAssessedReason, OtherEvidence, RecommendationError, ResourceKind,
-    batch_recommendation_inputs, prepare_subject,
+    batch_recommendation_inputs, consume_batch, prepare_subject,
 };
 use inventory_assessment::waste::wother07::{assessment_view, recommendation_input};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -52,6 +52,16 @@ fn provenance(source: &'static [u8]) -> EvidenceProvenanceInput<'static> {
     }
 }
 
+fn provenance_for_region(
+    provenance: EvidenceProvenanceInput<'static>,
+    reference_byte: u8,
+) -> EvidenceProvenanceInput<'static> {
+    EvidenceProvenanceInput {
+        reference: EvidenceReference::from_bytes([reference_byte; 32]),
+        ..provenance
+    }
+}
+
 struct PublicCase {
     check: CheckId,
     evidence: OtherEvidence,
@@ -66,6 +76,7 @@ fn cases() -> Result<[PublicCase; 2], Box<dyn Error>> {
             evidence: OtherEvidence {
                 subject_id: 7_001,
                 region_id: 1,
+                inventory_key: Some(key("AWS::MemoryDB::Cluster", "memorydb-idle")?),
                 kind: ResourceKind::MemoryDbCluster,
                 observed_signal: Some(0),
                 lookback_days: Some(14),
@@ -81,6 +92,7 @@ fn cases() -> Result<[PublicCase; 2], Box<dyn Error>> {
             evidence: OtherEvidence {
                 subject_id: 9_002,
                 region_id: 1,
+                inventory_key: Some(key("AWS::Route53::HealthCheck", "healthcheck-unused")?),
                 kind: ResourceKind::Route53HealthCheck,
                 observed_signal: Some(0),
                 lookback_days: Some(7),
@@ -92,6 +104,92 @@ fn cases() -> Result<[PublicCase; 2], Box<dyn Error>> {
             provenance: provenance(b"route53://ListHealthChecks"),
         },
     ])
+}
+
+#[test]
+fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity()
+-> Result<(), Box<dyn Error>> {
+    let mut examples = cases()?;
+    for case in &examples {
+        let wrong_key = key(case.key.kind.as_str(), "different-resource-id")?;
+        assert_eq!(
+            prepare_subject(case.check, &case.evidence, &wrong_key, case.provenance),
+            Err(RecommendationError::InventoryBindingMismatch)
+        );
+        let wrong_check = match case.check {
+            CheckId::IdleMemoryDbCluster => CheckId::UnusedRoute53HealthCheck,
+            CheckId::UnusedRoute53HealthCheck => CheckId::IdleMemoryDbCluster,
+        };
+        assert_eq!(
+            prepare_subject(wrong_check, &case.evidence, &case.key, case.provenance),
+            Err(RecommendationError::KindMismatch)
+        );
+        let wrong_kind_key = key(wrong_check.inventory_kind(), "different-kind")?;
+        assert_eq!(
+            prepare_subject(case.check, &case.evidence, &wrong_kind_key, case.provenance),
+            Err(RecommendationError::InventoryKindMismatch {
+                actual: wrong_kind_key.kind.as_str(),
+            })
+        );
+        assert_eq!(
+            batch_recommendation_inputs(
+                case.check,
+                &[(case.evidence.clone(), wrong_key, case.provenance)],
+            ),
+            Err(RecommendationError::InventoryBindingMismatch)
+        );
+    }
+
+    let memorydb = &mut examples[0];
+    memorydb.evidence.region_id = 2;
+    memorydb.evidence.inventory_key = Some(ResourceKey {
+        region: Region::parse("eu-west-1")?,
+        ..memorydb.key.clone()
+    });
+    memorydb.key = memorydb
+        .evidence
+        .inventory_key
+        .clone()
+        .ok_or("missing bound key")?;
+    let memorydb_case = &examples[0];
+    let mut other_region = memorydb_case.evidence.clone();
+    other_region.region_id = 3;
+    other_region.inventory_key = Some(ResourceKey {
+        region: Region::parse("ap-south-1")?,
+        ..memorydb_case.key.clone()
+    });
+    let prepared = batch_recommendation_inputs(
+        memorydb_case.check,
+        &[
+            (
+                memorydb_case.evidence.clone(),
+                memorydb_case.key.clone(),
+                memorydb_case.provenance,
+            ),
+            (
+                other_region.clone(),
+                other_region
+                    .inventory_key
+                    .clone()
+                    .ok_or("missing bound key")?,
+                provenance_for_region(memorydb_case.provenance, 8),
+            ),
+        ],
+    )?;
+    assert_eq!(prepared.len(), 2);
+    assert_ne!(prepared[0].key.region, prepared[1].key.region);
+
+    let evidence = [
+        memorydb_case.evidence.clone(),
+        memorydb_case.evidence.clone(),
+        other_region,
+    ];
+    let results = consume_batch(memorydb_case.check, &evidence)?;
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].subject_id, memorydb_case.evidence.subject_id);
+    assert_eq!(results[1].subject_id, memorydb_case.evidence.subject_id);
+    assert_ne!(results[0].region_id, results[1].region_id);
+    Ok(())
 }
 
 #[test]
@@ -137,21 +235,21 @@ fn missing_observation_scope_or_signal_remains_unknown() -> Result<(), Box<dyn E
             (
                 OtherEvidence {
                     lookback_days: None,
-                    ..case.evidence
+                    ..case.evidence.clone()
                 },
                 NotAssessedReason::MissingObservation,
             ),
             (
                 OtherEvidence {
                     dependency_scope: None,
-                    ..case.evidence
+                    ..case.evidence.clone()
                 },
                 NotAssessedReason::MissingDependencyScope,
             ),
             (
                 OtherEvidence {
                     observed_signal: None,
-                    ..case.evidence
+                    ..case.evidence.clone()
                 },
                 NotAssessedReason::MissingSignal,
             ),
@@ -162,7 +260,7 @@ fn missing_observation_scope_or_signal_remains_unknown() -> Result<(), Box<dyn E
                     } else {
                         6
                     }),
-                    ..case.evidence
+                    ..case.evidence.clone()
                 },
                 NotAssessedReason::ShortObservationWindow,
             ),
@@ -182,7 +280,7 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
     for case in cases()? {
         let active = OtherEvidence {
             observed_signal: Some(1),
-            ..case.evidence
+            ..case.evidence.clone()
         };
         assert_eq!(
             prepare_subject(case.check, &active, &case.key, case.provenance),
@@ -191,7 +289,7 @@ fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Erro
         for exclusion in [Exclusion::Protection, Exclusion::Retention] {
             let excluded = OtherEvidence {
                 exclusion: Some(exclusion),
-                ..case.evidence
+                ..case.evidence.clone()
             };
             assert_eq!(
                 prepare_subject(case.check, &excluded, &case.key, case.provenance),
@@ -208,8 +306,8 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         let prepared = batch_recommendation_inputs(
             case.check,
             &[
-                (case.evidence, case.key.clone(), case.provenance),
-                (case.evidence, case.key.clone(), case.provenance),
+                (case.evidence.clone(), case.key.clone(), case.provenance),
+                (case.evidence.clone(), case.key.clone(), case.provenance),
             ],
         )?;
         assert_eq!(prepared.len(), 1);
@@ -219,7 +317,7 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
         );
         let adverse = OtherEvidence {
             dependency_scope: None,
-            ..case.evidence
+            ..case.evidence.clone()
         };
         assert_eq!(
             batch_recommendation_inputs(

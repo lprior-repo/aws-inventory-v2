@@ -30,6 +30,11 @@ pub enum RecommendationError {
         error("inventory kind {actual} does not match the classified kind")
     )]
     InventoryKindMismatch { actual: &'static str },
+    #[cfg_attr(
+        not(inventory_verus),
+        error("evidence is not bound to this inventory resource")
+    )]
+    InventoryBindingMismatch,
     #[cfg_attr(not(inventory_verus), error("subject is not priced: {0:?}"))]
     Unpriced(NotAssessedReason),
     #[cfg_attr(
@@ -159,6 +164,9 @@ fn finding_for(
     provenance: EvidenceProvenanceInput<'_>,
     classification: Classification,
 ) -> Result<Finding, RecommendationError> {
+    if evidence.inventory_key.as_ref() != Some(key) {
+        return Err(RecommendationError::InventoryBindingMismatch);
+    }
     if evidence.kind != check.kind() {
         return Err(RecommendationError::KindMismatch);
     }
@@ -166,6 +174,9 @@ fn finding_for(
         return Err(RecommendationError::InventoryKindMismatch {
             actual: key.kind.as_str(),
         });
+    }
+    if evidence.inventory_key.as_ref() != Some(key) {
+        return Err(RecommendationError::InventoryBindingMismatch);
     }
     if classification != Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence) {
         return Err(match classification {
@@ -260,7 +271,10 @@ pub fn prepare_subject(
     key: &ResourceKey,
     provenance: EvidenceProvenanceInput<'_>,
 ) -> Result<PreparedSubject, RecommendationError> {
-    let item = consume(check, *evidence);
+    if evidence.inventory_key.as_ref() != Some(key) {
+        return Err(RecommendationError::InventoryBindingMismatch);
+    }
+    let item = consume(check, evidence.clone());
     prepare_classified(check, evidence, key, provenance, item.classification)
 }
 
@@ -311,7 +325,7 @@ pub fn batch_recommendation_inputs(
         {
             continue;
         }
-        let item = consume(check, *evidence);
+        let item = consume(check, evidence.clone());
         prepared.push(prepare_classified(
             check,
             evidence,

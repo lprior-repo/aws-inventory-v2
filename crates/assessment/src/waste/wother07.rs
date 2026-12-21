@@ -226,10 +226,13 @@ pub enum DependencyStatus {
     Partial,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, derive(Copy))]
 pub struct OtherEvidence {
     pub subject_id: i128,
     pub region_id: i128,
+    #[cfg(not(inventory_verus))]
+    pub inventory_key: Option<inventory_core::inventory::ResourceKey>,
     pub kind: ResourceKind,
     pub observed_signal: Option<i128>,
     pub lookback_days: Option<i128>,
@@ -478,10 +481,10 @@ pub fn consume_batch(
     }
     let mut published: Vec<WasteItem> = Vec::new();
     for evidence in items {
-        let item = consume(check, *evidence);
+        let item = consume(check, evidence.clone());
         match published
             .iter_mut()
-            .find(|done| done.subject_id == item.subject_id)
+            .find(|done| done.subject_id == item.subject_id && done.region_id == item.region_id)
         {
             None => published.push(item),
             Some(first) if first.classification != item.classification => {
@@ -520,6 +523,7 @@ mod tests {
         OtherEvidence {
             subject_id: subject,
             region_id: 1,
+            inventory_key: None,
             kind: check.kind(),
             observed_signal: signal,
             lookback_days: days,
