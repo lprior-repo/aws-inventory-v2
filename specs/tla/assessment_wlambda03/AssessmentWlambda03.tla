@@ -24,6 +24,7 @@ Base(check, allocated, measured, billed, observation, rate, threshold) ==
     [check |-> check, allocated |-> allocated, measured |-> measured,
      billed |-> billed, observation |-> observation, rate |-> rate,
      threshold |-> threshold, subject |-> "lambda-fn",
+     resource_scope |-> "account-a",
      evidence |-> check, period |-> 7, binding |-> "bound",
      binding_identity |-> "evidence-a",
      kind |-> "function", deployed_age |-> 2592000, protected |-> FALSE,
@@ -40,6 +41,7 @@ Memory == Base("low-measured-memory", 4, 1, 200, 600, 10000, Threshold)
 MemoryVariant == [Memory EXCEPT !.allocated = 5, !.measured = 1]
 MemoryUnbound == [Memory EXCEPT !.binding = "unbound"]
 MemoryOtherBinding == [Memory EXCEPT !.binding_identity = "evidence-b"]
+MemoryOtherAccount == [Memory EXCEPT !.resource_scope = "account-b", !.binding_identity = "evidence-b"]
 MemoryMissingDependency == [Memory EXCEPT !.dependency_scope = "missing"]
 MemoryWrongDependencyScope == [Memory EXCEPT !.dependency_scope = "ephemeral-storage-gb-second"]
 MemoryOtherKind == [Memory EXCEPT !.kind = "other"]
@@ -76,7 +78,7 @@ EqualNoObservation == [EqualAllocated EXCEPT !.observation = 0]
 
 AllInputs == {Memory, MemoryVariant, MemoryUnbound, MemoryMissingDependency, MemoryOtherKind,
               MemoryRetained, MemoryProtected, MemoryIrrelevantVariant, Storage, StorageIrrelevantVariant,
-              StorageBilledVariant, MemoryOtherBinding, MemoryWrongDependencyScope,
+              StorageBilledVariant, MemoryOtherBinding, MemoryOtherAccount, MemoryWrongDependencyScope,
               NonDivisible, AtBelow, AtThreshold, AtAbove, NoRate,
               NoObservation, MissingQuantity, ZeroQuantity, StorageNoRate, StorageNoObservation,
               StorageMissingQuantity,
@@ -135,10 +137,15 @@ ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs} \cup
                     {<<Savings(i), Savings(j)>> : i \in AllInputs, j \in AllInputs}
 
-SameKey(a, b) == a.input.subject = b.input.subject /\ a.input.check = b.input.check
+SameKey(a, b) ==
+    /\ a.input.subject = b.input.subject
+    /\ a.input.check = b.input.check
+    /\ ((a.input.binding = "bound" /\ b.input.binding = "bound") =>
+          a.input.resource_scope = b.input.resource_scope)
 SameRelevantEvidence(a, b) ==
     /\ a.input.subject = b.input.subject
     /\ a.input.check = b.input.check
+    /\ a.input.resource_scope = b.input.resource_scope
     /\ a.input.evidence = b.input.evidence
     /\ a.input.period = b.input.period
     /\ a.input.billed = b.input.billed
@@ -229,6 +236,11 @@ ConflictSelectionFailsClosed ==
         memoryRecovered == <<Result(Memory)>>
         bindingConflict == <<Result(Memory), Result(MemoryUnbound)>>
         evidenceBindingConflict == <<Result(Memory), Result(MemoryOtherBinding)>>
+        otherAccountMemory == <<Result(Memory), Result(MemoryOtherAccount)>>
+        otherAccountMemoryReverse == <<Result(MemoryOtherAccount), Result(Memory)>>
+        otherAccountConflict == <<Result(Memory), Result(MemoryOtherAccount), Result(MemoryVariant)>>
+        otherAccountConflictReverse == <<Result(MemoryVariant), Result(MemoryOtherAccount), Result(Memory)>>
+        sameAccountRecovery == <<Result(Memory), Result(MemoryVariant), Result(Memory)>>
         dependencyConflict == <<Result(Memory), Result(MemoryMissingDependency)>>
         dependencyScopeConflict == <<Result(Memory), Result(MemoryWrongDependencyScope)>>
         kindConflict == <<Result(Memory), Result(MemoryOtherKind)>>
@@ -262,6 +274,18 @@ ConflictSelectionFailsClosed ==
        /\ FreshRequestSeparation
        /\ PublicationFor(bindingConflict) = <<>>
        /\ PublicationFor(evidenceBindingConflict) = <<>>
+       /\ PublicationFor(otherAccountMemory) = <<150, 150>>
+       /\ PublicationFor(otherAccountMemoryReverse) = <<150, 150>>
+       /\ PublicationFor(otherAccountConflict) = <<150>>
+       /\ PublicationFor(otherAccountConflictReverse) = <<150>>
+       /\ PublicationFor(sameAccountRecovery) = <<>>
+       /\ MergedResult(otherAccountMemory).classification = "priced"
+       /\ MergedResult(otherAccountMemoryReverse).classification = "priced"
+       /\ MergedResult(otherAccountMemory).input.resource_scope = "account-b"
+       /\ MergedResult(otherAccountMemoryReverse).input.resource_scope = "account-a"
+       /\ MergedResult(sameAccountRecovery).classification = "not-assessed"
+       /\ ~SameKey(Result(Memory), Result(MemoryOtherAccount))
+       /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryOtherAccount))
        /\ PublicationFor(dependencyConflict) = <<>>
        /\ PublicationFor(dependencyScopeConflict) = <<>>
        /\ PublicationFor(kindConflict) = <<>>
@@ -276,6 +300,11 @@ ConflictSelectionFailsClosed ==
        /\ PublicationFor(protectionConflictReverse) = <<>>
        /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryUnbound))
        /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryOtherBinding))
+    /\ ~SameKey(Result(Memory), Result(MemoryOtherAccount))
+    /\ ~SameKey(Result(MemoryOtherAccount), Result(Memory))
+       /\ SameKey(Result(Memory), Result(MemoryVariant))
+       /\ SameRelevantEvidence(Result(Memory), Result(Memory))
+       /\ HasConflict(sameAccountRecovery, 1)
        /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryMissingDependency))
        /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryWrongDependencyScope))
        /\ ~SameRelevantEvidence(Result(Memory), Result(MemoryOtherKind))
@@ -333,6 +362,7 @@ TypeOK ==
         /\ input.rate \in RateDomain
         /\ input.threshold = Threshold
         /\ input.subject = "lambda-fn"
+        /\ input.resource_scope \in {"account-a", "account-b"}
         /\ input.period = 7
         /\ input.binding \in {"bound", "unbound"}
         /\ input.kind \in {"function", "other"}
@@ -357,6 +387,12 @@ EvidenceTypes ==
     /\ Memory.evidence # Storage.evidence
     /\ Memory.subject = Storage.subject
     /\ Memory.period = Storage.period
+    /\ Memory.resource_scope = "account-a"
+    /\ MemoryOtherAccount.resource_scope = "account-b"
+    /\ MemoryOtherAccount.subject = Memory.subject
+    /\ MemoryOtherAccount.check = Memory.check
+    /\ MemoryOtherAccount.binding = "bound"
+    /\ MemoryOtherAccount.binding_identity # Memory.binding_identity
     /\ Memory.allocated = 4 /\ Memory.measured = 1
     /\ Memory.billed = 200 /\ Memory.rate = 10000
     /\ MemoryVariant.allocated = 5 /\ MemoryVariant.measured = 1

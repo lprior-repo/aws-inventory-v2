@@ -918,6 +918,17 @@ fn classify_input(input: &LambdaInput) -> Classification {
 }
 
 #[cfg(not(inventory_verus))]
+fn same_assessment_subject(left: &LambdaInput, right: &LambdaInput) -> bool {
+    if left.subject != right.subject || left.check != right.check {
+        return false;
+    }
+    match (&left.binding, &right.binding) {
+        (Some(left), Some(right)) => left.resource == right.resource,
+        _ => true,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 fn same_relevant_input(left: &LambdaInput, right: &LambdaInput) -> bool {
     let dimensions_match = match left.check {
         CheckId::LowMeasuredMemory => {
@@ -951,9 +962,11 @@ fn merge_not_assessed(slot: &mut Option<NotAssessedReason>, reason: NotAssessedR
     }
 }
 
-/// Assess deployed Lambda rows against the static policy table. Exact relevant
-/// repeats are idempotent. Conflicting repeats become not-assessed; any active
-/// counterexample or cleanup exclusion wins over an earlier priced row.
+/// Assess deployed Lambda rows against the static policy table. A bound subject
+/// is keyed by its full resource identity and check; an unbound repeat cannot
+/// establish a separate resource scope. Exact relevant repeats are idempotent.
+/// Conflicting repeats become not-assessed; any active counterexample or cleanup
+/// exclusion wins over an earlier priced row.
 #[cfg(not(inventory_verus))]
 pub fn assess_lambda<I>(inputs: I) -> LambdaAssessment
 where
@@ -964,7 +977,7 @@ where
         let classification = classify_input(&input);
         if let Some(existing) = items
             .iter_mut()
-            .find(|item| item.input.subject == input.subject && item.input.check == input.check)
+            .find(|item| same_assessment_subject(&item.input, &input))
         {
             if !same_relevant_input(&existing.input, &input) {
                 existing.conflict = true;

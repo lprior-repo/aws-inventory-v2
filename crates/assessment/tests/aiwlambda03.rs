@@ -192,9 +192,9 @@ fn sole(assessment: &LambdaAssessment) -> Result<&LambdaResult, Box<dyn Error>> 
     }
 }
 
-fn resource_key(subject: &str) -> Result<ResourceKey, Box<dyn Error>> {
+fn resource_key(account: &str, subject: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
+        account: AccountId::parse(account)?,
         region: Region::parse(REGION)?,
         kind: Kind::parse("AWS::Lambda::Function")?,
         id: ResourceId::parse(subject)?,
@@ -202,8 +202,18 @@ fn resource_key(subject: &str) -> Result<ResourceKey, Box<dyn Error>> {
 }
 
 fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
+    finding_in_scope(check, subject, "123456789012", evidence_reference(check))
+}
+
+fn finding_in_scope(
+    check: CheckId,
+    subject: &str,
+    account: &str,
+    reference: EvidenceReference,
+) -> Result<Finding, Box<dyn Error>> {
+    let scope = format!("aws/{account}");
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
         CoverageClass::Fresh,
         ReasonCode::None,
         OBSERVED_AT_MS,
@@ -215,22 +225,38 @@ fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
         b"1",
         subject.as_bytes(),
         SOURCE.as_bytes(),
-        evidence_reference(check),
+        reference,
         PERIOD,
         envelope,
     )?)
 }
 
 fn bound_fixture(check: CheckId) -> Result<BoundFixture, Box<dyn Error>> {
-    let subject = subject(check);
-    let resource = resource_key(subject)?;
-    let finding = finding(check, subject)?;
+    bound_fixture_in_account(check, "123456789012", evidence_reference(check))
+}
+
+fn bound_fixture_in_account(
+    check: CheckId,
+    account: &str,
+    reference: EvidenceReference,
+) -> Result<BoundFixture, Box<dyn Error>> {
+    bound_fixture_for_subject(check, subject(check), account, reference)
+}
+
+fn bound_fixture_for_subject(
+    check: CheckId,
+    subject: &str,
+    account: &str,
+    reference: EvidenceReference,
+) -> Result<BoundFixture, Box<dyn Error>> {
+    let resource = resource_key(account, subject)?;
+    let finding = finding_in_scope(check, subject, account, reference)?;
     let mut input = deployed_input(subject, check)?;
     input.binding = Some(LambdaBinding {
         resource: resource.clone(),
         source: SOURCE.to_owned(),
         stable_id: finding.stable_id(),
-        evidence_reference: evidence_reference(check),
+        evidence_reference: reference,
         period: PERIOD,
     });
     Ok(BoundFixture {
@@ -262,6 +288,59 @@ fn view_for<'a>(fixture: &'a BoundFixture) -> Result<AssessmentView<'a>, Box<dyn
             eligible_resources: ResourceDenominator::Known {
                 eligible: 1,
                 observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &finding_resources,
+    )?;
+    Ok(builder.finish())
+}
+
+fn scoped_view_for<'a>(
+    first: &'a BoundFixture,
+    second: &'a BoundFixture,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let findings = [&first.finding, &second.finding];
+    let coverage = [
+        ResourceCoverageEvidence::new(
+            &first.resource,
+            Eligibility::Eligible,
+            true,
+            SOURCE.as_bytes(),
+        ),
+        ResourceCoverageEvidence::new(
+            &second.resource,
+            Eligibility::Eligible,
+            true,
+            SOURCE.as_bytes(),
+        ),
+    ];
+    let source_links = [
+        (&first.resource, SOURCE.as_bytes()),
+        (&second.resource, SOURCE.as_bytes()),
+    ];
+    let finding_resources = [
+        FindingResourceBinding::new(&first.finding, &first.resource),
+        FindingResourceBinding::new(&second.finding, &second.resource),
+    ];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "lambda-waste-scoped",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 2,
+                observed: 2,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -490,6 +569,212 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
         assert_eq!(
             savings_csv(&view, &safe, &recovered, "USD", BillingPeriod::Monthly)?,
             expected_csv
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn same_local_name_in_distinct_accounts_keeps_independent_bound_results()
+-> Result<(), Box<dyn Error>> {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let subject = "worker";
+        let first = bound_fixture_for_subject(
+            check,
+            subject,
+            "111111111111",
+            EvidenceReference::from_bytes([51; 32]),
+        )?;
+        let second = bound_fixture_for_subject(
+            check,
+            subject,
+            "222222222222",
+            EvidenceReference::from_bytes([52; 32]),
+        )?;
+        assert_eq!(first.input.subject, second.input.subject);
+        assert_ne!(first.input.binding, second.input.binding);
+        let view = scoped_view_for(&first, &second)?;
+        let safe = safe_report(&view)?;
+
+        let assessment = select_priced([
+            first.input.clone(),
+            second.input.clone(),
+            first.input.clone(),
+            second.input.clone(),
+        ]);
+        assert_eq!(assessment.items().len(), 2);
+        assert_eq!(assessment.publication().count(), 2);
+        for (account, result) in [
+            ("111111111111", &assessment.items()[0]),
+            ("222222222222", &assessment.items()[1]),
+        ] {
+            assert_eq!(result.input().subject, subject);
+            assert_eq!(
+                result
+                    .input()
+                    .binding
+                    .as_ref()
+                    .map(|binding| binding.resource.account.as_str()),
+                Some(account)
+            );
+            assert_eq!(result.monthly_savings(), Some(150));
+        }
+        let projected = recommendations(&view, &assessment);
+        assert_eq!(projected.len(), 2);
+        assert_eq!(
+            projected
+                .iter()
+                .map(|recommendation| recommendation.subject_id())
+                .collect::<Vec<_>>(),
+            [subject, subject]
+        );
+        let csv = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)?;
+        let mut rows = csv.lines().skip(1).collect::<Vec<_>>();
+        rows.sort_unstable();
+        assert_eq!(
+            rows,
+            [
+                "111111111111,0.000150,USD,monthly,known",
+                "222222222222,0.000150,USD,monthly,known",
+            ]
+        );
+
+        let mut active_first = first.input.clone();
+        make_active(&mut active_first)?;
+        for inputs in [
+            [
+                first.input.clone(),
+                active_first.clone(),
+                second.input.clone(),
+            ],
+            [
+                active_first.clone(),
+                first.input.clone(),
+                second.input.clone(),
+            ],
+        ] {
+            let conflicted = select_priced(inputs);
+            assert_eq!(conflicted.items().len(), 2);
+            assert_eq!(conflicted.publication().count(), 1);
+            let first_result =
+                conflicted
+                    .items()
+                    .iter()
+                    .find(|result| {
+                        result.input().binding.as_ref().is_some_and(|binding| {
+                            binding.resource.account.as_str() == "111111111111"
+                        })
+                    })
+                    .ok_or("missing first account's scoped result")?;
+            let second_result =
+                conflicted
+                    .items()
+                    .iter()
+                    .find(|result| {
+                        result.input().binding.as_ref().is_some_and(|binding| {
+                            binding.resource.account.as_str() == "222222222222"
+                        })
+                    })
+                    .ok_or("missing second account's scoped result")?;
+            assert_eq!(first_result.classification(), Classification::NotEligible);
+            assert_eq!(first_result.monthly_savings(), None);
+            assert_eq!(second_result.monthly_savings(), Some(150));
+            let projected = recommendations(&view, &conflicted);
+            assert_eq!(projected.len(), 1);
+            assert_eq!(projected[0].subject_id(), subject);
+            assert_eq!(
+                savings_csv(&view, &safe, &conflicted, "USD", BillingPeriod::Monthly)?,
+                format!("{SAVINGS_CSV_HEADER}222222222222,0.000150,USD,monthly,known\r\n")
+            );
+        }
+
+        let mut conflicting = first.input.clone();
+        conflicting.evidence.billed_gb_seconds = Some(202);
+        for inputs in [
+            [
+                first.input.clone(),
+                conflicting.clone(),
+                second.input.clone(),
+            ],
+            [
+                conflicting.clone(),
+                first.input.clone(),
+                second.input.clone(),
+            ],
+        ] {
+            let conflicted = select_priced(inputs);
+            assert_eq!(conflicted.items().len(), 2);
+            assert_eq!(conflicted.publication().count(), 1);
+            let first_result =
+                conflicted
+                    .items()
+                    .iter()
+                    .find(|result| {
+                        result.input().binding.as_ref().is_some_and(|binding| {
+                            binding.resource.account.as_str() == "111111111111"
+                        })
+                    })
+                    .ok_or("missing conflicting first-account result")?;
+            let second_result =
+                conflicted
+                    .items()
+                    .iter()
+                    .find(|result| {
+                        result.input().binding.as_ref().is_some_and(|binding| {
+                            binding.resource.account.as_str() == "222222222222"
+                        })
+                    })
+                    .ok_or("missing unaffected second-account result")?;
+            assert_eq!(
+                first_result.classification(),
+                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            );
+            assert_eq!(first_result.monthly_savings(), None);
+            assert_eq!(second_result.monthly_savings(), Some(150));
+            let scoped_recommendations = recommendations(&view, &conflicted);
+            assert_eq!(scoped_recommendations.len(), 1);
+            assert_eq!(scoped_recommendations[0].subject_id(), subject);
+            assert_eq!(
+                savings_csv(&view, &safe, &conflicted, "USD", BillingPeriod::Monthly)?,
+                format!("{SAVINGS_CSV_HEADER}222222222222,0.000150,USD,monthly,known\r\n")
+            );
+        }
+
+        let adverse_then_recovery = select_priced([
+            first.input.clone(),
+            active_first.clone(),
+            first.input.clone(),
+            second.input.clone(),
+        ]);
+        assert_eq!(adverse_then_recovery.items().len(), 2);
+        assert_eq!(adverse_then_recovery.publication().count(), 1);
+        let recovered_first = adverse_then_recovery
+            .items()
+            .iter()
+            .find(|result| {
+                result
+                    .input()
+                    .binding
+                    .as_ref()
+                    .is_some_and(|binding| binding.resource.account.as_str() == "111111111111")
+            })
+            .ok_or("missing adverse-then-recovery first-account result")?;
+        assert_eq!(
+            recovered_first.classification(),
+            Classification::NotEligible
+        );
+        assert_eq!(recovered_first.monthly_savings(), None);
+
+        let recovered = select_priced([first.input.clone()]);
+        assert_eq!(recovered.items().len(), 1);
+        assert_eq!(sole(&recovered)?.monthly_savings(), Some(150));
+        assert_eq!(recovered.publication().count(), 1);
+        assert_eq!(
+            savings_csv(&view, &safe, &recovered, "USD", BillingPeriod::Monthly)?,
+            format!("{SAVINGS_CSV_HEADER}111111111111,0.000150,USD,monthly,known\r\n")
         );
     }
     Ok(())
