@@ -132,14 +132,13 @@ Result(input) ==
      savings |-> PricedSavings(input),
      input |-> input]
 
-MissingLookbackInput == Input("previous-generation-delta", MissingLookbackDb, FullRates)
-ZeroLookbackInput == Input("previous-generation-delta", ZeroLookbackDb, NoCurrentRates)
 
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      input |-> Input("", DbInstance("current", FALSE, 0, 0),
-                     Rates(MissingRate, MissingRate, MissingRate, MissingRate))]
+                     Rates(MissingRate, MissingRate, MissingRate, MissingRate),
+                     "", "", DbInstance("current", FALSE, 0, 0))]
 
 Calls ==
     CASE Scenario = "happy" -> <<PremiumInput, PreviousInput, PremiumInput>>

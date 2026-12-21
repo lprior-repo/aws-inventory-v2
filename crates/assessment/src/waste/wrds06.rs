@@ -500,6 +500,7 @@ pub fn classify(
 }
 
 #[cfg(not(inventory_verus))]
+#[path = "wrds06/consumer.rs"]
 pub mod consumer;
 
 #[cfg(test)]

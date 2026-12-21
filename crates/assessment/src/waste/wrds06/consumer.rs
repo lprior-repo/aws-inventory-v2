@@ -37,6 +37,9 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
+/// Evidence bound to the selected finding's provenance. Production construction
+/// remains unavailable until an RDS adapter verifies the measurement contents,
+/// not only their provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundRdsEvidence {
     evidence: super::RdsEvidence,
@@ -46,11 +49,9 @@ pub struct BoundRdsEvidence {
 }
 
 impl BoundRdsEvidence {
-    /// Bind an observation to the selected finding's source and reference.
-    /// Evidence is immutable after binding, preventing measurements from being
-    /// replaced while retaining the original finding identity. Binding uses the
-    /// actual selected provenance and source, not caller-provided labels.
-    pub fn bind(finding: FindingView<'_>, evidence: super::RdsEvidence) -> Self {
+    /// Test-fixture binding only; production callers need verified observations.
+    #[cfg(test)]
+    pub(super) fn bind(finding: FindingView<'_>, evidence: super::RdsEvidence) -> Self {
         let provenance = finding.finding().selected_provenance();
         Self {
             evidence,
