@@ -1,6 +1,13 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "flux_core.rs"]
+mod flux_core;
+
+pub(crate) use flux_core::{
+    asg_excess_units, observation_admissible, reservation_excess_units, threshold_met,
+};
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Check {
@@ -165,11 +172,16 @@ pub(crate) fn classify(input: Input) -> Outcome {
     if days < 0 {
         return Outcome::NotAssessed(Reason::InvalidQuantity);
     }
-    if days < input.required_lookback_days {
-        return Outcome::NotAssessed(Reason::ShortObservation);
-    }
-    if !input.dependency_scope_complete {
-        return Outcome::NotAssessed(Reason::IncompleteDependencyScope);
+    if !observation_admissible(
+        days,
+        input.required_lookback_days,
+        input.dependency_scope_complete,
+    ) {
+        return if days < input.required_lookback_days {
+            Outcome::NotAssessed(Reason::ShortObservation)
+        } else {
+            Outcome::NotAssessed(Reason::IncompleteDependencyScope)
+        };
     }
     match input.check {
         Check::Reservation => {
@@ -180,14 +192,15 @@ pub(crate) fn classify(input: Input) -> Outcome {
             if reserved <= 0 || used < 0 || used > reserved {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
-            if used != 0 || reserved < input.threshold_units {
+            let excess = reservation_excess_units(reserved, used);
+            if !threshold_met(excess, input.threshold_units) {
                 return Outcome::NoMatch;
             }
             Outcome::ReservationExcess {
                 reserved_units: reserved,
                 peak_used_units: used,
                 lookback_days: days,
-                excess_units: reserved,
+                excess_units: excess,
             }
         }
         Check::Asg => {
@@ -201,11 +214,8 @@ pub(crate) fn classify(input: Input) -> Outcome {
             if min_size <= peak {
                 return Outcome::NoMatch;
             }
-            let excess = match min_size.checked_sub(peak) {
-                Some(excess) => excess,
-                None => return Outcome::NotAssessed(Reason::ArithmeticOverflow),
-            };
-            if excess < input.threshold_units {
+            let excess = asg_excess_units(min_size, peak);
+            if !threshold_met(excess, input.threshold_units) {
                 return Outcome::NoMatch;
             }
             Outcome::AsgExcess {
