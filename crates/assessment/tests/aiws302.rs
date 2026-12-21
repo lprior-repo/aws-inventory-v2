@@ -5,6 +5,9 @@
 
 use std::error::Error;
 
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference, Finding,
     FindingLog, StableId,
@@ -324,6 +327,91 @@ fn publish_unpriced_with_context(
         recommendation_period,
         projected_outcome,
     ))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 48,
+        rng_seed: RngSeed::Fixed(0xA1_30_02),
+        ..ProptestConfig::default()
+    })]
+    #[test]
+    fn bounded_policy_evidence_keeps_id_and_outcome_through_consumer(
+        marker_check in any::<bool>(),
+        stale_age_present in any::<bool>(),
+        stale_age in 88i128..=92,
+        stale_gib in 0i128..=2,
+        marker_count in 998i128..=1002,
+        marker_lifecycle in any::<Option<bool>>(),
+    ) {
+        let (check, evidence, expected) = if marker_check {
+            let evidence = markers_at_count(
+                Some(marker_count),
+                marker_lifecycle,
+                BucketProtection::Unprotected,
+            );
+            let expected = match marker_lifecycle {
+                None => UnpricedReason::NotAssessed(NotAssessedReason::MissingMarkerLifecycle),
+                Some(false) => UnpricedReason::NotEligible,
+                Some(true) if marker_count < 1000 => UnpricedReason::NotEligible,
+                Some(true) => UnpricedReason::NotAssessed(NotAssessedReason::MissingMarkerRate),
+            };
+            (CheckId::ExpiredDeleteMarkers, evidence, expected)
+        } else {
+            let evidence = stale_at_age(
+                stale_age_present.then_some(stale_age),
+                BucketProtection::Unprotected,
+            );
+            let expected = if !stale_age_present {
+                UnpricedReason::NotAssessed(NotAssessedReason::MissingNoncurrentAge)
+            } else if stale_age < 90 || stale_gib < 1 {
+                UnpricedReason::NotEligible
+            } else {
+                UnpricedReason::NotAssessed(NotAssessedReason::MissingStaleRate)
+            };
+            let evidence = BucketEvidence {
+                noncurrent_gib: Some(stale_gib),
+                ..evidence
+            };
+            (CheckId::StaleNoncurrentVersions, evidence, expected)
+        };
+
+        let expected_id = match check {
+            CheckId::StaleNoncurrentVersions => "ws302.stale_noncurrent_versions",
+            CheckId::ExpiredDeleteMarkers => "ws302.expired_delete_markers",
+        };
+        let assessed = assessment(check, evidence);
+        prop_assert_eq!(assessed.check, check);
+        prop_assert_eq!(assessed.id, expected_id);
+        prop_assert_eq!(assessed.evidence, evidence);
+        prop_assert_eq!(assessed.outcome, AssessmentOutcome::Unpriced(expected));
+        prop_assert_eq!(assessed.remediation, None);
+
+        let report = publish_unpriced(check, evidence, &resource_key().map_err(|error| {
+            TestCaseError::fail(error.to_string())
+        })?, 91);
+        if expected == UnpricedReason::NotEligible {
+            prop_assert!(matches!(
+                report,
+                Err(error)
+                    if error.downcast_ref::<PolicyFindingReportError>()
+                        == Some(&PolicyFindingReportError::IneligibleFinding)
+            ));
+        } else {
+            let (policy_result, ..) = report.map_err(|error| {
+                TestCaseError::fail(error.to_string())
+            })?;
+            prop_assert_eq!(policy_result.assessment().check, check);
+            prop_assert_eq!(policy_result.assessment().id, expected_id);
+            prop_assert_eq!(policy_result.assessment().evidence, evidence);
+            prop_assert_eq!(
+                policy_result.assessment().outcome,
+                AssessmentOutcome::Unpriced(expected)
+            );
+            prop_assert_eq!(policy_result.finding().rule_id(), expected_id.as_bytes());
+            prop_assert_eq!(policy_result.finding().period(), 91);
+        }
+    }
 }
 
 #[test]
