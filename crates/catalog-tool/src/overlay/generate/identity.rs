@@ -6,6 +6,7 @@ use crate::{
     },
 };
 use serde_json::Value;
+use std::borrow::Cow;
 
 const MISSING: &str = "identity: no ARN member and no modeled identifiers";
 
@@ -76,7 +77,7 @@ fn arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Option<&'a
     let generic = members.keys().any(|name| name.eq_ignore_ascii_case("Arn"));
     let mut candidates = members
         .iter()
-        .filter(|(name, member)| arn_name(name, noun, generic) && is_string(model, member));
+        .filter(|(name, member)| arn_name(name, &noun, generic) && is_string(model, member));
     let (name, _) = candidates.next()?;
     candidates.next().is_none().then_some(name.as_str())
 }
@@ -107,12 +108,21 @@ fn request_arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Op
     candidates.next().is_none().then_some(name.as_str())
 }
 
-fn noun(operation: &str) -> Option<&str> {
+fn noun(operation: &str) -> Option<Cow<'_, str>> {
     let noun = operation
         .strip_prefix("List")
         .or_else(|| operation.strip_prefix("Describe"))
         .or_else(|| operation.strip_prefix("Get"))?;
-    Some(noun.strip_suffix('s').map_or(noun, |noun| noun))
+    if let Some(stem) = noun.strip_suffix("ies") {
+        return Some(Cow::Owned(format!("{stem}y")));
+    }
+    if ["sses", "xes", "ches", "shes"]
+        .iter()
+        .any(|suffix| noun.ends_with(suffix))
+    {
+        return Some(Cow::Borrowed(noun.strip_suffix("es").unwrap_or(noun)));
+    }
+    Some(Cow::Borrowed(noun.strip_suffix('s').unwrap_or(noun)))
 }
 
 fn arn_name(name: &str, noun: &str, generic: bool) -> bool {
@@ -160,4 +170,30 @@ fn resource<'a>(model: &Model<'a>, operation: &str) -> Option<&'a Value> {
     });
     let (_, resource) = resources.next()?;
     resources.next().is_none().then_some(resource)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plural_operation_nouns_singularise_to_their_arn_prefix() {
+        for (operation, member) in [
+            ("DescribeRepositories", "repositoryArn"),
+            ("ListRegistries", "registryArn"),
+            ("ListAddresses", "addressArn"),
+            ("ListBoxes", "boxArn"),
+            ("ListBranches", "branchArn"),
+            ("ListMeshes", "meshArn"),
+            ("ListThings", "thingArn"),
+            ("DescribeDatabases", "databaseArn"),
+            ("GetThing", "thingArn"),
+        ] {
+            assert!(
+                noun(operation).is_some_and(|noun| arn_name(member, &noun, false)),
+                "{operation} -> {:?} should match {member}",
+                noun(operation)
+            );
+        }
+    }
 }
