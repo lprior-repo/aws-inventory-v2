@@ -773,6 +773,223 @@ fn exec_witness_savings_overflow_not_assessed() -> (result: Classification)
     )
 }
 
+pub open spec fn consumer_boundary_classify_spec(
+    check: CheckId,
+    evidence: WorkloadEvidence,
+    rate: SavingsRate,
+    threshold: i128,
+    aws_source_bound: bool,
+    dependency_scope_bound: bool,
+    observation_bound: bool,
+) -> Classification {
+    if !aws_source_bound {
+        Classification::NotAssessed(NotAssessedReason::MissingAwsSource)
+    } else if !dependency_scope_bound {
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    } else if !observation_bound {
+        Classification::NotAssessed(NotAssessedReason::MissingObservationBinding)
+    } else {
+        decision::classify_spec(check, evidence, rate, threshold)
+    }
+}
+
+pub open spec fn consumer_observation_binding_spec(
+    observation_reference: Option<i128>,
+    provenance_reference: Option<i128>,
+    observation_timestamp: Option<i128>,
+    provenance_timestamp: Option<i128>,
+) -> bool {
+    observation_reference.is_some() && observation_timestamp.is_some() && observation_reference
+        == provenance_reference && observation_timestamp == provenance_timestamp
+}
+
+pub open spec fn consumer_observation_classify_spec(
+    check: CheckId,
+    evidence: WorkloadEvidence,
+    rate: SavingsRate,
+    threshold: i128,
+    observation_reference: Option<i128>,
+    provenance_reference: Option<i128>,
+    observation_timestamp: Option<i128>,
+    provenance_timestamp: Option<i128>,
+) -> Classification {
+    if observation_reference.is_none() || observation_timestamp.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingObservationBinding)
+    } else if !consumer_observation_binding_spec(
+        observation_reference,
+        provenance_reference,
+        observation_timestamp,
+        provenance_timestamp,
+    ) {
+        Classification::NotAssessed(NotAssessedReason::StaleObservationBinding)
+    } else {
+        decision::classify_spec(check, evidence, rate, threshold)
+    }
+}
+
+proof fn stale_observation_is_rejected_and_matching_observation_recovers()
+    ensures
+        consumer_observation_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            Some(8),
+            Some(7),
+            Some(12),
+            Some(12),
+        ) == Classification::NotAssessed(NotAssessedReason::StaleObservationBinding),
+        consumer_boundary_savings_spec(
+            consumer_observation_classify_spec(
+                CheckId::OversizedServerlessMinimum,
+                witness_serverless_evidence([8;32]),
+                witness_resolved_rate(),
+                2,
+                Some(8),
+                Some(7),
+                Some(12),
+                Some(12),
+            ),
+        ) == 0,
+        consumer_observation_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            Some(7),
+            Some(7),
+            Some(12),
+            Some(12),
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+        consumer_observation_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            Some(7),
+            Some(7),
+            Some(13),
+            Some(12),
+        ) == Classification::NotAssessed(NotAssessedReason::StaleObservationBinding),
+        consumer_observation_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            Some(7),
+            Some(7),
+            Some(12),
+            Some(12),
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+{
+}
+
+pub open spec fn consumer_boundary_savings_spec(classification: Classification) -> i128 {
+    match classification {
+        Classification::Priced { monthly_savings, .. } => monthly_savings,
+        _ => 0,
+    }
+}
+
+proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
+    ensures
+        consumer_boundary_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            true,
+            true,
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+        consumer_boundary_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            false,
+            true,
+            true,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingAwsSource),
+        consumer_boundary_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            false,
+            true,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        consumer_boundary_classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            true,
+            false,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingObservationBinding),
+        consumer_boundary_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            true,
+            true,
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+        consumer_boundary_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            false,
+            true,
+            true,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingAwsSource),
+        consumer_boundary_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            false,
+            true,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        consumer_boundary_classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence([8;32]),
+            witness_resolved_rate(),
+            2,
+            true,
+            true,
+            false,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingObservationBinding),
+        consumer_boundary_savings_spec(
+            consumer_boundary_classify_spec(
+                CheckId::OversizedServerlessMinimum,
+                witness_serverless_evidence([8;32]),
+                witness_resolved_rate(),
+                2,
+                true,
+                false,
+                true,
+            ),
+        ) == 0,
+        consumer_boundary_savings_spec(
+            consumer_boundary_classify_spec(
+                CheckId::ProvisionedIopsHeadroom,
+                witness_iops_evidence([8;32]),
+                witness_resolved_rate(),
+                2,
+                true,
+                true,
+                false,
+            ),
+        ) == 0,
+{
+}
+
 fn exec_witness_wrong_kind_not_eligible() -> (result: Classification)
     ensures
         result == Classification::NotEligible,

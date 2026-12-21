@@ -404,18 +404,28 @@ FailureWitness ==
     /\ consumer_history[15] = BoundaryResult(Serverless)
     /\ consumer_history[10].classification = "not-assessed"
     /\ consumer_history[10].savings = 0
+    /\ consumer_history[10].input.aws_source_bound = FALSE
+    /\ consumer_history[11].input = Serverless
+    /\ consumer_history[11].savings = Excess(Serverless) * Serverless.rate
     /\ consumer_history[12].classification = "not-assessed"
     /\ consumer_history[12].savings = 0
+    /\ consumer_history[12].input.dependency_scope_bound = FALSE
+    /\ consumer_history[13].input = Serverless
+    /\ consumer_history[13].savings = Excess(Serverless) * Serverless.rate
     /\ consumer_history[14].classification = "not-assessed"
     /\ consumer_history[14].savings = 0
     /\ consumer_history[17].classification = "not-assessed"
     /\ consumer_history[17].savings = 0
     /\ consumer_history[17].input.observation_evidence_reference #
         consumer_history[17].input.provenance_evidence_reference
+    /\ consumer_history[18].input = Serverless
+    /\ consumer_history[18].savings = Excess(Serverless) * Serverless.rate
     /\ consumer_history[19].classification = "not-assessed"
     /\ consumer_history[19].savings = 0
     /\ consumer_history[19].input.observation_timestamp #
         consumer_history[19].input.provenance_timestamp
+    /\ consumer_history[20].input = Serverless
+    /\ consumer_history[20].savings = Excess(Serverless) * Serverless.rate
     /\ consumer_history[18].classification = "priced"
     /\ consumer_history[20].classification = "priced"
     /\ publication = <<Excess(Serverless) * Serverless.rate>>
