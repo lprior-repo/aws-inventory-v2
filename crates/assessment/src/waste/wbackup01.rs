@@ -974,6 +974,10 @@ pub enum MissingField {
 pub enum NotAssessedReason {
     MissingEvidence(MissingField),
     ConflictingEvidence,
+    EvidenceSourceMismatch {
+        expected_policy_source: &'static str,
+        observed_source: &'static str,
+    },
     ObservationIntervalMismatch {
         observed_at_epoch_day: i64,
         window_end_epoch_day: i64,
@@ -1531,6 +1535,34 @@ fn into_check_result(ev: &Wbackup01Evidence, publication: PublicationDecision) -
 }
 
 #[cfg(not(inventory_verus))]
+fn policy_source(check: CheckId) -> &'static str {
+    BACKUP_POLICIES
+        .iter()
+        .find(|policy| policy.id == check)
+        .map_or("", |policy| policy.source)
+}
+
+#[cfg(not(inventory_verus))]
+fn policy_source_matches(check: CheckId, source: &str) -> bool {
+    let declared = policy_source(check);
+    if source == declared {
+        return true;
+    }
+    let Some((service, operations)) = declared.split_once(':') else {
+        return false;
+    };
+    let Some(operation) = source
+        .strip_prefix(service)
+        .and_then(|remainder| remainder.strip_prefix(':'))
+    else {
+        return false;
+    };
+    operations
+        .split('/')
+        .next()
+        .is_some_and(|snapshot_operation| snapshot_operation == operation)
+}
+
 fn observation_interval_matches(
     window_end_epoch_day: Observed<i64>,
     observed_at_ms: u64,
@@ -1566,28 +1598,51 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
 
 /// Classify one subject against one check. Returns
 /// [`NoFindingReason::NotEligible`] when the subject kind does not match the
-/// check's source, otherwise the shared publication decision is emitted.
+/// check's source, or a source-mismatch reason when evidence is not bound to
+/// that check's declared source, otherwise the shared publication decision is
+/// emitted.
 #[cfg(not(inventory_verus))]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
-    let publication = match observation_interval_mismatch(ev) {
-        Some((observed_at_epoch_day, window_end_epoch_day)) => PublicationDecision {
-            id: check,
-            disposition: Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch {
-                observed_at_epoch_day,
-                window_end_epoch_day,
-                evidence_period_days: ev.evidence_period,
-            }),
-            evidence: PublicationEvidence {
-                age_days: None,
-                size_bytes: None,
-            },
-            economic_effect: EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::NoVerifiedOpportunity,
-            ),
-            remediation: None,
-        },
-        None => publication_for(check, ev.kind, ev.facts()),
-    };
+    let publication =
+        if eligibility_for(check, ev.kind) && !policy_source_matches(check, ev.evidence_source) {
+            PublicationDecision {
+                id: check,
+                disposition: Disposition::NotAssessed(NotAssessedReason::EvidenceSourceMismatch {
+                    expected_policy_source: policy_source(check),
+                    observed_source: ev.evidence_source,
+                }),
+                evidence: PublicationEvidence {
+                    age_days: None,
+                    size_bytes: None,
+                },
+                economic_effect: EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoVerifiedOpportunity,
+                ),
+                remediation: None,
+            }
+        } else {
+            match observation_interval_mismatch(ev) {
+                Some((observed_at_epoch_day, window_end_epoch_day)) => PublicationDecision {
+                    id: check,
+                    disposition: Disposition::NotAssessed(
+                        NotAssessedReason::ObservationIntervalMismatch {
+                            observed_at_epoch_day,
+                            window_end_epoch_day,
+                            evidence_period_days: ev.evidence_period,
+                        },
+                    ),
+                    evidence: PublicationEvidence {
+                        age_days: None,
+                        size_bytes: None,
+                    },
+                    economic_effect: EconomicEffect::NoEconomicClaim(
+                        NoEconomicClaimReason::NoVerifiedOpportunity,
+                    ),
+                    remediation: None,
+                },
+                None => publication_for(check, ev.kind, ev.facts()),
+            }
+        };
     into_check_result(ev, publication)
 }
 

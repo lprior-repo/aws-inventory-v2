@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "stale"}
+Scenarios == {"happy", "failure", "edge", "stale", "source"}
 
 EbsScaledQuantity == 10
 ASSUME Scenario \in Scenarios
@@ -25,7 +25,10 @@ EbsIds == {CheckEbs}
 Checks == OldManualIds \union EbsIds
 
 ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", ProtMissing}
+BadRdsSource == "ec2:DescribeSnapshots"
+BadEbsSource == "rds:DescribeDBSnapshots"
 Classifications == {"waste", "below-threshold", "exclusion-protected", "no-finding-automated",
+                     "source-mismatch",
                      "no-finding-referenced", "not-assessed", "not-assessed-scope",
                      "not-assessed-deps", "invalid-observation"}
 Effects == {"hygiene-only", "no-verified-opportunity"}
@@ -33,13 +36,15 @@ UnpricedReasons == {"no-verified-price-binding"}
 Remedies == {"owner-review-expiry-retention", "owner-review-reference-closure", "none"}
 
 OldManualInput(created, end, manual, protection, snapshot_id) ==
-    [check |-> CheckOldManual, kind |-> "rds", snapshot_id |-> snapshot_id,
+    [check |-> CheckOldManual, kind |-> "rds", source |-> "rds:DescribeDBSnapshots",
+     snapshot_id |-> snapshot_id,
      created |-> created, end |-> end, observed_at |-> 120, period |-> 30, manual |-> manual,
      protection |-> protection, scope |-> "not-applicable",
      ami_ref |-> "not-applicable", vol_ref |-> "not-applicable", size |-> CreatedMissing]
 
 EbsInput(created, end, scope, ami_ref, vol_ref, size, snapshot_id) ==
-    [check |-> CheckEbs, kind |-> "ebs", snapshot_id |-> snapshot_id,
+    [check |-> CheckEbs, kind |-> "ebs", source |-> "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
+     snapshot_id |-> snapshot_id,
      created |-> created, end |-> end, observed_at |-> 120, period |-> 30, manual |-> FlagMissing,
      protection |-> ProtMissing, scope |-> scope,
      ami_ref |-> ami_ref, vol_ref |-> vol_ref, size |-> size]
@@ -53,6 +58,7 @@ OldManualInvalidInterval == OldManualInput(0, 0, TRUE, "unprotected", "rds-T10")
 OldManualNoEnd == OldManualInput(0, EndMissing, TRUE, "unprotected", "rds-T6")
 OldManualNoProt == OldManualInput(0, 120, TRUE, ProtMissing, "rds-T7")
 OldManualNegative == OldManualInput(100, 90, TRUE, "unprotected", "rds-T8")
+OldManualWrongSource == [OldManualP EXCEPT !.source = "ec2:DescribeSnapshots"]
 
 EbsP == EbsInput(0, Threshold, TRUE, FALSE, FALSE, EbsScaledQuantity, "ebs-T1")
 EbsAt90 == EbsInput(1, Threshold, TRUE, FALSE, FALSE, EbsScaledQuantity, "ebs-T2")
@@ -63,12 +69,14 @@ EbsPartialScope == EbsInput(0, 120, "missing", FALSE, FALSE, EbsScaledQuantity, 
 EbsNoAmiInv == EbsInput(0, 120, TRUE, "missing", FALSE, EbsScaledQuantity, "ebs-T7")
 EbsNoVolRefs == EbsInput(0, 120, TRUE, FALSE, "missing", EbsScaledQuantity, "ebs-T8")
 EbsNoCreated == EbsInput(CreatedMissing, 120, TRUE, FALSE, FALSE, EbsScaledQuantity, "ebs-T9")
+EbsWrongSource == [EbsP EXCEPT !.source = "rds:DescribeDBSnapshots"]
 
 AllInputs == {OldManualP, OldManualAt90, OldManualProtected, OldManualAuto,
+              OldManualWrongSource,
               OldManualNoCreated, OldManualNoEnd, OldManualNoProt, OldManualNegative,
               OldManualInvalidInterval,
               EbsP, EbsAt90, EbsAmiRef, EbsVolRef, EbsIncompleteScope, EbsPartialScope,
-              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated}
+              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated, EbsWrongSource}
 
 Age(input) == IF (input.created = CreatedMissing) \/ (input.end = EndMissing)
               THEN CreatedMissing ELSE input.end - input.created
@@ -83,6 +91,7 @@ IntervalInvalid(input) == input.created # CreatedMissing
 
 OldManualEligible(input) ==
     input.check = CheckOldManual
+    /\ SourceValid(input)
     /\ input.created # CreatedMissing
     /\ input.end # EndMissing
     /\ input.manual # FlagMissing
@@ -91,6 +100,7 @@ OldManualEligible(input) ==
 
 EbsEligible(input) ==
     input.check = CheckEbs
+    /\ SourceValid(input)
     /\ input.created # CreatedMissing
     /\ input.end # EndMissing
     /\ input.scope # ScopeMissing
@@ -113,8 +123,21 @@ EbsThresholdEligible(input) ==
     /\ AgeValid(input)
     /\ IntervalValid(input)
 
-Classify(input) ==
+ExpectedSource(input) ==
     IF input.check = CheckOldManual
+    THEN "rds:DescribeDBSnapshots"
+    ELSE "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages"
+
+SourceValid(input) ==
+    IF input.check = CheckOldManual
+    THEN input.source = ExpectedSource(input)
+    ELSE input.source = ExpectedSource(input)
+         \/ input.source = "ec2:DescribeSnapshots"
+
+Classify(input) ==
+    IF ~SourceValid(input)
+    THEN "source-mismatch"
+    ELSE IF input.check = CheckOldManual
          THEN IF input.created = CreatedMissing \/ input.end = EndMissing
          THEN "not-assessed"
          ELSE IF ~AgeValid(input) \/ ~IntervalValid(input)
@@ -159,9 +182,7 @@ Remedy(input) ==
     [] OTHER -> "none"
 
 Evidence(input) ==
-    [source |-> IF input.check = CheckOldManual
-               THEN "rds:DescribeDBSnapshots"
-               ELSE "ec2:DescribeSnapshots",
+    [source |-> input.source,
      reference |-> input.snapshot_id,
      period |-> input.period,
      observed_at |-> input.observed_at]
@@ -191,6 +212,7 @@ Calls ==
       [] Scenario = "failure" -> <<OldManualP, OldManualInvalidInterval, OldManualP, EbsAmiRef>>
       [] Scenario = "edge" -> <<OldManualAt90, EbsAt90, OldManualP>>
       [] Scenario = "stale" -> <<OldManualP, OldManualP, OldManualP>>
+      [] Scenario = "source" -> <<OldManualP, OldManualWrongSource, OldManualP, EbsWrongSource, EbsP>>
 CallLimit == Len(Calls)
 CallResult(index) ==
     IF Scenario = "stale" /\ index = 2
@@ -281,8 +303,11 @@ TypeOK ==
 EvidenceTypes ==
     \A input \in AllInputs :
         /\ input.check \in Checks
-        /\ input.snapshot_id \in {"rds-T1", "rds-T2", "rds-T3", "rds-T4", "rds-T5", "rds-T6",
-                                   "rds-T7", "rds-T8", "ebs-T1", "ebs-T2", "ebs-T3", "ebs-T4",
+        /\ input.source \in {"rds:DescribeDBSnapshots",
+                          "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
+                          "ec2:DescribeSnapshots", "ec2:DescribeVolumes", "ec2:DescribeImages"}
+    /\ input.snapshot_id \in {"rds-T1", "rds-T2", "rds-T3", "rds-T4", "rds-T5", "rds-T6",
+                                   "rds-T7", "rds-T8", "rds-T10", "ebs-T1", "ebs-T2", "ebs-T3", "ebs-T4",
                                    "ebs-T5", "ebs-T6", "ebs-T7", "ebs-T8", "ebs-T9"}
         /\ input.protection \in ProtectStates
         /\ input.size \in {CreatedMissing, EbsScaledQuantity}
@@ -355,12 +380,12 @@ HygieneHasNoSavings ==
 IsolatesCheck ==
     \A input \in AllInputs :
         (Classify(input) = "waste" <=>
-            ((input.check = CheckOldManual
+            (SourceValid(input) /\ ((input.check = CheckOldManual
               /\ input.manual = TRUE /\ input.protection = "unprotected"
               /\ AgeValid(input) /\ IntervalValid(input) /\ Age(input) >= Threshold)
              \/ (input.check = CheckEbs
                  /\ input.scope = TRUE /\ input.ami_ref = FALSE /\ input.vol_ref = FALSE
-                 /\ AgeValid(input) /\ IntervalValid(input) /\ Age(input) >= Threshold)))
+                 /\ AgeValid(input) /\ IntervalValid(input) /\ Age(input) >= Threshold))))
     /\ Classify(OldManualAuto) = "no-finding-automated"
     /\ Classify(EbsAmiRef) = "no-finding-referenced"
     /\ Classify(EbsVolRef) = "no-finding-referenced"
@@ -378,12 +403,24 @@ ConsumerBoundaryMatchesPublic ==
           EvidenceBindingMatches(consumer_result)
           /\ PublicationIntervalValid(consumer_result))
     /\ (Len(history) > 0 =>
-          ((history[Len(history)].evidence = Evidence(history[Len(history)].input)
+            ((history[Len(history)].evidence = Evidence(history[Len(history)].input)
              /\ PublicationIntervalValid(history[Len(history)]))
               => consumer_result = history[Len(history)])
           /\ (history[Len(history)].evidence # Evidence(history[Len(history)].input)
-              \/ ~PublicationIntervalValid(history[Len(history)])
-              => consumer_result = NoResult))
+               \/ ~PublicationIntervalValid(history[Len(history)])
+               => consumer_result = NoResult))
+
+SourceMismatchSafety ==
+    /\ \A input \in AllInputs :
+          ~SourceValid(input) => Classify(input) = "source-mismatch"
+    /\ Classify(OldManualWrongSource) = "source-mismatch"
+    /\ ~SourceValid(OldManualWrongSource)
+    /\ Classify(EbsWrongSource) = "source-mismatch"
+    /\ ~SourceValid(EbsWrongSource)
+    /\ Effect(OldManualWrongSource) = "no-verified-opportunity"
+    /\ Effect(EbsWrongSource) = "no-verified-opportunity"
+    /\ Remedy(OldManualWrongSource) = "none"
+    /\ Remedy(EbsWrongSource) = "none"
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "waste" /\ EvidenceBindingMatches(public_result)
@@ -395,7 +432,34 @@ NoUnverifiedPublication ==
           => publication = <<>>)
     /\ (public_result.classification = "invalid-observation"
           => publication = <<>>)
+    /\ (public_result.classification = "source-mismatch"
+          => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+SourceMismatchTerminalInvariant ==
+    /\ (Scenario = "source" /\ Len(history) > 0
+          /\ Classify(history[Len(history)].input) = "source-mismatch"
+          => publication = <<>>)
+    /\ (Scenario = "source" /\ phase = "done"
+          => history[1] = Result(OldManualP)
+             /\ history[2] = Result(OldManualWrongSource)
+             /\ history[2].classification = "source-mismatch"
+             /\ consumer_history[2] = history[2]
+             /\ publication_history[2] = <<>>
+             /\ history[3] = Result(OldManualP)
+             /\ history[3].classification = "waste"
+             /\ consumer_history[3] = history[3]
+             /\ publication_history[3] = <<Remedy(OldManualP)>>
+             /\ history[4] = Result(EbsWrongSource)
+             /\ history[4].classification = "source-mismatch"
+             /\ consumer_history[4] = history[4]
+             /\ publication_history[4] = <<>>
+             /\ history[5] = Result(EbsP)
+             /\ history[5].classification = "waste"
+             /\ consumer_history[5] = history[5]
+             /\ publication_history[5] = <<Remedy(EbsP)>>
+             /\ consumer_result = Result(EbsP)
+             /\ publication = <<Remedy(EbsP)>>)
 
 StaleEvidenceRejectedThenRecovered ==
     /\ (Scenario = "stale" /\ Len(history) > 0

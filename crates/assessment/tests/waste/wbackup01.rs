@@ -12,6 +12,9 @@
 
 use std::error::Error;
 
+#[path = "wbackup01_source.rs"]
+mod source_mismatch;
+
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -26,10 +29,10 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup01::{
-    BACKUP_POLICIES, CheckId, Disposition, EconomicEffect, EvidenceSummary, FindingClass,
-    FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason, NotAssessedReason,
-    OLD_SNAPSHOT_AGE_DAYS, Observed, PredicateObserved, ProjectionRejection, ProtectionState,
-    Remediation, ResourceKind, Wbackup01Evidence, classify, classify_old_manual,
+    BACKUP_POLICIES, CheckId, Disposition, EBS_SCOPE_SOURCE, EconomicEffect, EvidenceSummary,
+    FindingClass, FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason,
+    NotAssessedReason, OLD_SNAPSHOT_AGE_DAYS, Observed, PredicateObserved, ProjectionRejection,
+    ProtectionState, Remediation, ResourceKind, Wbackup01Evidence, classify, classify_old_manual,
     classify_unreferenced_ebs, evaluate_pack, evaluate_wbackup01, recommendations_for_pack,
     savings_recommendation, savings_recommendation_current_only,
 };
