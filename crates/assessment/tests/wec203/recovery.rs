@@ -45,12 +45,22 @@ fn assert_valid_adverse_counterexample_and_recovery(
     counterexample: &Ec2Evidence<'_>,
     key: &ResourceKey,
     source: &[u8],
-    expected_amount: &str,
+    expected_amount: Option<&str>,
 ) -> Result<(), Box<dyn Error>> {
     let (accepted, accepted_csv) = publish(check, valid, key, source)?;
-    assert!(matches!(accepted, Classification::Priced { .. }));
-    let accepted_suffix = format!("123456789012,{expected_amount},USD,monthly,known\r\n");
-    assert!(accepted_csv.ends_with(accepted_suffix.as_str()));
+    let (expected_classification, expected_suffix) = match (check, expected_amount) {
+        (CheckId::LegacyGenerationPriceGap, Some(amount)) => (
+            true,
+            format!("123456789012,{amount},USD,monthly,known\r\n"),
+        ),
+        (CheckId::BurstableCreditPremium, None) => (
+            false,
+            "123456789012,,USD,monthly,unknown\r\n".to_owned(),
+        ),
+        _ => return Err("expected amount contract does not match check ID".into()),
+    };
+    assert_eq!(matches!(accepted, Classification::Priced { .. }), expected_classification);
+    assert!(accepted_csv.ends_with(expected_suffix.as_str()));
 
     let (rejected, rejected_csv) = publish(check, rejected, key, source)?;
     assert_eq!(
@@ -111,7 +121,7 @@ fn legacy_post_rejection_recovery_through_consumer() -> Result<(), Box<dyn Error
         &counterexample,
         &key,
         b"aws.ec2.instance-description+aws.pricing.offer-file",
-        "18.5000000000",
+        Some("18.5000000000"),
     )
 }
 
@@ -140,12 +150,12 @@ fn burstable_stale_consumer_sequence_recovers_after_rejection() -> Result<(), Bo
         &counterexample,
         &key,
         b"aws.ec2.instance-description+aws.cur.line-item",
-        "2.0000000000",
+        None,
     )
 }
 
 #[test]
-fn burstable_threshold_exact_and_either_side() -> Result<(), Box<dyn Error>> {
+fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
     let key = resource_key()?;
@@ -153,28 +163,7 @@ fn burstable_threshold_exact_and_either_side() -> Result<(), Box<dyn Error>> {
         index: &index,
         region: &region,
     };
-    let expectations = [
-        (
-            19,
-            Classification::BelowThreshold {
-                delta_scaled: 19 * SURPLUS_CREDIT_RATE_SCALED,
-            },
-        ),
-        (
-            20,
-            Classification::Priced {
-                savings_scaled: UNIT_SCALED,
-            },
-        ),
-        (
-            21,
-            Classification::Priced {
-                savings_scaled: 21 * SURPLUS_CREDIT_RATE_SCALED,
-            },
-        ),
-    ];
-
-    for (hour_count, expected) in expectations {
+    for hour_count in [19, 20, 21] {
         let evidence = case.evidence(
             &key,
             BURSTABLE_TYPE,
@@ -183,23 +172,21 @@ fn burstable_threshold_exact_and_either_side() -> Result<(), Box<dyn Error>> {
             None,
             Some(credit_charge(
                 hours(hour_count)?,
-                SURPLUS_CREDIT_RATE_SCALED,
+                UNIT_SCALED,
                 Currency::USD,
                 Unit::Hours,
             )?),
             None,
         )?;
         let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
-        assert_eq!(outcome.classification, expected);
-        let expected_savings = match expected {
-            Classification::Priced { savings_scaled } => Some(savings_scaled),
-            _ => None,
-        };
-        assert_eq!(savings_of(&outcome), expected_savings);
         assert_eq!(
-            wec203::priced_component(CheckId::BurstableCreditPremium, &evidence)
-                .map(|component| component.amount().scaled_units()),
-            expected_savings,
+            outcome.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        );
+        assert_eq!(outcome.savings_scaled(), None);
+        assert_eq!(
+            wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
+            None,
         );
     }
     Ok(())
@@ -264,7 +251,7 @@ fn deployed_type_and_raw_window_conflicts_reject_then_recover() -> Result<(), Bo
         &other_deployed,
         &key,
         source,
-        "2.0000000000",
+        None,
     )?;
 
     let shifted_window = Ec2Evidence {
@@ -284,7 +271,7 @@ fn deployed_type_and_raw_window_conflicts_reject_then_recover() -> Result<(), Bo
         &shifted_window,
         &key,
         source,
-        "2.0000000000",
+        None,
     )
 }
 

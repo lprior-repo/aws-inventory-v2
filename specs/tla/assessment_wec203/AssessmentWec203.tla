@@ -45,13 +45,14 @@ LegacyProtected ==
 LegacyConflict ==
     Input("legacy-gap", "legacy-a", "general", "legacy", WindowMillis, (665 * Scale) \div 10, (480 * Scale) \div 10,
           499 * Scale, Missing, Missing, "none")
-(* 2,400 billed CPU credits / 60 = 40 vCPU-hours; CUR charge is $2. *)
+(* The policy adapter has no authoritative subject/period-bound CUR line item.
+ * Caller-supplied credit-like quantities and prices are deliberately absent. *)
 BurstableFull ==
     Input("burstable-premium", "burst-a", "burstable", "current", WindowMillis, Missing, Missing,
-          Missing, 40 * Scale, 2 * Scale, "none")
+          Missing, Missing, Missing, "none")
 BurstableRetained ==
     Input("burstable-premium", "burstable", "current", WindowMillis, Missing, Missing,
-          Missing, 40 * Scale, 2 * Scale, "retention")
+          Missing, Missing, Missing, "retention")
 (* At 720 hours the $1 total-cost delta exactly meets threshold; one scaled
  * total-cost unit less falls below threshold. *)
 BoundaryExact ==
@@ -252,8 +253,9 @@ TypeOK ==
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
         (Eligible(input) <=> Classify(input) # "not-eligible")
-    /\ Classify(LegacyFull) = "priced"
-    /\ Classify(BurstableFull) = "priced"
+    /\     Classify(LegacyFull) = "priced"
+    /\ Classify(BurstableFull) = "not-assessed"
+    /\ PricedSavings(BurstableFull) = 0
     /\ Result(LegacyFull).check = "legacy-gap"
     /\ Result(BurstableFull).check = "burstable-premium"
 
@@ -322,7 +324,7 @@ ConsumerBoundaryMatchesPublic ==
 NoPeriodRelabeling ==
     /\ CanPublishForPeriod(LegacyFull, "monthly")
     /\ ~CanPublishForPeriod(LegacyFull, "annual")
-    /\ CanPublishForPeriod(BurstableFull, "monthly")
+    /\ ~CanPublishForPeriod(BurstableFull, "monthly")
     /\ ~CanPublishForPeriod(BurstableFull, "annual")
     /\ \A input \in AllInputs :
         Result(input).billingPeriod =
@@ -349,11 +351,11 @@ HappyWitness ==
     /\ history[1].savings = (185 * Scale) \div 10
     /\ history[2] = Result(BurstableFull)
     /\ history[2].check = "burstable-premium"
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 2 * Scale
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<(185 * Scale) \div 10, 2 * Scale>>
+    /\ publication = <<(185 * Scale) \\div 10>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -382,13 +384,15 @@ EdgeWitness ==
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
     /\ history[3] = Result(BurstableFull)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
     /\ history[4].classification = "excluded"
     /\ history[4].guidance = ""
     /\ history[5].classification = "excluded"
     /\ history[5].guidance = ""
     /\ public_result = history[5]
     /\ consumer_result = history[5]
-    /\ publication = <<Threshold, 2 * Scale>>
+    /\ publication = <<Threshold>>
 
 ConflictWitness ==
     /\ Scenario = "conflict"

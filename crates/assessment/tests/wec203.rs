@@ -40,6 +40,9 @@ const CURRENT_SKU: &str = "SYNCURRENT";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 /// One currency unit at the money scale.
 const UNIT_SCALED: i128 = 10_000_000_000;
+/// Arbitrary caller-supplied amounts used only to verify that an ordinary
+/// quote cannot authorize surplus-credit savings.
+const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
 /// Public us-east-1 Linux On-Demand reference offers: m3.large $0.133/hr,
 /// m5.large $0.096/hr. The fixture matches the region, tenancy, OS and
 /// license dimensions and prices exactly 500 observed hours.
@@ -47,13 +50,9 @@ const UNIT_SCALED: i128 = 10_000_000_000;
 /// https://instances.aunomay.com/aws/ec2/m3.large
 const LEGACY_RATE: &str = "0.1330000000";
 const CURRENT_RATE: &str = "0.0960000000";
-/// AWS T3 Unlimited Linux surplus credit rate is $0.05 per vCPU-hour. AWS
-/// defines one CPU credit as one vCPU-minute, or 60 credits per vCPU-hour.
-/// Sources: https://aws.amazon.com/ec2/pricing/on-demand/ and
-/// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-credits-baseline-concepts.html
-const CPU_CREDITS_PER_VCPU_HOUR: i128 = 60;
-const SURPLUS_CREDIT_RATE_SCALED: i128 = 500_000_000;
-const BILLED_SURPLUS_CREDITS: i128 = 2_400;
+/// Arbitrary caller-supplied amounts used only to verify that an ordinary
+/// quote cannot authorize surplus-credit savings.
+const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
 
 fn stage<T, E: std::fmt::Display>(result: Result<T, E>, label: &str) -> Result<T, Box<dyn Error>> {
     result.map_err(|error| std::io::Error::other(format!("{label}: {error}")).into())
@@ -356,13 +355,7 @@ fn full_burstable<'a>(
         None,
         Some(legacy_window()),
         None,
-        // 2,400 billed surplus credits / 60 = 40 vCPU-hours at $0.05/hour.
-        Some(credit_charge(
-            hours(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR)?,
-            SURPLUS_CREDIT_RATE_SCALED,
-            Currency::USD,
-            Unit::Hours,
-        )?),
+        None,
         None,
     )
 }
@@ -430,7 +423,7 @@ fn legacy_gap_prices_only_the_price_gap_id() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn burstable_premium_prices_only_the_premium_id() -> Result<(), Box<dyn Error>> {
+fn burstable_without_subject_bound_cur_charge_stays_unpriced() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
     let key = resource_key()?;
@@ -439,26 +432,21 @@ fn burstable_premium_prices_only_the_premium_id() -> Result<(), Box<dyn Error>> 
         region: &region,
     };
     let evidence = full_burstable(&case, &key)?;
-    // AWS defines 2,400 CPU credits as 40 vCPU-hours; at the Linux T3
-    // surplus rate of $0.05/vCPU-hour this CUR line item is $2.00.
-    assert_eq!(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR, 40);
-    assert_eq!(40 * SURPLUS_CREDIT_RATE_SCALED, 2 * UNIT_SCALED);
-    let priced = stage(
-        wec203::priced_component(CheckId::BurstableCreditPremium, &evidence)
-            .ok_or("priced premium should resolve"),
-        "resolve priced component",
-    )?;
-    assert_eq!(priced.amount().scaled_units(), 2 * UNIT_SCALED);
-    assert_eq!(priced.currency(), Currency::USD);
-    assert_eq!(priced.unit(), "credit-charge");
-    assert_eq!(priced.source(), "billing-ledger");
+    let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
+    assert_eq!(
+        outcome.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
+    assert_eq!(outcome.savings_scaled(), None);
+    assert_eq!(outcome.currency, None);
+    assert_eq!(wec203::priced_component(CheckId::BurstableCreditPremium, &evidence), None);
     let other = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     assert_eq!(other.classification, Classification::NotEligible);
     Ok(())
 }
 
 #[test]
-fn burstable_credit_rejects_non_hour_cost_units() -> Result<(), Box<dyn Error>> {
+fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
     let key = resource_key()?;
@@ -474,7 +462,7 @@ fn burstable_credit_rejects_non_hour_cost_units() -> Result<(), Box<dyn Error>> 
         None,
         Some(credit_charge(
             hours(40)?,
-            SURPLUS_CREDIT_RATE_SCALED,
+            UNBOUND_QUOTE_SCALED,
             Currency::USD,
             Unit::Requests,
         )?),
@@ -483,9 +471,9 @@ fn burstable_credit_rejects_non_hour_cost_units() -> Result<(), Box<dyn Error>> 
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     assert_eq!(
         outcome.classification,
-        Classification::NotAssessed(NotAssessedReason::InvalidUnit),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
-    assert_eq!(outcome.currency, Some(Currency::USD));
+    assert_eq!(outcome.currency, None);
     assert_eq!(
         wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
         None,
@@ -768,7 +756,7 @@ fn zero_and_negative_delta_never_flag() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn zero_surplus_hours_are_below_threshold_not_priced() -> Result<(), Box<dyn Error>> {
+fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
     let key = resource_key()?;
@@ -783,8 +771,8 @@ fn zero_surplus_hours_are_below_threshold_not_priced() -> Result<(), Box<dyn Err
         Some(legacy_window()),
         None,
         Some(credit_charge(
-            hours(0)?,
-            SURPLUS_CREDIT_RATE_SCALED,
+            hours(40)?,
+            UNBOUND_QUOTE_SCALED,
             Currency::USD,
             Unit::Hours,
         )?),
@@ -792,10 +780,10 @@ fn zero_surplus_hours_are_below_threshold_not_priced() -> Result<(), Box<dyn Err
     )?;
     let classification =
         wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification;
-    assert!(matches!(
+    assert_eq!(
         classification,
-        Classification::BelowThreshold { .. }
-    ));
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
     Ok(())
 }
 
@@ -839,8 +827,8 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         None,
         None,
         Some(credit_charge(
-            hours(BILLED_SURPLUS_CREDITS / CPU_CREDITS_PER_VCPU_HOUR)?,
-            SURPLUS_CREDIT_RATE_SCALED,
+            hours(40)?,
+            UNBOUND_QUOTE_SCALED,
             Currency::USD,
             Unit::Hours,
         )?),
@@ -941,12 +929,12 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
         Some(credit_charge(hours(720)?, 0, Currency::USD, Unit::Hours)?),
         None,
     )?;
-    // A zero charge with proven hours is a below-threshold outcome, not
-    // unknown: the charge was metered, it just costs nothing.
-    assert!(matches!(
+    // Even a caller-supplied zero quote cannot prove metered surplus-credit
+    // activity; absence of authoritative CUR evidence remains unknown.
+    assert_eq!(
         wec203::assess_one(CheckId::BurstableCreditPremium, &no_cost).classification,
-        Classification::BelowThreshold { .. }
-    ));
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
     Ok(())
 }
 
@@ -1113,7 +1101,7 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
     )?;
     assert_eq!(
         wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification,
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     );
     Ok(())
 }
@@ -1264,7 +1252,11 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
             1,
         );
     }
-    assert_eq!(total(&burstable_outcomes), Some(2 * UNIT_SCALED));
+    assert_eq!(total(&burstable_outcomes), Some(0));
+    assert_eq!(
+        burstable_outcomes[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
     Ok(())
 }
 
@@ -1330,7 +1322,7 @@ fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn E
 // ---------------------------------------------------------------------
 
 #[test]
-fn burstable_consumer_projects_billed_credit_conversion_and_provenance()
+fn burstable_consumer_preserves_provenance_without_unverified_savings()
 -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
@@ -1352,13 +1344,14 @@ fn burstable_consumer_projects_billed_credit_conversion_and_provenance()
     let projection =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
     assert_eq!(projection.check_id, CheckId::BurstableCreditPremium);
-    assert_eq!(projection.amount.as_deref(), Some("2.0000000000"));
+    assert_eq!(projection.amount, None);
     assert_eq!(projection.evidence_reference, outcome.evidence_reference);
     let safe = safe_report_of(&view)?;
     let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    assert_eq!(outcome.classification, Classification::NotAssessed(NotAssessedReason::MissingCreditCharge));
     assert!(
-        csv.ends_with("123456789012,2.0000000000,USD,monthly,known\r\n"),
-        "CSV must preserve the billed credit charge: {csv}"
+        csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
+        "unbound credit quote must remain unknown: {csv}"
     );
     Ok(())
 }
@@ -1467,7 +1460,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         "USD",
         Wec203BillingPeriod::Monthly,
     )?;
-    assert_eq!(burstable_projection.amount.as_deref(), Some("2.0000000000"));
+    assert_eq!(burstable_projection.amount, None);
 
     let safe = safe_report_of(&view)?;
     let legacy_csv = wec203::encode_savings_projection(&view, &safe, &legacy_projection)?;
@@ -1475,7 +1468,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
     let burstable_safe = safe_report_of(&burstable_view)?;
     let burstable_csv =
         wec203::encode_savings_projection(&burstable_view, &burstable_safe, &burstable_projection)?;
-    assert!(burstable_csv.ends_with("123456789012,2.0000000000,USD,monthly,known\r\n"));
+    assert!(burstable_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     Ok(())
 }
 

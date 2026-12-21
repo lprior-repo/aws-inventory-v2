@@ -84,15 +84,15 @@ pub open spec fn legacy_full() -> EvidenceFacts {
     }
 }
 
-/// Full burstable facts: 40 vCPU-hours and a $2 billed charge.
+/// Burst facts without an authoritative subject- and period-bound CUR record.
 pub open spec fn burst_full() -> EvidenceFacts {
     EvidenceFacts {
         observation: Some(window()),
         billed_hours_scaled: None,
         legacy_cost_scaled: None,
         target_cost_scaled: None,
-        credit_hours_scaled: Some((40 * threshold()) as i128),
-        credit_cost_scaled: Some((2 * threshold()) as i128),
+        credit_hours_scaled: None,
+        credit_cost_scaled: None,
         exclusion: None,
     }
 }
@@ -119,18 +119,24 @@ fn witness_legacy_priced_only_gap_id() {
     assert(other.classification == Classification::NotEligible);
 }
 
-/// Burstable example: only the premium ID prices it.
-fn witness_burstable_priced_only_premium_id() {
+/// Caller-supplied amounts are not an authoritative credit-charge source.
+fn witness_burstable_premium_is_unassessed_without_cur_binding() {
+    let caller_quote = EvidenceFacts {
+        credit_hours_scaled: Some((40 * threshold()) as i128),
+        credit_cost_scaled: Some((2 * threshold()) as i128),
+        ..burst_full()
+    };
     let assessed = classify(
         CheckId::BurstableCreditPremium,
         burstable_profile(),
         None,
-        burst_full(),
+        caller_quote,
         config(),
     );
-    assert(assessed.classification == Classification::Priced {
-        savings_scaled: (2 * threshold()) as i128,
-    });
+    assert(assessed.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditHours,
+    ));
+    assert(assessed.lookback_hours == Some(720));
     let other = classify(
         CheckId::LegacyGenerationPriceGap,
         burstable_profile(),
@@ -139,6 +145,7 @@ fn witness_burstable_priced_only_premium_id() {
         config(),
     );
     assert(other.classification == Classification::NotEligible);
+    assert(other.lookback_hours == None);
 }
 
 /// Removing a required field (the target price) makes the gap ID unknown,

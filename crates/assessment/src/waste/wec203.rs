@@ -3,11 +3,11 @@
 //!
 //! The policy decision lives in [`core`]; this module only binds AWS-typed
 //! evidence to it and projects the outcome. Legacy gaps are priced with the
-//! current price index over the exact proven billed hours; burstable premiums
-//! are priced with the billed surplus-credit charge and its hours from the
-//! billing ledger. Missing required evidence stays `NotAssessed` — unknown is
-//! never recast as zero, a loss, or an estimate. Each subject matches at most
-//! one check ID, so nothing is double counted.
+//! current price index over the exact proven billed hours. Burstable-credit
+//! premiums remain unpriced until an authoritative surplus-credit billing
+//! record can be bound to the deployed subject and evidence period; an ordinary
+//! price quote is not credit evidence. Unknown stays `NotAssessed` — never
+//! recast as zero, a loss, or an estimate. Each subject matches at most one ID.
 
 #[path = "wec203_core.rs"]
 pub mod core;
@@ -50,8 +50,9 @@ pub struct LegacyPricing<'a> {
     pub at: PriceInstant,
 }
 
-/// Billed surplus-credit charge with its proven hours from the billing
-/// ledger.
+/// Unverified credit-shaped values accepted for compatibility with existing
+/// callers. This policy has no authoritative surplus-credit source binding,
+/// so these values are never used to classify or publish a credit premium.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreditCharge {
     pub hours: UsageQuantity,
@@ -79,8 +80,8 @@ pub struct Ec2Evidence<'a> {
     pub billed_hours: Option<UsageQuantity>,
     /// Proven pricing scope for the legacy gap; `None` when unresolved.
     pub legacy_pricing: Option<LegacyPricing<'a>>,
-    /// Billed surplus-credit charge for the burstable premium; `None` when
-    /// not metered.
+    /// Unverified caller-supplied credit-shaped values. No authoritative
+    /// subject- and period-bound CUR record is currently accepted here.
     pub credit: Option<CreditCharge>,
     pub exclusion: Option<Exclusion>,
 }
@@ -258,9 +259,7 @@ fn outcome_currency(check: CheckId, evidence: &Ec2Evidence<'_>) -> Option<Curren
         CheckId::LegacyGenerationPriceGap => {
             evidence.legacy_pricing.map(|pricing| pricing.currency)
         }
-        CheckId::BurstableCreditPremium => evidence
-            .credit
-            .map(|credit| credit.amount.amount().currency()),
+        CheckId::BurstableCreditPremium => None,
     }
 }
 
@@ -269,9 +268,7 @@ fn invalid_hour_units(check: CheckId, evidence: &Ec2Evidence<'_>) -> bool {
         CheckId::LegacyGenerationPriceGap => evidence
             .billed_hours
             .is_some_and(|hours| hours.unit() != Unit::Hours),
-        CheckId::BurstableCreditPremium => evidence.credit.is_some_and(|credit| {
-            credit.hours.unit() != Unit::Hours || credit.amount.unit() != Unit::Hours
-        }),
+        CheckId::BurstableCreditPremium => false,
     }
 }
 
@@ -335,12 +332,11 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
             .map(|hours| hours.amount().scaled_units()),
         legacy_cost_scaled,
         target_cost_scaled,
-        credit_hours_scaled: evidence
-            .credit
-            .map(|credit| credit.hours.amount().scaled_units()),
-        credit_cost_scaled: evidence
-            .credit
-            .map(|credit| credit.amount.amount().scaled_units()),
+        // No authority type in this policy proves surplus-credit billing,
+        // quantity, deployed subject, or billing-period scope. Never pass a
+        // caller-supplied amount into the classifier as a credit charge.
+        credit_hours_scaled: None,
+        credit_cost_scaled: None,
         exclusion: evidence.exclusion,
     };
     let assessment = core::classify(check, deployed, target, facts, legacy_config());

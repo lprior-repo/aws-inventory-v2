@@ -352,24 +352,16 @@ wec203_core! {
         delta_classification(delta, config.savings_threshold_scaled)
     }
 
+    // The public evidence contract carries an unbound caller amount and hours,
+    // not a CUR record tied to this deployed subject and observed period.
+    // Until that authority is represented in EvidenceFacts, neither value may
+    // authorize a billing premium.
     fn burstable_classification(
-        facts: EvidenceFacts,
-        config: PolicyConfig,
-        lookback: i128,
+        _facts: EvidenceFacts,
+        _config: PolicyConfig,
+        _lookback: i128,
     ) -> Classification {
-        let Some(hours) = facts.credit_hours_scaled else {
-            return Classification::NotAssessed(NotAssessedReason::MissingCreditHours);
-        };
-        if valid_quantities(hours, lookback).is_err() {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        let Some(charge) = facts.credit_cost_scaled else {
-            return Classification::NotAssessed(NotAssessedReason::MissingCreditCharge);
-        };
-        if charge < 0 || (hours == 0 && charge != 0) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        delta_classification(charge, config.savings_threshold_scaled)
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     }
 
     pub fn classify(
@@ -426,9 +418,7 @@ wec203_core! {
             CheckId::LegacyGenerationPriceGap => {
                 legacy_classification(deployed, target, facts, config, lookback)
             }
-            CheckId::BurstableCreditPremium => {
-                burstable_classification(facts, config, lookback)
-            }
+            CheckId::BurstableCreditPremium => burstable_classification(facts, config, lookback),
         };
         let remediation = match classification {
             Classification::Priced { .. } => Some(check_spec(id).remediation),
