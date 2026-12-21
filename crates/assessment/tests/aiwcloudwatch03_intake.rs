@@ -379,8 +379,8 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     };
     assert_eq!(findings.len(), 2);
     let mut savings = findings.iter().map(|finding| finding.monthly_savings);
-    assert_eq!(savings.next(), Some(30));
-    assert_eq!(savings.next(), Some(80));
+    assert_eq!(savings.next(), Some(30_000_000));
+    assert_eq!(savings.next(), Some(80_000_000));
 
     // CSV: the metric section projects only the metric finding at its price.
     let metric_rec = current_savings_recommendation(
