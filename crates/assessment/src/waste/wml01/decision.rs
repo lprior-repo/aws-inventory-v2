@@ -411,7 +411,7 @@ pub open spec fn classify_spec(
     }
 }
 
-} // verus!
+}
 
 #[cfg(inventory_verus)]
 macro_rules! decision_exec_items {
