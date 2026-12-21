@@ -1,4 +1,3 @@
-//! Universal refinement checks bind directly to the scalar kernel production calls.
 
 #[path = "../../crates/assessment/src/waste/wec206/flux_core.rs"]
 pub mod flux_core;

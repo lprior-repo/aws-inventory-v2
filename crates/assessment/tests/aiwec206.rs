@@ -188,6 +188,13 @@ fn evidence_binding(
                             "InstanceId".to_owned(),
                             String::from_utf8_lossy(subject_key).into_owned(),
                         )],
+                        utilization_milli: match evidence {
+                            Wec206Evidence::InstanceStorage {
+                                peak_utilization_milli,
+                                ..
+                            } => *peak_utilization_milli,
+                            Wec206Evidence::LaunchTemplate { .. } => 0,
+                        },
                         window_start_ms,
                         window_end_ms,
                         cadence_ms: 60_000,
@@ -989,10 +996,6 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
 #[test]
 fn wec206_no_quote_required_because_hygiene_never_claims_avoided_spend()
 -> Result<(), Box<dyn Error>> {
-    // Neither check has a proven billable avoided quantity. Accordingly this
-    // public boundary does not accept manual rates or EC2 quotes at all: a
-    // missing or foreign offer cannot become a savings claim, and fresh
-    // evidence remains visibly unpriced instead of falling back to a scalar.
     let lt_key = launch_template_key("lt-0wec206")?;
     let lt_f = lt_finding(AmountBasis::KnownZero)?;
     let lt_view = view_for(&lt_f, &lt_key, LT_SOURCE, SectionStatus::Complete)?;
@@ -1042,7 +1045,6 @@ fn wec206_no_quote_required_because_hygiene_never_claims_avoided_spend()
 #[test]
 fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
 -> Result<(), Box<dyn Error>> {
-    // Missing the version-in-use age is NotAssessed — no priced amount.
     let rates = Wec206Rates {
         stale_version_monthly_micros: Some(500),
         underused_storage_monthly_micros: Some(1200),
@@ -1062,8 +1064,6 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
     );
     check_eq!(priced_amount_decimal(missing_age), None);
 
-    // The arithmetic classifier can accept synthetic micros in isolated policy
-    // arithmetic. Production always retains MissingRate for these hygiene rules.
     let unpriced = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
@@ -1098,8 +1098,6 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
 
     check_eq!(priced_amount_decimal(unpriced), None);
 
-    // The unpriced item flows through the public intake and real projection as
-    // unknown coverage with an empty amount, never a zero.
     let is_key = resource_key("i-0wec206is")?;
     let is_f = is_finding(AmountBasis::KnownZero)?;
     let is_view = view_for(&is_f, &is_key, IS_SOURCE, SectionStatus::Complete)?;
@@ -1129,7 +1127,6 @@ fn wec206_wrong_evidence_for_a_check_is_not_eligible_and_not_projected()
         stale_version_monthly_micros: Some(500),
         underused_storage_monthly_micros: Some(1200),
     };
-    // Launch-template evidence run through the storage check: NotEligible.
     let wrong_kind = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::LaunchTemplate {
@@ -1142,7 +1139,6 @@ fn wec206_wrong_evidence_for_a_check_is_not_eligible_and_not_projected()
     check_eq!(wrong_kind, Wec206Classification::NotEligible);
     check_eq!(priced_amount_decimal(wrong_kind), None);
 
-    // Storage evidence run through the template check: NotEligible.
     let wrong_kind_other = classify(
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::InstanceStorage {
@@ -1163,7 +1159,6 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         stale_version_monthly_micros: Some(500),
         underused_storage_monthly_micros: Some(1200),
     };
-    // Age exactly at the 180-day threshold does not flag.
     let at_boundary = classify(
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -1177,7 +1172,6 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         at_boundary,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
-    // One day past flags.
     let past_boundary = classify(
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -1194,8 +1188,6 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         }
     );
 
-    // An old in-use version is not a stale-template finding unless another
-    // version exists to be stale.
     let single_version = classify_intake(
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -1209,7 +1201,6 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
 
-    // Peak exactly at 20% does not flag; one milli below does.
     let peak_at_boundary = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
@@ -1239,7 +1230,6 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         }
     );
 
-    // Windows exactly at the minimum flag; one short does not.
     let windows_at_min = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
@@ -1401,8 +1391,6 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         ),
     );
 
-    // Immediately remove the required age for the same subject. Only explicit
-    // unknown coverage is published; the prior successful amount cannot leak.
     let rejected_f = lt_finding(AmountBasis::KnownZero)?;
     let rejected_view = view_for(&rejected_f, &key, LT_SOURCE, SectionStatus::Partial)?;
     let rejected_csv = public_intake_csv(
@@ -1741,7 +1729,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
 
-    // Check and subject identity remain required even though price is not an input.
     let other_f = finding_for(
         b"wec206.stale_launch_template",
         LT_SOURCE,
@@ -1794,8 +1781,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Some(Wec206IntakeError::ForeignSubject),
     );
 
-    // Missing evidence remains unknown; apparent quote values cannot be used
-    // to work around the MissingRate result.
     let (mut missing_observation, scoped_context) = scoped_inputs(
         &priced_f,
         Wec206Check::StaleLaunchTemplate,
@@ -1818,8 +1803,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
-    // With both timestamps present, a missing age is a missing signal rather
-    // than an invalid evidence binding; neither case may produce savings.
     missing_observation.binding.version_created_at_ms = missing_observation.binding.observed_at_ms;
     check_assert!(
         recommendation_for_finding(
@@ -1861,7 +1844,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .is_none()
     );
 
-    // Protected subjects must not produce actionable priced recommendations.
     let (protected_observation, protected_context) = scoped_inputs(
         &priced_f,
         Wec206Check::StaleLaunchTemplate,
@@ -1884,7 +1866,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .is_none()
     );
 
-    // The same no-price and evidence-bound behavior applies independently to storage.
     let is_key = resource_key("i-0wec206is")?;
     let storage_f = is_finding(AmountBasis::KnownZero)?;
     let storage_view = view_for(&storage_f, &is_key, IS_SOURCE, SectionStatus::Complete)?;
@@ -1930,6 +1911,23 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             proven_windows: Some(6),
             protected: false,
         },
+    );
+    let mut fabricated_peak = valid_observation.clone();
+    if let Some(sample) = fabricated_peak.binding.samples.first_mut() {
+        sample.utilization_milli = 51;
+    }
+    check_eq!(
+        recommendation_for_finding(
+            &storage_f,
+            storage_view_finding,
+            fabricated_peak,
+            valid_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        )
+        .err(),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
     let mut duplicate_window = valid_observation.clone();
     let first_window = duplicate_window
@@ -2057,7 +2055,6 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
-    // Fresh observation recovers assessment, but never becomes a hygiene savings claim.
     let recovered_f = lt_finding(AmountBasis::KnownZero)?;
     let recovered_view = view_for(&recovered_f, &lt_key, LT_SOURCE, SectionStatus::Complete)?;
     let recovered_view_finding = recovered_view.findings().next().ok_or("no finding")?;
@@ -2313,9 +2310,6 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         ),
     );
 
-    // Immediately remove the observation interval for the same subject. The
-    // public intake publishes only explicit unknown coverage, not the prior
-    // successful amount or a partial priced row.
     let rejected_f = is_finding(AmountBasis::KnownZero)?;
     let rejected_view = view_for(&rejected_f, &key, IS_SOURCE, SectionStatus::Partial)?;
     let rejected_csv = public_intake_csv(
@@ -2400,7 +2394,6 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         ),
     );
 
-    // Recovery uses new observation and rate scope; no prior result leaks.
     let recovered_f = is_finding(AmountBasis::KnownZero)?;
     let recovered_view = view_for(&recovered_f, &key, IS_SOURCE, SectionStatus::Complete)?;
     let recovered_csv = public_intake_csv(
@@ -2552,7 +2545,7 @@ fn wec206_public_binding_property_case(
         expected
     );
     let mut amount_buffer = None;
-    if policy == 1 && windows < 6 {
+    if policy == 1 && windows < 6 || policy == 1 && peak_milli < 0 || policy == 1 && peak_milli > 1000 {
         check_eq!(
             recommendation_for_finding(
                 &finding,

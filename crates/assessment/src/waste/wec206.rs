@@ -1,60 +1,3 @@
-//! wec206 — EC2 waste checks: `stale_launch_template` and
-//! `underused_instance_storage`.
-//!
-//! Policy scope and signal contract:
-//! - `wec206.stale_launch_template` applies to an EC2 launch template with at
-//!   least two versions when the version observed in use is older than 180
-//!   days. EC2 `DescribeLaunchTemplateVersions` supplies version creation
-//!   times; EC2 `DescribeInstances` or Auto Scaling `DescribeAutoScalingGroups`
-//!   must establish the deployed version. The producer computes elapsed whole
-//!   days at the observation instant. Protected templates
-//!   are excluded. Review references before deleting old versions; this hygiene
-//!   finding does not assert cost.
-//! - `wec206.underused_instance_storage` applies only to EC2 instance-store
-//!   utilization, not EBS volumes. AWS/EC2 does not expose guest filesystem
-//!   occupancy as a standard instance metric; `peak_utilization_milli` must be
-//!   derived from guest telemetry (for example, a CloudWatch Agent custom
-//!   metric) as a ratio where 1000 = 100%. A peak below 200 (20%) across at
-//!   least six proven windows flags the instance. Protected instances are
-//!   excluded. This evidence type does not encode the metric name, sampling
-//!   cadence, timestamps, or lookback duration, so callers must prove those
-//!   details and cannot treat six windows as a fixed calendar lookback. Review
-//!   the workload before resizing; this hygiene signal alone proves no avoided
-//!   spend.
-//!
-//! Single-source production logic (no mirrored engine): every function is the
-//! one used in production and carries the in-repo Verus attributes
-//! (`verus_verify` / `verus_spec`) with a Flux signature where a refinement
-//! applies, mirroring `evidence::e06::decision`. The stale-launch-template
-//! signal is the proven age in days of the launch-template version in use;
-//! the underused-instance-storage signal is the metered peak storage
-//! utilization ratio over proven observation windows. Both signals are
-//! integer scaled (days, milli-ratio) and every quantity is checked
-//! arithmetic; a removed required field yields `NotAssessed` with an explicit
-//! reason — never a negative, a zero, or a savings claim.
-//!
-//! The arithmetic classifier can model rates for isolated policy proofs, but
-//! neither signal proves avoidable billed spend: template versions are not
-//! individually metered, and low instance-storage utilization does not prove
-//! an instance can be stopped. Production intake therefore strips synthetic
-//! rates and leaves qualifying observations `Unpriced` until an exact dated
-//! EC2 offer and independently proven avoidable quantity are available.
-//!
-//! Each check ID is isolated: a launch template never matches the storage
-//! check and an instance never matches the template check, so only its own
-//! ID, evidence and priced component (or explicit unpriced reason) is
-//! emitted.
-//!
-//! The production consumer is the existing savings projection
-//! (`crate::report::csv::savings`): because this hygiene policy has no proven
-//! billable avoided quantity, its adapter emits no savings recommendation and
-//! the CSV retains explicit `unknown` coverage. Arithmetic-only
-//! [`priced_amount_decimal`] results are not used by production intake.
-// The savings-projection adapter depends on crate-internal evidence and
-// report types. Those types are not part of the standalone Verus proof
-// root (`specs/verus/proofAiwec206.rs` compiles this file via `#[path]`,
-// where `crate::` has no `evidence`/`report`), so the adapter is isolated
-// to cargo builds and stays outside the verified core.
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{CoverageClass, Finding, ReasonCode};
 #[cfg(not(inventory_verus))]
@@ -73,18 +16,14 @@ use vstd::prelude::*;
 #[path = "wec206/flux_core.rs"]
 mod flux_core;
 
-/// Stable check IDs — one per EC2 waste check.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wec206Check {
-    /// Launch template whose version in use is stale while newer versions exist.
     StaleLaunchTemplate,
-    /// Instance whose metered peak storage utilization stays underused.
     UnderusedInstanceStorage,
 }
 
 impl Wec206Check {
-    /// Stable registration key; never renumbered.
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == check_key_spec(*self)))]
     pub const fn as_str(&self) -> &'static str {
@@ -146,76 +85,46 @@ pub const WEC206_POLICIES: [Wec206Policy; 2] = [
     WEC206_UNDERUSED_INSTANCE_STORAGE_POLICY,
 ];
 
-/// Proven per-subject evidence. Absent fields mean unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wec206Evidence {
     LaunchTemplate {
-        /// Proven count from EC2 `DescribeLaunchTemplateVersions`; to establish
-        /// deployment/attachment, evidence must also reference the in-use
-        /// version observed in EC2 instances or ASG launch configuration.
-        /// This hygiene evidence does not prove a billable quantity.
         total_versions: i128,
-        /// Elapsed whole days from version creation to observation for the
-        /// deployed version established by EC2/ASG evidence; `None` if that
-        /// version or either timestamp is unobserved.
         version_in_use_age_days: Option<i128>,
-        /// Protection or retention policy blocks cleanup guidance.
         protected: bool,
     },
     InstanceStorage {
-        /// Peak guest-telemetry instance-store utilization ratio in milli-ratio
-        /// (1000 = 100%); this is not an EBS metric or an EC2 standard metric.
-        /// The producer must bind it to a named metric, sampling cadence and
-        /// timestamps outside this policy type.
         peak_utilization_milli: i128,
-        /// Proven observation windows backing the peak; `None` when no window
-        /// was observed.
         proven_windows: Option<i128>,
-        /// Protection or retention policy blocks cleanup guidance.
         protected: bool,
     },
 }
 
-/// Synthetic monthly micros for isolated classifier arithmetic only. These
-/// are not an authoritative quote or production price input; `None` leaves a
-/// flagged classification explicitly `Unpriced`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wec206Rates {
-    /// Monthly cost per stale launch-template version.
     pub stale_version_monthly_micros: Option<i128>,
-    /// Monthly cost of one underused instance-storage month.
     pub underused_storage_monthly_micros: Option<i128>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wec206NotAssessedReason {
-    /// A required proven field was absent.
     MissingSignal,
-    /// A proven quantity (version count, ratio, windows) or rate is negative.
     InvalidQuantity,
-    /// The rate needed to price the flagged quantity was not resolved.
     MissingRate,
-    /// Protection or retention policy forbids cleanup guidance.
     Protected,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wec206Classification {
-    /// Flagged waste with a priced monthly component.
     Priced { monthly_micros: i128 },
-    /// Evidence proven but the item is unpriced: explicit reason, no amount.
     Unpriced { reason: Wec206NotAssessedReason },
-    /// Evidence insufficient to assess; no savings claim.
     NotAssessed(Wec206NotAssessedReason),
-    /// Subject kind does not match this check's eligible kind.
     NotEligible,
 }
 
-/// Stable check keys; never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const LT_KEY: &'static str = "wec206.stale_launch_template";
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -225,7 +134,6 @@ pub const IS_KEY: &'static str = "wec206.underused_instance_storage";
 pub const STALE_THRESHOLD_DAYS: i128 = flux_core::STALE_THRESHOLD_DAYS;
 #[cfg(inventory_verus)]
 pub const STALE_THRESHOLD_DAYS: i128 = 180;
-/// A version in use at or below this age is fresh; never flagged.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const FRESH_VERSION_MAX_AGE_DAYS: i128 = 30;
 #[cfg(not(inventory_verus))]
@@ -236,19 +144,11 @@ pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = 200;
 pub const UNDERUSED_MIN_WINDOWS: i128 = flux_core::UNDERUSED_MIN_WINDOWS;
 #[cfg(inventory_verus)]
 pub const UNDERUSED_MIN_WINDOWS: i128 = 6;
-/// A telemetry sample must be no older than this bounded observation window.
 #[cfg(not(inventory_verus))]
 pub const WEC206_MAX_SAMPLE_AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
-/// Samples must represent distinct windows rather than repeated reads.
 #[cfg(not(inventory_verus))]
 pub const WEC206_MIN_SAMPLE_SPACING_MS: i64 = 60 * 1_000;
 
-// =====================================================================
-// Spec layer. In Verus mode these are the trusted definitions the exec
-// functions below are verified against via `verus_verify` / `verus_spec`
-// postconditions; in cargo mode they are inert (cfg'd out) and the exec
-// functions are the single production implementation.
-// =====================================================================
 #[cfg(inventory_verus)]
 verus! {
 
@@ -263,21 +163,14 @@ mod specs {
         }
     }
 
-    /// Flagged when the version in use is strictly older than the threshold
-    /// and the template still owns at least two versions.
     pub open spec fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
         age_days > 180 && total_versions >= 2
     }
 
-    /// Flagged when the proven peak stays below the minimum over at least the
-    /// minimum proven windows.
     pub open spec fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
         peak_milli < 200 && windows >= 6
     }
 
-    /// The single pricing decision: a flagged item with an unresolved rate
-    /// stays `Unpriced`; a negative rate or non-positive proven quantity never
-    /// prices; otherwise the flagged amount is rate times quantity.
     pub open spec fn price_or_unprice(
         flagged: bool,
         rate_micros: Option<i128>,
@@ -300,9 +193,6 @@ mod specs {
         }
     }
 
-    /// The either-side invariant: a Priced result is strictly positive, an
-    /// Unpriced result carries only an explicit reason (no amount), and
-    /// NotAssessed / NotEligible never price.
     pub open spec fn boundary_holds(
         check: Wec206Check,
         evidence: Wec206Evidence,
@@ -316,8 +206,6 @@ mod specs {
         }
     }
 
-    /// Classify one subject against one check: eligibility gate, quantity
-    /// validity, signal presence, then the flag-and-price decision.
     pub open spec fn classify(
         check: Wec206Check,
         evidence: Wec206Evidence,
@@ -406,8 +294,6 @@ mod specs {
         }
     }
 
-    /// A priced amount exists only for a strictly positive `Priced`
-    /// classification; zero, negative and every other outcome leave it unset.
     pub open spec fn priced_amount_is_some(classification: Wec206Classification) -> bool {
         match classification {
             Wec206Classification::Priced { monthly_micros } => monthly_micros > 0,
@@ -426,7 +312,7 @@ mod specs {
 
 }
 
-} // verus!
+}
 #[cfg(inventory_verus)]
 pub use specs::{
     boundary_holds, check_key_spec, classify as classify_spec,
@@ -435,7 +321,6 @@ pub use specs::{
     usd_decimal_fraction_is_six_digits, usd_decimal_parts_reconstruct,
 };
 
-/// Production stale launch-template signal, matching the Verus policy spec.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == stale_lt_signal_spec(age_days, total_versions),
@@ -452,7 +337,6 @@ fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     }
 }
 
-/// Production underused-storage signal, matching the Verus policy spec.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == underused_is_signal_spec(peak_milli, windows),
@@ -469,13 +353,7 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     }
 }
 
-// =====================================================================
-// Production functions — single source, verified against the spec layer.
-// =====================================================================
 
-/// The single pricing decision: a flagged item with an unresolved rate stays
-/// `Unpriced`; a negative rate or a non-positive proven quantity (including a
-/// rate-times-quantity overflow that does not stay positive) never prices.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_or_unprice_spec(flagged, rate_micros, proven_quantity),
@@ -509,10 +387,6 @@ pub fn price_or_unprice(
     }
 }
 
-/// Classify one subject against one check. Returns `NotEligible` when the
-/// evidence kind does not match the check's eligible kind, `NotAssessed` when
-/// required evidence is missing or invalid, otherwise the flag-and-price
-/// decision.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, evidence, rates),
@@ -585,14 +459,6 @@ pub fn classify(
     }
 }
 
-/// Classify the production intake without treating caller-supplied monthly
-/// micros as an authoritative EC2 quote. These hygiene signals do not identify
-/// a billable, avoidable EC2 quantity: stale template versions are not billed
-/// individually, and low instance-storage utilization does not prove the
-/// instance can be stopped or terminated. Until evidence and an exact dated
-/// EC2 offer establish such a quantity, qualifying findings stay explicitly
-/// unpriced. The pure `classify` function remains for arithmetic policy
-/// verification, but the only production intake calls this rate-less adapter.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, evidence,
@@ -610,13 +476,7 @@ pub fn classify_intake(check: Wec206Check, evidence: Wec206Evidence) -> Wec206Cl
     )
 }
 
-// =====================================================================
-// Rule-specific intake into the existing savings projection.
-// =====================================================================
 
-/// Amount string for a priced classification: integer USD micros rendered
-/// with six fractional digits (e.g. 500 micros => "0.000500"). Unpriced
-/// items never allocate.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == priced_amount_is_some(classification),
@@ -639,22 +499,14 @@ pub fn priced_amount_decimal(classification: Wec206Classification) -> Option<Str
     }
 }
 
-/// Rule-specific intake failures, each an explicit rejection with a reason.
 #[cfg(not(inventory_verus))]
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wec206IntakeError {
-    /// The finding does not carry the exact rule id requested by the caller.
     ForeignRule,
-    /// Observation does not match the AWS resource kind declared by its check.
     WrongResourceKind,
-    /// Observation is not bound to this check, finding, and exact resource identity.
     ForeignSubject,
-    /// Evidence carries the wrong kind for the selected policy check.
     IneligibleEvidence,
-    /// The finding is not fresh, its view is not the exact finding, or the
-    /// observation/rate is absent or malformed.
     UnfittedEvidence,
-    /// Deployment identity or required observation timing is absent or invalid.
     InvalidEvidenceBinding,
 }
 
@@ -663,12 +515,6 @@ pub fn rule_id_for(check: Wec206Check) -> &'static str {
     check.as_str()
 }
 
-/// Real observation values bound to a single check and subject, not a cost
-/// amount or a value inferred from one. This Rust type cannot attest its AWS
-/// query, timestamps, metric name, cadence, or window boundaries. The upstream
-/// producer is responsible for binding those dimensions to source evidence;
-/// the current assessment finding's evidence link is not a proof of this
-/// caller-supplied observation's origin.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206TimedSample {
@@ -679,6 +525,7 @@ pub struct Wec206TimedSample {
     pub metric_namespace: String,
     pub metric_name: String,
     pub metric_dimensions: Vec<(String, String)>,
+    pub utilization_milli: i128,
     pub window_start_ms: i64,
     pub window_end_ms: i64,
     pub cadence_ms: i64,
@@ -686,26 +533,16 @@ pub struct Wec206TimedSample {
     pub observed_at_ms: i64,
 }
 
-/// Runtime provenance the scalar policy classifier cannot carry. A launch
-/// template must bind its age to the exact deployed version and timestamps;
-/// instance-storage samples must all bind to the same resource, deployment,
-/// metric, and bounded, ordered observation window.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206EvidenceBinding {
-    /// AWS account and region to which the source query is explicitly scoped.
     pub account_id: String,
     pub region: String,
-    /// Source operation and completed scope outcome for this identity.
     pub source_operation: String,
     pub scope_complete: bool,
-    /// Exact deployment identity. For a launch template this is its version ID.
     pub deployed_version_id: String,
-    /// Source evidence identity binding this deployment to the resource.
     pub deployment_evidence_id: String,
-    /// Source evidence identity binding timestamped measurements to the deployment.
     pub measurement_evidence_id: String,
-    /// Independently observed version-in-use identity for launch templates.
     pub version_in_use_id: Option<String>,
     pub version_created_at_ms: Option<i64>,
     pub observed_at_ms: Option<i64>,
@@ -722,9 +559,6 @@ pub struct Wec206ScopedEvidence<'a> {
     pub binding: Wec206EvidenceBinding,
 }
 
-/// Currency and identity context for an intentionally unpriced hygiene finding.
-/// No caller-provided amount is accepted: neither stale launch-template
-/// versions nor low instance-storage utilization proves avoidable EC2 spend.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wec206ScopedPriceContext<'a> {
@@ -781,7 +615,11 @@ pub fn valid_evidence_binding(
                 && binding.metric_name.is_none()
                 && binding.samples.is_empty()
         }
-        Wec206Evidence::InstanceStorage { proven_windows, .. } => {
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli,
+            proven_windows,
+            ..
+        } => {
             let Some(metric) = binding.metric_name.as_deref() else {
                 return false;
             };
@@ -808,6 +646,7 @@ pub fn valid_evidence_binding(
             }
             let mut previous_observed_at = None;
             let mut previous_window_end = None;
+            let mut measured_peak_milli = None;
             for sample in &binding.samples {
                 let age = i128::from(observed_at) - i128::from(sample.observed_at_ms);
                 if sample.account_id != binding.account_id
@@ -817,6 +656,7 @@ pub fn valid_evidence_binding(
                     || sample.metric_namespace.trim().is_empty()
                     || sample.metric_name != metric
                     || sample.metric_dimensions.is_empty()
+                    || !(0..=1000).contains(&sample.utilization_milli)
                     || !sample
                         .metric_dimensions
                         .iter()
@@ -839,21 +679,17 @@ pub fn valid_evidence_binding(
                 }
                 previous_observed_at = Some(sample.observed_at_ms);
                 previous_window_end = Some(sample.window_end_ms);
+                measured_peak_milli = Some(
+                    measured_peak_milli.map_or(sample.utilization_milli, |peak: i128| {
+                        peak.max(sample.utilization_milli)
+                    }),
+                );
             }
-            true
+            measured_peak_milli == Some(*evidence_peak_milli)
         }
     }
 }
 
-/// Projects only fresh findings with exact identity-bound observation and
-/// currency context through the existing savings pipeline. Since this policy
-/// proves no billable avoided quantity, it emits no savings recommendation;
-/// caller-provided amounts cannot override the core's MissingRate result.
-/// `amount_buffer` is cleared on every call.
-///
-/// Cargo-build-only: this adapter joins the verified core above to the
-/// crate's savings projection, whose types do not exist in the standalone
-/// Verus proof root.
 #[cfg(not(inventory_verus))]
 pub fn recommendation_for_finding<'a>(
     finding: &'a Finding,
@@ -907,9 +743,6 @@ pub fn recommendation_for_finding<'a>(
     }
 }
 
-/// One exact current EC2 waste finding and its independently supplied
-/// observation. The classification always carries the explicit unpriced or
-/// not-assessed reason; these hygiene checks never assert billable savings.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206ReportFinding {
@@ -922,10 +755,6 @@ pub struct Wec206ReportFinding {
     pub monthly_savings: Option<String>,
 }
 
-/// Policy results joined to a share-safe assessment and its savings projection.
-/// The typed findings retain each stable check ID, the exact input evidence,
-/// and the explicit unpriced result instead of collapsing the checks into
-/// indistinguishable generic unknown-coverage rows.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wec206Report {
@@ -933,9 +762,6 @@ pub struct Wec206Report {
     pub csv: String,
 }
 
-/// Build a report for current WEC206 observations and project its unpriced
-/// rows through the deployed savings CSV encoder. The report is returned only
-/// after the entire batch has validated and projected.
 #[cfg(not(inventory_verus))]
 pub fn build_report<'data>(
     view: &AssessmentView<'data>,
@@ -1097,7 +923,6 @@ struct Wec206EvidenceFields {
 }
 
 #[cfg(not(inventory_verus))]
-/// Converts each evidence field once for a CSV record; the callers borrow these fields.
 fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
     match evidence {
         Wec206Evidence::LaunchTemplate {
@@ -1251,11 +1076,9 @@ mod tests {
         }
     }
 
-    // ---- happy paths ----
 
     #[test]
     fn stale_lt_priced_for_two_versions() {
-        // 1 stale version in use out of 2 proven versions @500 micros.
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
             lt(2, Some(200), false),
@@ -1271,7 +1094,6 @@ mod tests {
 
     #[test]
     fn stale_lt_prices_each_stale_version() {
-        // 4 versions => 3 stale versions @500 micros each.
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
             lt(4, Some(365), false),
@@ -1287,7 +1109,6 @@ mod tests {
 
     #[test]
     fn underused_is_priced_for_proven_windows() {
-        // Peak 5% (< 20%) over 6 proven windows @1200 micros.
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
             is_(50, Some(6), false),
@@ -1301,7 +1122,6 @@ mod tests {
         );
     }
 
-    // ---- threshold exactness on both sides ----
 
     #[test]
     fn stale_lt_boundary_age_exactly_180_does_not_flag() {
@@ -1398,7 +1218,6 @@ mod tests {
         );
     }
 
-    // ---- eligibility isolation ----
 
     #[test]
     fn storage_evidence_is_not_eligible_for_lt_check() {
@@ -1430,7 +1249,6 @@ mod tests {
         assert_eq!(Wec206Check::UnderusedInstanceStorage.as_str(), IS_KEY);
     }
 
-    // ---- adverse cases ----
 
     #[test]
     fn missing_age_is_not_assessed() {
@@ -1575,7 +1393,6 @@ mod tests {
         assert_eq!(priced_amount_decimal(not_eligible), None);
     }
 
-    // ---- one subject yields one classification per check ----
 
     #[test]
     fn each_check_is_independent_and_single() {
@@ -1591,7 +1408,6 @@ mod tests {
         assert_eq!(b, Wec206Classification::NotEligible);
     }
 
-    // ---- protection and retention block cleanup guidance ----
 
     #[test]
     fn protected_subjects_are_not_flagged() {

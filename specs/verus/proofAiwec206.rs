@@ -70,8 +70,6 @@ pub fn no_rates() -> (result: Wec206Rates)
     Wec206Rates { stale_version_monthly_micros: None, underused_storage_monthly_micros: None }
 }
 
-/// The arithmetic classifier accepts a synthetic rate for policy arithmetic;
-/// the production intake strips it and retains explicit MissingRate.
 fn witness_production_intake_never_claims_hygiene_savings() {
     let lt_result = classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence(2, Some(200)));
     assert(lt_result == Wec206Classification::Unpriced {
@@ -86,9 +84,6 @@ fn witness_production_intake_never_claims_hygiene_savings() {
     });
 }
 
-/// The proven production entry point is independent of a quote: even if a
-/// separately resolved exact EC2 offer exists, it cannot establish avoidable
-/// quantity for either hygiene finding, so no priced amount can be published.
 fn witness_quote_independent_production_unpriced() {
     let lt_result = classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence(2, Some(200)));
     assert(lt_result == Wec206Classification::Unpriced {
@@ -105,13 +100,6 @@ fn witness_quote_independent_production_unpriced() {
     assert(!priced_amount_is_some(storage_result));
 }
 
-/// Deployed arithmetic example used only as an isolated arithmetic witness,
-/// not an avoided-spend estimate for this hygiene check.
-/// The synthetic arithmetic path can calculate a nonzero amount, but the
-/// public intake deliberately has no quote dependency and never consumes it.
-/// Production intake remains MissingRate for every evidence shape. This
-/// universal witness prevents a future scalar-rate argument from entering
-/// the production function.
 fn witness_public_intake_is_independent_of_synthetic_rates() {
     let lt_result = classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence(2, Some(200)));
     assert(lt_result == Wec206Classification::Unpriced {
@@ -150,8 +138,6 @@ fn witness_stale_lt_priced() {
     assert(result == Wec206Classification::Priced { monthly_micros: 500 });
 }
 
-/// Isolated classifier arithmetic example only; the production intake is
-/// deliberately unpriced because the signal does not prove a billable saving.
 fn witness_underused_is_priced() {
     let result = classify(
         Wec206Check::UnderusedInstanceStorage,
@@ -161,8 +147,6 @@ fn witness_underused_is_priced() {
     assert(result == Wec206Classification::Priced { monthly_micros: 1200 });
 }
 
-/// Removing a required rate keeps the flagged item Unpriced with
-/// MissingRate — never a savings claim at a placeholder amount.
 fn witness_missing_rate_unpriced() {
     let result = classify(
         Wec206Check::StaleLaunchTemplate,
@@ -174,16 +158,11 @@ fn witness_missing_rate_unpriced() {
     });
 }
 
-/// Missing the version-in-use age (a required field removed) is
-/// NotAssessed with MissingSignal — no amount, and never recast as zero.
 fn witness_missing_signal_not_assessed() {
     let result = classify(Wec206Check::StaleLaunchTemplate, lt_evidence(2, None), fixture_rates());
     assert(result == Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal));
 }
 
-/// Active counterexample: launch-template evidence run through the storage
-/// check (and vice versa) is NotEligible, so no savings is fabricated for
-/// the wrong check.
 fn witness_wrong_evidence_not_eligible() {
     let lt_as_storage = classify(
         Wec206Check::UnderusedInstanceStorage,
@@ -199,9 +178,6 @@ fn witness_wrong_evidence_not_eligible() {
     assert(storage_as_lt == Wec206Classification::NotEligible);
 }
 
-/// Boundary exactness on concrete values: the age exactly at the threshold
-/// does not flag; one day past does. Same either-side behavior for the
-/// peak and window count.
 fn witness_threshold_boundary() {
     let lt_at_result = classify(
         Wec206Check::StaleLaunchTemplate,
@@ -233,7 +209,6 @@ fn witness_threshold_boundary() {
     assert(storage_past_result == Wec206Classification::Priced { monthly_micros: 1200 });
 }
 
-/// Protection blocks recommendations despite qualifying quantities.
 fn witness_protected_subject_not_flagged() {
     let lt = classify(
         Wec206Check::StaleLaunchTemplate,
@@ -257,7 +232,6 @@ fn witness_protected_subject_not_flagged() {
     assert(storage == Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected));
 }
 
-/// Negative proven quantities are InvalidQuantity, never priced.
 fn witness_negative_quantity_invalid() {
     let lt = classify(
         Wec206Check::StaleLaunchTemplate,
@@ -273,18 +247,11 @@ fn witness_negative_quantity_invalid() {
     assert(storage == Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity));
 }
 
-/// Core either-side invariant, proven symbolically for every
-/// classification: a Priced result is strictly positive, an Unpriced
-/// result carries only an explicit reason (no amount), and NotEligible
-/// never prices.
 fn witness_boundary_holds_symbolic() {
     assert(forall|check: Wec206Check, evidence: Wec206Evidence, rates: Wec206Rates|
         boundary_holds(check, evidence, rates));
 }
 
-/// A priced amount exists only for a strictly positive Priced classification;
-/// zero, negative and every other outcome leave the amount unset so the
-/// shared CSV projection emits the explicit unknown coverage.
 fn witness_priced_amount_only_for_priced() {
     assert(priced_amount_is_some(Wec206Classification::Priced { monthly_micros: 500i128 }));
     assert(!priced_amount_is_some(Wec206Classification::Priced { monthly_micros: 0i128 }));
@@ -301,4 +268,4 @@ fn witness_priced_amount_only_for_priced() {
 fn main() {
 }
 
-} // verus!
+}
