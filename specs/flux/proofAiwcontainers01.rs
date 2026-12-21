@@ -3,7 +3,7 @@
 //! These call the exact policy functions. The arithmetic prices are fixtures,
 //! not AWS quotes; the production offer capability remains false for both IDs.
 
-#[path = "../../crates/assessment/src/waste/wcontainers01.rs"]
+#[path = "../../crates/assessment/src/waste/wcontainers01/flux_core.rs"]
 mod containers;
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[containers::has_supported_monthly_offer(containers::CheckId::IdleEksNodeGroup)]))]

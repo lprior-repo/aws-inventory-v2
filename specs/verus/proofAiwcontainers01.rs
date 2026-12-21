@@ -1,5 +1,5 @@
 #![feature(proc_macro_hygiene)]
-#[path = "../../crates/assessment/src/waste/wcontainers01.rs"]
+#[path = "../../crates/assessment/src/waste/wcontainers01/flux_core.rs"]
 mod wcontainers01;
 
 use vstd::prelude::*;
