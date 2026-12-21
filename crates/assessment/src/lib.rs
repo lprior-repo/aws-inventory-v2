@@ -50,6 +50,7 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    pub mod wbackup04;
     pub mod wcontainers03;
     pub mod wcontainers04;
     pub mod webs02;
@@ -157,8 +158,8 @@ pub mod prices {
     pub mod p03;
     pub mod p04;
     pub mod p05;
-    pub mod p07;
     pub mod p06;
+    pub mod p07;
     pub mod p08;
     pub mod quote;
     pub mod rate;
