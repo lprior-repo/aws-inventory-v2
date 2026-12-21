@@ -677,9 +677,9 @@ fn batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflict
     );
     assert_eq!(
         results
-            .first()
-            .zip(results.get(1))
-            .map(|(first, second)| (first.id, second.id)),
+            .get(2)
+            .zip(results.get(3))
+            .map(|(third, fourth)| (third.id, fourth.id)),
         Some((
             PolicyId::UnusedCapacityReservation,
             PolicyId::OverprovisionedAsgFloor
