@@ -295,23 +295,17 @@ pub enum AssessmentProjectionError {
     Csv(#[from] SavingsProjectionError),
 }
 
-/// A same-subject stopped finding with the same positive gross basis only
-/// suppresses the unclaimed recommendation when the observation itself also
-/// classifies as a priced stopped-volume finding at that amount.
+/// A current stopped finding with positive gross price owns the same subject's
+/// canonical credit, even when the unclaimed observation prices another size.
 fn has_same_subject_stopped_credit(
-    evidence: Evidence,
     finding: &FindingView<'_>,
     sections: &[SectionView<'_>],
     section_id: &str,
     rule_version: &[u8],
     period: u64,
     check: CheckId,
-    micros: i128,
 ) -> bool {
-    if check != CheckId::UnclaimedKubernetesDisk
-        || priced_monthly_micros(classify(CheckId::StoppedInstanceRetention, evidence))
-            != Some(micros)
-    {
+    if check != CheckId::UnclaimedKubernetesDisk {
         return false;
     }
     let Ok(sibling) = current_finding(
@@ -324,9 +318,7 @@ fn has_same_subject_stopped_credit(
     ) else {
         return false;
     };
-    u64::try_from(micros)
-        .ok()
-        .is_some_and(|micros| recorded_gross_micros(&sibling) == Some(micros))
+    recorded_gross_micros(&sibling).is_some()
 }
 
 /// Projects one public assessment through the real finding lookup,
@@ -359,14 +351,12 @@ pub fn project_assessment_csv<'data>(
         assessment.check,
     )?;
     if has_same_subject_stopped_credit(
-        assessment.evidence,
         &finding,
         view.sections(),
         section_id,
         rule_version,
         period,
         assessment.check,
-        micros,
     ) {
         return Ok(encode_savings_csv(view, safe_report, &[])?);
     }
@@ -389,9 +379,9 @@ pub fn project_assessment_csv<'data>(
 /// collapse; conflicting duplicates reject the entire batch. Each priced row
 /// must bind its own unique current finding, whose recorded USD micros match
 /// the calculated monthly rate product. Multiple priced checks on one subject
-/// are assessed independently, but the stopped-instance check is the canonical
-/// charge credit when both checks price the same monthly EBS capacity. No
-/// historical finding can supply it.
+/// are assessed independently, but a priced stopped-instance check is the
+/// canonical charge credit for that subject even if observations disagree on
+/// capacity. No historical finding can supply it.
 pub fn project_observations_csv<'data>(
     observations: &[Observation<'_>],
     view: &AssessmentView<'data>,
@@ -431,8 +421,7 @@ pub fn project_observations_csv<'data>(
             && assessments.iter().any(|candidate| {
                 candidate.subject_key == assessment.subject_key
                     && candidate.check == CheckId::StoppedInstanceRetention
-                    && priced_monthly_micros(candidate.outcome)
-                        == priced_monthly_micros(assessment.outcome)
+                    && priced_monthly_micros(candidate.outcome).is_some()
             });
         if has_canonical_priced_sibling {
             continue;

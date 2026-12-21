@@ -530,6 +530,95 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     Ok(())
 }
 
+#[test]
+fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
+-> Result<(), Box<dyn Error>> {
+    let subject = b"vol-0web05mismatch";
+    let mut stopped_evidence = evidence(
+        Some(InstanceState::Stopped),
+        Some(ClaimState::Released),
+        40,
+        90,
+    );
+    stopped_evidence.provisioned_gib = Some(40);
+    stopped_evidence.priced_gib = Some(40);
+    let mut unclaimed_evidence = stopped_evidence;
+    unclaimed_evidence.provisioned_gib = Some(80);
+    unclaimed_evidence.priced_gib = Some(80);
+    let observations = [
+        Observation {
+            subject_key: subject,
+            check: STOPPED,
+            evidence: stopped_evidence,
+        },
+        Observation {
+            subject_key: subject,
+            check: UNCLAIMED,
+            evidence: unclaimed_evidence,
+        },
+    ];
+    let expected_row = "123456789012,0.320000,USD,monthly,known\r\n";
+
+    for ordered in [observations, [observations[1], observations[0]]] {
+        let assessments = assess_observations(&ordered)?;
+        assert_eq!(assessments.len(), 2);
+        let findings = [
+            finding_for(
+                &assessments[0],
+                if assessments[0].check == STOPPED {
+                    320_000
+                } else {
+                    640_000
+                },
+            )?,
+            finding_for(
+                &assessments[1],
+                if assessments[1].check == STOPPED {
+                    320_000
+                } else {
+                    640_000
+                },
+            )?,
+        ];
+        let finding_refs = [&findings[0], &findings[1]];
+        let key = volume_key(subject)?;
+        let keys = [key];
+        let view = view_for_batch(&finding_refs, &keys)?;
+        let safe = safe_report(&view)?;
+
+        let csv = savings::project_observations_csv(
+            &ordered,
+            &view,
+            &safe,
+            "webs05-consumer",
+            RULE_VERSION,
+            PERIOD,
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
+
+        for assessment in &assessments {
+            let csv = savings::project_assessment_csv(
+                assessment,
+                &view,
+                &safe,
+                "webs05-consumer",
+                RULE_VERSION,
+                PERIOD,
+                "USD",
+                BillingPeriod::Monthly,
+            )?;
+            if assessment.check == STOPPED {
+                assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
+            } else {
+                assert_eq!(csv, SAVINGS_CSV_HEADER);
+            }
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
