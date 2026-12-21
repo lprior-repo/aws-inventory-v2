@@ -51,6 +51,7 @@ verus! {
             && result.table_read_units == None
             && result.age_days == age_days
             && result.capacity_unit_hours == Some(capacity_unit_hours)
+            && result.index_identity == None
             && result.deployed_resource_digest == Some([7u8; 32]),
     {
         DynamoDbEvidence {
@@ -62,6 +63,7 @@ verus! {
             table_read_units: None,
             age_days,
             capacity_unit_hours: Some(capacity_unit_hours),
+            index_identity: None,
             deployed_resource_digest: Some([7u8; 32]),
         }
     }
@@ -82,6 +84,7 @@ verus! {
             && result.table_read_units == Some(table_read_units)
             && result.age_days == age_days
             && result.capacity_unit_hours == Some(capacity_unit_hours)
+            && result.index_identity == Some([9u8; 32])
             && result.deployed_resource_digest == Some([8u8; 32]),
     {
         DynamoDbEvidence {
@@ -93,6 +96,7 @@ verus! {
             table_read_units: Some(table_read_units),
             age_days,
             capacity_unit_hours: Some(capacity_unit_hours),
+            index_identity: Some([9u8; 32]),
             deployed_resource_digest: Some([8u8; 32]),
         }
     }

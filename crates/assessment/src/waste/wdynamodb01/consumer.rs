@@ -205,8 +205,10 @@ pub struct DynamoDbBinding {
     pub stable_id: StableId,
     /// Evidence reference of the finding this binding claims.
     pub evidence_reference: EvidenceReference,
-    /// Observation period of the finding this binding claims.
+    /// Exact observation period of the finding this binding claims.
     pub period: u64,
+    /// Human-readable secondary index name, distinct for each GSI on a table.
+    pub index_identity: Option<String>,
 }
 
 impl DynamoDbInput {
@@ -221,7 +223,22 @@ impl DynamoDbInput {
             return None;
         }
         let resource = finding.resource().clone();
-        if resource.id.as_str().as_bytes() != finding.finding().subject_key() {
+        let subject = finding.finding().subject_key();
+        let index_name = match evidence.resource_kind {
+            super::ResourceKind::Table
+                if resource.id.as_str().as_bytes() == subject
+                    && evidence.index_identity.is_none() => None,
+            super::ResourceKind::SecondaryIndex => {
+                let name = std::str::from_utf8(subject).ok()?;
+                (evidence.index_identity
+                    == Some(index_identity_digest(resource.id.as_str().as_bytes(), subject)))
+                    .then(|| name.to_owned())
+            }
+            _ => None,
+        };
+        if evidence.resource_kind == super::ResourceKind::SecondaryIndex
+            && index_name.is_none()
+        {
             return None;
         }
         let source = std::str::from_utf8(finding.finding().evidence_source())
@@ -252,6 +269,7 @@ impl DynamoDbInput {
                 stable_id: finding.stable_id(),
                 evidence_reference,
                 period,
+                index_identity: index_name,
             },
             check,
             evidence,
@@ -261,14 +279,25 @@ impl DynamoDbInput {
 
 impl DynamoDbBinding {
     fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
+        let subject = finding.finding().subject_key();
+        let subject_matches = match self.index_identity.as_deref() {
+            None => self.resource.id.as_str().as_bytes() == subject,
+            Some(index_name) => index_name.as_bytes() == subject,
+        };
         &self.resource == finding.resource()
-            && self.resource.id.as_str().as_bytes() == finding.finding().subject_key()
+            && subject_matches
             && self.source.as_bytes() == finding.finding().evidence_source()
             && self.stable_id == finding.stable_id()
+            && self.period == finding.finding().period()
+            && self.evidence_reference
+                == finding.finding().selected_provenance().evidence_reference()
     }
 
     fn matches_observation(&self, finding: &FindingView<'_>, evidence: DynamoDbEvidence) -> bool {
         self.period == finding.finding().period()
+            && evidence.index_identity == self.index_identity.as_deref().map(|index_name| {
+                index_identity_digest(self.resource.id.as_str().as_bytes(), index_name.as_bytes())
+            })
             && finding_scope(finding).is_some_and(|scope| scope.as_bytes() == self.scope)
             && evidence_reference(
                 &evidence,
@@ -280,6 +309,15 @@ impl DynamoDbBinding {
             && self.evidence_reference
                 == finding.finding().selected_provenance().evidence_reference()
     }
+}
+
+fn index_identity_digest(table_id: &[u8], index_name: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wdynamodb01/gsi/v1\0");
+    hasher.update(table_id);
+    hasher.update(&[0]);
+    hasher.update(index_name);
+    *hasher.finalize().as_bytes()
 }
 
 /// Canonical content commitment for one DynamoDB observation.
@@ -307,6 +345,15 @@ pub fn evidence_reference(
     hasher.update(&u64::try_from(source.len()).ok()?.to_le_bytes());
     hasher.update(source);
     hasher.update(&period.to_le_bytes());
+    match evidence.index_identity {
+        Some(identity) => {
+            hasher.update(&[1]);
+            hasher.update(&identity);
+        }
+        None => {
+            hasher.update(&[0]);
+        }
+    }
     hasher.update(&[match evidence.resource_kind {
         super::ResourceKind::Table => 0,
         super::ResourceKind::SecondaryIndex => 1,
@@ -439,6 +486,7 @@ fn classify_batch_with_resolver<'view>(
                 existing.check == input.check
                     && existing.binding.resource == input.binding.resource
                     && existing.binding.source == input.binding.source
+                    && existing.binding.index_identity == input.binding.index_identity
                     && existing.binding.stable_id == input.binding.stable_id
             })
         {

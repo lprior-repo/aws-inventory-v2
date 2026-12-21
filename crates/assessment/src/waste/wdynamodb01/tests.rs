@@ -41,6 +41,7 @@ fn table_ev(
         table_read_units: None,
         age_days,
         capacity_unit_hours: Some(capacity_unit_hours),
+        index_identity: None,
         deployed_resource_digest: Some([1; 32]),
     }
 }
@@ -62,6 +63,7 @@ fn index_ev(
         // Billable provisioned index capacity is an independent observed CUR
         // quantity; it is never synthesized from DynamoDB read throughput.
         capacity_unit_hours: Some(200),
+        index_identity: Some(*blake3::hash(b"wdynamodb01/gsi/default").as_bytes()),
         deployed_resource_digest: Some([1; 32]),
     }
 }
@@ -84,9 +86,23 @@ fn table_input(subject: &str, quantity: i128) -> DynamoDbInput {
 }
 
 fn index_input(subject: &str, quantity: i128) -> DynamoDbInput {
+    index_input_named(subject, quantity, "default")
+}
+
+fn index_identity(table_id: &str, index_name: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wdynamodb01/gsi/v1\0");
+    hasher.update(table_id.as_bytes());
+    hasher.update(&[0]);
+    hasher.update(index_name.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoDbInput {
     let mut evidence = index_ev(true, 0, 1, 45);
     evidence.capacity_unit_hours = Some(quantity);
-    let binding = dynamodb_binding(
+    evidence.index_identity = Some(index_identity(subject, index_name));
+    let mut binding = dynamodb_binding(
         CheckId::UnusedSecondaryIndex,
         "AWS::DynamoDB::Table",
         subject,
@@ -94,6 +110,19 @@ fn index_input(subject: &str, quantity: i128) -> DynamoDbInput {
         20,
         &mut evidence,
     );
+    let evidence_reference = binding.evidence_reference;
+    let stable_id = consumer::dynamodb_finding_with_reference(
+        CheckId::UnusedSecondaryIndex.as_str().as_bytes(),
+        index_name,
+        b"cur://dynamodb",
+        AmountBasis::Gross { usd_micros: 1 },
+        evidence_reference,
+        binding.period,
+    )
+    .expect("valid GSI finding identity")
+    .stable_id();
+    binding.index_identity = Some(index_name.to_owned());
+    binding.stable_id = stable_id;
     DynamoDbInput {
         binding,
         check: CheckId::UnusedSecondaryIndex,
@@ -150,9 +179,10 @@ fn dynamodb_binding(
         period,
     )
     .expect("DynamoDB evidence binds to deployed resource");
+    let finding_subject = subject;
     let stable_id = consumer::dynamodb_finding_with_reference(
         check.as_str().as_bytes(),
-        subject,
+        finding_subject,
         source.as_bytes(),
         AmountBasis::Gross { usd_micros: 1 },
         evidence_reference,
@@ -167,6 +197,7 @@ fn dynamodb_binding(
         stable_id,
         evidence_reference,
         period,
+        index_identity: None,
     }
 }
 
@@ -205,7 +236,7 @@ mod consumer {
     pub(super) fn dynamodb_finding_for_input(input: &DynamoDbInput) -> Result<Finding, FactError> {
         dynamodb_finding_with_reference(
             input.check.as_str().as_bytes(),
-            input.binding.resource.id.as_str(),
+            input.binding.index_identity.as_deref().unwrap_or(input.binding.resource.id.as_str()),
             input.binding.source.as_bytes(),
             AmountBasis::Gross { usd_micros: 1 },
             input.binding.evidence_reference,
@@ -983,6 +1014,47 @@ fn on_demand_table_is_not_eligible_for_idle_provisioned() {
         classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
         Classification::NotEligible
     );
+}
+
+#[test]
+fn distinct_indexes_on_one_table_keep_separate_bound_results() {
+    let table_id = "tb-0abc1234";
+    let first = index_input_named(table_id, 100, "gsi-by-customer");
+    let second = index_input_named(table_id, 250, "gsi-by-status");
+    let findings = [
+        consumer::dynamodb_finding_for_input(&first).expect("first GSI finding"),
+        consumer::dynamodb_finding_for_input(&second).expect("second GSI finding"),
+    ];
+    let keys = [first.binding.resource.clone(), second.binding.resource.clone()];
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view = view_for(&finding_refs, &keys).expect("two GSI findings on parent table");
+    let request = request(vec![first, second], DynamoDbRates::resolved(1));
+    let assessment = assess_dynamodb(&view, &request);
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 350);
+    assert_eq!(
+        assessment.items()[0].binding.resource,
+        assessment.items()[1].binding.resource,
+    );
+    assert_eq!(
+        assessment.items()[0].binding.index_identity.as_deref(),
+        Some("gsi-by-customer"),
+    );
+    assert_eq!(
+        assessment.items()[1].binding.index_identity.as_deref(),
+        Some("gsi-by-status"),
+    );
+    assert_ne!(
+        assessment.items()[0].binding.evidence_reference,
+        assessment.items()[1].binding.evidence_reference,
+    );
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    assert_eq!(recommendations[0].subject_id(), table_id);
+    assert_eq!(recommendations[1].subject_id(), table_id);
+    assert_eq!(recommendations[0].check, CheckId::UnusedSecondaryIndex);
+    assert_eq!(recommendations[1].check, CheckId::UnusedSecondaryIndex);
 }
 
 #[test]

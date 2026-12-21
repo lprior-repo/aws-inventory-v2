@@ -66,6 +66,9 @@ pub struct DynamoDbEvidence {
     pub table_read_units: Option<i128>,
     pub age_days: i128,
     pub capacity_unit_hours: Option<i128>,
+    /// Domain-separated digest of the GSI name scoped to its parent table.
+    /// Required for secondary-index evidence and absent for table evidence.
+    pub index_identity: Option<[u8; 32]>,
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
