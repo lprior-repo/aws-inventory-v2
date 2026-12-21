@@ -8,19 +8,16 @@ use crate::report::csv::savings::{
     BillingPeriod, CurrencyCode, SavingsAmount, SavingsInputError, SavingsRecommendationInput,
 };
 
+#[path = "wbackup05/flux_core.rs"]
+mod flux_core;
+pub use flux_core::CheckId;
+
 #[cfg(not(inventory_verus))]
 pub const MILLISECONDS_PER_DAY: i128 = 86_400_000;
 
 #[cfg(inventory_verus)]
 verus! {
     pub const MILLISECONDS_PER_DAY: i128 = 86_400_000;
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    VaultLockExcludedCleanup,
-    OrphanedClusterSnapshot,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -156,7 +153,12 @@ impl<'a> ScopedMonthlyRate<'a> {
         if currency != "USD" || fractional_digits != 2 {
             return Err(PricingEvidenceError::InvalidPrecision);
         }
-        if effective_from_ms < 0 || effective_through_ms < effective_from_ms {
+        if !flux_core::rate_interval_covers_observation(
+            effective_from_ms,
+            effective_through_ms,
+            effective_from_ms,
+            effective_through_ms,
+        ) {
             return Err(PricingEvidenceError::InvalidInterval);
         }
         Ok(Self {
@@ -460,6 +462,18 @@ fn required_text_missing(value: Option<&str>) -> bool {
     inventory_verus,
     verus_spec(result => ensures result == rate_matches_evidence_spec(rate, evidence),)
 )]
+#[cfg_attr(flux, flux::sig(fn(rate: ScopedMonthlyRate<'_>, evidence: BackupEvidence<'_>) -> bool{v:
+    v == (!rate.source.is_empty() && !rate.currency.is_empty()
+        && !rate.dependency_scope.is_empty() && rate.minor_units_per_gib_month >= 0
+        && rate.unit == PriceUnit::GibibyteMonth && rate.currency == "USD"
+        && rate.fractional_digits == 2
+        && match (evidence.dependency_scope, evidence.observation_interval) {
+            (Some(scope), Some(interval)) => rate.dependency_scope == scope
+                && flux_core::rate_interval_covers_observation(rate.effective_from_ms,
+                    rate.effective_through_ms, interval.started_at_ms, interval.observed_at_ms),
+            _ => false,
+        })
+}))]
 pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEvidence<'_>) -> bool {
     let (Some(scope), Some(interval)) = (evidence.dependency_scope, evidence.observation_interval)
     else {
@@ -472,11 +486,13 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
         && rate.unit == PriceUnit::GibibyteMonth
         && rate.currency == "USD"
         && rate.fractional_digits == 2
-        && rate.effective_from_ms >= 0
-        && rate.effective_through_ms >= rate.effective_from_ms
         && rate.dependency_scope == scope
-        && rate.effective_from_ms <= interval.started_at_ms
-        && rate.effective_through_ms >= interval.observed_at_ms
+        && flux_core::rate_interval_covers_observation(
+            rate.effective_from_ms,
+            rate.effective_through_ms,
+            interval.started_at_ms,
+            interval.observed_at_ms,
+        )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -484,17 +500,15 @@ pub fn rate_matches_evidence(rate: ScopedMonthlyRate<'_>, evidence: BackupEviden
     inventory_verus,
     verus_spec(result => ensures result == interval_covers_spec(interval, lookback_days),)
 )]
+#[cfg_attr(flux, flux::sig(fn(interval: ObservationInterval, lookback_days: i128) -> bool{v:
+    v == flux_core::observation_interval_covers(interval.started_at_ms, interval.observed_at_ms, lookback_days)
+}))]
 pub fn observation_interval_covers(interval: ObservationInterval, lookback_days: i128) -> bool {
-    if interval.started_at_ms < 0
-        || interval.observed_at_ms < interval.started_at_ms
-        || lookback_days <= 0
-    {
-        return false;
-    }
-    let Some(required) = lookback_days.checked_mul(MILLISECONDS_PER_DAY) else {
-        return false;
-    };
-    i128::from(interval.observed_at_ms) - i128::from(interval.started_at_ms) >= required
+    flux_core::observation_interval_covers(
+        interval.started_at_ms,
+        interval.observed_at_ms,
+        lookback_days,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -502,8 +516,14 @@ pub fn observation_interval_covers(interval: ObservationInterval, lookback_days:
     inventory_verus,
     verus_spec(result => ensures result == threshold_spec(monthly_cost, threshold),)
 )]
+#[cfg_attr(flux, flux::sig(fn(monthly_cost: i128, threshold: i128) -> Classification{v:
+    match v { Classification::Priced { monthly_savings } => monthly_savings == monthly_cost
+        && monthly_cost > 0 && monthly_cost >= threshold,
+        Classification::BelowThreshold => monthly_cost <= 0 || monthly_cost < threshold,
+        _ => false }
+}))]
 pub fn classify_threshold(monthly_cost: i128, threshold: i128) -> Classification {
-    if monthly_cost > 0 && monthly_cost >= threshold {
+    if flux_core::threshold_met(monthly_cost, threshold) {
         Classification::Priced {
             monthly_savings: monthly_cost,
         }
@@ -553,32 +573,31 @@ pub fn classify(
 
     match check {
         CheckId::VaultLockExcludedCleanup => {
-            if evidence.vault_lock_status == VaultLockStatus::Unknown {
-                Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
-            } else if evidence.vault_lock_status != VaultLockStatus::Disabled
-                || evidence.protection_status != ProtectionStatus::None
-                || evidence.retention_status != RetentionStatus::None
-            {
-                Classification::Excluded
-            } else {
-                Classification::NotMatched
+            match flux_core::vault_cleanup_gate_code(
+                evidence.vault_lock_status != VaultLockStatus::Unknown,
+                evidence.vault_lock_status == VaultLockStatus::Disabled,
+                evidence.protection_status == ProtectionStatus::None,
+                evidence.retention_status == RetentionStatus::None,
+            ) {
+                0 => Classification::NotAssessed(EvidenceUnavailable::MissingEvidence),
+                1 => Classification::Excluded,
+                _ => Classification::NotMatched,
             }
         }
         CheckId::OrphanedClusterSnapshot => {
-            if evidence.vault_lock_status == VaultLockStatus::Unknown
-                || evidence.cluster_absence_proof_status != AbsenceProofStatus::Trusted
-                || evidence.cluster_ownership_status == ClusterOwnershipStatus::Unknown
-            {
-                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
-            }
-            if evidence.cluster_ownership_status == ClusterOwnershipStatus::Active {
-                return Classification::NotMatched;
-            }
-            if evidence.vault_lock_status != VaultLockStatus::Disabled
-                || evidence.protection_status != ProtectionStatus::None
-                || evidence.retention_status != RetentionStatus::None
-            {
-                return Classification::Excluded;
+            match flux_core::orphan_snapshot_gate_code(
+                evidence.cluster_absence_proof_status == AbsenceProofStatus::Trusted,
+                evidence.cluster_ownership_status != ClusterOwnershipStatus::Unknown,
+                evidence.cluster_ownership_status == ClusterOwnershipStatus::Active,
+                evidence.vault_lock_status != VaultLockStatus::Unknown,
+                evidence.vault_lock_status == VaultLockStatus::Disabled,
+                evidence.protection_status == ProtectionStatus::None,
+                evidence.retention_status == RetentionStatus::None,
+            ) {
+                0 => return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence),
+                1 => return Classification::NotMatched,
+                2 => return Classification::Excluded,
+                _ => {}
             }
             let Some(stored_gib) = evidence.stored_gib else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
@@ -600,7 +619,9 @@ pub fn classify(
             if !rate_matches_evidence(rate, evidence) {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
-            let Some(monthly_cost) = stored_gib.checked_mul(rate.minor_units_per_gib_month) else {
+            let Some(monthly_cost) =
+                flux_core::monthly_cost(stored_gib, rate.minor_units_per_gib_month)
+            else {
                 return Classification::ArithmeticOverflow;
             };
             classify_threshold(monthly_cost, threshold)

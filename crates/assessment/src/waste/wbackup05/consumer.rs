@@ -18,18 +18,10 @@ use super::{
     PriceUnit, ScopedMonthlyRate, assess, priced_classification, priced_recommendation,
 };
 
-/// p01 prices use ten fractional digits per major currency unit; USD's two
-/// minor-unit digits leave eight scale digits to remove.
-const USD_PRICE_SCALE_PER_MINOR: i128 = 100_000_000;
-
-fn usd_minor_units_from_scaled_price(scaled_usd: i128) -> Option<i128> {
-    (scaled_usd >= 0 && scaled_usd % USD_PRICE_SCALE_PER_MINOR == 0)
-        .then(|| scaled_usd / USD_PRICE_SCALE_PER_MINOR)
-}
+use super::flux_core::usd_minor_units_from_scaled_price;
 
 #[cfg(test)]
 mod tests {
-    use super::usd_minor_units_from_scaled_price;
 
     #[test]
     fn p01_scaled_usd_resolves_only_exact_minor_units() {
