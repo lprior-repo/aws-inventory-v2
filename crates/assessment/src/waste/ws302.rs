@@ -2,7 +2,8 @@
 //! delete markers.
 //!
 //! Pure, deterministic, table-driven; no I/O. Evidence sources are
-//! `s3:ListObjectVersions` (+ `s3:GetLifecycleConfiguration` for the marker
+//! `s3:GetBucketVersioning+s3:ListObjectVersions` (+
+//! `s3:GetLifecycleConfiguration` for the marker
 //! window): bucket versioning state, protection flags, noncurrent-version
 //! bytes in whole GiB, ages in UTC days and the lifecycle
 //! expire-delete-markers window. Intended price units are whole GiB-months
@@ -72,8 +73,13 @@ pub enum BucketProtection {
     LegalHoldActive,
 }
 
-/// Proven per-bucket evidence; absent means unknown, never zero. `noncurrent_gib`
-/// is whole GiB; `marker_expire_days` is the lifecycle expire-delete-markers window.
+/// Proven per-bucket evidence; absent means unknown, never zero.
+/// `noncurrent_gib` is whole GiB of storage individually evidenced to have
+/// remained noncurrent through the policy lookback; the oldest age alone does
+/// not qualify unrelated bytes. `delete_marker_count` counts only markers
+/// individually evidenced older than both the lifecycle window and minimum
+/// lookback; the oldest marker age alone does not qualify unrelated markers.
+/// `marker_expire_days` is the proven lifecycle expire-delete-markers window.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
@@ -114,6 +120,7 @@ pub struct CheckPolicy {
     pub pricing_effective_date: &'static str,
     pub pricing_scope: &'static str,
     pub pricing_currency: &'static str,
+    pub minimum_billable_quantity: i128,
     pub lookback_days: i128,
     pub threshold: &'static str,
     pub exclusions: &'static str,
@@ -140,7 +147,8 @@ pub enum NotAssessedReason {
 pub enum Classification {
     /// Evidence insufficient — no savings claim is made.
     NotAssessed(NotAssessedReason),
-    /// Bucket versioning state does not match the check's eligible kind.
+    /// Versioning is disabled, a required lookback is not met, or there is no
+    /// positive quantity in the check's complete published price unit.
     NotEligible,
 }
 
@@ -185,8 +193,8 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         id: "ws302.stale_noncurrent_versions",
         check: CheckId::StaleNoncurrentVersions,
         eligible_kind: "s3.bucket.versioning_enabled",
-        aws_source: "s3:ListObjectVersions",
-        evidenced_signal: "oldest noncurrent version age at or past lookback with proven GiB",
+        aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions",
+        evidenced_signal: "at least 1 whole GiB of noncurrent storage individually evidenced past the lookback",
         priced_quantity_units: "GiB-month",
         pricing_unit_authority: "unresolved: catalog unit not established",
         pricing_authority: "unresolved: no integrated S3 catalog resolver",
@@ -194,17 +202,18 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         pricing_effective_date: "unresolved",
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
+        minimum_billable_quantity: 1,
         lookback_days: 90,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
         exclusions: "object-lock/legal-hold buckets block cleanup guidance",
-        remediation: "lifecycle transition or expire noncurrent versions past the lookback",
+        remediation: "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote",
     },
     CheckPolicy {
         id: "ws302.expired_delete_markers",
         check: CheckId::ExpiredDeleteMarkers,
         eligible_kind: "s3.bucket.versioning_enabled",
-        aws_source: "s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-        evidenced_signal: "oldest delete marker age at or past both the proven lifecycle window and 30-day minimum",
+        aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
+        evidenced_signal: "at least 1,000 delete markers individually evidenced older than both the proven lifecycle window and 30-day minimum",
         priced_quantity_units: "1,000 delete markers-month",
         pricing_unit_authority: "unresolved: catalog unit not established",
         pricing_authority: "unresolved: no integrated S3 catalog resolver",
@@ -212,10 +221,11 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         pricing_effective_date: "unresolved",
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
+        minimum_billable_quantity: 1000,
         lookback_days: 30,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
         exclusions: "buckets without a proven expire-delete-markers window are not assessed",
-        remediation: "remove delete markers older than the lifecycle window",
+        remediation: "remove delete markers older than the lifecycle window; currently withheld without an authoritative catalog quote",
     },
 ];
 
@@ -285,7 +295,8 @@ pub open spec fn classify_spec(
                             None => Classification::NotAssessed(
                                 NotAssessedReason::MissingNoncurrentGib,
                             ),
-                            Some(_) if age < policy.lookback_days => Classification::NotEligible,
+                            Some(gib) if age < policy.lookback_days || gib < policy.minimum_billable_quantity =>
+                                Classification::NotEligible,
                             Some(_) => Classification::NotAssessed(NotAssessedReason::MissingStaleRate),
                         }
                     }
@@ -305,7 +316,9 @@ pub open spec fn classify_spec(
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::MissingMarkerCount,
                                 ),
-                                Some(_) if age < policy.lookback_days || age < window =>
+                                Some(count) if age < policy.lookback_days
+                                    || age < window
+                                    || count < policy.minimum_billable_quantity =>
                                     Classification::NotEligible,
                                 Some(_) => Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
                             }
@@ -420,7 +433,11 @@ fn classify_stale(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> Cl
     if ev.noncurrent_gib.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingNoncurrentGib);
     }
-    if age < policy.lookback_days {
+    if age < policy.lookback_days
+        || ev
+            .noncurrent_gib
+            .is_none_or(|gib| gib < policy.minimum_billable_quantity)
+    {
         return Classification::NotEligible;
     }
     Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
@@ -445,7 +462,12 @@ fn classify_markers(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> 
     if ev.delete_marker_count.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingMarkerCount);
     }
-    if age < window || age < policy.lookback_days {
+    if age < window
+        || age < policy.lookback_days
+        || ev
+            .delete_marker_count
+            .is_none_or(|count| count < policy.minimum_billable_quantity)
+    {
         return Classification::NotEligible;
     }
     Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
@@ -474,7 +496,6 @@ fn opt_nonneg_exec(value: Option<i128>) -> bool {
         None => true,
     }
 }
-
 
 /// Cleanup guidance for a classification; blocked on protected buckets for the
 /// stale check, always named for priced marker cleanup, never for non-priced.
@@ -505,9 +526,7 @@ pub fn assess(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Assessment 
         Classification::NotAssessed(reason) => {
             AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(reason))
         }
-        Classification::NotEligible => {
-            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
-        }
+        Classification::NotEligible => AssessmentOutcome::Unpriced(UnpricedReason::NotEligible),
     };
     Assessment {
         check,
@@ -520,4 +539,3 @@ pub fn assess(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Assessment 
 
 #[cfg(test)]
 mod tests;
-

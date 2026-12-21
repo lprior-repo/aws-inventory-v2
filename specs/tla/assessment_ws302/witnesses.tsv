@@ -1,3 +1,3 @@
-AssessmentWs302.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWs302.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-AssessmentWs302.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWs302.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated by the 1,000-marker minimum and 999-marker ineligible result.
+AssessmentWs302.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated by missing-window recovery with restored marker evidence, check ID and unpriced reason.
+AssessmentWs302.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated by stale S3 evidence and its unpriced reason.

@@ -71,11 +71,33 @@ verus! {
         assert(classify(CheckId::StaleNoncurrentVersions, at, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingStaleRate));
         assert(classify(CheckId::StaleNoncurrentVersions, below, rates_all())
-            == Classification::BelowThreshold { delta_cents: 0 });
+            == Classification::NotEligible);
+        let zero_gib = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            Some(0),
+            Some(90),
+            None,
+            None,
+            None,
+        );
+        let one_gib = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            Some(1),
+            Some(90),
+            None,
+            None,
+            None,
+        );
+        assert(classify(CheckId::StaleNoncurrentVersions, zero_gib, rates_all())
+            == Classification::NotEligible);
+        assert(classify(CheckId::StaleNoncurrentVersions, one_gib, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingStaleRate));
     }
 
-    /// Expired marker evidence without an exact price-list quote remains
-    /// not-assessed, rather than publishing an amount based on a hygiene flag.
+    /// Expired marker evidence below 1,000 markers is ineligible; the exact
+    /// minimum is assessed but remains unpriced without an exact quote.
     fn witness_markers_without_catalog_rate() {
         let e = ev(
             VersioningState::Enabled,
@@ -99,6 +121,17 @@ verus! {
             Some(30),
         );
         assert(classify(CheckId::ExpiredDeleteMarkers, r, rates_all())
+            == Classification::NotEligible);
+        let at_unit_boundary = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            Some(1000),
+            Some(40),
+            Some(30),
+        );
+        assert(classify(CheckId::ExpiredDeleteMarkers, at_unit_boundary, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
     }
 
@@ -127,7 +160,7 @@ verus! {
         assert(classify(CheckId::ExpiredDeleteMarkers, at, rates_all())
             == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
         assert(classify(CheckId::ExpiredDeleteMarkers, below, rates_all())
-            == Classification::BelowThreshold { delta_cents: 0 });
+            == Classification::NotEligible);
     }
 
     /// Removing the lifecycle window — the observation interval — makes the
@@ -216,10 +249,53 @@ verus! {
         ) == None);
     }
 
-    /// Symbolic either-side invariant: Priced iff amount > 0 and amount >=
-    /// threshold, savings exactly amount; BelowThreshold exactly otherwise.
-    fn witness_either_side_symbolic() {
-        assert(forall|amount: int, threshold: int| either_side(amount, threshold));
+    /// Both checks require a minimum observed quantity before a candidate can
+    /// reach the unresolved-price boundary.
+    fn witness_minimum_billable_quantities() {
+        let below_stale = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            Some(0),
+            Some(95),
+            None,
+            None,
+            None,
+        );
+        let minimum_stale = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            Some(1),
+            Some(95),
+            None,
+            None,
+            None,
+        );
+        let below_markers = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            Some(999),
+            Some(40),
+            Some(30),
+        );
+        let minimum_markers = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            Some(1000),
+            Some(40),
+            Some(30),
+        );
+        assert(classify(CheckId::StaleNoncurrentVersions, below_stale, rates_all())
+            == Classification::NotEligible);
+        assert(classify(CheckId::StaleNoncurrentVersions, minimum_stale, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingStaleRate));
+        assert(classify(CheckId::ExpiredDeleteMarkers, below_markers, rates_all())
+            == Classification::NotEligible);
+        assert(classify(CheckId::ExpiredDeleteMarkers, minimum_markers, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
     }
 
     /// Public assessment carries each finding ID through the pricing boundary,
@@ -262,7 +338,7 @@ verus! {
 
     fn witness_custom_policy_cannot_override_stable_id() {
         let stale = *policy_for(CheckId::StaleNoncurrentVersions);
-        let altered = CheckPolicy { threshold_cents: 0, ..stale };
+        let altered = CheckPolicy { minimum_billable_quantity: 0, ..stale };
         let evidence = ev(
             VersioningState::Enabled,
             BucketProtection::Unprotected,
@@ -280,7 +356,7 @@ verus! {
         ) == Classification::NotEligible);
     }
 
-    /// Stable policy rows retain each finding's source, priced unit, threshold,
+    /// Stable policy rows retain each finding's source, priced unit, minimum,
     /// lookback and remediation independently from the unresolved price input.
     fn witness_policy_rows_are_distinct_and_complete() {
         let stale = policy_for(CheckId::StaleNoncurrentVersions);
@@ -288,8 +364,8 @@ verus! {
         assert(stale.id == "ws302.stale_noncurrent_versions");
         assert(markers.id == "ws302.expired_delete_markers");
         assert(stale.id != markers.id);
-        assert(stale.aws_source == "s3:ListObjectVersions");
-        assert(markers.aws_source == "s3:ListObjectVersions+s3:GetLifecycleConfiguration");
+        assert(stale.aws_source == "s3:GetBucketVersioning+s3:ListObjectVersions");
+        assert(markers.aws_source == "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration");
         assert(stale.priced_quantity_units == "GiB-month");
         assert(markers.priced_quantity_units == "1,000 delete markers-month");
         assert!(stale.pricing_unit_authority == "unresolved: catalog unit not established");
@@ -306,8 +382,8 @@ verus! {
         assert(markers.pricing_currency == "unresolved");
         assert(!price_context_matches(rates_all(), stale));
         assert(!price_context_matches(rates_all(), markers));
-        assert(stale.lookback_days == 90 && stale.threshold_cents == 400);
-        assert(markers.lookback_days == 30 && markers.threshold_cents == 50);
+        assert(stale.minimum_billable_quantity == 1 && stale.lookback_days == 90);
+        assert(markers.minimum_billable_quantity == 1000 && markers.lookback_days == 30);
         assert(stale.eligible_kind == "s3.bucket.versioning_enabled");
         assert(markers.eligible_kind == "s3.bucket.versioning_enabled");
     }
@@ -325,14 +401,25 @@ verus! {
             Some(10),
         );
         assert(classify(CheckId::ExpiredDeleteMarkers, policy_young, rates_all())
-            == Classification::BelowThreshold { delta_cents: 0 });
+            == Classification::NotEligible);
+        let short_window = ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            Some(1000),
+            Some(30),
+            Some(10),
+        );
+        assert(classify(CheckId::ExpiredDeleteMarkers, short_window, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingMarkerRate));
     }
 
-    /// Any nonnegative, complete stale quantity remains unassessed without the
-    /// catalog rate resolver, independently of amount size.
+    /// Any complete stale quantity at or above one GiB remains unassessed
+    /// without the catalog rate resolver.
     fn witness_stale_price_requires_catalog_resolution() {
         assert(forall|gib: int, age: int|
-            gib >= 0 && age >= 90 ==>
+            gib >= 1 && age >= 90 ==>
             classify(
                 CheckId::StaleNoncurrentVersions,
                 ev(

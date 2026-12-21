@@ -6,20 +6,23 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-    Finding, FindingLog, ObservationInput, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
+    FindingLog, ObservationInput, ReasonCode, StableId,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::csv::savings::{encode_savings_csv, SAVINGS_CSV_HEADER};
-use inventory_assessment::report::redaction::{share_view, RedactionPolicy};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use inventory_assessment::waste::ws302::{
-    assess, Assessment, AssessmentOutcome, BucketEvidence, BucketProtection, CheckId,
-    NotAssessedReason, S3Rates, UnpricedReason, VersioningState,
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, encode_savings_csv,
+    rows as savings_rows,
 };
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_assessment::waste::ws302::{
+    Assessment, AssessmentOutcome, BucketEvidence, BucketProtection, CheckId, NotAssessedReason,
+    S3Rates, UnpricedReason, VersioningState, assess,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 const RULE_VERSION: &[u8] = b"1";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
@@ -66,7 +69,19 @@ fn publish_unpriced(
     resource: &ResourceKey,
     source: &[u8],
     period: u64,
-) -> Result<String, Box<dyn Error>> {
+) -> Result<
+    (
+        Assessment,
+        String,
+        Vec<u8>,
+        EvidenceReference,
+        StableId,
+        StableId,
+        EvidenceReference,
+        u64,
+    ),
+    Box<dyn Error>,
+> {
     let mut scope = b"aws/".to_vec();
     scope.extend_from_slice(resource.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
@@ -80,6 +95,7 @@ fn publish_unpriced(
         period,
         context,
         coverage_class: CoverageClass::NoCoverage,
+        // This generic evidence code does not encode the exact WS302 rate reason.
         reason_code: ReasonCode::FieldAbsent,
         observed_at_ms: OBSERVED_AT_MS,
         confidence_permille: 1000,
@@ -103,8 +119,14 @@ fn publish_unpriced(
             id: assessment.id,
             status: SectionStatus::Unavailable,
             findings: &findings,
-            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 0 },
-            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 0,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
             resource_coverage: &coverage,
             expected_scopes: ScopeDenominator::Unknown,
             scope_outcomes: &[],
@@ -115,59 +137,173 @@ fn publish_unpriced(
         &bindings,
     )?;
     let view = builder.finish();
+    let finding_view = view
+        .sections()
+        .flat_map(|section| section.findings())
+        .next()
+        .expect("published WS302 evidence should have a finding");
+    let finding_rule_id = finding_view.finding().rule_id().to_vec();
+    let finding_id = finding_view.stable_id();
+    let evidence_reference = finding_view
+        .finding()
+        .selected_provenance()
+        .evidence_reference();
+    let recommendation =
+        SavingsRecommendationInput::new(finding_view, None, "USD", BillingPeriod::Monthly)?;
+    assert_eq!(recommendation.finding_id(), finding_view.stable_id());
+    assert_eq!(recommendation.evidence_reference(), evidence_reference);
+    assert_eq!(recommendation.evidence_period(), period);
+    assert!(recommendation.amount().is_none());
+    let recommendations = [recommendation];
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
-    let safe = share_view(&view, &RedactionPolicy::new(&accounts, &resources, &contacts))?;
-    Ok(encode_savings_csv(&view, &safe, &[])?)
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&accounts, &resources, &contacts),
+    )?;
+    let row = savings_rows(&view, &safe, &recommendations)?
+        .next()
+        .expect("published unpriced evidence should bind a savings row");
+    let recommendation_id = row.finding_id();
+    let recommendation_evidence = row.evidence_reference();
+    let recommendation_period = row.evidence_period();
+    assert!(row.amount().is_none());
+    assert_eq!(recommendation_id, recommendation.finding_id());
+    assert_eq!(recommendation_evidence, evidence_reference);
+    assert_eq!(recommendation_period, period);
+    Ok((
+        assessment.clone(),
+        encode_savings_csv(&view, &safe, &recommendations)?,
+        finding_rule_id,
+        evidence_reference,
+        finding_id,
+        recommendation_id,
+        recommendation_evidence,
+        recommendation_period,
+    ))
 }
 
 #[test]
-fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate() -> Result<(), Box<dyn Error>> {
+fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
+-> Result<(), Box<dyn Error>> {
     let result = assessment(CheckId::StaleNoncurrentVersions, stale_evidence());
     assert_eq!(result.id, "ws302.stale_noncurrent_versions");
     assert_eq!(result.evidence, stale_evidence());
-    assert_eq!(result.outcome, AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
-        NotAssessedReason::MissingStaleRate
-    )));
+    assert_eq!(
+        result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingStaleRate
+        ))
+    );
     assert_eq!(result.remediation, None);
 
-    let csv = publish_unpriced(&result, &resource_key()?, b"s3:ListObjectVersions", 17)?;
-    assert_eq!(csv, SAVINGS_CSV_HEADER);
+    let (
+        policy_result,
+        csv,
+        finding_rule_id,
+        evidence_reference,
+        finding_id,
+        recommendation_id,
+        recommendation_evidence,
+        recommendation_period,
+    ) = publish_unpriced(
+        &result,
+        &resource_key()?,
+        b"s3:GetBucketVersioning+s3:ListObjectVersions",
+        17,
+    )?;
+    // The public policy result carries the exact unpriced reason beside its bound report evidence.
+    assert_eq!(
+        policy_result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingStaleRate
+        ))
+    );
+    assert_eq!(policy_result.id, result.id);
+    assert_eq!(policy_result.evidence, stale_evidence());
+    assert_eq!(finding_rule_id, result.id.as_bytes());
+    assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
+    assert_eq!(recommendation_id, finding_id);
+    assert_eq!(recommendation_evidence, evidence_reference);
+    assert_eq!(recommendation_period, 17);
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n")
+    );
     Ok(())
 }
 
 #[test]
-fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate() -> Result<(), Box<dyn Error>> {
+fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
+-> Result<(), Box<dyn Error>> {
     let result = assessment(CheckId::ExpiredDeleteMarkers, marker_evidence());
     assert_eq!(result.id, "ws302.expired_delete_markers");
     assert_eq!(result.evidence, marker_evidence());
-    assert_eq!(result.outcome, AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
-        NotAssessedReason::MissingMarkerRate
-    )));
+    assert_eq!(
+        result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingMarkerRate
+        ))
+    );
     assert_eq!(result.remediation, None);
 
-    let csv = publish_unpriced(
+    let (
+        policy_result,
+        csv,
+        finding_rule_id,
+        evidence_reference,
+        finding_id,
+        recommendation_id,
+        recommendation_evidence,
+        recommendation_period,
+    ) = publish_unpriced(
         &result,
         &resource_key()?,
-        b"s3:ListObjectVersions+s3:GetLifecycleConfiguration",
+        b"s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
         18,
     )?;
-    assert_eq!(csv, SAVINGS_CSV_HEADER);
+    // The public policy result carries the exact unpriced reason beside its bound report evidence.
+    assert_eq!(
+        policy_result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingMarkerRate
+        ))
+    );
+    assert_eq!(policy_result.id, result.id);
+    assert_eq!(policy_result.evidence, marker_evidence());
+    assert_eq!(finding_rule_id, result.id.as_bytes());
+    assert_eq!(evidence_reference, EvidenceReference::from_bytes([18; 32]));
+    assert_eq!(recommendation_id, finding_id);
+    assert_eq!(recommendation_evidence, evidence_reference);
+    assert_eq!(recommendation_period, 18);
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n")
+    );
     Ok(())
 }
 
 #[test]
 fn missing_interval_and_active_counterexample_remain_unpriced() {
-    let no_window = BucketEvidence { marker_expire_days: None, ..marker_evidence() };
+    let no_window = BucketEvidence {
+        marker_expire_days: None,
+        ..marker_evidence()
+    };
     assert_eq!(
         assessment(CheckId::ExpiredDeleteMarkers, no_window).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingMarkerWindow
         ))
     );
-    let disabled = BucketEvidence { versioning: VersioningState::Suspended, ..stale_evidence() };
+    let disabled = BucketEvidence {
+        versioning: VersioningState::Suspended,
+        ..stale_evidence()
+    };
     let result = assessment(CheckId::StaleNoncurrentVersions, disabled);
-    assert_eq!(result.outcome, AssessmentOutcome::Unpriced(UnpricedReason::NotEligible));
+    assert_eq!(
+        result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+    );
     assert_eq!(result.remediation, None);
 }
