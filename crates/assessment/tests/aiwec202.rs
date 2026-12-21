@@ -468,6 +468,11 @@ fn offer_document(include_memory_target: bool, memory_rate: &'static str) -> ser
                 "attributes": {
                     "instanceType": instance_type, "instanceFamily": instance_family,
                     "memory": format!("{memory} GiB"), "gpu": gpu,
+                    "vcpu": match sku {
+                        "MEM-SOURCE" | "MEM-TARGET" => 16,
+                        "ACC-SOURCE" | "ACC-TARGET" => 32,
+                        _ => 0,
+                    },
                     "processorArchitecture": "64-bit",
                     "operatingSystem": "Linux",
                     "platform": "NA", "regionCode": "us-east-1",
