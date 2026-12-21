@@ -268,15 +268,7 @@ pub fn current_savings_recommendation<'view, 'identity>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evidence::fact::{CoverageClass, Eligibility, EvidenceContext, ReasonCode};
     use crate::report::csv::savings::SavingsAmount;
-
-    const RULE_VERSION: &[u8] = b"2";
-    const PERIOD: u64 = 17;
-
-    fn identity(check: CheckId) -> Webs06Identity<'static> {
-        Webs06Identity::new(check, RULE_VERSION, b"vol-00000001", PERIOD)
-    }
 
     #[test]
     fn volume_id_is_derived_from_the_exact_hex_resource_key() {

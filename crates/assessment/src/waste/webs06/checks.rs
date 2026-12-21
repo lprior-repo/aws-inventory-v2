@@ -1509,10 +1509,7 @@ mod tests {
 
     #[test]
     fn oversized_missing_gp3_rate_not_assessed() {
-        let r = EbsRates {
-            magnetic_per_gib_month: Some(10),
-            gp3_per_gib_month: None,
-        };
+        let r = EbsRates::without_gp3_rate();
         assert_eq!(
             classify(
                 CheckId::OversizedFilesystem,
@@ -1684,19 +1681,25 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_emits_nothing_for_volume_outside_all_checks() {
-        let inapplicable = VolumeEvidence {
+    fn evaluate_emits_nothing_for_conflicting_volume_snapshots() {
+        let standard = VolumeEvidence {
             volume_id: VolumeId(3),
+            volume_type: VolumeType::Standard,
+            provisioned_gib: 100,
+            guest_filesystem: None,
+            lookback_hours: 24,
+            protection: Protection::Unprotected,
+        };
+        let gp3 = VolumeEvidence {
             volume_type: VolumeType::Gp3,
             provisioned_gib: 1000,
             guest_filesystem: Some(FilesystemObservation {
                 used_gib: 100,
                 window_complete: true,
             }),
-            lookback_hours: 24,
-            protection: Protection::Unprotected,
+            ..standard
         };
-        let items = evaluate_webs06(&[inapplicable], rates(), THRESHOLD);
+        let items = evaluate_webs06(&[standard, gp3], rates(), THRESHOLD);
         assert!(items.is_empty());
     }
 

@@ -122,7 +122,7 @@ fn price_evidence_source(
     source.extend_from_slice(region.as_str().as_bytes());
     source.push(b'/');
     source.extend_from_slice(check.as_str().as_bytes());
-    source.extend_from_slice(b"/cur://webs06-evidence");
+    source.extend_from_slice(b"/cur://e");
     source
 }
 fn pricing_authority(
@@ -159,6 +159,14 @@ fn rates_from_index(currency: &str) -> Result<EbsRates, Box<dyn Error>> {
 
 const SAVINGS_CSV_HEADER: &str = "account,amount,currency,period,coverage\r\n";
 const RULE_VERSION: &[u8] = b"2";
+
+fn ensure(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
 
 #[test]
 fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(), Box<dyn Error>> {
@@ -197,9 +205,18 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         protection: Protection::Unprotected,
     };
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    assert_eq!(emitted.priced_monthly, Some(2_000_000));
-    assert!(source_rate.effective_interval().contains_instant(at));
-    assert!(target_rate.effective_interval().contains_instant(at));
+    ensure(
+        emitted.priced_monthly == Some(2_000_000),
+        "computed monthly amount differs",
+    )?;
+    ensure(
+        source_rate.effective_interval().contains_instant(at),
+        "source offer is not effective at the observation instant",
+    )?;
+    ensure(
+        target_rate.effective_interval().contains_instant(at),
+        "target offer is not effective at the observation instant",
+    )?;
     let source = price_source.as_slice();
     let finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
@@ -221,10 +238,11 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         &mut amount,
     )?;
     let safe = safe_report(&view, true)?;
-    assert_eq!(
-        encode_savings_csv(&view, &safe, &[recommendation])?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,2.000000,USD,monthly,known\r\n")
-    );
+    ensure(
+        encode_savings_csv(&view, &safe, &[recommendation])?
+            == format!("{SAVINGS_CSV_HEADER}123456789012,2.000000,USD,monthly,known\r\n"),
+        "CSV did not retain the resolved monthly price",
+    )?;
     Ok(())
 }
 
@@ -252,50 +270,52 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
         ..standard_volume()
     };
     let oversized = classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100);
-    assert_eq!(
-        legacy,
-        Classification::NotAssessed(NotAssessedReason::MissingSourceRate)
-    );
-    assert_eq!(
-        oversized,
-        Classification::NotAssessed(NotAssessedReason::MissingTargetRate)
-    );
+    ensure(
+        legacy == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
+        "EUR source rate must remain unavailable",
+    )?;
+    ensure(
+        oversized == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
+        "EUR target rate must remain unavailable",
+    )?;
 
     let hourly = storage_index("USD", "Hrs", AWS_REGION)?;
     let rates = EbsRates::from_price_index(&hourly, &region, at);
-    assert_eq!(
+    ensure(
         classify(
             CheckId::LegacyMagneticRateGap,
             standard_volume(),
             rates,
-            100
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingSourceRate)
-    );
-    assert_eq!(
-        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100),
-        Classification::Priced {
-            monthly_savings: 70_800_000,
-            guidance: Guidance::Actionable,
-        }
-    );
+            100,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
+        "hourly-only source rate must remain unavailable",
+    )?;
+    ensure(
+        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
+            == Classification::Priced {
+                monthly_savings: 70_800_000,
+                guidance: Guidance::Actionable,
+            },
+        "hourly input unit must not invalidate monthly target price",
+    )?;
 
     let wrong_region = Region::parse("us-west-2")?;
     let regional_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let rates = EbsRates::from_price_index(&regional_index, &wrong_region, at);
-    assert_eq!(
+    ensure(
         classify(
             CheckId::LegacyMagneticRateGap,
             standard_volume(),
             rates,
-            100
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingSourceRate)
-    );
-    assert_eq!(
-        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100),
-        Classification::NotAssessed(NotAssessedReason::MissingTargetRate)
-    );
+            100,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
+        "wrong region source price must remain unavailable",
+    )?;
+    ensure(
+        classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
+            == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
+        "wrong region target price must remain unavailable",
+    )?;
     Ok(())
 }
 const SUBJECT_KEY: &[u8] = b"vol-0abc1234";
@@ -362,8 +382,16 @@ fn evidence_finding_bound(
     };
     let envelope = inventory_assessment::evidence::fact::Envelope::new(
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
+        if amount_micros.is_some() {
+            CoverageClass::Fresh
+        } else {
+            CoverageClass::NoCoverage
+        },
+        if amount_micros.is_some() {
+            ReasonCode::None
+        } else {
+            ReasonCode::FieldAbsent
+        },
         1_735_689_600_000,
         1000,
         amount_basis,
@@ -429,8 +457,8 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
     cost_consent: bool,
 ) -> Result<inventory_assessment::report::redaction::ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
@@ -477,8 +505,8 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
     let key = resource_key()?;
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let region = Region::parse(AWS_REGION)?;
-    let mut source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
-    source.extend_from_slice(b"/cur://webs06-magnetic");
+    let source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
+
     let amount_micros = u64::try_from(emitted.priced_monthly.ok_or("computed price is present")?)?;
     let finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
@@ -761,7 +789,7 @@ fn dollar_decimal_scale_is_exact_across_the_micros_boundary() -> Result<(), Box<
     ] {
         let text =
             inventory_assessment::waste::webs06::amount_text(micros).ok_or("amount must render")?;
-        assert_eq!(text, expected);
+        ensure(text == expected, "micro amount did not render exactly")?;
         SavingsAmount::new(&text)?;
     }
     Ok(())
@@ -783,8 +811,11 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
         protection: Protection::Unprotected,
     };
     let emitted = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
-    assert_eq!(emitted.priced_monthly, Some(70_800_000));
-    assert_eq!(
+    ensure(
+        emitted.priced_monthly == Some(70_800_000),
+        "oversized filesystem amount must derive from the removable capacity",
+    )?;
+    ensure(
         classify(
             CheckId::OversizedFilesystem,
             inventory_assessment::waste::webs06::VolumeEvidence {
@@ -793,21 +824,18 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
             },
             rates,
             100,
-        ),
-        Classification::NotEligible
-    );
+        ) == Classification::NotEligible,
+        "unsupported io1 volumes must remain ineligible",
+    )?;
 
     let key = resource_key()?;
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let region = Region::parse(AWS_REGION)?;
-    let mut source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
-    source.extend_from_slice(b"/cur://webs06-oversized");
+    let source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
+
     let finding = evidence_finding_bound(
         CheckId::OversizedFilesystem,
-        emitted
-            .priced_monthly
-            .map(|value| u64::try_from(value))
-            .transpose()?,
+        emitted.priced_monthly.map(u64::try_from).transpose()?,
         &source,
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
@@ -823,17 +851,20 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
         pricing_authority(CheckId::OversizedFilesystem, volume)?,
         &mut amount,
     )?;
-    assert_eq!(recommendation.finding_id(), finding.stable_id());
-    assert_eq!(
-        finding.rule_id(),
-        CheckId::OversizedFilesystem.as_str().as_bytes()
-    );
+    ensure(
+        recommendation.finding_id() == finding.stable_id(),
+        "recommendation must bind the emitted finding",
+    )?;
+    ensure(
+        finding.rule_id() == CheckId::OversizedFilesystem.as_str().as_bytes(),
+        "finding must retain the oversized-filesystem rule ID",
+    )?;
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,70.800000,USD,monthly,known\r\n")
-    );
+    ensure(
+        csv == format!("{SAVINGS_CSV_HEADER}123456789012,70.800000,USD,monthly,known\r\n"),
+        "CSV must publish exact removable-capacity savings",
+    )?;
     Ok(())
 }
 
@@ -859,7 +890,10 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         PriceInstant::midnight(PriceDate::new(2026, 1, 15)?),
     );
     let finding_data = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
-    assert_eq!(finding_data.priced_monthly, Some(70_800_000));
+    ensure(
+        finding_data.priced_monthly == Some(70_800_000),
+        "gp3 finding must emit exact removable-capacity savings",
+    )?;
     let key = resource_key()?;
     let source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
     let finding = evidence_finding_bound(
@@ -881,7 +915,10 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index.clone())?,
         &mut amount,
     )?;
-    assert_eq!(valid.amount().map(SavingsAmount::as_str), Some("70.800000"));
+    ensure(
+        valid.amount().map(SavingsAmount::as_str) == Some("70.800000"),
+        "valid gp3 recommendation must retain its exact amount",
+    )?;
 
     let boundary_volume = VolumeEvidence {
         provisioned_gib: 128,
@@ -893,7 +930,10 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         rates,
         1_040_000,
     );
-    assert_eq!(boundary_finding_data.priced_monthly, Some(1_040_000));
+    ensure(
+        boundary_finding_data.priced_monthly == Some(1_040_000),
+        "boundary gp3 finding must retain exact savings",
+    )?;
     let boundary_source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
     let boundary_finding = evidence_finding_bound(
         CheckId::OversizedFilesystem,
@@ -921,16 +961,16 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         boundary_authority,
         &mut boundary_amount,
     )?;
-    assert_eq!(
-        boundary.amount().map(SavingsAmount::as_str),
-        Some("1.040000")
-    );
+    ensure(
+        boundary.amount().map(SavingsAmount::as_str) == Some("1.040000"),
+        "boundary recommendation must retain exact amount",
+    )?;
     let boundary_safe = safe_report(&boundary_view, true)?;
     let boundary_csv = encode_savings_csv(&boundary_view, &boundary_safe, &[boundary])?;
-    assert_eq!(
-        boundary_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,1.040000,USD,monthly,known\r\n")
-    );
+    ensure(
+        boundary_csv == format!("{SAVINGS_CSV_HEADER}123456789012,1.040000,USD,monthly,known\r\n"),
+        "boundary CSV must retain exact amount and known coverage",
+    )?;
 
     for invalid_volume in [
         VolumeEvidence {
@@ -946,35 +986,40 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         },
     ] {
         let invalid_finding = finding_for(CheckId::OversizedFilesystem, invalid_volume, rates, 100);
-        assert_eq!(invalid_finding.priced_monthly, None);
-        assert_eq!(
-            invalid_finding.unpriced_reason,
-            Some(if invalid_volume.guest_filesystem.is_none() {
-                NotAssessedReason::MissingUsageObservation
-            } else {
-                NotAssessedReason::ObservationIncomplete
-            }),
+        ensure(
+            invalid_finding.priced_monthly.is_none(),
+            "incomplete guest observation must remain unpriced",
+        )?;
+        ensure(
+            invalid_finding.unpriced_reason
+                == Some(if invalid_volume.guest_filesystem.is_none() {
+                    NotAssessedReason::MissingUsageObservation
+                } else {
+                    NotAssessedReason::ObservationIncomplete
+                }),
+            "incomplete guest observation must retain its specific reason",
+        )?;
+        let rejected = current_savings_recommendation(
+            &view,
+            &identity_for(CheckId::OversizedFilesystem),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority_with_index(
+                CheckId::OversizedFilesystem,
+                invalid_volume,
+                index.clone(),
+            )?,
+            &mut amount,
         );
-        assert_eq!(
-            current_savings_recommendation(
-                &view,
-                &identity_for(CheckId::OversizedFilesystem),
-                SECTION_ID,
-                "USD",
-                BillingPeriod::Monthly,
-                pricing_authority_with_index(
-                    CheckId::OversizedFilesystem,
-                    invalid_volume,
-                    index.clone(),
-                )?,
-                &mut amount,
-            ),
-            Err(IntakeError::UnbackedSavings),
-        );
-        assert!(
+        ensure(
+            rejected == Err(IntakeError::UnbackedSavings),
+            "incomplete guest observation must reject public pricing",
+        )?;
+        ensure(
             amount.is_empty(),
-            "a rejected projection must clear any prior amount"
-        );
+            "rejected projection must clear the prior amount",
+        )?;
     }
 
     let recovered = current_savings_recommendation(
@@ -989,10 +1034,10 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     if recovered.amount().map(SavingsAmount::as_str) != Some("70.800000") {
         return Err("recovered gp3 recommendation must retain its priced amount".into());
     }
-    assert_eq!(
-        amount, "70.800000",
-        "recovery must republish the exact amount"
-    );
+    ensure(
+        amount == "70.800000",
+        "recovery must republish the exact amount",
+    )?;
     Ok(())
 }
 
@@ -1023,7 +1068,7 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         CheckId::LegacyMagneticRateGap,
         &price_authority.region,
     );
-    evidence_source.extend_from_slice(b"/cur://webs06-unresolved");
+
     let finding = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
         None,
@@ -1193,7 +1238,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         return Err("recovered recommendation must retain the exact bound amount".into());
     }
 
-    let foreign_source = b"cur://webs06-foreign";
+    let foreign_source = b"foreign";
     let foreign_finding = evidence_finding(
         CheckId::LegacyMagneticRateGap,
         Some(999_999),
@@ -1202,7 +1247,7 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     let foreign_view = view_for(
         &foreign_finding,
         &key,
-        foreign_source,
+        foreign_finding.evidence_source(),
         SectionStatus::Complete,
     )?;
     let mut foreign_amount = String::new();
@@ -1234,10 +1279,18 @@ fn an_invalid_currency_is_rejected_before_any_projection() -> Result<(), Box<dyn
     };
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
     let key = resource_key()?;
-    let source = b"cur://webs06-currency";
+    let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
+    let region = Region::parse(AWS_REGION)?;
+    let source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
     let amount_micros = u64::try_from(emitted.priced_monthly.ok_or("computed price is present")?)?;
-    let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(amount_micros), source)?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let finding = evidence_finding_bound(
+        CheckId::LegacyMagneticRateGap,
+        Some(amount_micros),
+        &source,
+        EvidenceReference::from_bytes([23; 32]),
+        Some(EvidenceReference::from_bytes(*index.source_sha256())),
+    )?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let invalid_currency = current_savings_recommendation(
         &view,
@@ -1292,9 +1345,17 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
         );
     }
     let key = resource_key()?;
-    let source = b"cur://webs06-blocked";
-    let finding = evidence_finding(CheckId::LegacyMagneticRateGap, Some(2_000_000), source)?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
+    let region = Region::parse(AWS_REGION)?;
+    let source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
+    let finding = evidence_finding_bound(
+        CheckId::LegacyMagneticRateGap,
+        Some(2_000_000),
+        &source,
+        EvidenceReference::from_bytes([23; 32]),
+        Some(EvidenceReference::from_bytes(*index.source_sha256())),
+    )?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -1346,7 +1407,10 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         )?,
         &mut amount,
     );
-    assert_eq!(wrong_amount, Err(IntakeError::UnbackedSavings));
+    ensure(
+        wrong_amount == Err(IntakeError::UnbackedSavings),
+        "amount mismatch must reject the savings projection",
+    )?;
     let wrong_scope = current_savings_recommendation(
         &view,
         &identity(),
@@ -1362,7 +1426,10 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         )?,
         &mut amount,
     );
-    assert_eq!(wrong_scope, Err(IntakeError::UnbackedSavings));
+    ensure(
+        wrong_scope == Err(IntakeError::UnbackedSavings),
+        "scope mismatch must reject the savings projection",
+    )?;
 
     let wrong_region_key = ResourceKey {
         region: Region::parse("us-west-2")?,
@@ -1383,7 +1450,10 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     );
-    assert_eq!(wrong_region, Err(IntakeError::UnbackedSavings));
+    ensure(
+        wrong_region == Err(IntakeError::UnbackedSavings),
+        "region mismatch must reject the savings projection",
+    )?;
 
     let wrong_kind_key = ResourceKey {
         kind: Kind::parse("AWS::RDS::DBInstance")?,
@@ -1399,23 +1469,18 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     );
-    assert_eq!(wrong_kind, Err(IntakeError::UnbackedSavings));
+    ensure(
+        wrong_kind == Err(IntakeError::UnbackedSavings),
+        "resource kind mismatch must reject the savings projection",
+    )?;
 
     let wrong_id_key = ResourceKey {
         id: ResourceId::parse("vol-0abc1235")?,
         ..key.clone()
     };
-    let wrong_id_view = view_for(&finding, &wrong_id_key, &source, SectionStatus::Complete)?;
-    let wrong_id = current_savings_recommendation(
-        &wrong_id_view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-        &mut amount,
-    );
-    assert_eq!(wrong_id, Err(IntakeError::UnbackedSavings));
+    if view_for(&finding, &wrong_id_key, &source, SectionStatus::Complete).is_ok() {
+        return Err("a finding cannot bind to a resource ID different from its subject".into());
+    }
 
     let recovered = current_savings_recommendation(
         &view,
@@ -1426,13 +1491,14 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
         &mut amount,
     )?;
-    assert_eq!(
-        recovered.amount().map(SavingsAmount::as_str),
-        Some("2.000000")
-    );
+    ensure(
+        recovered.amount().map(SavingsAmount::as_str) == Some("2.000000"),
+        "valid evidence must recover the exact savings amount",
+    )?;
     Ok(())
 }
 
+#[test]
 fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<(), Box<dyn Error>>
 {
     let key = resource_key()?;
