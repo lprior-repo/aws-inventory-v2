@@ -2168,6 +2168,11 @@ fn wec206_public_binding_property_case(
     Ok(())
 }
 
+#[test]
+fn wec206_public_storage_binding_rejects_five_windows() -> Result<(), Box<dyn Error>> {
+    wec206_public_binding_property_case(1, 181, 50, 5)
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config {
         cases: 24,
