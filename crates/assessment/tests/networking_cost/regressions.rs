@@ -206,7 +206,10 @@ fn caller_prices_govcloud_index_in_its_own_partition() -> FixtureResult<()> {
         Ok(price) => price,
         Err(error) => return Err(format!("GovCloud pricing failed: {error:?}").into()),
     };
-    ensure(price.is_fixed_complete(), "GovCloud fixed subtotal must be complete")?;
+    ensure(
+        price.is_fixed_complete(),
+        "GovCloud fixed subtotal must be complete",
+    )?;
     ensure_eq(
         price.fixed_total(),
         Money::new(450_000_000, Currency::USD),

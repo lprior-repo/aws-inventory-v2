@@ -154,7 +154,9 @@ fn test_route_item_ambiguous_recovery(
             id: "igw-1"
         },
     );
-    let recovered_route = recovered_evidence.into_route().map_err(|reason| format!("{reason:?}"))?;
+    let recovered_route = recovered_evidence
+        .into_route()
+        .map_err(|reason| format!("{reason:?}"))?;
     assert_eq!(recovered_route.destination, "10.0.0.0/8");
     assert_eq!(recovered_route.target_id, "igw-1");
 
@@ -183,7 +185,10 @@ fn association_authority_requires_explicit_state_and_same_item_subnet()
     );
     assert_eq!(evidence.subnet_id, RouteTextEvidence::Value("subnet-1"));
     assert_eq!(
-        evidence.subnet_association().map_err(|reason| format!("{reason:?}"))?.map(|value| value.subnet_id),
+        evidence
+            .subnet_association()
+            .map_err(|reason| format!("{reason:?}"))?
+            .map(|value| value.subnet_id),
         Some("subnet-1"),
     );
 
@@ -250,8 +255,18 @@ fn test_association_state_failures(
         (24, Value::Bool(false)),
     ])?)?;
     let evidence = RouteAssociationItemEvidence::extract(fields, incomplete.root());
-    assert_eq!(evidence.subnet_association().map_err(|reason| format!("{reason:?}"))?, None);
-    assert_eq!(evidence.main_association().map_err(|reason| format!("{reason:?}"))?, None);
+    assert_eq!(
+        evidence
+            .subnet_association()
+            .map_err(|reason| format!("{reason:?}"))?,
+        None
+    );
+    assert_eq!(
+        evidence
+            .main_association()
+            .map_err(|reason| format!("{reason:?}"))?,
+        None
+    );
     test_main_uncertainty(fields)
 }
 

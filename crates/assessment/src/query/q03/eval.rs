@@ -1094,7 +1094,12 @@ fn stable_order_projected(
         key.try_reserve_exact(positions.len())
             .map_err(|_| EvalError::Allocation)?;
         for position in &positions {
-            key.push(row.0.get(*position).ok_or(EvalError::SchemaMismatch)?.clone());
+            key.push(
+                row.0
+                    .get(*position)
+                    .ok_or(EvalError::SchemaMismatch)?
+                    .clone(),
+            );
         }
         keyed.push(key);
     }
@@ -1241,15 +1246,55 @@ mod tests {
     #[test]
     fn boolean_connectives_follow_sql_three_valued_logic() {
         let cases = [
-            (BinaryKind::Or, Scalar::Null, Scalar::Boolean(true), Scalar::Boolean(true)),
-            (BinaryKind::Or, Scalar::Boolean(true), Scalar::Null, Scalar::Boolean(true)),
-            (BinaryKind::Or, Scalar::Null, Scalar::Boolean(false), Scalar::Null),
-            (BinaryKind::Or, Scalar::Boolean(false), Scalar::Null, Scalar::Null),
+            (
+                BinaryKind::Or,
+                Scalar::Null,
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(true),
+                Scalar::Null,
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Null,
+                Scalar::Boolean(false),
+                Scalar::Null,
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(false),
+                Scalar::Null,
+                Scalar::Null,
+            ),
             (BinaryKind::Or, Scalar::Null, Scalar::Null, Scalar::Null),
-            (BinaryKind::And, Scalar::Null, Scalar::Boolean(false), Scalar::Boolean(false)),
-            (BinaryKind::And, Scalar::Boolean(false), Scalar::Null, Scalar::Boolean(false)),
-            (BinaryKind::And, Scalar::Null, Scalar::Boolean(true), Scalar::Null),
-            (BinaryKind::And, Scalar::Boolean(true), Scalar::Null, Scalar::Null),
+            (
+                BinaryKind::And,
+                Scalar::Null,
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(false),
+                Scalar::Null,
+                Scalar::Boolean(false),
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Null,
+                Scalar::Boolean(true),
+                Scalar::Null,
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(true),
+                Scalar::Null,
+                Scalar::Null,
+            ),
             (BinaryKind::And, Scalar::Null, Scalar::Null, Scalar::Null),
             (
                 BinaryKind::And,

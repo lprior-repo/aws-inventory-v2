@@ -288,7 +288,9 @@ fn selection_rejects_non_vpc_and_unobserved_vpc() -> Result<(), Box<dyn std::err
 fn vpc_projection_at_graph_limits_stays_fast() -> Result<(), Box<dyn std::error::Error>> {
     const SUBNETS: usize = 999;
     const INTERFACES: usize = 1_000;
-    let subnet_ids: Vec<String> = (0..SUBNETS).map(|index| format!("subnet-{index:04}")).collect();
+    let subnet_ids: Vec<String> = (0..SUBNETS)
+        .map(|index| format!("subnet-{index:04}"))
+        .collect();
     let interface_ids: Vec<String> = (0..INTERFACES)
         .map(|index| format!("eni-{index:04}"))
         .collect();

@@ -66,7 +66,12 @@ fn endpoint_identity(endpoint: Endpoint<'_>) -> EndpointIdentity<'_> {
 /// exactly as `target_mentions` compares them.
 fn target_identity<'s>(outcome: &'s ReferenceOutcome<'_>) -> EndpointIdentity<'s> {
     let target = outcome.target();
-    (target.account(), target.region(), target.kind(), target.value())
+    (
+        target.account(),
+        target.region(),
+        target.kind(),
+        target.value(),
+    )
 }
 
 fn endpoint_for_key(key: &ResourceKey) -> Result<Endpoint<'_>, VpcError> {
@@ -288,7 +293,8 @@ impl<'a> VpcTopology<'a> {
                 if contains_endpoint(members, target) {
                     changed |= push_member(members, outcome.from());
                 }
-                if contains_endpoint(members, outcome.from()) && !contains_endpoint(conflicts, target)
+                if contains_endpoint(members, outcome.from())
+                    && !contains_endpoint(conflicts, target)
                 {
                     changed |= push_member(members, target);
                 }
