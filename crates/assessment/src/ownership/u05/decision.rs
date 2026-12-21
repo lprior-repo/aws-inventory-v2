@@ -71,8 +71,17 @@ mod tests {
 
     #[test]
     fn unknown_and_not_assigned_remain_distinct_from_unmapped() {
-        assert_eq!(coverage_class_code(OPERATIONAL_UNKNOWN, false), COVERAGE_UNAVAILABLE);
-        assert_eq!(coverage_class_code(OPERATIONAL_NOT_ASSIGNED, false), COVERAGE_NOT_ASSIGNED);
-        assert_eq!(coverage_class_code(OPERATIONAL_UNOWNED, false), COVERAGE_UNMAPPED);
+        assert_eq!(
+            coverage_class_code(OPERATIONAL_UNKNOWN, false),
+            COVERAGE_UNAVAILABLE
+        );
+        assert_eq!(
+            coverage_class_code(OPERATIONAL_NOT_ASSIGNED, false),
+            COVERAGE_NOT_ASSIGNED
+        );
+        assert_eq!(
+            coverage_class_code(OPERATIONAL_UNOWNED, false),
+            COVERAGE_UNMAPPED
+        );
     }
 }

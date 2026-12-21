@@ -2,11 +2,11 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"shared", "adverse", "boundary", "unassigned"}
+Scenarios == {"shared", "adverse", "boundary", "unassigned", "conflict"}
 ASSUME Scenario \in Scenarios
 Status == {"empty", "assigned", "conflicting", "unavailable", "not-assigned", "na"}
-VARIABLES phase, coverage, prior, published, publishedTeam, publishedGrouped, team, denominator, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned
-vars == <<phase, coverage, prior, published, publishedTeam, publishedGrouped, team, denominator, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned>>
+VARIABLES phase, coverage, prior, published, publishedTeam, publishedGrouped, team, denominator, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned, serviceDenominator, serviceKnown, serviceInferred, serviceConflicting, serviceUnmapped, serviceUnavailable, serviceNotAssigned
+vars == <<phase, coverage, prior, published, publishedTeam, publishedGrouped, team, denominator, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned, serviceDenominator, serviceKnown, serviceInferred, serviceConflicting, serviceUnmapped, serviceUnavailable, serviceNotAssigned>>
 
 Init ==
   /\ phase = "ready"
@@ -26,6 +26,13 @@ Init ==
   /\ unmapped = 0
   /\ unavailable = 0
   /\ notAssigned = 0
+  /\ serviceDenominator = 0
+  /\ serviceKnown = 0
+  /\ serviceInferred = 0
+  /\ serviceConflicting = 0
+  /\ serviceUnmapped = 0
+  /\ serviceUnavailable = 0
+  /\ serviceNotAssigned = 0
 
 ClassCount(assets, class) ==
   Cardinality({i \in 1..Len(assets): assets[i].class = class})
@@ -55,34 +62,47 @@ AcceptShared ==
   /\ grouped' = TRUE
   /\ inferred' = 1
   /\ inferredAttributed' = 1
+  /\ serviceDenominator' = 1
+  /\ serviceInferred' = 1
   /\ phase' = "accepted"
   /\ prior' = "assigned"
-  /\ UNCHANGED <<coverage, known, knownAttributed, conflicting, unmapped, unavailable, notAssigned>>
+  /\ UNCHANGED <<coverage, known, knownAttributed, conflicting, unmapped, unavailable, notAssigned, serviceKnown, serviceConflicting, serviceUnmapped, serviceUnavailable, serviceNotAssigned>>
 
 ReadConflict ==
-  /\ Scenario = "adverse"
-  /\ phase = "accepted"
+  /\ Scenario = "conflict"
+  /\ phase = "ready"
   /\ coverage' = "complete"
   /\ published' = "conflicting"
   /\ publishedTeam' = "none"
   /\ publishedGrouped' = FALSE
-  /\ denominator' = 2
+  /\ denominator' = 1
   /\ conflicting' = 1
+  /\ serviceDenominator' = 1
+  /\ serviceConflicting' = 1
   /\ phase' = "conflict"
-  /\ UNCHANGED <<prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, unmapped, unavailable, notAssigned>>
+  /\ UNCHANGED <<prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, unmapped, unavailable, notAssigned, serviceKnown, serviceInferred, serviceUnmapped, serviceUnavailable, serviceNotAssigned>>
 
 ReadFailedTag ==
   /\ Scenario = "adverse"
-  /\ phase = "conflict"
+  /\ phase = "accepted"
   /\ prior = "assigned"
   /\ coverage' = "failed"
   /\ published' = "unavailable"
   /\ publishedTeam' = "none"
   /\ publishedGrouped' = FALSE
-  /\ denominator' = 3
+  /\ denominator' = 1
+  /\ grouped' = FALSE
+  /\ team' = "none"
+  /\ inferred' = 0
+  /\ inferredAttributed' = 0
+  /\ conflicting' = 0
   /\ unavailable' = 1
+  /\ serviceDenominator' = 1
+  /\ serviceInferred' = 0
+  /\ serviceConflicting' = 0
+  /\ serviceUnavailable' = 1
   /\ phase' = "rejected"
-  /\ UNCHANGED <<prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, notAssigned>>
+  /\ UNCHANGED <<prior, known, knownAttributed, unmapped, notAssigned, serviceKnown, serviceUnmapped, serviceNotAssigned>>
 
 ReadNotAssigned ==
   /\ Scenario = "unassigned"
@@ -93,7 +113,7 @@ ReadNotAssigned ==
         /\ publishedTeam' = "none"
         /\ publishedGrouped' = FALSE
         /\ team' = AttributedTeam(assets)
-        /\ grouped' = AttributedTeam(assets) # "none"
+        /\ grouped' = (AttributedTeam(assets) # "none")
         /\ denominator' = Len(assets)
         /\ known' = ClassCount(assets, "known")
         /\ knownAttributed' = AttributedClassCount(assets, "known")
@@ -103,6 +123,13 @@ ReadNotAssigned ==
         /\ unmapped' = ClassCount(assets, "unmapped")
         /\ unavailable' = ClassCount(assets, "unavailable")
         /\ notAssigned' = ClassCount(assets, "not-assigned")
+        /\ serviceDenominator' = Len(assets)
+        /\ serviceKnown' = ClassCount(assets, "known")
+        /\ serviceInferred' = ClassCount(assets, "inferred")
+        /\ serviceConflicting' = ClassCount(assets, "conflicting")
+        /\ serviceUnmapped' = ClassCount(assets, "unmapped")
+        /\ serviceUnavailable' = ClassCount(assets, "unavailable")
+        /\ serviceNotAssigned' = ClassCount(assets, "not-assigned")
         /\ phase' = "not-assigned"
         /\ UNCHANGED <<coverage, prior>>
 
@@ -122,9 +149,14 @@ RecoverTag ==
   /\ conflicting' = 0
   /\ unavailable' = 0
   /\ notAssigned' = 0
+  /\ serviceDenominator' = 1
+  /\ serviceInferred' = 1
+  /\ serviceConflicting' = 0
+  /\ serviceUnavailable' = 0
+  /\ serviceNotAssigned' = 0
   /\ phase' = "recovered"
   /\ prior' = "assigned"
-  /\ UNCHANGED <<known, knownAttributed, unmapped>>
+  /\ UNCHANGED <<known, knownAttributed, unmapped, serviceKnown, serviceUnmapped>>
 
 RepeatAccepted ==
   /\ Scenario \in {"shared", "adverse"}
@@ -134,7 +166,7 @@ RepeatAccepted ==
   /\ publishedGrouped' = TRUE
   /\ denominator' = 1
   /\ phase' = "repeated"
-  /\ UNCHANGED <<coverage, prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned>>
+  /\ UNCHANGED <<coverage, prior, team, grouped, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned, serviceDenominator, serviceKnown, serviceInferred, serviceConflicting, serviceUnmapped, serviceUnavailable, serviceNotAssigned>>
 
 EmptyBoundary ==
   /\ Scenario = "boundary"
@@ -146,7 +178,7 @@ EmptyBoundary ==
   /\ team' = "none"
   /\ grouped' = FALSE
   /\ phase' = "boundary"
-  /\ UNCHANGED <<coverage, prior, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned>>
+  /\ UNCHANGED <<coverage, prior, known, knownAttributed, inferred, inferredAttributed, conflicting, unmapped, unavailable, notAssigned, serviceDenominator, serviceKnown, serviceInferred, serviceConflicting, serviceUnmapped, serviceUnavailable, serviceNotAssigned>>
 
 Finish ==
   /\ phase \in {"repeated", "boundary"}
@@ -173,8 +205,18 @@ TypeOK ==
   /\ unmapped \in 0..3
   /\ unavailable \in 0..4
   /\ notAssigned \in 0..4
+  /\ serviceDenominator \in 0..4
+  /\ serviceKnown \in 0..4
+  /\ serviceInferred \in 0..4
+  /\ serviceConflicting \in 0..4
+  /\ serviceUnmapped \in 0..4
+  /\ serviceUnavailable \in 0..4
+  /\ serviceNotAssigned \in 0..4
 
 CoverageClassCountedOnce == denominator = known + inferred + conflicting + unmapped + unavailable + notAssigned
+ServiceClassCountedOnce == serviceDenominator = serviceKnown + serviceInferred + serviceConflicting + serviceUnmapped + serviceUnavailable + serviceNotAssigned
+ServiceFailedClearsPriorGroup == phase = "rejected" => (serviceDenominator = 1 /\ serviceInferred = 0 /\ serviceConflicting = 0 /\ serviceUnavailable = 1)
+ServiceRecoveredEvidenceReplacesFailed == phase = "recovered" => (serviceDenominator = 1 /\ serviceInferred = 1 /\ serviceConflicting = 0 /\ serviceUnavailable = 0)
 PerClassAttribution ==
   /\ known = knownAttributed
   /\ inferred = inferredAttributed
@@ -189,6 +231,16 @@ EmptyIsNACase == phase = "boundary" => (denominator = 0 /\ published = "na")
 RepeatedSharedPreservesResult == phase = "repeated" => (published = "assigned" /\ publishedTeam = "team-blue" /\ publishedGrouped)
 ConflictHasNoTeam == phase = "conflict" => (published = "conflicting" /\ publishedTeam = "none")
 RecoveredEvidenceCanPublishFreshly == phase = "recovered" => (coverage = "complete" /\ published = "assigned" /\ publishedGrouped)
+ServiceMixedCoverageDerived ==
+  phase = "not-assigned" =>
+    /\ serviceDenominator = Len(MixedAssets)
+    /\ serviceKnown = ClassCount(MixedAssets, "known")
+    /\ serviceInferred = ClassCount(MixedAssets, "inferred")
+    /\ serviceConflicting = ClassCount(MixedAssets, "conflicting")
+    /\ serviceUnmapped = ClassCount(MixedAssets, "unmapped")
+    /\ serviceUnavailable = ClassCount(MixedAssets, "unavailable")
+    /\ serviceNotAssigned = ClassCount(MixedAssets, "not-assigned")
+
 MixedCoverageDerived ==
   phase = "not-assigned" =>
     /\ denominator = Len(MixedAssets)
@@ -203,14 +255,39 @@ MixedCoverageDerived ==
     /\ team = AttributedTeam(MixedAssets)
     /\ grouped = (AttributedTeam(MixedAssets) # "none")
 ReachedShared == Scenario = "shared" /\ phase = "repeated" /\ published = "assigned" /\ publishedTeam = "team-blue" /\ publishedGrouped /\ team = "team-blue" /\ grouped
-ReachedAdverse == phase = "rejected" /\ published = "unavailable" /\ publishedTeam = "none" /\ ~publishedGrouped /\ denominator = 3 /\ inferred = 1 /\ inferredAttributed = 1 /\ conflicting = 1 /\ unavailable = 1
+ReachedAdverse == Scenario = "adverse" /\ phase = "rejected" /\ published = "unavailable" /\ publishedTeam = "none" /\ ~publishedGrouped /\ denominator = 1 /\ inferred = 0 /\ inferredAttributed = 0 /\ team = "none" /\ ~grouped /\ conflicting = 0 /\ unavailable = 1
 ReachedNotAssigned == phase = "not-assigned" /\ denominator = 4 /\ notAssigned = 1 /\ inferred = 1 /\ inferredAttributed = 1 /\ team = "team-blue" /\ grouped /\ publishedTeam = "none" /\ ~publishedGrouped /\ conflicting = 1 /\ unavailable = 1
 ReachedBoundary == phase = "boundary" /\ denominator = 0 /\ published = "na"
 NotReachedShared == ~ReachedShared
 NotReachedAdverse == ~ReachedAdverse
 NotReachedNotAssigned == ~ReachedNotAssigned
-NotReachedConflict == ~(Scenario = "adverse" /\ phase = "conflict" /\ published = "conflicting" /\ publishedTeam = "none" /\ denominator = 2)
+NotReachedConflict == ~(Scenario = "conflict" /\ phase = "conflict" /\ published = "conflicting" /\ publishedTeam = "none" /\ denominator = 1)
 NotReachedBoundary == ~ReachedBoundary
+NotReachedFailedAfterSuccess == ~ReachedAdverse
+NotReachedRecovery == ~(Scenario = "adverse" /\ phase = "recovered" /\ published = "assigned" /\ publishedGrouped)
 
+ValidThenFailedWithoutStaleSuccess ==
+  phase = "rejected" =>
+    /\ prior = "assigned"
+    /\ published = "unavailable"
+    /\ publishedTeam = "none"
+    /\ ~publishedGrouped
+    /\ coverage = "failed"
+    /\ denominator = 1
+    /\ inferred = 0
+    /\ inferredAttributed = 0
+    /\ conflicting = 0
+    /\ unavailable = 1
+    /\ team = "none"
+    /\ ~grouped
+
+RecoveryReplacesFailedPublication ==
+  phase = "recovered" =>
+    /\ coverage = "complete"
+    /\ published = "assigned"
+    /\ publishedTeam = "team-blue"
+    /\ publishedGrouped
+    /\ unavailable = 0
+    /\ inferred = 1
 THEOREM Spec => []TypeOK
 ====
