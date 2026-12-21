@@ -250,7 +250,7 @@ pub open spec fn spec_public_classification(result: CoreClassification) -> Class
     result == spec_core_threshold(delta as int, threshold, unprotected),
 ))]
 fn core_threshold(delta: i128, threshold: i128, unprotected: bool) -> CoreClassification {
-    if delta > 0 && delta >= threshold {
+    if super::flux_core::threshold_reached(delta, threshold) {
         CoreClassification::Priced(delta, unprotected)
     } else {
         CoreClassification::BelowThreshold(delta)
@@ -268,25 +268,34 @@ fn core_legacy(
     threshold: i128,
     unprotected: bool,
 ) -> CoreClassification {
+    if !super::flux_core::source_rate_present(magnetic.is_some()) {
+        return CoreClassification::NotAssessed(CoreReason::MissingSourceRate);
+    }
     let magnetic = match magnetic {
         Some(rate) => rate,
         None => return CoreClassification::NotAssessed(CoreReason::MissingSourceRate),
     };
+    if !super::flux_core::rate_admissible(magnetic) {
+        return CoreClassification::NotAssessed(CoreReason::InvalidRate);
+    }
+    if !super::flux_core::target_rate_present(gp3.is_some()) {
+        return CoreClassification::NotAssessed(CoreReason::MissingTargetRate);
+    }
     let gp3 = match gp3 {
         Some(rate) => rate,
         None => return CoreClassification::NotAssessed(CoreReason::MissingTargetRate),
     };
-    if magnetic < 0 || gp3 < 0 {
+    if !super::flux_core::rate_admissible(gp3) {
         return CoreClassification::NotAssessed(CoreReason::InvalidRate);
     }
-    if provisioned < 0 {
+    if !super::flux_core::quantity_admissible(provisioned) {
         return CoreClassification::NotAssessed(CoreReason::InvalidQuantity);
     }
-    let gap = match magnetic.checked_sub(gp3) {
+    let gap = match super::flux_core::checked_rate_gap(magnetic, gp3) {
         Some(gap) => gap,
         None => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
     };
-    match provisioned.checked_mul(gap) {
+    match super::flux_core::checked_monthly_delta(provisioned, gap) {
         Some(delta) => core_threshold(delta, threshold, unprotected),
         None => CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
     }
@@ -304,36 +313,41 @@ fn core_oversized(
     threshold: i128,
     unprotected: bool,
 ) -> CoreClassification {
+    if !super::flux_core::guest_observation_admissible(used.is_some(), complete) {
+        return CoreClassification::NotAssessed(if used.is_none() {
+            CoreReason::MissingUsageObservation
+        } else {
+            CoreReason::ObservationIncomplete
+        });
+    }
     let used = match used {
         Some(used) => used,
         None => return CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
     };
-    if !complete {
-        return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
-    }
     let rate = match rate {
         Some(rate) => rate,
         None => return CoreClassification::NotAssessed(CoreReason::MissingTargetRate),
     };
-    if rate < 0 {
+    if !super::flux_core::target_rate_present(true) {
+        return CoreClassification::NotAssessed(CoreReason::MissingTargetRate);
+    }
+    if !super::flux_core::rate_admissible(rate) {
         return CoreClassification::NotAssessed(CoreReason::InvalidRate);
     }
-    if provisioned < 0 || used < 0 {
+    if !super::flux_core::quantity_admissible(provisioned)
+        || !super::flux_core::quantity_admissible(used)
+    {
         return CoreClassification::NotAssessed(CoreReason::InvalidQuantity);
     }
-    let target = match oversized_target(used) {
-        Ok(target) => target,
-        Err(_) => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
+    let target = match super::flux_core::checked_oversized_target(used) {
+        Some(target) => target,
+        None => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
     };
-    let removable = if provisioned > target {
-        provisioned - target
-    } else {
-        0
-    };
+    let removable = super::flux_core::oversized_removable(provisioned, target);
     if removable == 0 {
         return CoreClassification::NoFinding;
     }
-    match removable.checked_mul(rate) {
+    match super::flux_core::checked_monthly_delta(removable, rate) {
         Some(delta) => core_threshold(delta, threshold, unprotected),
         None => CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
     }
@@ -368,10 +382,10 @@ pub(crate) fn classify_core(
     threshold: i128,
     unprotected: bool,
 ) -> CoreClassification {
-    if (legacy_check && !standard_volume) || (!legacy_check && !gp3_volume) {
+    if !super::flux_core::check_volume_admissible(legacy_check, standard_volume, gp3_volume) {
         return CoreClassification::NotEligible;
     }
-    if lookback_hours < 1 {
+    if !super::flux_core::observation_interval_admissible(lookback_hours) {
         return CoreClassification::NotAssessed(CoreReason::MissingObservationInterval);
     }
     if legacy_check {
@@ -711,15 +725,10 @@ pub struct Finding {
     result == spec_oversized_target(used_gib),
 ))]
 fn oversized_target(used_gib: i128) -> Result<i128, CoreReason> {
-    let scaled = match used_gib.checked_mul(115) {
-        Some(value) => value,
-        None => return Err(CoreReason::ArithmeticOverflow),
-    };
-    let numerator = match scaled.checked_add(99) {
-        Some(value) => value,
-        None => return Err(CoreReason::ArithmeticOverflow),
-    };
-    Ok(numerator / 100)
+    match super::flux_core::checked_oversized_target(used_gib) {
+        Some(target) => Ok(target),
+        None => Err(CoreReason::ArithmeticOverflow),
+    }
 }
 
 /// Cleanup guidance from proven protection state; anything unproven or

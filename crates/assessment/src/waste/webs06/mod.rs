@@ -6,6 +6,7 @@
 //!   with exact identity binding.
 
 pub mod checks;
+mod flux_core;
 pub mod intake;
 
 pub use checks::{

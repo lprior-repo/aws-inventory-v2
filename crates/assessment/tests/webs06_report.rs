@@ -439,19 +439,21 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         protection: Protection::Unprotected,
     };
     let classified = classify(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    assert_eq!(
-        identity().rule_id,
-        CheckId::LegacyMagneticRateGap.as_str().as_bytes()
-    );
-    assert_eq!(
-        classified,
-        Classification::Priced {
+    if identity().rule_id != CheckId::LegacyMagneticRateGap.as_str().as_bytes() {
+        return Err("legacy identity must use the stable legacy check ID".into());
+    }
+    if classified
+        != (Classification::Priced {
             monthly_savings: 200,
             guidance: Guidance::Actionable,
-        }
-    );
+        })
+    {
+        return Err("legacy 100 GiB rate-gap classification must be exactly priced".into());
+    }
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    assert_eq!(emitted.priced_monthly, Some(200));
+    if emitted.priced_monthly != Some(200) {
+        return Err("legacy finding must emit its computed 200 micro-USD amount".into());
+    }
 
     // The public projection reads the Finding's recorded amount basis.
     let key = resource_key()?;
@@ -485,6 +487,69 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     if csv != format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n") {
         return Err("CSV must retain the exact bound amount and coverage".into());
+    }
+
+    // A successful legacy projection must not let a different check ID borrow
+    // its finding, and rejection must not poison a later exact recovery.
+    let mut rejected_amount = String::new();
+    let other_id = current_savings_recommendation(
+        &view,
+        &identity_for(CheckId::OversizedFilesystem),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::OversizedFilesystem, volume)?,
+        &mut rejected_amount,
+    );
+    if other_id != Err(IntakeError::IdentityNotBound) {
+        return Err("legacy finding must reject the other check identity".into());
+    }
+    let mut recovered_amount = String::new();
+    let recovered = current_savings_recommendation(
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
+        &mut recovered_amount,
+    )?;
+    if recovered.finding_id() != finding.stable_id()
+        || recovered.amount().map(SavingsAmount::as_str) != Some("0.000200")
+    {
+        return Err("legacy recovery must preserve its exact finding and amount".into());
+    }
+
+    let mut rejected_amount = String::new();
+    let undersized_volume = VolumeEvidence {
+        provisioned_gib: 99,
+        ..volume
+    };
+    let rejected = current_savings_recommendation(
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, undersized_volume)?,
+        &mut rejected_amount,
+    );
+    if rejected != Err(IntakeError::UnbackedSavings) {
+        return Err("legacy projection must reject a consumer authority with a stale computed amount".into());
+    }
+    let recovered = current_savings_recommendation(
+        &view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
+        &mut recovered_amount,
+    )?;
+    if recovered.finding_id() != finding.stable_id()
+        || recovered.amount().map(SavingsAmount::as_str) != Some("0.000200")
+    {
+        return Err("legacy projection must recover after rejecting the stale authority".into());
     }
     Ok(())
 }
