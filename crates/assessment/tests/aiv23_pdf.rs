@@ -75,6 +75,68 @@ fn evidence_line(index: usize, finding: &Finding) -> String {
     )
 }
 
+fn page_text_rows(stream: &[u8]) -> Result<Vec<(String, bool)>, Box<dyn Error>> {
+    let stream = std::str::from_utf8(stream)?;
+    let mut rows = Vec::new();
+    for operator in stream.split(" Tj\n") {
+        let Some(text_start) = operator.rfind("\n(") else {
+            continue;
+        };
+        let text_start = text_start.checked_add(2).ok_or("PDF text offset overflow")?;
+        let text = operator
+            .get(text_start..)
+            .ok_or("PDF text operand missing")?
+            .strip_suffix(')')
+            .ok_or("PDF text operand terminator missing")?;
+        let bytes = text.as_bytes();
+        let mut decoded = Vec::new();
+        decoded
+            .try_reserve_exact(bytes.len())
+            .map_err(|_| "PDF text allocation failed")?;
+        let mut index = 0usize;
+        while index < bytes.len() {
+            let byte = *bytes.get(index).ok_or("PDF text byte missing")?;
+            index = index.checked_add(1).ok_or("PDF text index overflow")?;
+            if byte != b'\\' {
+                decoded.push(byte);
+                continue;
+            }
+            let escaped = *bytes.get(index).ok_or("PDF escape missing")?;
+            index = index.checked_add(1).ok_or("PDF text index overflow")?;
+            match escaped {
+                b'(' | b')' | b'\\' => decoded.push(escaped),
+                b'0'..=b'7' => {
+                    let second = *bytes.get(index).ok_or("PDF octal escape truncated")?;
+                    let third = *bytes
+                        .get(index.checked_add(1).ok_or("PDF text index overflow")?)
+                        .ok_or("PDF octal escape truncated")?;
+                    if !(b'0'..=b'7').contains(&second) || !(b'0'..=b'7').contains(&third) {
+                        return Err("invalid PDF octal escape".into());
+                    }
+                    let value = (escaped - b'0') * 64 + (second - b'0') * 8 + (third - b'0');
+                    decoded.push(value);
+                    index = index.checked_add(2).ok_or("PDF text index overflow")?;
+                }
+                _ => return Err("unsupported PDF string escape".into()),
+            }
+        }
+        rows.push((
+            String::from_utf8(decoded)?,
+            operator.contains("0.322 0.400 0.478 rg\n/F2 9 Tf\n"),
+        ));
+    }
+    Ok(rows)
+}
+
+fn logical_pdf_text(pdf: &[u8]) -> Result<String, Box<dyn Error>> {
+    Ok(page_text_rows(page_stream(pdf)?)?
+        .into_iter()
+        .fold(String::new(), |mut output, (text, _)| {
+            output.push_str(&text);
+            output
+        }))
+}
+
 fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
     let header = b"<< /Length ";
     let start = pdf
@@ -86,7 +148,10 @@ fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
     let marker = b" >>\nstream\n";
     let marker_offset = pdf
         .get(start..)
-        .and_then(|tail| tail.windows(marker.len()).position(|window| window == marker))
+        .and_then(|tail| {
+            tail.windows(marker.len())
+                .position(|window| window == marker)
+        })
         .ok_or("page stream marker missing")?;
     let length_end = start
         .checked_add(marker_offset)
@@ -120,7 +185,7 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
     let nodes = [key("i-12345678")?, key("i-87654321")?];
     let canonical = graph(&nodes)?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = logical_pdf_text(&bytes)?;
     let svg = inventory_assessment::maps::svg::render_svg(
         &canonical,
         inventory_assessment::maps::svg::RenderLimits::maximum(),
@@ -145,9 +210,16 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
             && text.contains("i-12345678"),
         "resource details missing after line wrapping",
     )?;
-    ensure(text.contains("/Count 1"), "PDF page count missing")?;
     ensure(
-        text.contains("/MediaBox [0 0 842 595]"),
+        bytes
+            .windows(b"/Count 1".len())
+            .any(|window| window == b"/Count 1"),
+        "PDF page count missing",
+    )?;
+    ensure(
+        bytes
+            .windows(b"/MediaBox [0 0 842 595]".len())
+            .any(|window| window == b"/MediaBox [0 0 842 595]"),
         "map PDF must use bounded landscape page geometry",
     )?;
     ensure(
@@ -242,12 +314,22 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         evidence: &evidence,
     })?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
-    let pdf_text = std::str::from_utf8(&bytes)?;
-    let media = pdf_text
-        .split_once("/MediaBox [0 0 ")
-        .and_then(|(_, tail)| tail.split_once(']'))
-        .ok_or("map PDF MediaBox missing")?;
-    let mut dimensions = media.0.split_whitespace();
+    let media = b"/MediaBox [0 0 ";
+    let media_start = bytes
+        .windows(media.len())
+        .position(|window| window == media)
+        .ok_or("map PDF MediaBox missing")?
+        .checked_add(media.len())
+        .ok_or("MediaBox offset overflow")?;
+    let media_end = bytes
+        .get(media_start..)
+        .and_then(|tail| tail.iter().position(|byte| *byte == b']'))
+        .and_then(|offset| media_start.checked_add(offset))
+        .ok_or("MediaBox dimensions truncated")?;
+    let dimensions = std::str::from_utf8(
+        bytes.get(media_start..media_end).ok_or("MediaBox dimensions missing")?,
+    )?;
+    let mut dimensions = dimensions.split_whitespace();
     let width = dimensions
         .next()
         .ok_or("MediaBox width missing")?
@@ -256,10 +338,46 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         .next()
         .ok_or("MediaBox height missing")?
         .parse::<usize>()?;
-    let stream = std::str::from_utf8(page_stream(&bytes)?)?;
+    let stream_bytes = page_stream(&bytes)?;
+    let stream = std::str::from_utf8(stream_bytes)?;
+    let text_rows = page_text_rows(stream_bytes)?;
+    let logical_text: String = text_rows
+        .iter()
+        .fold(String::new(), |mut output, (text, _)| {
+            output.push_str(text);
+            output
+        });
+    let node_prefix = "NODE ";
+    let node_start = logical_text.find(node_prefix).ok_or("node row missing")?;
+    let node_end = logical_text
+        .get(node_start..)
+        .and_then(|tail| tail.find(" at "))
+        .and_then(|offset| node_start.checked_add(offset))
+        .ok_or("node location details missing")?;
+    let node_details = logical_text
+        .get(node_start..node_end)
+        .ok_or("node details missing")?;
     ensure(
-        stream.contains("0.322 0.400 0.478 rg\n/F2 9 Tf\n"),
+        node_details.contains("123456789012 / us-east-1 / aws::ec2::Instance / "),
+        "complete resource scope was not preserved across chunks",
+    )?;
+    ensure(
+        node_details.contains(&"x".repeat(3000)),
+        "complete resource identifier was not preserved across chunks",
+    )?;
+    let evidence_chunks: Vec<&(String, bool)> = text_rows
+        .iter()
+        .filter(|(text, styled)| text.starts_with("EVIDENCE ") || *styled)
+        .collect();
+    ensure(
+        !evidence_chunks.is_empty() && evidence_chunks.iter().all(|(_, styled)| *styled),
         "evidence text lost its evidence style",
+    )?;
+    let emitted_evidence: String = evidence_chunks.iter().map(|(text, _)| text.as_str()).collect();
+    let expected_evidence = evidence_line(0, &evidence[0]);
+    ensure(
+        emitted_evidence == expected_evidence,
+        "complete evidence period and stable identity were not preserved across chunks",
     )?;
     let mut baselines = Vec::new();
     for line in stream.lines().filter(|line| line.ends_with(" Tm")) {
@@ -412,7 +530,7 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
         evidence: &evidence,
     })?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = logical_pdf_text(&bytes)?;
     let earlier = evidence.get(1).ok_or("earlier finding missing")?;
     ensure(
         bytes
@@ -465,7 +583,12 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
     let rows = canonical.evidence();
     ensure(rows.len() == 2, "two canonical evidence rows expected")?;
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = logical_pdf_text(&bytes)?;
+    let styled_rows = page_text_rows(page_stream(&bytes)?)?;
+    ensure(
+        !styled_rows.is_empty() && styled_rows.iter().all(|(_, evidence_style)| *evidence_style),
+        "every wrapped evidence text chunk must retain evidence styling",
+    )?;
     let first_row = rows.first().ok_or("first evidence row missing")?;
     let second_row = rows.get(1).ok_or("second evidence row missing")?;
     let first_line = evidence_line(0, first_row);
@@ -477,36 +600,16 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
         .find(second_line.as_str())
         .ok_or("second source stable identity missing")?;
     ensure(first < second, "source identities are not ordered")?;
-    let first_styled = [
-        b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
-        first_line.as_bytes(),
-        b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
-    ]
-    .concat();
-    let second_styled = [
-        b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
-        second_line.as_bytes(),
-        b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
-    ]
-    .concat();
     ensure(
         bytes
-            .windows(first_styled.len())
-            .any(|window| window == first_styled),
-        "first evidence row must carry evidence styling",
-    )?;
-    ensure(
-        bytes
-            .windows(second_styled.len())
-            .any(|window| window == second_styled),
-        "second evidence row must carry evidence styling",
-    )?;
-    ensure(
-        text.contains("/F1 3 0 R /F2 4 0 R"),
+            .windows(b"/F1 3 0 R /F2 4 0 R".len())
+            .any(|window| window == b"/F1 3 0 R /F2 4 0 R"),
         "evidence font resource missing",
     )?;
     ensure(
-        text.contains("/BaseFont /Courier-Bold"),
+        bytes
+            .windows(b"/BaseFont /Courier-Bold".len())
+            .any(|window| window == b"/BaseFont /Courier-Bold"),
         "evidence typography must use the semantic evidence face",
     )?;
     Ok(())
