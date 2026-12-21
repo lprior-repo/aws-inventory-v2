@@ -3,7 +3,7 @@ use inventory_assessment::evidence::fact::EvidenceReference;
 use inventory_assessment::prices::p01::Currency as PriceCurrency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p06::{
-    ComponentRateSpec, NetworkingComponent, NetworkingFixedQuery,
+    ComponentRateSpec, NetworkingComponent, NetworkingFixedQuery, NetworkingPriceError,
 };
 use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::waste::wnetwork02::{
@@ -22,7 +22,6 @@ trait AssertOk<T> {
 }
 
 impl<T, E: std::fmt::Debug> AssertOk<T> for Result<T, E> {
-
     fn assert_ok(self, message: &str) -> T {
         assert!(self.is_ok(), "{message}: {:?}", self.as_ref().err());
         match self {
@@ -750,7 +749,8 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
         assert_eq!(active_assessment.savings_minor(), None);
         assert_eq!(project(active, &key), None);
 
-        let recovered_csv = project(valid, &key).assert_ok("valid evidence recovers after rejection");
+        let recovered_csv =
+            project(valid, &key).assert_ok("valid evidence recovers after rejection");
         assert_eq!(recovered_csv, valid_csv);
     }
 }
@@ -1112,4 +1112,50 @@ fn real_consumer_rejects_wrong_service_and_region() {
         query,
     });
     assert!(matches!(error, Err(FixedAssessmentError::RegionMismatch)));
+}
+
+#[test]
+fn duplicate_nat_specs_are_validated_in_both_orders_without_deduplicating_exact_duplicates() {
+    let index = price_index();
+    let region = Region::parse(REGION).assert_ok("fixture region");
+    let query = query(&region, specs());
+    let valid_nat = specs()[1];
+    let mut wrong_nat = valid_nat;
+    wrong_nat.service_code = "AmazonEC2";
+
+    for components in [
+        [valid_nat, wrong_nat, specs()[2], specs()[3]],
+        [wrong_nat, valid_nat, specs()[2], specs()[3]],
+    ] {
+        let error = assess_fixed(FixedAssessmentInput {
+            id: NAT,
+            subject: SUBJECT,
+            observation: observation(NAT),
+            index: &index,
+            query: NetworkingFixedQuery {
+                components,
+                ..query
+            },
+        });
+        assert!(matches!(error, Err(FixedAssessmentError::ServiceMismatch)));
+    }
+
+    let mut exact_duplicate = specs();
+    exact_duplicate[0] = exact_duplicate[1];
+    let error = assess_fixed(FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &index,
+        query: NetworkingFixedQuery {
+            components: exact_duplicate,
+            ..query
+        },
+    });
+    assert!(matches!(
+        error,
+        Err(FixedAssessmentError::Pricing(
+            NetworkingPriceError::InvalidComponentSpecs
+        ))
+    ));
 }

@@ -1185,15 +1185,17 @@ pub fn assess_fixed<'a>(
         CheckId::NatSustainedZeroTraffic => "AmazonNAT",
         CheckId::EndpointSustainedZeroTraffic => "AmazonVPC",
     };
-    let Some(spec) = input
+    let mut specs = input
         .query
         .components
         .iter()
-        .find(|spec| spec.component == component)
-    else {
+        .filter(|spec| spec.component == component);
+    let Some(spec) = specs.next() else {
         return Err(FixedAssessmentError::ServiceMismatch);
     };
-    if spec.service_code != expected_service {
+    if !specs.all(|spec| spec.service_code == expected_service)
+        || spec.service_code != expected_service
+    {
         return Err(FixedAssessmentError::ServiceMismatch);
     }
     let Some(hour_amount) =
