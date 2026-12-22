@@ -151,7 +151,7 @@ fn evidence_binding(
             ..
         } => {
             let created_at = match version_in_use_age_days {
-                Some(age) => i64::try_from(age)
+                Some(age) => i64::try_from(*age)
                     .ok()
                     .and_then(|age| age.checked_mul(86_400_000))
                     .and_then(|age_ms| OBSERVED_AT.checked_sub(age_ms)),
