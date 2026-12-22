@@ -396,8 +396,8 @@ ProtectionExcludesGuidance ==
     /\ Effect(OldManualProtected) = "no-verified-opportunity"
     /\ Classify(EbsNoProtection) = "not-assessed"
     /\ Classify(EbsPartialProtection) = "not-assessed"
-    /\ PublishedAge(EbsNoProtection) = 120
-    /\ PublishedAge(EbsPartialProtection) = 120
+    /\ PublishedAge(EbsNoProtection) = Threshold
+    /\ PublishedAge(EbsPartialProtection) = Threshold
     /\ PublishedAge(EbsNoEnd) = CreatedMissing
     /\ PublishedAge(EbsNoCreated) = CreatedMissing
     /\ Classify(EbsNoEnd) = "not-assessed"
