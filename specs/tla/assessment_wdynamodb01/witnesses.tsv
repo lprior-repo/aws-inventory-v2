@@ -1,0 +1,6 @@
+AssessmentWdynamodb01.positive.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWdynamodb01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWdynamodb01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWdynamodb01.binding.expect-violation.cfg	12	Invariant NotReachedBinding is violated.
+AssessmentWdynamodb01.ondemand.expect-violation.cfg	12	Invariant NotReachedOnDemand is violated.
+AssessmentWdynamodb01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
