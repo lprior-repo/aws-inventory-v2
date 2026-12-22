@@ -132,10 +132,10 @@ pub enum NotAssessedReason {
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StorageRate {
+pub struct StorageRate<'a> {
     check_id: CheckId,
     period_day: i64,
-    region: inventory_core::inventory::Region,
+    region: &'a str,
     rate: Rate,
 }
 
@@ -144,7 +144,7 @@ pub fn resolve_storage_rate(
     index: &crate::prices::p02::PriceIndex,
     id: CheckId,
     period_day: i64,
-) -> Option<StorageRate> {
+) -> Option<StorageRate<'_>> {
     let julian_day = period_day.checked_add(2_440_588)?;
     let julian_day = i32::try_from(julian_day).ok()?;
     let date = time::Date::from_julian_day(julian_day).ok()?;
@@ -219,7 +219,7 @@ pub fn resolve_storage_rate(
     Some(StorageRate {
         check_id: id,
         period_day,
-        region: index.region().clone(),
+        region: index.region().as_str(),
         rate: selected?,
     })
 }
@@ -315,7 +315,7 @@ pub enum BatchError {
 #[cfg(not(inventory_verus))]
 pub fn assess_batch<'a>(
     evidence: &[DeleteEvidence<'a>],
-    rates: [Option<StorageRate>; 5],
+    rates: [Option<StorageRate<'_>>; 5],
     currency: Currency,
 ) -> Result<Vec<BatchItem<'a>>, BatchError> {
     use std::collections::HashMap;
@@ -367,7 +367,7 @@ pub fn assess_report<'a>(
     if evidence.len() > MAX_DELETE_EVIDENCE {
         return Err(BatchError::TooManyEvidence);
     }
-    let mut report = Vec::new();
+    let mut report: Vec<ReportItem<'a>> = Vec::new();
     report
         .try_reserve_exact(evidence.len())
         .map_err(|_| BatchError::AllocationFailed)?;
@@ -423,7 +423,7 @@ const fn policy_index(id: CheckId) -> usize {
 pub fn assess<'a>(
     id: CheckId,
     evidence: DeleteEvidence<'a>,
-    rate: Option<StorageRate>,
+    rate: Option<StorageRate<'_>>,
     currency: Currency,
 ) -> Assessment<'a> {
     let eligibility = match core::classify(id, evidence) {
@@ -456,7 +456,7 @@ pub fn assess<'a>(
     if !flux_core::rate_is_compatible(
         rate.check_id == id,
         rate.period_day == deleted_at,
-        rate.region.as_str() == evidence.region,
+        rate.region == evidence.region,
         rate.rate.unit() == Unit::GBMonth,
         rate.rate.amount().currency() == currency,
     ) {
@@ -519,11 +519,11 @@ mod tests {
         )
     }
 
-    fn rate() -> StorageRate {
+    fn rate() -> StorageRate<'static> {
         StorageRate {
             check_id: CheckId::StandardIaEarlyDelete,
             period_day: 20,
-            region: inventory_core::inventory::Region::parse("us-east-1").unwrap(),
+            region: "us-east-1",
             rate: base_rate(),
         }
     }
@@ -672,7 +672,7 @@ mod tests {
         let stale = StorageRate {
             check_id: CheckId::StandardIaEarlyDelete,
             period_day: 19,
-            region: inventory_core::inventory::Region::parse("us-east-1").unwrap(),
+            region: "us-east-1",
             rate: base_rate(),
         };
         assert_eq!(
@@ -692,7 +692,7 @@ mod tests {
         let wrong_policy = StorageRate {
             check_id: CheckId::OneZoneIaEarlyDelete,
             period_day: 21,
-            region: inventory_core::inventory::Region::parse("us-east-1").unwrap(),
+            region: "us-east-1",
             rate: base_rate(),
         };
         assert_eq!(

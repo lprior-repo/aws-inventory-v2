@@ -85,7 +85,7 @@ fn index_in_region(region: &str) -> Result<PriceIndex, String> {
 fn rates(
     index: &PriceIndex,
     day: i64,
-) -> [Option<inventory_assessment::waste::ws308::StorageRate>; 5] {
+) -> [Option<inventory_assessment::waste::ws308::StorageRate<'_>>; 5] {
     CheckId::ALL.map(|id| resolve_storage_rate(index, id, day))
 }
 

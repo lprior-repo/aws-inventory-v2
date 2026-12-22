@@ -215,17 +215,22 @@ fn non_gib_usage_quantity_is_not_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn incompatible_rate_unit_cannot_be_priced() -> bool {
-    !flux_core::rate_is_compatible(true, true, false, true)
+    !flux_core::rate_is_compatible(true, true, true, false, true)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn incompatible_rate_currency_cannot_be_priced() -> bool {
-    !flux_core::rate_is_compatible(true, true, true, false)
+    !flux_core::rate_is_compatible(true, true, true, true, false)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn mismatched_rate_policy_cannot_be_priced() -> bool {
-    !flux_core::rate_is_compatible(false, true, true, true)
+    !flux_core::rate_is_compatible(false, true, true, true, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool))]
+fn mismatched_rate_region_cannot_be_priced() -> bool {
+    !flux_core::rate_is_compatible(true, true, false, true, true)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
