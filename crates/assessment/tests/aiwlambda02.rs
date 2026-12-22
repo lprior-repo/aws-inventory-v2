@@ -261,6 +261,15 @@ fn assert_projection(
         recommendation.finding.finding().evidence_source(),
         expected_source
     );
+    checked_assert_eq!(
+        recommendation
+            .finding
+            .finding()
+            .selected_provenance()
+            .observation()
+            .observed_at_ms(),
+        1_735_689_600_000
+    );
     checked_assert_eq!(recommendation.finding.finding().period(), input.period);
     Ok(())
 }
@@ -483,7 +492,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
             .first()
             .ok_or_else(|| std::io::Error::other("expected first item"))?
             .classification,
-        Classification::Flagged
+        Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert_eq!(recovered_bound.len(), 1);
     assert_projection(
@@ -805,7 +814,10 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     checked_assert!(success.publication.is_empty());
     checked_assert_eq!(success.savings_csv, SAVINGS_CSV_HEADER);
     checked_assert_eq!(
-        success.bound_recommendations[0]
+        success
+            .bound_recommendations
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
             .finding
             .resource()
             .id
