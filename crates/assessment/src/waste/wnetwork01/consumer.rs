@@ -116,20 +116,52 @@ fn component_for(check: CheckId) -> NetworkingComponent {
 }
 
 fn map_unpriced(reason: IndexedUnpricedReason) -> UnpricedReason {
-    match reason {
-        IndexedUnpricedReason::SkuAbsent => UnpricedReason::SkuAbsent,
-        IndexedUnpricedReason::UnknownDimension => UnpricedReason::UnknownDimension,
-        IndexedUnpricedReason::TermAbsent => UnpricedReason::TermAbsent,
-        IndexedUnpricedReason::CurrencyAbsent => UnpricedReason::CurrencyAbsent,
-        IndexedUnpricedReason::EffectiveDateAbsent => UnpricedReason::EffectiveDateAbsent,
-        IndexedUnpricedReason::TierAbsent => UnpricedReason::TierAbsent,
-        IndexedUnpricedReason::NoMatchingRate => UnpricedReason::NoMatchingRate,
-        IndexedUnpricedReason::AmbiguousSku => UnpricedReason::AmbiguousSku,
-        IndexedUnpricedReason::AmbiguousDimension => UnpricedReason::AmbiguousDimension,
-        IndexedUnpricedReason::AmbiguousRate => UnpricedReason::AmbiguousRate,
-        IndexedUnpricedReason::UnmatchedDimensions => UnpricedReason::UnmatchedDimensions,
-        _ => UnpricedReason::UnrecognizedPriceReason,
-    }
+    [
+        (IndexedUnpricedReason::SkuAbsent, UnpricedReason::SkuAbsent),
+        (
+            IndexedUnpricedReason::UnknownDimension,
+            UnpricedReason::UnknownDimension,
+        ),
+        (
+            IndexedUnpricedReason::TermAbsent,
+            UnpricedReason::TermAbsent,
+        ),
+        (
+            IndexedUnpricedReason::CurrencyAbsent,
+            UnpricedReason::CurrencyAbsent,
+        ),
+        (
+            IndexedUnpricedReason::EffectiveDateAbsent,
+            UnpricedReason::EffectiveDateAbsent,
+        ),
+        (
+            IndexedUnpricedReason::TierAbsent,
+            UnpricedReason::TierAbsent,
+        ),
+        (
+            IndexedUnpricedReason::NoMatchingRate,
+            UnpricedReason::NoMatchingRate,
+        ),
+        (
+            IndexedUnpricedReason::AmbiguousSku,
+            UnpricedReason::AmbiguousSku,
+        ),
+        (
+            IndexedUnpricedReason::AmbiguousDimension,
+            UnpricedReason::AmbiguousDimension,
+        ),
+        (
+            IndexedUnpricedReason::AmbiguousRate,
+            UnpricedReason::AmbiguousRate,
+        ),
+        (
+            IndexedUnpricedReason::UnmatchedDimensions,
+            UnpricedReason::UnmatchedDimensions,
+        ),
+    ]
+    .into_iter()
+    .find_map(|(known, mapped)| (known == reason).then_some(mapped))
+    .unwrap_or(UnpricedReason::UnrecognizedPriceReason)
 }
 
 pub fn assess_deployed(
