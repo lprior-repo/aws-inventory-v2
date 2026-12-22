@@ -242,8 +242,8 @@ SameBatchDedupSemantics ==
     /\ BatchResults(RetryPriced, RecursionPriced)
        = <<Result(RetryPriced), Result(RecursionPriced)>>
 
-VARIABLES phase, call, public_result, modeled_consumer_result, history, publication
-vars == <<phase, call, public_result, modeled_consumer_result, history, publication>>
+VARIABLES phase, call, public_result, modeled_consumer_result, history, publication, publication_history
+vars == <<phase, call, public_result, modeled_consumer_result, history, publication, publication_history>>
 
 Init ==
     /\ phase = "ready"
@@ -252,6 +252,7 @@ Init ==
     /\ modeled_consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
@@ -262,6 +263,9 @@ Evaluate ==
           /\ history' = Append(history, Result(input))
           /\ publication' = IF Classify(input) = "priced"
                             THEN <<Publication(input)>> ELSE <<>>
+          /\ publication_history' = Append(
+                 publication_history,
+                 IF Classify(input) = "priced" THEN <<Publication(input)>> ELSE <<>>)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
@@ -278,6 +282,11 @@ TypeOK ==
     /\ modeled_consumer_result \in {NoResult} \cup {ModelConsumerProject(Result(i)) : i \in AllInputs}
     /\ history \in Seq({Result(i) : i \in AllInputs})
     /\ publication \in {<<>>} \cup {<<Publication(i)>> : i \in AllInputs}
+    /\ publication_history \in Seq({<<>>} \cup {<<Publication(i)>> : i \in AllInputs})
+    /\ Len(publication_history) = Len(history)
+    /\ \A i \in 1..Len(publication_history):
+        publication_history[i] = IF Classify(Calls[i]) = "priced"
+                                 THEN <<Publication(Calls[i])>> ELSE <<>>
     /\ \A input \in AllInputs:
         /\ input.check \in Checks
         /\ input.kind \in Kinds
@@ -527,6 +536,11 @@ BindingRecoveryAfterReject ==
     /\ history = <<Result(RetryPriced), Result(RetryTampered), Result(RetryPriced),
                    Result(RetryPeriodAdverse), Result(RetryPriced), Result(RecursionPriced),
                    Result(RecursionTampered), Result(RecursionPriced)>>
+    /\ publication_history = <<<<Publication(RetryPriced)>>, <<>>,
+                               <<Publication(RetryPriced)>>, <<>>,
+                               <<Publication(RetryPriced)>>,
+                               <<Publication(RecursionPriced)>>, <<>>,
+                               <<Publication(RecursionPriced)>>>>
     /\ history[1].classification = "priced" /\ history[1].savings = 10000000
     /\ history[2].classification = "not-assessed" /\ history[2].reason = "invalid-binding" /\ history[2].savings = 0
     /\ history[3].classification = "priced" /\ history[3].savings = 10000000

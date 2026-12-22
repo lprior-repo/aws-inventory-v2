@@ -13,12 +13,6 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
-pub use self::{
-    LambdaDailyTelemetrySample, LambdaRetryAttempt, LambdaTelemetryError, LambdaTelemetryMetric,
-    LambdaTelemetryObservation, LambdaTelemetrySource,
-};
-
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LambdaTelemetrySource {
     CorrelatedInvocationRecords,
@@ -41,7 +35,6 @@ pub enum LambdaTelemetryMetric {
     RetryAttemptCount,
     RecursiveInvocationsDropped,
 }
-
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +132,10 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
         SampleOrigin::Unknown => {
             hasher.update(&[2]);
         }
-        SampleOrigin::CloudWatchMetric { requested_start_ms, requested_at_ms } => {
+        SampleOrigin::CloudWatchMetric {
+            requested_start_ms,
+            requested_at_ms,
+        } => {
             hasher.update(&[3]);
             hasher.update(&requested_start_ms.to_le_bytes());
             hasher.update(&requested_at_ms.to_le_bytes());
@@ -151,7 +147,10 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
             hasher.update(&(id.len() as u64).to_le_bytes());
             hasher.update(id.as_bytes());
         }
-        ResourceScope::Unknown { explanation, evidence_id } => {
+        ResourceScope::Unknown {
+            explanation,
+            evidence_id,
+        } => {
             hasher.update(&[1]);
             hasher.update(&(explanation.len() as u64).to_le_bytes());
             hasher.update(explanation.as_bytes());
@@ -169,14 +168,20 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
         SourceCompleteness::Complete => {
             hasher.update(&[0]);
         }
-        SourceCompleteness::Partial { explanation, evidence_id } => {
+        SourceCompleteness::Partial {
+            explanation,
+            evidence_id,
+        } => {
             hasher.update(&[1]);
             hasher.update(&(explanation.len() as u64).to_le_bytes());
             hasher.update(explanation.as_bytes());
             hasher.update(&(evidence_id.len() as u64).to_le_bytes());
             hasher.update(evidence_id.as_bytes());
         }
-        SourceCompleteness::Unknown { explanation, evidence_id } => {
+        SourceCompleteness::Unknown {
+            explanation,
+            evidence_id,
+        } => {
             hasher.update(&[2]);
             hasher.update(&(explanation.len() as u64).to_le_bytes());
             hasher.update(explanation.as_bytes());
@@ -256,7 +261,9 @@ impl LambdaTelemetryObservation {
                 LambdaTelemetrySource::CloudWatchMetrics,
             ),
         };
-        if record.evidence_source() != self.source.evidence_source() || self.source != expected_source {
+        if record.evidence_source() != self.source.evidence_source()
+            || self.source != expected_source
+        {
             return Err(LambdaTelemetryError::WrongSource);
         }
         let expected_metric = match check {
@@ -281,7 +288,13 @@ impl LambdaTelemetryObservation {
             || self.provenance.completeness != SourceCompleteness::Complete
             || match (check, self.provenance.origin) {
                 (CheckId::HighRetrySpend, SampleOrigin::Observed | SampleOrigin::Derived) => false,
-                (CheckId::RecursiveInvocationCost, SampleOrigin::CloudWatchMetric { requested_start_ms, requested_at_ms }) => {
+                (
+                    CheckId::RecursiveInvocationCost,
+                    SampleOrigin::CloudWatchMetric {
+                        requested_start_ms,
+                        requested_at_ms,
+                    },
+                ) => {
                     requested_start_ms < 0
                         || requested_at_ms < 0
                         || u64::try_from(requested_start_ms).ok() != Some(self.window_start_ms)
@@ -308,7 +321,11 @@ impl LambdaTelemetryObservation {
         }
         if self.provenance.source_evidence_id.trim().is_empty()
             || self.provenance.source_evidence_id.len() > 256
-            || self.provenance.source_evidence_id.bytes().any(|byte| byte.is_ascii_control())
+            || self
+                .provenance
+                .source_evidence_id
+                .bytes()
+                .any(|byte| byte.is_ascii_control())
         {
             return Err(LambdaTelemetryError::MissingProvenance);
         }
@@ -338,9 +355,13 @@ impl LambdaTelemetryObservation {
             for attempt in &sample.retry_attempts {
                 if attempt.invocation_id.trim().is_empty()
                     || attempt.invocation_id.len() > 256
-                    || attempt.invocation_id.bytes().any(|byte| byte.is_ascii_control())
+                    || attempt
+                        .invocation_id
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control())
                     || attempt.attempt_number < 2
-                    || !retry_identities.insert((attempt.invocation_id.as_str(), attempt.attempt_number))
+                    || !retry_identities
+                        .insert((attempt.invocation_id.as_str(), attempt.attempt_number))
                 {
                     return Err(LambdaTelemetryError::InvalidCounts);
                 }
@@ -348,16 +369,15 @@ impl LambdaTelemetryObservation {
             let sample_count = match check {
                 CheckId::HighRetrySpend => i128::try_from(sample.retry_attempts.len())
                     .map_err(|_| LambdaTelemetryError::InvalidCounts)?,
-                CheckId::RecursiveInvocationCost => sample.metric_count
+                CheckId::RecursiveInvocationCost => sample
+                    .metric_count
                     .ok_or(LambdaTelemetryError::InvalidCounts)?,
             };
             event_count = event_count
                 .checked_add(sample_count)
                 .ok_or(LambdaTelemetryError::InvalidCounts)?;
         }
-        if record.selected_provenance().evidence_reference()
-            != self.evidence_reference(check)?
-        {
+        if record.selected_provenance().evidence_reference() != self.evidence_reference(check)? {
             return Err(LambdaTelemetryError::MissingProvenance);
         }
         let mut evidence = LambdaEvidence::from_finding(check, finding)
@@ -381,7 +401,6 @@ impl LambdaTelemetryObservation {
 
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
-use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -389,6 +408,7 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+use inventory_core::inventory::ResourceKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaInput {
