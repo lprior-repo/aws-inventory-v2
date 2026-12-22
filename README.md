@@ -219,6 +219,37 @@ INVENTORY_TEST_FALKORDB_PORT=16379 cargo test --locked -p inventory-graph \
   live_indexed_frontiers_preserve_order_and_neighbor_results -- --ignored
 ```
 
+### Draw a stored scope as a diagram
+
+`map` reads one account from PostgreSQL, with no AWS calls, and prints a
+diagram of its resources and stored relationships on standard output:
+
+```sh
+export INVENTORY_READER_DATABASE_URL=postgres://...
+aws-inventory map --account 123456789012 --region us-east-1 --format svg > estate.svg
+```
+
+Formats are `svg` (default), `mermaid`, `drawio` and `html`. Narrow the scope
+with `--region` and `--kind`. The command refuses a scope with more than
+`--max-resources` resources (default 500, at most 2,000) rather than drawing
+part of it. Relationships that point outside the scope are left out and
+counted on standard error. Stored relationships are drawn as unverified
+claims, because the map renderers mark a link verified only with snapshot
+evidence.
+
+### List what an IaC file declares
+
+`iac` reads a local file, with no AWS calls or database, and prints the
+declared resources as JSON:
+
+```sh
+aws-inventory iac cloudformation --template template.json
+aws-inventory iac terraform --state terraform.tfstate
+aws-inventory iac pulumi --export stack.json
+```
+
+CloudFormation templates must be JSON. Files over 64 MiB are refused.
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies
