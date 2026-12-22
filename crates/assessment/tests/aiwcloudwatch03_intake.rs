@@ -33,9 +33,8 @@ use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
 mod fallible_assertions {
-    #[allow(unused_imports)]
     use std::error::Error;
-    macro_rules! assert {
+    macro_rules! fallible_assert {
         ($condition:expr $(,)?) => {
         if !$condition {
             return Err(std::io::Error::other(format!(
@@ -51,7 +50,7 @@ mod fallible_assertions {
     };
 }
 
-    macro_rules! assert_eq {
+    macro_rules! fallible_assert_eq {
     ($actual:expr, $expected:expr $(,)?) => {
         let actual = &$actual;
         let expected = &$expected;
@@ -71,7 +70,7 @@ mod fallible_assertions {
     };
 }
 
-    macro_rules! assert_ne {
+    macro_rules! fallible_assert_ne {
         ($actual:expr, $expected:expr $(,)?) => {
             let actual = &$actual;
             let expected = &$expected;
@@ -85,7 +84,7 @@ mod fallible_assertions {
         };
     }
 
-    pub(crate) use {assert, assert_eq, assert_ne};
+    pub(crate) use {fallible_assert, fallible_assert_eq, fallible_assert_ne};
 }
 
 fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
@@ -363,7 +362,7 @@ fn observation_amount_requires_matching_region_and_date_context() {
 
 #[test]
 fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
     let amount = test_ok(
@@ -414,7 +413,7 @@ fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
 #[test]
 fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
 -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::{assert, assert_eq};
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = metric_key("metric/app/retained")?;
     let mut log = FindingLog::new();
     let mut priced_snapshot = Vec::new();
@@ -556,7 +555,7 @@ fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
 
 #[test]
 fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let metric_res = metric_key("metric/app/latency")?;
     let alarm_res = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
@@ -680,7 +679,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
 
 #[test]
 fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let key = alarm_key("alarm/recovery")?;
     let mut log = FindingLog::new();
     let mut valid_snapshot = Vec::new();
@@ -797,7 +796,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
 
 #[test]
 fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/stale")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -832,7 +831,7 @@ fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Erro
 #[test]
 fn monthly_cloudwatch_amount_rejects_annual_period_without_csv_claim() -> Result<(), Box<dyn Error>>
 {
-    use fallible_assertions::{assert, assert_eq};
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let key = alarm_key("alarm/monthly-only")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -874,7 +873,7 @@ fn rule_ids_stay_stable_per_check() {
 
 #[test]
 fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/conflict")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -962,7 +961,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
 
 #[test]
 fn same_value_replay_is_idempotent_across_intake() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let key = alarm_key("alarm/replay")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -1023,7 +1022,7 @@ fn same_value_replay_is_idempotent_across_intake() -> Result<(), Box<dyn Error>>
 #[test]
 fn active_metric_signal_revokes_current_price_then_recovery_republishes()
 -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::{assert, assert_eq};
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = metric_key("metric/active-counterexample")?;
     let priced = observation(
         CheckId::UnusedCustomMetrics,
@@ -1119,7 +1118,7 @@ fn active_metric_signal_revokes_current_price_then_recovery_republishes()
 #[test]
 fn active_alarm_metric_revokes_current_price_then_recovery_republishes()
 -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::{assert, assert_eq};
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = alarm_key("alarm/active-counterexample")?;
     let priced = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
     let mut log = FindingLog::new();
@@ -1208,7 +1207,7 @@ fn active_alarm_metric_revokes_current_price_then_recovery_republishes()
 }
 #[test]
 fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = cloudwatch_resource_key(
         "123456789012",
         "us-east-1",
@@ -1364,7 +1363,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
 
 #[test]
 fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/partial")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -1399,7 +1398,7 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
 
 #[test]
 fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let resource = alarm_key("alarm/below-threshold")?;
     let policy = CloudWatchPolicy {
         alarms_flag_threshold: 10_000_001,
@@ -1451,7 +1450,7 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
 
 #[test]
 fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = alarm_key("alarm/signal-recovery")?;
     let mut log = FindingLog::new();
     let mut initial_snapshot = Vec::new();
@@ -1643,7 +1642,7 @@ fn assert_unavailable_then_recovered<'a>(
     builder: &mut ViewBuilder<'a>,
     case: RecoveryCase<'a>,
 ) -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let [
         priced_snapshot,
         absent_snapshot,
@@ -1807,7 +1806,7 @@ fn assert_unavailable_then_recovered<'a>(
 
 #[test]
 fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let mut log = FindingLog::new();
     let mut metric_priced_snapshot = Vec::new();
     let mut metric_absent_snapshot = Vec::new();
@@ -1920,7 +1919,7 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
 
 #[test]
 fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/unpriced")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -1962,7 +1961,9 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
 
 #[test]
 fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{
+        fallible_assert as assert, fallible_assert_eq as assert_eq, fallible_assert_ne as assert_ne,
+    };
     let east = cloudwatch_resource_key(
         "123456789012",
         "us-east-1",
@@ -1975,11 +1976,10 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         "AWS::CloudWatch::Alarm",
         "alarm/shared",
     )?;
-    let west_rate = CloudWatchRateQuote::test_fixture(
+    let west_rate = catalog_quote_for_region(
         CheckId::OrphanedPaidAlarms,
         Some(AlarmKind::StandardResolution),
         "us-west-2",
-        10_000_000,
     );
     assert_ne!(cloudwatch_subject_key(&east), cloudwatch_subject_key(&west));
 
@@ -2141,7 +2141,7 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
 
 #[test]
 fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/protected")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -2246,7 +2246,7 @@ fn add_subject_finding<'a>(
 
 #[test]
 fn valid_legacy_id_binding_stays_supported() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let legacy_id = "alarm/legacy-id";
     let legacy = alarm_key(legacy_id)?;
     let finding = subject_finding(legacy_id.as_bytes())?;
@@ -2264,7 +2264,7 @@ fn valid_legacy_id_binding_stays_supported() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn scoped_subject_key_publishes_with_scoped_binding() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::*;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = alarm_key("alarm/canonical")?;
     let scoped = scoped_resource_subject_key(&resource);
     assert_eq!(cloudwatch_subject_key(&resource), scoped);
