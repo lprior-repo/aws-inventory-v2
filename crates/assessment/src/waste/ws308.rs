@@ -464,7 +464,7 @@ pub fn assess<'a>(
             NotAssessedReason::RateMismatch
         } else if rate.period_day != deleted_at {
             NotAssessedReason::StaleRate
-        } else if rate.region.as_str() != evidence.region {
+        } else if rate.region != evidence.region {
             NotAssessedReason::RateMismatch
         } else {
             NotAssessedReason::RateMismatch
