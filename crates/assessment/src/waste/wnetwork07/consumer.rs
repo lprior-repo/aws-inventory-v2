@@ -225,13 +225,15 @@ fn hash_evidence(hash: &mut Sha256, evidence: Evidence) {
 }
 
 fn hash_component(hash: &mut Sha256, component: NetworkingComponent) -> Result<(), ConsumerError> {
-    let code = match component {
-        NetworkingComponent::PublicIpv4 => 0,
-        NetworkingComponent::NatGateway => 1,
-        NetworkingComponent::VpcEndpoint => 2,
-        NetworkingComponent::LoadBalancer => 3,
-        _ => return Err(ConsumerError::UnsupportedComponent),
-    };
+    let code = [
+        (NetworkingComponent::PublicIpv4, 0),
+        (NetworkingComponent::NatGateway, 1),
+        (NetworkingComponent::VpcEndpoint, 2),
+        (NetworkingComponent::LoadBalancer, 3),
+    ]
+    .into_iter()
+    .find_map(|(kind, code)| (component == kind).then_some(code))
+    .ok_or(ConsumerError::UnsupportedComponent)?;
     hash.update([code]);
     Ok(())
 }
