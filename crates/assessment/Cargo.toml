@@ -63,6 +63,9 @@ path = "tests/aib21.rs"
 [[test]]
 name = "aib24"
 path = "tests/aib24.rs"
+[[test]]
+name = "aiwec204"
+path = "tests/aiwec204.rs"
 
 [lints]
 workspace = true
