@@ -309,8 +309,14 @@ fn quantities_are_invalid(e: MlEvidence) -> bool {
         || matches!(e.observed_usage_events, Some(v) if v < 0)
         || matches!(e.lookback_hours, Some(v) if v <= 0)
         || matches!(e.usage_lookback_hours, Some(v) if v <= 0)
-        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end.checked_sub(start).is_none_or(|duration| i128::from(duration) != hours))
-        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end.checked_sub(start).is_none_or(|duration| i128::from(duration) != hours))
+        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if match end.checked_sub(start) {
+            Some(duration) => i128::from(duration) != hours,
+            None => true,
+        })
+        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if match end.checked_sub(start) {
+            Some(duration) => i128::from(duration) != hours,
+            None => true,
+        })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

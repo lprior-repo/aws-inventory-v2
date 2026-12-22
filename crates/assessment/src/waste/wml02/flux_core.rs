@@ -3,6 +3,7 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::refined_by(
     check_kind: int,
     identity_retention_valid: bool,
@@ -25,6 +26,19 @@ pub(crate) struct EligibilityInput {
     pub(crate) lookback_hours: i128,
     #[cfg_attr(flux, flux::field(i128[threshold]))]
     pub(crate) threshold: i128,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+#[derive(Clone, Copy)]
+pub(crate) struct EligibilityInput {
+    pub(crate) check_kind: u8,
+    pub(crate) identity_retention_valid: bool,
+    pub(crate) spend: i128,
+    pub(crate) usage_binding_is_zero: bool,
+    pub(crate) lookback_hours: i128,
+    pub(crate) threshold: i128,
+}
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: EligibilityInput) -> bool[
@@ -63,40 +77,23 @@ pub(crate) fn monthly_spend_usd_micros(scaled_amount: i128) -> Option<i128> {
     }
 }
 
-#[cfg(any(flux, inventory_verus))]
-#[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> bool[scaled_amount > 0 && scaled_amount <= i128::MAX / 1_000_000]))]
-pub(crate) fn rate_product_fits(scaled_amount: i128) -> bool {
-    scaled_amount > 0 && scaled_amount <= i128::MAX / 1_000_000
-}
-
 #[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount * 1_000_000]>[
     scaled_amount > 0 && scaled_amount <= i128::MAX / 1_000_000
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() ==> result.unwrap() == scaled_amount * 1_000_000,
+))]
 fn scaled_product(scaled_amount: i128) -> Option<i128> {
-    if !rate_product_fits(scaled_amount) {
+    if scaled_amount <= 0 || scaled_amount > i128::MAX / 1_000_000 {
         return None;
     }
     scaled_amount.checked_mul(1_000_000)
 }
 
-#[cfg_attr(flux, flux::sig(fn(numerator: i128, denominator: i128) -> Option<i128[numerator / denominator]>[
-    denominator > 0 && numerator % denominator == 0
-]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-fn exact_quotient(numerator: i128, denominator: i128) -> Option<i128> {
-    if denominator <= 0 {
-        return None;
-    }
-    let Some(remainder) = numerator.checked_rem(denominator) else {
-        return None;
-    };
-    if remainder != 0 {
-        return None;
-    }
-    numerator.checked_div(denominator)
-}
-
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() ==> result.unwrap() == scaled_amount * 1_000_000,
+))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(
     scaled_amount: i128,
@@ -119,12 +116,16 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
     let Some(numerator) = scaled_product(scaled_amount) else {
         return None;
     };
-    if scaled_usage > numerator {
+    if scaled_usage > numerator || numerator % scaled_usage != 0 {
         return None;
     }
-    let Some(rate) = exact_quotient(numerator, scaled_usage) else {
-        return None;
-    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(scaled_amount > 0);
+        assert(scaled_amount <= i128::MAX / 1_000_000);
+        assert(numerator == scaled_amount * 1_000_000);
+    }
+    let rate = numerator / scaled_usage;
     if rate <= 0 {
         return None;
     }
@@ -136,12 +137,8 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
             scaled_usage as int,
         );
         assert(numerator % scaled_usage == 0);
-        vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
-            numerator as int,
-            scaled_usage as int,
-            rate as int,
-            (numerator % scaled_usage) as int,
-        );
+        assert(numerator as int % scaled_usage as int == 0);
+        assert(rate as int == numerator as int / scaled_usage as int);
         assert(numerator as int == rate as int * scaled_usage as int) by (nonlinear_arith)
             requires
                 numerator == scaled_usage * rate + numerator % scaled_usage,

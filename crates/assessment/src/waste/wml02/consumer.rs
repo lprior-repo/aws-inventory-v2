@@ -471,13 +471,10 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
     result == finding_period_matches_spec(finding_period, year, month),
 ))]
 fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
-    year > 0
-        && year <= 9999
-        && (1..=12).contains(&month)
-        && u64::from(year)
-            .checked_mul(100)
-            .and_then(|base| base.checked_add(u64::from(month)))
-            == Some(finding_period)
+    let year_valid = year > 0 && year <= 9999;
+    let month_valid = (1..=12).contains(&month);
+    let period = u64::from(year) * 100 + u64::from(month);
+    year_valid && month_valid && period == finding_period
 }
 
 #[cfg(not(inventory_verus))]
@@ -499,6 +496,7 @@ struct SourceRowDigestInput<'a> {
     resource_id: Option<&'a str>,
 }
 
+#[cfg(not(inventory_verus))]
 fn source_row_digest(input: SourceRowDigestInput<'_>) -> Result<[u8; 32], SavingsProjectionError> {
     let SourceRowDigestInput {
         checksum,
