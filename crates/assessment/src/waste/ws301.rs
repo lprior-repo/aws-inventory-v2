@@ -1774,7 +1774,7 @@ mod tests {
                 index: &index,
                 region: &region,
                 sku: "S3STANDARD",
-                dimension_code: "S3STANDARD.MONTHLY.MONTH",
+                dimension_code: "MONTH",
                 dimensions: &[
                     ("regionCode", "us-east-1"),
                     ("servicecode", "AmazonS3"),
@@ -1789,12 +1789,16 @@ mod tests {
             }),
         };
         let outputs = assess_all(&[input], "2026-12", LOOKBACK_DAYS, THRESHOLD).unwrap();
-        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(outputs[0].check_id, CheckId::AbandonedMultipartBytes);
         assert_eq!(
             outputs[0].classification,
             Classification::NotAssessed(NotAssessedReason::InvalidPriceContext)
         );
         assert_eq!(outputs[0].price, None);
+        assert_eq!(outputs[1].check_id, CheckId::MultipartAbortPolicyGap);
+        assert_eq!(outputs[1].classification, Classification::PolicyGap);
+        assert_eq!(outputs[1].price, None);
     }
     #[test]
     fn price_dimensions_require_one_exact_s3_service_and_region() {
