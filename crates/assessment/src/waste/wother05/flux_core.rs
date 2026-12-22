@@ -99,13 +99,13 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
-    CheckId::UnusedDmsInstance => 100i128,
+    CheckId::UnusedDmsInstance => 1000i128,
     CheckId::StaleCodepipeline => 100i128,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[threshold]))]
 pub const fn threshold_value(check: CheckId) -> i128 {
     match check {
-        CheckId::UnusedDmsInstance => 100i128,
+        CheckId::UnusedDmsInstance => 1000i128,
         CheckId::StaleCodepipeline => 100i128,
     }
 }

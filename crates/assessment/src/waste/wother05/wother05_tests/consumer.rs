@@ -48,7 +48,7 @@ fn resource_key(kind: &str, subject: &str) -> Result<ResourceKey, Box<dyn std::e
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse(resource)?,
+        id: ResourceId::parse(subject)?,
     })
 }
 
@@ -161,7 +161,6 @@ fn safe_report<'a>(
 const DMS_SUBJECT: &str = "arn:aws:dms:us-east-1:123456789012:rep:i-stale";
 const STALE_USD: &str = "0.002400";
 const PIPELINE_SUBJECT: &str = "arn:aws:codepipeline:us-east-1:123456789012:stale-pipeline";
-const PIPELINE_USD: &str = "0.000150";
 const DMS_SAVINGS_MICROS: i128 = 24 * DMS_RATE;
 
 const DMS_OFFER: &str = r#"{
@@ -420,6 +419,8 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
         }],
         &price_index,
     )?;
+    assert_eq!(recovered_report.savings_total()?, 2_400);
+    assert!(recovered_report.items()[0].classification().is_priced());
     let recovered_finding =
         wother_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [3; 32], Some(1))?;
     let recovered_view = savings_view(&recovered_finding, &key, source, SectionStatus::Complete)?;

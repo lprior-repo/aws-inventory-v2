@@ -57,8 +57,8 @@ fn n004_dms_below_threshold_by_one_unit() -> TestResult {
 #[test]
 fn n005_dms_at_exact_threshold_flags_not_below() -> TestResult {
     let input = AssessmentInput {
-        rate: UnitRate::test_rate(CheckId::UnusedDmsInstance, Some(10)),
-        ..dms_input("dms-n-05", dms_evidence(0, 50, 10))
+        rate: UnitRate::test_rate(CheckId::UnusedDmsInstance, Some(DMS_RATE)),
+        ..dms_input("dms-n-05", dms_evidence(0, 50, THRESHOLD / DMS_RATE))
     };
     let report = evaluate(&[input.clone()])?;
     assert_eq!(
@@ -71,7 +71,7 @@ fn n005_dms_at_exact_threshold_flags_not_below() -> TestResult {
         .savings_amount(CheckId::UnusedDmsInstance, "dms-n-05")?
         .ok_or("exact-threshold DMS amount missing")?;
     assert_eq!(amount.usd_micros(), THRESHOLD);
-    assert_eq!(amount.as_str(), "0.000100");
+    assert_eq!(amount.as_str(), "0.001000");
     Ok(())
 }
 

@@ -251,7 +251,7 @@ fn resource_key(kind: &str, subject: &str) -> TestResult<ResourceKey> {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse(resource)?,
+        id: ResourceId::parse(subject)?,
     })
 }
 

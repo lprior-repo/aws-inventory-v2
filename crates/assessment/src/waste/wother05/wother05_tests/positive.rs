@@ -116,7 +116,7 @@ fn p010_dms_signal_names_dependents() -> TestResult {
 
 #[test]
 fn p011_pipeline_threshold_is_its_own() -> TestResult {
-    assert_eq!(definition(CheckId::StaleCodepipeline).threshold, THRESHOLD);
+    assert_eq!(definition(CheckId::StaleCodepipeline).threshold, 100);
     Ok(())
 }
 

@@ -108,8 +108,9 @@ verus! {
 
     pub open spec fn threshold_value_spec(check: CheckId) -> int {
         match check {
-            CheckId::UnusedDmsInstance => 100,
+            CheckId::UnusedDmsInstance => 1000,
             CheckId::StaleCodepipeline => 100,
+@@
         }
     }
 
@@ -532,12 +533,12 @@ macro_rules! classify_core {
         && ev.last_activity_days_ago == Some(31)
         && ev.billed_quantity == 24
         && ev.protection == Protection::None
-        && threshold_value_spec(check) == 100
+        && threshold_value_spec(check) == 1000
         && lookback_value_spec(check) == 30
         && rate.check == CheckId::UnusedDmsInstance
         && rate.quote_valid
-        && rate.per_unit == Some(5)
-        ==> result == (Classification::Priced { monthly_savings: 120 }),
+        && rate.per_unit == Some(50)
+        ==> result == (Classification::Priced { monthly_savings: 1200 }),
     check == CheckId::UnusedDmsInstance
         && ev.resource_kind == ResourceKind::DmsReplicationInstance
         && ev.dependents == Some(0)
@@ -556,8 +557,8 @@ macro_rules! classify_core {
         && ev.protection == Protection::None
         && rate.check == CheckId::UnusedDmsInstance
         && rate.quote_valid
-        && rate.per_unit == Some(5)
-        ==> result == (Classification::Priced { monthly_savings: 120 }),
+        && rate.per_unit == Some(50)
+        ==> result == (Classification::Priced { monthly_savings: 1200 }),
     check == CheckId::StaleCodepipeline
         && ev.resource_kind == ResourceKind::CodepipelinePipeline
         && ev.executions_in_lookback == Some(1)
@@ -627,7 +628,7 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures (result as int) == threshold_value_spec(check), result == 100))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures (result as int) == threshold_value_spec(check), result == 1000))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[threshold]))]
 pub const fn threshold_value(check: CheckId) -> i128 {
     flux_core::threshold_value(check)

@@ -8,7 +8,7 @@ use proptest::{prelude::*, test_runner::RngSeed};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) const DMS_RATE: i128 = 100;
-pub(super) const THRESHOLD: i128 = 100;
+pub(super) const THRESHOLD: i128 = 1_000;
 pub(super) const DMS_SOURCE: &str = "AWS::DMS::ReplicationInstance";
 
 pub(super) fn rate_for(check: CheckId) -> UnitRate {

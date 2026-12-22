@@ -25,7 +25,7 @@ fn pipeline_resource_kind_is_exact() -> ResourceKind {
     flux_core::check_kind(CheckId::StaleCodepipeline)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[100]))]
+#[cfg_attr(flux, flux::sig(fn() -> i128[1000]))]
 fn dms_threshold_selector_is_exact() -> i128 {
     flux_core::threshold_value(CheckId::UnusedDmsInstance)
 }

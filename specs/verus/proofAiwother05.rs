@@ -65,12 +65,12 @@ exec fn unresolved_rate(check: CheckId) -> (result: UnitRate)
 exec fn witness_dms_classification_given_rate_inputs(rate: UnitRate)
     requires
         rate.check == CheckId::UnusedDmsInstance,
-        rate.per_unit == Some(5),
+        rate.per_unit == Some(50),
         rate.quote_valid,
 {
     let ev = dms_ev(Some(31), Some(0), 24, Protection::None);
     let result = classify(CheckId::UnusedDmsInstance, ev, rate);
-    assert(result == Classification::Priced { monthly_savings: 120 });
+    assert(result == Classification::Priced { monthly_savings: 1200 });
 }
 
 exec fn witness_pipeline_quote_remains_unpriced() {
