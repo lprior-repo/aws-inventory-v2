@@ -2002,11 +2002,15 @@ fn scalar_rates_without_quote_authority_never_publish() {
     let policy = DynamoDbPolicy::default_policy();
     let rates = DynamoDbRates::resolved(1);
     let valid_input = table_input("tb-0abc1234", 100);
-    let valid = assess_against(&DynamoDbRequest {
-        inputs: vec![valid_input.clone()],
-        rates,
-        policy,
-    });
+    let independent_authority = table_input("tb-0abc1234", 100);
+    let valid = assess_against(
+        &DynamoDbRequest {
+            inputs: vec![valid_input.clone()],
+            rates,
+            policy,
+        },
+        &[independent_authority.clone()],
+    );
     assert!(valid.publication().is_empty());
     assert_eq!(valid.priced_total_monthly_savings(), 0);
     assert_eq!(
@@ -2024,11 +2028,14 @@ fn scalar_rates_without_quote_authority_never_publish() {
         at(adverse.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    let recovered = assess_against(&DynamoDbRequest {
-        inputs: vec![valid_input],
-        rates,
-        policy,
-    });
+    let recovered = assess_against(
+        &DynamoDbRequest {
+            inputs: vec![valid_input],
+            rates,
+            policy,
+        },
+        &[independent_authority],
+    );
     assert!(recovered.publication().is_empty());
     assert_eq!(recovered.priced_total_monthly_savings(), 0);
     assert_eq!(
