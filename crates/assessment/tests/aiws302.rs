@@ -817,7 +817,8 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
 }
 
 #[test]
-fn marker_policy_uses_individually_qualified_count_not_bucket_flags() {
+fn marker_policy_uses_individually_qualified_count_not_bucket_flags() -> Result<(), Box<dyn Error>>
+{
     let evidence = BucketEvidence {
         expired_delete_marker_count: Some(2500),
         individually_qualified_expired_delete_marker_count: Some(1000),
@@ -842,6 +843,7 @@ fn marker_policy_uses_individually_qualified_count_not_bucket_flags() {
         assessment(CheckId::ExpiredDeleteMarkers, insufficient).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
+    Ok(())
 }
 
 #[test]
