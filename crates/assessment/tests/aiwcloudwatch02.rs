@@ -2176,7 +2176,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         &other_resource,
         &missing_debug_evidence,
     )?;
-    let missing_debug_view = view(&missing_debug_finding, &other_resource, debug_source)?;
+    let missing_debug_view = self::view(&missing_debug_finding, &other_resource, debug_source)?;
     let missing_debug_safe = safe_report(&missing_debug_view)?;
     let missing_debug_bound = missing_debug_view
         .findings()
