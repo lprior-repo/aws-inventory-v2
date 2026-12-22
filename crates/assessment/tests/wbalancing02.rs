@@ -843,10 +843,13 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
             .charges()
             .iter()
             .find(|charge| charge.component() == support::NetworkingComponent::LoadBalancer)
-            .ok_or("missing LoadBalancer charge")?
-            .billed_hours()
-            .scaled_units(),
-        support::HOUR_SCALE * 168,
+            .and_then(|charge| match charge {
+                support::ComponentCharge::Priced(charge) => {
+                    Some(charge.billed_hours().scaled_units())
+                }
+                support::ComponentCharge::Unpriced { .. } => None,
+            }),
+        Some(support::HOUR_SCALE * 168),
         "168 actual LoadBalancer hours must be retained",
     )?;
     let charge = support::charge_for(&fixed, support::NetworkingComponent::LoadBalancer)?;
