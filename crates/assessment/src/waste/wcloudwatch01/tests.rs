@@ -9,9 +9,6 @@ use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 
-const RETAIN_THRESHOLD: i128 = 100;
-const STALE_THRESHOLD: i128 = 100;
-
 fn test_nth<T>(items: &[T], index: usize) -> &T {
     match items.iter().nth(index) {
         Some(item) => item,
@@ -1003,17 +1000,14 @@ fn hygiene_flag_alone_makes_no_savings_claim() {
 }
 
 #[test]
-fn zero_cost_below_positive_threshold_is_not_priced() {
+fn zero_storage_is_not_eligible_for_infinite_retention_savings() {
     let c = classify(
         CheckId::InfiniteLogRetention,
         group_unlocked(None, Some(5), 0),
         policy(),
         quote_rates(),
     );
-    assert_eq!(
-        c,
-        Classification::NotAssessed(NotAssessedReason::AvoidableStorageNotProven)
-    );
+    assert_eq!(c, Classification::NotEligible);
 }
 
 #[test]
@@ -1879,9 +1873,13 @@ proptest! {
             let (evidence, expected_infinite, expected_stale) = match mode {
                 0 => {
                     let evidence = group_unlocked(None, Some(5), gib);
-                    let expected = SavingsOutcome::Unpriced(Classification::NotAssessed(
-                        NotAssessedReason::AvoidableStorageNotProven,
-                    ));
+                    let expected = if gib == 0 {
+                        SavingsOutcome::Unpriced(Classification::NotEligible)
+                    } else {
+                        SavingsOutcome::Unpriced(Classification::NotAssessed(
+                            NotAssessedReason::AvoidableStorageNotProven,
+                        ))
+                    };
                     (evidence, expected, SavingsOutcome::Unpriced(Classification::NotEligible))
                 }
                 1 => {

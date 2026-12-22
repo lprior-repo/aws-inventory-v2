@@ -602,6 +602,9 @@ fn classify_infinite_retention(ev: LogGroupEvidence, policy: CloudWatchPolicy) -
     if policy.recommended_retention_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
+    if ev.storage_gib == 0 {
+        return Classification::NotEligible;
+    }
     Classification::NotAssessed(NotAssessedReason::AvoidableStorageNotProven)
 }
 
@@ -762,12 +765,36 @@ pub fn assess_log_groups<'a>(
             let classification = if conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             } else {
-                classify(spec.id, evidence, policy, rates)
+                assessment_classification(spec.id, evidence, policy, rates)
             };
             push_assessment(&mut out, subject, spec.id, evidence, classification)?;
         }
     }
     Ok(out)
+}
+
+#[cfg(not(inventory_verus))]
+fn assessment_classification(
+    check: CheckId,
+    evidence: LogGroupEvidence,
+    policy: CloudWatchPolicy,
+    rates: LogRates,
+) -> Classification {
+    let classification = classify(check, evidence, policy, rates);
+    if check != CheckId::InfiniteLogRetention
+        || classification
+            != Classification::NotAssessed(NotAssessedReason::AvoidableStorageNotProven)
+    {
+        return classification;
+    }
+    if evidence.observed_period != rates.storage_rate_period {
+        return Classification::NotAssessed(NotAssessedReason::StaleRatePeriod);
+    }
+    match rates.storage_per_gib_month {
+        Some(rate) if rate >= 0 => classification,
+        Some(_) => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -940,16 +967,21 @@ pub fn project_savings<'a>(
             SavingsOutcome::Unpriced(Classification::NotAssessed(
                 NotAssessedReason::ConflictingEvidence,
             ))
+        } else if assessment.evidence_period != projection_period {
+            SavingsOutcome::OutOfProjectionPeriod
         } else if assessment.evidence.observed_period != assessment.evidence_period {
             SavingsOutcome::Unpriced(Classification::NotAssessed(
                 NotAssessedReason::StaleRatePeriod,
             ))
-        } else if assessment.evidence_period != projection_period {
-            SavingsOutcome::OutOfProjectionPeriod
         } else if assessment.check == CheckId::InfiniteLogRetention {
-            SavingsOutcome::Unpriced(Classification::NotAssessed(
-                NotAssessedReason::AvoidableStorageNotProven,
-            ))
+            match assessment.classification {
+                Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+                    SavingsOutcome::Unpriced(Classification::NotAssessed(
+                        NotAssessedReason::AvoidableStorageNotProven,
+                    ))
+                }
+                other => SavingsOutcome::Unpriced(other),
+            }
         } else {
             match assessment.classification {
                 Classification::Priced {

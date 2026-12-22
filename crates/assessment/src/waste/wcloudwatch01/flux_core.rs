@@ -14,6 +14,13 @@ pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == Some(cost / scale)))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128, scale: i128{scale > 0}) -> Option<i128{v: v == cost / scale}>))]
+fn checked_div_positive(cost: i128, scale: i128) -> Option<i128> {
+    cost.checked_div(scale)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (cost > 0 && (threshold <= 0 || (scale > 0 && cost / scale >= threshold))),
 ))]
@@ -29,8 +36,10 @@ pub(crate) fn meets_threshold(cost: i128, threshold: i128, scale: i128) -> bool 
     if scale <= 0 {
         return false;
     }
-    cost.checked_div(scale)
-        .is_some_and(|quotient| quotient >= threshold)
+    match checked_div_positive(cost, scale) {
+        Some(quotient) => quotient >= threshold,
+        None => false,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
