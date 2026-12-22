@@ -23,6 +23,21 @@ const SOURCE: &[u8] = b"wrds02-integration";
 const CEILING: i128 = 5;
 const RATE: i128 = 730_000;
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: {} == {}; left={left:?}, right={right:?}",
+                stringify!($left),
+                stringify!($right)
+            )
+            .into());
+        }
+    };
+}
 const DIMENSIONS: &[(&str, &str)] = &[
     ("databaseEngine", "MySQL"),
     ("instanceType", "db.t3.micro"),
@@ -253,9 +268,10 @@ fn assert_binding(
     bound: &inventory_assessment::waste::wrds02::BoundBoundaryOutcome<'_>,
     finding: &Finding,
     resource: &ResourceKey,
-) {
-    assert_eq!(bound.finding().finding().stable_id(), finding.stable_id());
-    assert_eq!(bound.finding().resource(), resource);
+) -> Result<(), Box<dyn Error>> {
+    ensure_eq!(bound.finding().finding().stable_id(), finding.stable_id());
+    ensure_eq!(bound.finding().resource(), resource);
+    Ok(())
 }
 
 fn assert_recommendation(
@@ -265,13 +281,13 @@ fn assert_recommendation(
 ) -> Result<(), Box<dyn Error>> {
     let mut amount_buffer = String::new();
     let recommendation = bound.savings_recommendation(&mut amount_buffer)?;
-    assert_eq!(recommendation.finding_id(), finding.stable_id());
-    assert_eq!(
+    ensure_eq!(recommendation.finding_id(), finding.stable_id());
+    ensure_eq!(
         recommendation.amount().map(|amount| amount.as_str()),
         expected_amount
     );
-    assert_eq!(recommendation.currency().as_str(), "USD");
-    assert_eq!(recommendation.billing_period(), BillingPeriod::Monthly);
+    ensure_eq!(recommendation.currency().as_str(), "USD");
+    ensure_eq!(recommendation.billing_period(), BillingPeriod::Monthly);
     Ok(())
 }
 
@@ -294,27 +310,27 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
 
     let first = project_row_public(&view, &valid)?;
-    assert_binding(&first, &finding, &deployed);
-    assert_eq!(first.outcome(), priced);
-    assert_eq!(first.monthly_savings(), Some(RATE));
+    assert_binding(&first, &finding, &deployed)?;
+    ensure_eq!(first.outcome(), priced);
+    ensure_eq!(first.monthly_savings(), Some(RATE));
     assert_recommendation(&first, &finding, Some("0.73"))?;
 
     let repeated = project_row_public(&view, &valid)?;
-    assert_eq!(repeated.outcome(), first.outcome());
-    assert_eq!(repeated.monthly_savings(), Some(RATE));
+    ensure_eq!(repeated.outcome(), first.outcome());
+    ensure_eq!(repeated.monthly_savings(), Some(RATE));
 
     let mut missing_interval = evidence;
     missing_interval.lookback_hours = None;
     let adverse = row(CheckId::IdleReader, missing_interval, request, RATE);
     let adverse = project_row_public(&view, &adverse)?;
-    assert_eq!(
+    ensure_eq!(
         adverse.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
         }
     );
-    assert_eq!(adverse.monthly_savings(), None);
+    ensure_eq!(adverse.monthly_savings(), None);
     assert_recommendation(&adverse, &finding, None)?;
 
     let missing_connections = RdsEvidence {
@@ -323,14 +339,14 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let missing_connections = row(CheckId::IdleReader, missing_connections, request, RATE);
     let missing_connections = project_row_public(&view, &missing_connections)?;
-    assert_eq!(
+    ensure_eq!(
         missing_connections.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
         }
     );
-    assert_eq!(missing_connections.monthly_savings(), None);
+    ensure_eq!(missing_connections.monthly_savings(), None);
     assert_recommendation(&missing_connections, &finding, None)?;
 
     let writer_evidence = RdsEvidence {
@@ -339,14 +355,14 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let writer = row(CheckId::IdleReader, writer_evidence, request, RATE);
     let writer = project_row_public(&view, &writer)?;
-    assert_eq!(
+    ensure_eq!(
         writer.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderRole),
         }
     );
-    assert_eq!(writer.monthly_savings(), None);
+    ensure_eq!(writer.monthly_savings(), None);
     assert_recommendation(&writer, &finding, None)?;
 
     let unknown_reader = RdsEvidence {
@@ -355,14 +371,14 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let unknown_reader = row(CheckId::IdleReader, unknown_reader, request, RATE);
     let unknown_reader = project_row_public(&view, &unknown_reader)?;
-    assert_eq!(
+    ensure_eq!(
         unknown_reader.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderRole),
         }
     );
-    assert_eq!(unknown_reader.monthly_savings(), None);
+    ensure_eq!(unknown_reader.monthly_savings(), None);
     assert_recommendation(&unknown_reader, &finding, None)?;
 
     let eur_request = RdsPricingRequest {
@@ -371,14 +387,14 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let eur_row = row(CheckId::IdleReader, evidence, eur_request, RATE);
     let eur_result = project_row_public(&view, &eur_row)?;
-    assert_eq!(
+    ensure_eq!(
         eur_result.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         }
     );
-    assert_eq!(eur_result.monthly_savings(), None);
+    ensure_eq!(eur_result.monthly_savings(), None);
     assert_recommendation(&eur_result, &finding, None)?;
 
     let global = Region::Global;
@@ -388,14 +404,14 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let wrong_scope = row(CheckId::IdleReader, evidence, wrong_scope_request, RATE);
     let wrong_scope = project_row_public(&view, &wrong_scope)?;
-    assert_eq!(
+    ensure_eq!(
         wrong_scope.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         }
     );
-    assert_eq!(wrong_scope.monthly_savings(), None);
+    ensure_eq!(wrong_scope.monthly_savings(), None);
 
     let active_evidence = RdsEvidence {
         connections_in_window: Some(CEILING + 1),
@@ -403,7 +419,7 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let active = row(CheckId::IdleReader, active_evidence, request, RATE);
     let active = project_row_public(&view, &active)?;
-    assert_eq!(
+    ensure_eq!(
         active.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
@@ -417,21 +433,21 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     };
     let protected = row(CheckId::IdleReader, protected_evidence, request, RATE);
     let protected = project_row_public(&view, &protected)?;
-    assert_binding(&protected, &finding, &deployed);
-    assert_eq!(
+    assert_binding(&protected, &finding, &deployed)?;
+    ensure_eq!(
         protected.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::RetentionProtected),
         }
     );
-    assert_eq!(protected.monthly_savings(), None);
+    ensure_eq!(protected.monthly_savings(), None);
     assert_recommendation(&protected, &finding, None)?;
 
     let recovered = project_row_public(&view, &valid)?;
-    assert_binding(&recovered, &finding, &deployed);
-    assert_eq!(recovered.outcome(), priced);
-    assert_eq!(recovered.monthly_savings(), Some(RATE));
+    assert_binding(&recovered, &finding, &deployed)?;
+    ensure_eq!(recovered.outcome(), priced);
+    ensure_eq!(recovered.monthly_savings(), Some(RATE));
     assert_recommendation(&recovered, &finding, Some("0.73"))?;
 
     for (threshold, expected) in [
@@ -447,23 +463,23 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     ] {
         let boundary = row(CheckId::IdleReader, evidence, request, threshold);
         let bound = project_row_public(&view, &boundary)?;
-        assert_eq!(bound.outcome(), expected);
-        assert_eq!(bound.monthly_savings(), expected.monthly_savings());
+        ensure_eq!(bound.outcome(), expected);
+        ensure_eq!(bound.monthly_savings(), expected.monthly_savings());
     }
 
-    assert_eq!(
+    ensure_eq!(
         project_batch(&view, &[valid, valid]),
         Err(BatchError::DuplicateBinding)
     );
     let batch = project_batch(&view, &[valid])?;
-    assert_eq!(batch.len(), 1);
+    ensure_eq!(batch.len(), 1);
     let batch_bound = batch
         .first()
         .ok_or_else(|| std::io::Error::other("missing batch result"))?;
-    assert_eq!(batch_bound.outcome(), priced);
+    ensure_eq!(batch_bound.outcome(), priced);
 
     let wrong_check = row(CheckId::UnusedProxy, evidence, request, RATE);
-    assert_eq!(
+    ensure_eq!(
         project_row_public(&view, &wrong_check),
         Err(BoundaryBindingError::FindingUnavailable)
     );
@@ -527,16 +543,16 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
     let second_row = row(CheckId::IdleReader, second_evidence, second_request, RATE);
 
     let projected = project_batch(&view, &[first_row, second_row])?;
-    assert_eq!(projected.len(), 2);
+    ensure_eq!(projected.len(), 2);
     let first_bound = projected
         .first()
         .ok_or_else(|| std::io::Error::other("missing first result"))?;
     let second_bound = projected
         .get(1)
         .ok_or_else(|| std::io::Error::other("missing second result"))?;
-    assert_binding(first_bound, &first_finding, &first_resource);
-    assert_binding(second_bound, &second_finding, &second_resource);
-    assert_eq!(
+    assert_binding(first_bound, &first_finding, &first_resource)?;
+    assert_binding(second_bound, &second_finding, &second_resource)?;
+    ensure_eq!(
         first_bound.outcome(),
         BoundaryOutcome::Priced {
             check: CheckId::IdleReader,
@@ -544,7 +560,7 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
             monthly_savings: RATE,
         }
     );
-    assert_eq!(
+    ensure_eq!(
         second_bound.outcome(),
         BoundaryOutcome::Priced {
             check: CheckId::IdleReader,
@@ -555,23 +571,23 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
     assert_recommendation(first_bound, &first_finding, Some("0.73"))?;
     assert_recommendation(second_bound, &second_finding, Some("0.73"))?;
 
-    assert_eq!(
+    ensure_eq!(
         project_batch(&view, &[first_row, first_row]),
         Err(BatchError::DuplicateBinding)
     );
     let mut adverse_evidence = first_evidence;
     adverse_evidence.lookback_hours = None;
     let adverse_row = row(CheckId::IdleReader, adverse_evidence, first_request, RATE);
-    assert_eq!(
+    ensure_eq!(
         project_batch(&view, &[first_row, adverse_row]),
         Err(BatchError::DuplicateBinding)
     );
-    assert_eq!(
+    ensure_eq!(
         project_batch(&view, &[adverse_row, first_row]),
         Err(BatchError::DuplicateBinding)
     );
     let adverse = project_row_public(&view, &adverse_row)?;
-    assert_eq!(
+    ensure_eq!(
         adverse.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::IdleReader,
@@ -579,8 +595,8 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         }
     );
     let recovered = project_row_public(&view, &first_row)?;
-    assert_eq!(recovered.outcome(), first_bound.outcome());
-    assert_eq!(recovered.finding().resource(), &first_resource);
+    ensure_eq!(recovered.outcome(), first_bound.outcome());
+    ensure_eq!(recovered.finding().resource(), &first_resource);
 
     let identical_finding = scoped_finding_for_resource(CheckId::IdleReader, &first_resource)?;
     let identical_findings = [&identical_finding, &identical_finding];
@@ -589,7 +605,7 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         FindingResourceBinding::new(&identical_finding, &second_resource),
     ];
     let mut ambiguous_builder = ViewBuilder::new();
-    assert_eq!(
+    ensure_eq!(
         ambiguous_builder.add_section_with_finding_resources(
             SectionInput {
                 id: "wrds02-ambiguous-integration",
@@ -625,7 +641,7 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         RATE,
     );
     let unscoped_result = project_row_public(&unscoped_view, &unscoped_row)?;
-    assert_eq!(unscoped_result.finding().resource(), &first_resource);
+    ensure_eq!(unscoped_result.finding().resource(), &first_resource);
 
     let wrong_binding = [FindingResourceBinding::new(
         &first_finding,
@@ -639,7 +655,7 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         SOURCE,
     )];
     let mismatch_links = [(&second_resource, SOURCE)];
-    assert_eq!(
+    ensure_eq!(
         wrong_binding_builder.add_section_with_finding_resources(
             SectionInput {
                 id: "wrds02-mismatched-scoped-binding",
@@ -683,27 +699,27 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     };
 
     let first = project_row_public(&view, &valid)?;
-    assert_binding(&first, &finding, &deployed);
-    assert_eq!(first.outcome(), unpriced);
-    assert_eq!(first.monthly_savings(), None);
+    assert_binding(&first, &finding, &deployed)?;
+    ensure_eq!(first.outcome(), unpriced);
+    ensure_eq!(first.monthly_savings(), None);
     assert_recommendation(&first, &finding, None)?;
 
     let repeated = project_row_public(&view, &valid)?;
-    assert_eq!(repeated.outcome(), unpriced);
-    assert_eq!(repeated.monthly_savings(), None);
+    ensure_eq!(repeated.outcome(), unpriced);
+    ensure_eq!(repeated.monthly_savings(), None);
 
     let mut missing_interval = evidence;
     missing_interval.lookback_hours = None;
     let adverse = row(CheckId::UnusedProxy, missing_interval, request, RATE);
     let adverse = project_row_public(&view, &adverse)?;
-    assert_eq!(
+    ensure_eq!(
         adverse.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
         }
     );
-    assert_eq!(adverse.monthly_savings(), None);
+    ensure_eq!(adverse.monthly_savings(), None);
     assert_recommendation(&adverse, &finding, None)?;
 
     let missing_connections = RdsEvidence {
@@ -712,14 +728,14 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     };
     let missing_connections = row(CheckId::UnusedProxy, missing_connections, request, RATE);
     let missing_connections = project_row_public(&view, &missing_connections)?;
-    assert_eq!(
+    ensure_eq!(
         missing_connections.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
         }
     );
-    assert_eq!(missing_connections.monthly_savings(), None);
+    ensure_eq!(missing_connections.monthly_savings(), None);
     assert_recommendation(&missing_connections, &finding, None)?;
 
     let active_evidence = RdsEvidence {
@@ -728,7 +744,7 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     };
     let active = row(CheckId::UnusedProxy, active_evidence, request, RATE);
     let active = project_row_public(&view, &active)?;
-    assert_eq!(
+    ensure_eq!(
         active.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
@@ -742,29 +758,29 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     };
     let protected = row(CheckId::UnusedProxy, protected_evidence, request, RATE);
     let protected = project_row_public(&view, &protected)?;
-    assert_binding(&protected, &finding, &deployed);
-    assert_eq!(
+    assert_binding(&protected, &finding, &deployed)?;
+    ensure_eq!(
         protected.outcome(),
         BoundaryOutcome::NotPriced {
             check: CheckId::UnusedProxy,
             reason: UnpricedReason::NotAssessed(NotAssessedReason::RetentionProtected),
         }
     );
-    assert_eq!(protected.monthly_savings(), None);
+    ensure_eq!(protected.monthly_savings(), None);
     assert_recommendation(&protected, &finding, None)?;
 
     let recovered = project_row_public(&view, &valid)?;
-    assert_binding(&recovered, &finding, &deployed);
-    assert_eq!(recovered.outcome(), unpriced);
-    assert_eq!(recovered.monthly_savings(), None);
+    assert_binding(&recovered, &finding, &deployed)?;
+    ensure_eq!(recovered.outcome(), unpriced);
+    ensure_eq!(recovered.monthly_savings(), None);
     assert_recommendation(&recovered, &finding, None)?;
-    assert_eq!(
+    ensure_eq!(
         project_batch(&view, &[valid, valid]),
         Err(BatchError::DuplicateBinding)
     );
 
     let wrong_check = row(CheckId::IdleReader, evidence, request, RATE);
-    assert_eq!(
+    ensure_eq!(
         project_row_public(&view, &wrong_check),
         Err(BoundaryBindingError::FindingUnavailable)
     );
