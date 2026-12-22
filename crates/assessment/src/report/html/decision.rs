@@ -16,6 +16,10 @@ verus! {
         actual <= limit
     }
 
+    pub open spec fn window_entries_render_spec(entries: int, rendered: int) -> bool {
+        entries == rendered
+    }
+
     pub open spec fn external_assets_absent_spec(src: bool, href_network: bool) -> bool {
         !src && !href_network
     }

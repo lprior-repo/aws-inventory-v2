@@ -317,7 +317,7 @@ fn write_section(
             writer,
             "<tr data-resource=\"true\" data-filter-row=\"true\"",
         )?;
-        write_filter_dimensions(writer, value)?;
+        write_filter_dimensions(writer, value, presentation, row.reference())?;
         append(writer, "><td>")?;
         append_field(writer, json_str(value, "account", "resource.account")?)?;
         append(writer, "</td><td>")?;
@@ -382,15 +382,11 @@ fn write_section(
             .safe_finding(row)
             .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
         append(writer, "<tr data-finding=\"true\" data-filter-row=\"true\"")?;
-        if let Some(resource) = finding.get("resource")
-            && let Some(projected) = section.resources().iter().find_map(|row| {
-                section
-                    .safe_resource(row)
-                    .and_then(|value| value.get("resource"))
-                    .filter(|value| *value == resource)
-            })
+        if let Some(resource) = presentation
+            .resolve_resource(row.resource())
+            .and_then(|value| value.get("resource"))
         {
-            write_filter_dimensions(writer, projected)?;
+            write_filter_dimensions(writer, resource, presentation, row.resource())?;
         }
         append(writer, "><td>")?;
         let rule = safe_bytes_text(finding.get("rule_id"), "finding.rule_id")?;
@@ -611,11 +607,35 @@ fn write_filter_controls(
         if !options.is_empty() {
             for section in presentation.sections() {
                 for row in section.resources() {
-                    if let Some(value) = section
-                        .safe_resource(row)
-                        .and_then(|row| row.get("resource"))
-                        .and_then(|resource| resource.get(dimension))
-                        .and_then(serde_json::Value::as_str)
+                    let value = match dimension {
+                        "service" | "lifecycle" => {
+                            presentation.filter_value(row.reference(), dimension)
+                        }
+                        _ => section
+                            .safe_resource(row)
+                            .and_then(|row| row.get("resource"))
+                            .and_then(|resource| resource.get(dimension))
+                            .and_then(serde_json::Value::as_str),
+                    };
+                    if let Some(value) = value
+                        && let Ok(index) = options.binary_search(&value)
+                        && let Some(flag) = visible.get_mut(index)
+                    {
+                        *flag = true;
+                    }
+                }
+                for row in section.findings() {
+                    let value = match dimension {
+                        "service" | "lifecycle" => {
+                            presentation.filter_value(row.resource(), dimension)
+                        }
+                        _ => presentation
+                            .resolve_resource(row.resource())
+                            .and_then(|resource| resource.get("resource"))
+                            .and_then(|resource| resource.get(dimension))
+                            .and_then(serde_json::Value::as_str),
+                    };
+                    if let Some(value) = value
                         && let Ok(index) = options.binary_search(&value)
                         && let Some(flag) = visible.get_mut(index)
                     {
@@ -687,17 +707,25 @@ fn write_option(
 fn write_filter_dimensions(
     writer: &mut BoundedHtmlWriter,
     resource: &serde_json::Value,
+    presentation: &ReportPresentation,
+    reference: &crate::report::compose::ResourceRef,
 ) -> Result<(), StandaloneHtmlError> {
     for (attribute, field) in [
         ("account", "account"),
         ("region", "region"),
+        ("kind", "kind"),
+        ("id", "id"),
         ("service", "service"),
         ("lifecycle", "lifecycle"),
     ] {
         append(writer, " data-")?;
         append(writer, attribute)?;
         append(writer, "=\"")?;
-        if let Some(value) = resource.get(field).and_then(serde_json::Value::as_str) {
+        let value = match field {
+            "service" | "lifecycle" => presentation.filter_value(reference, field),
+            _ => resource.get(field).and_then(serde_json::Value::as_str),
+        };
+        if let Some(value) = value {
             append_field(writer, value)?;
         }
         append(writer, "\"")?;

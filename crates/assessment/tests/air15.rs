@@ -17,7 +17,7 @@ use inventory_assessment::report::action_plan::{
 };
 use inventory_assessment::report::branding::{Branding, ContactDetails};
 use inventory_assessment::report::compose::compose_report;
-use inventory_assessment::report::filter::{ReportFilter, ResourceMetadata};
+use inventory_assessment::report::filter::{LifecycleState, ReportFilter, ResourceMetadata};
 use inventory_assessment::report::filter_controls::project_with_controls;
 use inventory_assessment::report::html::{StandaloneHtmlError, render_standalone_html};
 use inventory_assessment::report::redaction::RedactionPolicy;
@@ -25,7 +25,7 @@ use inventory_assessment::report::template::Template;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 const EVIDENCE: &[u8] = b"private-bucket-source";
-const INJECTED: &str = "<script>alert('xss & more')</script>";
+const INJECTED: &str = "<script>alert(\"xss & more\")</script>";
 static NORMAL_RESOURCE: std::sync::LazyLock<ResourceKey> =
     std::sync::LazyLock::new(|| resource("private-bucket-name").expect("valid fixture resource"));
 static NORMAL_FINDING: std::sync::LazyLock<Finding> = std::sync::LazyLock::new(|| {
@@ -35,6 +35,33 @@ static HOSTILE_RESOURCE: std::sync::LazyLock<ResourceKey> =
     std::sync::LazyLock::new(|| resource("private-bucket-name").expect("valid fixture resource"));
 static HOSTILE_FINDING: std::sync::LazyLock<Finding> = std::sync::LazyLock::new(|| {
     finding(INJECTED.as_bytes(), b"private-bucket-name").expect("valid fixture finding")
+});
+static QUOTED_RESOURCE: std::sync::LazyLock<ResourceKey> = std::sync::LazyLock::new(|| {
+    resource("private-bucket\"name").expect("valid quoted fixture resource")
+});
+static QUOTED_FINDING: std::sync::LazyLock<Finding> = std::sync::LazyLock::new(|| {
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+            .expect("valid fixture context"),
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1_735_689_600_000,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: 125_000_000,
+        },
+    )
+    .expect("valid fixture envelope");
+    Finding::new(
+        b"aws.\"ec2",
+        b"2",
+        b"private-bucket\"name",
+        EVIDENCE,
+        EvidenceReference::from_bytes([18; 32]),
+        17,
+        envelope,
+    )
+    .expect("valid quoted fixture finding")
 });
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -196,8 +223,12 @@ fn rendered_report_is_self_contained_with_sections_anchors_windows_and_controls(
     check!(document.contains("<td>[redacted]</td><td>us-east-1</td>"));
     check!(document.contains("<td>AWS::S3::Bucket</td><td>[redacted]</td>"));
     check!(document.contains("data-evidence-anchor=\"true\""));
-    check!(document.contains("href=\"#evidence-local-"));
-    check!(document.contains("data-evidence-target=\"true\""));
+    check!(document.contains("href=\"#evidence-local-0\""));
+    check!(document.contains("id=\"evidence-local-0\" data-evidence-target=\"true\""));
+    check!(
+        document
+            .contains("<a data-evidence-anchor=\"true\" href=\"#evidence-local-0\">Evidence</a>")
+    );
     check!(document.contains("data-action-window=\"0-30\""));
     check!(document.contains(">Day 15 - Finding "));
     check!(document.contains("critical urgency - assess"));
@@ -394,7 +425,7 @@ fn markup_significant_characters_are_escaped_and_cannot_inject_script() -> Resul
 
     check!(!document.contains("123456789012"));
     check!(!document.contains("private-bucket-name"));
-    check!(document.contains("&lt;script&gt;alert(&#39;xss &amp; more&#39;)&lt;/script&gt;"));
+    check!(document.contains("&lt;script&gt;alert(&quot;xss &amp; more&quot;)&lt;/script&gt;"));
     check!(!document.contains("<script>alert"));
     check!(inventory_assessment::report::html::external_assets_absent_in(&document));
     let recovered_document = render_standalone_html(
@@ -446,37 +477,45 @@ fn filter_selection_narrows_rendered_rows_through_the_consuming_boundary()
 -> Result<(), Box<dyn Error>> {
     let fixture = fixture()?;
     let metadata = [ResourceMetadata::new(&fixture.resource, None, None)];
+    let matching_filter = ReportFilter::new(None, Some("us-east-1"), None, None)?;
+    let empty_filter = ReportFilter::new(None, Some("eu-west-3"), None, None)?;
     let matching = compose_report(
         &fixture.view,
         &Template::parse(&["inventory"])?,
-        ReportFilter::new(None, Some("us-east-1"), None, None)?,
+        matching_filter,
         &metadata,
         &policy(&fixture.resource),
     )?;
     let empty = compose_report(
         &fixture.view,
         &Template::parse(&["inventory"])?,
-        ReportFilter::new(None, Some("eu-west-3"), None, None)?,
+        empty_filter,
         &metadata,
         &policy(&fixture.resource),
     )?;
     let actions = actions_for(&fixture)?;
-    let controls = controls_for(&fixture)?;
+    let matching_controls = project_with_controls(&fixture.view, matching_filter, &metadata)?
+        .into_parts()
+        .0;
+    let empty_controls = project_with_controls(&fixture.view, empty_filter, &metadata)?
+        .into_parts()
+        .0;
     let matching_document = render_standalone_html(
         &fixture.view,
         &matching,
         &actions,
-        &controls,
+        &matching_controls,
         &Branding::default(),
     )?;
     let empty_document = render_standalone_html(
         &fixture.view,
         &empty,
         &actions,
-        &controls,
+        &empty_controls,
         &Branding::default(),
     )?;
     check!(matching_document.contains("<td>AWS::S3::Bucket</td><td>[redacted]</td>"));
+    check!(matching_document.contains("<option value=\"us-east-1\" selected>us-east-1</option>"));
     check!(!matching_document.contains("private-bucket-name"));
     check!(matching_document.contains("data-action=\"true\""));
     check!(!empty_document.contains("private-bucket-name"));
@@ -485,6 +524,177 @@ fn filter_selection_narrows_rendered_rows_through_the_consuming_boundary()
     check!(!empty_document.contains("data-action=\"true\""));
     check!(!empty_document.contains("data-action-window=\""));
     check!(empty_document.contains("data-report=\"true\""));
+    Ok(())
+}
+
+#[test]
+fn selected_service_and_lifecycle_filters_match_rendered_rows() -> Result<(), Box<dyn Error>> {
+    let fixture = fixture()?;
+    let service = inventory_core::inventory::ServiceId::parse("ec2")?;
+    let lifecycle_value = "active\"confirmed";
+    let lifecycle = LifecycleState::new(lifecycle_value)?;
+    let metadata = [ResourceMetadata::new(
+        &fixture.resource,
+        Some(&service),
+        Some(lifecycle),
+    )];
+    let filter = ReportFilter::new(None, None, Some("ec2"), Some(lifecycle))?;
+    let presentation = compose_report(
+        &fixture.view,
+        &Template::parse(&["inventory"])?,
+        filter,
+        &metadata,
+        &policy(&fixture.resource),
+    )?;
+    let controls = project_with_controls(&fixture.view, filter, &metadata)?
+        .into_parts()
+        .0;
+    let actions = actions_for(&fixture)?;
+    let empty_filter = ReportFilter::new(None, None, Some("rds"), Some(lifecycle))?;
+    let empty_presentation = compose_report(
+        &fixture.view,
+        &Template::parse(&["inventory"])?,
+        empty_filter,
+        &metadata,
+        &policy(&fixture.resource),
+    )?;
+    let empty_controls = project_with_controls(&fixture.view, empty_filter, &metadata)?
+        .into_parts()
+        .0;
+    let document = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+
+    check!(document.contains("data-service=\"ec2\" data-lifecycle=\"active&quot;confirmed\""));
+    check!(document.contains("<option value=\"ec2\" selected>ec2</option>"));
+    check!(document.contains(
+        "<option value=\"active&quot;confirmed\" selected>active&quot;confirmed</option>"
+    ));
+    let empty_document = render_standalone_html(
+        &fixture.view,
+        &empty_presentation,
+        &actions,
+        &empty_controls,
+        &Branding::default(),
+    )?;
+    check!(!empty_document.contains("data-resource=\"true\""));
+    check!(!empty_document.contains("<option value=\"ec2\""));
+    check!(!empty_document.contains("<option value=\"active&quot;confirmed\""));
+    check!(!document.contains("data-lifecycle=\"active\"confirmed\""));
+    check!(document.contains(
+        "data-resource=\"true\" data-filter-row=\"true\" data-account=\"[redacted]\" data-region=\"us-east-1\" data-kind=\"AWS::S3::Bucket\" data-id=\"[redacted]\" data-service=\"ec2\" data-lifecycle=\"active&quot;confirmed\""
+    ));
+    check!(document.contains(
+        "data-finding=\"true\" data-filter-row=\"true\" data-account=\"[redacted]\" data-region=\"us-east-1\" data-kind=\"AWS::S3::Bucket\" data-id=\"[redacted]\" data-service=\"ec2\" data-lifecycle=\"active&quot;confirmed\""
+    ));
+    Ok(())
+}
+
+#[test]
+fn rule_resource_and_filter_quotes_are_escaped_without_redacting_payload()
+-> Result<(), Box<dyn Error>> {
+    let resource: &'static ResourceKey = &QUOTED_RESOURCE;
+    let finding: &'static Finding = &QUOTED_FINDING;
+    let coverage = [ResourceCoverageEvidence::new(
+        resource,
+        Eligibility::Eligible,
+        true,
+        EVIDENCE,
+    )];
+    let links = [(resource, EVIDENCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "inventory",
+            status: SectionStatus::Partial,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Unknown,
+            scope_outcomes: &[],
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: 15,
+        },
+        &[FindingResourceBinding::new(finding, resource)],
+    )?;
+    let view = builder.finish();
+    let fixture = Fixture {
+        view,
+        resource: resource.clone(),
+        finding,
+        resource_ref: resource,
+    };
+    let lifecycle_value = "ready\"quoted";
+    let lifecycle = LifecycleState::new(lifecycle_value)?;
+    let metadata = [ResourceMetadata::new(
+        &fixture.resource,
+        None,
+        Some(lifecycle),
+    )];
+    let presentation = compose_report(
+        &fixture.view,
+        &Template::parse(&["inventory"])?,
+        ReportFilter::default(),
+        &metadata,
+        &RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let controls = project_with_controls(&fixture.view, ReportFilter::default(), &metadata)?
+        .into_parts()
+        .0;
+    let actions = ActionPlanReport::from_view(&fixture.view, &[])?;
+    let document = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+
+    check!(document.contains("aws.&quot;ec2"));
+    check!(document.contains("private-bucket&quot;name"));
+    check!(document.contains("data-id=\"private-bucket&quot;name\""));
+    check!(document.contains("data-lifecycle=\"ready&quot;quoted\""));
+    check!(document.contains("<option value=\"ready&quot;quoted\">ready&quot;quoted</option>"));
+    check!(document.contains("aws.&quot;ec2"));
+    check!(!document.contains("aws.\\\"ec2"));
+    check!(!document.contains("private-bucket\\\"name"));
+    Ok(())
+}
+
+#[test]
+fn external_asset_rejection_from_text_payload_recovers_cleanly() -> Result<(), Box<dyn Error>> {
+    let fixture = fixture()?;
+    let presentation = compose(&fixture)?;
+    let actions = actions_for(&fixture)?;
+    let controls = controls_for(&fixture)?;
+    let rejected = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::new(true, Some("url(https://example.invalid/logo)"), None, None),
+    );
+    assert_eq!(rejected, Err(StandaloneHtmlError::ExternalAssetReference));
+    let recovered = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+    check!(recovered.contains("</html>"));
     Ok(())
 }
 
@@ -502,6 +712,27 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
         &Branding::default(),
     )?;
     check!(accepted.contains("</html>"));
+    let boundary = "x".repeat(inventory_assessment::report::html::MAX_HTML_FIELD_BYTES);
+    let boundary_document = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::new(true, Some(&boundary), None, None),
+    )?;
+    check!(boundary_document.contains(&format!("<p>{boundary}</p>")));
+    let escaped_boundary = "\"".repeat(inventory_assessment::report::html::MAX_HTML_FIELD_BYTES);
+    let escaped_boundary_document = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::new(true, Some(&escaped_boundary), None, None),
+    )?;
+    check!(escaped_boundary_document.contains(&format!(
+        "<p>{}</p>",
+        "&quot;".repeat(escaped_boundary.len())
+    )));
     let overlong = "x".repeat(inventory_assessment::report::html::MAX_HTML_FIELD_BYTES + 1);
     let document = render_standalone_html(
         &fixture.view,
@@ -516,8 +747,93 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
         &presentation,
         &actions,
         &controls,
+        &Branding::new(true, Some("valid"), None, None),
+    )?;
+    check!(document.contains("</html>"));
+    let document = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
         &branding_opted_in(),
     )?;
     check!(document.contains("</html>"));
+    Ok(())
+}
+
+#[test]
+fn report_byte_limit_rejects_output_without_stale_partial_result() -> Result<(), Box<dyn Error>> {
+    let rows = inventory_assessment::evidence::view::MAX_RESOURCE_COVERAGE;
+    let resources = (0..rows)
+        .map(|index| {
+            let prefix = format!("i-{index:04}-");
+            let suffix_length = inventory_assessment::report::html::MAX_HTML_FIELD_BYTES
+                .checked_sub(prefix.len())
+                .ok_or("resource prefix exceeds the HTML field limit")?;
+            resource(&format!("{prefix}{}", "\"".repeat(suffix_length)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let resource_coverage = resources
+        .iter()
+        .map(|resource| {
+            ResourceCoverageEvidence::new(resource, Eligibility::Eligible, true, EVIDENCE)
+        })
+        .collect::<Vec<_>>();
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: u32::try_from(rows)?,
+            observed: u32::try_from(rows)?,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &resource_coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &[],
+        scope_explanations: &[],
+        observed_at_ms: 15,
+    })?;
+    let large_view = builder.finish();
+    let metadata = resources
+        .iter()
+        .map(|resource| ResourceMetadata::new(resource, None, None))
+        .collect::<Vec<_>>();
+    let large_presentation = compose_report(
+        &large_view,
+        &Template::parse(&["inventory"])?,
+        ReportFilter::default(),
+        &metadata,
+        &RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let large_actions = ActionPlanReport::from_view(&large_view, &[])?;
+    let large_controls = project_with_controls(&large_view, ReportFilter::default(), &metadata)?
+        .into_parts()
+        .0;
+    let rejected = render_standalone_html(
+        &large_view,
+        &large_presentation,
+        &large_actions,
+        &large_controls,
+        &Branding::default(),
+    );
+    assert_eq!(rejected, Err(StandaloneHtmlError::OutputLimit));
+    let fixture = fixture()?;
+    let presentation = compose(&fixture)?;
+    let actions = actions_for(&fixture)?;
+    let controls = controls_for(&fixture)?;
+    let recovered = render_standalone_html(
+        &fixture.view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?;
+    check!(recovered.contains("</html>"));
     Ok(())
 }
