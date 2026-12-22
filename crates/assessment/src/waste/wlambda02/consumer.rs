@@ -461,8 +461,8 @@ mod tests {
         let assessment = assess(&[valid, active], 30, 100);
         assert_eq!(assessment.results().len(), 1);
         assert_eq!(
-            assessment.results()[0].classification,
-            Classification::NotEligible
+            assessment.results().first().map(|result| result.classification),
+            Some(Classification::NotEligible)
         );
         assert!(assessment.publication().is_empty());
     }
@@ -474,8 +474,8 @@ mod tests {
         assert_eq!(success.results().len(), 1);
         assert!(success.publication().is_empty());
         assert_eq!(
-            success.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+            success.results().first().map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
         );
         let mut missing = accepted;
         missing.evidence.alias_references = None;
@@ -483,14 +483,14 @@ mod tests {
         assert!(failure.publication().is_empty());
         assert_eq!(failure.recommendations().len(), 1);
         assert_eq!(
-            failure.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
+            failure.results().first().map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingAliasReferences))
         );
         let recovered = assess(&[accepted], 30, 100);
         assert!(recovered.publication().is_empty());
         assert_eq!(
-            recovered.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+            recovered.results().first().map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
         );
     }
 
@@ -500,16 +500,20 @@ mod tests {
         let version = input([12; 32], CheckId::UnreferencedPublishedVersion, false);
         let mixed = assess(&[function, version], 30, 100);
         assert_eq!(mixed.results().len(), 2);
-        assert_eq!(mixed.results()[0].classification, Classification::Flagged);
         assert_eq!(
-            mixed.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+            mixed.results().first().map(|result| result.classification),
+            Some(Classification::Flagged)
+        );
+        assert_eq!(
+            mixed.results().get(1).map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
         );
         assert!(mixed.publication().is_empty());
 
         let missing_function = LambdaInput {
             evidence: LambdaEvidence {
                 invocations_over_lookback: None,
+                lookback_days: Some(30),
                 ..function.evidence
             },
             ..function
@@ -517,23 +521,23 @@ mod tests {
         let failure = assess(&[function, missing_function, version], 30, 100);
         assert_eq!(failure.results().len(), 2);
         assert_eq!(
-            failure.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingInvocations)
+            failure.results().first().map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
         );
         assert_eq!(
-            failure.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+            failure.results().get(1).map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
         );
 
         let recovered = assess(&[function, version], 30, 100);
         assert_eq!(recovered.results().len(), 2);
         assert_eq!(
-            recovered.results()[0].classification,
-            Classification::Flagged
+            recovered.results().first().map(|result| result.classification),
+            Some(Classification::Flagged)
         );
         assert_eq!(
-            recovered.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+            recovered.results().get(1).map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
         );
         assert!(recovered.publication().is_empty());
     }
@@ -546,26 +550,38 @@ mod tests {
             100,
         );
         assert_eq!(
-            flagged.recommendations()[0].classification,
-            Classification::Flagged
+            flagged.recommendations().first().map(|recommendation| recommendation.classification),
+            Some(Classification::Flagged)
         );
         assert!(flagged.publication().is_empty());
-        for (id, subject) in [
-            (CheckId::UnusedFunctionHygiene, [7; 32]),
-            (CheckId::UnreferencedPublishedVersion, [8; 32]),
-        ] {
-            assert!(
-                assess(&[input(subject, id, true)], 30, 100)
-                    .recommendations()
-                    .is_empty()
+        let active_function = LambdaInput {
+            evidence: LambdaEvidence {
+                invocations_over_lookback: Some(1),
+                lookback_days: Some(30),
+                ..input([7; 32], CheckId::UnusedFunctionHygiene, false).evidence
+            },
+            ..input([7; 32], CheckId::UnusedFunctionHygiene, false)
+        };
+        let active_version = LambdaInput {
+            evidence: LambdaEvidence {
+                invocation_targets: Some(1),
+                storage_rate_per_gib_month: Some(400),
+                ..input([8; 32], CheckId::UnreferencedPublishedVersion, false).evidence
+            },
+            ..input([8; 32], CheckId::UnreferencedPublishedVersion, false)
+        };
+        for active in [active_function, active_version] {
+            assert_eq!(
+                assess(&[active], 30, 100).results().first().map(|result| result.classification),
+                Some(Classification::NotEligible)
             );
         }
         let mut unknown = input([9; 32], CheckId::UnreferencedPublishedVersion, false);
         unknown.evidence.deployed_resource_digest = Some([10; 32]);
         let result = assess(&[unknown], 30, 100);
         assert_eq!(
-            result.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+            result.results().first().map(|result| result.classification),
+            Some(Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity))
         );
         assert!(result.publication().is_empty());
     }

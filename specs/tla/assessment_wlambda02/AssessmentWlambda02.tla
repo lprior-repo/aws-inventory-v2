@@ -67,6 +67,7 @@ MissingInvocationTargetsVersion == [UnrefVersion EXCEPT !.e.invocation_targets =
 NegativeInvocationTargetsVersion == [UnrefVersion EXCEPT !.e.invocation_targets = -1]
 InvokedTargetVersion == [UnrefVersion EXCEPT !.e.invocation_targets = 1]
 NoRateVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 262144, Missing, FALSE))
+NoRateMissingTargetsVersion == [NoRateVersion EXCEPT !.e.invocation_targets = Missing]
 MissingSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, Missing, Missing, FALSE))
 NegativeSizeVersion == [UnrefVersion EXCEPT !.e.size = -1]
 ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 0, 400, FALSE))
@@ -89,7 +90,7 @@ AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackF
               ProtectedFn, NegativeInvocationsFn, NegativeLookbackFn, UnrefVersion, JustBelowUnpricedVersion,
               RefVersion, NoRefsVersion, NegativeReferencesVersion, MissingInvocationTargetsVersion,
               NegativeInvocationTargetsVersion, InvokedTargetVersion,
-              NoRateVersion, MissingSizeVersion, NegativeSizeVersion, ZeroSizeVersion, ProtectedVersion, NoInput,
+              NoRateVersion, NoRateMissingTargetsVersion, MissingSizeVersion, NegativeSizeVersion, ZeroSizeVersion, ProtectedVersion, NoInput,
               WrongDeployedIdentity, WrongFindingIdentity, WrongFindingSource,
               WrongFindingReference, WrongFindingPeriod, WrongFindingSubject,
               WrongFindingCheck, WrongFindingKind, WrongEvidenceSource, AmbiguousFinding,
@@ -128,14 +129,16 @@ Classify(input) ==
                                   ELSE "not-eligible"
               ELSE IF input.e.size \in {Missing}
                    THEN "not-assessed"
-                   ELSE IF input.e.invocation_targets \in {Missing}
-                        THEN "not-assessed"
-                        ELSE IF input.e.invocation_targets > 0
-                             THEN "not-eligible"
-                             ELSE IF input.e.references \in {Missing}
+              ELSE IF input.e.invocation_targets # Missing /\ input.e.invocation_targets > 0
+                   THEN "not-eligible"
+                   ELSE IF input.e.references # Missing /\ input.e.references > 0
+                        THEN "not-eligible"
+                        ELSE IF input.e.rate = Missing
+                             THEN "not-assessed"
+                             ELSE IF input.e.invocation_targets = Missing
                                   THEN "not-assessed"
-                                  ELSE IF input.e.references > 0
-                                       THEN "not-eligible"
+                                  ELSE IF input.e.references = Missing
+                                       THEN "not-assessed"
                                        ELSE "not-assessed"
 
 Savings(input) == 0

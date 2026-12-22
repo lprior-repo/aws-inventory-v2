@@ -140,19 +140,21 @@ pub open spec fn classify_version_spec(
                 } else if e.version_size_kib.is_none() {
                     Classification::NotAssessed(NotAssessedReason::MissingVersionSize)
                 } else {
-                    match e.invocation_targets {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets),
-                        Some(targets) if targets > 0 => Classification::NotEligible,
-                        Some(_) => match e.alias_references {
-                            None => Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-                            Some(references) if references > 0 => Classification::NotEligible,
-                            Some(_) if e.storage_rate_per_gib_month.is_none() => {
-                                Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-                            }
-                            Some(_) => Classification::NotAssessed(
-                                NotAssessedReason::MissingBilledStorageEvidence,
-                            ),
-                        },
+                    match (e.invocation_targets, e.alias_references) {
+                        (Some(targets), _) if targets > 0 => Classification::NotEligible,
+                        (_, Some(references)) if references > 0 => Classification::NotEligible,
+                        _ if e.storage_rate_per_gib_month.is_none() => {
+                            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+                        }
+                        (None, _) => {
+                            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+                        }
+                        (Some(_), None) => {
+                            Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
+                        }
+                        (Some(_), Some(_)) => Classification::NotAssessed(
+                            NotAssessedReason::MissingBilledStorageEvidence,
+                        ),
                     }
                 }
             }
@@ -458,21 +460,21 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
         } };
         return Classification::NotAssessed(NotAssessedReason::MissingVersionSize);
     }
-    let result = match e.invocation_targets {
-        None => Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets),
-        Some(targets) if !flux_core::version_has_no_invocation_targets(targets) => {
+    let result = match (e.invocation_targets, e.alias_references) {
+        (Some(targets), _) if !flux_core::version_has_no_invocation_targets(targets) => {
             Classification::NotEligible
         }
-        Some(_) => match e.alias_references {
-            None => Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-            Some(references) if !flux_core::version_has_no_references(references) => {
-                Classification::NotEligible
-            }
-            Some(_) if e.storage_rate_per_gib_month.is_none() => {
-                Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-            }
-            Some(_) => Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
-        },
+        (_, Some(references)) if !flux_core::version_has_no_references(references) => {
+            Classification::NotEligible
+        }
+        _ if e.storage_rate_per_gib_month.is_none() => {
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        }
+        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets),
+        (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
+        (Some(_), Some(_)) => Classification::NotAssessed(
+            NotAssessedReason::MissingBilledStorageEvidence,
+        ),
     };
     #[cfg(inventory_verus)]
     verus_exec_expr! { proof {
@@ -702,8 +704,9 @@ mod tests {
     fn missing_per_version_invocation_evidence_is_not_assessed() {
         let e = LambdaEvidence {
             alias_references: Some(0),
-            invocation_targets: Some(0),
+            invocation_targets: None,
             version_size_kib: Some(1_048_576),
+            storage_rate_per_gib_month: Some(400),
             ..deployed_version()
         };
         assert_eq!(
@@ -798,7 +801,10 @@ mod tests {
 
     #[test]
     fn missing_aggregate_invocation_inventory_is_not_assessed() {
-        let evidence = version_with_invocation_targets(None);
+        let evidence = LambdaEvidence {
+            storage_rate_per_gib_month: Some(400),
+            ..version_with_invocation_targets(None)
+        };
         let result = classify(
             CheckId::UnreferencedPublishedVersion,
             evidence,
@@ -811,13 +817,16 @@ mod tests {
         );
         let recovered = classify(
             CheckId::UnreferencedPublishedVersion,
-            version_with_invocation_targets(Some(0)),
+            LambdaEvidence {
+                storage_rate_per_gib_month: Some(400),
+                ..version_with_invocation_targets(Some(0))
+            },
             MIN_LOOKBACK_DAYS,
             THRESHOLD,
         );
         assert_eq!(
             recovered,
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
         );
     }
 
@@ -905,7 +914,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 100
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
         );
     }
 
@@ -913,7 +922,7 @@ mod tests {
     fn supplied_rate_cannot_replace_version_specific_reference_evidence() {
         let e = LambdaEvidence {
             alias_references: Some(0),
-            invocation_targets: Some(0),
+            invocation_targets: None,
             version_size_kib: Some(262_144),
             storage_rate_per_gib_month: Some(400),
             ..deployed_version()
@@ -933,7 +942,7 @@ mod tests {
     fn version_rate_cannot_replace_version_specific_reference_evidence() {
         let e = LambdaEvidence {
             alias_references: Some(0),
-            invocation_targets: Some(0),
+            invocation_targets: None,
             version_size_kib: Some(262_144),
             storage_rate_per_gib_month: Some(399),
             ..deployed_version()
@@ -999,7 +1008,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 THRESHOLD
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
         );
     }
 
@@ -1075,7 +1084,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 THRESHOLD
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
         );
     }
 
@@ -1095,7 +1104,7 @@ mod tests {
                 MIN_LOOKBACK_DAYS,
                 0
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
         );
     }
 
