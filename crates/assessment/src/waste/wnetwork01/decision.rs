@@ -595,6 +595,8 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
         reveal(policy_spec);
         reveal(interval_within_lookback_spec);
         reveal(signal_spec);
+        reveal(dependency_scope_complete_spec);
+        reveal(kind_matches_policy_spec);
         reveal(classify_spec_bound);
     }
     let policy = policy_for(check);
@@ -683,30 +685,50 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
             interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
         ));
     }
-    if evidence.dependency_scope != Some(DependencyScope::Complete)
-        && check == CheckId::NatWithoutRouteReferences
-        && evidence.active_counterexample == Some(true)
-    {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_spec);
-            reveal(policy_spec);
-            assert(policy == policy_spec(check));
-            assert(evidence.subject == Some(subject));
-            assert(evidence.kind == Some(kind));
-            assert(kind_matches_policy_spec(check, kind));
-            assert(evidence.interval == Some(interval));
-            assert(evidence.observed_at_ms == Some(observed_at_ms));
-            assert(interval_within_lookback_spec(
-                interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
-            ));
-            assert(evidence.dependency_scope != Some(DependencyScope::Complete));
-            assert(evidence.active_counterexample == Some(true));
-            assert(classify_spec(check, evidence, price) == Decision::NoMatch);
-        }
-        return Decision::NoMatch;
-    }
     let Some(scope) = evidence.dependency_scope else {
+        if check != CheckId::NatWithoutRouteReferences {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_spec);
+                reveal(policy_spec);
+                assert(policy == policy_spec(check));
+                assert(evidence.subject == Some(subject));
+                assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy_spec(check, kind));
+                assert(evidence.interval == Some(interval));
+                assert(evidence.observed_at_ms == Some(observed_at_ms));
+                assert(interval_within_lookback_spec(
+                    interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
+                ));
+                assert(evidence.dependency_scope == None);
+                assert(check == CheckId::UnassociatedElasticIp);
+                assert(classify_spec(check, evidence, price)
+                    == Decision::Unknown { check, reason: UnknownReason::MissingDependencyScope });
+            }
+            return unknown(check, UnknownReason::MissingDependencyScope);
+        }
+        if evidence.active_counterexample != Some(true) {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_spec);
+                reveal(policy_spec);
+                assert(policy == policy_spec(check));
+                assert(evidence.subject == Some(subject));
+                assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy_spec(check, kind));
+                assert(evidence.interval == Some(interval));
+                assert(evidence.observed_at_ms == Some(observed_at_ms));
+                assert(interval_within_lookback_spec(
+                    interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
+                ));
+                assert(evidence.dependency_scope == None);
+                assert(check == CheckId::NatWithoutRouteReferences);
+                assert(evidence.active_counterexample != Some(true));
+                assert(classify_spec(check, evidence, price)
+                    == Decision::Unknown { check, reason: UnknownReason::MissingDependencyScope });
+            }
+            return unknown(check, UnknownReason::MissingDependencyScope);
+        }
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_spec);
@@ -721,14 +743,58 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
             ));
             assert(evidence.dependency_scope == None);
-            assert(evidence.active_counterexample != Some(true)
-                || check != CheckId::NatWithoutRouteReferences);
-            assert(classify_spec(check, evidence, price)
-                == Decision::Unknown { check, reason: UnknownReason::MissingDependencyScope });
+            assert(check == CheckId::NatWithoutRouteReferences);
+            assert(evidence.active_counterexample == Some(true));
+            assert(classify_spec(check, evidence, price) == Decision::NoMatch);
         }
-        return unknown(check, UnknownReason::MissingDependencyScope);
+        return Decision::NoMatch;
     };
     if !dependency_scope_complete(scope) {
+        if check != CheckId::NatWithoutRouteReferences {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_spec);
+                reveal(policy_spec);
+                assert(policy == policy_spec(check));
+                assert(evidence.subject == Some(subject));
+                assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy_spec(check, kind));
+                assert(evidence.interval == Some(interval));
+                assert(evidence.observed_at_ms == Some(observed_at_ms));
+                assert(interval_within_lookback_spec(
+                    interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
+                ));
+                assert(evidence.dependency_scope == Some(scope));
+                assert(!dependency_scope_complete_spec(scope));
+                assert(check == CheckId::UnassociatedElasticIp);
+                assert(classify_spec(check, evidence, price)
+                    == Decision::Unknown { check, reason: UnknownReason::IncompleteDependencyScope });
+            }
+            return unknown(check, UnknownReason::IncompleteDependencyScope);
+        }
+        if evidence.active_counterexample != Some(true) {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_spec);
+                reveal(policy_spec);
+                assert(policy == policy_spec(check));
+                assert(evidence.subject == Some(subject));
+                assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy_spec(check, kind));
+                assert(evidence.interval == Some(interval));
+                assert(evidence.observed_at_ms == Some(observed_at_ms));
+                assert(interval_within_lookback_spec(
+                    interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
+                ));
+                assert(evidence.dependency_scope == Some(scope));
+                assert(!dependency_scope_complete_spec(scope));
+                assert(check == CheckId::NatWithoutRouteReferences);
+                assert(evidence.active_counterexample != Some(true));
+                assert(classify_spec(check, evidence, price)
+                    == Decision::Unknown { check, reason: UnknownReason::IncompleteDependencyScope });
+            }
+            return unknown(check, UnknownReason::IncompleteDependencyScope);
+        }
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_spec);
@@ -739,14 +805,16 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
             assert(kind_matches_policy_spec(check, kind));
             assert(evidence.interval == Some(interval));
             assert(evidence.observed_at_ms == Some(observed_at_ms));
+            assert(interval_within_lookback_spec(
+                interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
+            ));
             assert(evidence.dependency_scope == Some(scope));
             assert(!dependency_scope_complete_spec(scope));
-            assert(evidence.active_counterexample != Some(true)
-                || check != CheckId::NatWithoutRouteReferences);
-            assert(classify_spec(check, evidence, price)
-                == Decision::Unknown { check, reason: UnknownReason::IncompleteDependencyScope });
+            assert(check == CheckId::NatWithoutRouteReferences);
+            assert(evidence.active_counterexample == Some(true));
+            assert(classify_spec(check, evidence, price) == Decision::NoMatch);
         }
-        return unknown(check, UnknownReason::IncompleteDependencyScope);
+        return Decision::NoMatch;
     }
     let Some(source) = evidence.source else {
         return unknown(check, UnknownReason::MissingSource);
