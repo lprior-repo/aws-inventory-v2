@@ -1,0 +1,3 @@
+AssessmentWs301.gap-accepted.expect-violation.cfg	12	Invariant NotReachedGapAccepted is violated.
+AssessmentWs301.gap-missing.expect-violation.cfg	12	Invariant NotReachedGapMissingEvidence is violated.
+AssessmentWs301.gap-recovered.expect-violation.cfg	12	Invariant NotReachedGapRecovered is violated.
