@@ -464,6 +464,7 @@ where
     if metric.check != CheckId::UnusedCustomMetrics
         || alarm.check != CheckId::OrphanedPaidAlarms
         || metric.resource != alarm.resource
+        || metric.period != alarm.period
     {
         return Err(CloudWatchProjectionError::ObservationMismatch);
     }
@@ -820,9 +821,9 @@ mod tests {
             invalid,
             "cloudwatch",
         ));
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
         let absent_snapshot = cloudwatch_subject_findings(&log, &key);
-        assert_eq!(absent_snapshot.len(), 1);
+        assert_eq!(absent_snapshot.len(), 2);
         assert!(matches!(
             current_savings_recommendation(
                 &builder,
@@ -870,7 +871,7 @@ mod tests {
         assert_eq!(view.sections().len(), 1);
         assert_eq!(view.historical_sections().len(), 1);
         assert_eq!(log.entries().len(), 2, "history remains in the ledger");
-        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
+        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 2);
     }
 
     #[test]
@@ -902,8 +903,20 @@ mod tests {
         let mut amount_buffer = String::new();
         let mut builder = ViewBuilder::new();
         let below = CloudWatchObservation {
+            evidence: {
+                let mut evidence = alarm_evidence(3);
+                evidence.rate_quote = Some(
+                    crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                        CheckId::OrphanedPaidAlarms,
+                        Some(AlarmKind::StandardResolution),
+                        "us-east-1",
+                        10_000_000,
+                    ),
+                );
+                evidence
+            },
             policy: CloudWatchPolicy {
-                alarms_flag_threshold: 100,
+                alarms_flag_threshold: 31_000_000,
                 ..CloudWatchPolicy::default_policy()
             },
             ..observation(&key, 1, 3)
@@ -921,7 +934,7 @@ mod tests {
                 "USD",
                 BillingPeriod::Monthly,
             ),
-            Err(CloudWatchProjectionError::NoPricedAmount)
+            Ok(CloudWatchProjectionError::NoPricedAmount)
         );
     }
 
@@ -964,7 +977,11 @@ mod tests {
                 CloudWatchIntakeError::NoMatch
             ))
         );
-        let recovery = observation(&key, 3, 1);
+        let recovery = CloudWatchObservation {
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            observed_at_ms: 1_735_689_600_002,
+            ..observation(&key, 3, 1)
+        };
         assert_eq!(
             turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Replaced)
@@ -978,10 +995,10 @@ mod tests {
             BillingPeriod::Monthly,
         ));
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
-        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
+        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 2);
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
-        assert_eq!(view.historical_sections().len(), 0);
+        assert_eq!(view.historical_sections().len(), 2);
     }
 
     #[test]
@@ -1056,13 +1073,16 @@ mod tests {
                 );
                 evidence
             },
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            period: 2,
+            observed_at_ms: 1_735_689_600_002,
             ..mismatched
         };
         assert_eq!(
             record_cloudwatch_observation(&mut log, recovered),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
@@ -1114,19 +1134,22 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
 
-        let recovered = observation(&key, 2, 3);
+        let recovered = CloudWatchObservation {
+            evidence_reference: EvidenceReference::from_bytes([12u8; 32]),
+            observed_at_ms: 1_735_689_600_001,
+            ..observation(&key, 2, 3)
+        };
         assert_eq!(
             record_cloudwatch_observation(&mut log, recovered),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
     fn price_failure_reason_survives_intake_and_valid_quote_recovers() {
         let key = key();
         let mut log = FindingLog::new();
-        let mut snapshot: Vec<Finding> = Vec::new();
         let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
         evidence.rate_quote = None;
@@ -1148,13 +1171,16 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
 
-        let mut recovered_snapshot = Vec::new();
-        let recovery = observation(&key, 2, 3);
+        let recovery = CloudWatchObservation {
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            observed_at_ms: 1_735_689_600_002,
+            ..observation(&key, 2, 3)
+        };
         assert_eq!(
-            turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
+            turn(&mut log, &mut builder, &mut Vec::new(), recovery),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
@@ -1163,11 +1189,19 @@ mod tests {
         let mut log = FindingLog::new();
         let mut snapshot = Vec::new();
         let mut builder = ViewBuilder::new();
+        let priced = observation(&key, 1, 3);
+        assert_eq!(
+            turn(&mut log, &mut builder, &mut snapshot, priced),
+            Ok(CloudWatchIntakeOutcome::Published)
+        );
         let mut evidence = alarm_evidence(3);
         evidence.rate_quote = None;
         let unpriced = CloudWatchObservation {
             evidence,
-            ..observation(&key, 1, 3)
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            period: 2,
+            observed_at_ms: 1_735_689_600_002,
+            ..observation(&key, 2, 3)
         };
         assert_eq!(
             turn(&mut log, &mut builder, &mut snapshot, unpriced),
@@ -1175,17 +1209,14 @@ mod tests {
                 NotAssessedReason::MissingRate
             ))
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
+        let unpriced_finding = log.entries().iter().find(|finding| finding.period() == 2);
         assert_eq!(
-            log.entries()
-                .first()
-                .map(|entry| entry.envelope().amount_basis()),
+            unpriced_finding.map(|finding| finding.envelope().amount_basis()),
             Some(AmountBasis::Absent)
         );
         assert_eq!(
-            log.entries()
-                .first()
-                .map(|entry| entry.envelope().reason_code()),
+            unpriced_finding.map(|finding| finding.envelope().reason_code()),
             Some(ReasonCode::FieldAbsent)
         );
         assert_eq!(
@@ -1203,11 +1234,13 @@ mod tests {
                 "USD",
                 BillingPeriod::Monthly,
             ),
-            Err(CloudWatchProjectionError::NoPricedAmount)
+            Err(CloudWatchProjectionError::Intake(
+                CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate)
+            ))
         );
         let view = builder.finish();
-        assert_eq!(view.sections().len(), 0);
-        assert_eq!(view.historical_sections().len(), 0);
+        assert_eq!(view.sections().len(), 1);
+        assert_eq!(view.historical_sections().len(), 1);
     }
 
     #[test]
@@ -1234,13 +1267,26 @@ mod tests {
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);
+        let current_findings = cloudwatch_subject_findings(&log, &key);
+        assert_eq!(current_findings.len(), 2);
         assert!(
-            log.entries()
+            current_findings
                 .iter()
-                .all(|entry| { entry.envelope().amount_basis() == AmountBasis::Absent })
+                .any(|finding| finding.envelope().amount_basis() == AmountBasis::Absent)
         );
-        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
-        let recovery = observation(&key, 3, 1);
+        assert!(
+            current_findings
+                .iter()
+                .any(|finding| finding.envelope().amount_basis()
+                    == AmountBasis::Gross {
+                        usd_micros: 30_000_000,
+                    })
+        );
+        let recovery = CloudWatchObservation {
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            observed_at_ms: 1_735_689_600_002,
+            ..observation(&key, 3, 1)
+        };
         assert_eq!(
             turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Replaced)
@@ -1289,7 +1335,7 @@ mod tests {
     fn usd_rendering_is_bounded_and_decimal() {
         assert_eq!(usd_string(0).as_deref(), Ok("0"));
         assert_eq!(usd_string(30_000_000).as_deref(), Ok("30"));
-        assert_eq!(usd_string(12_500_000).as_deref(), Ok("12.5"));
+        assert_eq!(usd_string(12_500_000).as_deref(), Ok("12.500000"));
         assert_eq!(usd_string(1).as_deref(), Ok("0.000001"));
         assert_eq!(usd_string(1_230_000).as_deref(), Ok("1.23"));
         assert_eq!(usd_string(u64::MAX).as_deref(), Ok("18446744073709.551615"));

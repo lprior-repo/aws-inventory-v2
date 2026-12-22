@@ -12,7 +12,7 @@ use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
+    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv, rows as savings_rows,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wcloudwatch03::intake::{
@@ -682,6 +682,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     let mut unavailable_snapshot = Vec::new();
     let mut recovered_snapshot = Vec::new();
     let mut prior_buffer = String::new();
+    let mut invalid_buffer = String::new();
     let mut recovered_buffer = String::new();
     let mut builder = ViewBuilder::new();
     let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
@@ -694,6 +695,18 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
             "cloudwatch-alarm"
         ),
         Ok(CloudWatchIntakeOutcome::Published)
+    );
+    let stale_recommendation = current_savings_recommendation(
+        &builder,
+        &valid,
+        "cloudwatch-alarm",
+        &mut prior_buffer,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        stale_recommendation.amount().map(|amount| amount.as_str()),
+        Some("30")
     );
 
     let invalid = CloudWatchObservation {
@@ -734,20 +747,9 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     assert!(matches!(
         current_savings_recommendation(
             &builder,
-            &valid,
-            "cloudwatch-alarm",
-            &mut prior_buffer,
-            "USD",
-            BillingPeriod::Monthly,
-        ),
-        Err(CloudWatchProjectionError::FindingNotFound)
-    ));
-    assert!(matches!(
-        current_savings_recommendation(
-            &builder,
             &invalid,
             "cloudwatch-alarm",
-            &mut prior_buffer,
+            &mut invalid_buffer,
             "USD",
             BillingPeriod::Monthly,
         ),
@@ -778,7 +780,21 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         BillingPeriod::Monthly,
     )?;
     let view = builder.finish();
+    let historical_match = view
+        .historical_sections()
+        .iter()
+        .flat_map(|section| section.findings())
+        .find(|finding| finding.stable_id() == stale_recommendation.finding_id())
+        .ok_or("stale recommendation should bind to historical finding")?;
+    assert_eq!(historical_match.resource(), &key);
     let safe = safe_report(&view)?;
+    let stale_rows = savings_rows(&view, &safe, &[stale_recommendation])?.collect::<Vec<_>>();
+    assert!(stale_rows.is_empty());
+    let stale_csv = encode_savings_csv(&view, &safe, &[stale_recommendation])?;
+    assert_eq!(stale_csv, SAVINGS_CSV_HEADER);
+    let recovered_rows = savings_rows(&view, &safe, &[rec])?.collect::<Vec<_>>();
+    assert_eq!(recovered_rows.len(), 1);
+    assert_eq!(recovered_rows[0].finding_id(), rec.finding_id());
     let csv = encode_savings_csv(&view, &safe, &[rec])?;
     assert_eq!(
         csv,
@@ -787,6 +803,76 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     assert_eq!(recovered_buffer, "10");
     assert_eq!(view.sections().len(), 1);
     assert_eq!(view.historical_sections().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn rejected_observation_cannot_emit_prior_savings_csv_row() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
+    let key = alarm_key("alarm/rejected-savings")?;
+    let mut log = FindingLog::new();
+    let mut valid_snapshot = Vec::new();
+    let mut unavailable_snapshot = Vec::new();
+    let mut prior_buffer = String::new();
+    let mut builder = ViewBuilder::new();
+    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut valid_snapshot,
+            valid,
+            "cloudwatch-alarm"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    let stale = current_savings_recommendation(
+        &builder,
+        &valid,
+        "cloudwatch-alarm",
+        &mut prior_buffer,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(stale.amount().map(|amount| amount.as_str()), Some("30"));
+    let invalid = CloudWatchObservation {
+        evidence: {
+            let mut evidence = alarm_evidence(4)?;
+            evidence.rate_quote = None;
+            evidence.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
+            evidence
+        },
+        evidence_reference: EvidenceReference::from_bytes([12u8; 32]),
+        observed_at_ms: 1_735_689_600_001,
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 2)
+    };
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut unavailable_snapshot,
+            invalid,
+            "cloudwatch-alarm"
+        ),
+        Ok(CloudWatchIntakeOutcome::NotAssessed(
+            NotAssessedReason::PriceUnavailable(CloudWatchPriceFailure::CurrencyAbsent)
+        ))
+    );
+    let view = builder.finish();
+    let historical = view
+        .historical_sections()
+        .iter()
+        .flat_map(|section| section.findings())
+        .find(|finding| finding.stable_id() == stale.finding_id())
+        .ok_or("prior recommendation should identify its historical finding")?;
+    assert_eq!(historical.resource(), &key);
+    let safe = safe_report(&view)?;
+    let rows = savings_rows(&view, &safe, &[stale])?.collect::<Vec<_>>();
+    assert!(rows.is_empty());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[stale])?,
+        SAVINGS_CSV_HEADER
+    );
     Ok(())
 }
 
@@ -825,6 +911,49 @@ fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+fn paired_projection_rejects_different_periods() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
+    let key = alarm_key("alarm/mixed-periods")?;
+    let mut log = FindingLog::new();
+    let mut metric_snapshot = Vec::new();
+    let mut alarm_snapshot = Vec::new();
+    let mut builder = ViewBuilder::new();
+    let metric = observation(CheckId::UnusedCustomMetrics, metric_evidence(40)?, &key, 1);
+    let alarm = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 2);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut metric_snapshot,
+            metric,
+            "cloudwatch-metric"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut alarm_snapshot,
+            alarm,
+            "cloudwatch-alarm"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    assert!(matches!(
+        current_savings_recommendations(
+            &builder,
+            [metric, alarm],
+            "cloudwatch-metric",
+            [&mut String::new(), &mut String::new()],
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::ObservationMismatch)
+    ));
+    Ok(())
+}
+
 fn monthly_cloudwatch_amount_rejects_annual_period_without_csv_claim() -> Result<(), Box<dyn Error>>
 {
     use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};

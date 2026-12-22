@@ -708,6 +708,7 @@ fn invalid_price_failure_beats_missing_rate_and_recovers_without_cross_check_ble
     );
 }
 
+#[test]
 fn quote_authority_mismatch_fails_closed_and_recovers() {
     let mut m = metric(40, Some(0), Some(0));
     let mut wrong_currency = quote(CheckId::UnusedCustomMetrics, 2_000_000);
@@ -872,6 +873,7 @@ fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
     );
 }
 
+#[test]
 fn hygiene_flag_alone_makes_no_billing_claim() {
     let mut m = metric(40, Some(0), Some(0));
     m.rate_quote = None;

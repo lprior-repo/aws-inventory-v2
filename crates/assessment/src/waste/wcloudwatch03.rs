@@ -100,6 +100,46 @@ fn alarm_kinds_equal(left: Option<AlarmKind>, right: Option<AlarmKind>) -> bool 
     )
 }
 
+#[cfg(not(inventory_verus))]
+fn map_item_rate_error(error: crate::prices::quote::ItemRateError) -> CloudWatchPriceFailure {
+    use crate::prices::quote::{ItemRateError, UnpricedReason};
+
+    if error == ItemRateError::RegionAbsent {
+        CloudWatchPriceFailure::RegionAbsent
+    } else if error == ItemRateError::PartitionMismatch {
+        CloudWatchPriceFailure::ServiceMismatch
+    } else if error == ItemRateError::TooManyCandidates {
+        CloudWatchPriceFailure::Ambiguous
+    } else if error == ItemRateError::UnitMismatch {
+        CloudWatchPriceFailure::UnsupportedRate
+    } else if let ItemRateError::Unpriced(reason) = error {
+        if reason == UnpricedReason::SkuAbsent || reason == UnpricedReason::NoMatchingRate {
+            CloudWatchPriceFailure::NoCandidate
+        } else if reason == UnpricedReason::UnknownDimension
+            || reason == UnpricedReason::UnmatchedDimensions
+        {
+            CloudWatchPriceFailure::UnknownDimension
+        } else if reason == UnpricedReason::TermAbsent {
+            CloudWatchPriceFailure::TermAbsent
+        } else if reason == UnpricedReason::CurrencyAbsent {
+            CloudWatchPriceFailure::CurrencyAbsent
+        } else if reason == UnpricedReason::EffectiveDateAbsent {
+            CloudWatchPriceFailure::EffectiveDateAbsent
+        } else if reason == UnpricedReason::TierAbsent {
+            CloudWatchPriceFailure::TierAbsent
+        } else if reason == UnpricedReason::AmbiguousSku
+            || reason == UnpricedReason::AmbiguousDimension
+            || reason == UnpricedReason::AmbiguousRate
+        {
+            CloudWatchPriceFailure::Ambiguous
+        } else {
+            CloudWatchPriceFailure::UnsupportedRate
+        }
+    } else {
+        CloudWatchPriceFailure::UnsupportedRate
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudWatchRateQuote {
@@ -171,33 +211,8 @@ impl CloudWatchRateQuote {
         if query.at.date() != evaluated_on {
             return Err(CloudWatchPriceFailure::EffectiveDateAbsent);
         }
-        let resolved = crate::prices::quote::resolve_item_rate(index, query).map_err(|error| {
-            use crate::prices::quote::{ItemRateError, UnpricedReason};
-            match error {
-                ItemRateError::RegionAbsent => CloudWatchPriceFailure::RegionAbsent,
-                ItemRateError::PartitionMismatch => CloudWatchPriceFailure::ServiceMismatch,
-                ItemRateError::TooManyCandidates => CloudWatchPriceFailure::Ambiguous,
-                ItemRateError::UnitMismatch => CloudWatchPriceFailure::UnsupportedRate,
-                ItemRateError::Unpriced(reason) => match reason {
-                    UnpricedReason::SkuAbsent => CloudWatchPriceFailure::NoCandidate,
-                    UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions => {
-                        CloudWatchPriceFailure::UnknownDimension
-                    }
-                    UnpricedReason::TermAbsent => CloudWatchPriceFailure::TermAbsent,
-                    UnpricedReason::CurrencyAbsent => CloudWatchPriceFailure::CurrencyAbsent,
-                    UnpricedReason::EffectiveDateAbsent => {
-                        CloudWatchPriceFailure::EffectiveDateAbsent
-                    }
-                    UnpricedReason::TierAbsent => CloudWatchPriceFailure::TierAbsent,
-                    UnpricedReason::AmbiguousSku
-                    | UnpricedReason::AmbiguousDimension
-                    | UnpricedReason::AmbiguousRate => CloudWatchPriceFailure::Ambiguous,
-                    UnpricedReason::NoMatchingRate => CloudWatchPriceFailure::UnsupportedRate,
-                    _ => CloudWatchPriceFailure::UnsupportedRate,
-                },
-                _ => CloudWatchPriceFailure::UnsupportedRate,
-            }
-        })?;
+        let resolved =
+            crate::prices::quote::resolve_item_rate(index, query).map_err(map_item_rate_error)?;
         Self::from_resolved(
             check,
             alarm_kind,
