@@ -992,9 +992,18 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let policy_second = policy_iter
         .next()
         .ok_or("second policy assessment missing")?;
-    ensure_eq!(policy_first.evidence.provisioned_gib, policy_second.evidence.provisioned_gib);
-    ensure_eq!(policy_first.evidence.priced_gib, policy_second.evidence.priced_gib);
-    ensure_eq!(policy_first.evidence.monthly_rate, policy_second.evidence.monthly_rate);
+    ensure_eq!(
+        policy_first.evidence.provisioned_gib,
+        policy_second.evidence.provisioned_gib
+    );
+    ensure_eq!(
+        policy_first.evidence.priced_gib,
+        policy_second.evidence.priced_gib
+    );
+    ensure_eq!(
+        policy_first.evidence.monthly_rate,
+        policy_second.evidence.monthly_rate
+    );
     ensure_eq!(policy_first.resource, policy_second.resource);
     ensure_ne!(policy_first.check, policy_second.check);
     let findings = [&first_finding, &second_finding];
