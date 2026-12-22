@@ -16,8 +16,8 @@ pub enum ProjectionError {
     EvidenceBindingMismatch,
     #[error("classifier did not produce a priced result: {0:?}")]
     NotPriced(Classification),
-    #[error("authoritative SageMaker deployment and meter evidence is unavailable")]
-    MissingAuthoritativeEvidence,
+    #[error("an authoritative SageMaker on-demand price binding is unavailable")]
+    MissingPriceAuthority,
     #[error("duplicate subject/check binding in batch")]
     DuplicateBinding,
     #[error("batch exceeds the savings recommendation limit")]
@@ -102,7 +102,7 @@ pub fn project_savings_row(
     validate_evidence_binding(finding, evidence)?;
     let classification = classify(check, &evidence, rate, threshold);
     require_priced(classification)?;
-    Err(ProjectionError::MissingAuthoritativeEvidence)
+    Err(ProjectionError::MissingPriceAuthority)
 }
 
 pub fn project_savings_batch(
@@ -132,7 +132,7 @@ pub fn project_savings_batch(
     if rows.is_empty() {
         return Ok(crate::report::csv::savings::SAVINGS_CSV_HEADER.to_owned());
     }
-    Err(ProjectionError::MissingAuthoritativeEvidence)
+    Err(ProjectionError::MissingPriceAuthority)
 }
 
 #[cfg(test)]
@@ -154,8 +154,8 @@ mod tests {
     use std::error::Error;
 
     #[test]
-    fn unauthenticated_claims_never_publish_and_bindings_are_checked() -> Result<(), Box<dyn Error>>
-    {
+    fn priced_unbound_quotes_are_explicitly_unpriced_at_the_report_boundary()
+    -> Result<(), Box<dyn Error>> {
         let account = AccountId::parse("123456789012")?;
         let key = ResourceKey {
             account: account.clone(),
@@ -256,6 +256,18 @@ mod tests {
             protection_blocks_cleanup: false,
             dependency_scope: Some(super::super::decision::DependencyScope::Complete),
         };
+        let unbound_rate = super::super::decision::RateQuote::unbound(Some(1_000));
+        assert_eq!(
+            super::super::decision::classify(
+                CheckId::IdleEndpoint,
+                &evidence,
+                unbound_rate,
+                336_000
+            ),
+            Classification::Priced {
+                period_savings_micros: 336_000
+            },
+        );
         assert_eq!(
             project_savings_row(
                 CheckId::IdleEndpoint,
@@ -263,10 +275,10 @@ mod tests {
                 &safe,
                 current,
                 evidence,
-                super::super::decision::RateQuote::unbound(Some(1_000)),
+                unbound_rate,
                 336_000,
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         let unbound = super::super::decision::RateQuote::unbound(Some(1_000));
         let rejected = EndpointEvidence {
@@ -295,7 +307,7 @@ mod tests {
                 unbound,
                 336_000,
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         assert_eq!(
             project_savings_row(
@@ -345,11 +357,11 @@ mod tests {
                     CheckId::IdleEndpoint,
                     current,
                     evidence,
-                    super::super::decision::RateQuote::unbound(Some(1_000)),
+                    unbound_rate,
                     336_000,
                 )],
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         let cross_check_evidence = EndpointEvidence {
             invocations_per_minute: Some(0),
@@ -416,7 +428,7 @@ mod tests {
                 high_rate,
                 336_000,
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         assert_eq!(
             project_savings_row(
@@ -428,7 +440,7 @@ mod tests {
                 high_rate,
                 336_000,
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         let overflowing_oversized = EndpointEvidence {
             instance_hours_per_instance: Some(2),
@@ -604,7 +616,7 @@ mod tests {
                     ),
                 ],
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         let active = EndpointEvidence {
             invocations_per_minute: Some(11),
@@ -643,7 +655,7 @@ mod tests {
                 unbound,
                 336_000,
             ),
-            Err(ProjectionError::MissingAuthoritativeEvidence),
+            Err(ProjectionError::MissingPriceAuthority),
         );
         let cases = (0u8..2, 0i128..170, 0i128..12, 1u64..4);
         let mut runner = TestRunner::new(Config {
@@ -686,7 +698,7 @@ mod tests {
                         .and_then(|value| value.checked_mul(1_000));
                     match savings {
                         Some(amount) if amount > 0 && amount >= 336_000 => {
-                            Err(ProjectionError::MissingAuthoritativeEvidence)
+                            Err(ProjectionError::MissingPriceAuthority)
                         }
                         Some(_) => Err(ProjectionError::NotPriced(Classification::BelowThreshold)),
                         None => Err(ProjectionError::NotPriced(Classification::NotAssessed(
@@ -712,6 +724,18 @@ mod tests {
         assert_eq!(
             project_savings_batch(&view, &safe, &[]),
             Ok(crate::report::csv::savings::SAVINGS_CSV_HEADER.to_owned()),
+        );
+        let row = (
+            CheckId::IdleEndpoint,
+            current,
+            evidence,
+            unbound_rate,
+            336_000,
+        );
+        let too_many_rows = vec![row; MAX_SAVINGS_RECOMMENDATIONS + 1];
+        assert_eq!(
+            project_savings_batch(&view, &safe, &too_many_rows),
+            Err(ProjectionError::TooManyRows),
         );
         Ok(())
     }

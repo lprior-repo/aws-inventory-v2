@@ -25,6 +25,7 @@ fn policy_table_keeps_ids_signal_units_and_lookback_separate() {
         "missing or incomplete dependent-resource scope",
         "partial deployment, unknown instance count, or unknown instance type",
         "protected or retained endpoint",
+        "missing authoritative current on-demand price binding",
     ];
     let required_fields = &[
         "deployed endpoint identity",
@@ -37,7 +38,7 @@ fn policy_table_keeps_ids_signal_units_and_lookback_separate() {
         "current finding and selected evidence provenance",
         "observed on-demand instance-hours quantity",
         "observed on-demand instance line in current period",
-        "current on-demand hourly price line",
+        "authoritative current on-demand price binding for resource, region, instance type, quantity, and period",
     ];
     assert_eq!(POLICIES.len(), 2);
     assert_eq!(POLICIES[0].id, CheckId::IdleEndpoint);

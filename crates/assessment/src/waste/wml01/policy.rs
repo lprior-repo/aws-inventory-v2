@@ -46,7 +46,7 @@ const REQUIRED: &[&str] = &[
     "current finding and selected evidence provenance",
     "observed on-demand instance-hours quantity",
     "observed on-demand instance line in current period",
-    "current on-demand hourly price line",
+    "authoritative current on-demand price binding for resource, region, instance type, quantity, and period",
 ];
 const EXCLUSIONS: &[&str] = &[
     "incomplete or short lookback",
@@ -54,6 +54,7 @@ const EXCLUSIONS: &[&str] = &[
     "missing or incomplete dependent-resource scope",
     "partial deployment, unknown instance count, or unknown instance type",
     "protected or retained endpoint",
+    "missing authoritative current on-demand price binding",
 ];
 
 pub const POLICIES: &[PolicySpec] = &[

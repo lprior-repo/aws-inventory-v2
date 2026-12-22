@@ -4,8 +4,8 @@
 mod decision;
 
 use decision::{
-    classify_spec, either_side, idle_matches, oversized_matches, quantities_valid,
-    required_present, CheckId, Classification, EndpointEvidence, RateQuote,
+    CheckId, Classification, EndpointEvidence, RateQuote, classify_spec, either_side, idle_matches,
+    oversized_matches, quantities_valid, required_present,
 };
 use vstd::prelude::*;
 
@@ -17,13 +17,13 @@ pub open spec fn witness_idle_evidence(
 ) -> EndpointEvidence {
     EndpointEvidence {
         deployed_digest: Some(subject),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(0),
+        invocations_per_minute: Some(0i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(2),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(2u64),
         instance_type_digest: Some(instance_type),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
@@ -37,13 +37,13 @@ pub open spec fn witness_oversized_evidence(
 ) -> EndpointEvidence {
     EndpointEvidence {
         deployed_digest: Some(subject),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(5),
+        invocations_per_minute: Some(5i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(3),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(3u64),
         instance_type_digest: Some(instance_type),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
@@ -187,14 +187,14 @@ proof fn instance_hours_are_bounded_by_lookback(subject: [u8; 32], instance_type
     ensures
         !quantities_valid(
             EndpointEvidence {
-                instance_hours_per_instance: Some(169),
+                instance_hours_per_instance: Some(169i128),
                 ..witness_idle_evidence(subject, instance_type)
             },
         ),
         classify_spec(
             CheckId::IdleEndpoint,
             EndpointEvidence {
-                instance_hours_per_instance: Some(169),
+                instance_hours_per_instance: Some(169i128),
                 ..witness_idle_evidence(subject, instance_type)
             },
             witness_rate(),
@@ -202,7 +202,7 @@ proof fn instance_hours_are_bounded_by_lookback(subject: [u8; 32], instance_type
         ) == Classification::NotAssessed(decision::NotAssessedReason::InvalidQuantity),
 {
     let e = EndpointEvidence {
-        instance_hours_per_instance: Some(169),
+        instance_hours_per_instance: Some(169i128),
         ..witness_idle_evidence(subject, instance_type)
     };
     assert(!quantities_valid(e));
@@ -274,7 +274,7 @@ proof fn active_endpoint_never_matches_idle(
         classify_spec(
             CheckId::IdleEndpoint,
             EndpointEvidence {
-                invocations_per_minute: Some(1),
+                invocations_per_minute: Some(1i128),
                 ..witness_idle_evidence(subject, instance_type)
             },
             rate,
@@ -282,7 +282,7 @@ proof fn active_endpoint_never_matches_idle(
         ) == Classification::NotEligible,
 {
     let e = EndpointEvidence {
-        invocations_per_minute: Some(1),
+        invocations_per_minute: Some(1i128),
         ..witness_idle_evidence(subject, instance_type)
     };
     assert(quantities_valid(e));
@@ -327,28 +327,28 @@ proof fn zero_traffic_cannot_be_double_counted(subject: [u8; 32], instance_type:
         classify_spec(
             CheckId::IdleEndpoint,
             witness_idle_evidence(subject, instance_type),
-            RateQuote { usd_micros_per_instance_hour: Some(2_000) },
+            RateQuote { usd_micros_per_instance_hour: Some(2_000i128) },
             336_000,
         ) == (Classification::Priced { period_savings_micros: 672_000 }),
         classify_spec(
             CheckId::OversizedInferenceMinimum,
             witness_idle_evidence(subject, instance_type),
-            RateQuote { usd_micros_per_instance_hour: Some(2_000) },
+            RateQuote { usd_micros_per_instance_hour: Some(2_000i128) },
             336_000,
         ) == Classification::NotEligible,
         classify_spec(
             CheckId::OversizedInferenceMinimum,
             EndpointEvidence {
-                invocations_per_minute: Some(5),
+                invocations_per_minute: Some(5i128),
                 ..witness_idle_evidence(subject, instance_type)
             },
-            RateQuote { usd_micros_per_instance_hour: Some(2_000) },
+            RateQuote { usd_micros_per_instance_hour: Some(2_000i128) },
             336_000,
         ) == (Classification::Priced { period_savings_micros: 336_000 }),
 {
     let zero = witness_idle_evidence(subject, instance_type);
-    let low = EndpointEvidence { invocations_per_minute: Some(5), ..zero };
-    let rate = RateQuote { usd_micros_per_instance_hour: Some(2_000) };
+    let low = EndpointEvidence { invocations_per_minute: Some(5i128), ..zero };
+    let rate = RateQuote { usd_micros_per_instance_hour: Some(2_000i128) };
     assert(quantities_valid(zero));
     assert(quantities_valid(low));
     assert(idle_matches(zero));
@@ -369,12 +369,12 @@ proof fn lowered_oversized_threshold_cannot_bypass_floor(subject: [u8; 32], inst
         classify_spec(
             CheckId::OversizedInferenceMinimum,
             witness_oversized_evidence(subject, instance_type),
-            RateQuote { usd_micros_per_instance_hour: Some(999) },
+            RateQuote { usd_micros_per_instance_hour: Some(999i128) },
             1,
         ) == Classification::BelowThreshold,
 {
     let e = witness_oversized_evidence(subject, instance_type);
-    let rate = RateQuote { usd_micros_per_instance_hour: Some(999) };
+    let rate = RateQuote { usd_micros_per_instance_hour: Some(999i128) };
     assert(quantities_valid(e));
     assert(oversized_matches(e));
     assert(decision::oversized_policy_threshold(1) == decision::MIN_OVERSIZED_SAVINGS_MICROS);
@@ -388,19 +388,19 @@ fn exec_idle_classifier_witness() -> (result: Classification)
 {
     let evidence = decision::EndpointEvidence {
         deployed_digest: Some([7;32]),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(0),
+        invocations_per_minute: Some(0i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(2),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(2u64),
         instance_type_digest: Some([11;32]),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
         dependency_scope: Some(decision::DependencyScope::Complete),
     };
-    let rate = RateQuote { usd_micros_per_instance_hour: Some(1_000) };
+    let rate = RateQuote { usd_micros_per_instance_hour: Some(1_000i128) };
     let result = decision::classify(CheckId::IdleEndpoint, &evidence, rate, 336_000);
     assert(decision::classify_spec(CheckId::IdleEndpoint, evidence, rate, 336_000) == (
     Classification::Priced { period_savings_micros: 336_000 }));
@@ -414,19 +414,19 @@ fn exec_oversized_classifier_witness() -> (result: Classification)
 {
     let evidence = decision::EndpointEvidence {
         deployed_digest: Some([7;32]),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(5),
+        invocations_per_minute: Some(5i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(3),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(3u64),
         instance_type_digest: Some([11;32]),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
         dependency_scope: Some(decision::DependencyScope::Complete),
     };
-    let rate = RateQuote { usd_micros_per_instance_hour: Some(1_000) };
+    let rate = RateQuote { usd_micros_per_instance_hour: Some(1_000i128) };
     let result = decision::classify(
         CheckId::OversizedInferenceMinimum,
         &evidence,
@@ -450,19 +450,19 @@ fn exec_zero_traffic_has_only_idle_price() -> (result: (Classification, Classifi
 {
     let evidence = decision::EndpointEvidence {
         deployed_digest: Some([7;32]),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(0),
+        invocations_per_minute: Some(0i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(2),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(2u64),
         instance_type_digest: Some([11;32]),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
         dependency_scope: Some(decision::DependencyScope::Complete),
     };
-    let rate = RateQuote { usd_micros_per_instance_hour: Some(2_000) };
+    let rate = RateQuote { usd_micros_per_instance_hour: Some(2_000i128) };
     let idle = decision::classify(CheckId::IdleEndpoint, &evidence, rate, 336_000);
     let oversized = decision::classify(
         CheckId::OversizedInferenceMinimum,
@@ -481,13 +481,13 @@ fn exec_oversized_missing_instance_line() -> (result: Classification)
 {
     let evidence = decision::EndpointEvidence {
         deployed_digest: Some([7;32]),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(5),
+        invocations_per_minute: Some(5i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(3),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(3u64),
         instance_type_digest: Some([11;32]),
         instance_line_observed: false,
         protection_blocks_cleanup: false,
@@ -496,7 +496,7 @@ fn exec_oversized_missing_instance_line() -> (result: Classification)
     let result = decision::classify(
         CheckId::OversizedInferenceMinimum,
         &evidence,
-        RateQuote { usd_micros_per_instance_hour: Some(1_000) },
+        RateQuote { usd_micros_per_instance_hour: Some(1_000i128) },
         decision::MIN_OVERSIZED_SAVINGS_MICROS,
     );
     assert(result == Classification::NotAssessed(decision::NotAssessedReason::MissingInstanceLine));
@@ -509,13 +509,13 @@ fn exec_oversized_missing_dependency_scope() -> (result: Classification)
 {
     let evidence = decision::EndpointEvidence {
         deployed_digest: Some([7;32]),
-        period: Some(7),
+        period: Some(7u64),
         kind: decision::ELIGIBLE_KIND,
         source: Some(decision::SignalSource::InvocationMeter),
-        invocations_per_minute: Some(5),
+        invocations_per_minute: Some(5i128),
         lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-        instance_hours_per_instance: Some(168),
-        deployed_instances: Some(3),
+        instance_hours_per_instance: Some(168i128),
+        deployed_instances: Some(3u64),
         instance_type_digest: Some([11;32]),
         instance_line_observed: true,
         protection_blocks_cleanup: false,
@@ -524,7 +524,7 @@ fn exec_oversized_missing_dependency_scope() -> (result: Classification)
     let result = decision::classify(
         CheckId::OversizedInferenceMinimum,
         &evidence,
-        RateQuote { usd_micros_per_instance_hour: Some(1_000) },
+        RateQuote { usd_micros_per_instance_hour: Some(1_000i128) },
         decision::MIN_OVERSIZED_SAVINGS_MICROS,
     );
     assert(result == Classification::NotAssessed(
@@ -541,19 +541,19 @@ fn exec_interval_bound_rejects_excess_hours() -> (result: Classification)
         CheckId::IdleEndpoint,
         &decision::EndpointEvidence {
             deployed_digest: Some([7;32]),
-            period: Some(7),
+            period: Some(7u64),
             kind: decision::ELIGIBLE_KIND,
             source: Some(decision::SignalSource::InvocationMeter),
-            invocations_per_minute: Some(0),
+            invocations_per_minute: Some(0i128),
             lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-            instance_hours_per_instance: Some(169),
-            deployed_instances: Some(2),
+            instance_hours_per_instance: Some(169i128),
+            deployed_instances: Some(2u64),
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
             dependency_scope: Some(decision::DependencyScope::Complete),
         },
-        RateQuote { usd_micros_per_instance_hour: Some(1_000) },
+        RateQuote { usd_micros_per_instance_hour: Some(1_000i128) },
         336_000,
     );
     assert(result == Classification::NotAssessed(decision::NotAssessedReason::InvalidQuantity));
@@ -562,10 +562,10 @@ fn exec_interval_bound_rejects_excess_hours() -> (result: Classification)
 
 fn exec_priced_product_witness() -> (result: Option<i128>)
     ensures
-        result == Some(336_000),
+        result == Some(336_000i128),
 {
     let result = decision::priced_delta(168, 2, 1_000);
-    assert!(result == Some(336_000));
+    assert!(result == Some(336_000i128));
     result
 }
 
@@ -586,19 +586,19 @@ fn exec_lowered_oversized_threshold_is_below_floor() -> (result: Classification)
         CheckId::OversizedInferenceMinimum,
         &decision::EndpointEvidence {
             deployed_digest: Some([7;32]),
-            period: Some(7),
+            period: Some(7u64),
             kind: decision::ELIGIBLE_KIND,
             source: Some(decision::SignalSource::InvocationMeter),
-            invocations_per_minute: Some(5),
+            invocations_per_minute: Some(5i128),
             lookback_minutes: Some(decision::MIN_LOOKBACK_MINUTES),
-            instance_hours_per_instance: Some(168),
-            deployed_instances: Some(3),
+            instance_hours_per_instance: Some(168i128),
+            deployed_instances: Some(3u64),
             instance_type_digest: Some([11;32]),
             instance_line_observed: true,
             protection_blocks_cleanup: false,
             dependency_scope: Some(decision::DependencyScope::Complete),
         },
-        RateQuote { usd_micros_per_instance_hour: Some(999) },
+        RateQuote { usd_micros_per_instance_hour: Some(999i128) },
         1,
     );
     assert(result == Classification::BelowThreshold);

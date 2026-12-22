@@ -190,10 +190,9 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
     macro_rules! fixture {
         ($result:expr) => {{
             let result = $result;
-            assert!(result.is_ok());
             match result {
                 Ok(value) => value,
-                Err(_) => return,
+                Err(error) => panic!("fixture construction failed: {error}"),
             }
         }};
     }
@@ -242,18 +241,51 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
     let current = view
         .findings()
         .find(|candidate| candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id());
-    let current = match current {
-        Some(finding) => finding,
-        None => return,
-    };
+    let current = current.expect("idle fixture finding absent");
     let oversized = view.findings().find(|candidate| {
         candidate.finding().rule_id() == CheckId::OversizedInferenceMinimum.finding_rule_id()
     });
-    let oversized = match oversized {
-        Some(finding) => finding,
-        None => return,
-    };
+    let oversized = oversized.expect("oversized fixture finding absent");
+    let foreign_finding = fixture!(finding(CheckId::IdleEndpoint, [19; 32]));
+    let foreign_findings = [&foreign_finding];
+    let mut foreign_builder = ViewBuilder::new();
+    fixture!(foreign_builder.add_section(SectionInput {
+        id: "wml01-foreign",
+        status: SectionStatus::Complete,
+        findings: &foreign_findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    }));
+    let foreign_view = foreign_builder.finish();
+    let foreign = foreign_view
+        .findings()
+        .next()
+        .expect("foreign fixture finding absent");
     let idle_valid = bound_evidence(current, 0, 168, 2);
+    assert_eq!(
+        project_savings_row(
+            CheckId::IdleEndpoint,
+            &view,
+            &safe,
+            foreign,
+            bound_evidence(foreign, 0, 168, 2),
+            RateQuote::unbound(Some(RATE)),
+            THRESHOLD,
+        ),
+        Err(ProjectionError::NotCurrentFinding)
+    );
     let oversized_valid = bound_evidence(oversized, 5, 168, 3);
     let rate = RateQuote::unbound(Some(RATE));
 
@@ -266,12 +298,18 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
         ),
     ] {
         assert_eq!(
-            project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
+            classify(check, &valid, rate, THRESHOLD),
+            Classification::Priced {
+                period_savings_micros: 336_000,
+            }
         );
         assert_eq!(
             project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
+            Err(ProjectionError::MissingPriceAuthority)
+        );
+        assert_eq!(
+            project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
+            Err(ProjectionError::MissingPriceAuthority)
         );
 
         let adverse = [
@@ -382,7 +420,7 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
 
         assert_eq!(
             project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
-            Err(ProjectionError::MissingAuthoritativeEvidence)
+            Err(ProjectionError::MissingPriceAuthority)
         );
     }
 
@@ -503,6 +541,23 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
     }
 
     assert_eq!(
+        classify(CheckId::IdleEndpoint, &idle_valid, rate, THRESHOLD),
+        Classification::Priced {
+            period_savings_micros: 336_000
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &oversized_valid,
+            rate,
+            THRESHOLD,
+        ),
+        Classification::Priced {
+            period_savings_micros: 336_000
+        }
+    );
+    assert_eq!(
         project_savings_batch(
             &view,
             &safe,
@@ -517,6 +572,6 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication() {
                 ),
             ],
         ),
-        Err(ProjectionError::MissingAuthoritativeEvidence)
+        Err(ProjectionError::MissingPriceAuthority)
     );
 }
