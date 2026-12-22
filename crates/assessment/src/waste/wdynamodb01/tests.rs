@@ -964,7 +964,7 @@ mod consumer {
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "EUR", "2024-01-01");
         assert!(non_usd.is_err());
         assert!(
-            quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2025-01-01",)
+            quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2025-01-02",)
                 .is_err()
         );
         let recovered =

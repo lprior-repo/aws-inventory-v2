@@ -444,7 +444,11 @@ fn classify_batch_with_resolver<'view>(
             (Some(finding), Some(authority)) => authority.matches(input, &finding),
             _ => false,
         };
-        if matches!(result.classification, Classification::Priced { .. }) && !quote_bound {
+        if matches!(
+            result.classification,
+            Classification::Priced { .. } | Classification::BelowThreshold { .. }
+        ) && !quote_bound
+        {
             result.classification = Classification::NotAssessed(NotAssessedReason::MissingRate);
         }
         let binding_valid = finding.is_some();
