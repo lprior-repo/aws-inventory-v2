@@ -503,6 +503,7 @@ pub fn classify_values(input: ClassificationInput) -> (u8, i128) {
         input.threshold,
     ),
 ))]
+#[cfg(inventory_verus)]
 pub fn classify(input: ClassificationInput) -> (u8, i128) {
     classify_values(input)
 }

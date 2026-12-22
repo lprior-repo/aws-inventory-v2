@@ -1,6 +1,6 @@
 use super::consumer::{
-    BoundRdsEvidence, CheckPriceQueries, SavingsProjectionError, SavingsProjectionInput,
-    project_savings_row,
+    BoundRdsEvidence, CheckPriceEvidence, CheckPriceQueries, SavingsProjectionError,
+    SavingsProjectionInput, project_savings_row,
 };
 use super::{CheckId, Classification, GenerationClass, NotAssessedReason};
 use crate::evidence::fact::{
@@ -11,6 +11,8 @@ use crate::evidence::view::{
     AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
 };
+use crate::ops::rds_cost::{RdsManagedDbEvidence, SupportWindow};
+use crate::ops::rds_lifecycle::EngineId;
 use crate::prices::p01::Currency;
 use crate::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use crate::prices::p07::{DatabaseEngine, Deployment, ManagedDbQuery};
@@ -144,21 +146,21 @@ pub(super) fn fixture_with_peer(
     run(&view, &safe, current, &index, queries)
 }
 
-pub(super) fn evidence(check: CheckId, finding: FindingView<'_>) -> BoundRdsEvidence {
-    BoundRdsEvidence::bind(
-        check,
-        finding,
-        super::RdsEvidence {
-            lookback_hours: Some(720),
-            observed_running_hours: Some(720),
-            extended_support_observed: check == CheckId::ExtendedSupportPremium,
-            generation_class: if check == CheckId::PreviousGenerationDelta {
-                GenerationClass::Previous
-            } else {
-                GenerationClass::Current
-            },
+fn caller_evidence(check: CheckId) -> super::RdsEvidence {
+    super::RdsEvidence {
+        lookback_hours: Some(720),
+        observed_running_hours: Some(720),
+        extended_support_observed: check == CheckId::ExtendedSupportPremium,
+        generation_class: if check == CheckId::PreviousGenerationDelta {
+            GenerationClass::Previous
+        } else {
+            GenerationClass::Current
         },
-    )
+    }
+}
+
+pub(super) fn evidence(check: CheckId, finding: FindingView<'_>) -> BoundRdsEvidence {
+    BoundRdsEvidence::bind(check, finding, caller_evidence(check))
 }
 
 pub(super) fn price_queries(
@@ -177,6 +179,46 @@ pub(super) fn price_queries(
     }
 }
 
+fn managed_evidence<'a>(
+    resource: &'a ResourceKey,
+    engine: &'a EngineId,
+    support: SupportWindow,
+    query: ManagedDbQuery<'a>,
+) -> RdsManagedDbEvidence<'a> {
+    RdsManagedDbEvidence {
+        resource,
+        engine,
+        cores: Some(query.cores),
+        multi_az: Some(query.deployment == Deployment::MultiAzInstance),
+        support: Some(support),
+        sku: Some(query.sku),
+        dimension_code: Some(query.dimension_code),
+        currency: query.currency,
+        at: query.at,
+    }
+}
+
+fn price_evidence<'a>(
+    resource: &'a ResourceKey,
+    engine: &'a EngineId,
+    support: SupportWindow,
+    queries: [ManagedDbQuery<'a>; 4],
+    check: CheckId,
+) -> CheckPriceEvidence<'a> {
+    let [base, premium, previous, current] = queries;
+    let adverse = match check {
+        CheckId::ExtendedSupportPremium => premium,
+        CheckId::PreviousGenerationDelta => previous,
+    };
+    CheckPriceEvidence {
+        base: (check == CheckId::ExtendedSupportPremium)
+            .then_some(managed_evidence(resource, engine, support, base)),
+        adverse: managed_evidence(resource, engine, support, adverse),
+        current: (check == CheckId::PreviousGenerationDelta)
+            .then_some(managed_evidence(resource, engine, support, current)),
+    }
+}
+
 #[test]
 fn live_price_projection_and_recovery() -> Result<(), Box<dyn std::error::Error>> {
     for check in [
@@ -184,14 +226,19 @@ fn live_price_projection_and_recovery() -> Result<(), Box<dyn std::error::Error>
         CheckId::PreviousGenerationDelta,
     ] {
         fixture(check, |view, safe, finding, index, queries| {
-            let caller_claim = evidence(check, finding);
+            let caller_claim = caller_evidence(check);
+            let engine = EngineId::parse("mysql")?;
+            let support = SupportWindow::new(
+                queries[0].support_start_seconds,
+                queries[0].support_end_seconds,
+            )?;
             let bound = BoundRdsEvidence::from_finding(
                 view,
                 check,
                 finding,
                 caller_claim,
                 index,
-                super::tests::price_evidence(check, queries),
+                price_evidence(finding.resource(), &engine, support, queries, check),
             )?;
             let outcome = project_savings_row(
                 view,

@@ -191,9 +191,9 @@ fn public_rds_intake_accepts_identity_bound_unpriced_findings() -> Result<(), Bo
         &key,
         Eligibility::Eligible,
         true,
-        b"rds",
+        SOURCE,
     )];
-    let links = [(&key, b"rds".as_slice())];
+    let links = [(&key, SOURCE)];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "rds-waste",
