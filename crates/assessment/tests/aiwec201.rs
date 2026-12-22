@@ -66,7 +66,10 @@ fn running() -> Ec2Evidence {
 }
 
 fn first<T>(items: &[T]) -> &T {
-    items.first().expect("expected one public assessment item")
+    match items.first() {
+        Some(item) => item,
+        None => panic!("expected one public assessment item"),
+    }
 }
 
 proptest! {
@@ -433,7 +436,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
     let stopped_item = items
         .iter()
         .find(|item| item.identity.resource_id == "i-stopped")
-        .expect("stopped assessment exists");
+        .unwrap_or_else(|| panic!("stopped assessment exists"));
     assert_eq!(
         stopped_item.check_id,
         "wec201.stopped_with_attached_charges"
@@ -460,7 +463,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
     let running_item = items
         .iter()
         .find(|item| item.identity.resource_id == "i-running")
-        .expect("running assessment exists");
+        .unwrap_or_else(|| panic!("running assessment exists"));
     assert_eq!(running_item.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(running_item.identity, identity("i-running"));
     assert_eq!(

@@ -106,22 +106,22 @@ verus! {
         )
     }
 
-    pub(crate) open spec fn low_peak_cpu_status_for_evidence_spec(
+    pub open spec fn low_peak_cpu_status_for_evidence_spec(
         ev: &Ec2Evidence,
         t: &Thresholds,
     ) -> i32 {
         flux_core::low_peak_cpu_status_spec(flux_core::LowPeakCpuInputs {
             running: ev.state == InstanceState::Running,
             cpu_present: ev.peak_cpu_percent.is_some(),
-            cpu: ev.peak_cpu_percent.unwrap_or_default(),
+            cpu: match ev.peak_cpu_percent { Some(value) => value, None => 0 },
             memory_present: ev.peak_memory_percent.is_some(),
-            memory: ev.peak_memory_percent.unwrap_or_default(),
+            memory: match ev.peak_memory_percent { Some(value) => value, None => 0 },
             window_present: ev.observation_window_hours.is_some(),
-            window: ev.observation_window_hours.unwrap_or_default(),
+            window: match ev.observation_window_hours { Some(value) => value, None => 0 },
             current_present: ev.current_instance_monthly.is_some(),
-            current: ev.current_instance_monthly.unwrap_or_default(),
+            current: match ev.current_instance_monthly { Some(value) => value, None => 0 },
             target_present: ev.target_instance_monthly.is_some(),
-            target: ev.target_instance_monthly.unwrap_or_default(),
+            target: match ev.target_instance_monthly { Some(value) => value, None => 0 },
             target_type_present: proven_target_type_spec(ev).is_some(),
             cpu_limit: t.peak_cpu_max_percent,
             memory_limit: t.memory_headroom_max_percent,
