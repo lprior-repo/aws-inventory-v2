@@ -379,6 +379,7 @@ fn put_section_named<'a>(
         .collect();
     let source_links: Vec<_> = unique_keys
         .iter()
+        .copied()
         .map(|key| (key, source_for_key(key)))
         .collect();
     let finding_resources: Vec<_> = findings
