@@ -1517,9 +1517,28 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     BillingPeriod::Monthly,
                 )
                 .map_err(|error| std::io::Error::other(format!("duplicate projection: {error:?}")))?;
+                let provider_result = projected.first().ok_or("missing projected assessment")?;
+                check_eq!(provider_result.check(), CheckId::EmptyEcsCapacityProvider);
+                check_eq!(provider_result.resource(), &key);
+                check_eq!(
+                    provider_result.evidence().map(|evidence| (
+                        evidence.kind,
+                        evidence.scope_observed,
+                        evidence.associated_clusters,
+                        evidence.running_tasks,
+                        evidence.provider_referenced,
+                    )),
+                    Some((
+                        SubjectKind::EcsCapacityProvider,
+                        Some(true),
+                        Some(i128::from(clusters)),
+                        Some(0),
+                        Some(false),
+                    ))
+                );
                 if projected.len() != 1
-                    || projected.first().ok_or("missing projected assessment")?.recommendation().amount().is_some()
-                    || projected.first().ok_or("missing projected assessment")?.classification()
+                    || provider_result.recommendation().amount().is_some()
+                    || provider_result.classification()
                         != Classification::Unpriced(UnpricedReason::NoDirectCharge)
                 {
                     return Err(std::io::Error::other(format!(
@@ -1563,6 +1582,54 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     )
                     .into());
                 }
+                let active_record = record(vec![
+                    (1, Value::Bool(true)),
+                    (2, Value::Int(clusters)),
+                    (3, Value::Int(0)),
+                    (4, Value::Bool(true)),
+                ])?;
+                let active = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    record: &active_record,
+                    ..first
+                };
+                if !matches!(
+                    inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                        &[active],
+                        "USD",
+                        BillingPeriod::Monthly,
+                    ),
+                    Err(SavingsBatchProjectionError::Projection(
+                        SavingsProjectionError::ClassificationDoesNotMatchCheck
+                    ))
+                ) {
+                    return Err(std::io::Error::other(
+                        "active provider evidence was not rejected by the consumer projection",
+                    )
+                    .into());
+                }
+                let provider_recovered =
+                    inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                        &[first],
+                        "USD",
+                        BillingPeriod::Monthly,
+                    )
+                    .map_err(|error| std::io::Error::other(format!("provider recovery projection: {error:?}")))?;
+                let recovered_result = provider_recovered.first().ok_or("missing provider recovery result")?;
+                check_eq!(recovered_result.check(), CheckId::EmptyEcsCapacityProvider);
+                check_eq!(recovered_result.resource(), &key);
+                check_eq!(
+                    recovered_result.classification(),
+                    Classification::Unpriced(UnpricedReason::NoDirectCharge)
+                );
+                let recovered_recommendations = inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(&provider_recovered)
+                    .map_err(|error| std::io::Error::other(format!("provider recovery CSV inputs: {error:?}")))?;
+                let recovered_csv = encode_savings_csv(&view, &safe, &recovered_recommendations)?;
+                if recovered_csv != expected {
+                    return Err(std::io::Error::other(format!(
+                        "provider recovery consumer output differed: {recovered_csv:?}"
+                    ))
+                    .into());
+                }
 
                 let ecr_key = ecr_key()?;
                 let bytes = image_gib
@@ -1602,9 +1669,30 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     BillingPeriod::Monthly,
                 )
                 .map_err(|error| std::io::Error::other(format!("ECR duplicate projection: {error:?}")))?;
+                let ecr_result = ecr_projected.first().ok_or("missing projected assessment")?;
+                check_eq!(ecr_result.check(), CheckId::UnreferencedEcrLayerBytes);
+                check_eq!(ecr_result.resource(), &ecr_key);
+                check_eq!(
+                    ecr_result.evidence().map(|evidence| (
+                        evidence.kind,
+                        evidence.scope_observed,
+                        evidence.unreferenced_bytes,
+                        evidence.unreferenced_age_ms,
+                        evidence.retention_governed,
+                        evidence.protected,
+                    )),
+                    Some((
+                        SubjectKind::EcrRepository,
+                        Some(true),
+                        Some(i128::from(bytes)),
+                        Some(LOOKBACK_MS),
+                        Some(false),
+                        Some(false),
+                    ))
+                );
                 if ecr_projected.len() != 1
-                    || ecr_projected.first().ok_or("missing projected assessment")?.recommendation().amount().is_some()
-                    || ecr_projected.first().ok_or("missing projected assessment")?.classification()
+                    || ecr_result.recommendation().amount().is_some()
+                    || ecr_result.classification()
                         != Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
                 {
                     return Err(std::io::Error::other(format!(
@@ -1632,6 +1720,82 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     return Err(std::io::Error::other(
                         "different ECR inventory evidence was not rejected as conflict",
                     )
+                    .into());
+                }
+                let ecr_adverse_record = record(vec![
+                    (1, Value::Bool(false)),
+                    (5, Value::Int(bytes)),
+                    (6, Value::Int(i64::try_from(LOOKBACK_MS)?)),
+                    (7, Value::Bool(false)),
+                    (8, Value::Bool(false)),
+                ])?;
+                let ecr_adverse_finding = finding_with_context(
+                    RULE_ECR,
+                    b"backend-images",
+                    AmountBasis::Absent,
+                    EvidenceContext::unknown_scope(Eligibility::Eligible),
+                )?;
+                let ecr_adverse_view = view_for(
+                    &ecr_adverse_finding,
+                    &ecr_key,
+                    b"aws.containers.scan",
+                    SectionStatus::Partial,
+                )?;
+                let ecr_adverse_finding_view = ecr_adverse_view.sections().first().ok_or("missing ECR adverse section")?
+                    .findings().first().copied().ok_or("missing ECR adverse finding")?;
+                let ecr_adverse = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
+                    resource: &ecr_key,
+                    record: &ecr_adverse_record,
+                    finding: ecr_adverse_finding_view,
+                    ..ecr_first
+                };
+                let adverse_results = inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                    &[ecr_adverse],
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .map_err(|error| std::io::Error::other(format!("ECR adverse projection: {error:?}")))?;
+                let adverse_result = adverse_results.first().ok_or("missing ECR adverse result")?;
+                check_eq!(adverse_result.check(), CheckId::UnreferencedEcrLayerBytes);
+                check_eq!(adverse_result.resource(), &ecr_key);
+                check_eq!(
+                    adverse_result.evidence().map(|evidence| evidence.scope_observed),
+                    Some(Some(false))
+                );
+                check_eq!(
+                    adverse_result.classification(),
+                    Classification::NotAssessed(NotAssessedReason::MissingScope)
+                );
+                let adverse_safe = safe_report(&ecr_adverse_view, true)?;
+                let adverse_recommendations = inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(&adverse_results)
+                    .map_err(|error| std::io::Error::other(format!("ECR adverse CSV inputs: {error:?}")))?;
+                let adverse_csv = encode_savings_csv(&ecr_adverse_view, &adverse_safe, &adverse_recommendations)?;
+                if adverse_csv != format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n") {
+                    return Err(std::io::Error::other(format!(
+                        "ECR adverse consumer output differed: {adverse_csv:?}"
+                    ))
+                    .into());
+                }
+                let ecr_recovered_results = inventory_assessment::waste::wcontainers07::savings_projection::project_unique_inventory_assessments(
+                    &[ecr_first],
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .map_err(|error| std::io::Error::other(format!("ECR recovery projection: {error:?}")))?;
+                let ecr_recovered_result = ecr_recovered_results.first().ok_or("missing ECR recovery result")?;
+                check_eq!(ecr_recovered_result.check(), CheckId::UnreferencedEcrLayerBytes);
+                check_eq!(ecr_recovered_result.resource(), &ecr_key);
+                check_eq!(
+                    ecr_recovered_result.classification(),
+                    Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+                );
+                let ecr_recovered_recommendations = inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(&ecr_recovered_results)
+                    .map_err(|error| std::io::Error::other(format!("ECR recovery CSV inputs: {error:?}")))?;
+                let ecr_recovered_csv = encode_savings_csv(&ecr_view, &safe_report(&ecr_view, true)?, &ecr_recovered_recommendations)?;
+                if ecr_recovered_csv != format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n") {
+                    return Err(std::io::Error::other(format!(
+                        "ECR recovery consumer output differed: {ecr_recovered_csv:?}"
+                    ))
                     .into());
                 }
                 let ecr_safe = safe_report(&ecr_view, true)?;

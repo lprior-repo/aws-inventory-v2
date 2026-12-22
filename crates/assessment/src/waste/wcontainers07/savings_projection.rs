@@ -30,11 +30,26 @@ pub struct InventorySavingsAssessment<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ProjectedSavingsAssessment<'a> {
+    check: CheckId,
+    resource: &'a ResourceKey,
+    evidence: Option<super::SubjectEvidence>,
     classification: Classification,
     recommendation: SavingsRecommendationInput<'a>,
 }
 
 impl<'a> ProjectedSavingsAssessment<'a> {
+    pub fn check(&self) -> CheckId {
+        self.check
+    }
+
+    pub fn resource(&self) -> &'a ResourceKey {
+        self.resource
+    }
+
+    pub fn evidence(&self) -> Option<super::SubjectEvidence> {
+        self.evidence
+    }
+
     pub fn classification(&self) -> Classification {
         self.classification
     }
@@ -124,6 +139,9 @@ pub fn project_unique_assessments<'a>(
             continue;
         }
         recommendations.push(ProjectedSavingsAssessment {
+            check: assessment.check,
+            resource: assessment.finding.resource(),
+            evidence: None,
             classification: assessment.classification,
             recommendation: project_savings_recommendation(
                 assessment.check,
@@ -184,6 +202,9 @@ pub fn project_unique_inventory_assessments<'a>(
             continue;
         }
         projected.push(ProjectedSavingsAssessment {
+            check: assessment.check,
+            resource: assessment.resource,
+            evidence: Some(evidence),
             classification,
             recommendation,
         });
