@@ -213,6 +213,8 @@ pub open spec fn classify(
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                         } else if policy.recommended_retention_days < 0 {
                             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                        } else if ev.storage_gib == 0 {
+                            Classification::NotEligible
                         } else {
                             Classification::NotAssessed(NotAssessedReason::AvoidableStorageNotProven)
                         }

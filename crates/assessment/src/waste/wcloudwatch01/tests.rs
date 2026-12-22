@@ -590,6 +590,17 @@ fn infinite_retention_hygiene_is_not_a_savings_assessment() {
 }
 
 #[test]
+fn zero_storage_infinite_retention_is_not_eligible() {
+    let c = classify(
+        CheckId::InfiniteLogRetention,
+        group_unlocked(None, Some(5), 0),
+        policy(),
+        quote_rates(),
+    );
+    assert_eq!(c, Classification::NotEligible);
+}
+
+#[test]
 fn stale_priced_when_inactive_beyond_lookback() {
     let c = classify(
         CheckId::StaleBilledStorage,

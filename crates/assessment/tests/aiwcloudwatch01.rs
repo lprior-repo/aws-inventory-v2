@@ -350,14 +350,22 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() -> Result<(), Stri
     if consumer.len() != CHECK_TABLE_LEN {
         return Err("consumer projection has unexpected check count".to_owned());
     }
-    assert_eq!(
-        test_nth(&consumer, 0)?.outcome(),
-        test_nth(&accepted, 0)?.outcome()
-    );
-    assert_eq!(
-        test_nth(&consumer, 1)?.outcome(),
-        test_nth(&accepted, 1)?.outcome()
-    );
+    if test_nth(&consumer, 0)?.subject() != subject
+        || test_nth(&consumer, 0)?.check() != CheckId::InfiniteLogRetention
+        || test_nth(&consumer, 0)?.evidence() != evidence
+        || test_nth(&consumer, 0)?.evidence_period() != FIXTURE_PERIOD
+        || test_nth(&consumer, 0)?.outcome() != test_nth(&accepted, 0)?.outcome()
+        || test_nth(&consumer, 1)?.subject() != subject
+        || test_nth(&consumer, 1)?.check() != CheckId::StaleBilledStorage
+        || test_nth(&consumer, 1)?.evidence() != evidence
+        || test_nth(&consumer, 1)?.evidence_period() != FIXTURE_PERIOD
+        || test_nth(&consumer, 1)?.outcome() != test_nth(&accepted, 1)?.outcome()
+    {
+        return Err(
+            "consumer projection identity or outcome differs from accepted regional result"
+                .to_owned(),
+        );
+    }
 
     let missing_observation = group(Some(365), None, 4_000);
     let adverse_rows = [RegionalLogGroupEvidence {
@@ -380,6 +388,22 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() -> Result<(), Stri
         ))
     );
     assert_no_priced_regional(&adverse)?;
+    let adverse_consumer = consumer_projection(&[(subject, missing_observation)], resolved_rates)?;
+    if adverse_consumer.len() != CHECK_TABLE_LEN
+        || test_nth(&adverse_consumer, 1)?.subject() != subject
+        || test_nth(&adverse_consumer, 1)?.check() != CheckId::StaleBilledStorage
+        || test_nth(&adverse_consumer, 1)?.evidence() != missing_observation
+        || test_nth(&adverse_consumer, 1)?.evidence_period() != FIXTURE_PERIOD
+        || test_nth(&adverse_consumer, 1)?.outcome()
+            != SavingsOutcome::Unpriced(Classification::NotAssessed(
+                inventory_assessment::waste::wcloudwatch01::NotAssessedReason::MissingObservation,
+            ))
+    {
+        return Err(
+            "consumer projection did not preserve missing-observation result identity".to_owned(),
+        );
+    }
+    assert_no_priced(&adverse_consumer)?;
 
     let active_rows = [RegionalLogGroupEvidence {
         subject,
@@ -392,6 +416,19 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() -> Result<(), Stri
         return Err("active log group was incorrectly marked stale".to_owned());
     }
     assert_no_priced_regional(&active)?;
+    let active_evidence = group(Some(365), Some(90), 4_000);
+    let active_consumer = consumer_projection(&[(subject, active_evidence)], resolved_rates)?;
+    if active_consumer.len() != CHECK_TABLE_LEN
+        || test_nth(&active_consumer, 1)?.subject() != subject
+        || test_nth(&active_consumer, 1)?.check() != CheckId::StaleBilledStorage
+        || test_nth(&active_consumer, 1)?.evidence() != active_evidence
+        || test_nth(&active_consumer, 1)?.evidence_period() != FIXTURE_PERIOD
+        || test_nth(&active_consumer, 1)?.outcome()
+            != SavingsOutcome::Unpriced(Classification::NotEligible)
+    {
+        return Err("consumer projection did not preserve active-group result identity".to_owned());
+    }
+    assert_no_priced(&active_consumer)?;
 
     let recovered = combined_projection(&rows, &index, &region, Currency::USD)
         .require("recovered stale-storage quote")?;

@@ -309,8 +309,15 @@ proof fn infinite_retention_isolated()
             policy_default(),
             rates_all(),
         ) == Classification::NotEligible,
+        classify(
+            CheckId::InfiniteLogRetention,
+            log_group_spec(None, Some(5), 0, false, 7),
+            policy_default(),
+            rates_all(),
+        ) == Classification::NotEligible,
 {
     let ev = log_group_spec(None, Some(5), 100, false, 7);
+    let zero_storage = log_group_spec(None, Some(5), 0, false, 7);
     let rates = LogRates { storage_per_gib_month: Some(20_000_000_000), storage_rate_period: 7 };
     let policy = CloudWatchPolicy {
         retention_flag_threshold: 100,
@@ -320,6 +327,8 @@ proof fn infinite_retention_isolated()
     };
     assert(classify(CheckId::InfiniteLogRetention, ev, policy, rates)
         == Classification::NotAssessed(NotAssessedReason::AvoidableStorageNotProven));
+    assert(classify(CheckId::InfiniteLogRetention, zero_storage, policy, rates)
+        == Classification::NotEligible);
     assert(classify(CheckId::StaleBilledStorage, ev, policy, rates) == Classification::NotEligible);
     assert(assessment_link(11, CheckId::InfiniteLogRetention, ev, policy, rates).subject_id == 11);
     assert(assessment_link(11, CheckId::InfiniteLogRetention, ev, policy, rates).check
