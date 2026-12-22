@@ -92,7 +92,7 @@ pub fn current_complete_nonempty_interval_is_required(
     complete && end == 0 && start > end
 }
 
-#[flux::sig(fn(scope_complete: bool, protected: bool, retention_days: i128) -> wcontainers04::ContainerEvidence{v: v.kind == 1 && v.scope_complete == scope_complete && v.protected == protected && v.retention_days == retention_days && v.last_task_observed && v.last_task_days_ago == Some(200) && v.tasks_observed && v.running_tasks == Some(0) && v.interval_observed && v.observation_interval == Some(wcontainers04::ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true })})]
+#[flux::sig(fn(scope_complete: bool, protected: bool, retention_days: i128) -> wcontainers04::ContainerEvidence{v: v.kind == 1 && v.scope_complete == scope_complete && v.protected == protected && v.retention_days == retention_days && v.last_task_observed && v.last_task_days == 200 && v.tasks_observed && v.running_task_count == 0 && v.interval_observed && v.interval_start == 365 && v.interval_end == 0 && v.interval_complete})]
 fn idle_profile_evidence(
     scope_complete: bool,
     protected: bool,

@@ -694,6 +694,7 @@ fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<
 fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation {
     Observation {
         check: CheckId::ExtendedSupportPremium,
+
         identity: ContainerResourceIdentity {
             account_id,
             region: REGION.to_owned(),
@@ -712,7 +713,18 @@ fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             retention_days: 0,
             observation_interval: Some(
                 inventory_assessment::waste::wcontainers04::ObservationInterval {
-                    start_days_ago: 365,
+                    start_days_ago: hours.map_or(365, |value| {
+                        if value > 0 {
+                            value
+                                .checked_sub(1i128)
+                                .and_then(|hours| hours.checked_div(24i128))
+                                .and_then(|days| days.checked_add(1i128))
+                                .unwrap_or(365)
+                                .max(365)
+                        } else {
+                            365
+                        }
+                    }),
                     end_days_ago: 0,
                     complete: true,
                 },
@@ -915,6 +927,43 @@ fn assert_valid_rejected_recovery(
 }
 
 #[test]
+fn zero_support_hours_remains_known_zero_through_public_report_boundary()
+-> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let observation = cluster_observation(Some(0), *b"123456789012");
+    let report = assess_checked(std::slice::from_ref(&observation))?;
+    let item = report.items.first().ok_or("zero-hour assessment missing")?;
+    ensure_eq!(
+        item.classification,
+        Classification::BelowThreshold {
+            monthly_cost_usd_scaled: 0
+        }
+    );
+    ensure_eq!(report.total_savings, 0);
+    ensure_eq!(
+        current_csv(item, &index)?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.00,USD,monthly,known\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn negative_support_hours_remain_an_invalid_quantity() -> Result<(), Box<dyn Error>> {
+    let observation = cluster_observation(Some(-1), *b"123456789012");
+    let report = assess_checked(std::slice::from_ref(&observation))?;
+    let item = report
+        .items
+        .first()
+        .ok_or("negative-hour assessment missing")?;
+    ensure_eq!(
+        item.classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    ensure_eq!(report.total_savings, 0);
+    Ok(())
+}
+
+#[test]
 fn cluster_valid_rejected_recovery_through_report_boundary() -> Result<(), Box<dyn Error>> {
     assert_valid_rejected_recovery(
         cluster_observation(Some(200), *b"123456789012"),
@@ -1002,20 +1051,6 @@ fn cluster_missing_or_stale_interval_is_unknown_then_recovers_through_report_bou
             },
             ..valid.clone()
         },
-        Observation {
-            evidence: ContainerEvidence {
-                extended_support_hours: Some(0),
-                ..valid.evidence
-            },
-            ..valid.clone()
-        },
-        Observation {
-            evidence: ContainerEvidence {
-                extended_support_hours: Some(-1),
-                ..valid.evidence
-            },
-            ..valid.clone()
-        },
     ] {
         assert_valid_rejected_recovery(
             valid.clone(),
@@ -1025,6 +1060,16 @@ fn cluster_missing_or_stale_interval_is_unknown_then_recovers_through_report_bou
             NotAssessedReason::MissingObservation,
         )?;
     }
+    let invalid_quantity = assess_checked(&[cluster_observation(Some(-1), *b"123456789012")])?;
+    ensure_eq!(invalid_quantity.items.len(), 1);
+    ensure_eq!(
+        invalid_quantity
+            .items
+            .first()
+            .ok_or("invalid quantity item missing")?
+            .classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
     Ok(())
 }
 
@@ -1121,26 +1166,31 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
     for invalid in invalid {
         let recovered = assess_checked(std::slice::from_ref(&valid))?;
         ensure_eq!(recovered.items.len(), 1);
-        ensure_eq!(
-            recovered.items[0].classification,
-            Classification::HygieneOnly
-        );
+        let recovered_item = recovered
+            .items
+            .first()
+            .ok_or("recovered interval item missing")?;
+        ensure_eq!(recovered_item.classification, Classification::HygieneOnly);
         ensure_eq!(recovered.total_savings, 0);
 
         let unknown = assess_checked(std::slice::from_ref(&invalid))?;
         ensure_eq!(unknown.items.len(), 1);
+        let unknown_item = unknown
+            .items
+            .first()
+            .ok_or("unknown interval item missing")?;
         ensure_eq!(
-            unknown.items[0].classification,
+            unknown_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         ensure_eq!(
-            unknown.items[0].remediation,
+            unknown_item.remediation,
             "unknown: required observation interval is missing, stale, incomplete, or insufficient"
         );
         ensure_eq!(unknown.total_savings, 0);
-        let (finding, amount) = current_finding(&unknown.items[0], &index)?;
+        let (finding, amount) = current_finding(unknown_item, &index)?;
         ensure!(amount.is_none());
-        let key = resource_key(&unknown.items[0])?;
+        let key = resource_key(unknown_item)?;
         let view = current_view(&finding, &key)?;
         ensure_eq!(
             view.findings()
@@ -1150,15 +1200,16 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
             AmountBasis::Absent
         );
         ensure_eq!(
-            current_csv(&unknown.items[0], &index)?,
+            current_csv(unknown_item, &index)?,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
 
         let final_valid = assess_checked(std::slice::from_ref(&valid))?;
-        ensure_eq!(
-            final_valid.items[0].classification,
-            Classification::HygieneOnly
-        );
+        let final_valid_item = final_valid
+            .items
+            .first()
+            .ok_or("final interval item missing")?;
+        ensure_eq!(final_valid_item.classification, Classification::HygieneOnly);
         ensure_eq!(final_valid.total_savings, 0);
     }
     Ok(())
