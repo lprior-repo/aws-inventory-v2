@@ -1057,7 +1057,17 @@ pub fn assess_with_price_index(
         return Err(NotAssessedReason::MissingRate);
     }
     let rates = ContainerRates::from_price_index(index, extended_support);
-    assess_with_rate_source(observations, |_| rates)
+    assess_with_rate_source(observations, |observation| {
+        if observation.check == CheckId::ExtendedSupportPremium
+            && observation.identity.region != extended_support.region.as_str()
+        {
+            ContainerRates {
+                extended_support_premium_usd_scaled_per_hour: None,
+            }
+        } else {
+            rates
+        }
+    })
 }
 
 fn same_assessment_identity(left: &AssessmentItem, right: &Observation) -> bool {

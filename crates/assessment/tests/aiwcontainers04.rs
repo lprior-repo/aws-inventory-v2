@@ -1254,6 +1254,64 @@ fn fractional_hourly_price_is_preserved_through_report_and_csv() -> Result<(), B
 }
 
 #[test]
+fn indexed_premium_rate_is_bound_to_each_observation_region() -> Result<(), Box<dyn Error>> {
+    let (index, _) = fixture_price_index()?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let query = QueryFixture::new()?;
+    let mut west = cluster_observation(Some(200), *b"123456789012");
+    west.identity.region = "us-west-2".to_owned();
+
+    let rejected = assess_with_price_index(
+        std::slice::from_ref(&west),
+        &index,
+        query.extended_support_query(at),
+    )
+    .map_err(|reason| format!("regional mismatch assessment failed: {reason:?}"))?;
+    ensure_eq!(rejected.items.len(), 1);
+    ensure_eq!(rejected.items[0].identity.region, "us-west-2");
+    ensure_eq!(
+        rejected.items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    ensure_eq!(rejected.total_savings, 0);
+
+    let mut east = cluster_observation(Some(200), *b"123456789012");
+    east.identity.resource_id = "production-cluster-east".to_owned();
+    let mut west_mixed = west.clone();
+    west_mixed.identity.resource_id = "production-cluster-west".to_owned();
+    let mixed = assess_with_price_index(
+        &[east, west_mixed],
+        &index,
+        query.extended_support_query(at),
+    )
+    .map_err(|reason| format!("mixed-region assessment failed: {reason:?}"))?;
+    ensure_eq!(mixed.items.len(), 2);
+    ensure_eq!(
+        mixed.items[0].classification,
+        Classification::Priced {
+            monthly_savings_usd_scaled: 1_000_000_000_000
+        }
+    );
+    ensure_eq!(
+        mixed.items[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    ensure_eq!(mixed.total_savings, 1_000_000_000_000);
+
+    let recovered =
+        assess_index_checked(&[cluster_observation(Some(200), *b"123456789012")], &index)?;
+    ensure_eq!(recovered.items.len(), 1);
+    ensure_eq!(
+        recovered.items[0].classification,
+        Classification::Priced {
+            monthly_savings_usd_scaled: 1_000_000_000_000
+        }
+    );
+    ensure_eq!(recovered.total_savings, 1_000_000_000_000);
+    Ok(())
+}
+
+#[test]
 fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<dyn Error>> {
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
     let fixture = QueryFixture::new()?;
