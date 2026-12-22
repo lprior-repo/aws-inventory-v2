@@ -1030,8 +1030,27 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         false,
         source,
     )];
+    let priced_prior_envelope = inventory_assessment::evidence::fact::Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: 9_500_000,
+        },
+    )?;
+    let priced_prior = Finding::new(
+        accepted_result.assessment().id.as_bytes(),
+        RULE_VERSION,
+        resource.id.as_str().as_bytes(),
+        source,
+        period_reference(accepted_period)?,
+        accepted_period,
+        priced_prior_envelope,
+    )?;
     let mut builder = ViewBuilder::new();
-    let accepted_findings = [accepted_result.finding()];
+    let accepted_findings = [&priced_prior];
     let accepted_bindings = [FindingResourceBinding::new(
         &accepted_findings[0],
         &resource,
@@ -1132,9 +1151,17 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
             .and_then(serde_json::Value::as_str),
         Some(accepted.assessment().id)
     );
-    assert_eq!(accepted_rows[0].amount_basis(), Some("none"));
+    assert_eq!(accepted_rows[0].amount_basis(), Some("gross"));
+    assert_eq!(accepted_rows[0].amount_micros(), Some(9_500_000));
+    let current_rows: Vec<_> = safe
+        .findings()
+        .filter(|row| row.period() == Some(accepted_period + 1) && row.resource_matches(&resource))
+        .collect();
+    assert_eq!(current_rows.len(), 1);
+    assert_eq!(current_rows[0].amount_basis(), Some("none"));
+    assert_eq!(current_rows[0].amount_micros(), None);
     assert_eq!(
-        accepted_rows[0]
+        current_rows[0]
             .rule_id()
             .and_then(serde_json::Value::as_str),
         Some("ws302.stale_noncurrent_versions")

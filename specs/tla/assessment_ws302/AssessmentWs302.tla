@@ -233,16 +233,10 @@ Evaluate ==
        IN /\ public_result' = result
             /\ consumer_result' = (IF result.classification = "not-eligible"
                 THEN NoResult
-                ELSE IF (Calls[call].check = MarkerRuleId
-                         /\ (MarkerStatusMissing(Calls[call])
-                             \/ Calls[call].count = Missing
-                             \/ Calls[call].qualified_count = Missing
-                             \/ Calls[call].lifecycle_enabled = LifecycleMissing))
-                    THEN NoResult
-                    ELSE result)
+                ELSE result)
             /\ consumer_status' = (IF result.classification = "not-eligible"
                 THEN "rejected"
-                ELSE IF (Calls[call].check = MarkerRuleId
+                    ELSE IF (Calls[call].check = MarkerRuleId
                          /\ (MarkerStatusMissing(Calls[call])
                              \/ Calls[call].count = Missing
                              \/ Calls[call].qualified_count = Missing
@@ -438,21 +432,24 @@ ConsumerBoundaryMatchesPublic ==
                        \/ public_result.evidence.count = Missing
                        \/ public_result.evidence.qualified_count = Missing
                        \/ public_result.evidence.lifecycle_enabled = LifecycleMissing))
-              THEN /\ consumer_result = NoResult
+              THEN /\ consumer_result = public_result
                    /\ consumer_status = "unknown"
               ELSE /\ consumer_result = public_result
                    /\ consumer_status = "matched"
     /\ publication = <<>>
     /\ (consumer_status = "rejected" => consumer_result = NoResult)
     /\ (consumer_status = "rejected" => publication = <<>>)
-    /\ (consumer_status = "unknown" => consumer_result = NoResult)
+    /\ (consumer_status = "unknown" => consumer_result = public_result)
     /\ (consumer_status = "unknown" => publication = <<>>)
     /\ (Scenario = "edge" /\ phase = "done" => consumer_status = "rejected")
     /\ (Scenario = "failure" /\ phase = "done" => consumer_status = "unknown")
 
-ConsumerUnknownClearsPrior ==
+ConsumerUnknownPreservesCurrentFinding ==
     /\ (consumer_status = "unknown" => Len(history) >= 2)
-    /\ (consumer_status = "unknown" => consumer_result = NoResult)
+    /\ (consumer_status = "unknown" => consumer_result = public_result)
+    /\ (consumer_status = "unknown" => consumer_result = history[Len(history)])
+    /\ (consumer_status = "unknown" => consumer_result.classification = "not-assessed")
+    /\ (consumer_status = "unknown" => consumer_result.savings = NoPrice)
     /\ (consumer_status = "unknown" => publication = <<>>)
     /\ (IF consumer_status = "unknown" /\ Scenario = "failure"
         THEN history[Len(history)].classification = "not-assessed"
@@ -536,7 +533,7 @@ FailureWitness ==
         /\ history[6].evidence.markers_current = LifecycleMissing
         /\ history[6].evidence.no_remaining_versions = "true"
         /\ history[6].savings = NoPrice
-        /\ consumer_result = NoResult
+        /\ consumer_result = Result(MissingCurrentStatus)
         /\ consumer_status = "unknown"
         /\ publication = <<>>
     ELSE TRUE

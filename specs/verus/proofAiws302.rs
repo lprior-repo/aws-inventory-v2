@@ -799,7 +799,7 @@ fn witness_policy_rows_are_distinct_and_complete() {
     assert(markers.eligible_kind@ == "s3.bucket.versioning_enabled"@);
 }
 
-fn witness_marker_lifecycle_has_no_day_lookback() {
+fn witness_marker_classifier_uses_supplied_evidence_only() {
     let qualifying = with_marker_conditions(
         ev_with_qualified_markers(
             VersioningState::Enabled,
@@ -814,28 +814,11 @@ fn witness_marker_lifecycle_has_no_day_lookback() {
         Some(true),
         Some(true),
     );
-    let result = assess(CheckId::ExpiredDeleteMarkers, qualifying, rates_all());
-    proof! {
-        reveal(check_id_spec);
-        reveal(policy_for_spec);
-        reveal(assess_spec);
-        reveal(classify_spec);
-        reveal(marker_quantities_valid);
-        reveal(guidance);
-        assert(result.outcome == AssessmentOutcome::Unpriced(
-            UnpricedReason::NotAssessed(NotAssessedReason::MissingMarkerRate)
-        )) by {
-            reveal(assess_spec);
-            reveal(classify_spec);
-        }
-        assert(result.id@ == check_id_spec(CheckId::ExpiredDeleteMarkers)@) by {
-            reveal(assess_spec);
-            reveal(check_id_spec);
-        }
-        assert(result.evidence == qualifying) by {
-            reveal(assess_spec);
-        }
-    }
+    assert_classification!(
+        CheckId::ExpiredDeleteMarkers,
+        qualifying,
+        Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
+    );
 }
 
 fn witness_stale_price_requires_catalog_resolution() {

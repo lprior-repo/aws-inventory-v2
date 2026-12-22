@@ -516,6 +516,8 @@ pub open spec fn marker_evidence_eligible(ev: BucketEvidence, minimum: i128) -> 
     ev.expired_delete_marker_lifecycle_enabled == Some(true)
         && ev.expired_markers_are_current == Some(true)
         && ev.no_remaining_object_versions == Some(true)
+        && opt_nonneg(ev.expired_delete_marker_count)
+        && opt_nonneg(ev.individually_qualified_expired_delete_marker_count)
         && match (ev.expired_delete_marker_count, ev.individually_qualified_expired_delete_marker_count) {
             (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
             _ => false,
@@ -764,25 +766,30 @@ pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool 
     let lifecycle = ev.expired_delete_marker_lifecycle_enabled == Some(true);
     let current = ev.expired_markers_are_current == Some(true);
     let no_remaining = ev.no_remaining_object_versions == Some(true);
-    let count_qualified = match (
-        ev.expired_delete_marker_count,
-        ev.individually_qualified_expired_delete_marker_count,
-    ) {
-        (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
-        _ => false,
-    };
-    let result = lifecycle && current && no_remaining && count_qualified;
-    proof! {
-        assert(lifecycle == (ev.expired_delete_marker_lifecycle_enabled == Some(true)));
-        assert(current == (ev.expired_markers_are_current == Some(true)));
-        assert(no_remaining == (ev.no_remaining_object_versions == Some(true)));
-        assert(count_qualified == match (
+    let counts_nonnegative = opt_nonneg_exec(ev.expired_delete_marker_count)
+        && opt_nonneg_exec(ev.individually_qualified_expired_delete_marker_count);
+    let count_qualified = counts_nonnegative
+        && match (
             ev.expired_delete_marker_count,
             ev.individually_qualified_expired_delete_marker_count,
         ) {
             (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
             _ => false,
-        });
+        };
+    let result = lifecycle && current && no_remaining && count_qualified;
+    proof! {
+        assert(lifecycle == (ev.expired_delete_marker_lifecycle_enabled == Some(true)));
+        assert(current == (ev.expired_markers_are_current == Some(true)));
+        assert(no_remaining == (ev.no_remaining_object_versions == Some(true)));
+        assert(counts_nonnegative == (opt_nonneg(ev.expired_delete_marker_count)
+            && opt_nonneg(ev.individually_qualified_expired_delete_marker_count)));
+        assert(count_qualified == (counts_nonnegative && match (
+            ev.expired_delete_marker_count,
+            ev.individually_qualified_expired_delete_marker_count,
+        ) {
+            (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
+            _ => false,
+        }));
         reveal(marker_evidence_eligible);
         assert(result == marker_evidence_eligible(ev, minimum));
     }
