@@ -69,11 +69,11 @@ exec fn witness_cluster_priced() {
     }
     let result = classify(
         CheckId::ExtendedSupportPremium,
-        cluster_evidence(Some(45), Some(100), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        cluster_evidence(Some(45), Some(200), false, 0),
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
-    assert(result == Classification::Priced { monthly_savings: 200 });
+    assert(result == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
 }
 
 exec fn witness_profile_hygiene_only() {
@@ -85,8 +85,8 @@ exec fn witness_profile_hygiene_only() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: None },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: None },
     );
     assert(result == Classification::HygieneOnly);
 }
@@ -97,11 +97,11 @@ exec fn witness_missing_rate_not_assessed() {
         reveal(protection_spec);
         reveal(priced_spec);
     }
-    let rates = ContainerRates { extended_support_premium_per_hour: None };
+    let rates = ContainerRates { extended_support_premium_usd_scaled_per_hour: None };
     let result = classify(
         CheckId::ExtendedSupportPremium,
-        cluster_evidence(Some(45), Some(100), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
+        cluster_evidence(Some(45), Some(200), false, 0),
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
         rates,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
@@ -116,8 +116,8 @@ exec fn witness_missing_quantity_not_assessed() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), None, false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
 }
@@ -129,8 +129,8 @@ exec fn witness_wrong_kind_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(result == Classification::NotEligible);
 }
@@ -143,8 +143,8 @@ exec fn witness_profile_scope_missing_then_recovered() {
     }
     let missing = profile_evidence(Some(200), Some(0), false, false, 0);
     let recovered = profile_evidence(Some(200), Some(0), true, false, 0);
-    let policy = ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 };
-    let rates = ContainerRates { extended_support_premium_per_hour: None };
+    let policy = ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 };
+    let rates = ContainerRates { extended_support_premium_usd_scaled_per_hour: None };
     let missing_result = classify(CheckId::IdleFargateProfile, missing, policy, rates);
     let recovered_result = classify(CheckId::IdleFargateProfile, recovered, policy, rates);
     assert(missing_result == Classification::NotAssessed(
@@ -160,8 +160,8 @@ exec fn witness_active_profile_not_eligible() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(1), true, false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: None },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: None },
     );
     assert(result == Classification::NotEligible);
 }
@@ -175,19 +175,19 @@ exec fn witness_profile_hygiene_needs_no_billing_inputs() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: None },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: None },
     );
     assert(result == Classification::HygieneOnly);
 }
 
 exec fn witness_threshold_boundary() {
-    let at_threshold = threshold_classification(100i128, 100i128);
-    let below_threshold = threshold_classification(99i128, 100i128);
-    let above_threshold = threshold_classification(101i128, 100i128);
-    assert(at_threshold == Classification::Priced { monthly_savings: 100 });
-    assert(below_threshold == Classification::BelowThreshold { monthly_cost: 99 });
-    assert(above_threshold == Classification::Priced { monthly_savings: 101 });
+    let at_threshold = threshold_classification(1_000_000_000_000i128, 1_000_000_000_000i128);
+    let below_threshold = threshold_classification(995_000_000_000i128, 1_000_000_000_000i128);
+    let above_threshold = threshold_classification(1_005_000_000_000i128, 1_000_000_000_000i128);
+    assert(at_threshold == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
+    assert(below_threshold == Classification::BelowThreshold { monthly_cost_usd_scaled: 995_000_000_000 });
+    assert(above_threshold == Classification::Priced { monthly_savings_usd_scaled: 1_005_000_000_000 });
 }
 
 exec fn witness_low_cost_uses_below_threshold_outcome() {
@@ -198,19 +198,19 @@ exec fn witness_low_cost_uses_below_threshold_outcome() {
     }
     let result = classify(
         CheckId::ExtendedSupportPremium,
-        cluster_evidence(Some(45), Some(20), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        cluster_evidence(Some(45), Some(198), false, 0),
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
-    assert(result == Classification::BelowThreshold { monthly_cost: 40 });
+    assert(result == Classification::BelowThreshold { monthly_cost_usd_scaled: 990_000_000_000 });
 }
 
 exec fn witness_threshold_either_side_symbolic(cost: i128, threshold: i128) {
     let result = threshold_classification(cost, threshold);
     assert(match result {
-        Classification::Priced { monthly_savings } => monthly_savings == cost && cost > 0 && cost
+        Classification::Priced { monthly_savings_usd_scaled } => monthly_savings_usd_scaled == cost && cost > 0 && cost
             >= threshold,
-        Classification::BelowThreshold { monthly_cost: c } => c == cost && (cost <= 0 || cost
+        Classification::BelowThreshold { monthly_cost_usd_scaled: c } => c == cost && (cost <= 0 || cost
             < threshold),
         _ => false,
     });
@@ -225,15 +225,15 @@ exec fn witness_protection_blocks_pricing() {
     }
     let cluster = classify(
         CheckId::ExtendedSupportPremium,
-        cluster_evidence(Some(45), Some(100), true, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        cluster_evidence(Some(45), Some(200), true, 0),
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     let profile = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 7),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(cluster == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
     assert(profile == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
@@ -246,8 +246,8 @@ exec fn witness_inside_standard_support_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(0), Some(100), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(result == Classification::NotEligible);
 }
@@ -261,15 +261,15 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(-3i128), Some(-1i128), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(result == Classification::NotEligible);
     let expired_with_invalid_quantity = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(-1i128), false, 0),
-        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
-        ContainerRates { extended_support_premium_per_hour: Some(2) },
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(expired_with_invalid_quantity == Classification::NotAssessed(
         NotAssessedReason::InvalidQuantity,
@@ -278,9 +278,9 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
 
 exec fn witness_non_positive_threshold_no_claim() {
     let result = threshold_classification(0i128, -10i128);
-    assert(result == Classification::BelowThreshold { monthly_cost: 0 });
+    assert(result == Classification::BelowThreshold { monthly_cost_usd_scaled: 0 });
     let negative_cost = threshold_classification(-5i128, -10i128);
-    assert(negative_cost == Classification::BelowThreshold { monthly_cost: -5i128 });
+    assert(negative_cost == Classification::BelowThreshold { monthly_cost_usd_scaled: -5i128 });
 }
 
 exec fn main() {

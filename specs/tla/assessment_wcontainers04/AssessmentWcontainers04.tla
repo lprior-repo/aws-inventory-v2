@@ -17,12 +17,14 @@ Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "hygiene-only"}
 PriceItems == {"eks-premium"}
 MissingRate == -1
-RateDomain == {MissingRate, 2}
+RateDomain == {MissingRate, HalfDollarRate}
 
 
 MissingQty == -1
 
-Threshold == 100
+USDScaledPerDollar == 10_000_000_000
+HalfDollarRate == USDScaledPerDollar / 2
+Threshold == 100 * USDScaledPerDollar
 LookbackDays == 30
 
 EligibleKind(check) == IF check = "extended-support-premium" THEN "eks-cluster" ELSE "fargate-profile"
@@ -37,20 +39,20 @@ ProfileEvid(days, tasks, scope) ==
      protected |-> FALSE, retention |-> 0]
 
 PriceIndex(eksPremium) == [item \in PriceItems |-> eksPremium]
-FullRates == PriceIndex(2)
+FullRates == PriceIndex(HalfDollarRate)
 
 Input(check, evid, rates, account, subject) ==
     [check |-> check, evid |-> evid, rates |-> rates, threshold |-> Threshold,
      account |-> account, subject |-> subject, unitValid |-> TRUE, currencyValid |-> TRUE,
-     tierValid |-> TRUE, wholeDollar |-> TRUE]
+     tierValid |-> TRUE]
 
-ClusterInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
+ClusterInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), FullRates,
                       "123456789012", 1)
 
 
 NoQtyInput == Input("extended-support-premium", ClusterEvid(45, MissingQty, 0), FullRates,
                     "123456789012", 1)
-NoRateInput == Input("extended-support-premium", ClusterEvid(45, 100, 0), PriceIndex(MissingRate),
+NoRateInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), PriceIndex(MissingRate),
                      "123456789012", 1)
 NoProfileRateInput == Input("idle-fargate-profile", ProfileEvid(200, 0, TRUE), PriceIndex(MissingRate),
                             "123456789012", 2)
@@ -58,7 +60,7 @@ NoProfileScopeInput == Input("idle-fargate-profile", ProfileEvid(200, 0, FALSE),
                              "123456789012", 2)
 ActiveProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 1, TRUE), FullRates,
                             "123456789012", 2)
-BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 50, 0), FullRates,
+BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), FullRates,
                        "123456789012", 1)
 InsideSupportInput == Input("extended-support-premium", ClusterEvid(0, 100, 0), FullRates,
                             "123456789012", 1)
@@ -72,12 +74,10 @@ InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 
                                "123456789012", 1) EXCEPT !.currencyValid = FALSE]
 InvalidTierInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                            "123456789012", 1) EXCEPT !.tierValid = FALSE]
-InvalidFractionInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
-                               "123456789012", 1) EXCEPT !.wholeDollar = FALSE]
-MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, InvalidFractionInput}
+MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
-              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, InvalidFractionInput}
+              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 
 
 
@@ -137,7 +137,7 @@ Classify(input) ==
     ELSE IF QuantityMissing(input)
          THEN "not-assessed"
     ELSE IF RateMissing(input) \/ Rate(input) <= 0 \/ ~input.unitValid \/ ~input.currencyValid
-              \/ ~input.tierValid \/ ~input.wholeDollar
+              \/ ~input.tierValid
          THEN "not-assessed"
     ELSE IF Delta(input) >= input.threshold
          THEN "priced"
@@ -183,7 +183,7 @@ Calls ==
       [] Scenario = "premium-wrong-unit" -> <<InvalidUnitInput>>
       [] Scenario = "premium-wrong-currency" -> <<InvalidCurrencyInput>>
       [] Scenario = "premium-wrong-tier" -> <<InvalidTierInput>>
-      [] Scenario = "premium-fractional-dollar" -> <<InvalidFractionInput>>
+      [] Scenario = "premium-fractional-dollar" -> <<FractionalRateInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -234,8 +234,8 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-             /\ publication \in {<<n>> : n \in 0..400} \cup {<<>>}
-             /\ publication_history \in Seq({<<n>> : n \in 0..400} \cup {<<>>})
+             /\ publication \in {<<n>> : n \in 0..1_000_000_000_000} \cup {<<>>}
+             /\ publication_history \in Seq({<<n>> : n \in 0..1_000_000_000_000} \cup {<<>>})
              /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
@@ -290,12 +290,14 @@ ProfileActiveNotEligible ==
 
 ThresholdEitherSide ==
     \A input \in AllInputs :
-        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid /\ input.wholeDollar =>
+        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
-    /\ Delta(ClusterInput) = 200
-    /\ Delta(BoundaryInput) = 100
+    /\ Delta(ClusterInput) = 1_000_000_000_000
+    /\ Delta(BoundaryInput) = 1_000_000_000_000
     /\ Classify(BoundaryInput) = "priced"
+
+
 
 
 
@@ -370,10 +372,10 @@ HappyWitness ==
     /\ history[2] = Result(ClusterInput)
     /\ history[1] = history[2]
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[2].savings = 1_000_000_000_000
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<200>>
+    /\ publication = <<1_000_000_000_000>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -381,7 +383,7 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 3
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 1_000_000_000_000
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ QuantityMissing(history[2].input)
@@ -420,11 +422,11 @@ EdgeWitness ==
     /\ Len(history) = 1
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].savings = 1_000_000_000_000
     /\ Delta(BoundaryInput) = Threshold
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<100>>
+    /\ publication = <<1_000_000_000_000>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
@@ -520,15 +522,13 @@ PremiumFractionWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
-    /\ history[1] = Result(InvalidFractionInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
-    /\ ~history[1].input.wholeDollar
-    /\ history[1].classification # "priced"
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 1_000_000_000_000
+    /\ history[1].input.rates["eks-premium"] = HalfDollarRate
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<>>
-    /\ publication_history = <<<<>>>>
+    /\ publication = <<1_000_000_000_000>>
+    /\ publication_history = <<<<1_000_000_000_000>>>>
 
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness

@@ -97,47 +97,51 @@ pub struct ContainerEvidence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerPolicy {
     #[cfg_attr(flux, flux::field(i128[threshold]))]
-    pub extended_support_flag_threshold: i128,
+    pub extended_support_flag_threshold_usd_scaled: i128,
     #[cfg_attr(flux, flux::field(i128[lookback]))]
     pub idle_lookback_days: i128,
 }
 
 impl ContainerPolicy {
-    #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100, 30]))]
+    #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100 * USD_SCALE, 30]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default_policy() -> Self {
         Self {
-            extended_support_flag_threshold: 100,
+            extended_support_flag_threshold_usd_scaled: 100 * USD_SCALE,
             idle_lookback_days: 30,
         }
     }
 }
+
+pub const USD_SCALE: i128 = 10_000_000_000;
+pub const USD_CENT: i128 = 100_000_000;
+pub const USD_MICRO: i128 = 10_000;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(has_rate: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerRates {
     #[cfg_attr(flux, flux::field(Option<i128>[has_rate]))]
-    pub extended_support_premium_per_hour: Option<i128>,
+    pub extended_support_premium_usd_scaled_per_hour: Option<i128>,
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ContainerRates {
     pub fn from_price_index(index: &PriceIndex, extended_support: ItemRateQuery<'_>) -> Self {
         Self {
-            extended_support_premium_per_hour: indexed_rate_units(index, extended_support),
+            extended_support_premium_usd_scaled_per_hour: indexed_rate_units(index, extended_support),
         }
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, whole_dollar: bool) -> bool{valid: valid == (hour_unit && full_range && usd && whole_dollar)}))]
+#[cfg_attr(flux, flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, nonnegative_rate: bool) -> bool{valid: valid == (hour_unit && full_range && usd && nonnegative_rate)}))]
 pub(crate) fn valid_extended_support_offer(
     hour_unit: bool,
     full_range: bool,
     usd: bool,
-    whole_dollar: bool,
+    nonnegative_rate: bool,
 ) -> bool {
-    hour_unit && full_range && usd && whole_dollar
+    hour_unit && full_range && usd && nonnegative_rate
 }
 
 #[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{expired: expired == (days > 0)}))]
@@ -249,11 +253,11 @@ verus! {
         }
     }
 
-    pub open spec fn priced_spec(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
+    pub open spec fn priced_spec(quantity: Option<i128>, rate_usd_scaled_per_hour: Option<i128>, threshold_usd_scaled: i128) -> Classification {
         match quantity {
             None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
             Some(q) if q < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-            Some(q) => match rate {
+            Some(q) => match rate_usd_scaled_per_hour {
                 None => Classification::NotAssessed(NotAssessedReason::MissingRate),
                 Some(r) if r < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
                 Some(r) => {
@@ -261,9 +265,9 @@ verus! {
                     if product < i128::MIN as int || product > i128::MAX as int {
                         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                     } else if product > 0 && product >= threshold as int {
-                        Classification::Priced { monthly_savings: product as i128 }
+                        Classification::Priced { monthly_savings_usd_scaled: product as i128 }
                     } else {
-                        Classification::BelowThreshold { monthly_cost: product as i128 }
+                        Classification::BelowThreshold { monthly_cost_usd_scaled: product as i128 }
                     }
                 },
             },
@@ -278,7 +282,7 @@ verus! {
                     Some(days) if days <= 0 => Classification::NotEligible,
                     Some(_) => match protection_spec(ev) {
                         Some(reason) => Classification::NotAssessed(reason),
-                        None => priced_spec(ev.extended_support_hours, rates.extended_support_premium_per_hour, policy.extended_support_flag_threshold),
+                        None => priced_spec(ev.extended_support_hours, rates.extended_support_premium_usd_scaled_per_hour, policy.extended_support_flag_threshold_usd_scaled),
                     },
                 },
                 _ => Classification::NotEligible,
@@ -298,19 +302,18 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
     let expected_unit = matches!(rate.unit(), "Hrs" | "Hours" | "hours");
     let full_range = rate.begin_range() == "0" && rate.end_range() == "Inf";
     let usd = rate.amount().currency() == Currency::USD;
-    let whole_dollar = rate.amount().scaled_units() % 10_000_000_000 == 0;
-    if !valid_extended_support_offer(expected_unit, full_range, usd, whole_dollar) {
+    let nonnegative_rate = rate.amount().scaled_units() >= 0;
+    if !valid_extended_support_offer(expected_unit, full_range, usd, nonnegative_rate) {
         return None;
     }
-    let whole_usd = rate.amount().scaled_units() / 10_000_000_000;
-    Some(whole_usd)
+    (rate.amount().scaled_units() >= 0).then_some(rate.amount().scaled_units())
 }
 impl ContainerRates {
-    #[cfg_attr(flux, flux::sig(fn(premium_per_hour: i128) -> ContainerRates[true]))]
+    #[cfg_attr(flux, flux::sig(fn(premium_usd_scaled_per_hour: i128) -> ContainerRates[true]))]
     #[cfg_attr(inventory_verus, verus_verify)]
-    pub const fn resolved(premium_per_hour: i128) -> Self {
+    pub const fn resolved(premium_usd_scaled_per_hour: i128) -> Self {
         Self {
-            extended_support_premium_per_hour: Some(premium_per_hour),
+            extended_support_premium_usd_scaled_per_hour: Some(premium_usd_scaled_per_hour),
         }
     }
 
@@ -318,7 +321,7 @@ impl ContainerRates {
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn unresolved() -> Self {
         Self {
-            extended_support_premium_per_hour: None,
+            extended_support_premium_usd_scaled_per_hour: None,
         }
     }
 }
@@ -342,10 +345,10 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[0, amount]))]
-    Priced { monthly_savings: i128 },
+    Priced { monthly_savings_usd_scaled: i128 },
 
     #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[1, amount]))]
-    BelowThreshold { monthly_cost: i128 },
+    BelowThreshold { monthly_cost_usd_scaled: i128 },
 
     #[cfg_attr(flux, flux::variant(Classification[2, 0]))]
     HygieneOnly,
@@ -377,7 +380,7 @@ pub const POLICY_TABLE: [PolicyRow; 2] = [
         aws_source: "AWS EKS DescribeCluster version/endOfStandardSupport + pricing",
         units: "billed extended-support hours * premium per hour",
         evidenced_signal: "standard support ended > 0 days ago and proven hours",
-        threshold_field: "extended_support_flag_threshold",
+        threshold_field: "extended_support_flag_threshold_usd_scaled",
         lookback: "current billing period",
         exclusions: "non-EKS kinds; clusters within standard support; protected/held",
         remediation: "upgrade the EKS cluster to a standard-support version",
@@ -416,25 +419,25 @@ fn protection_gate(ev: ContainerEvidence) -> Option<NotAssessedReason> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(quantity, rate, threshold),))]
-fn priced_gate(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(quantity, rate_usd_scaled_per_hour, threshold_usd_scaled),))]
+fn priced_gate(quantity: Option<i128>, rate_usd_scaled_per_hour: Option<i128>, threshold_usd_scaled: i128) -> Classification {
     let q = match quantity {
         None => return Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         Some(q) if q < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         Some(q) => q,
     };
-    let r = match rate {
+    let r = match rate_usd_scaled_per_hour {
         None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
         Some(r) if r < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
         Some(r) => r,
     };
     let result = match q.checked_mul(r) {
-        Some(cost) => threshold_classification(cost, threshold),
+        Some(cost_usd_scaled) => threshold_classification(cost_usd_scaled, threshold_usd_scaled),
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_spec(quantity, rate, threshold)) by {
+        assert(result == priced_spec(quantity, rate_usd_scaled_per_hour, threshold_usd_scaled)) by {
             reveal(priced_spec);
         }
     }
@@ -486,8 +489,8 @@ fn classify_extended_support(
                 Some(reason) => Classification::NotAssessed(reason),
                 None => priced_gate(
                     ev.extended_support_hours,
-                    rates.extended_support_premium_per_hour,
-                    policy.extended_support_flag_threshold,
+                    rates.extended_support_premium_usd_scaled_per_hour,
+                    policy.extended_support_flag_threshold_usd_scaled,
                 ),
             },
         },
@@ -581,31 +584,31 @@ pub(crate) fn classify_idle_fargate(
     result
 }
 
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{claim: claim == (cost > 0 && cost >= threshold)}))]
+#[cfg_attr(flux, flux::sig(fn(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> bool{claim: claim == (cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_threshold_spec(cost, threshold)))]
-pub(crate) fn savings_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_threshold_spec(cost_usd_scaled, threshold_usd_scaled)))]
+pub(crate) fn savings_threshold(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> bool {
+    cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
-        Classification::Priced { monthly_savings } =>
-            monthly_savings == cost && cost > 0 && cost >= threshold,
-        Classification::BelowThreshold { monthly_cost } =>
-            monthly_cost == cost && (cost <= 0 || cost < threshold),
+        Classification::Priced { monthly_savings_usd_scaled } =>
+            monthly_savings_usd_scaled == cost_usd_scaled && cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled,
+        Classification::BelowThreshold { monthly_cost_usd_scaled } =>
+            monthly_cost_usd_scaled == cost_usd_scaled && (cost_usd_scaled <= 0 || cost_usd_scaled < threshold_usd_scaled),
         _ => false,
     },
 ))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> Classification[if cost > 0 && cost >= threshold { 0 } else { 1 }, cost]))]
-pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if savings_threshold(cost, threshold) {
+#[cfg_attr(flux, flux::sig(fn(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification[if cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled { 0 } else { 1 }, cost_usd_scaled]))]
+pub fn threshold_classification(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification {
+    if savings_threshold(cost_usd_scaled, threshold_usd_scaled) {
         Classification::Priced {
-            monthly_savings: cost,
+            monthly_savings_usd_scaled: cost_usd_scaled,
         }
     } else {
-        Classification::BelowThreshold { monthly_cost: cost }
+        Classification::BelowThreshold { monthly_cost_usd_scaled: cost_usd_scaled }
     }
 }
 
@@ -625,19 +628,26 @@ pub fn remediation(check: CheckId, ev: ContainerEvidence) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerResourceIdentity {
+    pub account_id: [u8; 12],
+    pub region: String,
+    pub resource_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub check: CheckId,
+    pub identity: ContainerResourceIdentity,
     pub evidence: ContainerEvidence,
     pub policy: ContainerPolicy,
     pub rates: ContainerRates,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssessmentItem {
     pub check: CheckId,
-    pub account_id: [u8; 12],
-    pub subject_id: u64,
+    pub identity: ContainerResourceIdentity,
 
     pub evidence: ContainerEvidence,
     pub classification: Classification,
@@ -651,7 +661,7 @@ pub struct AssessmentReport {
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct BoundObservation<'view> {
     pub observation: Observation,
     pub finding: FindingView<'view>,
@@ -693,17 +703,24 @@ impl<'view> ReportProjection<'view> {
         self.findings
             .iter()
             .map(|(finding, classification, amount)| {
-                let amount = match classification {
-                    Classification::Priced { .. } => Some(
-                        amount
+                let input = match classification {
+                    Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+                        let amount = amount
                             .as_deref()
-                            .ok_or(ReportProjectionError::AmountBasisMismatch)?,
-                    ),
-                    Classification::HygieneOnly => None,
-                    _ => None,
+                            .ok_or(ReportProjectionError::AmountBasisMismatch)?;
+                        SavingsRecommendationInput::new(
+                            *finding,
+                            Some(amount),
+                            "USD",
+                            billing_period,
+                        )
+                    }
+                    Classification::HygieneOnly => {
+                        SavingsRecommendationInput::new(*finding, None, "USD", billing_period)
+                    }
+                    _ => SavingsRecommendationInput::new(*finding, None, "USD", billing_period),
                 };
-                SavingsRecommendationInput::new(*finding, amount, "USD", billing_period)
-                    .map_err(ReportProjectionError::from)
+                input.map_err(ReportProjectionError::from)
             })
             .collect()
     }
@@ -737,15 +754,17 @@ pub fn assess_to_report<'view>(
     }) {
         return Err(ReportProjectionError::FindingBinding);
     }
-    let raw: Vec<Observation> = observations.iter().map(|bound| bound.observation).collect();
+    let raw: Vec<Observation> = observations
+        .iter()
+        .map(|bound| bound.observation.clone())
+        .collect();
     let mut assessment = assess_with_price_index(&raw, index, extended_support)
         .map_err(ReportProjectionError::Assessment)?;
     let mut projected = Vec::new();
     for item in &mut assessment.items {
         let mut matching_bounds = observations.iter().filter(|bound| {
             bound.observation.check == item.check
-                && bound.observation.evidence.account_id == item.account_id
-                && bound.observation.evidence.subject_id == item.subject_id
+                && bound.observation.identity == item.identity
         });
         let Some(bound) = matching_bounds.next() else {
             return Err(ReportProjectionError::FindingBinding);
@@ -780,21 +799,46 @@ pub fn assess_to_report<'view>(
                 }
                 None
             }
-            Classification::Priced { monthly_savings } => {
+            Classification::BelowThreshold { monthly_cost_usd_scaled } => {
+                if monthly_cost_usd_scaled < 0
+                    || monthly_cost_usd_scaled % USD_MICRO != 0
+                    || finding.finding().period() != price_period(extended_support.at)
+                    || finding.finding().selected_provenance().evidence_reference()
+                        != EvidenceReference::from_bytes(*index.source_sha256())
+                {
+                    return Err(ReportProjectionError::AmountOverflow);
+                }
+                let usd_micros = u64::try_from(monthly_cost_usd_scaled / USD_MICRO)
+                    .map_err(|_| ReportProjectionError::AmountOverflow)?;
+                if finding.amount_basis() != (AmountBasis::Gross { usd_micros }) {
+                    return Err(ReportProjectionError::AmountBasisMismatch);
+                }
+                let rounded_cents = monthly_cost_usd_scaled
+                    .checked_add(USD_CENT / 2)
+                    .ok_or(ReportProjectionError::AmountOverflow)?
+                    / USD_CENT;
+                Some(format!("{}.{:02}", rounded_cents / 100, rounded_cents % 100))
+            }
+            Classification::Priced { monthly_savings_usd_scaled } => {
                 if finding.finding().period() != price_period(extended_support.at) {
                     return Err(ReportProjectionError::FindingBinding);
                 }
-                let usd_micros = u64::try_from(monthly_savings)
-                    .ok()
-                    .and_then(|whole_usd| whole_usd.checked_mul(1_000_000))
-                    .ok_or(ReportProjectionError::AmountOverflow)?;
+                if monthly_savings_usd_scaled % USD_MICRO != 0 {
+                    return Err(ReportProjectionError::AmountOverflow);
+                }
+                let usd_micros = u64::try_from(monthly_savings_usd_scaled / USD_MICRO)
+                    .map_err(|_| ReportProjectionError::AmountOverflow)?;
+                let rounded_cents = monthly_savings_usd_scaled
+                    .checked_add(USD_CENT / 2)
+                    .ok_or(ReportProjectionError::AmountOverflow)?
+                    / USD_CENT;
                 if finding.amount_basis() != (AmountBasis::Gross { usd_micros })
                     || finding.finding().selected_provenance().evidence_reference()
                         != EvidenceReference::from_bytes(*index.source_sha256())
                 {
                     return Err(ReportProjectionError::AmountBasisMismatch);
                 }
-                Some(format!("{monthly_savings}.00"))
+                Some(format!("{}.{:02}", rounded_cents / 100, rounded_cents % 100))
             }
             _ if finding.amount_basis() == AmountBasis::Absent => None,
             _ => return Err(ReportProjectionError::AmountBasisMismatch),
@@ -807,7 +851,6 @@ pub fn assess_to_report<'view>(
     })
 }
 
-#[cfg(all(not(inventory_verus), not(flux)))]
 fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     if check != CheckId::ExtendedSupportPremium {
         return false;
@@ -821,23 +864,41 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
             .dimensions
             .iter()
             .any(|(name, value)| *name == "regionCode" && *value == query.region.as_str())
+        || query.region.as_str() != "us-east-1"
         || query.term_type != "OnDemand"
         || query.tier != 0
         || !query.term_attributes.is_empty()
         || !query.applicable_to.is_empty()
         || query.candidates.len() != 1
+        || query.dimensions.len() != 8
     {
         return false;
     }
     let Some(candidate) = query.candidates.first() else {
         return false;
     };
-    query
-        .dimensions
-        .iter()
-        .any(|(name, value)| *name == "servicecode" && *value == "AmazonEKS")
-        && candidate.sku == "WCONT4CLUSTER"
-        && candidate.dimension_code == "WCONT4CLUSTER.JRTCKXETXF.6YS6EN2CT7"
+    const DIMENSIONS: [(&str, &str); 8] = [
+        ("location", "US East (N. Virginia)"),
+        ("locationType", "AWS Region"),
+        ("operation", "ExtendedSupport"),
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonEKS"),
+        (
+            "servicename",
+            "Amazon Elastic Container Service for Kubernetes",
+        ),
+        ("tiertype", "HAExtended"),
+        ("usagetype", "USE1-AmazonEKS-Hours:extendedSupport"),
+    ];
+    DIMENSIONS.iter().all(|expected| {
+        query
+            .dimensions
+            .iter()
+            .filter(|dimension| *dimension == expected)
+            .count()
+            == 1
+    }) && candidate.sku == "M7977BSVFGDUJZ67"
+        && candidate.dimension_code == "M7977BSVFGDUJZ67.JRTCKXETXF.6YS6EN2CT7"
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -849,8 +910,9 @@ fn finding_matches_classification(
 
     let envelope = finding.finding().envelope();
     let expected = match classification {
-        Classification::Priced { .. } => (CoverageClass::Fresh, ReasonCode::None),
-        Classification::BelowThreshold { .. } => return false,
+        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+            (CoverageClass::Fresh, ReasonCode::None)
+        }
         Classification::HygieneOnly => {
             if finding.amount_basis() != AmountBasis::Absent {
                 return false;
@@ -899,8 +961,9 @@ fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) 
     };
     let resource = finding.resource();
     finding.finding().rule_id() == item.check.as_str().as_bytes()
-        && resource.account.as_str().as_bytes() == item.account_id
-        && resource.id.as_str().parse::<u64>() == Ok(item.subject_id)
+        && resource.account.as_str().as_bytes() == item.identity.account_id
+        && resource.region.as_str() == item.identity.region
+        && resource.id.as_str() == item.identity.resource_id
         && resource.kind.as_str() == expected_kind
 }
 
@@ -911,7 +974,9 @@ fn finding_is_current_admissible(
     classification: Classification,
 ) -> bool {
     let status_is_admissible = match classification {
-        Classification::Priced { .. } => SectionStatus::Complete,
+        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+            SectionStatus::Complete
+        }
         Classification::HygieneOnly
         | Classification::NotAssessed(
             NotAssessedReason::MissingObservation
@@ -964,51 +1029,91 @@ pub fn assess_with_price_index(
     assess_with_rate_source(observations, |_| rates)
 }
 
-fn same_assessment_identity(
-    left_check: CheckId,
-    left_account_id: [u8; 12],
-    left_subject_id: u64,
-    right_check: CheckId,
-    right_account_id: [u8; 12],
-    right_subject_id: u64,
-) -> bool {
-    left_check == right_check
-        && left_account_id == right_account_id
-        && left_subject_id == right_subject_id
+fn same_assessment_identity(left: &AssessmentItem, right: &Observation) -> bool {
+    left.check == right.check && left.identity == right.identity
+}
+
+fn same_observation_key(left: &Observation, right: &Observation) -> bool {
+    left.check == right.check && left.identity == right.identity
+}
+
+fn observation_identity_is_valid(observation: &Observation) -> bool {
+    observation.identity.account_id == observation.evidence.account_id
+        && observation.identity.account_id.iter().all(u8::is_ascii_digit)
+        && !observation.identity.region.is_empty()
+        && !observation.identity.resource_id.is_empty()
+        && match (observation.check, observation.evidence.resource_kind) {
+            (CheckId::ExtendedSupportPremium, ResourceKind::EksCluster) => {
+                !observation.identity.resource_id.starts_with("arn:")
+            }
+            (CheckId::IdleFargateProfile, ResourceKind::FargateProfile) => {
+                fargate_profile_identity_matches(&observation.identity)
+            }
+            _ => false,
+        }
+}
+
+fn fargate_profile_identity_matches(identity: &ContainerResourceIdentity) -> bool {
+    let expected_prefix = format!(
+        "arn:aws:eks:{}:{}:fargateprofile/",
+        identity.region,
+        std::str::from_utf8(&identity.account_id).unwrap_or_default()
+    );
+    let Some(profile) = identity.resource_id.strip_prefix(&expected_prefix) else {
+        return false;
+    };
+    let mut parts = profile.split('/');
+    matches!((parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(cluster), Some(name), Some(id), None)
+            if !cluster.is_empty()
+                && !name.is_empty()
+                && id.len() == 36
+                && id.bytes().enumerate().all(|(position, byte)| {
+                    if [8, 13, 18, 23].contains(&position) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_hexdigit()
+                    }
+                }))
 }
 
 fn assess_with_rate_source(
     observations: &[Observation],
     rates_for: impl Fn(&Observation) -> ContainerRates,
 ) -> Result<AssessmentReport, NotAssessedReason> {
+    for (position, observation) in observations.iter().enumerate() {
+        if !observation_identity_is_valid(observation)
+            || observations[..position].iter().any(|prior| {
+                same_observation_key(prior, observation) && prior != observation
+            })
+        {
+            return Err(NotAssessedReason::MissingObservation);
+        }
+    }
     let mut items: Vec<AssessmentItem> = Vec::new();
     let mut total: i128 = 0;
     for obs in observations {
-        if items.iter().any(|it| {
-            same_assessment_identity(
-                it.check,
-                it.account_id,
-                it.subject_id,
-                obs.check,
-                obs.evidence.account_id,
-                obs.evidence.subject_id,
-            )
-        }) {
+        let classification = classify(obs.check, obs.evidence, obs.policy, rates_for(obs));
+        if let Some(existing) = items
+            .iter()
+            .find(|item| same_assessment_identity(item, obs))
+        {
+            if existing.evidence != obs.evidence || existing.classification != classification {
+                return Err(NotAssessedReason::MissingObservation);
+            }
             continue;
         }
-        let classification = classify(obs.check, obs.evidence, obs.policy, rates_for(obs));
         if classification == Classification::NotEligible {
             continue;
         }
-        if let Classification::Priced { monthly_savings } = classification {
+        if let Classification::Priced { monthly_savings_usd_scaled } = classification {
             total = total
-                .checked_add(monthly_savings)
+                .checked_add(monthly_savings_usd_scaled)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
         }
         items.push(AssessmentItem {
             check: obs.check,
-            account_id: obs.evidence.account_id,
-            subject_id: obs.evidence.subject_id,
+            identity: obs.identity.clone(),
             evidence: obs.evidence,
             classification,
             remediation: remediation(obs.check, obs.evidence),
@@ -1029,12 +1134,12 @@ mod tests {
     }
 
     fn rates() -> ContainerRates {
-        ContainerRates::resolved(2)
+        ContainerRates::resolved(USD_SCALE / 2)
     }
 
     fn no_rates() -> ContainerRates {
         ContainerRates {
-            extended_support_premium_per_hour: None,
+            extended_support_premium_usd_scaled_per_hour: None,
         }
     }
 
@@ -1070,11 +1175,11 @@ mod tests {
     fn threshold_classification_keeps_nonpositive_amounts_unpriced() {
         assert_eq!(
             threshold_classification(0, 0),
-            Classification::BelowThreshold { monthly_cost: 0 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: 0 }
         );
         assert_eq!(
             threshold_classification(-5, -10),
-            Classification::BelowThreshold { monthly_cost: -5 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: -5 }
         );
     }
 
@@ -1092,7 +1197,7 @@ mod tests {
         assert_eq!(POLICY_TABLE[1].eligible_kind, ResourceKind::FargateProfile);
         assert_eq!(
             POLICY_TABLE[0].threshold_field,
-            "extended_support_flag_threshold"
+            "extended_support_flag_threshold_usd_scaled"
         );
         assert_eq!(POLICY_TABLE[1].threshold_field, "none; hygiene only");
         assert_eq!(
@@ -1112,14 +1217,14 @@ mod tests {
     fn extended_support_priced_when_cost_meets_threshold() {
         let c = classify(
             CheckId::ExtendedSupportPremium,
-            cluster(1, Some(45), Some(100)),
+            cluster(1, Some(45), Some(200)),
             policy(),
             rates(),
         );
         assert_eq!(
             c,
             Classification::Priced {
-                monthly_savings: 200
+                monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
     }
@@ -1153,22 +1258,22 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
-                cluster(1, Some(45), Some(50)),
+                cluster(1, Some(45), Some(200)),
                 policy(),
                 rates()
             ),
             Classification::Priced {
-                monthly_savings: 100
+                monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
-                cluster(1, Some(45), Some(49)),
+                cluster(1, Some(45), Some(198)),
                 policy(),
                 rates()
             ),
-            Classification::BelowThreshold { monthly_cost: 98 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
         );
         assert_eq!(
             classify(
@@ -1184,15 +1289,15 @@ mod tests {
     #[test]
     fn public_classification_pins_zero_low_and_threshold_costs() {
         let zero = cluster(70, Some(45), Some(0));
-        let low = cluster(71, Some(45), Some(49));
-        let at_threshold = cluster(72, Some(45), Some(50));
+        let low = cluster(71, Some(45), Some(198));
+        let at_threshold = cluster(72, Some(45), Some(200));
         assert_eq!(
             classify(CheckId::ExtendedSupportPremium, zero, policy(), rates()),
-            Classification::BelowThreshold { monthly_cost: 0 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: 0 }
         );
         assert_eq!(
             classify(CheckId::ExtendedSupportPremium, low, policy(), rates()),
-            Classification::BelowThreshold { monthly_cost: 98 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
         );
         assert_eq!(
             classify(
@@ -1202,7 +1307,7 @@ mod tests {
                 rates()
             ),
             Classification::Priced {
-                monthly_savings: 100
+                monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
     }
@@ -1212,17 +1317,17 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
-                cluster(7, Some(45), Some(20)),
+                cluster(7, Some(45), Some(198)),
                 policy(),
                 rates(),
             ),
-            Classification::BelowThreshold { monthly_cost: 40 }
+            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
         );
     }
 
     #[test]
     fn public_classification_recovers_when_required_rate_is_resolved() {
-        let evidence = cluster(8, Some(45), Some(100));
+        let evidence = cluster(8, Some(45), Some(200));
         assert_eq!(
             classify(
                 CheckId::ExtendedSupportPremium,
@@ -1235,16 +1340,21 @@ mod tests {
         assert_eq!(
             classify(CheckId::ExtendedSupportPremium, evidence, policy(), rates()),
             Classification::Priced {
-                monthly_savings: 200
+                monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
     }
 
     #[test]
     fn consumer_keeps_missing_rate_and_recovers_after_rate_resolution() {
-        let evidence = cluster(9, Some(45), Some(100));
+        let evidence = cluster(9, Some(45), Some(200));
         let unresolved = [Observation {
             check: CheckId::ExtendedSupportPremium,
+            identity: ContainerResourceIdentity {
+                account_id: evidence.account_id,
+                region: "us-east-1".to_owned(),
+                resource_id: "production-cluster".to_owned(),
+            },
             evidence,
             policy: policy(),
             rates: no_rates(),
@@ -1258,16 +1368,21 @@ mod tests {
 
         let resolved = [Observation {
             check: CheckId::ExtendedSupportPremium,
+            identity: ContainerResourceIdentity {
+                account_id: evidence.account_id,
+                region: "us-east-1".to_owned(),
+                resource_id: "production-cluster".to_owned(),
+            },
             evidence,
             policy: policy(),
             rates: rates(),
         }];
         let resolved = assess(&resolved).unwrap();
-        assert_eq!(resolved.total_savings, 200);
+        assert_eq!(resolved.total_savings, 100 * USD_SCALE);
         assert_eq!(
             resolved.items[0].classification,
             Classification::Priced {
-                monthly_savings: 200
+                monthly_savings_usd_scaled: 100 * USD_SCALE
             }
         );
     }
@@ -1598,8 +1713,10 @@ mod tests {
         assert_eq!(report.items[0].evidence.extended_support_hours, Some(100));
         assert_eq!(report.items[0].check, CheckId::ExtendedSupportPremium);
         assert_eq!(report.items[0].subject_id, 1);
+        assert_eq!(report.items[0].identity.resource_id, "production-cluster");
         assert_eq!(report.items[1].check, CheckId::IdleFargateProfile);
         assert_eq!(report.items[1].subject_id, 2);
+        assert!(report.items[1].identity.resource_id.contains("production-cluster/profile-a"));
     }
 
     #[test]

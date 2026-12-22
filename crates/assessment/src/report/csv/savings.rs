@@ -1,4 +1,4 @@
-use crate::evidence::fact::{EvidenceReference, StableId};
+use crate::evidence::fact::{AmountBasis, EvidenceReference, StableId};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::{SafeFindingRow, ShareSafeReport};
 
@@ -26,6 +26,11 @@ pub enum SavingsInputError {
         error("currency must be a three-letter uppercase code")
     )]
     InvalidCurrency,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("known-zero savings requires a known-zero finding amount basis")
+    )]
+    InvalidKnownZeroEvidence,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -133,6 +138,7 @@ pub struct SavingsRecommendationInput<'a> {
     amount: Option<SavingsAmount<'a>>,
     currency: CurrencyCode<'a>,
     billing_period: BillingPeriod,
+    known_zero: bool,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -150,7 +156,21 @@ impl<'a> SavingsRecommendationInput<'a> {
             amount,
             currency,
             billing_period,
+            known_zero: false,
         })
+    }
+
+    pub fn known_zero(
+        finding: FindingView<'a>,
+        currency: &'a str,
+        billing_period: BillingPeriod,
+    ) -> Result<Self, SavingsInputError> {
+        if finding.amount_basis() != AmountBasis::KnownZero {
+            return Err(SavingsInputError::InvalidKnownZeroEvidence);
+        }
+        let mut input = Self::new(finding, None, currency, billing_period)?;
+        input.known_zero = true;
+        Ok(input)
     }
 
     pub fn finding_id(&self) -> StableId {
@@ -188,6 +208,7 @@ pub struct SavingsRow<'row, 'view> {
     safe_account: Option<&'view str>,
     cost_consent: bool,
     current_finding: bool,
+    known_zero: bool,
 }
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
@@ -229,6 +250,7 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
             safe_account,
             cost_consent,
             current_finding,
+            known_zero: recommendation.known_zero,
         }
     }
 
@@ -273,7 +295,10 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
     }
 
     pub fn coverage(&self) -> &'static str {
-        decision::savings_coverage_text(self.amount().is_some())
+        decision::savings_coverage_text(
+            self.amount().is_some()
+                || (self.known_zero && self.current_finding && self.cost_consent),
+        )
     }
 
     pub fn to_csv_record(&self) -> Result<String, SavingsProjectionError> {

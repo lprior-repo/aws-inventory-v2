@@ -18,14 +18,14 @@ pub fn production_threshold_classification(cost: i128, threshold: i128) -> Class
     threshold_classification(cost, threshold)
 }
 
-#[flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, whole_dollar: bool) -> bool[hour_unit && full_range && usd && whole_dollar])]
+#[flux::sig(fn(hour_unit: bool, full_range: bool, usd: bool, nonnegative_rate: bool) -> bool[hour_unit && full_range && usd && nonnegative_rate])]
 pub fn valid_usd_hourly_offer_requires_every_price_dimension(
     hour_unit: bool,
     full_range: bool,
     usd: bool,
-    whole_dollar: bool,
+    nonnegative_rate: bool,
 ) -> bool {
-    valid_extended_support_offer(hour_unit, full_range, usd, whole_dollar)
+    valid_extended_support_offer(hour_unit, full_range, usd, nonnegative_rate)
 }
 
 #[flux::sig(fn() -> bool[false])]
@@ -44,7 +44,7 @@ pub fn non_usd_offer_rejected() -> bool {
 }
 
 #[flux::sig(fn() -> bool[false])]
-pub fn fractional_dollar_offer_rejected() -> bool {
+pub fn negative_rate_rejected() -> bool {
     valid_extended_support_offer(true, true, true, false)
 }
 
@@ -66,6 +66,11 @@ pub fn exact_positive_threshold_is_priced() -> Classification {
 #[flux::sig(fn() -> Classification[1, 99])]
 pub fn below_positive_threshold_is_unpriced() -> Classification {
     threshold_classification(99, 100)
+}
+
+#[flux::sig(fn() -> Classification[1, 995_000_000_000])]
+pub fn fractional_dollar_amount_remains_known_below_threshold() -> Classification {
+    threshold_classification(995_000_000_000, 1_000_000_000_000)
 }
 
 #[flux::sig(fn() -> Classification[1, 0])]
