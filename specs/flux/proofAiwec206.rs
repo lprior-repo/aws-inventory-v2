@@ -1,3 +1,4 @@
+extern crate flux_core as flux_std_specs;
 #[path = "../../crates/assessment/src/waste/wec206/flux_core.rs"]
 pub mod flux_core;
 

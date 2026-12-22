@@ -966,7 +966,11 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
             version_in_use_age_days: option_i128(*version_in_use_age_days),
             peak_utilization_milli: String::new(),
             proven_windows: String::new(),
-            protected: if *protected { "true" } else { "false" },
+            protected: if version_in_use_age_days.is_some() {
+                if *protected { "true" } else { "false" }
+            } else {
+                ""
+            },
         },
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli,
@@ -978,7 +982,11 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
             version_in_use_age_days: String::new(),
             peak_utilization_milli: peak_utilization_milli.to_string(),
             proven_windows: option_i128(*proven_windows),
-            protected: if *protected { "true" } else { "false" },
+            protected: if proven_windows.is_some() {
+                if *protected { "true" } else { "false" }
+            } else {
+                ""
+            },
         },
     }
 }

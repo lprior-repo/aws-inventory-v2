@@ -1408,12 +1408,14 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
     check_assert!(!rejected_csv.contains("0.000500"));
-    let rejected_observation = scoped_inputs(
+    let mut rejected_observation = scoped_inputs(
         &rejected_f,
         Wec206Check::StaleLaunchTemplate,
         evidence(None),
     )
     .0;
+    rejected_observation.binding.version_created_at_ms =
+        rejected_observation.binding.observed_at_ms;
     let rejected_safe = safe_report(&rejected_view, true)?;
     let rejected_report = build_report(
         &rejected_view,
