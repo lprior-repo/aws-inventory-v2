@@ -222,10 +222,10 @@ pub fn classify_stale_ami(
         (Observed::Missing | Observed::Partial, _) => return CoreOutcome::MissingChainWindowStart,
         (_, Observed::Missing | Observed::Partial) => return CoreOutcome::MissingChainWindowEnd,
     };
-    if !i128::from(end)
-        .checked_sub(i128::from(start))
-        .is_some_and(|days| days >= i128::from(STALE_AMI_AGE_DAYS))
-    {
+    if !matches!(
+        i128::from(end).checked_sub(i128::from(start)),
+        Some(days) if days >= i128::from(STALE_AMI_AGE_DAYS)
+    ) {
         return CoreOutcome::IncompleteChainCoverage {
             window_end_epoch_day: end,
         };
@@ -642,10 +642,10 @@ pub(crate) fn classify_duplicate_schedules(
             return CoreOutcome::MissingBackupPlanWindowEnd;
         }
     };
-    if !i128::from(end)
-        .checked_sub(i128::from(start))
-        .is_some_and(|days| days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS))
-    {
+    if !matches!(
+        i128::from(end).checked_sub(i128::from(start)),
+        Some(days) if days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
+    ) {
         return CoreOutcome::IncompletePlanCoverage {
             window_end_epoch_day: end,
         };
@@ -897,11 +897,11 @@ mod native {
                             (ev.window_start_epoch_day, ev.window_end_epoch_day),
                             (Observed::Known(start), Observed::Known(end))
                                 if start <= end
-                            && i128::from(end)
-                                .checked_sub(i128::from(start))
-                                .is_some_and(|days| {
-                                    days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
-                                })
+                            && matches!(
+                                i128::from(end).checked_sub(i128::from(start)),
+                                Some(days)
+                                    if days >= i128::from(DUPLICATE_SCHEDULE_LOOKBACK_DAYS)
+                            )
                         );
                     (
                         false,
