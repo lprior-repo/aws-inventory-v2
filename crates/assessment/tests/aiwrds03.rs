@@ -229,7 +229,7 @@ fn bind_proxy_price(
     input
         .clone()
         .with_proxy_item_price(quote, finding)
-        .map_err(|error| std::io::Error::other(error.to_string()).into())
+        .map_err(|error| std::io::Error::other(format!("{error:?}")).into())
 }
 
 #[test]
@@ -334,6 +334,26 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                 Some(NotAssessedReason::InvalidBinding)
             );
             assert!(current_recommendations(view, &rejected).is_empty());
+
+            let active = input(
+                CheckId::OverprovisionedProxyCapacity,
+                "proxy-public",
+                proxy_evidence(20, 20, 720),
+            )?;
+            with_view(std::slice::from_ref(&active), |active_view| {
+                let active = bind_proxy_price(&active, active_view)?;
+                let assessment = assess_rds(active_view, std::slice::from_ref(&active));
+                assert!(assessment.publication().is_empty());
+                assert_eq!(assessment.priced_total_monthly_savings(), 0);
+                let result = required_entry(assessment.items())?;
+                assert_eq!(result.subject_id(), "proxy-public");
+                assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
+                assert_eq!(result.evidence().proxy_capacity_units, Some(20));
+                assert_eq!(result.evidence().observed_needed_capacity_units, Some(20));
+                assert_eq!(result.priced_monthly_savings_micros(), None);
+                assert!(current_recommendations(active_view, &assessment).is_empty());
+                Ok(())
+            })?;
 
             let recovered = assess_rds(view, &[valid]);
             assert_eq!(recovered.publication().len(), 1);
