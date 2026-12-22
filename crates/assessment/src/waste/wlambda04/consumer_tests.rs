@@ -446,7 +446,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(matches!(
         rejected.items()[0].classification,
-        super::Classification::NotAssessed(super::NotAssessedReason::InvalidBinding)
+        super::Classification::NotAssessed(super::NotAssessedReason::InvalidPeriod)
     ));
     let adverse_recommendations = lambda_recommendations(&view, &rejected);
     assert_eq!(adverse_recommendations.len(), 1);

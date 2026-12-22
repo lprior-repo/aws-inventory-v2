@@ -237,10 +237,13 @@ pub fn assess_lambda_bound(
         {
             let existing_classification =
                 classify(existing.check, existing.evidence, policy, rates);
-            let replaces_less_actionable =
-                matches!(existing_classification, Classification::NotAssessed(_))
-                    && !matches!(provisional.classification, Classification::NotAssessed(_));
-            if valid && (!*existing_valid || replaces_less_actionable) {
+            let existing_is_unassessed =
+                matches!(existing_classification, Classification::NotAssessed(_));
+            let incoming_is_unassessed =
+                matches!(provisional.classification, Classification::NotAssessed(_));
+            let replaces_different_assessment_state =
+                existing_is_unassessed != incoming_is_unassessed;
+            if valid && (!*existing_valid || replaces_different_assessment_state) {
                 *existing = input.clone();
                 *existing_valid = true;
                 *existing_reason = None;
