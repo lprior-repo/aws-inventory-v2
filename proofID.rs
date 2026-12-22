@@ -220,3 +220,9 @@ fn verify_flux_threshold_boundaries() -> bool {
         && verify_production_projection_kernel()
         && verify_production_projection_cases()
 }
+
+#[path = "specs/verus/assessment_aib24.rs"]
+mod assessment_aib24_proof;
+
+#[path = "specs/flux/proofAib24.rs"]
+mod assessment_aib24_flux;
