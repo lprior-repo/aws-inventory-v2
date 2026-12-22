@@ -627,6 +627,7 @@ fn run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_res
         .first()
         .copied()
         .ok_or("view has no finding")?;
+    check_eq!(valid_finding_view.resource(), &key);
     let (valid, valid_recommendation) = project_inventory_savings(
         InventorySavingsAssessment {
             check: CheckId::EmptyEcsCapacityProvider,
@@ -719,6 +720,7 @@ fn run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_res
         .first()
         .copied()
         .ok_or("view has no finding")?;
+    check_eq!(active_finding_view.resource(), &key);
     check!(
         project_inventory_savings(
             InventorySavingsAssessment {
@@ -737,6 +739,7 @@ fn run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_res
         .is_err()
     );
     let active_safe = safe_report(&active_view, true)?;
+    check!(encode_savings_csv(&active_view, &active_safe, &[valid_recommendation]).is_err());
     let active_csv = encode_savings_csv(&active_view, &active_safe, &[])?;
     check_eq!(active_csv, SAVINGS_CSV_HEADER);
 
@@ -1363,8 +1366,9 @@ fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
         &ecr_recovered_finding,
         &ecr_key,
         b"aws.containers.scan",
-        SectionStatus::Complete,
-    )?;
+        SectionStatus::Partial,
+    )
+    .map_err(|error| std::io::Error::other(format!("ECR recovery view construction: {error}")))?;
     let ecr_recovered_finding_view = ecr_recovered_view
         .sections()
         .first()

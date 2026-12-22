@@ -22,8 +22,9 @@ pub fn ecr_config_contract(minimum_monthly_savings: i128, lookback_ms: i128) -> 
     production::ecr_config_valid(minimum_monthly_savings, lookback_ms)
 }
 
-#[flux::sig(fn(scope_observed: bool, retention_clear: bool, protection_clear: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[scope_observed && retention_clear && protection_clear && bytes > 0 && age_ms >= lookback_ms])]
+#[flux::sig(fn(minimum_monthly_savings: i128, scope_observed: bool, retention_clear: bool, protection_clear: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[minimum_monthly_savings > 0 && lookback_ms > 0 && scope_observed && retention_clear && protection_clear && bytes > 0 && age_ms >= lookback_ms])]
 pub fn ecr_eligibility_contract(
+    minimum_monthly_savings: i128,
     scope_observed: bool,
     retention_clear: bool,
     protection_clear: bool,
@@ -31,14 +32,15 @@ pub fn ecr_eligibility_contract(
     age_ms: i128,
     lookback_ms: i128,
 ) -> bool {
-    production::ecr_quantity_eligible(
-        scope_observed,
-        retention_clear,
-        protection_clear,
-        bytes,
-        age_ms,
-        lookback_ms,
-    )
+    production::ecr_config_valid(minimum_monthly_savings, lookback_ms)
+        && production::ecr_quantity_eligible(
+            scope_observed,
+            retention_clear,
+            protection_clear,
+            bytes,
+            age_ms,
+            lookback_ms,
+        )
 }
 
 #[flux::sig(fn(rate_present: bool, rate: i128) -> bool[false])]
