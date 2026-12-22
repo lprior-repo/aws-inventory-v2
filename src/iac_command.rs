@@ -1,4 +1,5 @@
 use crate::cli::IacCommand;
+use crate::command_bounds::input_size_allowed;
 use anyhow::{Context, Result, bail};
 use inventory_assessment::iac::{
     cloudformation_resources::parse_template,
@@ -23,13 +24,18 @@ pub(super) fn run(command: &IacCommand) -> Result<String> {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>> {
+    read_bounded_limit(path, MAX_INPUT_BYTES)
+}
+
+fn read_bounded_limit(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut bytes = Vec::new();
-    file.take(MAX_INPUT_BYTES.saturating_add(1))
+    file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
         .with_context(|| format!("read {}", path.display()))?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_INPUT_BYTES {
-        bail!("{} is larger than 64 MiB", path.display());
+    let size = u64::try_from(bytes.len()).context("input length is not representable")?;
+    if !input_size_allowed(size, limit) {
+        bail!("{} exceeds the {limit}-byte input limit", path.display());
     }
     Ok(bytes)
 }
@@ -119,6 +125,28 @@ pub(crate) fn pulumi(bytes: &[u8]) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_reader_rejects_oversized_input_and_recovers_for_valid_input() -> Result<()> {
+        let path = std::env::temp_dir().join(format!(
+            "aws-inventory-iac-bounds-{}",
+            std::process::id()
+        ));
+        std::fs::write(&path, b"1234")?;
+        let at_limit = read_bounded_limit(&path, 4)?;
+        anyhow::ensure!(at_limit == b"1234", "boundary input changed");
+        std::fs::write(&path, b"12345")?;
+        let oversized = read_bounded_limit(&path, 4);
+        std::fs::write(&path, b"ok")?;
+        let recovered = read_bounded_limit(&path, 4)?;
+        let missing = path.with_extension("missing");
+        let unavailable = read_bounded_limit(&missing, 4);
+        std::fs::remove_file(&path)?;
+        anyhow::ensure!(oversized.is_err(), "over-limit input was accepted");
+        anyhow::ensure!(recovered == b"ok", "valid input did not recover after rejection");
+        anyhow::ensure!(unavailable.is_err(), "missing input was accepted");
+        Ok(())
+    }
 
     #[test]
     fn cloudformation_lists_each_declared_resource() -> Result<()> {

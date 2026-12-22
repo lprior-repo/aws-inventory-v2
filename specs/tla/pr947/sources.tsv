@@ -1,0 +1,8 @@
+production-admission	src/command_bounds.rs	input_size_allowed and additional_count_allowed
+bounded-file-consumer	src/iac_command.rs	read_bounded_limit rejects an extra byte before parsing
+bounded-map-consumer	src/map_command.rs	append_edges enforces MAX_GRAPH_EDGES before extending
+bounded-map-output	src/map_command.rs	render rejects graphs beyond node and edge limits
+verus-harness	specs/verus/pr947.rs	includes the production command_bounds module
+flux-harness	specs/flux/pr947.rs	includes the production command_bounds module
+rust-tests	src/command_bounds.rs	boundary, over-limit, overflow, and recovery predicate tests
+consumer-tests	src/iac_command.rs,src/map_command.rs	bounded read recovery and graph edge/node cap tests

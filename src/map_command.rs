@@ -1,8 +1,9 @@
 use crate::cli::{MapArgs, MapFormat};
+use crate::command_bounds::additional_count_allowed;
 use anyhow::{Context, Result, bail};
 use inventory_assessment::maps::{
     drawio,
-    graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence},
+    graph::{CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence},
     html, mermaid, scene, svg,
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
@@ -114,13 +115,21 @@ async fn read_scope(
                         node.id
                     );
                 }
-                edges.extend(all);
+                append_edges(&mut edges, all)?;
             } else {
-                edges.extend(node_edges);
+                append_edges(&mut edges, node_edges)?;
             }
         }
     }
     Ok(ScopeRead { nodes, edges })
+}
+
+fn append_edges(edges: &mut Vec<GraphEdge>, additional: Vec<GraphEdge>) -> Result<()> {
+    if !additional_count_allowed(edges.len(), additional.len(), MAX_GRAPH_EDGES) {
+        bail!("this scope has more than {MAX_GRAPH_EDGES} relationships; narrow it with --kind");
+    }
+    edges.extend(additional);
+    Ok(())
 }
 
 fn graph_node(key: &ResourceKey) -> GraphNode {
@@ -137,6 +146,12 @@ fn graph_node(key: &ResourceKey) -> GraphNode {
 /// Relationships whose target lies outside the scope are left out and counted,
 /// because the map only holds the resources that were read.
 pub(crate) fn render(read: &ScopeRead, format: MapFormat) -> Result<(String, MapSummary)> {
+    if read.nodes.len() > MAX_GRAPH_NODES {
+        bail!("map has more than {MAX_GRAPH_NODES} resources");
+    }
+    if read.edges.len() > MAX_GRAPH_EDGES {
+        bail!("map has more than {MAX_GRAPH_EDGES} relationships");
+    }
     let members = read
         .nodes
         .iter()
@@ -355,6 +370,47 @@ mod tests {
         let (text, summary) = render(&read, MapFormat::Svg)?;
         anyhow::ensure!(text.contains("<svg"), "no svg root");
         anyhow::ensure!(summary == MapSummary::default(), "unexpected {summary:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn graph_edge_collection_rejects_over_budget_batches_without_partial_append() -> anyhow::Result<()> {
+        let relationship = edge(
+            node("AWS::EC2::Instance", "i-0123456789abcdef0"),
+            node("AWS::EC2::Subnet", "subnet-0123456789abcdef0"),
+            "IN_SUBNET",
+        );
+        let mut edges = vec![relationship.clone(); MAX_GRAPH_EDGES];
+        anyhow::ensure!(append_edges(&mut edges, vec![relationship.clone()]).is_err());
+        anyhow::ensure!(edges.len() == MAX_GRAPH_EDGES, "rejected batch changed the graph");
+        let mut recovered = Vec::new();
+        append_edges(&mut recovered, vec![relationship])?;
+        anyhow::ensure!(recovered.len() == 1, "a fresh bounded graph could not be collected");
+        Ok(())
+    }
+
+    #[test]
+    fn renderer_rejects_a_node_count_above_the_graph_contract() -> anyhow::Result<()> {
+        let key = key("AWS::EC2::VPC", "vpc-0123456789abcdef0")?;
+        let read = ScopeRead {
+            nodes: vec![key; MAX_GRAPH_NODES + 1],
+            edges: Vec::new(),
+        };
+        anyhow::ensure!(render(&read, MapFormat::Svg).is_err(), "oversized graph was accepted");
+        Ok(())
+    }
+
+    #[test]
+    fn renderer_rejects_an_edge_count_above_the_graph_contract() -> anyhow::Result<()> {
+        let read = ScopeRead {
+            nodes: vec![key("AWS::EC2::VPC", "vpc-0123456789abcdef0")?],
+            edges: vec![edge(
+                node("AWS::EC2::Instance", "i-0123456789abcdef0"),
+                node("AWS::EC2::Subnet", "subnet-0123456789abcdef0"),
+                "IN_SUBNET",
+            ); MAX_GRAPH_EDGES + 1],
+        };
+        anyhow::ensure!(render(&read, MapFormat::Svg).is_err(), "oversized edge set was accepted");
         Ok(())
     }
 

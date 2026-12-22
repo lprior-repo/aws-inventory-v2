@@ -1,0 +1,4 @@
+CommandBounds.positive.expect-violation.cfg	12	Invariant NotReachedPositive is violated.
+CommandBounds.near-miss.expect-violation.cfg	12	Invariant NotReachedNearMiss is violated.
+CommandBounds.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+CommandBounds.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

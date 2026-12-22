@@ -3,6 +3,7 @@
 
 mod asof_sql_command;
 mod cli;
+mod command_bounds;
 mod command_output;
 use command_output::{CommandOutput, execute, output};
 mod fleet_command;
