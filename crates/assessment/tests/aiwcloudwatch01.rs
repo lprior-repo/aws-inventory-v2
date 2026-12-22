@@ -254,7 +254,18 @@ fn public_infinite_retention_valid_repeat_adverse_and_recovery() -> Result<(), S
     );
     assert_no_priced(&rejected)?;
 
-    let rejected_quote = combined_projection(&rows, &index, &region, Currency::EUR)?;
+    let rejected_quote = assess_and_project_log_groups(
+        &rows,
+        CloudWatchPolicy::default_policy(),
+        &index,
+        query(&region, Currency::EUR)?,
+        quantity()?,
+        &region,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
+    );
     if rejected_quote
         != Err(CloudWatchAssessmentError::InvalidQuote(
             LogRateResolutionError::InvalidQuoteAuthority,
