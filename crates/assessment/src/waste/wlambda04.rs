@@ -88,10 +88,20 @@ pub enum LambdaTelemetryError {
 }
 
 #[cfg(not(inventory_verus))]
-fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProvenance) {
-    hasher.update(&(provenance.source_id.len() as u64).to_le_bytes());
+fn hash_length(hasher: &mut blake3::Hasher, length: usize) -> Result<(), LambdaTelemetryError> {
+    let length = u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
+    hasher.update(&length.to_le_bytes());
+    Ok(())
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_series_provenance(
+    hasher: &mut blake3::Hasher,
+    provenance: &SeriesProvenance,
+) -> Result<(), LambdaTelemetryError> {
+    hash_length(hasher, provenance.source_id.len())?;
     hasher.update(provenance.source_id.as_bytes());
-    hasher.update(&(provenance.source_evidence_id.len() as u64).to_le_bytes());
+    hash_length(hasher, provenance.source_evidence_id.len())?;
     hasher.update(provenance.source_evidence_id.as_bytes());
     hasher.update(&[match provenance.metric_unit {
         MetricUnit::Count => 0,
@@ -144,7 +154,7 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
     match &provenance.scope {
         ResourceScope::Known { id } => {
             hasher.update(&[0]);
-            hasher.update(&(id.len() as u64).to_le_bytes());
+            hash_length(hasher, id.len())?;
             hasher.update(id.as_bytes());
         }
         ResourceScope::Unknown {
@@ -152,9 +162,9 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
             evidence_id,
         } => {
             hasher.update(&[1]);
-            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hash_length(hasher, explanation.len())?;
             hasher.update(explanation.as_bytes());
-            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hash_length(hasher, evidence_id.len())?;
             hasher.update(evidence_id.as_bytes());
         }
     }
@@ -173,9 +183,9 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
             evidence_id,
         } => {
             hasher.update(&[1]);
-            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hash_length(hasher, explanation.len())?;
             hasher.update(explanation.as_bytes());
-            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hash_length(hasher, evidence_id.len())?;
             hasher.update(evidence_id.as_bytes());
         }
         SourceCompleteness::Unknown {
@@ -183,12 +193,13 @@ fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProven
             evidence_id,
         } => {
             hasher.update(&[2]);
-            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hash_length(hasher, explanation.len())?;
             hasher.update(explanation.as_bytes());
-            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hash_length(hasher, evidence_id.len())?;
             hasher.update(evidence_id.as_bytes());
         }
-    };
+    }
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -205,14 +216,14 @@ impl LambdaTelemetryObservation {
         hasher.update(self.resource.digest().as_bytes());
         hasher.update(check.as_str().as_bytes());
         hasher.update(self.source.evidence_source());
-        hash_series_provenance(&mut hasher, &self.provenance);
+        hash_series_provenance(&mut hasher, &self.provenance)?;
         hasher.update(&[match self.metric {
             LambdaTelemetryMetric::RetryAttemptCount => 0,
             LambdaTelemetryMetric::RecursiveInvocationsDropped => 1,
         }]);
         hasher.update(&self.window_start_ms.to_le_bytes());
         hasher.update(&self.observed_at_ms.to_le_bytes());
-        hasher.update(&(self.samples.len() as u64).to_le_bytes());
+        hash_length(&mut hasher, self.samples.len())?;
         for sample in &self.samples {
             hasher.update(&sample.day_start_ms.to_le_bytes());
             hasher.update(&sample.invocation_denominator.to_le_bytes());
@@ -225,9 +236,9 @@ impl LambdaTelemetryObservation {
                     hasher.update(&[0]);
                 }
             }
-            hasher.update(&(sample.retry_attempts.len() as u64).to_le_bytes());
+            hash_length(&mut hasher, sample.retry_attempts.len())?;
             for attempt in &sample.retry_attempts {
-                hasher.update(&(attempt.invocation_id.len() as u64).to_le_bytes());
+                hash_length(&mut hasher, attempt.invocation_id.len())?;
                 hasher.update(attempt.invocation_id.as_bytes());
                 hasher.update(&attempt.attempt_number.to_le_bytes());
             }

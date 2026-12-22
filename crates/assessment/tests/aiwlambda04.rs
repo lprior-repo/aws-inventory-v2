@@ -49,7 +49,7 @@ fn finding_for(
         ReasonCode::None,
         OBSERVED_AT_MS,
         1000,
-        AmountBasis::Unknown,
+        AmountBasis::Uncertain { usd_micros: 0 },
     )?;
     Ok(Finding::new(
         check.as_str().as_bytes(),
@@ -67,7 +67,7 @@ fn view_for<'a>(
     key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let findings = [finding];
-    let source = finding.finding().evidence_source();
+    let source = finding.evidence_source();
     let coverage = [ResourceCoverageEvidence::new(
         key,
         Eligibility::Eligible,
