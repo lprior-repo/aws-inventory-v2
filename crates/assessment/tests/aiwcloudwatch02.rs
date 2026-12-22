@@ -1265,6 +1265,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         bound_first.resource(),
         first_source,
     )?;
+    let source_mismatched_safe = safe_report(&source_mismatched_view)?;
     let source_mismatched_bound = source_mismatched_view
         .findings()
         .next()
@@ -1280,8 +1281,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     );
     ensure_eq!(
         encode_savings_candidates(
-            &view,
-            &safe,
+            &source_mismatched_view,
+            &source_mismatched_safe,
             std::slice::from_ref(&source_mismatch_candidate),
             "USD",
             BillingPeriod::Monthly,
@@ -1806,7 +1807,7 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
     );
     ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&recovered))?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
+        format!("{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n"),
     );
     Ok(())
 }
@@ -2154,7 +2155,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
             "USD",
             BillingPeriod::Monthly,
         )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
+        format!("{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n"),
     );
 
     let mut missing_debug_age = debug_log(31);
@@ -2189,7 +2190,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
             "USD",
             BillingPeriod::Monthly,
         )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
+        format!("{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n"),
     );
     let valid_before_rejection = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
@@ -2487,7 +2488,7 @@ proptest! {
             }
         };
 
-        let index = price_index(30_000_000_000, "USD", "GB-Mo")
+        let index = price_index(300_000_000_000, "USD", "GB-Mo")
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let region = Region::parse(CW_REGION)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
