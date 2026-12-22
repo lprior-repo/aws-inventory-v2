@@ -1732,7 +1732,7 @@ mod tests {
                 },
                 evidence: cluster(1, Some(45), Some(100)),
                 policy: policy(),
-                rates: rates(),
+                rates: ContainerRates::resolved(2 * USD_SCALE),
             },
             Observation {
                 check: CheckId::ExtendedSupportPremium,
@@ -1743,7 +1743,7 @@ mod tests {
                 },
                 evidence: cluster(1, Some(45), Some(100)),
                 policy: policy(),
-                rates: rates(),
+                rates: ContainerRates::resolved(2 * USD_SCALE),
             },
             Observation {
                 check: CheckId::IdleFargateProfile,
@@ -1784,7 +1784,7 @@ mod tests {
         ];
         let report = assess(&observations).expect("assess");
         assert_eq!(report.items.len(), 3);
-        assert_eq!(report.total_savings, 400);
+        assert_eq!(report.total_savings, 400 * USD_SCALE);
         assert_eq!(report.items[0].identity.account_id, *b"123456789012");
         assert_eq!(report.items[2].identity.account_id, *b"210987654321");
         assert_eq!(report.items[0].evidence.extended_support_hours, Some(100));
@@ -1812,10 +1812,10 @@ mod tests {
             },
             evidence: cluster(1, Some(45), Some(100)),
             policy: policy(),
-            rates: rates(),
+            rates: ContainerRates::resolved(2 * USD_SCALE),
         };
         let first = assess(std::slice::from_ref(&valid)).expect("assess");
-        assert_eq!(first.total_savings, 200);
+        assert_eq!(first.total_savings, 200 * USD_SCALE);
 
         let missing = Observation {
             check: CheckId::ExtendedSupportPremium,
