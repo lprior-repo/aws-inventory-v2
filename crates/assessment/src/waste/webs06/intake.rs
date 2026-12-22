@@ -125,14 +125,20 @@ fn bound_finding<'view>(
     let Some(section) = view.section(section_id) else {
         return Err(IntakeError::IdentityNotBound);
     };
-    if section.status() != SectionStatus::Complete {
-        return Err(IntakeError::IdentityNotBound);
-    }
     let mut matches = section.findings().iter().filter(|f| identity.matches(f));
     let Some(finding) = matches.next() else {
         return Err(IntakeError::IdentityNotBound);
     };
     if matches.next().is_some() {
+        return Err(IntakeError::IdentityNotBound);
+    }
+    if section.status() != SectionStatus::Complete
+        && (section.status() != SectionStatus::Partial
+            || matches!(
+                finding.finding().envelope().amount_basis(),
+                AmountBasis::Gross { .. } | AmountBasis::KnownZero
+            ))
+    {
         return Err(IntakeError::IdentityNotBound);
     }
     Ok(*finding)
