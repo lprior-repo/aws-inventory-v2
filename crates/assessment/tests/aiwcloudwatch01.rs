@@ -11,24 +11,54 @@ use inventory_assessment::waste::wcloudwatch01::{
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 
-fn test_nth<T>(items: &[T], index: usize) -> &T {
-    match items.iter().nth(index) {
-        Some(item) => item,
-        None => panic!("expected test item at position {index}"),
-    }
+fn test_nth<T>(items: &[T], index: usize) -> Result<&T, String> {
+    items
+        .get(index)
+        .ok_or_else(|| format!("missing test item at position {index}"))
 }
 
 trait TestRequire<T> {
-    fn require(self, message: &str) -> T;
+    fn require(self, message: &str) -> Result<T, String>;
 }
 
 impl<T, E: std::fmt::Debug> TestRequire<T> for Result<T, E> {
-    fn require(self, message: &str) -> T {
-        match self {
-            Ok(value) => value,
-            Err(error) => panic!("{message}: {error:?}"),
-        }
+    fn require(self, message: &str) -> Result<T, String> {
+        self.map_err(|error| format!("{message}: {error:?}"))
     }
+}
+
+fn test_assert_eq<T: std::fmt::Debug + PartialEq>(
+    left: &T,
+    right: &T,
+    expression: &str,
+) -> Result<(), String> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(format!(
+            "assertion failed: {expression}; left: {left:?}, right: {right:?}"
+        ))
+    }
+}
+
+fn test_assert(condition: bool, expression: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(format!("assertion failed: {expression}"))
+    }
+}
+
+macro_rules! assert_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        test_assert_eq(&$left, &$right, stringify!($left == $right))?;
+    }};
+}
+
+macro_rules! assert {
+    ($condition:expr $(,)?) => {{
+        test_assert($condition, stringify!($condition))?;
+    }};
 }
 
 const QUOTED_LOG_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"CW-LOG-STORAGE":{"sku":"CW-LOG-STORAGE","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-LOG-STORAGE":{"CW-LOG-STORAGE.ONDEMAND":{"sku":"CW-LOG-STORAGE","offerTermCode":"ONDEMAND","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"CW-LOG-STORAGE.ONDEMAND.GBMONTH":{"rateCode":"CW-LOG-STORAGE.ONDEMAND.GBMONTH","description":"CloudWatch Logs storage fixture","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.00"}}}}}}}}"#;
@@ -49,7 +79,7 @@ fn group(
     }
 }
 
-fn quantity() -> UsageQuantity {
+fn quantity() -> Result<UsageQuantity, String> {
     UsageQuantity::new(
         Unit::GBMonth,
         DecimalScaled::from_scaled(CLOUDWATCH_MONEY_SCALE),
@@ -57,7 +87,7 @@ fn quantity() -> UsageQuantity {
     .require("one GiB-month quantity")
 }
 
-fn query(region: &Region, currency: Currency) -> ItemRateQuery<'_> {
+fn query(region: &Region, currency: Currency) -> Result<ItemRateQuery<'_>, String> {
     const CANDIDATES: &[RateCandidate<'static>] = &[RateCandidate {
         sku: "CW-LOG-STORAGE",
         dimension_code: "CW-LOG-STORAGE.ONDEMAND.GBMONTH",
@@ -66,7 +96,7 @@ fn query(region: &Region, currency: Currency) -> ItemRateQuery<'_> {
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonCloudWatch"),
     ];
-    ItemRateQuery {
+    Ok(ItemRateQuery {
         partition: Partition::Aws,
         region,
         service_code: "AmazonCloudWatch",
@@ -76,20 +106,21 @@ fn query(region: &Region, currency: Currency) -> ItemRateQuery<'_> {
         applicable_to: &[],
         term_type: "OnDemand",
         currency,
-        at: PriceInstant::parse("2026-03-01").require("fixture price instant"),
+        at: PriceInstant::parse("2026-03-01").require("fixture price instant")?,
         tier: 0,
-    }
+    })
 }
 
-fn index(offer: &[u8]) -> PriceIndex {
-    let region = Region::parse("us-east-1").require("fixture region");
+fn index(offer: &[u8]) -> Result<PriceIndex, String> {
+    let region = Region::parse("us-east-1").require("fixture region")?;
     ingest_offer_file(Partition::Aws, region, offer).require("valid CloudWatch offer fixture")
 }
 
-fn rates(index: &PriceIndex, region: &Region) -> LogRates {
-    let quote = price_item_quantity(index, query(region, Currency::USD), quantity())
-        .require("indexed CloudWatch quote");
-    LogRates::from_quote(quote, quantity(), region, FIXTURE_PERIOD)
+fn rates(index: &PriceIndex, region: &Region) -> Result<LogRates, String> {
+    let quantity = quantity()?;
+    let query = query(region, Currency::USD)?;
+    let quote = price_item_quantity(index, query, quantity).require("indexed CloudWatch quote")?;
+    LogRates::from_quote(quote, quantity, region, FIXTURE_PERIOD)
         .require("typed CloudWatch quote authority")
 }
 
@@ -98,50 +129,57 @@ fn combined_projection<'a>(
     index: &PriceIndex,
     region: &'a Region,
     currency: Currency,
-) -> Result<Vec<RegionalSavingsItem<'a>>, CloudWatchAssessmentError> {
+) -> Result<Vec<RegionalSavingsItem<'a>>, String> {
     assess_and_project_log_groups(
         rows,
         CloudWatchPolicy::default_policy(),
         index,
-        query(region, currency),
-        quantity(),
+        query(region, currency)?,
+        quantity()?,
         region,
         CloudWatchAssessmentPeriods {
             storage_rate: FIXTURE_PERIOD,
             projection: FIXTURE_PERIOD,
         },
     )
+    .map_err(|error| format!("CloudWatch assessment: {error:?}"))
 }
 
 fn consumer_projection<'a>(
     rows: &[(&'a str, LogGroupEvidence)],
     rates: LogRates,
-) -> Vec<SavingsItem<'a>> {
+) -> Result<Vec<SavingsItem<'a>>, String> {
     let assessments = assess_log_groups(rows, CloudWatchPolicy::default_policy(), rates)
-        .require("bounded CloudWatch evidence");
+        .require("bounded CloudWatch evidence")?;
     project_savings(&assessments, FIXTURE_PERIOD).require("bounded CloudWatch savings projection")
 }
 
-fn assert_no_priced(items: &[SavingsItem<'_>]) {
-    assert!(
-        items
-            .iter()
-            .all(|item| matches!(item.outcome(), SavingsOutcome::Unpriced(_)))
-    );
+fn assert_no_priced(items: &[SavingsItem<'_>]) -> Result<(), String> {
+    if items
+        .iter()
+        .all(|item| matches!(item.outcome(), SavingsOutcome::Unpriced(_)))
+    {
+        Ok(())
+    } else {
+        Err("expected savings items to remain unpriced".to_owned())
+    }
 }
 
-fn assert_no_priced_regional(items: &[RegionalSavingsItem<'_>]) {
-    assert!(
-        items
-            .iter()
-            .all(|item| matches!(item.outcome(), SavingsOutcome::Unpriced(_)))
-    );
+fn assert_no_priced_regional(items: &[RegionalSavingsItem<'_>]) -> Result<(), String> {
+    if items
+        .iter()
+        .all(|item| matches!(item.outcome(), SavingsOutcome::Unpriced(_)))
+    {
+        Ok(())
+    } else {
+        Err("expected regional savings items to remain unpriced".to_owned())
+    }
 }
 
 #[test]
-fn public_infinite_retention_valid_repeat_adverse_and_recovery() {
-    let index = index(QUOTED_LOG_OFFER);
-    let region = Region::parse("us-east-1").require("fixture region");
+fn public_infinite_retention_valid_repeat_adverse_and_recovery() -> Result<(), String> {
+    let index = index(QUOTED_LOG_OFFER)?;
+    let region = Region::parse("us-east-1").require("fixture region")?;
     let evidence = group(None, Some(5), 100);
     let subject = "infinite-integration-log";
     let rows = [RegionalLogGroupEvidence {
@@ -151,67 +189,79 @@ fn public_infinite_retention_valid_repeat_adverse_and_recovery() {
     }];
 
     let accepted = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("accepted infinite-retention quote");
-    assert_eq!(accepted.len(), CHECK_TABLE_LEN);
-    assert_eq!(test_nth(&accepted, 0).subject(), subject);
-    assert_eq!(
-        test_nth(&accepted, 0).check(),
-        CheckId::InfiniteLogRetention
-    );
-    assert_eq!(test_nth(&accepted, 0).evidence(), evidence);
-    assert_eq!(test_nth(&accepted, 0).evidence_period(), FIXTURE_PERIOD);
-    assert_eq!(test_nth(&accepted, 0).authority().subject(), subject);
-    assert_eq!(
-        test_nth(&accepted, 0).authority().rate_per_gib_month(),
-        20_000_000_000
-    );
-    assert_eq!(
-        test_nth(&accepted, 0).outcome(),
-        SavingsOutcome::Unpriced(Classification::NotAssessed(
-            NotAssessedReason::AvoidableStorageNotProven
+        .require("accepted infinite-retention quote")?;
+    if accepted.len() != CHECK_TABLE_LEN {
+        return Err("accepted quote has unexpected check count".to_owned());
+    }
+    if test_nth(&accepted, 0)?.subject() != subject
+        || test_nth(&accepted, 0)?.check() != CheckId::InfiniteLogRetention
+        || test_nth(&accepted, 0)?.evidence() != evidence
+        || test_nth(&accepted, 0)?.evidence_period() != FIXTURE_PERIOD
+    {
+        return Err("accepted infinite-retention result identity mismatch".to_owned());
+    }
+    assert_eq!(test_nth(&accepted, 0)?.authority().subject(), subject);
+    if test_nth(&accepted, 0)?.authority().rate_per_gib_month() != 20_000_000_000 {
+        return Err("accepted infinite-retention quote has unexpected rate".to_owned());
+    }
+    if test_nth(&accepted, 0)?.outcome()
+        != SavingsOutcome::Unpriced(Classification::NotAssessed(
+            NotAssessedReason::AvoidableStorageNotProven,
         ))
-    );
-    assert_eq!(test_nth(&accepted, 1).check(), CheckId::StaleBilledStorage);
-    assert_eq!(
-        test_nth(&accepted, 1).outcome(),
-        SavingsOutcome::Unpriced(Classification::NotEligible)
-    );
+    {
+        return Err("accepted infinite-retention result made unsupported savings claim".to_owned());
+    }
+    if test_nth(&accepted, 1)?.check() != CheckId::StaleBilledStorage
+        || test_nth(&accepted, 1)?.outcome()
+            != SavingsOutcome::Unpriced(Classification::NotEligible)
+    {
+        return Err("active group incorrectly met the stale-storage check".to_owned());
+    }
 
     let repeated = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("repeated accepted quote");
-    assert_eq!(repeated, accepted);
+        .require("repeated accepted quote")?;
+    if repeated != accepted {
+        return Err("repeated quote differs from first result".to_owned());
+    }
 
-    let resolved_rates = rates(&index, &region);
-    let consumer = consumer_projection(&[(subject, evidence)], resolved_rates);
-    assert_eq!(consumer.len(), CHECK_TABLE_LEN);
+    let resolved_rates = rates(&index, &region)?;
+    let consumer = consumer_projection(&[(subject, evidence)], resolved_rates)?;
+    if consumer.len() != CHECK_TABLE_LEN {
+        return Err("consumer projection has unexpected check count".to_owned());
+    }
     assert_eq!(
-        test_nth(&consumer, 0).outcome(),
-        test_nth(&accepted, 0).outcome()
+        test_nth(&consumer, 0)?.outcome(),
+        test_nth(&accepted, 0)?.outcome()
     );
     assert_eq!(
-        test_nth(&consumer, 1).outcome(),
-        test_nth(&accepted, 1).outcome()
+        test_nth(&consumer, 1)?.outcome(),
+        test_nth(&accepted, 1)?.outcome()
     );
 
     let rejected =
-        consumer_projection(&[(subject, evidence)], LogRates::unresolved(FIXTURE_PERIOD));
-    assert_eq!(rejected.len(), CHECK_TABLE_LEN);
-    assert_eq!(test_nth(&rejected, 0).evidence(), evidence);
+        consumer_projection(&[(subject, evidence)], LogRates::unresolved(FIXTURE_PERIOD))?;
+    if rejected.len() != CHECK_TABLE_LEN {
+        return Err("rejected consumer projection has unexpected check count".to_owned());
+    }
+    if test_nth(&rejected, 0)?.evidence() != evidence {
+        return Err("rejected result lost its evidence".to_owned());
+    }
     assert_eq!(
-        test_nth(&rejected, 0).outcome(),
+        test_nth(&rejected, 0)?.outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(
             inventory_assessment::waste::wcloudwatch01::NotAssessedReason::MissingRate
         ))
     );
-    assert_no_priced(&rejected);
+    assert_no_priced(&rejected)?;
 
-    let rejected_quote = combined_projection(&rows, &index, &region, Currency::EUR);
-    assert_eq!(
-        rejected_quote,
-        Err(CloudWatchAssessmentError::InvalidQuote(
-            LogRateResolutionError::InvalidQuoteAuthority
+    let rejected_quote = combined_projection(&rows, &index, &region, Currency::EUR)?;
+    if rejected_quote
+        != Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
         ))
-    );
+    {
+        return Err("expected invalid currency to reject quote authority".to_owned());
+    }
 
     let finite_rows = [RegionalLogGroupEvidence {
         subject,
@@ -219,24 +269,28 @@ fn public_infinite_retention_valid_repeat_adverse_and_recovery() {
         evidence: group(Some(365), Some(5), 100),
     }];
     let finite = combined_projection(&finite_rows, &index, &region, Currency::USD)
-        .require("finite-retention counterexample");
-    assert_eq!(
-        test_nth(&finite, 0).outcome(),
-        SavingsOutcome::Unpriced(Classification::NotEligible)
-    );
-    assert_no_priced_regional(&finite);
+        .require("finite-retention counterexample")?;
+    if test_nth(&finite, 0)?.outcome() != SavingsOutcome::Unpriced(Classification::NotEligible) {
+        return Err("finite retention incorrectly triggered infinite retention".to_owned());
+    }
+    assert_no_priced_regional(&finite)?;
 
     let recovered = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("recovered infinite-retention quote");
-    assert_eq!(recovered, accepted);
-    let recovered_consumer = consumer_projection(&[(subject, evidence)], resolved_rates);
-    assert_eq!(recovered_consumer, consumer);
+        .require("recovered infinite-retention quote")?;
+    if recovered != accepted {
+        return Err("recovered quote differs from accepted result".to_owned());
+    }
+    let recovered_consumer = consumer_projection(&[(subject, evidence)], resolved_rates)?;
+    if recovered_consumer != consumer {
+        return Err("recovered consumer projection differs from accepted result".to_owned());
+    }
+    Ok(())
 }
 
 #[test]
-fn public_stale_billed_fractional_rate_adverse_and_recovery() {
-    let index = index(FRACTIONAL_LOG_OFFER);
-    let region = Region::parse("us-east-1").require("fixture region");
+fn public_stale_billed_fractional_rate_adverse_and_recovery() -> Result<(), String> {
+    let index = index(FRACTIONAL_LOG_OFFER)?;
+    let region = Region::parse("us-east-1").require("fixture region")?;
     let evidence = group(Some(365), Some(200), 4_000);
     let subject = "stale-integration-log";
     let rows = [RegionalLogGroupEvidence {
@@ -246,27 +300,29 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() {
     }];
 
     let accepted = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("accepted fractional CloudWatch quote");
-    assert_eq!(accepted.len(), CHECK_TABLE_LEN);
+        .require("accepted fractional CloudWatch quote")?;
+    if accepted.len() != CHECK_TABLE_LEN {
+        return Err("accepted quote has unexpected check count".to_owned());
+    }
     assert_eq!(
-        test_nth(&accepted, 0).check(),
+        test_nth(&accepted, 0)?.check(),
         CheckId::InfiniteLogRetention
     );
     assert_eq!(
-        test_nth(&accepted, 0).outcome(),
+        test_nth(&accepted, 0)?.outcome(),
         SavingsOutcome::Unpriced(Classification::NotEligible)
     );
-    assert_eq!(test_nth(&accepted, 1).subject(), subject);
-    assert_eq!(test_nth(&accepted, 1).check(), CheckId::StaleBilledStorage);
-    assert_eq!(test_nth(&accepted, 1).evidence(), evidence);
-    assert_eq!(test_nth(&accepted, 1).evidence_period(), FIXTURE_PERIOD);
-    assert_eq!(test_nth(&accepted, 1).authority().subject(), subject);
+    assert_eq!(test_nth(&accepted, 1)?.subject(), subject);
+    assert_eq!(test_nth(&accepted, 1)?.check(), CheckId::StaleBilledStorage);
+    assert_eq!(test_nth(&accepted, 1)?.evidence(), evidence);
+    assert_eq!(test_nth(&accepted, 1)?.evidence_period(), FIXTURE_PERIOD);
+    assert_eq!(test_nth(&accepted, 1)?.authority().subject(), subject);
     assert_eq!(
-        test_nth(&accepted, 1).authority().rate_per_gib_month(),
+        test_nth(&accepted, 1)?.authority().rate_per_gib_month(),
         300_000_000
     );
     assert_eq!(
-        test_nth(&accepted, 1).outcome(),
+        test_nth(&accepted, 1)?.outcome(),
         SavingsOutcome::Priced {
             monthly_savings: 120 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
@@ -274,18 +330,22 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() {
     );
 
     let repeated = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("repeated fractional quote");
-    assert_eq!(repeated, accepted);
-    let resolved_rates = rates(&index, &region);
-    let consumer = consumer_projection(&[(subject, evidence)], resolved_rates);
-    assert_eq!(consumer.len(), CHECK_TABLE_LEN);
+        .require("repeated fractional quote")?;
+    if repeated != accepted {
+        return Err("repeated quote differs from first result".to_owned());
+    }
+    let resolved_rates = rates(&index, &region)?;
+    let consumer = consumer_projection(&[(subject, evidence)], resolved_rates)?;
+    if consumer.len() != CHECK_TABLE_LEN {
+        return Err("consumer projection has unexpected check count".to_owned());
+    }
     assert_eq!(
-        test_nth(&consumer, 0).outcome(),
-        test_nth(&accepted, 0).outcome()
+        test_nth(&consumer, 0)?.outcome(),
+        test_nth(&accepted, 0)?.outcome()
     );
     assert_eq!(
-        test_nth(&consumer, 1).outcome(),
-        test_nth(&accepted, 1).outcome()
+        test_nth(&consumer, 1)?.outcome(),
+        test_nth(&accepted, 1)?.outcome()
     );
 
     let missing_observation = group(Some(365), None, 4_000);
@@ -295,16 +355,20 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() {
         evidence: missing_observation,
     }];
     let adverse = combined_projection(&adverse_rows, &index, &region, Currency::USD)
-        .require("missing observation remains an explicit unpriced result");
-    assert_eq!(adverse.len(), CHECK_TABLE_LEN);
-    assert_eq!(test_nth(&adverse, 1).evidence(), missing_observation);
+        .require("missing observation remains an explicit unpriced result")?;
+    if adverse.len() != CHECK_TABLE_LEN {
+        return Err("adverse projection has unexpected check count".to_owned());
+    }
+    if test_nth(&adverse, 1)?.evidence() != missing_observation {
+        return Err("adverse projection lost its evidence".to_owned());
+    }
     assert_eq!(
-        test_nth(&adverse, 1).outcome(),
+        test_nth(&adverse, 1)?.outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(
             inventory_assessment::waste::wcloudwatch01::NotAssessedReason::MissingObservation
         ))
     );
-    assert_no_priced_regional(&adverse);
+    assert_no_priced_regional(&adverse)?;
 
     let active_rows = [RegionalLogGroupEvidence {
         subject,
@@ -312,25 +376,29 @@ fn public_stale_billed_fractional_rate_adverse_and_recovery() {
         evidence: group(Some(365), Some(90), 4_000),
     }];
     let active = combined_projection(&active_rows, &index, &region, Currency::USD)
-        .require("active counterexample");
-    assert_eq!(
-        test_nth(&active, 1).outcome(),
-        SavingsOutcome::Unpriced(Classification::NotEligible)
-    );
-    assert_no_priced_regional(&active);
+        .require("active counterexample")?;
+    if test_nth(&active, 1)?.outcome() != SavingsOutcome::Unpriced(Classification::NotEligible) {
+        return Err("active log group was incorrectly marked stale".to_owned());
+    }
+    assert_no_priced_regional(&active)?;
 
     let recovered = combined_projection(&rows, &index, &region, Currency::USD)
-        .require("recovered stale-storage quote");
-    assert_eq!(recovered, accepted);
-    let recovered_consumer = consumer_projection(&[(subject, evidence)], resolved_rates);
-    assert_eq!(recovered_consumer, consumer);
+        .require("recovered stale-storage quote")?;
+    if recovered != accepted {
+        return Err("recovered quote differs from accepted result".to_owned());
+    }
+    let recovered_consumer = consumer_projection(&[(subject, evidence)], resolved_rates)?;
+    if recovered_consumer != consumer {
+        return Err("recovered consumer projection differs from accepted result".to_owned());
+    }
+    Ok(())
 }
 
 #[test]
-fn public_consumer_thresholds_duplicates_and_locked_guidance() {
-    let index = index(QUOTED_LOG_OFFER);
-    let region = Region::parse("us-east-1").require("fixture region");
-    let resolved_rates = rates(&index, &region);
+fn public_consumer_thresholds_duplicates_and_locked_guidance() -> Result<(), String> {
+    let index = index(QUOTED_LOG_OFFER)?;
+    let region = Region::parse("us-east-1").require("fixture region")?;
+    let resolved_rates = rates(&index, &region)?;
     let cases = [
         (
             group(None, Some(5), 49),
@@ -379,30 +447,37 @@ fn public_consumer_thresholds_duplicates_and_locked_guidance() {
     ];
 
     for (evidence, check, expected) in cases {
-        let projected = consumer_projection(&[("threshold-log", evidence)], resolved_rates);
-        assert_eq!(projected.len(), CHECK_TABLE_LEN);
+        let projected = consumer_projection(&[("threshold-log", evidence)], resolved_rates)?;
+        if projected.len() != CHECK_TABLE_LEN {
+            return Err("threshold projection has unexpected check count".to_owned());
+        }
         let position = match check {
             CheckId::InfiniteLogRetention => 0,
             CheckId::StaleBilledStorage => 1,
         };
-        assert_eq!(test_nth(&projected, position).check(), check);
-        assert_eq!(test_nth(&projected, position).evidence(), evidence);
-        assert_eq!(test_nth(&projected, position).outcome(), expected);
+        assert_eq!(test_nth(&projected, position)?.check(), check);
+        assert_eq!(test_nth(&projected, position)?.evidence(), evidence);
+        assert_eq!(test_nth(&projected, position)?.outcome(), expected);
     }
 
     let duplicate = group(None, Some(5), 100);
     let identical = consumer_projection(
         &[("duplicate-log", duplicate), ("duplicate-log", duplicate)],
         resolved_rates,
-    );
-    assert_eq!(identical.len(), CHECK_TABLE_LEN);
-    assert_eq!(test_nth(&identical, 0).subject(), "duplicate-log");
-    assert_eq!(test_nth(&identical, 1).subject(), "duplicate-log");
+    )?;
+    if identical.len() != CHECK_TABLE_LEN {
+        return Err("deduplicated projection has unexpected check count".to_owned());
+    }
+    assert_eq!(test_nth(&identical, 0)?.subject(), "duplicate-log");
+    assert_eq!(test_nth(&identical, 1)?.subject(), "duplicate-log");
     assert_eq!(
-        test_nth(&identical, 0).check(),
+        test_nth(&identical, 0)?.check(),
         CheckId::InfiniteLogRetention
     );
-    assert_eq!(test_nth(&identical, 1).check(), CheckId::StaleBilledStorage);
+    assert_eq!(
+        test_nth(&identical, 1)?.check(),
+        CheckId::StaleBilledStorage
+    );
 
     let conflicting = consumer_projection(
         &[
@@ -410,19 +485,21 @@ fn public_consumer_thresholds_duplicates_and_locked_guidance() {
             ("conflict-log", group(Some(365), Some(5), 100)),
         ],
         resolved_rates,
-    );
-    assert_eq!(conflicting.len(), CHECK_TABLE_LEN);
+    )?;
+    if conflicting.len() != CHECK_TABLE_LEN {
+        return Err("conflicting projection has unexpected check count".to_owned());
+    }
     assert!(conflicting.iter().all(|item| item.outcome()
         == SavingsOutcome::Unpriced(Classification::NotAssessed(
             inventory_assessment::waste::wcloudwatch01::NotAssessedReason::ConflictingEvidence
         ))));
-    assert_no_priced(&conflicting);
+    assert_no_priced(&conflicting)?;
 
     let mut locked_infinite = group(None, Some(5), 100);
     locked_infinite.retention_locked = true;
-    let locked = consumer_projection(&[("locked-infinite", locked_infinite)], resolved_rates);
+    let locked = consumer_projection(&[("locked-infinite", locked_infinite)], resolved_rates)?;
     assert_eq!(
-        test_nth(&locked, 0).outcome(),
+        test_nth(&locked, 0)?.outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(
             inventory_assessment::waste::wcloudwatch01::NotAssessedReason::AvoidableStorageNotProven,
         ))
@@ -430,12 +507,13 @@ fn public_consumer_thresholds_duplicates_and_locked_guidance() {
 
     let mut locked_stale = group(Some(365), Some(200), 100);
     locked_stale.retention_locked = true;
-    let locked = consumer_projection(&[("locked-stale", locked_stale)], resolved_rates);
+    let locked = consumer_projection(&[("locked-stale", locked_stale)], resolved_rates)?;
     assert_eq!(
-        test_nth(&locked, 1).outcome(),
+        test_nth(&locked, 1)?.outcome(),
         SavingsOutcome::Priced {
             monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: None,
         }
     );
+    Ok(())
 }

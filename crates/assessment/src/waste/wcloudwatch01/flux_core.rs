@@ -6,6 +6,10 @@ use vstd::prelude::*;
     flux::sig(fn(storage_gib: i128{storage_gib >= 0 && (rate == 0 || storage_gib <= i128::MAX / rate)}, rate: i128{rate >= 0}) -> Option<i128>)
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (storage_gib >= 0 && rate >= 0 && i128::MIN as int <= storage_gib as int * rate as int && storage_gib as int * rate as int <= i128::MAX as int),
+    (result is Some) ==> result->Some_0 as int == storage_gib as int * rate as int,
+))]
 pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128> {
     if storage_gib < 0 || rate < 0 {
         return None;
@@ -14,10 +18,10 @@ pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == Some(cost / scale)))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, scale: i128{scale > 0}) -> Option<i128{v: v == cost / scale}>))]
-fn checked_div_positive(cost: i128, scale: i128) -> Option<i128> {
-    cost.checked_div(scale)
+#[cfg_attr(inventory_verus, verus_spec(result => requires cost >= 0, scale > 0, ensures result as int == cost as int / scale as int))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> i128{result: result == cost / scale}))]
+fn divide_nonnegative(cost: i128, scale: i128) -> i128 {
+    cost / scale
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -36,10 +40,7 @@ pub(crate) fn meets_threshold(cost: i128, threshold: i128, scale: i128) -> bool 
     if scale <= 0 {
         return false;
     }
-    match checked_div_positive(cost, scale) {
-        Some(quotient) => quotient >= threshold,
-        None => false,
-    }
+    divide_nonnegative(cost, scale) >= threshold
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

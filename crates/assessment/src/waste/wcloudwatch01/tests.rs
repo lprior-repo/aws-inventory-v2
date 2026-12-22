@@ -1798,12 +1798,27 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     let rejected_savings = project_savings(&rejected_assessments, FIXTURE_PERIOD + 1)
         .require("bounded rejected projection");
     assert_eq!(rejected_savings.len(), CHECK_TABLE.len());
-    assert!(rejected_savings.iter().all(|item| matches!(
-        item.outcome(),
+    assert_eq!(
+        test_nth(&rejected_savings, 0).outcome(),
+        SavingsOutcome::Unpriced(Classification::NotEligible)
+    );
+    assert_eq!(
+        test_nth(&rejected_savings, 1).outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(
             NotAssessedReason::StaleRatePeriod
         ))
-    )));
+    );
+
+    let stale_projection =
+        project_savings(&rejected_assessments, FIXTURE_PERIOD).require("stale evidence projection");
+    assert_eq!(
+        test_nth(&stale_projection, 0).outcome(),
+        SavingsOutcome::OutOfProjectionPeriod
+    );
+    assert_eq!(
+        test_nth(&stale_projection, 1).outcome(),
+        SavingsOutcome::OutOfProjectionPeriod
+    );
 
     let recovered = assess_log_groups(&[("stale", stale)], policy, quote_rates())
         .require("bounded recovered input");
