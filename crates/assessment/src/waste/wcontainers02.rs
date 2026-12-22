@@ -183,20 +183,6 @@ verus! {
             && forall|index: int| 0 <= index < 255 ==> requested.bytes[index] == candidate.bytes[index]
     }
 
-    fn task_families_match_exec(
-        requested: TaskDefinitionFamily,
-        candidate: TaskDefinitionFamily,
-    ) -> (result: bool)
-        ensures result == task_families_match(requested, candidate)
-    {
-        let result = requested.length == candidate.length && requested.bytes == candidate.bytes;
-        proof! {
-            reveal(task_families_match);
-            assert(result == task_families_match(requested, candidate));
-        }
-        result
-    }
-
 
 
     pub open spec fn observed_families_match(
@@ -425,6 +411,24 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == task_families_match(requested, candidate)))]
+fn task_families_match_exec(
+    requested: TaskDefinitionFamily,
+    candidate: TaskDefinitionFamily,
+) -> bool {
+    let result = requested.length == candidate.length && requested.bytes == candidate.bytes;
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(task_families_match);
+        assert(requested.bytes == candidate.bytes);
+        assert(forall|index: int| 0 <= index < 255
+            ==> requested.bytes[index] == candidate.bytes[index]);
+        assert(result == task_families_match(requested, candidate));
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_equal(left, right)))]
 fn observed_equal_exec(left: Observed, right: Observed) -> bool {
     match (left, right) {
@@ -473,6 +477,7 @@ fn observed_families_match_exec(
         }
         _ => false,
     };
+    #[cfg(inventory_verus)]
     proof! {
         reveal(observed_families_match);
         reveal(task_families_match);
@@ -491,6 +496,7 @@ fn memory_and_p95_windows_match(
 ) -> bool {
     let result =
         observed_equal_exec(p95_start, memory_start) && observed_equal_exec(p95_end, memory_end);
+    #[cfg(inventory_verus)]
     proof! {
         reveal(windows_match);
         reveal(observed_equal);
