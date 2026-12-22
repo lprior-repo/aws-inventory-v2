@@ -49,13 +49,34 @@ pub fn assess_observation(
     use crate::evidence::fact::{AmountBasis, CoverageClass, Envelope, Finding, ReasonCode};
 
     let assessment = assess(input.check, input.evidence, input.rates);
+    let (coverage, reason, basis) = match assessment.outcome {
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingStaleRate | NotAssessedReason::MissingMarkerRate,
+        )) if input.context.eligibility == crate::evidence::fact::Eligibility::Eligible
+            && matches!(
+                input.context.scope,
+                crate::evidence::fact::ResourceScope::Known(_)
+            ) =>
+        {
+            (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            )
+        }
+        _ => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+    };
     let envelope = Envelope::new(
         input.context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
+        coverage,
+        reason,
         input.observed_at_ms,
         input.confidence_permille,
-        AmountBasis::Absent,
+        basis,
     )?;
     let finding = Finding::new(
         assessment.id.as_bytes(),

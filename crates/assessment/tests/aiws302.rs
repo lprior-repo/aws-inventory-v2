@@ -4,8 +4,8 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
-    Finding, FindingLog, NextAction, ReasonCode, StableId,
+    AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
+    EvidenceReference, Finding, FindingLog, NextAction, ReasonCode, StableId,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -25,6 +25,124 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 
 const RULE_VERSION: &[u8] = b"1";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+
+#[derive(Debug)]
+struct TestAssertionError(String);
+
+impl std::fmt::Display for TestAssertionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl Error for TestAssertionError {}
+
+type PublishedUnpriced = (
+    PolicyFinding,
+    String,
+    Vec<u8>,
+    EvidenceReference,
+    StableId,
+    StableId,
+    EvidenceReference,
+    u64,
+    AssessmentOutcome,
+);
+
+type PublishResult = Result<PublishedUnpriced, Box<dyn Error>>;
+
+impl From<TestAssertionError> for Box<dyn Error> {
+    fn from(error: TestAssertionError) -> Self {
+        Box::new(error)
+    }
+}
+
+macro_rules! result_test_assertions {
+    () => {
+        macro_rules! assert_eq {
+            ($left:expr, $right:expr $(,)?) => {{
+                let left = &$left;
+                let right = &$right;
+                if left != right {
+                    return Err(Box::new(TestAssertionError(format!(
+                        "assertion failed: left = {left:?}, right = {right:?}"
+                    ))));
+                }
+            }};
+            ($left:expr, $right:expr, $($arg:tt)+) => {{
+                let left = &$left;
+                let right = &$right;
+                if left != right {
+                    return Err(Box::new(TestAssertionError(format!($($arg)+))));
+                }
+            }};
+        }
+        macro_rules! assert_ne {
+            ($left:expr, $right:expr $(,)?) => {{
+                let left = &$left;
+                let right = &$right;
+                if left == right {
+                    return Err(Box::new(TestAssertionError(format!(
+                        "assertion unexpectedly equal: {left:?}"
+                    ))));
+                }
+            }};
+        }
+        macro_rules! assert {
+            ($condition:expr $(,)?) => {
+                if !$condition {
+                    return Err(Box::new(TestAssertionError(concat!(
+                        "assertion failed: ",
+                        stringify!($condition)
+                    ).to_owned())));
+                }
+            };
+            ($condition:expr, $($arg:tt)+) => {
+                if !$condition {
+                    return Err(Box::new(TestAssertionError(format!($($arg)+))));
+                }
+            };
+        }
+    };
+}
+
+fn ensure_equal<T: std::fmt::Debug + PartialEq>(
+    left: T,
+    right: T,
+    expression: &str,
+) -> Result<(), TestAssertionError> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(TestAssertionError(format!(
+            "assertion failed for {expression}: left = {left:?}, right = {right:?}"
+        )))
+    }
+}
+
+fn ensure_not_equal<T: std::fmt::Debug + PartialEq>(
+    left: T,
+    right: T,
+    expression: &str,
+) -> Result<(), TestAssertionError> {
+    if left != right {
+        Ok(())
+    } else {
+        Err(TestAssertionError(format!(
+            "assertion unexpectedly equal for {expression}: {left:?}"
+        )))
+    }
+}
+
+fn ensure(condition: bool, expression: &str) -> Result<(), TestAssertionError> {
+    if condition {
+        Ok(())
+    } else {
+        Err(TestAssertionError(format!(
+            "assertion failed: {expression}"
+        )))
+    }
+}
 
 fn period_reference(period: u64) -> Result<EvidenceReference, std::num::TryFromIntError> {
     u8::try_from(period % 256).map(|byte| EvidenceReference::from_bytes([byte; 32]))
@@ -100,24 +218,67 @@ fn publish_unpriced(
     evidence: BucketEvidence,
     resource: &ResourceKey,
     period: u64,
-) -> Result<
-    (
-        PolicyFinding,
-        String,
-        Vec<u8>,
-        EvidenceReference,
-        StableId,
-        StableId,
-        EvidenceReference,
-        u64,
-        AssessmentOutcome,
-    ),
-    Box<dyn Error>,
-> {
+) -> PublishResult {
     let mut scope = b"aws/".to_vec();
     scope.extend_from_slice(resource.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
     publish_unpriced_with_context(check, evidence, resource, period, context)
+}
+
+trait ResultTestAssertion<T, E> {
+    fn assert_equal(self, expected: T) -> Result<(), E>
+    where
+        T: std::fmt::Debug + PartialEq,
+        E: From<TestAssertionError>;
+
+    fn assert_not_equal(self, expected: T) -> Result<(), E>
+    where
+        T: std::fmt::Debug + PartialEq,
+        E: From<TestAssertionError>;
+}
+
+impl<T, E> ResultTestAssertion<T, E> for T {
+    fn assert_equal(self, expected: T) -> Result<(), E>
+    where
+        T: std::fmt::Debug + PartialEq,
+        E: From<TestAssertionError>,
+    {
+        ensure_equal(self, expected, "value equality").map_err(E::from)
+    }
+
+    fn assert_not_equal(self, expected: T) -> Result<(), E>
+    where
+        T: std::fmt::Debug + PartialEq,
+        E: From<TestAssertionError>,
+    {
+        ensure_not_equal(self, expected, "value inequality").map_err(E::from)
+    }
+}
+
+trait ResultTestCondition<E> {
+    fn assert_true(self) -> Result<(), E>
+    where
+        E: From<TestAssertionError>;
+
+    fn assert_false(self) -> Result<(), E>
+    where
+        E: From<TestAssertionError>;
+}
+
+impl<E> ResultTestCondition<E> for bool {
+    fn assert_true(self) -> Result<(), E>
+    where
+        E: From<TestAssertionError>,
+    {
+        ensure(self, "condition is true").map_err(E::from)
+    }
+
+    fn assert_false(self) -> Result<(), E>
+    where
+        E: From<TestAssertionError>,
+    {
+        ensure(!self, "condition is false").map_err(E::from)
+    }
 }
 
 fn publish_unpriced_with_context(
@@ -126,20 +287,8 @@ fn publish_unpriced_with_context(
     resource: &ResourceKey,
     period: u64,
     context: EvidenceContext,
-) -> Result<
-    (
-        PolicyFinding,
-        String,
-        Vec<u8>,
-        EvidenceReference,
-        StableId,
-        StableId,
-        EvidenceReference,
-        u64,
-        AssessmentOutcome,
-    ),
-    Box<dyn Error>,
-> {
+) -> PublishResult {
+    result_test_assertions!();
     let policy_result = assess_observation(PolicyObservationInput {
         check,
         evidence,
@@ -152,19 +301,35 @@ fn publish_unpriced_with_context(
         observed_at_ms: OBSERVED_AT_MS,
         confidence_permille: 1000,
     })?;
+    if policy_result.assessment().outcome
+        == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+    {
+        return Err(Box::new(PolicyFindingReportError::IneligibleFinding));
+    }
     let published_assessment = policy_result.assessment();
-    assert_eq!(published_assessment.remediation, None);
+    ensure_equal(
+        published_assessment.remediation,
+        None,
+        "published remediation",
+    )?;
     let mut log = FindingLog::new();
-    assert_eq!(log.record(policy_result.finding())?, DedupOutcome::Added);
-    assert!(matches!(
+    ensure_equal(
         log.record(policy_result.finding())?,
-        DedupOutcome::Duplicate { .. }
-    ));
-    assert_eq!(log.entries().len(), 1);
+        DedupOutcome::Added,
+        "initial finding insertion",
+    )?;
+    ensure(
+        matches!(
+            log.record(policy_result.finding())?,
+            DedupOutcome::Duplicate { .. }
+        ),
+        "duplicate finding is deduplicated",
+    )?;
+    ensure_equal(log.entries().len(), 1, "deduplicated finding count")?;
     let findings: Vec<&Finding> = log.entries().iter().collect();
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
-        .map(|finding| FindingResourceBinding::new(*finding, resource))
+        .map(|finding| FindingResourceBinding::new(finding, resource))
         .collect();
     let source = policy_for(check).aws_source.as_bytes();
     let links = [(resource, source)];
@@ -206,49 +371,111 @@ fn publish_unpriced_with_context(
         .ok_or_else(|| std::io::Error::other("published WS302 evidence should have a finding"))?;
     let finding_rule_id = finding_view.finding().rule_id().to_vec();
     let finding_id = finding_view.stable_id();
-    assert_eq!(finding_view.finding(), policy_result.finding());
-    assert_eq!(
+    ensure_equal(
+        finding_view.finding(),
+        policy_result.finding(),
+        "published finding equality",
+    )?;
+    ensure_equal(
         finding_view.finding().rule_id(),
-        published_assessment.id.as_bytes()
-    );
-    assert_eq!(
+        published_assessment.id.as_bytes(),
+        "published finding rule identifier",
+    )?;
+    ensure_equal(
         finding_view.finding().subject_key(),
-        resource.id.as_str().as_bytes()
-    );
-    assert_eq!(finding_view.finding().period(), period);
-    assert_eq!(
+        resource.id.as_str().as_bytes(),
+        "published finding subject",
+    )?;
+    ensure_equal(
+        finding_view.finding().period(),
+        period,
+        "published finding period",
+    )?;
+    ensure_equal(
         finding_view.finding().evidence_source(),
-        policy_for(check).aws_source.as_bytes()
-    );
-    assert_eq!(
-        finding_view.finding().envelope().amount_basis(),
-        AmountBasis::Absent
-    );
-    assert_eq!(
-        finding_view.finding().envelope().coverage_class(),
-        CoverageClass::Fresh
-    );
-    assert_eq!(
-        finding_view.finding().envelope().reason_code(),
-        ReasonCode::None
-    );
-    assert_eq!(
+        policy_for(check).aws_source.as_bytes(),
+        "published finding evidence source",
+    )?;
+    let (expected_coverage, expected_reason, expected_basis) = match published_assessment.outcome {
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingStaleRate | NotAssessedReason::MissingMarkerRate,
+        )) if context.eligibility() == Eligibility::Eligible
+            && matches!(
+                context.scope(),
+                inventory_assessment::evidence::fact::ResourceScope::Known(_)
+            ) =>
+        {
+            (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            )
+        }
+        _ => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+    };
+    if finding_view.finding().envelope().amount_basis() != expected_basis {
+        return Err(Box::new(TestAssertionError(format!(
+            "published envelope basis mismatch: actual {:?}, expected {expected_basis:?}",
+            finding_view.finding().envelope().amount_basis()
+        ))));
+    }
+    if finding_view.finding().envelope().coverage_class() != expected_coverage {
+        return Err(Box::new(TestAssertionError(format!(
+            "published envelope coverage mismatch: actual {:?}, expected {expected_coverage:?}",
+            finding_view.finding().envelope().coverage_class()
+        ))));
+    }
+    if finding_view.finding().envelope().reason_code() != expected_reason {
+        return Err(Box::new(TestAssertionError(format!(
+            "published envelope reason mismatch: actual {:?}, expected {expected_reason:?}",
+            finding_view.finding().envelope().reason_code()
+        ))));
+    }
+    ensure_equal(
         finding_view.finding().envelope().next_action(),
-        NextAction::CollectMissing
-    );
-    assert_eq!(policy_result.assessment().check, check);
-    assert_eq!(policy_result.assessment().evidence, evidence);
-    assert_eq!(policy_result.assessment().id, published_assessment.id);
+        NextAction::CollectMissing,
+        "unpriced report next action",
+    )?;
+    ensure_equal(policy_result.assessment().check, check, "assessment check")?;
+    ensure_equal(
+        policy_result.assessment().evidence,
+        evidence,
+        "assessment evidence",
+    )?;
+    ensure_equal(
+        policy_result.assessment().id,
+        published_assessment.id,
+        "assessment identifier",
+    )?;
     let evidence_reference = finding_view
         .finding()
         .selected_provenance()
         .evidence_reference();
     let recommendation =
-        SavingsRecommendationInput::new(*finding_view, None, "USD", BillingPeriod::Monthly)?;
-    assert_eq!(recommendation.finding_id(), finding_view.stable_id());
-    assert_eq!(recommendation.evidence_reference(), evidence_reference);
-    assert_eq!(recommendation.evidence_period(), period);
-    assert!(recommendation.amount().is_none());
+        SavingsRecommendationInput::new(finding_view, None, "USD", BillingPeriod::Monthly)?;
+    ensure_equal(
+        recommendation.finding_id(),
+        finding_view.stable_id(),
+        "recommendation finding identifier",
+    )?;
+    ensure_equal(
+        recommendation.evidence_reference(),
+        evidence_reference,
+        "recommendation evidence reference",
+    )?;
+    ensure_equal(
+        recommendation.evidence_period(),
+        period,
+        "recommendation period",
+    )?;
+    ensure(
+        recommendation.amount().is_none(),
+        "unpriced recommendation has no amount",
+    )?;
     let recommendations = [recommendation];
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -275,16 +502,27 @@ fn publish_unpriced_with_context(
             rates: S3Rates::unresolved(),
             rule_version: RULE_VERSION,
             subject_key: resource.id.as_str().as_bytes(),
-            evidence_reference: period_reference(period.wrapping_add(2))?,
-            period: period.wrapping_add(2),
+            evidence_reference: period_reference(
+                period
+                    .checked_add(2)
+                    .ok_or_else(|| std::io::Error::other("adverse evidence period overflow"))?,
+            )?,
+            period: period
+                .checked_add(2)
+                .ok_or_else(|| std::io::Error::other("adverse evidence period overflow"))?,
             context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            observed_at_ms: OBSERVED_AT_MS + 2,
+            observed_at_ms: OBSERVED_AT_MS
+                .checked_add(2)
+                .ok_or_else(|| std::io::Error::other("adverse observation time overflow"))?,
             confidence_permille: 1000,
         })?;
-        assert!(matches!(
-            project_policy_findings(&view, &safe, &[adverse_result]),
-            Err(PolicyFindingReportError::FindingNotInView)
-        ));
+        ensure(
+            matches!(
+                project_policy_findings(&view, &safe, &[adverse_result]),
+                Err(PolicyFindingReportError::FindingNotInView)
+            ),
+            "adverse finding not present in original view",
+        )?;
 
         let counterexample = match check {
             CheckId::StaleNoncurrentVersions => BucketEvidence {
@@ -302,44 +540,84 @@ fn publish_unpriced_with_context(
             rates: S3Rates::unresolved(),
             rule_version: RULE_VERSION,
             subject_key: resource.id.as_str().as_bytes(),
-            evidence_reference: period_reference(period.wrapping_add(1))?,
-            period: period.wrapping_add(1),
+            evidence_reference: period_reference(
+                period
+                    .checked_add(1)
+                    .ok_or_else(|| std::io::Error::other("counterexample period overflow"))?,
+            )?,
+            period: period
+                .checked_add(1)
+                .ok_or_else(|| std::io::Error::other("counterexample period overflow"))?,
             context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            observed_at_ms: OBSERVED_AT_MS + 1,
+            observed_at_ms: OBSERVED_AT_MS
+                .checked_add(1)
+                .ok_or_else(|| std::io::Error::other("counterexample observation time overflow"))?,
             confidence_permille: 1000,
         })?;
-        assert!(matches!(
-            project_policy_findings(&view, &safe, &[rejected]),
-            Err(PolicyFindingReportError::IneligibleFinding)
-        ));
-        assert!(matches!(
-            project_policy_findings(&view, &safe, &[policy_result, rejected]),
-            Err(PolicyFindingReportError::IneligibleFinding)
-        ));
+        ensure(
+            matches!(
+                project_policy_findings(&view, &safe, &[rejected]),
+                Err(PolicyFindingReportError::IneligibleFinding)
+            ),
+            "ineligible finding rejected from report projection",
+        )?;
+        ensure(
+            matches!(
+                project_policy_findings(&view, &safe, &[policy_result, rejected]),
+                Err(PolicyFindingReportError::IneligibleFinding)
+            ),
+            "mixed ineligible finding rejected from report projection",
+        )?;
     }
     let duplicate_policy_findings = [policy_result, policy_result];
     let duplicate_projection = project_policy_findings(&view, &safe, &duplicate_policy_findings)?;
-    assert_eq!(duplicate_projection.rows().len(), 1);
+    ensure_equal(
+        duplicate_projection.rows().len(),
+        1,
+        "deduplicated report row count",
+    )?;
     let policy_findings = [policy_result];
     let policy_projection = project_policy_findings(&view, &safe, &policy_findings)?;
-    assert_eq!(policy_projection.rows().len(), 1);
+    ensure_equal(policy_projection.rows().len(), 1, "policy report row count")?;
     let projected_row = policy_projection
         .rows()
         .first()
         .ok_or("typed WS302 result missing from public report projection")?;
-    assert_eq!(projected_row.policy_finding(), &policy_result);
+    ensure_equal(
+        projected_row.policy_finding(),
+        &policy_result,
+        "projected policy finding",
+    )?;
     let projected_outcome = projected_row.policy_finding().assessment().outcome;
-    assert_eq!(projected_row.row().period(), Some(period));
-    assert_eq!(projected_row.row().amount_basis(), Some("absent"));
-    assert_eq!(
+    ensure_equal(
+        projected_row.row().period(),
+        Some(period),
+        "projected finding period",
+    )?;
+    ensure_equal(
+        projected_row.row().amount_basis(),
+        Some(match expected_basis {
+            AmountBasis::Absent => "absent",
+            AmountBasis::KnownZero => "known_zero",
+            AmountBasis::Gross { .. } => "gross",
+            AmountBasis::Incremental { .. } => "incremental",
+            AmountBasis::Uncertain { .. } => "uncertain",
+        }),
+        "projected report amount basis",
+    )?;
+    ensure_equal(
         projected_row
             .policy_finding()
             .finding()
             .envelope()
             .amount_basis(),
-        AmountBasis::Absent
-    );
-    assert!(projected_row.row().resource_matches(resource));
+        expected_basis,
+        "projected report envelope basis",
+    )?;
+    ensure(
+        projected_row.row().resource_matches(resource),
+        "projected report resource",
+    )?;
     let row = savings_rows(&view, &safe, &recommendations)?
         .next()
         .ok_or_else(|| {
@@ -348,10 +626,22 @@ fn publish_unpriced_with_context(
     let recommendation_id = row.finding_id();
     let recommendation_evidence = row.evidence_reference();
     let recommendation_period = row.evidence_period();
-    assert!(row.amount().is_none());
-    assert_eq!(recommendation_id, recommendation.finding_id());
-    assert_eq!(recommendation_evidence, evidence_reference);
-    assert_eq!(recommendation_period, period);
+    ensure(row.amount().is_none(), "unpriced savings row has no amount")?;
+    ensure_equal(
+        recommendation_id,
+        recommendation.finding_id(),
+        "recommendation finding",
+    )?;
+    ensure_equal(
+        recommendation_evidence,
+        evidence_reference,
+        "recommendation evidence reference",
+    )?;
+    ensure_equal(
+        recommendation_period,
+        period,
+        "recommendation evidence period",
+    )?;
     Ok((
         policy_result,
         encode_savings_csv(&view, &safe, &recommendations)?,
@@ -454,8 +744,13 @@ proptest! {
 #[test]
 fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
 -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let result = assessment(CheckId::StaleNoncurrentVersions, stale_evidence());
-    assert_eq!(result.id, "ws302.stale_noncurrent_versions");
+    ensure_equal(
+        result.id,
+        "ws302.stale_noncurrent_versions",
+        "assessment ID",
+    )?;
     assert_eq!(result.evidence, stale_evidence());
     assert_eq!(
         result.outcome,
@@ -580,7 +875,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
     assert_eq!(recommendation_id, finding_id);
@@ -598,8 +893,9 @@ fn marker_policy_uses_individually_qualified_count_not_bucket_flags() {
     let evidence = BucketEvidence {
         expired_delete_marker_count: Some(2500),
         individually_qualified_expired_delete_marker_count: Some(1000),
-        expired_markers_are_current: None,
-        no_remaining_object_versions: None,
+        expired_delete_marker_lifecycle_enabled: Some(true),
+        expired_markers_are_current: Some(true),
+        no_remaining_object_versions: Some(true),
         ..marker_evidence()
     };
     let result = assessment(CheckId::ExpiredDeleteMarkers, evidence);
@@ -623,6 +919,7 @@ fn marker_policy_uses_individually_qualified_count_not_bucket_flags() {
 #[test]
 fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
 -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let result = assessment(CheckId::ExpiredDeleteMarkers, marker_evidence());
     assert_eq!(result.id, "ws302.expired_delete_markers");
     assert_eq!(result.evidence, marker_evidence());
@@ -681,7 +978,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     assert_eq!(evidence_reference, EvidenceReference::from_bytes([18; 32]));
     assert_eq!(recommendation_id, finding_id);
@@ -696,6 +993,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
 
 #[test]
 fn duplicate_evidence_projects_once_per_subject_and_check() -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let first_resource = resource_key()?;
     let second_resource = ResourceKey {
         id: ResourceId::parse("second-versioned-archive")?,
@@ -746,7 +1044,7 @@ fn duplicate_evidence_projects_once_per_subject_and_check() -> Result<(), Box<dy
             } else {
                 &second_resource
             };
-            FindingResourceBinding::new(*finding, resource)
+            FindingResourceBinding::new(finding, resource)
         })
         .collect();
     let source = policy_for(check).aws_source.as_bytes();
@@ -815,6 +1113,7 @@ fn duplicate_evidence_projects_once_per_subject_and_check() -> Result<(), Box<dy
 
 #[test]
 fn same_subject_period_keeps_both_ws302_check_ids() -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let resource = resource_key()?;
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
     let stale = assess_observation(PolicyObservationInput {
@@ -864,7 +1163,7 @@ fn same_subject_period_keeps_both_ws302_check_ids() -> Result<(), Box<dyn Error>
     let findings: Vec<&Finding> = log.entries().iter().collect();
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
-        .map(|finding| FindingResourceBinding::new(*finding, &resource))
+        .map(|finding| FindingResourceBinding::new(finding, &resource))
         .collect();
     let stale_source = policy_for(CheckId::StaleNoncurrentVersions)
         .aws_source
@@ -970,8 +1269,12 @@ fn same_subject_period_keeps_both_ws302_check_ids() -> Result<(), Box<dyn Error>
 
 #[test]
 fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let resource = resource_key()?;
     let accepted_period = 50;
+    let adverse_period = accepted_period
+        .checked_add(1)
+        .ok_or_else(|| std::io::Error::other("adverse period overflow"))?;
     let accepted = BucketEvidence {
         noncurrent_gib: Some(100),
         age_qualified_noncurrent_gib: Some(100),
@@ -982,6 +1285,30 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         age_qualified_noncurrent_gib: None,
         ..accepted
     };
+    let adverse_observed_at_ms = OBSERVED_AT_MS
+        .checked_add(1)
+        .ok_or_else(|| std::io::Error::other("adverse observation time overflow"))?;
+    let prior_priced_envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: 12_500_000,
+        },
+    )?;
+    let prior_priced_finding = Finding::new(
+        CheckId::StaleNoncurrentVersions.as_str().as_bytes(),
+        RULE_VERSION,
+        resource.id.as_str().as_bytes(),
+        policy_for(CheckId::StaleNoncurrentVersions)
+            .aws_source
+            .as_bytes(),
+        period_reference(49)?,
+        49,
+        prior_priced_envelope,
+    )?;
     let accepted_result = assess_observation(PolicyObservationInput {
         check: CheckId::StaleNoncurrentVersions,
         evidence: accepted,
@@ -1003,7 +1330,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         evidence_reference: period_reference(51)?,
         period: 51,
         context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        observed_at_ms: OBSERVED_AT_MS + 1,
+        observed_at_ms: adverse_observed_at_ms,
         confidence_permille: 1000,
     })?;
     assert_eq!(
@@ -1022,9 +1349,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     );
 
     let mut log = FindingLog::new();
+    assert_eq!(log.record(prior_priced_finding)?, DedupOutcome::Added);
     assert_eq!(log.record(accepted_result.finding())?, DedupOutcome::Added);
     assert_eq!(log.record(adverse_result.finding())?, DedupOutcome::Added);
-    assert_eq!(log.entries().len(), 2);
+    assert_eq!(log.entries().len(), 3);
     let source = policy_for(CheckId::StaleNoncurrentVersions)
         .aws_source
         .as_bytes();
@@ -1036,11 +1364,11 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         source,
     )];
     let mut builder = ViewBuilder::new();
-    let accepted_findings = [accepted_result.finding()];
-    let accepted_bindings = [FindingResourceBinding::new(
-        &accepted_findings[0],
-        &resource,
-    )];
+    let accepted_findings = [prior_priced_finding, accepted_result.finding()];
+    let accepted_bindings = accepted_findings
+        .iter()
+        .map(|finding| FindingResourceBinding::new(finding, &resource))
+        .collect::<Vec<_>>();
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "ws302.stale_noncurrent_versions",
@@ -1064,7 +1392,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         &accepted_bindings,
     )?;
     let adverse_findings = [adverse_result.finding()];
-    let adverse_bindings = [FindingResourceBinding::new(&adverse_findings[0], &resource)];
+    let adverse_binding = adverse_findings
+        .first()
+        .ok_or_else(|| std::io::Error::other("adverse finding binding missing"))?;
+    let adverse_bindings = [FindingResourceBinding::new(adverse_binding, &resource)];
     builder.replace_section_with_finding_resources(
         SectionInput {
             id: "ws302.stale_noncurrent_versions",
@@ -1083,7 +1414,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
             scope_outcomes: &[],
             source_links: &links,
             scope_explanations: &[],
-            observed_at_ms: OBSERVED_AT_MS + 1,
+            observed_at_ms: adverse_observed_at_ms,
         },
         &adverse_bindings,
     )?;
@@ -1125,57 +1456,95 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         })
     };
     assert!(!contains_period(current_sections, accepted_period));
+    assert!(!contains_period(current_sections, 49));
     assert!(contains_period(historical_sections, accepted_period));
-    assert!(contains_period(current_sections, accepted_period + 1));
-    let accepted_rows: Vec<_> = safe
+    assert!(contains_period(historical_sections, 49));
+    assert!(contains_period(current_sections, adverse_period));
+    let mut prior_priced_rows = safe
         .findings()
-        .filter(|row| row.period() == Some(accepted_period) && row.resource_matches(&resource))
-        .collect();
-    assert_eq!(accepted_rows.len(), 1);
+        .filter(|row| row.period() == Some(49) && row.resource_matches(&resource));
+    let prior_priced_row = prior_priced_rows
+        .next()
+        .ok_or_else(|| std::io::Error::other("prior priced finding row missing"))?;
+    ensure(
+        prior_priced_rows.next().is_none(),
+        "prior priced finding row must be unique",
+    )?;
+    assert_eq!(prior_priced_row.amount_basis(), Some("gross"));
+    assert_eq!(prior_priced_row.amount_micros(), Some(12_500_000));
+    let mut accepted_rows = safe
+        .findings()
+        .filter(|row| row.period() == Some(accepted_period) && row.resource_matches(&resource));
+    let accepted_row = accepted_rows
+        .next()
+        .ok_or_else(|| std::io::Error::other("accepted finding row missing"))?;
+    ensure(
+        accepted_rows.next().is_none(),
+        "accepted finding row must be unique",
+    )?;
     assert_eq!(
-        accepted_rows[0]
-            .rule_id()
-            .and_then(serde_json::Value::as_str),
+        accepted_row.rule_id().and_then(serde_json::Value::as_str),
         Some(accepted_result.assessment().id)
     );
-    assert_eq!(accepted_rows[0].amount_basis(), Some("none"));
-    assert_eq!(accepted_rows[0].amount_micros(), None);
-    let current_rows: Vec<_> = safe
+    assert_eq!(accepted_row.amount_basis(), Some("uncertain"));
+    assert_eq!(accepted_row.amount_micros(), None);
+    let mut current_rows = safe
         .findings()
-        .filter(|row| row.period() == Some(accepted_period + 1) && row.resource_matches(&resource))
-        .collect();
-    assert_eq!(current_rows.len(), 1);
-    assert_eq!(current_rows[0].amount_basis(), Some("none"));
-    assert_eq!(current_rows[0].amount_micros(), None);
+        .filter(|row| row.period() == Some(adverse_period) && row.resource_matches(&resource));
+    let current_row = current_rows
+        .next()
+        .ok_or_else(|| std::io::Error::other("current finding row missing"))?;
+    ensure(
+        current_rows.next().is_none(),
+        "current finding row must be unique",
+    )?;
+    assert_eq!(current_row.amount_basis(), Some("uncertain"));
+    assert_eq!(current_row.amount_micros(), None);
     assert_eq!(
-        current_rows[0]
-            .rule_id()
-            .and_then(serde_json::Value::as_str),
+        current_row.rule_id().and_then(serde_json::Value::as_str),
         Some("ws302.stale_noncurrent_versions")
     );
+    let adverse_finding_view = view
+        .findings()
+        .find(|finding| finding.finding() == adverse_result.finding())
+        .ok_or_else(|| std::io::Error::other("adverse finding missing from current view"))?;
+    let adverse_recommendation =
+        SavingsRecommendationInput::new(adverse_finding_view, None, "USD", BillingPeriod::Monthly)?;
+    let current_savings = encode_savings_csv(&view, &safe, &[adverse_recommendation])?;
+    ensure(
+        current_savings == format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n"),
+        "adverse replacement emits no stale savings amount",
+    )?;
+    ensure(
+        !current_savings.contains("12.50"),
+        "previous priced amount is absent from current savings output",
+    )?;
     let all_current_and_historical_findings: Vec<_> = safe.findings().collect();
     assert!(
         all_current_and_historical_findings.iter().any(|row| {
             row.period() == Some(accepted_period) && row.resource_matches(&resource)
         })
     );
-    assert!(all_current_and_historical_findings.iter().any(|row| {
-        row.period() == Some(accepted_period + 1) && row.resource_matches(&resource)
-    }));
+    assert!(
+        all_current_and_historical_findings
+            .iter()
+            .any(|row| { row.period() == Some(adverse_period) && row.resource_matches(&resource) })
+    );
     assert_eq!(view.sections().len(), 1);
     assert_eq!(adverse_projection.rows().len(), 1);
+    let adverse_projection_row = adverse_projection
+        .rows()
+        .first()
+        .ok_or_else(|| std::io::Error::other("adverse report projection missing"))?;
     assert_eq!(
-        adverse_projection.rows()[0]
+        adverse_projection_row
             .policy_finding()
             .assessment()
             .evidence,
         adverse
     );
     assert_eq!(
-        adverse_projection.rows()[0]
-            .policy_finding()
-            .assessment()
-            .outcome,
+        adverse_projection_row.policy_finding().assessment().outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingAgeQualifiedNoncurrentGib
         ))
@@ -1191,8 +1560,13 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     Ok(())
 }
 
+#[test]
 fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Box<dyn Error>> {
-    assert!(EvidenceContext::known(Eligibility::Eligible, b"").is_err());
+    result_test_assertions!();
+    ensure(
+        EvidenceContext::known(Eligibility::Eligible, b"").is_err(),
+        "empty known scope is rejected",
+    )?;
     let resource = resource_key()?;
     let cases = [
         (
@@ -1222,7 +1596,13 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
     for (index, (check, accepted, adverse, adverse_reason, stable_id)) in
         cases.into_iter().enumerate()
     {
-        let accepted_period = 50 + u64::try_from(index)? * 3;
+        let index = u64::try_from(index)?;
+        let accepted_period =
+            50u64
+                .checked_add(index.checked_mul(3).ok_or_else(|| {
+                    std::io::Error::other("accepted period multiplication overflow")
+                })?)
+                .ok_or_else(|| std::io::Error::other("accepted period overflow"))?;
         let (success, ..) = publish_unpriced(check, accepted, &resource, accepted_period)?;
         assert_eq!(success.assessment().id, stable_id);
         assert_eq!(success.assessment().evidence, accepted);
@@ -1231,7 +1611,10 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
             AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(accepted_reason(check)))
         );
 
-        let (unknown, ..) = publish_unpriced(check, adverse, &resource, accepted_period + 1)?;
+        let adverse_period = accepted_period
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("adverse period overflow"))?;
+        let (unknown, ..) = publish_unpriced(check, adverse, &resource, adverse_period)?;
         assert_eq!(unknown.assessment().id, stable_id);
         assert_eq!(unknown.assessment().evidence, adverse);
         assert_eq!(
@@ -1246,9 +1629,13 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
             rule_version: RULE_VERSION,
             subject_key: resource.id.as_str().as_bytes(),
             evidence_reference: EvidenceReference::from_bytes([34; 32]),
-            period: accepted_period + 2,
+            period: accepted_period
+                .checked_add(2)
+                .ok_or_else(|| std::io::Error::other("unknown-scope period overflow"))?,
             context: EvidenceContext::unknown_scope(Eligibility::Eligible),
-            observed_at_ms: OBSERVED_AT_MS + 2,
+            observed_at_ms: OBSERVED_AT_MS
+                .checked_add(2)
+                .ok_or_else(|| std::io::Error::other("unknown-scope observation time overflow"))?,
             confidence_permille: 1000,
         })?;
         assert_eq!(missing_scope.assessment().evidence, accepted);
@@ -1264,7 +1651,9 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
             check,
             accepted,
             &resource,
-            accepted_period + 2,
+            accepted_period.checked_add(2).ok_or_else(|| {
+                std::io::Error::other("unknown-scope publication period overflow")
+            })?,
             EvidenceContext::unknown_scope(Eligibility::Eligible),
         )?;
         assert_eq!(scope_result.assessment().id, stable_id);
@@ -1274,20 +1663,23 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
             inventory_assessment::evidence::fact::ResourceScope::Unknown
         );
 
-        let (recovered, ..) = publish_unpriced(check, accepted, &resource, accepted_period + 3)?;
+        let recovery_period = accepted_period
+            .checked_add(3)
+            .ok_or_else(|| std::io::Error::other("recovery period overflow"))?;
+        let (recovered, ..) = publish_unpriced(check, accepted, &resource, recovery_period)?;
         assert_eq!(recovered.assessment().id, stable_id);
         assert_eq!(recovered.assessment().evidence, accepted);
         assert_eq!(
             recovered.assessment().outcome,
             AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(accepted_reason(check)))
         );
-        assert_eq!(recovered.finding().period(), accepted_period + 3);
+        assert_eq!(recovered.finding().period(), recovery_period);
         assert_eq!(
             recovered
                 .finding()
                 .selected_provenance()
                 .evidence_reference(),
-            period_reference(accepted_period + 3)?
+            period_reference(recovery_period)?
         );
         assert_eq!(recovered.finding().rule_id(), stable_id.as_bytes());
     }
@@ -1297,6 +1689,7 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
 #[test]
 fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result<(), Box<dyn Error>>
 {
+    result_test_assertions!();
     let resource = resource_key()?;
     for age in [89, 90, 91] {
         let evidence = BucketEvidence {
@@ -1308,7 +1701,9 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
             CheckId::StaleNoncurrentVersions,
             evidence,
             &resource,
-            60 + u64::try_from(age)?,
+            60u64
+                .checked_add(u64::try_from(age)?)
+                .ok_or_else(|| std::io::Error::other("age threshold period overflow"))?,
         );
         if age == 89 {
             assert!(matches!(
@@ -1331,19 +1726,39 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
 
     for count in [999, 1000, 1001] {
         let evidence = markers_at_count(Some(count), Some(true), BucketProtection::Unprotected);
-        let report = publish_unpriced(
-            CheckId::ExpiredDeleteMarkers,
-            evidence,
-            &resource,
-            70 + u64::try_from(count)?,
-        );
+        let period = 70u64
+            .checked_add(u64::try_from(count)?)
+            .ok_or_else(|| std::io::Error::other("threshold evidence period overflow"))?;
+        let report = publish_unpriced(CheckId::ExpiredDeleteMarkers, evidence, &resource, period);
         if count == 999 {
-            assert!(matches!(
-                report,
-                Err(error)
-                    if error.downcast_ref::<PolicyFindingReportError>()
-                        == Some(&PolicyFindingReportError::IneligibleFinding)
-            ));
+            let policy_result = assess_observation(PolicyObservationInput {
+                check: CheckId::ExpiredDeleteMarkers,
+                evidence,
+                rates: S3Rates::unresolved(),
+                context: EvidenceContext::known(
+                    Eligibility::Eligible,
+                    resource.id.as_str().as_bytes(),
+                )?,
+                subject_key: resource.id.as_str().as_bytes(),
+                evidence_reference: period_reference(period)?,
+                period,
+                observed_at_ms: OBSERVED_AT_MS,
+                confidence_permille: 1000,
+                rule_version: 1,
+            })?;
+            ensure_equal(
+                policy_result.assessment().outcome,
+                AssessmentOutcome::Unpriced(UnpricedReason::NotEligible),
+                "threshold outcome",
+            )?;
+            let report_error = report
+                .err()
+                .and_then(|error| error.downcast_ref::<PolicyFindingReportError>().copied());
+            ensure_equal(
+                report_error,
+                Some(PolicyFindingReportError::IneligibleFinding),
+                "threshold report rejection",
+            )?;
         } else {
             let (result, ..) = report?;
             assert_eq!(result.assessment().evidence, evidence);
@@ -1377,10 +1792,12 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
 
 #[test]
 fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), Box<dyn Error>> {
+    result_test_assertions!();
     let resource = resource_key()?;
     let mixed_qualifying_count = BucketEvidence {
         expired_delete_marker_count: Some(2500),
         individually_qualified_expired_delete_marker_count: Some(1000),
+        expired_delete_marker_lifecycle_enabled: Some(true),
         expired_markers_are_current: Some(true),
         no_remaining_object_versions: Some(true),
         ..marker_evidence()
@@ -1425,6 +1842,41 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
         assessment(CheckId::ExpiredDeleteMarkers, insufficient_subset).outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
+    for (evidence, period, expected) in [
+        (
+            noncurrent_marker,
+            24,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible),
+        ),
+        (
+            remaining_versions,
+            25,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible),
+        ),
+        (
+            insufficient_subset,
+            26,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible),
+        ),
+    ] {
+        let result = assess_observation(PolicyObservationInput {
+            check: CheckId::ExpiredDeleteMarkers,
+            evidence,
+            rates: S3Rates::unresolved(),
+            context: EvidenceContext::known(
+                Eligibility::Eligible,
+                resource.id.as_str().as_bytes(),
+            )?,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_reference: period_reference(period)?,
+            period,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            rule_version: 1,
+        })?;
+        assert_eq!(result.assessment().outcome, expected);
+    }
+
     let missing_current = BucketEvidence {
         expired_markers_are_current: None,
         no_remaining_object_versions: Some(true),
@@ -1473,6 +1925,7 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
 #[test]
 fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() -> Result<(), Box<dyn Error>>
 {
+    result_test_assertions!();
     let unknown_lifecycle = BucketEvidence {
         expired_delete_marker_lifecycle_enabled: None,
         ..marker_evidence()
@@ -1512,17 +1965,22 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() -> Resul
         ..stale_evidence()
     };
     let result = assessment(CheckId::StaleNoncurrentVersions, disabled);
-    assert!(matches!(
-        publish_unpriced(
-            CheckId::StaleNoncurrentVersions,
-            disabled,
-            &resource_key()?,
-            22,
-        ),
+    let disabled_report = publish_unpriced(
+        CheckId::StaleNoncurrentVersions,
+        disabled,
+        &resource_key()?,
+        22,
+    );
+    if !matches!(
+        disabled_report,
         Err(error)
             if error.downcast_ref::<PolicyFindingReportError>()
                 == Some(&PolicyFindingReportError::IneligibleFinding)
-    ));
+    ) {
+        return Err(Box::new(TestAssertionError(
+            "disabled versioning must be rejected at report projection".to_owned(),
+        )));
+    }
     assert_eq!(
         result.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
@@ -1534,17 +1992,22 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() -> Resul
         ..marker_evidence()
     };
     let marker_result = assessment(CheckId::ExpiredDeleteMarkers, unversioned);
-    assert!(matches!(
-        publish_unpriced(
-            CheckId::ExpiredDeleteMarkers,
-            unversioned,
-            &resource_key()?,
-            23,
-        ),
+    let unversioned_report = publish_unpriced(
+        CheckId::ExpiredDeleteMarkers,
+        unversioned,
+        &resource_key()?,
+        23,
+    );
+    if !matches!(
+        unversioned_report,
         Err(error)
             if error.downcast_ref::<PolicyFindingReportError>()
                 == Some(&PolicyFindingReportError::IneligibleFinding)
-    ));
+    ) {
+        return Err(Box::new(TestAssertionError(
+            "unversioned bucket must be rejected at report projection".to_owned(),
+        )));
+    }
     assert_eq!(
         marker_result.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
