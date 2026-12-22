@@ -509,7 +509,7 @@ pub fn classify(input: ClassificationInput) -> (u8, i128) {
 
 #[cfg(test)]
 mod tests {
-    use super::{checked_spread_product, classify, ClassificationInput};
+    use super::{ClassificationInput, checked_spread_product, classify};
 
     #[test]
     fn subtract_overflow_is_rejected_then_recovery_prices() {
