@@ -91,6 +91,28 @@ pub enum Command {
         #[command(subcommand)]
         command: IacCommand,
     },
+    #[command(
+        about = "Write the stored inventory as one new .snap file for local as-of queries, with no AWS calls"
+    )]
+    Snapshot(SnapshotArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct SnapshotArgs {
+    #[arg(
+        long,
+        default_value = "INVENTORY_READER_DATABASE_URL",
+        help = "Environment variable holding the PostgreSQL reader URL"
+    )]
+    pub database_env: String,
+    #[arg(
+        long,
+        default_value = "catalog/aws-api.catalog",
+        help = "Catalog file; must equal the inventory's reviewed catalog"
+    )]
+    pub catalog: PathBuf,
+    #[arg(long, help = "Directory of .snap files that sql --local-history reads")]
+    pub history_dir: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
