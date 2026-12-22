@@ -401,7 +401,7 @@ fn publish_unpriced_with_context(
     let contacts: [&str; 0] = [];
     let safe = share_view(
         &view,
-        &RedactionPolicy::new(&accounts, &resources, &contacts),
+        &RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent(),
     )?;
     if published_assessment.outcome == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible) {
         ensure(
@@ -1350,7 +1350,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     let contacts: [&str; 0] = [];
     let safe = share_view(
         &view,
-        &RedactionPolicy::new(&accounts, &resources, &contacts),
+        &RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent(),
     )?;
     let adverse_policy_findings = [adverse_result];
     let adverse_projection = project_policy_findings(&view, &safe, &adverse_policy_findings)?;

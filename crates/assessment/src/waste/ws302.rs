@@ -174,7 +174,6 @@ pub fn project_policy_findings<'a>(
     .map_err(|_| PolicyFindingReportError::Allocation)?;
 
     for policy_finding in policy_findings {
-        let assessment = policy_finding.assessment;
         let mut matched_view = None;
         for finding_view in view.findings() {
             if finding_view.finding() == &policy_finding.finding {
