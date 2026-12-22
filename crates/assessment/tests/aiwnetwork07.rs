@@ -474,6 +474,38 @@ fn check_publication_cycle(
             (valid_input, finding_view),
         ],
     )?;
+    let standalone_adverse = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[(adverse_input, adverse_finding_view)],
+    )?;
+    let standalone_item = only_assessment(&standalone_adverse.network)?;
+    let standalone_decision = if adverse_region.is_some() {
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    } else if adverse.interval != Some(INTERVAL) {
+        Decision::Unknown(UnknownReason::InvalidObservationInterval)
+    } else {
+        match id {
+            PolicyId::UnreferencedEndpoint => {
+                Decision::Unknown(UnknownReason::MissingDependencyScope)
+            }
+            PolicyId::DisabledRegionRetainedAddress => {
+                Decision::Unknown(UnknownReason::MissingRegionStatus)
+            }
+        }
+    };
+    let standalone_matches = standalone_adverse.network.total_savings_minor == 0
+        && standalone_item.subject == *resource
+        && no_savings_matches(
+            standalone_item,
+            standalone_decision,
+            adverse_input.observation,
+        )
+        && standalone_adverse
+            .savings_csv
+            .contains(unknown_row.as_str())
+        && !standalone_adverse.savings_csv.contains(known_row.as_str());
     let recovered_item = only_assessment(&recovered.network)?;
     let recovered_matches = recovered_item.policy.id == id
         && recovered_item.assessment.id == id
@@ -511,6 +543,7 @@ fn check_publication_cycle(
         assess_and_publish_batch(&index, &view, &safe_report, &[(valid_input, finding_view)])?;
     Ok(matches!(rejected, Err(inventory_assessment::waste::wnetwork07::consumer::ReportPublicationError::FindingBinding))
         && recovered_matches
+        && standalone_matches
         && known_row_count == 1
         && adverse_matches
         && adverse_report.savings_csv.contains(unknown_row.as_str())
