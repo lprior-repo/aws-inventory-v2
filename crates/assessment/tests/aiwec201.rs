@@ -65,11 +65,10 @@ fn running() -> Ec2Evidence {
     }
 }
 
-fn first<T>(items: &[T]) -> &T {
-    match items.first() {
-        Some(item) => item,
-        None => panic!("expected one public assessment item"),
-    }
+fn first<T>(items: &[T]) -> Result<&T, std::io::Error> {
+    items
+        .first()
+        .ok_or_else(|| std::io::Error::other("expected one public assessment item"))
 }
 
 proptest! {
@@ -159,11 +158,12 @@ proptest! {
 }
 
 #[test]
-fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results() {
+fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results()
+-> std::io::Result<()> {
     let valid = subject(identity("i-running"), "run-valid", running());
     let mut consumer = Ec2AssessmentConsumer::new();
 
-    let success = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let success = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(consumer.current(), [success].as_slice());
     assert_eq!(success.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(success.identity, identity("i-running"));
@@ -189,7 +189,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     let memory_rejected_items = consumer.consume(&[missing_memory], &THRESHOLDS).to_vec();
     assert_eq!(memory_rejected_items.len(), 1);
     assert_eq!(consumer.current(), memory_rejected_items.as_slice());
-    let memory_rejected = first(&memory_rejected_items);
+    let memory_rejected = first(&memory_rejected_items)?;
     assert_eq!(
         memory_rejected.check_id,
         "wec201.low_peak_cpu_memory_headroom"
@@ -216,7 +216,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(memory_rejected.priced_component, None);
     assert_eq!(memory_rejected.guidance, None);
 
-    let recovered_after_memory = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered_after_memory = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(consumer.current(), [recovered_after_memory].as_slice());
     assert_eq!(recovered_after_memory.identity, identity("i-running"));
     assert_eq!(recovered_after_memory.evidence_id, "run-valid");
@@ -236,7 +236,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
             ..running()
         },
     );
-    let rejected = first(consumer.consume(&[missing_target], &THRESHOLDS));
+    let rejected = first(consumer.consume(&[missing_target], &THRESHOLDS))?;
     assert_eq!(rejected.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(rejected.identity, identity("i-running"));
     assert_eq!(rejected.evidence_id, "run-missing-target-type");
@@ -263,7 +263,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
 
     assert!(consumer.consume(&[], &THRESHOLDS).is_empty());
     assert!(consumer.current().is_empty());
-    let recovered = first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered.evidence_id, "run-valid");
     assert_eq!(
         recovered.classification,
@@ -276,7 +276,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
         billing_period: "",
         ..valid
     };
-    let rejected = *first(consumer.consume(&[valid, ambiguous], &THRESHOLDS));
+    let rejected = *first(consumer.consume(&[valid, ambiguous], &THRESHOLDS))?;
     assert_eq!(rejected.identity, identity("i-running"));
     assert_eq!(rejected.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(rejected.evidence_id, "run-valid");
@@ -294,7 +294,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(rejected.priced_component, None);
     assert_eq!(rejected.guidance, None);
 
-    let recovered = first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(recovered.identity, identity("i-running"));
     assert_eq!(recovered.evidence_id, "run-valid");
@@ -306,7 +306,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(recovered.guidance, None);
 
     let stopped_subject = subject(identity("i-stopped"), "stop-consumer", stopped());
-    let stopped_result = *first(consumer.consume(&[stopped_subject], &THRESHOLDS));
+    let stopped_result = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
     assert_eq!(consumer.current(), [stopped_result].as_slice());
     assert_eq!(
         stopped_result.check_id,
@@ -336,7 +336,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
             ..stopped()
         },
     );
-    let rejected = *first(consumer.consume(&[stopped_missing_rate], &THRESHOLDS));
+    let rejected = *first(consumer.consume(&[stopped_missing_rate], &THRESHOLDS))?;
     assert_eq!(consumer.current(), [rejected].as_slice());
     assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(rejected.identity, identity("i-stopped"));
@@ -361,7 +361,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(rejected.savings, None);
     assert_eq!(rejected.guidance, None);
 
-    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
     assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(recovered.identity, identity("i-stopped"));
     assert_eq!(recovered.evidence_id, "stop-consumer");
@@ -380,7 +380,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(recovered.guidance, None);
 
     let duplicate = subject(identity("i-stopped"), "stop-other-evidence", stopped());
-    let rejected = *first(consumer.consume(&[stopped_subject, duplicate], &THRESHOLDS));
+    let rejected = *first(consumer.consume(&[stopped_subject, duplicate], &THRESHOLDS))?;
     assert_eq!(consumer.current().first(), Some(&rejected));
     assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(rejected.identity, identity("i-stopped"));
@@ -394,7 +394,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(rejected.savings, None);
     assert_eq!(rejected.guidance, None);
 
-    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
     assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(recovered.identity, identity("i-stopped"));
     assert_eq!(recovered.evidence_id, "stop-consumer");
@@ -405,10 +405,11 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(recovered.priced_component, None);
     assert_eq!(recovered.savings, None);
     assert_eq!(recovered.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
+fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> std::io::Result<()> {
     let stopped_evidence = Ec2Evidence {
         peak_cpu_percent: Some(5),
         peak_memory_percent: Some(40),
@@ -436,7 +437,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
     let stopped_item = items
         .iter()
         .find(|item| item.identity.resource_id == "i-stopped")
-        .unwrap_or_else(|| panic!("stopped assessment exists"));
+        .ok_or_else(|| std::io::Error::other("stopped assessment exists"))?;
     assert_eq!(
         stopped_item.check_id,
         "wec201.stopped_with_attached_charges"
@@ -463,7 +464,7 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
     let running_item = items
         .iter()
         .find(|item| item.identity.resource_id == "i-running")
-        .unwrap_or_else(|| panic!("running assessment exists"));
+        .ok_or_else(|| std::io::Error::other("running assessment exists"))?;
     assert_eq!(running_item.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(running_item.identity, identity("i-running"));
     assert_eq!(
@@ -488,10 +489,11 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() {
     assert_eq!(running_item.priced_component, None);
     assert_eq!(running_item.savings, None);
     assert_eq!(running_item.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn public_scalar_price_inputs_never_publish_savings_or_components() {
+fn public_scalar_price_inputs_never_publish_savings_or_components() -> std::io::Result<()> {
     let stopped_items = run_slice(
         &[subject(
             identity("i-unbound-stopped"),
@@ -500,7 +502,7 @@ fn public_scalar_price_inputs_never_publish_savings_or_components() {
         )],
         &THRESHOLDS,
     );
-    let stopped_item = first(&stopped_items);
+    let stopped_item = first(&stopped_items)?;
     assert_eq!(stopped_item.check, CheckId::StoppedWithAttachedCharges);
     assert_eq!(
         stopped_item.classification,
@@ -517,7 +519,7 @@ fn public_scalar_price_inputs_never_publish_savings_or_components() {
         )],
         &THRESHOLDS,
     );
-    let running_item = first(&running_items);
+    let running_item = first(&running_items)?;
     assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
     assert_eq!(
         running_item.classification,
@@ -529,10 +531,11 @@ fn public_scalar_price_inputs_never_publish_savings_or_components() {
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(running_item.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn public_cost_delta_without_currency_binding_is_not_savings() {
+fn public_cost_delta_without_currency_binding_is_not_savings() -> std::io::Result<()> {
     let evidence = Ec2Evidence {
         current_instance_monthly: Some(1000),
         target_instance_monthly: Some(600),
@@ -546,7 +549,7 @@ fn public_cost_delta_without_currency_binding_is_not_savings() {
         )],
         &THRESHOLDS,
     );
-    let item = first(&items);
+    let item = first(&items)?;
     assert_eq!(item.check, CheckId::LowPeakCpuMemoryHeadroom);
     assert_eq!(item.evidence, evidence);
     assert_eq!(
@@ -555,18 +558,19 @@ fn public_cost_delta_without_currency_binding_is_not_savings() {
     );
     assert_eq!(item.priced_component, None);
     assert_eq!(item.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn stopped_public_call_rejects_then_recovers_without_stale_publication() {
+fn stopped_public_call_rejects_then_recovers_without_stale_publication() -> std::io::Result<()> {
     let valid = subject(identity("i-stopped"), "stop-valid", stopped());
     let valid_items = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(
-        first(&valid_items).classification,
+        first(&valid_items)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&valid_items).priced_component, None);
-    assert_eq!(first(&valid_items).guidance, None);
+    assert_eq!(first(&valid_items)?.priced_component, None);
+    assert_eq!(first(&valid_items)?.guidance, None);
 
     let missing_rate = subject(
         identity("i-stopped"),
@@ -577,7 +581,7 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication() {
         },
     );
     let rejected = run_slice(&[missing_rate], &THRESHOLDS);
-    let rejected_item = first(&rejected);
+    let rejected_item = first(&rejected)?;
     assert_eq!(
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
@@ -598,7 +602,7 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication() {
     };
     let rejected = run_slice(&[valid, missing_scope], &THRESHOLDS);
     assert_eq!(rejected.len(), 1);
-    let rejected_item = first(&rejected);
+    let rejected_item = first(&rejected)?;
     assert_eq!(
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
@@ -615,19 +619,20 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication() {
 
     let recovered = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(
-        first(&recovered).classification,
+        first(&recovered)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(
-        first(&recovered).reason,
+        first(&recovered)?.reason,
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&recovered).priced_component, None);
-    assert_eq!(first(&recovered).guidance, None);
+    assert_eq!(first(&recovered)?.priced_component, None);
+    assert_eq!(first(&recovered)?.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
+fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() -> std::io::Result<()> {
     let high_cpu = subject(
         identity("i-high-cpu"),
         "run-high-cpu",
@@ -648,11 +653,11 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
     let valid = subject(identity("i-running"), "run-valid", running());
     let valid_items = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(
-        first(&valid_items).classification,
+        first(&valid_items)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&valid_items).priced_component, None);
-    assert_eq!(first(&valid_items).guidance, None);
+    assert_eq!(first(&valid_items)?.priced_component, None);
+    assert_eq!(first(&valid_items)?.guidance, None);
 
     let missing_memory = subject(
         identity("i-running"),
@@ -663,7 +668,7 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
         },
     );
     let rejected = run_slice(&[missing_memory], &THRESHOLDS);
-    let rejected_item = first(&rejected);
+    let rejected_item = first(&rejected)?;
     assert_eq!(rejected.len(), 1);
     assert_eq!(
         rejected_item.classification,
@@ -681,14 +686,14 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
 
     let recovered_memory = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(recovered_memory.len(), 1);
-    assert_eq!(first(&recovered_memory).identity, identity("i-running"));
-    assert_eq!(first(&recovered_memory).evidence_id, "run-valid");
+    assert_eq!(first(&recovered_memory)?.identity, identity("i-running"));
+    assert_eq!(first(&recovered_memory)?.evidence_id, "run-valid");
     assert_eq!(
-        first(&recovered_memory).classification,
+        first(&recovered_memory)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&recovered_memory).priced_component, None);
-    assert_eq!(first(&recovered_memory).guidance, None);
+    assert_eq!(first(&recovered_memory)?.priced_component, None);
+    assert_eq!(first(&recovered_memory)?.guidance, None);
 
     let missing_window = subject(
         identity("i-running"),
@@ -699,7 +704,7 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
         },
     );
     let rejected = run_slice(&[missing_window], &THRESHOLDS);
-    let rejected_item = first(&rejected);
+    let rejected_item = first(&rejected)?;
     assert_eq!(
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
@@ -730,7 +735,7 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
     };
     let rejected = run_slice(&[valid, missing_scope], &THRESHOLDS);
     assert_eq!(rejected.len(), 1);
-    let rejected_item = first(&rejected);
+    let rejected_item = first(&rejected)?;
     assert_eq!(
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
@@ -746,19 +751,21 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() {
 
     let recovered = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(
-        first(&recovered).classification,
+        first(&recovered)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(
-        first(&recovered).reason,
+        first(&recovered)?.reason,
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&recovered).priced_component, None);
-    assert_eq!(first(&recovered).guidance, None);
+    assert_eq!(first(&recovered)?.priced_component, None);
+    assert_eq!(first(&recovered)?.guidance, None);
+    Ok(())
 }
 
 #[test]
-fn public_partial_account_scope_rejects_mixed_batches_without_account_collapse() {
+fn public_partial_account_scope_rejects_mixed_batches_without_account_collapse()
+-> std::io::Result<()> {
     for (check, evidence) in [
         (CheckId::StoppedWithAttachedCharges, stopped()),
         (CheckId::LowPeakCpuMemoryHeadroom, running()),
@@ -805,7 +812,7 @@ fn public_partial_account_scope_rejects_mixed_batches_without_account_collapse()
         for batch in [[valid_a, missing_account], [missing_account, valid_a]] {
             let rejected = run_slice(&batch, &THRESHOLDS);
             assert_eq!(rejected.len(), 1);
-            let item = first(&rejected);
+            let item = first(&rejected)?;
             assert_eq!(item.check, check);
             assert_eq!(item.identity, identity_a);
             assert_eq!(
@@ -844,10 +851,11 @@ fn public_partial_account_scope_rejects_mixed_batches_without_account_collapse()
                 && item.guidance.is_none()
         }));
     }
+    Ok(())
 }
 
 #[test]
-fn public_thresholds_duplicates_and_protection_are_enforced() {
+fn public_thresholds_duplicates_and_protection_are_enforced() -> std::io::Result<()> {
     for gib in [9, 10, 11] {
         let evidence = Ec2Evidence {
             attached_ebs_gib: Some(gib),
@@ -862,7 +870,7 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
             &THRESHOLDS,
         );
         assert_eq!(
-            first(&items).classification,
+            first(&items)?.classification,
             Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
         );
     }
@@ -881,7 +889,7 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
             &THRESHOLDS,
         );
         assert_eq!(
-            first(&items).classification,
+            first(&items)?.classification,
             Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
         );
     }
@@ -901,7 +909,7 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
             )],
             &THRESHOLDS,
         );
-        let item = first(&items);
+        let item = first(&items)?;
         assert_eq!(item.evidence.attached_ebs_gib, Some(gib));
         assert_eq!(
             item.classification,
@@ -926,7 +934,7 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
             &THRESHOLDS,
         );
         if peak_cpu <= THRESHOLDS.peak_cpu_max_percent {
-            let item = first(&items);
+            let item = first(&items)?;
             assert_eq!(item.check, CheckId::LowPeakCpuMemoryHeadroom);
             assert_eq!(item.evidence.peak_cpu_percent, Some(peak_cpu));
             assert_eq!(
@@ -946,24 +954,24 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
     assert_eq!(consumer.current(), duplicates.as_slice());
     assert_eq!(duplicates.len(), 1);
     assert_eq!(
-        first(&duplicates).check_id,
+        first(&duplicates)?.check_id,
         "wec201.low_peak_cpu_memory_headroom"
     );
-    assert_eq!(first(&duplicates).identity, identity("i-duplicate"));
-    assert_eq!(first(&duplicates).evidence_id, "duplicate-evidence");
-    assert_eq!(first(&duplicates).billing_period, "2026-12");
-    assert_eq!(first(&duplicates).evidence, running());
+    assert_eq!(first(&duplicates)?.identity, identity("i-duplicate"));
+    assert_eq!(first(&duplicates)?.evidence_id, "duplicate-evidence");
+    assert_eq!(first(&duplicates)?.billing_period, "2026-12");
+    assert_eq!(first(&duplicates)?.evidence, running());
     assert_eq!(
-        first(&duplicates).classification,
+        first(&duplicates)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(
-        first(&duplicates).reason,
+        first(&duplicates)?.reason,
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&duplicates).priced_component, None);
-    assert_eq!(first(&duplicates).savings, None);
-    assert_eq!(first(&duplicates).guidance, None);
+    assert_eq!(first(&duplicates)?.priced_component, None);
+    assert_eq!(first(&duplicates)?.savings, None);
+    assert_eq!(first(&duplicates)?.guidance, None);
 
     for protection in [Protection::Protected, Protection::Retained] {
         let stopped_protected = subject(
@@ -976,11 +984,11 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
         );
         let stopped_items = run_slice(&[stopped_protected], &THRESHOLDS);
         assert_eq!(
-            first(&stopped_items).classification,
+            first(&stopped_items)?.classification,
             Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
         );
-        assert_eq!(first(&stopped_items).priced_component, None);
-        assert_eq!(first(&stopped_items).guidance, None);
+        assert_eq!(first(&stopped_items)?.priced_component, None);
+        assert_eq!(first(&stopped_items)?.guidance, None);
 
         let running_protected = subject(
             identity("i-protected-run"),
@@ -992,16 +1000,18 @@ fn public_thresholds_duplicates_and_protection_are_enforced() {
         );
         let running_items = run_slice(&[running_protected], &THRESHOLDS);
         assert_eq!(
-            first(&running_items).classification,
+            first(&running_items)?.classification,
             Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
         );
-        assert_eq!(first(&running_items).priced_component, None);
-        assert_eq!(first(&running_items).guidance, None);
+        assert_eq!(first(&running_items)?.priced_component, None);
+        assert_eq!(first(&running_items)?.guidance, None);
     }
+    Ok(())
 }
 
 #[test]
-fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recovers() {
+fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recovers()
+-> std::io::Result<()> {
     let evidence = Ec2Evidence {
         attached_ebs_gib: Some(10),
         attached_ebs_rate_per_gib_month: Some(2),
@@ -1015,7 +1025,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
     );
     let mut consumer = Ec2AssessmentConsumer::new();
 
-    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(accepted.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(accepted.identity, identity("i-stopped-exact-witness"));
     assert_eq!(accepted.evidence_id, "stop-exact-witness");
@@ -1033,7 +1043,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
     assert_eq!(accepted.savings, None);
     assert_eq!(accepted.guidance, None);
 
-    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(repeated, accepted);
     assert_eq!(consumer.current(), &[accepted]);
 
@@ -1045,7 +1055,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
             ..evidence
         },
     );
-    let rejected = *first(consumer.consume(&[missing_rate], &THRESHOLDS));
+    let rejected = *first(consumer.consume(&[missing_rate], &THRESHOLDS))?;
     assert_eq!(rejected.identity, accepted.identity);
     assert_eq!(rejected.evidence_id, "stop-exact-witness-missing-rate");
     assert_eq!(
@@ -1070,7 +1080,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
 
     assert!(consumer.consume(&[], &THRESHOLDS).is_empty());
     assert!(consumer.current().is_empty());
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
     assert_eq!(consumer.current(), &[accepted]);
 
@@ -1081,7 +1091,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
     );
     let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS).to_vec();
     assert_eq!(duplicates.len(), 1);
-    let duplicate_item = *first(&duplicates);
+    let duplicate_item = *first(&duplicates)?;
     assert_eq!(duplicate_item.identity, accepted.identity);
     assert_eq!(duplicate_item.evidence_id, "stop-exact-witness");
     assert_eq!(duplicate_item.evidence, evidence);
@@ -1094,12 +1104,14 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
     assert_eq!(duplicate_item.guidance, None);
     assert_eq!(consumer.current(), duplicates.as_slice());
 
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
+    Ok(())
 }
 
 #[test]
-fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recovers() {
+fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recovers()
+-> std::io::Result<()> {
     let evidence = Ec2Evidence {
         peak_cpu_percent: Some(10),
         peak_memory_percent: Some(60),
@@ -1116,7 +1128,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     );
     let mut consumer = Ec2AssessmentConsumer::new();
 
-    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let accepted = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(accepted.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(accepted.identity, identity("i-running-exact-witness"));
     assert_eq!(accepted.evidence_id, "run-exact-witness");
@@ -1134,7 +1146,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     assert_eq!(accepted.savings, None);
     assert_eq!(accepted.guidance, None);
 
-    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let repeated = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(repeated, accepted);
     assert_eq!(consumer.current(), &[accepted]);
 
@@ -1146,7 +1158,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
             ..evidence
         },
     );
-    let rejected = *first(consumer.consume(&[missing_window], &THRESHOLDS));
+    let rejected = *first(consumer.consume(&[missing_window], &THRESHOLDS))?;
     assert_eq!(rejected.identity, accepted.identity);
     assert_eq!(rejected.evidence_id, "run-exact-witness-missing-window");
     assert_eq!(
@@ -1176,7 +1188,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     );
     assert!(consumer.consume(&[not_cheaper], &THRESHOLDS).is_empty());
     assert!(consumer.current().is_empty());
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
     let more_expensive = subject(
         identity("i-running-exact-witness"),
@@ -1189,7 +1201,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     );
     assert!(consumer.consume(&[more_expensive], &THRESHOLDS).is_empty());
     assert!(consumer.current().is_empty());
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
 
     let below_threshold = subject(
@@ -1202,7 +1214,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
             ..evidence
         },
     );
-    let below = *first(consumer.consume(&[below_threshold], &THRESHOLDS));
+    let below = *first(consumer.consume(&[below_threshold], &THRESHOLDS))?;
     assert_eq!(below.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(below.evidence.peak_cpu_percent, Some(9));
     assert_eq!(below.evidence.peak_memory_percent, Some(59));
@@ -1214,7 +1226,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     assert_eq!(below.priced_component, None);
     assert_eq!(below.savings, None);
     assert_eq!(below.guidance, None);
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
 
     for active_evidence in [
@@ -1234,7 +1246,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
         );
         assert!(consumer.consume(&[active], &THRESHOLDS).is_empty());
         assert!(consumer.current().is_empty());
-        let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+        let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
         assert_eq!(recovered, accepted);
     }
 
@@ -1245,7 +1257,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     );
     let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS).to_vec();
     assert_eq!(duplicates.len(), 1);
-    let duplicate_item = *first(&duplicates);
+    let duplicate_item = *first(&duplicates)?;
     assert_eq!(duplicate_item.identity, accepted.identity);
     assert_eq!(duplicate_item.evidence_id, "run-exact-witness");
     assert_eq!(duplicate_item.evidence, evidence);
@@ -1258,6 +1270,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     assert_eq!(duplicate_item.guidance, None);
     assert_eq!(consumer.current(), duplicates.as_slice());
 
-    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS));
+    let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
+    Ok(())
 }
