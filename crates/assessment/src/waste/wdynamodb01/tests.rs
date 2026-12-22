@@ -666,6 +666,33 @@ mod consumer {
                 "{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n123456789012,0.000200,USD,monthly,known\r\n"
             ),
         );
+        let duplicate_selectors = [selectors[0].clone(), selectors[0].clone()];
+        let duplicate_assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![table.clone()], DynamoDbRates::unpriced()),
+            &price_index,
+            &duplicate_selectors,
+        );
+        assert_eq!(duplicate_assessment.publication().len(), 1);
+        assert_eq!(duplicate_assessment.priced_total_monthly_savings(), 100);
+
+        let mut conflicting_selector = selectors[0].clone();
+        conflicting_selector.read = Some(DynamoDbCapacityQuoteSelector {
+            sku: "DDBOTHER".to_owned(),
+            dimension_code: "DDBOTHER.TERM.DDBOTHERDIM".to_owned(),
+        });
+        let conflicting_selectors = [selectors[0].clone(), conflicting_selector];
+        let conflicting_assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![table.clone()], DynamoDbRates::unpriced()),
+            &price_index,
+            &conflicting_selectors,
+        );
+        assert_eq!(conflicting_assessment.publication().len(), 0);
+        assert_eq!(
+            conflicting_assessment.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate),
+        );
     }
 
     #[test]

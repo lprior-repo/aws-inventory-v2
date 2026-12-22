@@ -491,7 +491,7 @@ pub fn assess_dynamodb_with_quotes(
             let Some(selector) = matching.next() else {
                 return DynamoDbRates::unpriced();
             };
-            if matching.next().is_some() {
+            if matching.any(|duplicate| duplicate != selector) {
                 return DynamoDbRates::unpriced();
             }
             DynamoDbRates::from_quote(index, selector, input, finding)
