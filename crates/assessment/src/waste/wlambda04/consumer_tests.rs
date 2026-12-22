@@ -976,10 +976,28 @@ fn duplicate_evidence_is_one_subject_check_publication() {
 
             let mut lower_priced_duplicate = assessment.items()[0].input.clone();
             lower_priced_duplicate.evidence.retry_gb_seconds = Some(9_999);
+            let duplicate_policy = LambdaPolicy {
+                retry_threshold: 9_000_000,
+                ..LambdaPolicy::default_policy()
+            };
+            let lower_standalone = assess_lambda_bound(
+                &view,
+                &[lower_priced_duplicate.clone()],
+                duplicate_policy,
+                LambdaRates::resolved(1_000),
+            );
+            assert_eq!(lower_standalone.priced_total_monthly_savings(), 9_999_000);
+            assert_eq!(lower_standalone.publication().len(), 1);
+            assert_eq!(
+                lower_standalone.publication()[0].classification,
+                super::Classification::Priced {
+                    monthly_savings: 9_999_000,
+                }
+            );
             let first_priced_wins = assess_lambda_bound(
                 &view,
                 &[assessment.items()[0].input.clone(), lower_priced_duplicate],
-                LambdaPolicy::default_policy(),
+                duplicate_policy,
                 LambdaRates::resolved(1_000),
             );
             assert_eq!(
@@ -987,6 +1005,12 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 expected_micros
             );
             assert_eq!(first_priced_wins.publication().len(), 1);
+            assert_eq!(
+                first_priced_wins.publication()[0].classification,
+                super::Classification::Priced {
+                    monthly_savings: expected_micros,
+                }
+            );
             assert_eq!(
                 first_priced_wins.publication()[0]
                     .input
