@@ -1,6 +1,16 @@
 #[path = "../../crates/assessment/src/waste/wcontainers08/flux_core.rs"]
 mod flux_core;
 
+use core::option::Option as StdOption;
+
+#[cfg_attr(flux, flux::alias(type CheckedI64Sub(a: int, b: int) = StdOption<i64[a - b]>[a - b >= -9223372036854775808 && a - b <= 9223372036854775807]))]
+type CheckedI64Sub = StdOption<i64>;
+
+#[cfg_attr(flux, flux::sig(fn(a: i64, b: i64) -> CheckedI64Sub(a, b)))]
+fn standard_i64_checked_sub_is_exact(a: i64, b: i64) -> CheckedI64Sub {
+    a.checked_sub(b)
+}
+
 #[cfg_attr(flux, flux::sig(fn(threshold_ms: i64) -> bool[threshold_ms < 0]))]
 fn negative_grace_threshold_is_rejected(threshold_ms: i64) -> bool {
     flux_core::threshold_is_invalid(threshold_ms)
