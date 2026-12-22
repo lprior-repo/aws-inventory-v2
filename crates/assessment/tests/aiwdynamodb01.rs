@@ -814,17 +814,7 @@ fn public_boundaries_duplicates_and_counterexamples_do_not_publish_savings()
         Classification::NotAssessed(NotAssessedReason::InvalidBinding),
     );
     assert_no_savings(&foreign_scope_outcome)?;
-    ensure_eq!(foreign_scope_outcome.recommendations.len(), 1);
-    ensure_eq!(
-        foreign_scope_outcome
-            .recommendations
-            .first()
-            .ok_or("missing foreign-scope recommendation")?
-            .outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::InvalidBinding,
-        },
-    );
+    ensure!(foreign_scope_outcome.recommendations.is_empty());
 
     let mut missing = make_input(CheckId::IdleProvisionedTable, "tb-missing", 100)?;
     missing.evidence.observations_available = false;
