@@ -50,9 +50,12 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    pub mod wbackup01;
     pub mod wbackup04;
+    pub mod wbalancing02;
     pub mod wcloudwatch04;
     pub mod wcontainers03;
+    pub mod wdynamodb01;
     pub mod wdynamodb02;
     pub mod wdynamodb04;
     pub mod webs02;
@@ -61,11 +64,13 @@ pub mod waste {
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
+    pub mod wnetwork01;
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother06;
     pub mod wother07;
     pub mod wrds07;
+    pub mod ws301;
 }
 pub mod experience {
     pub mod x05;
