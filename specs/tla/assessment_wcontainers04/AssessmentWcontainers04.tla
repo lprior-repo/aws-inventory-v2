@@ -94,13 +94,15 @@ InsufficientIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 1]
 InsufficientProfileIntervalInput == [ProfileInput EXCEPT !.evid.intervalStart = 30]
 ReversedIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.intervalEnd = 1]
 EmptyIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.intervalEnd = 0]
+NonpositiveHoursInput == [Input("extended-support-premium", ClusterEvid(45, 0, 0), FullRates,
+                               "123456789012", 1) EXCEPT !.evid.intervalStart = 365]
 MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
               InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput,
               FractionalBelowInput, NegativeSubunitRateInput, MissingIntervalInput, StaleIntervalInput,
               IncompleteIntervalInput, InsufficientIntervalInput, ReversedIntervalInput,
-              InsufficientProfileIntervalInput, EmptyIntervalInput}
+              InsufficientProfileIntervalInput, EmptyIntervalInput, NonpositiveHoursInput}
 
 
 
@@ -135,8 +137,8 @@ ObservationValid(input) ==
     /\ input.evid.intervalEnd = 0
     /\ input.evid.intervalStart > input.evid.intervalEnd
     /\ IF input.check = "extended-support-premium"
-       THEN (input.evid.hours = MissingQty \/ input.evid.hours >= 0)
-            /\ input.evid.intervalStart >= IF input.evid.hours = MissingQty \/ input.evid.hours <= 1 THEN 1 ELSE (input.evid.hours + 23) \div 24
+       THEN (input.evid.hours = MissingQty \/ input.evid.hours > 0)
+            /\ input.evid.intervalStart >= IF input.evid.hours = MissingQty THEN 1 ELSE (input.evid.hours - 1) \div 24 + 1
        ELSE input.evid.intervalStart >= input.evid.lastTask
             /\ input.evid.intervalStart >= LookbackDays
 IdleBeyondLookback(input) ==
@@ -224,7 +226,8 @@ Calls ==
       [] Scenario = "interval-recovery" -> <<ProfileInput, InsufficientProfileIntervalInput, ProfileInput,
                                                ClusterInput, MissingIntervalInput, StaleIntervalInput,
                                                IncompleteIntervalInput, InsufficientIntervalInput,
-                                               ReversedIntervalInput, EmptyIntervalInput, ClusterInput>>
+                                               ReversedIntervalInput, EmptyIntervalInput, NonpositiveHoursInput,
+                                               ClusterInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -455,7 +458,7 @@ IntervalRecoveryWitness ==
     /\ Scenario = "interval-recovery"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 11
+    /\ Len(history) = 12
     /\ history[1].classification = "hygiene-only"
     /\ history[1].savings = 0
     /\ history[1].input.evid.intervalObserved
@@ -473,19 +476,20 @@ IntervalRecoveryWitness ==
     /\ history[4].input.evid.intervalObserved
     /\ history[4].input.evid.intervalComplete
     /\ history[4].input.evid.intervalEnd = 0
-    /\ history[4].input.evid.intervalStart >= (history[4].input.evid.hours + 23) \div 24
-    /\ \A i \in 5..10 : history[i].classification = "not-assessed" /\ history[i].savings = 0
+    /\ history[4].input.evid.intervalStart >= (history[4].input.evid.hours - 1) \div 24 + 1
+    /\ \A i \in 5..11 : history[i].classification = "not-assessed" /\ history[i].savings = 0
     /\ history[5].input = MissingIntervalInput
     /\ history[6].input = StaleIntervalInput
     /\ history[7].input = IncompleteIntervalInput
     /\ history[8].input = InsufficientIntervalInput
     /\ history[9].input = ReversedIntervalInput
     /\ history[10].input = EmptyIntervalInput
-    /\ history[10].classification = "not-assessed"
-    /\ history[10].savings = 0
-    /\ history[11] = Result(ClusterInput)
-    /\ history[11].classification = "priced"
-    /\ public_result = history[11]
+    /\ history[11].input = NonpositiveHoursInput
+    /\ history[11].classification = "not-assessed"
+    /\ history[11].savings = 0
+    /\ history[12] = Result(ClusterInput)
+    /\ history[12].classification = "priced"
+    /\ public_result = history[12]
     /\ consumer_result = public_result
     /\ publication = <<Threshold>>
 

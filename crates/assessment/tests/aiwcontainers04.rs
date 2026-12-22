@@ -967,20 +967,7 @@ fn cluster_missing_or_stale_interval_is_unknown_then_recovers_through_report_bou
             evidence: ContainerEvidence {
                 observation_interval: Some(
                     inventory_assessment::waste::wcontainers04::ObservationInterval {
-                        start_days_ago: 365,
-                        end_days_ago: 0,
-                        complete: true,
-                    },
-                ),
-                ..valid.evidence
-            },
-            ..valid.clone()
-        },
-        Observation {
-            evidence: ContainerEvidence {
-                observation_interval: Some(
-                    inventory_assessment::waste::wcontainers04::ObservationInterval {
-                        start_days_ago: 199,
+                        start_days_ago: 8,
                         end_days_ago: 0,
                         complete: true,
                     },
@@ -1011,6 +998,20 @@ fn cluster_missing_or_stale_interval_is_unknown_then_recovers_through_report_bou
                         complete: true,
                     },
                 ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                extended_support_hours: Some(0),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                extended_support_hours: Some(-1),
                 ..valid.evidence
             },
             ..valid.clone()

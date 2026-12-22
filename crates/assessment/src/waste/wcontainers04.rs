@@ -320,7 +320,8 @@ verus! {
                 && match check {
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         None => true,
-                        Some(hours) => interval.start_days_ago >= hours.div_ceil(24).max(1),
+                        Some(hours) if hours > 0 => interval.start_days_ago >= (hours - 1) / 24 + 1,
+                        Some(_) => false,
                     },
                     CheckId::IdleFargateProfile => match ev.last_task_days_ago {
                         None => false,
@@ -528,7 +529,15 @@ fn observation_interval_valid(
                 && match check {
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         None => true,
-                        Some(hours) => interval.start_days_ago >= hours.div_ceil(24).max(1),
+                        Some(hours) if hours > 0 => match hours
+                            .checked_sub(1)
+                            .and_then(|value| value.checked_div(24))
+                            .and_then(|days| days.checked_add(1))
+                        {
+                            Some(days) => interval.start_days_ago >= days,
+                            None => false,
+                        },
+                        Some(_) => false,
                     },
                     CheckId::IdleFargateProfile => match ev.last_task_days_ago {
                         None => false,
