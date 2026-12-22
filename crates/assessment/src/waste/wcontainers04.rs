@@ -1774,11 +1774,12 @@ mod tests {
         let mut cross_account = observations[0].clone();
         cross_account.evidence.account_id = *b"210987654321";
         cross_account.identity.account_id = *b"210987654321";
+        let [observation_0, observation_1, observation_2, observation_3] = observations;
         let observations = [
-            observations[0],
-            observations[1],
-            observations[2],
-            observations[3],
+            observation_0,
+            observation_1,
+            observation_2,
+            observation_3,
             cross_account,
         ];
         let report = assess(&observations).expect("assess");
@@ -1813,7 +1814,7 @@ mod tests {
             policy: policy(),
             rates: rates(),
         };
-        let first = assess(&[valid]).expect("assess");
+        let first = assess(std::slice::from_ref(&valid)).expect("assess");
         assert_eq!(first.total_savings, 200);
 
         let missing = Observation {
