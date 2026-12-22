@@ -1,0 +1,16 @@
+AssessmentWs308.standard-ia.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.one-zone-ia.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.glacier-instant.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.glacier-flexible.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.glacier-deep.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.threshold.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.boundary-above.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.retained.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.duplicate.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.missing.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.scope.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.counterexample.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.missing-field.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.missing-deleted.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.invalid-interval.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
+AssessmentWs308.recovery.expect-violation.cfg	12	Invariant PublicationNotReached is violated.
