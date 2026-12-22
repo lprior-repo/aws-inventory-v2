@@ -308,7 +308,8 @@ ThresholdEitherSide ==
     /\ Delta(ClusterInput) = Threshold
     /\ Delta(FractionalRateInput) = Threshold
     /\ Delta(BoundaryInput) = Threshold
-    /\ Delta(ClusterInput) * USDMinorUnitsPerModelUnit = ThresholdInMinorUnits
+    /\ DeltaInMinorUnitsNumerator(ClusterInput) \div USDScaledPerDollar = ThresholdInCents
+    /\ DeltaInMinorUnitsNumerator(ClusterInput) % USDScaledPerDollar = 0
     /\ Classify(BoundaryInput) = "priced"
 
 FractionalPriceIsKnownAndPriced ==
