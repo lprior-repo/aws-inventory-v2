@@ -705,11 +705,7 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
             ItemPricingError::Selection(ItemRateError::UnitMismatch) => {
                 NotAssessedReason::InvalidQuoteUnit
             }
-            ItemPricingError::Selection(_)
-            | ItemPricingError::ProgressiveTierTotalRequired
-            | ItemPricingError::Tiered(_)
-            | ItemPricingError::UnsupportedRate
-            | ItemPricingError::Calculation(_) => NotAssessedReason::InvalidQuote,
+            _ => NotAssessedReason::InvalidQuote,
         })?;
     let source_date = priced.source().source_date();
     let quoted_date = quote.assessment_at.date();
