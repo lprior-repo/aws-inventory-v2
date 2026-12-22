@@ -6,11 +6,13 @@ use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::ops::networking_cost::NetworkingEvidence;
 use inventory_assessment::prices::p01::DecimalScaled;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
-use inventory_assessment::prices::p06::{ComponentRateSpec, NetworkingComponent, NetworkingResource};
+use inventory_assessment::prices::p06::{
+    ComponentRateSpec, NetworkingComponent, NetworkingResource,
+};
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
@@ -80,7 +82,9 @@ impl Fixtures {
         });
         let terms = serde_json::json!({
             "NAT-SKU": {"NAT-SKU.T1": {"sku": "NAT-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"NAT-SKU.T1.SharedRate": {"rateCode": "NAT-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.045"}}}}},
-            "EIP-SKU": {"EIP-SKU.T1": {"sku": "EIP-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"EIP-SKU.T1.SharedRate": {"rateCode": "EIP-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.005"}}}}}
+            "EIP-SKU": {"EIP-SKU.T1": {"sku": "EIP-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"EIP-SKU.T1.SharedRate": {"rateCode": "EIP-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.005"}}}}},
+            "EP-SKU": {"EP-SKU.T1": {"sku": "EP-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"EP-SKU.T1.SharedRate": {"rateCode": "EP-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.010"}}}}},
+            "LB-SKU": {"LB-SKU.T1": {"sku": "LB-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"LB-SKU.T1.SharedRate": {"rateCode": "LB-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.025"}}}}}
         });
         let offers = serde_json::to_vec(&serde_json::json!({
             "formatVersion": "v1.0",
@@ -97,8 +101,11 @@ impl Fixtures {
 }
 
 fn ensure(condition: bool, message: &'static str) -> FixtureResult<()> {
-    if condition { Ok(()) } else { Err(message.into()) }
-}
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
 
 fn ensure_eq<T: std::fmt::Debug + PartialEq>(
     left: T,
@@ -140,10 +147,34 @@ fn spec<'a>(
 
 fn all_specs<'a>() -> [ComponentRateSpec<'a>; 4] {
     [
-        spec(NetworkingComponent::PublicIpv4, "EIP-SKU", "AmazonEC2", &EIP_DIMS, "EIP-SKU.T1.SharedRate"),
-        spec(NetworkingComponent::NatGateway, "NAT-SKU", "AmazonNAT", &NAT_DIMS, "NAT-SKU.T1.SharedRate"),
-        spec(NetworkingComponent::VpcEndpoint, "EP-SKU", "AmazonVPC", &EP_DIMS, "EP-SKU.T1.SharedRate"),
-        spec(NetworkingComponent::LoadBalancer, "LB-SKU", "AWSAppELB", &LB_DIMS, "LB-SKU.T1.SharedRate"),
+        spec(
+            NetworkingComponent::PublicIpv4,
+            "EIP-SKU",
+            "AmazonEC2",
+            &EIP_DIMS,
+            "EIP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::NatGateway,
+            "NAT-SKU",
+            "AmazonNAT",
+            &NAT_DIMS,
+            "NAT-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::VpcEndpoint,
+            "EP-SKU",
+            "AmazonVPC",
+            &EP_DIMS,
+            "EP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::LoadBalancer,
+            "LB-SKU",
+            "AWSAppELB",
+            &LB_DIMS,
+            "LB-SKU.T1.SharedRate",
+        ),
     ]
 }
 
@@ -515,25 +546,28 @@ fn report_view<'a>(
         bindings.push(FindingResourceBinding::new(finding, resource));
     }
     let mut builder = ViewBuilder::new();
-    builder.add_section_with_finding_resources(SectionInput {
-        id: "network",
-        status: SectionStatus::Complete,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(keys.len())?,
-            observed: u32::try_from(keys.len())?,
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "network",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(keys.len())?,
+                observed: u32::try_from(keys.len())?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms,
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms,
-    }, &bindings)?;
+        &bindings,
+    )?;
     Ok(builder.finish())
 }
 
@@ -1119,12 +1153,7 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     other_resource.id = ResourceId::parse("net-other")?;
     let mismatched_resource = DeployedNetwork {
         subject_resource: &other_resource,
-        networking: networking_evidence(
-            &other_resource,
-            &resources,
-            &specs,
-            fixtures.instant(),
-        ),
+        networking: networking_evidence(&other_resource, &resources, &specs, fixtures.instant()),
         ..input
     };
     let mismatch_decision = assess_deployed(&index, mismatched_resource)?;
@@ -1184,12 +1213,7 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     let mismatched_subject_for_later_resource = DeployedNetwork {
         subject_id: stable_resource_subject_id(&resource),
         subject_resource: &resource,
-        networking: networking_evidence(
-            &later_resource,
-            &resources,
-            &specs,
-            fixtures.instant(),
-        ),
+        networking: networking_evidence(&later_resource, &resources, &specs, fixtures.instant()),
         ..deployed(
             CheckId::UnassociatedElasticIp,
             stable_resource_subject_id(&resource),
@@ -1277,7 +1301,11 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     let second = second.first().ok_or("two batch results were expected")?;
     let first_subject = subject_of(first).ok_or("first batch decision has no subject")?;
     let second_subject = subject_of(second).ok_or("second batch decision has no subject")?;
-    ensure_eq(first_subject < second_subject, true, "subjects are sorted numerically")?;
+    ensure_eq(
+        first_subject < second_subject,
+        true,
+        "subjects are sorted numerically",
+    )?;
     ensure_eq(
         [first_subject, second_subject].contains(&stable_resource_subject_id(&resource)),
         true,

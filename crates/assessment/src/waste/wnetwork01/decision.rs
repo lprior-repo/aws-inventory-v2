@@ -235,7 +235,6 @@ pub enum UnpricedReason {
     AmbiguousDimension,
     AmbiguousRate,
     UnmatchedDimensions,
-    UnrecognizedReason,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
