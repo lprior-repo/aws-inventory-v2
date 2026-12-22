@@ -1,3 +1,5 @@
+#[cfg(flux)]
+use flux_core::num::*;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -552,11 +554,7 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
     if instances > 0 { instances - 1 } else { 0 }
 ]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
-    if instances == 0 {
-        0
-    } else {
-        instances.checked_sub(1).unwrap_or_default()
-    }
+    instances.saturating_sub(1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
