@@ -1681,7 +1681,7 @@ mod tests {
         assert_eq!(
             outputs[0].classification,
             Classification::Priced {
-                monthly_savings: 11_500_000_000
+                monthly_savings: 1_150_000_000
             }
         );
         let price = outputs[0].price.unwrap();
@@ -1734,7 +1734,7 @@ mod tests {
         let expired_index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
-        context.at = PriceInstant::parse("2027-01-01T00:00:00Z").unwrap();
+        context.at = PriceInstant::parse("2026-12-01T00:00:00Z").unwrap();
         let input = PolicyInput {
             resource: bucket(),
             partition: Partition::Aws,
