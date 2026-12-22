@@ -31,8 +31,11 @@ impl CheckId {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(inventory_verus)]
 pub const ELIGIBLE_KIND: &'static str = "AWS::SageMaker::Endpoint";
+
+#[cfg(not(inventory_verus))]
+pub const ELIGIBLE_KIND: &str = "AWS::SageMaker::Endpoint";
 
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MIN_LOOKBACK_MINUTES: i128 = 7 * 24 * 60;

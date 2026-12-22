@@ -138,7 +138,9 @@ pub fn project_savings_batch(
 #[cfg(test)]
 mod tests {
     use super::super::decision::{CheckId, Classification, EndpointEvidence, NotAssessedReason};
-    use super::{ProjectionError, project_savings_batch, project_savings_row};
+    use super::{
+        MAX_SAVINGS_RECOMMENDATIONS, ProjectionError, project_savings_batch, project_savings_row,
+    };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
         Finding, ReasonCode,
