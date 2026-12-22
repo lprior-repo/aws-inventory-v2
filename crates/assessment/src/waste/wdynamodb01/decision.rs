@@ -789,27 +789,34 @@ fn classify_unused_index(
     }
 }
 
+#[cfg_attr(flux, flux::sig(fn(value: i128) -> bool[value >= 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value >= 0),))]
+pub(crate) fn quantity_component_admitted(value: i128) -> bool {
+    value >= 0
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid(ev),
 ))]
 fn quantities_valid_native(ev: DynamoDbEvidence) -> bool {
     let result = match ev.lookback_hours {
-        Some(amount) => amount >= 0,
+        Some(amount) => quantity_component_admitted(amount),
         None => true,
     } && match ev.observed_read_units {
-        Some(amount) => amount >= 0,
+        Some(amount) => quantity_component_admitted(amount),
         None => true,
     } && match ev.table_read_units {
-        Some(amount) => amount >= 0,
+        Some(amount) => quantity_component_admitted(amount),
         None => true,
     } && ev.age_days >= 0
         && match ev.read_capacity_unit_hours {
-            Some(amount) => amount >= 0,
+            Some(amount) => quantity_component_admitted(amount),
             None => true,
         }
         && match ev.write_capacity_unit_hours {
-            Some(amount) => amount >= 0,
+            Some(amount) => quantity_component_admitted(amount),
             None => true,
         };
     #[cfg(inventory_verus)]

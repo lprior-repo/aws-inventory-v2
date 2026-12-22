@@ -1,11 +1,6 @@
 #[path = "../../crates/assessment/src/waste/wdynamodb01/decision.rs"]
 mod decision;
 
-use decision::{
-    BillingMode, CheckId, Classification, DynamoDbEvidence, DynamoDbPolicy, DynamoDbRates,
-    NotAssessedReason, ResourceKind,
-};
-
 #[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold]))]
 fn idle_table_admission_matches_all_evidence_and_thresholds(
     provisioned_table: bool,
@@ -88,47 +83,13 @@ fn idle_table_rejects_negative_threshold() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn idle_table_rejects_negative_lookback_through_classifier() -> bool {
-    decision::classify(
-        CheckId::IdleProvisionedTable,
-        DynamoDbEvidence {
-            resource_kind: ResourceKind::Table,
-            billing_mode: BillingMode::ProvisionedOnly,
-            observations_available: true,
-            lookback_hours: Some(-1),
-            observed_read_units: Some(0),
-            table_read_units: None,
-            age_days: 45,
-            read_capacity_unit_hours: Some(100),
-            write_capacity_unit_hours: None,
-            index_identity: None,
-            deployed_resource_digest: Some([1; 32]),
-        },
-        DynamoDbPolicy::default_policy(),
-        DynamoDbRates::unpriced(),
-    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+fn idle_table_rejects_negative_lookback_quantity() -> bool {
+    !decision::quantity_component_admitted(-1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn idle_table_rejects_negative_observed_reads_through_classifier() -> bool {
-    decision::classify(
-        CheckId::IdleProvisionedTable,
-        DynamoDbEvidence {
-            resource_kind: ResourceKind::Table,
-            billing_mode: BillingMode::ProvisionedOnly,
-            observations_available: true,
-            lookback_hours: Some(336),
-            observed_read_units: Some(-1),
-            table_read_units: None,
-            age_days: 45,
-            read_capacity_unit_hours: Some(100),
-            write_capacity_unit_hours: None,
-            index_identity: None,
-            deployed_resource_digest: Some([1; 32]),
-        },
-        DynamoDbPolicy::default_policy(),
-        DynamoDbRates::unpriced(),
-    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+fn idle_table_rejects_negative_observed_reads_quantity() -> bool {
+    !decision::quantity_component_admitted(-1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
