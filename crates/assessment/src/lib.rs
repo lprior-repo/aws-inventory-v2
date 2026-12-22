@@ -60,6 +60,7 @@ pub mod waste {
     pub mod wdynamodb04;
     pub mod webs02;
     pub mod wec202;
+    pub mod wec206;
     pub mod wec207;
     pub mod wml03;
     pub mod wml04;
