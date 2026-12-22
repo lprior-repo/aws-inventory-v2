@@ -2180,6 +2180,40 @@ fn scoped_subject_key_publishes_with_scoped_binding() -> Result<(), Box<dyn Erro
     let mut builder = ViewBuilder::new();
     add_subject_finding(&mut builder, &finding, &resource, true)?;
     let view = builder.finish();
+    let findings = [&finding];
+    let source = b"subject-source";
+    let coverage = [ResourceCoverageEvidence::new(
+        &resource,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let links = [(&resource, source.as_slice())];
+    let raw_binding = [FindingResourceBinding::new(&finding, &resource)];
+    let mut raw_builder = ViewBuilder::new();
+    let raw_input = SectionInput {
+        id: "subject-linker",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 1,
+    };
+    assert!(matches!(
+        raw_builder.add_section_with_finding_resources(raw_input, &raw_binding),
+        Err(ViewError::FindingWithoutEvidence)
+    ));
     let view_finding = view.findings().next();
     assert!(view_finding.is_some(), "canonical finding is present");
     assert_eq!(

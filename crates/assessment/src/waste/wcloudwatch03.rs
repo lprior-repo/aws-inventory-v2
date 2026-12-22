@@ -194,6 +194,7 @@ impl CloudWatchRateQuote {
             check,
             alarm_kind,
             resolved,
+            query.dimensions,
             query.service_code,
             evaluated_on,
         )
@@ -204,6 +205,7 @@ impl CloudWatchRateQuote {
         check: CheckId,
         alarm_kind: Option<AlarmKind>,
         resolved: crate::prices::quote::ResolvedItemRate<'_, '_>,
+        dimensions: &[(&str, &str)],
         service_code: &str,
         evaluated_on: crate::prices::p01::PriceDate,
     ) -> Option<Self> {
@@ -232,10 +234,9 @@ impl CloudWatchRateQuote {
                 AlarmKind::HighResolution => "High Resolution",
                 AlarmKind::Composite => return None,
             };
-            if !selected
-                .dimensions()
+            if !dimensions
                 .iter()
-                .any(|(name, value)| name == "alarmType" && value == expected)
+                .any(|(name, value)| *name == "alarmType" && *value == expected)
             {
                 return None;
             }

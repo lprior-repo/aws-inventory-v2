@@ -18,9 +18,7 @@ use crate::waste::wcloudwatch03::{
     observed_at_price_date,
 };
 
-pub const CLOUDWATCH_SUBJECT_KEY_BYTES: usize = 53;
-
-pub fn cloudwatch_subject_key(resource: &ResourceKey) -> [u8; CLOUDWATCH_SUBJECT_KEY_BYTES] {
+pub fn cloudwatch_subject_key(resource: &ResourceKey) -> [u8; 53] {
     scoped_resource_subject_key(resource)
 }
 
@@ -255,8 +253,7 @@ pub fn record_cloudwatch_observation(
         Eligibility::Eligible,
         &cloudwatch_scope(observation.resource),
     )?;
-    let (input, outcome) =
-        classified_observation_input(&observation, subject_key.as_slice(), context)?;
+    let (input, outcome) = classified_observation_input(&observation, &subject_key, context)?;
     if let Some(CloudWatchIntakeOutcome::Duplicate) =
         validated_duplicate_outcome(log, &observation, &input)?
     {
@@ -301,8 +298,7 @@ pub fn publish_cloudwatch_section<'view>(
         &cloudwatch_scope(observation.resource),
     )?;
     let subject_key = cloudwatch_subject_key(observation.resource);
-    let (expected, _outcome) =
-        classified_observation_input(&observation, subject_key.as_slice(), context)?;
+    let (expected, _outcome) = classified_observation_input(&observation, &subject_key, context)?;
     let mut matching = snapshot
         .iter()
         .filter(|finding| finding_matches_observation(finding, &observation));
