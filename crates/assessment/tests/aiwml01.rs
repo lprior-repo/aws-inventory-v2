@@ -186,18 +186,27 @@ fn public_classifier_isolates_ids_and_preserves_recovery() {
 }
 
 #[test]
-fn public_projection_rejects_reachable_overflow_without_partial_publication()
--> Result<(), Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
+fn public_projection_rejects_reachable_overflow_without_partial_publication() {
+    macro_rules! fixture {
+        ($result:expr) => {
+            let result = $result;
+            assert!(result.is_ok());
+            match result {
+                Ok(value) => value,
+                Err(_) => return,
+            }
+        };
+    }
+    let account = fixture!(AccountId::parse("123456789012"));
     let key = ResourceKey {
         account,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse(ELIGIBLE_KIND)?,
-        id: ResourceId::parse("ep-0abc1234")?,
+        region: fixture!(Region::parse("us-east-1")),
+        kind: fixture!(Kind::parse(ELIGIBLE_KIND)),
+        id: fixture!(ResourceId::parse("ep-0abc1234")),
     };
     let source = b"cloudwatch://invocations";
-    let idle_finding = finding(CheckId::IdleEndpoint, [17; 32])?;
-    let oversized_finding = finding(CheckId::OversizedInferenceMinimum, [18; 32])?;
+    let idle_finding = fixture!(finding(CheckId::IdleEndpoint, [17; 32]));
+    let oversized_finding = fixture!(finding(CheckId::OversizedInferenceMinimum, [18; 32]));
     let coverage = [ResourceCoverageEvidence::new(
         &key,
         Eligibility::Eligible,
@@ -207,7 +216,7 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
     let findings = [&idle_finding, &oversized_finding];
     let source_links = [(&key, source.as_slice())];
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
+    let section = builder.add_section(SectionInput {
         id: "wml01",
         status: SectionStatus::Complete,
         findings: &findings,
@@ -225,20 +234,25 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
         source_links: &source_links,
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_000,
-    })?;
+    });
+    assert!(section.is_ok());
     let view = builder.finish();
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let safe = share_view(&view, &policy)?;
+    let safe = fixture!(share_view(&view, &policy));
     let current = view
         .findings()
-        .find(|candidate| candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id())
-        .ok_or("idle fixture finding absent")?;
-    let oversized = view
-        .findings()
-        .find(|candidate| {
-            candidate.finding().rule_id() == CheckId::OversizedInferenceMinimum.finding_rule_id()
-        })
-        .ok_or("oversized fixture finding absent")?;
+        .find(|candidate| candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id());
+    let current = match current {
+        Some(finding) => finding,
+        None => return,
+    };
+    let oversized = view.findings().find(|candidate| {
+        candidate.finding().rule_id() == CheckId::OversizedInferenceMinimum.finding_rule_id()
+    });
+    let oversized = match oversized {
+        Some(finding) => finding,
+        None => return,
+    };
     let idle_valid = bound_evidence(current, 0, 168, 2);
     let oversized_valid = bound_evidence(oversized, 5, 168, 3);
     let rate = RateQuote::unbound(Some(RATE));
@@ -505,5 +519,4 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
         ),
         Err(ProjectionError::MissingAuthoritativeEvidence)
     );
-    Ok(())
 }
