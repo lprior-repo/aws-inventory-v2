@@ -1441,8 +1441,10 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     ensure!(adverse_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
 
     let recovered_source: &[u8] = b"logs://account-210987654321-recovered";
+    let mut recovered_debug = debug_log(31);
+    recovered_debug.billed_gb_month = Some(3);
     let recovered_second_evidence = bind_evidence_to_supplier(
-        CloudWatchEvidence::DebugLog(debug_log(31)),
+        CloudWatchEvidence::DebugLog(recovered_debug),
         &second,
         recovered_source,
     );
@@ -2160,20 +2162,40 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
 
     let mut missing_debug_age = debug_log(31);
     missing_debug_age.last_event_age_days = None;
+    let missing_debug_evidence = bind_evidence_to_supplier(
+        CloudWatchEvidence::DebugLog(missing_debug_age),
+        &other_resource,
+        debug_source,
+    );
+    let missing_debug_finding = finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        debug_source,
+        &debug_subject,
+        71,
+        b"aws/123456789012",
+        &other_resource,
+        &missing_debug_evidence,
+    )?;
+    let missing_debug_view = view(&missing_debug_finding, &other_resource, debug_source)?;
+    let missing_debug_safe = safe_report(&missing_debug_view)?;
+    let missing_debug_bound = missing_debug_view
+        .findings()
+        .next()
+        .ok_or("missing-debug finding is in view")?;
     let invalid_debug = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(debug_view, CloudWatchEvidence::DebugLog(missing_debug_age))
+        evidence: evidence_binding(missing_debug_bound, missing_debug_evidence)
             .ok_or("matching evidence")?,
-        finding_stable_id: *debug_view.stable_id().as_bytes(),
-        subject_key: debug_view.finding().subject_key(),
-        evidence_source: debug_view.finding().evidence_source(),
+        finding_stable_id: *missing_debug_bound.stable_id().as_bytes(),
+        subject_key: missing_debug_bound.finding().subject_key(),
+        evidence_source: missing_debug_bound.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
     ensure_eq!(
         publish_savings_batch(
-            &view,
-            &safe,
+            &missing_debug_view,
+            &missing_debug_safe,
             &invalid_debug,
             &index,
             "USD",
