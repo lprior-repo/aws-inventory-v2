@@ -36,20 +36,28 @@ fn align_observation_days(
     created: Observed<i64>,
     window_end: Observed<i64>,
 ) -> (Observed<i64>, Observed<i64>) {
-    match (created, window_end) {
-        (Observed::Known(created), Observed::Known(window_end)) => {
-            let age_days = i128::from(window_end) - i128::from(created);
-            let aligned_created = i128::from(SNAPSHOT_OBSERVED_AT_EPOCH_DAY) - age_days;
-            if let Ok(aligned_created) = i64::try_from(aligned_created) {
-                (
-                    Observed::Known(aligned_created),
-                    Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
-                )
-            } else {
-                (Observed::Known(created), Observed::Known(window_end))
+    match window_end {
+        Observed::Known(window_end) => {
+            let aligned_created = match created {
+                Observed::Known(created) => {
+                    let age = match window_end.checked_sub(created) {
+                        Some(age) => age,
+                        None => return (created, Observed::Known(window_end)),
+                    };
+                    SNAPSHOT_OBSERVED_AT_EPOCH_DAY
+                        .checked_sub(age)
+                        .map(Observed::Known)
+                }
+                Observed::Missing => Some(Observed::Missing),
+                Observed::Partial => Some(Observed::Partial),
+            };
+            match aligned_created {
+                Some(created) => (created, Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY)),
+                None => (created, Observed::Known(window_end)),
             }
         }
-        (created, window_end) => (created, window_end),
+        Observed::Missing => (created, Observed::Missing),
+        Observed::Partial => (created, Observed::Partial),
     }
 }
 
@@ -136,9 +144,36 @@ fn item<T>(items: &[T], index: usize) -> Result<&T, std::io::Error> {
         .get(index)
         .ok_or_else(|| std::io::Error::other("missing expected test item"))
 }
+macro_rules! fallible_test_assertions {
+    () => {
+        macro_rules! assert_eq {
+            ($left:expr, $right:expr $(,)?) => {{
+                let (left, right) = (&$left, &$right);
+                if left != right {
+                    return Err(::std::io::Error::other(format!(
+                        "assertion failed: left = {left:?}, right = {right:?}"
+                    ))
+                    .into());
+                }
+            }};
+        }
+        macro_rules! assert {
+            ($condition:expr $(,)?) => {{
+                if !$condition {
+                    return Err(::std::io::Error::other(concat!(
+                        "assertion failed: ",
+                        stringify!($condition)
+                    ))
+                    .into());
+                }
+            }};
+        }
+    };
+}
 
 #[test]
 fn production_dispatch_emits_each_registered_backup_id() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let old_manual = evaluate_wbackup01(&old_manual_p_evidence());
     let unreferenced = evaluate_wbackup01(&ebs_p_evidence());
 
@@ -287,7 +322,7 @@ fn old_manual_automated_snapshot_fails_manual_predicate() {
 fn old_manual_missing_creation_time_is_not_assessed() {
     let ev = rds_evidence(
         Observed::Missing,
-        Observed::Known(120),
+        Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
     );
@@ -307,7 +342,7 @@ fn old_manual_missing_creation_time_is_not_assessed() {
 fn old_manual_partial_creation_time_is_not_assessed() {
     let ev = rds_evidence(
         Observed::Partial,
-        Observed::Known(120),
+        Observed::Known(0),
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
     );
@@ -440,7 +475,7 @@ fn ebs_near_miss_volume_reference_is_not_a_finding() {
 fn ebs_incomplete_scope_is_not_assessed_with_coverage_reason() {
     let ev = ebs_evidence(
         Observed::Known(0),
-        Observed::Known(120),
+        Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
         Observed::Known(false),
         Observed::Known(false),
         Observed::Known(false),
@@ -450,7 +485,7 @@ fn ebs_incomplete_scope_is_not_assessed_with_coverage_reason() {
         result.disposition,
         Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
             source: "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
-            window_end_epoch_day: 120,
+            window_end_epoch_day: SNAPSHOT_OBSERVED_AT_EPOCH_DAY,
         })
     );
     assert_eq!(result.economic_effect, no_verified_opportunity());
@@ -514,7 +549,7 @@ fn ebs_missing_volume_references_is_not_assessed() {
 fn ebs_missing_creation_time_is_not_assessed() {
     let ev = ebs_evidence(
         Observed::Missing,
-        Observed::Known(120),
+        Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
@@ -525,6 +560,39 @@ fn ebs_missing_creation_time_is_not_assessed() {
         Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
             MissingField::SnapshotCreatedAt
         ))
+    );
+}
+
+#[test]
+fn zero_day_backup_snapshot_uses_observation_window_end() {
+    let rds = evaluate_wbackup01(&rds_evidence(
+        Observed::Known(0),
+        Observed::Known(0),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    ));
+    assert_eq!(rds.evidence.age_days, Some(0));
+    assert_eq!(
+        rds.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::AgeDays(0),
+            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(91),
+        })
+    );
+    let ebs = evaluate_wbackup01(&ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(0),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+    ));
+    assert_eq!(ebs.evidence.age_days, Some(0));
+    assert_eq!(
+        ebs.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::AgeDays(0),
+            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(91),
+        })
     );
 }
 
@@ -590,8 +658,8 @@ fn created_after_window_end_is_invalid_observation() {
     assert_eq!(
         result.disposition,
         Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
-            created_at_epoch_day: 100,
-            window_end_epoch_day: 90,
+            created_at_epoch_day: SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 10,
+            window_end_epoch_day: SNAPSHOT_OBSERVED_AT_EPOCH_DAY,
         })
     );
     assert_eq!(result.evidence.age_days, None);
@@ -622,6 +690,7 @@ fn kind_isolation_one_id_per_subject() {
 
 #[test]
 fn duplicate_evidence_is_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let p1 = old_manual_p_evidence();
     let p2 = old_manual_p_evidence();
     let pack = evaluate_pack(&[p1, p2]);
@@ -642,6 +711,7 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() -> Result<(), Box<dyn Err
 
 #[test]
 fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;
     let view = ebs_snapshot_view(&finding, &key)?;
@@ -671,9 +741,12 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
 
 #[test]
 fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let mut evidence = old_manual_p_evidence();
     evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30);
-    evidence.created_at_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 121);
+    evidence.created_at_epoch_day = Observed::Known(
+        SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30 - OLD_SNAPSHOT_AGE_DAYS,
+    );
     let boundary = evaluate_wbackup01(&evidence);
     assert!(matches!(
         boundary.disposition,
@@ -684,7 +757,7 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     ));
 
     evidence = old_manual_p_evidence();
-    evidence.window_end_epoch_day = Observed::Known(91);
+    evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
     let result = evaluate_wbackup01(&evidence);
     assert_eq!(result.id, CheckId::OldManualDbSnapshot);
     assert!(matches!(
@@ -702,7 +775,7 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     ));
 
     let mut ebs = ebs_p_evidence();
-    ebs.window_end_epoch_day = Observed::Known(91);
+    ebs.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
     let result = evaluate_wbackup01(&ebs);
     assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
     assert!(matches!(
@@ -731,7 +804,7 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
 
     let mut interval_rejected = current.clone();
-    interval_rejected.window_end_epoch_day = Observed::Known(91);
+    interval_rejected.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
     assert_eq!(
         recommendations_for_pack(
             &view,
@@ -768,6 +841,7 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
 #[test]
 fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() -> Result<(), Box<dyn Error>>
 {
+    fallible_test_assertions!();
     let first = old_manual_p_evidence();
     let mut conflicting = first.clone();
     conflicting.created_at_epoch_day = Observed::Missing;
@@ -790,6 +864,7 @@ fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() -> Resul
 
 #[test]
 fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let first = ebs_p_evidence();
     let mut conflicting = first.clone();
     conflicting.size_bytes = Observed::Missing;
@@ -812,10 +887,11 @@ fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() -> Result<(
 
 #[test]
 fn valid_case_followed_by_rejected_case_has_no_stale_publication() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let valid = old_manual_p_evidence();
     let mut rejected = rds_evidence(
         Observed::Missing,
-        Observed::Known(120),
+        Observed::Known(0),
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
     );
@@ -899,11 +975,11 @@ fn ebs_snapshot_finding() -> Result<Finding, Box<dyn Error>> {
     scope.extend_from_slice(b"aws/111122223333");
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
+        CoverageClass::Fresh,
+        ReasonCode::None,
         SNAPSHOT_OBSERVED_AT_MS,
         0,
-        AmountBasis::Absent,
+        AmountBasis::KnownZero,
     )?;
     Ok(Finding::new(
         CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
@@ -922,11 +998,11 @@ fn snapshot_finding() -> Result<Finding, Box<dyn Error>> {
     scope.extend_from_slice(b"aws/111122223333");
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
+        CoverageClass::Fresh,
+        ReasonCode::None,
         SNAPSHOT_OBSERVED_AT_MS,
         0,
-        AmountBasis::Absent,
+        AmountBasis::KnownZero,
     )?;
     Ok(Finding::new(
         CheckId::OldManualDbSnapshot.as_str().as_bytes(),
@@ -1023,6 +1099,7 @@ fn priced_terms() -> (Option<&'static str>, &'static str, BillingPeriod) {
 
 #[test]
 fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1050,6 +1127,7 @@ fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), 
 #[test]
 fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
 -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let rds_finding = snapshot_finding()?;
     let rds_key = snapshot_resource_key_as_kind("AWS::EC2::Snapshot")?;
     let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, &rds_key)?;
@@ -1083,7 +1161,9 @@ fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
     Ok(())
 }
 
+#[test]
 fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;
     let view = ebs_snapshot_view(&finding, &key)?;
@@ -1108,6 +1188,7 @@ fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn E
 
 #[test]
 fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1144,6 +1225,7 @@ fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn E
 
 #[test]
 fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1173,6 +1255,7 @@ fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn E
 
 #[test]
 fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1195,6 +1278,7 @@ fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error
 
 #[test]
 fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let coverage = [ResourceCoverageEvidence::new(
@@ -1207,7 +1291,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     builder.add_section(SectionInput {
         id: "backup-current",
         status: SectionStatus::Complete,
-        findings: &[&finding],
+        findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
@@ -1225,7 +1309,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     })?;
     builder.replace_section(SectionInput {
         id: "backup-current",
-        status: SectionStatus::Complete,
+        status: SectionStatus::Partial,
         findings: &[],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
@@ -1247,7 +1331,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     assert!(item(historical_view.sections(), 0)?.findings().is_empty());
     let history = historical_view.historical_sections();
     assert_eq!(history.len(), 1);
-    assert_eq!(item(&history, 0)?.findings().len(), 1);
+    assert_eq!(item(history, 0)?.findings().len(), 1);
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     let (amount, currency, period) = priced_terms();
     assert_eq!(
@@ -1259,6 +1343,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn unknown_amount_projects_unknown_coverage_never_a_zero() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1278,6 +1363,7 @@ fn unknown_amount_projects_unknown_coverage_never_a_zero() -> Result<(), Box<dyn
 #[test]
 fn withheld_cost_consent_suppresses_unpriced_hygiene_recommendation() -> Result<(), Box<dyn Error>>
 {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1295,6 +1381,7 @@ fn withheld_cost_consent_suppresses_unpriced_hygiene_recommendation() -> Result<
 
 #[test]
 fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1325,6 +1412,7 @@ fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>>
 #[test]
 fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
 -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1356,6 +1444,7 @@ fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
 #[test]
 fn ebs_valid_rejected_recovered_consumer_sequence_has_no_stale_publication()
 -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;
     let view = ebs_snapshot_view(&finding, &key)?;
@@ -1414,6 +1503,7 @@ fn ebs_valid_rejected_recovered_consumer_sequence_has_no_stale_publication()
 
 #[test]
 fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1436,6 +1526,7 @@ fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error
 
 #[test]
 fn old_manual_pack_consumer_rejects_adverse_then_recovers() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1498,6 +1589,7 @@ fn old_manual_pack_consumer_rejects_adverse_then_recovers() -> Result<(), Box<dy
 
 #[test]
 fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     const CONTRACT_THRESHOLD_DAYS: i64 = 91;
     assert_eq!(OLD_SNAPSHOT_AGE_DAYS, CONTRACT_THRESHOLD_DAYS);
     let finding = snapshot_finding()?;
@@ -1564,6 +1656,7 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
 #[test]
 fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
 -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let finding = ebs_snapshot_finding()?;
     let key = ebs_snapshot_resource_key()?;
     let view = ebs_snapshot_view(&finding, &key)?;
@@ -1608,6 +1701,17 @@ proptest! {
 
     #[test]
     fn backup_pack_consumer_matches_independent_age_oracle(age_days in 0_i64..=180) {
+        prop_assert_eq!(
+            classify_old_manual(
+                Observed::Known(0),
+                Observed::Known(0),
+                Observed::Known(true),
+                Observed::Known(ProtectionState::Unprotected),
+            ),
+            inventory_assessment::waste::wbackup01::CoreOutcome::BelowAgeThreshold {
+                observed_age_days: 0,
+            },
+        );
         let finding = snapshot_finding()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let key = snapshot_resource_key()
@@ -1718,6 +1822,7 @@ proptest! {
 
 #[test]
 fn exact_duplicate_ebs_pack_projects_one_consumer_row() -> Result<(), Box<dyn Error>> {
+    fallible_test_assertions!();
     let pack = evaluate_pack(&[ebs_p_evidence(), ebs_p_evidence(), ebs_p_evidence()]);
     assert_eq!(pack.len(), 1);
     assert_eq!(item(&pack, 0)?.id, CheckId::UnreferencedEbsSnapshot);

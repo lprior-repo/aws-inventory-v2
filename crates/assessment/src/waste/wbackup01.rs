@@ -2012,15 +2012,18 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
                 already_conflicting,
             })
         });
-        let provenance_conflict = previous.is_some_and(|previous| {
-            !previous.already_conflicting
-                && seen.get(previous.index).is_some_and(|(_, earlier)| {
+        let provenance_conflict = match previous {
+            Some(previous) if !previous.already_conflicting => match seen.get(previous.index) {
+                Some((_, earlier)) => {
                     earlier.evidence_source != ev.evidence_source
                         || earlier.evidence_reference != ev.evidence_reference
                         || earlier.evidence_period != ev.evidence_period
                         || earlier.observed_at_ms != ev.observed_at_ms
-                })
-        });
+                }
+                None => false,
+            },
+            Some(_) | None => false,
+        };
         match if provenance_conflict {
             previous.map_or(PackAdmission::Admit, |previous| {
                 PackAdmission::MarkConflicting(previous.index)
