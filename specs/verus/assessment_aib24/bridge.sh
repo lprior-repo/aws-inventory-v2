@@ -8,10 +8,25 @@ out="$(timeout --kill-after=5s 240s "$VERUS_BIN" --edition=2024 --crate-type=lib
     echo "FAIL: Verus proof dispatcher did not verify"
     exit 1
 }
-count="$(grep -o 'verification results:: [0-9]* verified' <<<"$out" | grep -o '[0-9]*' || true)"
-if [[ -z "$count" || "$out" != *"0 errors"* ]]; then
+count="$(
+    awk '
+        {
+            marker = "verification results:: "
+            at = index($0, marker)
+            if (at == 0) next
+            details = substr($0, at + length(marker))
+            if (details !~ /^[0-9]+ verified, 0 errors$/) next
+            sub(/ verified, 0 errors$/, "", details)
+            if (details > 0) {
+                print details
+                exit
+            }
+        }
+    ' <<<"$out"
+)"
+if [[ -z "$count" ]]; then
     printf '%s\n' "$out"
-    echo "FAIL: Verus did not report verified obligations with 0 errors"
+    echo "FAIL: Verus did not report a positive exact verified count with 0 errors"
     exit 1
 fi
 printf 'PASS AIB24 dispatcher proofs: %s verified, 0 errors\n' "$count"
