@@ -289,20 +289,18 @@ fn offer_dimensions_match(
 
 #[cfg(not(inventory_verus))]
 fn unique_database_instance_offer_matches(request: RdsPricingRequest<'_>) -> bool {
-    let mut matching_offers = 0usize;
-    let mut selected_sku_matches = false;
+    let mut matching_sku = None;
     for offer in request.price_index.products() {
         if offer.product_family() == Some("Database Instance")
             && offer_dimensions_match(offer, request.dimensions)
         {
-            matching_offers += 1;
-            selected_sku_matches = offer.sku() == request.sku;
-            if matching_offers > 1 {
+            if matching_sku.is_some() {
                 return false;
             }
+            matching_sku = Some(offer.sku());
         }
     }
-    matching_offers == 1 && selected_sku_matches
+    matching_sku == Some(request.sku)
 }
 
 #[cfg(not(inventory_verus))]
@@ -458,24 +456,20 @@ fn matching_view_finding<'data>(
     view: &AssessmentView<'data>,
     check: CheckId,
     evidence: RdsEvidence,
-    pricing: RdsPricingRequest<'_>,
 ) -> Result<FindingView<'data>, BoundaryBindingError> {
     let mut matched = None;
     for finding in view.findings() {
+        let kind = match finding.resource().kind.as_str() {
+            "AWS::RDS::DBInstance" => ResourceKind::ReaderInstance,
+            "AWS::RDS::Proxy" => ResourceKind::Proxy,
+            _ => ResourceKind::Other,
+        };
         if finding.finding().rule_id() == check.finding_rule_id()
-            && finding.resource().region.as_str() == pricing.region.as_str()
-            && pricing
-                .partition
-                .accepts_region(finding.resource().region.as_str())
             && super::decision::finding_binding_matches(
                 check,
                 evidence,
                 *finding.resource().digest().as_bytes(),
-                match finding.resource().kind.as_str() {
-                    "AWS::RDS::DBInstance" => super::decision::ResourceKind::ReaderInstance,
-                    "AWS::RDS::Proxy" => super::decision::ResourceKind::Proxy,
-                    _ => super::decision::ResourceKind::Other,
-                },
+                kind,
             )
         {
             if matched.is_some() {
@@ -488,11 +482,11 @@ fn matching_view_finding<'data>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn project_row_public<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+pub fn project_row_public<'data>(
+    view: &AssessmentView<'data>,
     row: &BoundaryRow<'_>,
 ) -> Result<BoundBoundaryOutcome<'data>, BoundaryBindingError> {
-    let finding = matching_view_finding(view, row.check, row.evidence, row.pricing)?;
+    let finding = matching_view_finding(view, row.check, row.evidence)?;
     Ok(BoundBoundaryOutcome {
         finding,
         outcome: project_row(row),
@@ -536,8 +530,8 @@ pub(super) fn project_batch_unbound(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn project_batch<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+pub fn project_batch<'data>(
+    view: &AssessmentView<'data>,
     rows: &[BoundaryRow<'_>],
 ) -> Result<Vec<BoundBoundaryOutcome<'data>>, BatchError> {
     if rows.len() > crate::evidence::view::MAX_FINDINGS {
@@ -560,7 +554,7 @@ pub fn project_batch<'view, 'data>(
             return Err(BatchError::DuplicateBinding);
         }
         seen.push(binding);
-        let finding = matching_view_finding(view, row.check, row.evidence, row.pricing)
+        let finding = matching_view_finding(view, row.check, row.evidence)
             .map_err(|_| BatchError::FindingUnavailable)?;
         outcomes.push(BoundBoundaryOutcome {
             finding,

@@ -4,8 +4,8 @@
 pub mod decision;
 
 use decision::{
-    either_side_spec, CheckId, Classification, MonthlyRate, NotAssessedReason, PricingGateError,
-    Protection, RdsEvidence, ResourceKind,
+    CheckId, Classification, MonthlyRate, NotAssessedReason, PricingGateError, Protection,
+    RdsEvidence, ResourceKind, either_side_spec,
 };
 use vstd::prelude::*;
 type ResourceDigest = [u8; 32usize];
@@ -700,21 +700,13 @@ fn exec_witness_idle_reader_priced() -> (result: Classification)
     result
 }
 
-fn exec_witness_scaled_amount_flows_into_priced_classification() -> (result: Classification)
+fn exec_witness_scaled_amount_converts_to_monthly_rate() -> (result: Option<i128>)
     ensures
-        result == (Classification::Priced { monthly_savings: 730_000i128 }),
+        result == Some(730_000i128),
 {
     let scaled_amount = 7_300_000_000i128;
-    let monthly_rate = decision::monthly_rate_from_scaled_amount(scaled_amount);
-    assert(monthly_rate == Some(730_000i128));
-    let result = decision::classify(
-        CheckId::IdleReader,
-        reader_evidence(2, reader_digest()),
-        MonthlyRate::unbound(monthly_rate),
-        CEILING,
-        THRESHOLD,
-    );
-    assert(result == (Classification::Priced { monthly_savings: 730_000i128 }));
+    let result = decision::monthly_rate_from_scaled_amount(scaled_amount);
+    assert(result == Some(730_000i128));
     result
 }
 

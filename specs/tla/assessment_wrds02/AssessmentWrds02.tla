@@ -47,6 +47,9 @@ RateAtThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Thr
 RateAboveThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Threshold + 1)
 ActiveInput == Input("idle-reader", ReaderRes(6, 744, 7, "reader"), Rate)
 ZeroReaderInput == Input("idle-reader", ReaderRes(2, 0, 7, "reader"), Rate)
+ThresholdLookbackReaderInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+ShortReaderInput == Input("idle-reader", ReaderRes(2, 743, 7, "reader"), Rate)
+ShortProxyInput == Input("unused-proxy", ProxyRes(0, 743, 11), Rate)
 ZeroProxyInput == Input("unused-proxy", ProxyRes(0, 0, 11), Rate)
 NoIntervalInput == Input("idle-reader", ReaderRes(2, Missing, 7, "reader"), Rate)
 NegativeLookbackInput == Input("idle-reader", ReaderRes(2, -2, 7, "reader"), Rate)
@@ -73,7 +76,7 @@ ProtectedInput == Input("idle-reader",
     [ReaderRes(2, 744, 7, "reader") EXCEPT !.protection = "deletion"], Rate)
 ForeignInput == Input("idle-reader", ProxyRes(0, 744, 11), Rate)
 AllInputs == {ReaderInput, ProxyInput, ProxySharedDigestInput, BoundaryInput, ActiveInput,
-              ZeroReaderInput, ZeroProxyInput, ReaderRoleFalseInput,
+              ZeroReaderInput, ThresholdLookbackReaderInput, ShortReaderInput, ShortProxyInput, ZeroProxyInput, ReaderRoleFalseInput,
               ReaderRoleMissingInput, NoIntervalInput,
               NegativeLookbackInput, NegativeConnectionsInput, NoRateInput,
               NegativeRateInput, ZeroRateInput, RateBelowThresholdInput, RateAtThresholdInput,
@@ -90,7 +93,7 @@ ReaderRoleValid(input) ==
     ELSE input.res.isReader = "unknown"
 EvidencePresent(input) ==
     /\ input.res.connections >= 0
-    /\ input.res.lookback >= 1
+    /\ input.res.lookback >= 744
     /\ (IF input.check = "idle-reader" THEN input.res.isReader = "reader"
         ELSE input.res.isReader = "unknown")
     /\ input.rate >= 0
@@ -116,7 +119,7 @@ DecisionClass(row) ==
     THEN "not-eligible"
     ELSE IF row.res.digest = 0 THEN "not-assessed"
     ELSE IF ~ReaderRoleValid(row) THEN "not-assessed"
-    ELSE IF row.res.connections < 0 \/ (row.res.lookback # Missing /\ row.res.lookback <= 0)
+    ELSE IF row.res.connections < 0 \/ (row.res.lookback # Missing /\ row.res.lookback < 744)
          THEN "not-assessed"
     ELSE IF row.res.connections = Missing THEN "not-assessed"
     ELSE IF row.res.lookback = Missing THEN "not-assessed"
@@ -176,15 +179,19 @@ DuplicateBinding(batch) ==
 BatchOutcome(batch) ==
     IF DuplicateBinding(batch)
     THEN [status |-> "duplicate-binding", results |-> <<>>]
+    ELSE IF \E i \in 1..Len(batch) : batch[i].res.digest = 0
+    THEN [status |-> "finding-unavailable", results |-> <<>>]
     ELSE [status |-> "projected",
           results |-> [i \in 1..Len(batch) |-> Result(batch[i])]]
 
 DuplicateBatch == <<ReaderInput, ReaderInput>>
 DistinctCheckBatch == <<ReaderInput, ProxySharedDigestInput>>
 SingleReaderBatch == <<ReaderInput>>
+MissingDigestBatch == <<ReaderInput, NoDigestInput>>
 DuplicateBatchOutcome == BatchOutcome(DuplicateBatch)
 DistinctCheckBatchOutcome == BatchOutcome(DistinctCheckBatch)
 SingleReaderBatchOutcome == BatchOutcome(SingleReaderBatch)
+MissingDigestBatchOutcome == BatchOutcome(MissingDigestBatch)
 
 Calls ==
     CASE Scenario = "happy" -> <<ReaderInput, ProxyInput>>
@@ -319,6 +326,9 @@ NotAssessedHasNoSavings ==
     /\ Classify(ReaderRoleFalseInput) = "not-assessed"
     /\ Classify(ReaderRoleMissingInput) = "not-assessed"
     /\ Classify(NoIntervalInput) = "not-assessed"
+    /\ Classify(ThresholdLookbackReaderInput) = "priced"
+    /\ Classify(ShortReaderInput) = "not-assessed"
+    /\ Classify(ShortProxyInput) = "not-assessed"
     /\ Classify(NegativeLookbackInput) = "not-assessed"
     /\ Classify(NegativeConnectionsInput) = "not-assessed"
     /\ Classify(NoRateInput) = "not-assessed"
@@ -355,6 +365,8 @@ BatchBindingSemantics ==
          <<Result(ReaderInput), Result(ProxySharedDigestInput)>>
     /\ SingleReaderBatchOutcome.status = "projected"
     /\ SingleReaderBatchOutcome.results = <<Result(ReaderInput)>>
+    /\ MissingDigestBatchOutcome.status = "finding-unavailable"
+    /\ MissingDigestBatchOutcome.results = <<>>
 
 TemporalRecoveryAcrossCalls ==
     /\ (Scenario = "failure" /\ Len(history) >= 3 =>

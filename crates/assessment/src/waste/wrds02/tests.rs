@@ -1,6 +1,6 @@
 use super::consumer::{
     BatchError, BoundaryOutcome, BoundaryRow, RdsPricingRequest, UnpricedReason,
-    project_batch as project_batch_unbound, project_row_unbound,
+    project_batch_unbound, project_row_unbound,
 };
 use super::consumer::{
     project_batch as project_batch_bound, project_row_public as project_row_bound,
@@ -19,7 +19,6 @@ use crate::prices::{
     p01::Currency,
     p02::{PriceIndex, PriceInstant, ingest_offer_file},
 };
-use crate::report::csv::savings::SavingsRecommendationInput;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
@@ -31,12 +30,13 @@ fn project_row_unbound_test(row: &BoundaryRow<'_>) -> BoundaryOutcome {
 
 fn project_batch_unbound_test(
     rows: &[BoundaryRow<'_>],
-) -> Result<Vec<BoundaryOutcome>, BatchError> {
-    project_batch_unbound(rows)
+) -> Result<Vec<BoundaryOutcome>, super::consumer::BatchError> {
+    super::consumer::project_batch_unbound(rows)
 }
 
 const CEILING: i128 = 5;
 const THRESHOLD: i128 = 100;
+const RATE: i128 = 730_000;
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}}"#;
 
 static PRICE_INDEX: LazyLock<PriceIndex> = LazyLock::new(|| {
@@ -196,10 +196,10 @@ fn missing_lookback_interval_is_not_assessed() {
 }
 
 #[test]
-fn measured_zero_lookback_is_invalid_for_both_ids_through_consumer() {
+fn short_lookback_is_invalid_for_both_ids_through_consumer() {
     let cases = [
-        (CheckId::IdleReader, reader(Some(1), Some(0))),
-        (CheckId::UnusedProxy, proxy(Some(0), Some(0))),
+        (CheckId::IdleReader, reader(Some(1), Some(743))),
+        (CheckId::UnusedProxy, proxy(Some(0), Some(743))),
     ];
     for (check, evidence) in cases {
         let outcome = project_row_unbound_test(&row(check, evidence, resolved()));
@@ -561,7 +561,7 @@ fn public_boundary_oracle(
         };
     }
     if matches!(evidence.connections_in_window, Some(value) if value < 0)
-        || matches!(evidence.lookback_hours, Some(value) if value <= 0)
+        || matches!(evidence.lookback_hours, Some(value) if value < 744)
     {
         return BoundaryOutcome::NotPriced {
             check,
@@ -1293,7 +1293,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
     let duplicate_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
     let duplicate_resource = resource("AWS::RDS::DBInstance", "db-reader");
     let duplicate_findings = [&duplicate_finding, &duplicate_finding];
-    let duplicate_resources = [duplicate_resource, duplicate_resource];
+    let duplicate_resources = [duplicate_resource.clone(), duplicate_resource];
     let duplicate_view = report_view(&duplicate_findings, &duplicate_resources);
     assert_eq!(
         project_row_bound(&duplicate_view, &duplicate_identity),

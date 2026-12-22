@@ -320,18 +320,25 @@ pub(crate) fn finding_binding_matches(
     finding_resource_digest: [u8; 32],
     finding_kind: ResourceKind,
 ) -> bool {
-    let result = match (check, evidence.kind, finding_kind) {
-        (CheckId::IdleReader, ResourceKind::ReaderInstance, ResourceKind::ReaderInstance)
-        | (CheckId::UnusedProxy, ResourceKind::Proxy, ResourceKind::Proxy) => {
-            evidence.deployed_resource_digest == Some(finding_resource_digest)
-        }
-        _ => false,
-    };
+    let kind_matches = matches!(
+        (check, evidence.kind, finding_kind),
+        (
+            CheckId::IdleReader,
+            ResourceKind::ReaderInstance,
+            ResourceKind::ReaderInstance
+        ) | (
+            CheckId::UnusedProxy,
+            ResourceKind::Proxy,
+            ResourceKind::Proxy
+        )
+    );
+    let result = kind_matches && evidence.deployed_resource_digest == Some(finding_resource_digest);
     #[cfg(inventory_verus)]
     proof! {
         match (check, evidence.kind, finding_kind) {
             (CheckId::IdleReader, ResourceKind::ReaderInstance, ResourceKind::ReaderInstance)
             | (CheckId::UnusedProxy, ResourceKind::Proxy, ResourceKind::Proxy) => {
+                assert(evidence.kind == finding_kind);
                 assert(result == (evidence.deployed_resource_digest == Some(finding_resource_digest)));
                 assert(finding_binding_matches_spec(
                     check,
@@ -349,6 +356,7 @@ pub(crate) fn finding_binding_matches(
                 ));
             },
             _ => {
+                assert(!kind_matches);
                 assert(!result);
                 assert(!finding_binding_matches_spec(
                     check,
@@ -367,11 +375,11 @@ pub(crate) fn finding_binding_matches(
     result == eligible_kind_spec(check, kind),
 ))]
 pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
-    let result = match (check, kind) {
+    let result = matches!(
+        (check, kind),
         (CheckId::IdleReader, ResourceKind::ReaderInstance)
-        | (CheckId::UnusedProxy, ResourceKind::Proxy) => true,
-        _ => false,
-    };
+            | (CheckId::UnusedProxy, ResourceKind::Proxy)
+    );
     #[cfg(inventory_verus)]
     proof! {
         match check {
@@ -558,12 +566,14 @@ pub(crate) open spec fn finding_binding_matches_spec(
     finding_resource_digest: [u8; 32],
     finding_kind: ResourceKind,
 ) -> bool {
-    match (check, evidence.kind, finding_kind) {
-        (CheckId::IdleReader, ResourceKind::ReaderInstance, ResourceKind::ReaderInstance)
-        | (CheckId::UnusedProxy, ResourceKind::Proxy, ResourceKind::Proxy) =>
-            evidence.deployed_resource_digest == Some(finding_resource_digest),
-        _ => false,
-    }
+    let check_and_finding_kind_match = matches!(
+        (check, finding_kind),
+        (CheckId::IdleReader, ResourceKind::ReaderInstance)
+            | (CheckId::UnusedProxy, ResourceKind::Proxy)
+    );
+    check_and_finding_kind_match
+        && evidence.kind == finding_kind
+        && evidence.deployed_resource_digest == Some(finding_resource_digest)
 }
 
 pub(crate) open spec fn unbound_rate_spec(usd_micros_per_month: Option<i128>) -> MonthlyRate {
@@ -579,9 +589,8 @@ pub(crate) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 
 pub(crate) open spec fn quantities_valid_spec(e: RdsEvidence) -> bool {
     opt_nonneg_spec(e.connections_in_window)
-        && opt_nonneg_spec(e.lookback_hours)
         && match e.lookback_hours {
-            Some(hours) => hours > 0,
+            Some(hours) => hours >= 744,
             None => true,
         }
 }
@@ -672,7 +681,7 @@ pub(crate) open spec fn classify_spec(
 ))]
 fn quantities_are_invalid(e: RdsEvidence) -> bool {
     matches!(e.connections_in_window, Some(connections) if connections < 0)
-        || matches!(e.lookback_hours, Some(hours) if hours <= 0)
+        || matches!(e.lookback_hours, Some(hours) if hours < 744)
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -725,8 +734,6 @@ pub(crate) fn classify(
 ) -> Classification {
     let eligible = eligible_kind(check, e.kind);
     let quantities_invalid = quantities_are_invalid(e);
-    #[cfg(inventory_verus)]
-    let lookback_valid = matches!(e.lookback_hours, Some(hours) if hours > 0);
     let result = if !eligible {
         Classification::NotEligible
     } else if e.deployed_resource_digest.is_none() {
@@ -761,7 +768,6 @@ pub(crate) fn classify(
     proof! {
         assert(eligible == eligible_kind_spec(check, e.kind));
         assert(quantities_invalid == !quantities_valid_spec(e));
-        assert(lookback_valid == match e.lookback_hours { Some(hours) => hours > 0, None => false });
         assert(result == classify_spec(check, e, rate, idle_connection_ceiling, savings_threshold)) by {
             reveal(classify_spec);
             reveal(eligible_kind_spec);
