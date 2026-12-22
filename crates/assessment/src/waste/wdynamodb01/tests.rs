@@ -1747,7 +1747,19 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
     );
-    let short_lookback = assess_against(&request(vec![short_lookback], rates), &[valid.clone()]);
+    let crossed_short_lookback = assess_against(
+        &request(vec![short_lookback.clone()], rates),
+        &[valid.clone()],
+    );
+    assert_eq!(crossed_short_lookback.items().len(), 1);
+    assert_eq!(
+        at(crossed_short_lookback.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    let short_lookback = assess_against(
+        &request(vec![short_lookback.clone()], rates),
+        &[short_lookback],
+    );
     assert_eq!(short_lookback.items().len(), 1);
     assert_eq!(
         at(short_lookback.items(), 0).classification,
