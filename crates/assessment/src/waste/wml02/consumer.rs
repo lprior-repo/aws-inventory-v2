@@ -478,10 +478,16 @@ fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     let month_valid = (1..=12).contains(&month);
     let year_value = u64::from(year);
     let month_value = u64::from(month);
-    let period = year_value * 100 + month_value;
+    let period = match year_value.checked_mul(100).and_then(|year| year.checked_add(month_value)) {
+        Some(period) => period,
+        None => return false,
+    };
     let matches = year_valid && month_valid && period == finding_period;
     #[cfg(inventory_verus)]
     proof! {
+        assert(period == year_value * 100 + month_value) by (nonlinear_arith);
+        assert(year_value == year as u64) by (bit_vector);
+        assert(month_value == month as u64) by (bit_vector);
         assert(matches == finding_period_matches_spec(finding_period, year, month)) by (bit_vector)
             requires
                 year_valid == (year > 0 && year <= 9999),

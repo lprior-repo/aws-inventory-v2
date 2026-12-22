@@ -1027,6 +1027,11 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     );
     let mut hourly_without_monthly = valid;
     hourly_without_monthly.evidence.lookback_hours = Some(1);
+    hourly_without_monthly.evidence.usage_lookback_hours = Some(1);
+    hourly_without_monthly.evidence.usage_window_start = Some(1);
+    hourly_without_monthly.evidence.usage_window_end = Some(2);
+    hourly_without_monthly.evidence.spend_window_start = Some(1);
+    hourly_without_monthly.evidence.spend_window_end = Some(2);
     hourly_without_monthly.monthly_evidence = None;
     assert_eq_result!(
         project_savings_row(&view, &safe, hourly_without_monthly, 100),
