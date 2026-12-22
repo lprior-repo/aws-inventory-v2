@@ -276,10 +276,10 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{POSITIVE_SUMMARY, exact_positive_receipt};
+    use super::exact_positive_receipt;
 
     fn plain() -> String {
-        format!("summary. {POSITIVE_SUMMARY}. 3 constraints solved. Finished in 92.3ms")
+        "summary. 2 functions processed: 2 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms".to_owned()
     }
 
     #[test]
@@ -289,11 +289,19 @@ mod tests {
             "\x1b[1msummary.\x1b[0m {}\x1b[0m",
             &plain["summary. ".len()..]
         );
-        assert!(exact_positive_receipt(
-            plain.as_bytes(),
-            b"warning: details"
-        ));
-        assert!(exact_positive_receipt(b"", color.as_bytes()));
+        for receipt in [plain, color] {
+            assert!(exact_positive_receipt(
+                receipt.as_bytes(),
+                b"warning: details"
+            ));
+            assert!(exact_positive_receipt(b"note: details", receipt.as_bytes()));
+            let framed = format!(" \t{receipt}\r\n");
+            assert!(exact_positive_receipt(
+                framed.as_bytes(),
+                b"warning: details"
+            ));
+            assert!(exact_positive_receipt(b"note: details", framed.as_bytes()));
+        }
     }
 
     #[test]
@@ -324,9 +332,32 @@ mod tests {
     }
 
     #[test]
+    fn rejects_wrong_counts_and_bare_plural_conflicts() {
+        let receipt = plain();
+        for wrong in [
+            "summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms",
+            "summary. 2 functions processed: 3 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms",
+        ] {
+            assert!(!exact_positive_receipt(wrong.as_bytes(), b""));
+            assert!(!exact_positive_receipt(
+                receipt.as_bytes(),
+                wrong.as_bytes()
+            ));
+        }
+        let bare_conflict = "3 functions processed: 2 checked; 1 trusted; 0 ignored";
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            bare_conflict.as_bytes()
+        ));
+    }
+
+    #[test]
     fn rejects_bare_quoted_spliced_and_malformed_receipts() {
         let receipt = plain();
-        assert!(!exact_positive_receipt(POSITIVE_SUMMARY.as_bytes(), b""));
+        assert!(!exact_positive_receipt(
+            b"2 functions processed: 2 checked; 0 trusted; 0 ignored",
+            b""
+        ));
         assert!(!exact_positive_receipt(
             format!("note: {receipt}").as_bytes(),
             b""
