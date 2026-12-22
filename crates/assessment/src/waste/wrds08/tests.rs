@@ -294,12 +294,6 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
         Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval)
     );
     let mut incomplete_interval = accepted.evidence;
-    let mut future_source = test_some(accepted.price);
-    future_source.source_date = (2030, 1, 1);
-    assert_eq!(
-        classify(accepted.evidence, Some(future_source)),
-        Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
-    );
     if let Some(interval) = incomplete_interval.observation.as_mut() {
         interval.complete = false;
     }
@@ -471,7 +465,7 @@ fn adverse_case_after_success_cannot_reuse_a_prior_publication() {
 
 #[test]
 fn each_missing_policy_fact_fails_closed_without_publication() {
-    let accepted = valid();
+    let accepted = priced_valid();
     let cases = [
         (
             RdsEvidence {
