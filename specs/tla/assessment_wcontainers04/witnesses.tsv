@@ -1,0 +1,10 @@
+AssessmentWcontainers04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcontainers04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcontainers04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcontainers04.profile-missing-rate.expect-violation.cfg	12	Invariant NotReachedProfileMissingRate is violated.
+AssessmentWcontainers04.profile-scope-recovery.expect-violation.cfg	12	Invariant NotReachedProfileScopeRecovery is violated.
+AssessmentWcontainers04.profile-active.expect-violation.cfg	12	Invariant NotReachedProfileActive is violated.
+AssessmentWcontainers04.premium-wrong-unit.expect-violation.cfg	12	Invariant NotReachedPremiumWrongUnit is violated.
+AssessmentWcontainers04.premium-wrong-currency.expect-violation.cfg	12	Invariant NotReachedPremiumWrongCurrency is violated.
+AssessmentWcontainers04.premium-wrong-tier.expect-violation.cfg	12	Invariant NotReachedPremiumWrongTier is violated.
+AssessmentWcontainers04.premium-fractional-dollar.expect-violation.cfg	12	Invariant NotReachedPremiumFraction is violated.
