@@ -397,11 +397,13 @@ impl LambdaTelemetryObservation {
             CheckId::HighRetrySpend => {
                 evidence.retries_observed = Some(event_count > 0);
                 evidence.retry_count = event_count;
+                evidence.dropped_events = None;
                 evidence.retry_gb_seconds = None;
             }
             CheckId::RecursiveInvocationCost => {
                 evidence.recursion_observed = None;
                 evidence.recursive_cycles = 0;
+                evidence.dropped_events = Some(event_count);
                 evidence.recursive_gb_seconds = None;
             }
         }
@@ -514,24 +516,62 @@ impl<'view> SavingsRecommendation<'view> {
     }
 }
 
+fn priced_savings(classification: Classification) -> Option<i128> {
+    match classification {
+        Classification::Priced { monthly_savings } => Some(monthly_savings),
+        _ => None,
+    }
+}
+
 pub fn assess_lambda(
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> LambdaAssessment {
     let mut items: Vec<LambdaResult> = Vec::new();
+    let mut conflicts: Vec<bool> = Vec::new();
     for input in inputs {
-        let duplicate = items.iter().any(|existing: &LambdaResult| {
+        let classification = classify(input.check, input.evidence, policy, rates);
+        if let Some(index) = items.iter().position(|existing| {
             existing.input.check == input.check && existing.input.resource == input.resource
-        });
-        if duplicate {
+        }) {
+            let existing_classification = classify(
+                items[index].input.check,
+                items[index].input.evidence,
+                policy,
+                rates,
+            );
+            if conflicts[index] {
+                if let (Some(existing_savings), Some(incoming_savings)) = (
+                    priced_savings(existing_classification),
+                    priced_savings(classification),
+                ) {
+                    if incoming_savings < existing_savings {
+                        items[index].input = input.clone();
+                    }
+                }
+                continue;
+            }
+            if let (Some(existing_savings), Some(incoming_savings)) = (
+                priced_savings(existing_classification),
+                priced_savings(classification),
+            ) {
+                if existing_savings != incoming_savings {
+                    if incoming_savings < existing_savings {
+                        items[index].input = input.clone();
+                    }
+                    items[index].classification =
+                        Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
+                    conflicts[index] = true;
+                }
+            }
             continue;
         }
-        let classification = classify(input.check, input.evidence, policy, rates);
         items.push(LambdaResult {
             input: input.clone(),
             classification,
         });
+        conflicts.push(false);
     }
     let mut priced_total_monthly_savings: i128 = 0;
     let mut publication: Vec<LambdaResult> = Vec::new();
@@ -624,6 +664,7 @@ pub fn assess_lambda_bound(
     let mut accepted: Vec<LambdaInput> = Vec::new();
     let mut validity: Vec<bool> = Vec::new();
     let mut validity_reasons = Vec::new();
+    let mut conflicts: Vec<bool> = Vec::new();
     for input in inputs {
         let provisional = LambdaResult {
             input: input.clone(),
@@ -631,16 +672,51 @@ pub fn assess_lambda_bound(
         };
         let valid = lambda_finding_for_result(view, &provisional)
             .is_some_and(|finding| lambda_binding_matches(&provisional, finding));
-        if let Some(((existing, existing_valid), existing_reason)) = accepted
-            .iter_mut()
-            .zip(validity.iter_mut())
-            .zip(validity_reasons.iter_mut())
-            .find(|((existing, _), _)| {
-                existing.check == input.check && existing.resource == input.resource
-            })
+        if let Some(index) = accepted
+            .iter()
+            .position(|existing| existing.check == input.check && existing.resource == input.resource)
         {
-            let existing_classification =
-                classify(existing.check, existing.evidence, policy, rates);
+            if conflicts[index] {
+                if valid && validity[index] {
+                    let existing_classification = classify(
+                        accepted[index].check,
+                        accepted[index].evidence,
+                        policy,
+                        rates,
+                    );
+                    if let (Some(existing_savings), Some(incoming_savings)) = (
+                        priced_savings(existing_classification),
+                        priced_savings(provisional.classification),
+                    ) {
+                        if incoming_savings < existing_savings {
+                            accepted[index] = input.clone();
+                        }
+                    }
+                }
+                continue;
+            }
+            let existing_classification = classify(
+                accepted[index].check,
+                accepted[index].evidence,
+                policy,
+                rates,
+            );
+            if valid && validity[index] {
+                if let (Some(existing_savings), Some(incoming_savings)) = (
+                    priced_savings(existing_classification),
+                    priced_savings(provisional.classification),
+                ) {
+                    if existing_savings != incoming_savings {
+                        if incoming_savings < existing_savings {
+                            accepted[index] = input.clone();
+                        }
+                        validity[index] = true;
+                        validity_reasons[index] = None;
+                        conflicts[index] = true;
+                        continue;
+                    }
+                }
+            }
             let replaces_with_priced =
                 !matches!(existing_classification, Classification::Priced { .. })
                     && matches!(provisional.classification, Classification::Priced { .. });
@@ -650,15 +726,16 @@ pub fn assess_lambda_bound(
                         provisional.classification,
                         Classification::NotAssessed(_) | Classification::NotEligible
                     );
-            if valid && (!*existing_valid || replaces_with_priced || revokes_stale_price) {
-                *existing = input.clone();
-                *existing_valid = true;
-                *existing_reason = None;
+            if valid && (!validity[index] || replaces_with_priced || revokes_stale_price) {
+                accepted[index] = input.clone();
+                validity[index] = true;
+                validity_reasons[index] = None;
             }
             continue;
         }
         accepted.push(input.clone());
         validity.push(valid);
+        conflicts.push(false);
         validity_reasons.push(if valid {
             None
         } else {
@@ -687,13 +764,19 @@ pub fn assess_lambda_bound(
         });
     }
     let mut assessment = assess_lambda(&accepted, policy, rates);
-    for ((result, valid), reason) in assessment
+    for (((result, valid), reason), conflict) in assessment
         .items
         .iter_mut()
         .zip(validity.iter().copied())
         .zip(validity_reasons.iter().copied())
+        .zip(conflicts.iter().copied())
     {
-        if !valid && result.input.evidence.function_class == FunctionClass::DeployedFunction {
+        if conflict {
+            result.classification =
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
+        } else if !valid
+            && result.input.evidence.function_class == FunctionClass::DeployedFunction
+        {
             result.classification =
                 Classification::NotAssessed(reason.unwrap_or(NotAssessedReason::InvalidBinding));
         }
@@ -899,6 +982,7 @@ mod boundary_tests {
             retry_count: 1_000,
             recursion_observed: Some(true),
             recursive_cycles: 1_000,
+            dropped_events: None,
             retry_gb_seconds: Some(10_000),
             recursive_gb_seconds: Some(10_000),
             lookback_days: Some(30),

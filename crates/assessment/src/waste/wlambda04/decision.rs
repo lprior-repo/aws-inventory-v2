@@ -53,6 +53,7 @@ pub struct LambdaEvidence {
     pub(crate) retry_count: i128,
     pub(crate) recursion_observed: Option<bool>,
     pub(crate) recursive_cycles: i128,
+    pub(crate) dropped_events: Option<i128>,
     pub(crate) retry_gb_seconds: Option<i128>,
     pub(crate) recursive_gb_seconds: Option<i128>,
     pub(crate) lookback_days: Option<i128>,
@@ -108,6 +109,7 @@ impl LambdaEvidence {
             retry_count: 0,
             recursion_observed: None,
             recursive_cycles: 0,
+            dropped_events: None,
             retry_gb_seconds: None,
             recursive_gb_seconds: None,
             lookback_days: None,
@@ -277,6 +279,8 @@ pub enum NotAssessedReason {
     InvalidRate,
     InvalidPolicy,
     ArithmeticOverflow,
+    ConflictingDuplicate,
+    DroppedEventsUnpriced,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -299,8 +303,8 @@ pub(super) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 }
 
 pub(super) open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
-    e.retry_count >= 0 && e.recursive_cycles >= 0 && opt_nonneg_spec(e.retry_gb_seconds)
-        && opt_nonneg_spec(e.recursive_gb_seconds)
+    e.retry_count >= 0 && e.recursive_cycles >= 0 && opt_nonneg_spec(e.dropped_events)
+        && opt_nonneg_spec(e.retry_gb_seconds) && opt_nonneg_spec(e.recursive_gb_seconds)
 }
 
 pub(super) open spec fn resolved_rate_spec(rates: LambdaRates) -> Option<i128> {
@@ -413,7 +417,16 @@ pub(super) open spec fn classify_recursion_spec(
     match e.function_class {
         FunctionClass::DeployedFunction => {
             if e.recursion_observed.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+                match e.dropped_events {
+                    Some(dropped) if dropped < 0 => {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    },
+                    Some(dropped) if dropped == 0 => Classification::NotEligible,
+                    Some(_) => {
+                        Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
+                    },
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                }
             } else if e.recursion_observed == Some(false) {
                 Classification::NotEligible
             } else if e.deployed_identity.is_none() {
@@ -500,6 +513,10 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 fn quantities_are_valid(e: LambdaEvidence) -> bool {
     let result = e.retry_count >= 0
         && e.recursive_cycles >= 0
+        && match e.dropped_events {
+            Some(q) => q >= 0,
+            None => true,
+        }
         && match e.retry_gb_seconds {
             Some(q) => q >= 0,
             None => true,
@@ -651,7 +668,16 @@ fn classify_recursion(
     let result = match e.function_class {
         FunctionClass::DeployedFunction => {
             if e.recursion_observed.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+                match e.dropped_events {
+                    Some(dropped) if dropped < 0 => {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    }
+                    Some(dropped) if dropped == 0 => Classification::NotEligible,
+                    Some(_) => {
+                        Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
+                    }
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                }
             } else if e.recursion_observed == Some(false) {
                 Classification::NotEligible
             } else if e.deployed_identity.is_none() {

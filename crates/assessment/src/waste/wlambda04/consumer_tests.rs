@@ -31,6 +31,7 @@ fn recursive_evidence() -> super::LambdaEvidence {
         retry_count: 0,
         recursion_observed: Some(true),
         recursive_cycles: 500,
+        dropped_events: None,
         retry_gb_seconds: None,
         recursive_gb_seconds: Some(12_000),
         lookback_days: Some(30),
@@ -45,6 +46,7 @@ fn evidence() -> super::LambdaEvidence {
         retry_count: 1_000,
         recursion_observed: Some(false),
         recursive_cycles: 0,
+        dropped_events: None,
         retry_gb_seconds: Some(10_000),
         recursive_gb_seconds: None,
         lookback_days: Some(30),
@@ -292,6 +294,7 @@ proptest! {
                     retry_count: 1,
                     recursion_observed: Some(true),
                     recursive_cycles: 1,
+                    dropped_events: None,
                     retry_gb_seconds: Some(retry_gb_seconds),
                     recursive_gb_seconds: Some(recursion_gb_seconds),
                     lookback_days: Some(30),
@@ -956,23 +959,31 @@ fn duplicate_evidence_is_one_subject_check_publication() {
         if check == CheckId::HighRetrySpend {
             let mut conflicting = assessment.items()[0].input.clone();
             conflicting.evidence.retry_gb_seconds = Some(100_000);
-            let first_valid_wins = assess_lambda_bound(
-                &view,
-                &[assessment.items()[0].input.clone(), conflicting],
-                LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000),
-            );
-            assert_eq!(
-                first_valid_wins.priced_total_monthly_savings(),
-                expected_micros
-            );
-            assert_eq!(
-                first_valid_wins.publication()[0]
-                    .input
-                    .evidence
-                    .retry_gb_seconds,
-                Some(10_000)
-            );
+            let conflict_orders = [
+                assess_lambda_bound(
+                    &view,
+                    &[assessment.items()[0].input.clone(), conflicting.clone()],
+                    LambdaPolicy::default_policy(),
+                    LambdaRates::resolved(1_000),
+                ),
+                assess_lambda_bound(
+                    &view,
+                    &[conflicting, assessment.items()[0].input.clone()],
+                    LambdaPolicy::default_policy(),
+                    LambdaRates::resolved(1_000),
+                ),
+            ];
+            assert_eq!(conflict_orders[0], conflict_orders[1]);
+            for conflict in &conflict_orders {
+                assert_eq!(conflict.priced_total_monthly_savings(), 0);
+                assert!(conflict.publication().is_empty());
+                assert_eq!(conflict.items().len(), 1);
+                assert_eq!(conflict.items()[0].input.resource, key);
+                assert_eq!(
+                    conflict.items()[0].classification,
+                    super::Classification::NotAssessed(super::NotAssessedReason::ConflictingDuplicate)
+                );
+            }
 
             let mut lower_priced_duplicate = assessment.items()[0].input.clone();
             lower_priced_duplicate.evidence.retry_gb_seconds = Some(9_999);
@@ -994,30 +1005,37 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                     monthly_savings: 9_999_000,
                 }
             );
-            let first_priced_wins = assess_lambda_bound(
-                &view,
-                &[assessment.items()[0].input.clone(), lower_priced_duplicate],
-                duplicate_policy,
-                LambdaRates::resolved(1_000),
-            );
-            assert_eq!(
-                first_priced_wins.priced_total_monthly_savings(),
-                expected_micros
-            );
-            assert_eq!(first_priced_wins.publication().len(), 1);
-            assert_eq!(
-                first_priced_wins.publication()[0].classification,
-                super::Classification::Priced {
-                    monthly_savings: expected_micros,
-                }
-            );
-            assert_eq!(
-                first_priced_wins.publication()[0]
-                    .input
-                    .evidence
-                    .retry_gb_seconds,
-                Some(10_000)
-            );
+            let priced_conflict_orders = [
+                assess_lambda_bound(
+                    &view,
+                    &[
+                        assessment.items()[0].input.clone(),
+                        lower_priced_duplicate.clone(),
+                    ],
+                    duplicate_policy,
+                    LambdaRates::resolved(1_000),
+                ),
+                assess_lambda_bound(
+                    &view,
+                    &[
+                        lower_priced_duplicate,
+                        assessment.items()[0].input.clone(),
+                    ],
+                    duplicate_policy,
+                    LambdaRates::resolved(1_000),
+                ),
+            ];
+            assert_eq!(priced_conflict_orders[0], priced_conflict_orders[1]);
+            for conflict in &priced_conflict_orders {
+                assert_eq!(conflict.priced_total_monthly_savings(), 0);
+                assert!(conflict.publication().is_empty());
+                assert_eq!(conflict.items().len(), 1);
+                assert_eq!(conflict.items()[0].input.resource, key);
+                assert_eq!(
+                    conflict.items()[0].classification,
+                    super::Classification::NotAssessed(super::NotAssessedReason::ConflictingDuplicate)
+                );
+            }
 
             let default_policy = LambdaPolicy::default_policy();
             let lower_default = assess_lambda_bound(

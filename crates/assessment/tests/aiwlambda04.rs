@@ -80,7 +80,7 @@ fn view_for<'a>(
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "lambda-waste",
-            status: SectionStatus::Complete,
+            status: SectionStatus::Partial,
             findings: &findings,
             eligible_resources: ResourceDenominator::Known {
                 eligible: 1,
@@ -107,33 +107,44 @@ fn observation_for(
     key: &ResourceKey,
     source_evidence_id: &str,
     complete: bool,
-) -> LambdaTelemetryObservation {
-    let window_start_ms = OBSERVED_AT_MS - PERIOD * 86_400_000;
+) -> Result<LambdaTelemetryObservation, Box<dyn Error>> {
+    let window_start_ms = PERIOD
+        .checked_mul(86_400_000)
+        .and_then(|span| OBSERVED_AT_MS.checked_sub(span))
+        .ok_or("telemetry window exceeds the timestamp range")?;
     let samples = (0..PERIOD)
-        .map(|day| LambdaDailyTelemetrySample {
-            day_start_ms: window_start_ms + day * 86_400_000,
-            retry_attempts: if check == CheckId::HighRetrySpend && day == 0 {
-                vec![LambdaRetryAttempt {
-                    invocation_id: "invoke-001".to_owned(),
-                    attempt_number: 2,
-                }]
-            } else {
-                Vec::new()
-            },
-            metric_count: if check == CheckId::RecursiveInvocationCost && day == 0 {
-                Some(1)
-            } else if check == CheckId::RecursiveInvocationCost {
-                Some(0)
-            } else {
-                None
-            },
-            invocation_denominator: if check == CheckId::HighRetrySpend {
-                10_000
-            } else {
-                0
-            },
+        .map(|day| {
+            let day_start_ms = day
+                .checked_mul(86_400_000)
+                .and_then(|offset| window_start_ms.checked_add(offset))
+                .ok_or_else(|| -> Box<dyn Error> {
+                    "telemetry sample day exceeds the timestamp range".into()
+                })?;
+            Ok(LambdaDailyTelemetrySample {
+                day_start_ms,
+                retry_attempts: if check == CheckId::HighRetrySpend && day == 0 {
+                    vec![LambdaRetryAttempt {
+                        invocation_id: "invoke-001".to_owned(),
+                        attempt_number: 2,
+                    }]
+                } else {
+                    Vec::new()
+                },
+                metric_count: if check == CheckId::RecursiveInvocationCost && day == 0 {
+                    Some(1)
+                } else if check == CheckId::RecursiveInvocationCost {
+                    Some(0)
+                } else {
+                    None
+                },
+                invocation_denominator: if check == CheckId::HighRetrySpend {
+                    10_000
+                } else {
+                    0
+                },
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
     let (source, metric) = match check {
         CheckId::HighRetrySpend => (
             LambdaTelemetrySource::CorrelatedInvocationRecords,
@@ -144,7 +155,7 @@ fn observation_for(
             "cloudwatch:AWS/Lambda:RecursiveInvocationsDropped:Sum",
         ),
     };
-    LambdaTelemetryObservation {
+    Ok(LambdaTelemetryObservation {
         source,
         resource: key.clone(),
         metric: match check {
@@ -184,7 +195,7 @@ fn observation_for(
             },
         },
         samples,
-    }
+    })
 }
 
 fn finding_for_observation(
@@ -360,7 +371,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         (CheckId::RecursiveInvocationCost, "recursion-evidence-fn"),
     ] {
         let key = deployed_resource(id)?;
-        let observation = observation_for(check, &key, "records/2026-12", true);
+        let observation = observation_for(check, &key, "records/2026-12", true)?;
         let finding = finding_for_observation(check, &key, &observation)?;
         let view = view_for(&finding, &key)?;
         let finding_view = view.findings().next().ok_or("finding missing")?;
@@ -377,7 +388,14 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             LambdaPolicy::default_policy(),
             LambdaRates::unresolved(),
         );
-        let expected = Classification::NotAssessed(NotAssessedReason::MissingQuantity);
+        let expected = match check {
+            CheckId::HighRetrySpend => {
+                Classification::NotAssessed(NotAssessedReason::MissingQuantity)
+            }
+            CheckId::RecursiveInvocationCost => {
+                Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
+            }
+        };
         assert_unpriced_result(&assessment, check, &key, evidence, &expected)?;
 
         let mut partial = observation.clone();
@@ -459,14 +477,23 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         }
         if check == CheckId::HighRetrySpend {
             let mut first_attempt = observation.clone();
-            first_attempt.samples[0].retry_attempts[0].attempt_number = 1;
+            let Some(sample) = first_attempt.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            let Some(attempt) = sample.retry_attempts.get_mut(0) else {
+                return Err("retry telemetry attempt is missing".into());
+            };
+            attempt.attempt_number = 1;
             if first_attempt.into_evidence(check, finding_view)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
                 return Err("initial invocation was counted as a retry".into());
             }
             let mut missing_denominator = observation.clone();
-            missing_denominator.samples[0].invocation_denominator = 0;
+            let Some(sample) = missing_denominator.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            sample.invocation_denominator = 0;
             if missing_denominator.into_evidence(check, finding_view)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
@@ -475,9 +502,13 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         }
         if check == CheckId::HighRetrySpend {
             let mut wrong_identity = observation.clone();
-            wrong_identity.samples[0].retry_attempts[0]
-                .invocation_id
-                .clear();
+            let Some(sample) = wrong_identity.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            let Some(attempt) = sample.retry_attempts.get_mut(0) else {
+                return Err("retry telemetry attempt is missing".into());
+            };
+            attempt.invocation_id.clear();
             if wrong_identity.into_evidence(check, finding_view)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
@@ -503,7 +534,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             check,
             &key,
             recovered,
-            &Classification::NotAssessed(NotAssessedReason::MissingQuantity),
+            &expected,
         )?;
     }
     Ok(())
@@ -520,7 +551,7 @@ fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
 -> Result<(), Box<dyn Error>> {
     let check = CheckId::RecursiveInvocationCost;
     let key = deployed_resource("recursive-fn")?;
-    let observation = observation_for(check, &key, "cloudwatch/recursive-dropped/2026-12", true);
+    let observation = observation_for(check, &key, "cloudwatch/recursive-dropped/2026-12", true)?;
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
@@ -533,7 +564,7 @@ fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
     };
     let policy = LambdaPolicy::default_policy();
     let rates = LambdaRates::unresolved();
-    let expected = Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    let expected = Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced);
 
     let valid = assess_lambda_bound(&view, std::slice::from_ref(&accepted), policy, rates);
     assert_unpriced_result(&valid, check, &key, evidence, &expected)?;

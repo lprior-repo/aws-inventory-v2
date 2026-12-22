@@ -42,6 +42,7 @@ fn evidence(
         retry_count,
         recursion_observed: Some(recursion_observed),
         recursive_cycles,
+        dropped_events: None,
         retry_gb_seconds,
         recursive_gb_seconds,
         lookback_days,
@@ -259,6 +260,39 @@ fn zero_cost_is_below_threshold_not_priced() {
 }
 
 #[test]
+fn dropped_recursion_events_are_unpriced_hygiene_without_billed_cycles() {
+    for count in [1, 500] {
+        let mut e = recursion_priced();
+        e.recursion_observed = None;
+        e.recursive_cycles = 0;
+        e.recursive_gb_seconds = Some(12_000);
+        e.dropped_events = Some(count);
+        for rates in [resolved(), missing()] {
+            assert_eq!(
+                classify(CheckId::RecursiveInvocationCost, e, policy(), rates),
+                na(NotAssessedReason::DroppedEventsUnpriced)
+            );
+        }
+    }
+    let mut zero = recursion_priced();
+    zero.recursion_observed = None;
+    zero.recursive_cycles = 0;
+    zero.dropped_events = Some(0);
+    assert_eq!(
+        classify(CheckId::RecursiveInvocationCost, zero, policy(), resolved()),
+        Classification::NotEligible
+    );
+    let mut negative = recursion_priced();
+    negative.recursion_observed = None;
+    negative.recursive_cycles = 0;
+    negative.dropped_events = Some(-1);
+    assert_eq!(
+        classify(CheckId::RecursiveInvocationCost, negative, policy(), resolved()),
+        na(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
 fn unknown_signal_observation_is_not_assessed() {
     let mut e = retry_priced();
     e.retries_observed = None;
@@ -295,13 +329,13 @@ fn policy_table_has_distinct_cost_signals_and_monthly_period() {
     for entry in super::POLICY_TABLE {
         assert_eq!(entry.eligible_kind, "AWS::Lambda::Function (deployed)");
         assert!(entry.aws_source.contains("CloudWatch"));
-        assert_eq!(
-            entry.threshold,
-            "Positive monthly priced quantity >= USD 10 per month"
-        );
         assert!(entry.lookback.contains("7 evidenced days"));
         match entry.id {
             CheckId::HighRetrySpend => {
+                assert_eq!(
+                    entry.threshold,
+                    "Positive monthly priced quantity >= USD 10 per month"
+                );
                 assert_eq!(
                     entry.units,
                     "retry-attributable GB-seconds per month; USD micros per GB-second"
@@ -317,12 +351,16 @@ fn policy_table_has_distinct_cost_signals_and_monthly_period() {
             }
             CheckId::RecursiveInvocationCost => {
                 assert_eq!(
+                    entry.threshold,
+                    "Positive monthly priced quantity >= USD 10 per month; dropped-event count alone is never priced"
+                );
+                assert_eq!(
                     entry.units,
-                    "recursion-attributable GB-seconds per month; USD micros per GB-second"
+                    "Dropped recursive invocation events (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing"
                 );
                 assert_eq!(
                     entry.signal,
-                    "Observed recursive cycles with evidenced monthly GB-second quantity priced at the bound rate"
+                    "Observed dropped recursive invocation events indicate recursion hygiene risk, not billed invocations or savings"
                 );
                 assert_eq!(
                     entry.remediation,
