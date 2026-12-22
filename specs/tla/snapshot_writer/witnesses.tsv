@@ -1,0 +1,22 @@
+# Configuration	TLC exit	Expected first diagnostic (excluding Error:)
+SnapshotWriter.check-outside-lock.expect-violation.cfg	12	Invariant DirBudget is violated.
+SnapshotWriter.direct-write.expect-violation.cfg	12	Invariant NoPartialFile is violated.
+SnapshotWriter.ignore-budget.expect-violation.cfg	12	Invariant DirBudget is violated.
+SnapshotWriter.ignore-count.expect-violation.cfg	12	Invariant FileCount is violated.
+SnapshotWriter.keep-catalog-hash.expect-violation.cfg	12	Invariant VerifiedHashes is violated.
+SnapshotWriter.no-dedup-readable.expect-violation.cfg	12	Invariant DirectoryReadable is violated.
+SnapshotWriter.no-dedup.expect-violation.cfg	12	Invariant NoDuplicateDigest is violated.
+SnapshotWriter.reach-published.expect-violation.cfg	12	Invariant NeverPublished is violated.
+SnapshotWriter.reach-unchanged.expect-violation.cfg	12	Invariant NeverUnchanged is violated.
+SnapshotWriter.skip-catalog.expect-violation.cfg	12	Invariant CatalogMatches is violated.
+SnapshotWriter.skip-dir-sync.expect-violation.cfg	12	Invariant PublishedDurable is violated.
+SnapshotWriter.skip-file-sync.expect-violation.cfg	12	Invariant NoPartialFile is violated.
+SnapshotWriter.skip-sort.expect-violation.cfg	12	Invariant CandidateSorted is violated.
+SnapshotWriter.skip-time-check.expect-violation.cfg	12	Invariant TimesBounded is violated.
+SnapshotWriter.skip-validate.expect-violation.cfg	12	Invariant VisibleOpens is violated.
+SnapshotWriter.tags-unfiltered.expect-violation.cfg	12	Invariant CandidateTagsAdmitted is violated.
+SnapshotWriter.torn-read.expect-violation.cfg	12	Invariant ConsistentRead is violated.
+SnapshotWriter.unbounded-seal.expect-violation.cfg	13	Temporal property SealTerminates was violated.
+SnapshotWriter.unchanged-no-sync.expect-violation.cfg	12	Invariant UnchangedDurable is violated.
+SnapshotWriter.unchecked-seal.expect-violation.cfg	12	Invariant SealStable is violated.
+SnapshotWriter.validate-after-publish.expect-violation.cfg	12	Invariant RefusalUnchanged is violated.
