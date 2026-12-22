@@ -7,6 +7,8 @@ mod command_output;
 use command_output::{CommandOutput, execute, output};
 mod fleet_command;
 mod graph_rebuild;
+mod iac_command;
+mod map_command;
 mod mcp_command;
 mod postgres_store_config;
 mod query_command;
@@ -64,6 +66,10 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }
         Command::Serve(options) => native(serve_command::run(options)),
+        Command::Map(options) => {
+            execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
+        }
+        Command::Iac { command } => iac_command::run(&command).map(CommandOutput::Text),
         #[cfg(feature = "sweep")]
         Command::Catalog {
             cold_costs: true,

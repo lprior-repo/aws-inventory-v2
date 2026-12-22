@@ -80,6 +80,73 @@ pub enum Command {
     #[command(about = "Serve bounded read-only local MCP tools over stdio")]
     Mcp(McpArgs),
     Serve(ServeArgs),
+    #[command(
+        about = "Draw stored resources and their relationships as a diagram, with no AWS calls"
+    )]
+    Map(MapArgs),
+    #[command(
+        about = "List the resources an infrastructure-as-code file declares, with no AWS calls"
+    )]
+    Iac {
+        #[command(subcommand)]
+        command: IacCommand,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum MapFormat {
+    Svg,
+    Mermaid,
+    Drawio,
+    Html,
+}
+
+#[derive(Args, Debug)]
+#[command(about = "One stored scope drawn as a diagram on standard output")]
+pub struct MapArgs {
+    #[arg(
+        long,
+        default_value = "INVENTORY_READER_DATABASE_URL",
+        help = "Environment variable holding the PostgreSQL reader URL"
+    )]
+    pub database_env: String,
+    #[arg(long, value_parser = parse_account, help = "AWS account to draw")]
+    pub account: String,
+    #[arg(long, help = "Only this region")]
+    pub region: Option<String>,
+    #[arg(long, help = "Only this resource kind, such as AWS::EC2::Subnet")]
+    pub kind: Option<String>,
+    #[arg(long, value_enum, default_value_t = MapFormat::Svg)]
+    pub format: MapFormat,
+    #[arg(long, default_value_t = 500, value_parser = clap::value_parser!(u16).range(1..=2000), help = "Refuse scopes with more resources than this")]
+    pub max_resources: u16,
+    #[arg(long, default_value_t = 30_000, value_parser = clap::value_parser!(u64).range(100..=300_000))]
+    pub statement_timeout_ms: u64,
+}
+
+fn parse_account(value: &str) -> Result<String, String> {
+    inventory_core::inventory::AccountId::parse(value)
+        .map(|account| account.as_str().to_owned())
+        .map_err(|error| error.to_string())
+}
+
+#[derive(Subcommand, Debug)]
+pub enum IacCommand {
+    #[command(about = "Resources declared in a CloudFormation JSON template")]
+    Cloudformation {
+        #[arg(long)]
+        template: PathBuf,
+    },
+    #[command(about = "Resources recorded in a Terraform or OpenTofu state file")]
+    Terraform {
+        #[arg(long)]
+        state: PathBuf,
+    },
+    #[command(about = "Resources recorded in a Pulumi stack export")]
+    Pulumi {
+        #[arg(long)]
+        export: PathBuf,
+    },
 }
 
 #[derive(Args, Debug)]
