@@ -24,7 +24,7 @@ use inventory_assessment::waste::wcontainers02::{
         AdmittedContainerObservation, BatchRecommendation, ConsumerEligibility,
         ContainerObservation, RecommendationError, Withheld, assess_and_project_admitted,
         assess_and_project_recommendation, deduplicate_batch, eligibility_for_classification,
-        project_recommendation,
+        project_admitted_observation, project_observation, project_recommendation,
     },
 };
 use inventory_core::inventory::Region;
@@ -40,18 +40,18 @@ fn mem(requested: i128, p95: Observed, rate: Option<i128>) -> ContainerEvidence 
         requested_mib: Observed::Known(requested),
         p95_used_mib: p95,
         task_definition_revision: Observed::Known(7),
-        task_definition_family: inventory_assessment::waste::wcontainers02::ObservedFamily::Known(
+        task_definition_family: inventory_assessment::waste::wcontainers02::ObservedFamily::known(
             family,
         ),
         active_task_definition_revision: Observed::Known(7),
         active_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Known(family),
+            inventory_assessment::waste::wcontainers02::ObservedFamily::known(family),
         metric_task_definition_revision: Observed::Known(7),
         metric_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Known(family),
+            inventory_assessment::waste::wcontainers02::ObservedFamily::known(family),
         memory_window_task_definition_revision: Observed::Known(7),
         memory_window_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Known(family),
+            inventory_assessment::waste::wcontainers02::ObservedFamily::known(family),
         memory_window_start_day: Observed::Known(0),
         memory_window_end_day: Observed::Known(30),
         memory_window_sample_count: Observed::Known(30),
@@ -80,16 +80,17 @@ fn svc(units: i128, assigned: Observed, rate: Option<i128>) -> ContainerEvidence
         requested_mib: Observed::Missing,
         p95_used_mib: Observed::Missing,
         task_definition_revision: Observed::Missing,
-        task_definition_family: inventory_assessment::waste::wcontainers02::ObservedFamily::Missing,
+        task_definition_family: inventory_assessment::waste::wcontainers02::ObservedFamily::missing(
+        ),
         active_task_definition_revision: Observed::Missing,
         active_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Missing,
+            inventory_assessment::waste::wcontainers02::ObservedFamily::missing(),
         metric_task_definition_revision: Observed::Missing,
         metric_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Missing,
+            inventory_assessment::waste::wcontainers02::ObservedFamily::missing(),
         memory_window_task_definition_revision: Observed::Missing,
         memory_window_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Missing,
+            inventory_assessment::waste::wcontainers02::ObservedFamily::missing(),
         memory_window_start_day: Observed::Missing,
         memory_window_end_day: Observed::Missing,
         memory_window_sample_count: Observed::Missing,
@@ -171,7 +172,7 @@ fn task_definition_families_must_match_even_when_revision_numbers_match() {
             .unwrap_or_else(|| unreachable!());
     let evidence = ContainerEvidence {
         metric_task_definition_family:
-            inventory_assessment::waste::wcontainers02::ObservedFamily::Known(family_b),
+            inventory_assessment::waste::wcontainers02::ObservedFamily::known(family_b),
         ..requested
     };
     assert_eq!(
@@ -596,7 +597,7 @@ fn container_finding_for_memory_observation(
             source,
             17,
         );
-    let finding = container_finding_in_scope_with_reference(
+    let (finding, returned_key) = container_finding_in_scope_with_reference(
         CheckId::LowRequestedMemory.as_str().as_bytes(),
         b"ecs-task-wcontainers02",
         source,
@@ -609,6 +610,7 @@ fn container_finding_for_memory_observation(
         },
         evidence_reference,
     )?;
+    let key = returned_key;
     Ok((finding, key))
 }
 
@@ -802,10 +804,10 @@ fn container_price_index(
     Ok(ingest_offer_file(Partition::Aws, region, &source)?)
 }
 
-fn priced_container(
-    index: &PriceIndex,
+fn priced_container<'index>(
+    index: &'index PriceIndex,
     quantity: &str,
-) -> Result<PricedItemRate<'_, '_>, Box<dyn Error>> {
+) -> Result<PricedItemRate<'index, 'index>, Box<dyn Error>> {
     static CANDIDATES: [RateCandidate<'static>; 1] = [RateCandidate {
         sku: "CONTAINER01",
         dimension_code: "CONTAINER01.TERM01.rate",
@@ -2020,7 +2022,7 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "reservation example changed its resource ID",
     )?;
     ensure(
-        reserved_view.stable_id() == reserved.finding().stable_id(),
+        reserved_view.stable_id() == reserved.stable_id(),
         "reservation example changed its finding ID",
     )?;
     ensure(
@@ -2028,7 +2030,7 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             .finding()
             .selected_provenance()
             .evidence_reference()
-            == reserved_key.evidence_reference(),
+            == reserved.selected_provenance().evidence_reference(),
         "reservation example changed its evidence identity",
     )?;
     let duplicate_reservation = svc(3, Observed::Known(0), Some(10));

@@ -58,7 +58,9 @@ impl TaskDefinitionFamily {
             return None;
         }
         let mut family = [0; 255];
-        family[..bytes.len()].copy_from_slice(bytes);
+        for (target, source) in family.iter_mut().zip(bytes.iter()) {
+            *target = *source;
+        }
         Some(Self {
             bytes: family,
             length: u16::try_from(bytes.len()).ok()?,
@@ -81,10 +83,76 @@ impl TaskDefinitionFamily {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObservedFamily {
-    Known(TaskDefinitionFamily),
+enum ObservedFamilyState {
+    Known,
     Missing,
     Partial,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObservedFamily {
+    state: ObservedFamilyState,
+    family: TaskDefinitionFamily,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    impl ObservedFamily {
+        pub fn known(family: TaskDefinitionFamily) -> (result: Self)
+            ensures result.state == ObservedFamilyState::Known, result.family == family
+        {
+            ObservedFamily { state: ObservedFamilyState::Known, family }
+        }
+
+        pub fn missing() -> (result: Self)
+            ensures result.state == ObservedFamilyState::Missing
+        {
+            ObservedFamily {
+                state: ObservedFamilyState::Missing,
+                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+            }
+        }
+
+        pub fn partial() -> (result: Self)
+            ensures result.state == ObservedFamilyState::Partial
+        {
+            ObservedFamily {
+                state: ObservedFamilyState::Partial,
+                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+            }
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl ObservedFamily {
+    pub fn known(family: TaskDefinitionFamily) -> Self {
+        Self {
+            state: ObservedFamilyState::Known,
+            family,
+        }
+    }
+
+    pub fn missing() -> Self {
+        Self {
+            state: ObservedFamilyState::Missing,
+            family: TaskDefinitionFamily {
+                bytes: [0; 255],
+                length: 0,
+            },
+        }
+    }
+
+    pub fn partial() -> Self {
+        Self {
+            state: ObservedFamilyState::Partial,
+            family: TaskDefinitionFamily {
+                bytes: [0; 255],
+                length: 0,
+            },
+        }
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -179,8 +247,7 @@ verus! {
         requested: TaskDefinitionFamily,
         candidate: TaskDefinitionFamily,
     ) -> bool {
-        requested.length == candidate.length
-            && forall|index: int| 0 <= index < 255 ==> requested.bytes[index] == candidate.bytes[index]
+        requested.length == candidate.length && requested.bytes@ =~= candidate.bytes@
     }
 
 
@@ -193,13 +260,13 @@ verus! {
     ) -> bool {
         match (requested, active, metric, window) {
             (
-                ObservedFamily::Known(requested),
-                ObservedFamily::Known(active),
-                ObservedFamily::Known(metric),
-                ObservedFamily::Known(window),
-            ) => task_families_match(requested, active)
-                && task_families_match(requested, metric)
-                && task_families_match(requested, window),
+            ObservedFamily { state: ObservedFamilyState::Known, family: requested },
+            ObservedFamily { state: ObservedFamilyState::Known, family: active },
+            ObservedFamily { state: ObservedFamilyState::Known, family: metric },
+            ObservedFamily { state: ObservedFamilyState::Known, family: window },
+        ) => task_families_match(requested, active)
+            && task_families_match(requested, metric)
+            && task_families_match(requested, window),
             _ => false,
         }
     }
@@ -361,7 +428,7 @@ verus! {
                             } else {
                                 match ev.cleanup_safety {
                                     CleanupSafety::Clear => {
-                                        if units > 0 && assigned == 0 {
+                                        if flux_core::reservation_threshold(units, assigned) {
                                             match ev.reserved_unit_rate_per_month {
                                                 None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
                                                 Some(rate) => {
@@ -416,16 +483,15 @@ fn task_families_match_exec(
     requested: TaskDefinitionFamily,
     candidate: TaskDefinitionFamily,
 ) -> bool {
-    let result = requested.length == candidate.length && requested.bytes == candidate.bytes;
+    let bytes_equal = requested.bytes.eq(&candidate.bytes);
     #[cfg(inventory_verus)]
     proof! {
+        assert(bytes_equal == (requested.bytes@ =~= candidate.bytes@));
         reveal(task_families_match);
-        assert(requested.bytes == candidate.bytes);
-        assert(forall|index: int| 0 <= index < 255
-            ==> requested.bytes[index] == candidate.bytes[index]);
-        assert(result == task_families_match(requested, candidate));
+        assert((requested.length == candidate.length && bytes_equal)
+            == task_families_match(requested, candidate));
     }
-    result
+    requested.length == candidate.length && bytes_equal
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -447,13 +513,12 @@ fn observed_equal_exec(left: Observed, right: Observed) -> bool {
     ev.memory_window_task_definition_family,
 )))]
 fn observed_families_complete(ev: ContainerEvidence) -> bool {
-    let result = observed_families_match_exec(
+    observed_families_match_exec(
         ev.task_definition_family,
         ev.active_task_definition_family,
         ev.metric_task_definition_family,
         ev.memory_window_task_definition_family,
-    );
-    result
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -466,10 +531,22 @@ fn observed_families_match_exec(
 ) -> bool {
     let result = match (requested, active, metric, window) {
         (
-            ObservedFamily::Known(requested),
-            ObservedFamily::Known(active),
-            ObservedFamily::Known(metric),
-            ObservedFamily::Known(window),
+            ObservedFamily {
+                state: ObservedFamilyState::Known,
+                family: requested,
+            },
+            ObservedFamily {
+                state: ObservedFamilyState::Known,
+                family: active,
+            },
+            ObservedFamily {
+                state: ObservedFamilyState::Known,
+                family: metric,
+            },
+            ObservedFamily {
+                state: ObservedFamilyState::Known,
+                family: window,
+            },
         ) => {
             task_families_match_exec(requested, active)
                 && task_families_match_exec(requested, metric)
@@ -941,7 +1018,7 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
                         }
                         CleanupSafety::Clear => {}
                     }
-                    if units > 0 && assigned == 0 {
+                    if flux_core::reservation_threshold(units, assigned) {
                         return match ev.reserved_unit_rate_per_month {
                             None => Classification::NotAssessed(NotAssessedReason::MissingUnitRate),
                             Some(rate) => {
@@ -978,17 +1055,17 @@ mod tests {
             requested_mib: Observed::Known(requested),
             p95_used_mib: p95,
             task_definition_revision: Observed::Known(7),
-            task_definition_family: ObservedFamily::Known(TaskDefinitionFamily::fixture_family()),
+            task_definition_family: ObservedFamily::known(TaskDefinitionFamily::fixture_family()),
             active_task_definition_revision: Observed::Known(7),
-            active_task_definition_family: ObservedFamily::Known(
+            active_task_definition_family: ObservedFamily::known(
                 TaskDefinitionFamily::fixture_family(),
             ),
             metric_task_definition_revision: Observed::Known(7),
-            metric_task_definition_family: ObservedFamily::Known(
+            metric_task_definition_family: ObservedFamily::known(
                 TaskDefinitionFamily::fixture_family(),
             ),
             memory_window_task_definition_revision: Observed::Known(7),
-            memory_window_task_definition_family: ObservedFamily::Known(
+            memory_window_task_definition_family: ObservedFamily::known(
                 TaskDefinitionFamily::fixture_family(),
             ),
             memory_window_start_day: Observed::Known(0),
@@ -1019,13 +1096,13 @@ mod tests {
             requested_mib: Observed::Missing,
             p95_used_mib: Observed::Missing,
             task_definition_revision: Observed::Missing,
-            task_definition_family: ObservedFamily::Missing,
+            task_definition_family: ObservedFamily::missing(),
             active_task_definition_revision: Observed::Missing,
-            active_task_definition_family: ObservedFamily::Missing,
+            active_task_definition_family: ObservedFamily::missing(),
             metric_task_definition_revision: Observed::Missing,
-            metric_task_definition_family: ObservedFamily::Missing,
+            metric_task_definition_family: ObservedFamily::missing(),
             memory_window_task_definition_revision: Observed::Missing,
-            memory_window_task_definition_family: ObservedFamily::Missing,
+            memory_window_task_definition_family: ObservedFamily::missing(),
             memory_window_start_day: Observed::Missing,
             memory_window_end_day: Observed::Missing,
             memory_window_sample_count: Observed::Missing,

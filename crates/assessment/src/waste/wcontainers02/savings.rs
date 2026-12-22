@@ -211,7 +211,7 @@ fn price_identity(
     let observed_date = PriceDate::new(
         u16::try_from(observed.year()).map_err(|_| RecommendationError::PriceMismatch)?,
         u8::from(observed.month()),
-        u8::try_from(observed.day()).map_err(|_| RecommendationError::PriceMismatch)?,
+        observed.day(),
     )
     .map_err(|_| RecommendationError::PriceMismatch)?;
     let amount = rate.amount();
@@ -340,12 +340,21 @@ fn hash_observed(hasher: &mut Sha256, value: super::Observed) {
 
 fn hash_observed_family(hasher: &mut Sha256, value: super::ObservedFamily) {
     match value {
-        super::ObservedFamily::Known(family) => {
+        super::ObservedFamily {
+            state: super::ObservedFamilyState::Known,
+            family,
+        } => {
             hasher.update([0]);
             hash_container_field(hasher, family.as_bytes());
         }
-        super::ObservedFamily::Missing => hasher.update([1]),
-        super::ObservedFamily::Partial => hasher.update([2]),
+        super::ObservedFamily {
+            state: super::ObservedFamilyState::Missing,
+            ..
+        } => hasher.update([1]),
+        super::ObservedFamily {
+            state: super::ObservedFamilyState::Partial,
+            ..
+        } => hasher.update([2]),
     }
 }
 
