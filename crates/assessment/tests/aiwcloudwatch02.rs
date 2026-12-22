@@ -25,6 +25,34 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use serde_json::json;
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(stringify!($condition).to_owned().into());
+        }
+    };
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(format!($($message)+).into());
+        }
+    };
+}
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        if $left != $right {
+            return Err(format!("{} != {}", stringify!($left), stringify!($right)).into());
+        }
+    };
+}
+
+macro_rules! ensure_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        if $left == $right {
+            return Err(format!("{} == {}", stringify!($left), stringify!($right)).into());
+        }
+    };
+}
 
 fn key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -43,7 +71,16 @@ fn rule_id(check: CheckId) -> &'static [u8] {
 }
 
 fn finding(source: &[u8], subject: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
-    finding_for(CheckId::OldDebugRetention, source, subject, period)
+    let resource = key()?;
+    finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        source,
+        subject,
+        period,
+        b"aws/123456789012",
+        &resource,
+        &debug_evidence(),
+    )
 }
 
 fn finding_for(
@@ -167,10 +204,15 @@ fn view_for<'a>(
         source,
     )];
     let source_links = [(key, source)];
+    let mut bindings: Vec<_> = findings
+        .iter()
+        .map(|finding| FindingResourceBinding::new_scoped(finding, key))
+        .collect();
+    bindings.sort_by(|left, right| left.finding().stable_id().cmp(&right.finding().stable_id()));
     let mut builder = ViewBuilder::new();
     let mut section = input(findings, &source_links);
     section.resource_coverage = &coverage;
-    builder.add_section(section)?;
+    builder.add_section_with_finding_resources(section, &bindings)?;
     Ok(builder.finish())
 }
 
@@ -179,9 +221,27 @@ fn view<'a>(
     key: &'a ResourceKey,
     source: &'a [u8],
 ) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
-    view_for(std::slice::from_ref(&finding), key, source)
+    scoped_view(finding, key, source)
 }
 
+fn raw_view<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+    source: &'a [u8],
+) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let source_links = [(key, source)];
+    let mut builder = ViewBuilder::new();
+    let mut section = input(std::slice::from_ref(&finding), &source_links);
+    section.resource_coverage = &coverage;
+    builder.add_section(section)?;
+    Ok(builder.finish())
+}
 fn scoped_view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
@@ -207,20 +267,35 @@ fn scoped_view_pair<'a>(
     resources: &[&'a ResourceKey],
     sources: &[&'a [u8]],
 ) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
-    assert_eq!(findings.len(), 2);
-    assert_eq!(resources.len(), 2);
-    assert_eq!(sources.len(), 2);
+    let [
+        (first_finding, first_resource, first_source),
+        (second_finding, second_resource, second_source),
+    ] = match (findings, resources, sources) {
+        (
+            [first_finding, second_finding],
+            [first_resource, second_resource],
+            [first_source, second_source],
+        ) => [
+            (first_finding, first_resource, first_source),
+            (second_finding, second_resource, second_source),
+        ],
+        _ => return Err(inventory_assessment::evidence::view::ViewError::FindingWithoutEvidence),
+    };
     let coverage = [
-        ResourceCoverageEvidence::new(resources[0], Eligibility::Eligible, true, sources[0]),
-        ResourceCoverageEvidence::new(resources[1], Eligibility::Eligible, true, sources[1]),
+        ResourceCoverageEvidence::new(first_resource, Eligibility::Eligible, true, first_source),
+        ResourceCoverageEvidence::new(second_resource, Eligibility::Eligible, true, second_source),
     ];
-    let source_links = [(resources[0], sources[0]), (resources[1], sources[1])];
-    let scoped_subjects = [
-        scoped_resource_subject_key(resources[0]),
-        scoped_resource_subject_key(resources[1]),
+    let source_links = [
+        (first_resource, first_source),
+        (second_resource, second_source),
     ];
-    assert_eq!(findings[0].subject_key(), scoped_subjects[0]);
-    assert_eq!(findings[1].subject_key(), scoped_subjects[1]);
+    let first_scoped_subject =
+        first_finding.subject_key() == scoped_resource_subject_key(first_resource).as_slice();
+    let second_scoped_subject =
+        second_finding.subject_key() == scoped_resource_subject_key(second_resource).as_slice();
+    if !first_scoped_subject || !second_scoped_subject {
+        return Err(inventory_assessment::evidence::view::ViewError::FindingWithoutEvidence);
+    }
     let mut builder = ViewBuilder::new();
     let mut section = input(findings, &source_links);
     section.resource_coverage = &coverage;
@@ -229,8 +304,8 @@ fn scoped_view_pair<'a>(
         observed: 2,
     };
     let bindings = [
-        FindingResourceBinding::new_scoped(findings[0], resources[0]),
-        FindingResourceBinding::new_scoped(findings[1], resources[1]),
+        FindingResourceBinding::new_scoped(first_finding, first_resource),
+        FindingResourceBinding::new_scoped(second_finding, second_resource),
     ];
     builder.add_section_with_finding_resources(section, &bindings)?;
     Ok(builder.finish())
@@ -295,7 +370,7 @@ fn quote_query<'a>(
     region: &'a Region,
     candidates: &'a [RateCandidate<'a>],
     currency: Currency,
-) -> ItemRateQuery<'a> {
+) -> Result<ItemRateQuery<'a>, Box<dyn Error>> {
     const DIMENSIONS: [(&str, &str); 3] = [
         ("location", "US East (N. Virginia)"),
         ("regionCode", CW_REGION),
@@ -303,7 +378,7 @@ fn quote_query<'a>(
     ];
     const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
     const APPLICABLE_TO: [&str; 0] = [];
-    ItemRateQuery {
+    Ok(ItemRateQuery {
         partition: Partition::Aws,
         region,
         service_code: "AmazonCloudWatch",
@@ -313,9 +388,9 @@ fn quote_query<'a>(
         applicable_to: &APPLICABLE_TO,
         term_type: "OnDemand",
         currency,
-        at: PriceInstant::parse("2026-03-15T00:00:00Z").expect("fixture date"),
+        at: PriceInstant::parse("2026-03-15T00:00:00Z")?,
         tier: 0,
-    }
+    })
 }
 
 fn classify_with_prices(
@@ -327,24 +402,32 @@ fn classify_with_prices(
     quote_with_prices(check, evidence, index, query).classification()
 }
 
-fn classify(check: CheckId, evidence: CloudWatchEvidence, rate: i128) -> Classification {
-    let amount = rate.checked_mul(10_000_000_000).expect("test rate scaling");
-    let index = price_index(amount, "USD", "GB-Mo").expect("fixture price index");
-    let region = Region::parse(CW_REGION).expect("fixture region");
+fn classify(
+    check: CheckId,
+    evidence: CloudWatchEvidence,
+    rate: i128,
+) -> Result<Classification, Box<dyn Error>> {
+    let amount = rate
+        .checked_mul(10_000_000_000)
+        .ok_or("fixture rate scaling overflow")?;
+    let index = price_index(amount, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
     let candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    match classify_with_prices(
+    match quote_with_prices(
         check,
         evidence,
         &index,
-        quote_query(&region, &candidates, Currency::USD),
-    ) {
-        Classification::Priced { monthly_savings } => Classification::Priced {
+        quote_query(&region, &candidates, Currency::USD)?,
+    )
+    .classification()
+    {
+        Classification::Priced { monthly_savings } => Ok(Classification::Priced {
             monthly_savings: monthly_savings / 10_000_000_000,
-        },
-        other => other,
+        }),
+        other => Ok(other),
     }
 }
 
@@ -352,7 +435,7 @@ fn candidate<'a>(
     view: &AssessmentView<'a>,
     evidence: CloudWatchEvidence,
     cleanup_safety: CleanupSafety,
-) -> SavingsCandidate<'a> {
+) -> Result<SavingsCandidate<'a>, Box<dyn Error>> {
     candidate_for(
         view,
         CheckId::OldDebugRetention,
@@ -371,7 +454,7 @@ fn unpriced_candidate<'a>(
     let finding = view
         .findings()
         .find(|finding| finding.finding().rule_id() == rule_id(check))
-        .expect("fixture finding for check");
+        .ok_or("fixture finding for check")?;
     let index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let candidates = [RateCandidate {
@@ -383,7 +466,7 @@ fn unpriced_candidate<'a>(
         check,
         evidence,
         &index,
-        quote_query(&region, &candidates, Currency::USD),
+        quote_query(&region, &candidates, Currency::USD)?,
         cleanup_safety,
     ))
 }
@@ -394,11 +477,11 @@ fn candidate_for<'a>(
     evidence: CloudWatchEvidence,
     rate: i128,
     cleanup_safety: CleanupSafety,
-) -> SavingsCandidate<'a> {
+) -> Result<SavingsCandidate<'a>, Box<dyn Error>> {
     let finding = view
         .findings()
         .find(|finding| finding.finding().rule_id() == rule_id(check))
-        .expect("fixture finding for check");
+        .ok_or("fixture finding for check")?;
     candidate_from_finding(finding, check, evidence, rate, cleanup_safety)
 }
 
@@ -409,11 +492,11 @@ fn candidate_for_source<'a>(
     evidence: CloudWatchEvidence,
     rate: i128,
     cleanup_safety: CleanupSafety,
-) -> SavingsCandidate<'a> {
+) -> Result<SavingsCandidate<'a>, Box<dyn Error>> {
     let finding = view
         .findings()
         .find(|finding| finding.finding().evidence_source() == source)
-        .expect("fixture finding for evidence source");
+        .ok_or("fixture finding for evidence source")?;
     candidate_from_finding(finding, check, evidence, rate, cleanup_safety)
 }
 
@@ -423,22 +506,24 @@ fn candidate_from_finding<'a>(
     evidence: CloudWatchEvidence,
     rate: i128,
     cleanup_safety: CleanupSafety,
-) -> SavingsCandidate<'a> {
-    let scaled_rate = rate.checked_mul(10_000_000_000).expect("test rate scaling");
-    let index = price_index(scaled_rate, "USD", "GB-Mo").expect("fixture price index");
-    let region = Region::parse(CW_REGION).expect("fixture region");
+) -> Result<SavingsCandidate<'a>, Box<dyn Error>> {
+    let scaled_rate = rate
+        .checked_mul(10_000_000_000)
+        .ok_or("fixture rate scaling overflow")?;
+    let index = price_index(scaled_rate, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
     let candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    SavingsCandidate::new(
+    Ok(SavingsCandidate::new(
         finding,
         check,
         bind_unbound_fixture_to_finding(evidence, finding),
         &index,
-        quote_query(&region, &candidates, Currency::USD),
+        quote_query(&region, &candidates, Currency::USD)?,
         cleanup_safety,
-    )
+    ))
 }
 
 fn project<'view, 'data>(
@@ -669,13 +754,14 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
     let resource = key()?;
     let old_source = b"logs://old-observation";
     let current_source = b"logs://recovered-observation";
-    let old_finding = finding(old_source, b"log-group-1", 17)?;
-    let current_finding = finding(current_source, b"log-group-1", 18)?;
+    let scoped_subject = scoped_resource_subject_key(&resource);
+    let old_finding = finding(old_source, &scoped_subject, 17)?;
+    let current_finding = finding(current_source, &scoped_subject, 18)?;
 
     let old_view = view(&old_finding, &resource, old_source)?;
-    let old_candidate = candidate(&old_view, debug_evidence(), CleanupSafety::Clear);
+    let old_candidate = candidate(&old_view, debug_evidence(), CleanupSafety::Clear)?;
     let initial_safe = safe_report(&old_view)?;
-    assert!(
+    ensure!(
         encode_savings_candidates(
             &old_view,
             &initial_safe,
@@ -695,16 +781,24 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
     let mut builder = ViewBuilder::new();
     let old_findings = [&old_finding];
     let old_source_links = [(&resource, &old_source[..])];
-    builder.add_section(input(&old_findings, &old_source_links))?;
+    let old_bindings = [FindingResourceBinding::new_scoped(&old_finding, &resource)];
+    builder.add_section_with_finding_resources(
+        input(&old_findings, &old_source_links),
+        &old_bindings,
+    )?;
     let current_findings = [&current_finding];
     let current_source_links = [(&resource, &current_source[..])];
     let mut replacement = input(&current_findings, &current_source_links);
     replacement.resource_coverage = &coverage;
-    builder.replace_section(replacement)?;
+    let current_bindings = [FindingResourceBinding::new_scoped(
+        &current_finding,
+        &resource,
+    )];
+    builder.replace_section_with_finding_resources(replacement, &current_bindings)?;
     let recovered_view = builder.finish();
-    assert_eq!(recovered_view.historical_sections().len(), 1);
+    ensure_eq!(recovered_view.historical_sections().len(), 1);
     let recovered_safe = safe_report(&recovered_view)?;
-    assert_eq!(
+    ensure_eq!(
         encode_savings_candidates(
             &recovered_view,
             &recovered_safe,
@@ -714,8 +808,8 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
         )?,
         SAVINGS_CSV_HEADER,
     );
-    let recovered_candidate = candidate(&recovered_view, debug_evidence(), CleanupSafety::Clear);
-    assert!(
+    let recovered_candidate = candidate(&recovered_view, debug_evidence(), CleanupSafety::Clear)?;
+    ensure!(
         encode_savings_candidates(
             &recovered_view,
             &recovered_safe,
@@ -726,15 +820,15 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
         .ends_with("123456789012,6,USD,monthly,known\r\n")
     );
     let guard_evidence = debug_evidence();
-    assert_eq!(
-        classify(CheckId::OldDebugRetention, guard_evidence.clone(), 3),
+    ensure_eq!(
+        classify(CheckId::OldDebugRetention, guard_evidence.clone(), 3)?,
         Classification::Priced { monthly_savings: 6 },
     );
     let clear_baseline = candidate(
         &recovered_view,
         guard_evidence.clone(),
         CleanupSafety::Clear,
-    );
+    )?;
     let clear_csv = encode_savings_candidates(
         &recovered_view,
         &recovered_safe,
@@ -742,10 +836,10 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(clear_csv.ends_with("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(clear_csv.ends_with("123456789012,6,USD,monthly,known\r\n"));
 
     for safety in [CleanupSafety::Protected, CleanupSafety::RetentionExempt] {
-        let blocked = candidate(&recovered_view, guard_evidence.clone(), safety);
+        let blocked = candidate(&recovered_view, guard_evidence.clone(), safety)?;
         let blocked_csv = encode_savings_candidates(
             &recovered_view,
             &recovered_safe,
@@ -753,14 +847,14 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
             "USD",
             BillingPeriod::Monthly,
         )?;
-        assert!(blocked_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
+        ensure!(blocked_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
 
         let recovered = candidate(
             &recovered_view,
             guard_evidence.clone(),
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             encode_savings_candidates(
                 &recovered_view,
                 &recovered_safe,
@@ -771,8 +865,8 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
             clear_csv,
         );
     }
-    let unknown = candidate(&recovered_view, guard_evidence, CleanupSafety::Unknown);
-    assert!(
+    let unknown = candidate(&recovered_view, guard_evidence, CleanupSafety::Unknown)?;
+    ensure!(
         encode_savings_candidates(
             &recovered_view,
             &recovered_safe,
@@ -790,22 +884,23 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
 {
     for case in policy_cases() {
         let resource = key()?;
-        let finding = finding_for(case.check, case.source, b"log-group-1", 40)?;
+        let subject = scoped_resource_subject_key(&resource);
+        let finding = finding_for(case.check, case.source, &subject, 40)?;
         let view = view(&finding, &resource, case.source)?;
         let safe = safe_report(&view)?;
-        let bound = view.findings().next().expect("one policy finding");
+        let bound = view.findings().next().ok_or("one policy finding")?;
         let expected_rule: &[u8] = match case.check {
             CheckId::OldDebugRetention => b"aws.cloudwatch.old_debug_retention",
             CheckId::DuplicateIngestion => b"aws.cloudwatch.duplicate_ingestion",
         };
-        assert_eq!(bound.finding().rule_id(), expected_rule);
-        assert_eq!(bound.finding().evidence_source(), case.source);
-        assert_eq!(
+        ensure_eq!(bound.finding().rule_id(), expected_rule);
+        ensure_eq!(bound.finding().evidence_source(), case.source);
+        ensure_eq!(
             expected_rule.strip_prefix(b"aws."),
             Some(case.check.as_str().as_bytes()),
         );
-        assert_eq!(
-            classify(case.check, case.valid.clone(), case.rate),
+        ensure_eq!(
+            classify(case.check, case.valid.clone(), case.rate)?,
             Classification::Priced {
                 monthly_savings: case.expected_savings,
             }
@@ -821,15 +916,15 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
             case.valid.clone(),
             case.rate,
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&accepted))?,
             expected
         );
 
         for (evidence, reason) in &case.adverse {
-            assert_eq!(
-                classify(case.check, evidence.clone(), case.rate),
+            ensure_eq!(
+                classify(case.check, evidence.clone(), case.rate)?,
                 Classification::NotAssessed(*reason)
             );
             let rejected = candidate_for(
@@ -838,8 +933,8 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
                 evidence.clone(),
                 case.rate,
                 CleanupSafety::Clear,
-            );
-            assert_eq!(
+            )?;
+            ensure_eq!(
                 project(&view, &safe, std::slice::from_ref(&rejected))?,
                 format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
             );
@@ -849,15 +944,15 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
                 case.valid.clone(),
                 case.rate,
                 CleanupSafety::Clear,
-            );
-            assert_eq!(
+            )?;
+            ensure_eq!(
                 project(&view, &safe, std::slice::from_ref(&recovered))?,
                 expected
             );
         }
 
-        assert_eq!(
-            classify(case.check, case.counterexample.clone(), case.rate,),
+        ensure_eq!(
+            classify(case.check, case.counterexample.clone(), case.rate)?,
             case.counterexample_classification
         );
         let counterexample = candidate_for(
@@ -866,14 +961,14 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
             case.counterexample.clone(),
             case.rate,
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&counterexample))?,
             SAVINGS_CSV_HEADER
         );
 
-        assert_eq!(
-            classify(case.check, case.hygiene.clone(), case.rate),
+        ensure_eq!(
+            classify(case.check, case.hygiene.clone(), case.rate)?,
             Classification::HygieneOnly
         );
         let hygiene = candidate_for(
@@ -882,8 +977,8 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
             case.hygiene.clone(),
             case.rate,
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&hygiene))?,
             SAVINGS_CSV_HEADER
         );
@@ -894,8 +989,8 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
             case.valid.clone(),
             case.rate,
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&recovered))?,
             expected
         );
@@ -907,13 +1002,16 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
 fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://primary-identity";
-    let finding = finding_for(
+    let finding = finding_for_evidence_at(
         CheckId::DuplicateIngestion,
         source,
-        b"primary-identity-group",
+        resource.id.as_str().as_bytes(),
         41,
+        b"aws/123456789012",
+        &resource,
+        &duplicate_evidence(),
     )?;
-    let view = view(&finding, &resource, source)?;
+    let view = raw_view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
 
     let mut primary_is_group_nine = ingestion(&[(1, 2), (9, 8)]);
@@ -925,17 +1023,17 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
         primary_is_group_nine,
         1,
         CleanupSafety::Clear,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         project(&view, &safe, &[accepted])?,
         format!("{SAVINGS_CSV_HEADER}123456789012,2,USD,monthly,known\r\n"),
     );
-    let bound = view.findings().next().expect("duplicate policy binding");
-    assert_eq!(
+    let bound = view.findings().next().ok_or("duplicate policy binding")?;
+    ensure_eq!(
         bound.finding().rule_id(),
         b"aws.cloudwatch.duplicate_ingestion"
     );
-    assert_eq!(bound.finding().evidence_source(), source);
+    ensure_eq!(bound.finding().evidence_source(), source);
 
     let missing_primary = DuplicateIngestionEvidence {
         primary_group_id: None,
@@ -947,29 +1045,31 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
         CloudWatchEvidence::Ingestion(missing_primary),
         1,
         CleanupSafety::Clear,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         project(&view, &safe, &[rejected])?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
     Ok(())
 }
 
+#[test]
 fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse()
 -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://shared-deployed";
-    let debug_finding = finding_for(CheckId::OldDebugRetention, source, b"shared-log-group", 41)?;
+    let resource_subject = scoped_resource_subject_key(&resource);
+    let debug_finding = finding_for(CheckId::OldDebugRetention, source, &resource_subject, 41)?;
     let duplicate_finding =
-        finding_for(CheckId::DuplicateIngestion, source, b"shared-log-group", 41)?;
+        finding_for(CheckId::DuplicateIngestion, source, &resource_subject, 41)?;
     let findings = [&debug_finding, &duplicate_finding];
     let view = view_for(&findings, &resource, source)?;
     let safe = safe_report(&view)?;
     let mut bound = view.findings();
-    let first = bound.next().expect("first policy finding");
-    let second = bound.next().expect("second policy finding");
-    assert!(bound.next().is_none());
-    assert_ne!(first.stable_id(), second.stable_id());
+    let first = bound.next().ok_or("first policy finding")?;
+    let second = bound.next().ok_or("second policy finding")?;
+    ensure!(bound.next().is_none());
+    ensure_ne!(first.stable_id(), second.stable_id());
 
     let candidates = [
         candidate_for(
@@ -978,33 +1078,33 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for(
             &view,
             CheckId::OldDebugRetention,
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for(
             &view,
             CheckId::DuplicateIngestion,
             duplicate_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for(
             &view,
             CheckId::DuplicateIngestion,
             duplicate_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
     ];
     let csv = project(&view, &safe, &candidates)?;
-    assert_eq!(csv.lines().count(), 3);
-    assert_eq!(csv.matches("123456789012,").count(), 2);
-    assert_eq!(
+    ensure_eq!(csv.lines().count(), 3);
+    ensure_eq!(csv.matches("123456789012,").count(), 2);
+    ensure_eq!(
         csv,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n123456789012,3,USD,monthly,known\r\n"
@@ -1028,17 +1128,18 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         kind: Kind::parse("AWS::Logs::LogGroup")?,
         id: ResourceId::parse("/aws/lambda/shared-log-group")?,
     };
-    let raw_subject: &[u8] = b"/aws/lambda/shared-log-group";
     let subject_first = scoped_resource_subject_key(&first);
     let subject_second = scoped_resource_subject_key(&second);
     let first_source: &[u8] = b"logs://account-123456789012";
     let second_source: &[u8] = b"logs://account-210987654321";
-    let first_finding = finding_in_scope(
+    let first_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         first_source,
-        raw_subject,
+        &subject_first,
         41,
         b"aws/123456789012",
+        &first,
+        &debug_evidence(),
     )?;
     let mut second_debug = debug_log(31);
     second_debug.billed_gb_month = Some(3);
@@ -1056,23 +1157,23 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let findings = [&first_finding, &second_finding];
     let resources = [&first, &second];
     let sources = [first_source, second_source];
-    let make_view = scoped_view;
+    let make_view = view;
     let view = scoped_view_pair(&findings, &resources, &sources)?;
     let safe = safe_report(&view)?;
     let bound_first = view
         .findings()
         .find(|finding| finding.finding().evidence_source() == first_source)
-        .expect("first scoped binding");
+        .ok_or("first scoped binding")?;
     let bound_second = view
         .findings()
         .find(|finding| finding.finding().evidence_source() == second_source)
-        .expect("second scoped binding");
-    assert_ne!(
+        .ok_or("second scoped binding")?;
+    ensure_ne!(
         bound_first.finding().subject_key(),
         bound_second.finding().subject_key()
     );
-    assert_ne!(bound_first.resource(), bound_second.resource());
-    assert_ne!(bound_first.stable_id(), bound_second.stable_id());
+    ensure_ne!(bound_first.resource(), bound_second.resource());
+    ensure_ne!(bound_first.stable_id(), bound_second.stable_id());
 
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
@@ -1083,35 +1184,35 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let inputs = [
         CloudWatchSavingsInput {
             check: CheckId::OldDebugRetention,
-            evidence: evidence_binding(bound_first, debug_evidence()).expect("matching evidence"),
+            evidence: evidence_binding(bound_first, debug_evidence()).ok_or("matching evidence")?,
             finding_stable_id: *bound_first.stable_id().as_bytes(),
             subject_key: bound_first.finding().subject_key(),
             evidence_source: bound_first.finding().evidence_source(),
-            query: quote_query(&region, &rate_candidates, Currency::USD),
+            query: quote_query(&region, &rate_candidates, Currency::USD)?,
             cleanup_safety: CleanupSafety::Clear,
         },
         CloudWatchSavingsInput {
             check: CheckId::OldDebugRetention,
             evidence: evidence_binding(bound_second, second_evidence.clone())
-                .expect("matching evidence"),
+                .ok_or("matching evidence")?,
             finding_stable_id: *bound_second.stable_id().as_bytes(),
             subject_key: bound_second.finding().subject_key(),
             evidence_source: bound_second.finding().evidence_source(),
-            query: quote_query(&region, &rate_candidates, Currency::USD),
+            query: quote_query(&region, &rate_candidates, Currency::USD)?,
             cleanup_safety: CleanupSafety::Clear,
         },
     ];
     let csv = publish_savings_batch(&view, &safe, &inputs, &index, "USD", BillingPeriod::Monthly)?;
-    assert_eq!(csv.lines().count(), 3);
+    ensure_eq!(csv.lines().count(), 3);
     let mismatch_candidate = SavingsCandidate::new(
         bound_first,
         CheckId::DuplicateIngestion,
         duplicate_evidence(),
         &index,
-        quote_query(&region, &rate_candidates, Currency::USD),
+        quote_query(&region, &rate_candidates, Currency::USD)?,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         encode_savings_candidates(
             &view,
             &safe,
@@ -1121,7 +1222,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    assert!(evidence_binding(bound_first, second_evidence.clone()).is_none());
+    ensure!(evidence_binding(bound_first, second_evidence.clone()).is_none());
     let mismatched_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         bound_first.finding().evidence_source(),
@@ -1139,8 +1240,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let mismatched_bound = mismatched_view
         .findings()
         .next()
-        .expect("mismatched finding");
-    assert!(evidence_binding(mismatched_bound, second_evidence.clone()).is_none());
+        .ok_or("mismatched finding")?;
+    ensure!(evidence_binding(mismatched_bound, second_evidence.clone()).is_none());
     let source_mismatch_evidence =
         bind_evidence_to_supplier(debug_evidence(), bound_first.resource(), second_source);
     let source_mismatched_finding = finding_for_evidence_at(
@@ -1160,17 +1261,17 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let source_mismatched_bound = source_mismatched_view
         .findings()
         .next()
-        .expect("source-mismatched finding");
-    assert!(evidence_binding(source_mismatched_bound, source_mismatch_evidence.clone()).is_none());
+        .ok_or("source-mismatched finding")?;
+    ensure!(evidence_binding(source_mismatched_bound, source_mismatch_evidence.clone()).is_none());
     let source_mismatch_candidate = SavingsCandidate::new(
         source_mismatched_bound,
         CheckId::OldDebugRetention,
         source_mismatch_evidence,
         &index,
-        quote_query(&region, &rate_candidates, Currency::USD),
+        quote_query(&region, &rate_candidates, Currency::USD)?,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         encode_savings_candidates(
             &view,
             &safe,
@@ -1204,14 +1305,14 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let rejected_bound = rejected_view
         .findings()
         .next()
-        .expect("rejected evidence binding");
+        .ok_or("rejected evidence binding")?;
     let rejected_case = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(rejected_bound, missing_field).expect("matching evidence"),
+        evidence: evidence_binding(rejected_bound, missing_field).ok_or("matching evidence")?,
         finding_stable_id: *rejected_bound.stable_id().as_bytes(),
         subject_key: rejected_bound.finding().subject_key(),
         evidence_source: rejected_bound.finding().evidence_source(),
-        query: quote_query(&region, &rate_candidates, Currency::USD),
+        query: quote_query(&region, &rate_candidates, Currency::USD)?,
         cleanup_safety: CleanupSafety::Clear,
     }];
     let rejected_csv = publish_savings_batch(
@@ -1222,13 +1323,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(rejected_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
-    assert_eq!(
+    ensure!(rejected_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
+    ensure_eq!(
         publish_savings_batch(&view, &safe, &inputs, &index, "USD", BillingPeriod::Monthly)?,
         csv
     );
-    assert!(csv.contains("123456789012,6,USD,monthly,known\r\n"));
-    assert!(csv.contains("210987654321,9,USD,monthly,known\r\n"));
+    ensure!(csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(csv.contains("210987654321,9,USD,monthly,known\r\n"));
 
     let replay = [
         candidate_for_source(
@@ -1238,7 +1339,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &view,
             second_source,
@@ -1246,7 +1347,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             second_evidence.clone(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &view,
             first_source,
@@ -1254,7 +1355,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &view,
             second_source,
@@ -1262,9 +1363,9 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             second_evidence.clone(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
     ];
-    assert_eq!(project(&view, &safe, &replay)?, csv);
+    ensure_eq!(project(&view, &safe, &replay)?, csv);
 
     let forward = [
         candidate_for_source(
@@ -1274,7 +1375,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &view,
             first_source,
@@ -1282,7 +1383,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             second_evidence.clone(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
     ];
     let reversed = [
         candidate_for_source(
@@ -1292,7 +1393,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             second_evidence.clone(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &view,
             first_source,
@@ -1300,13 +1401,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
     ];
-    assert!(matches!(
+    ensure!(matches!(
         encode_savings_candidates(&view, &safe, &forward, "USD", BillingPeriod::Monthly),
         Err(CloudWatchSavingsError::ConflictingOutcome)
     ));
-    assert!(matches!(
+    ensure!(matches!(
         encode_savings_candidates(&view, &safe, &reversed, "USD", BillingPeriod::Monthly),
         Err(CloudWatchSavingsError::ConflictingOutcome)
     ));
@@ -1321,7 +1422,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         adverse_evidence.clone(),
         3,
         CleanupSafety::Clear,
-    );
+    )?;
     let adverse_csv = encode_savings_candidates(
         &view,
         &safe,
@@ -1329,15 +1430,22 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert!(adverse_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
+    ensure!(adverse_csv.contains("210987654321,,USD,monthly,unknown\r\n"));
 
     let recovered_source: &[u8] = b"logs://account-210987654321-recovered";
-    let recovered_second = finding_in_scope(
+    let recovered_second_evidence = bind_evidence_to_supplier(
+        CloudWatchEvidence::DebugLog(debug_log(31)),
+        &second,
+        recovered_source,
+    );
+    let recovered_second = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         recovered_source,
-        raw_subject,
+        &subject_second,
         43,
         b"aws/210987654321",
+        &second,
+        &recovered_second_evidence,
     )?;
     let recovered_findings = [&first_finding, &recovered_second];
     let recovered_sources = [first_source, recovered_source];
@@ -1350,8 +1458,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         adverse_evidence,
         3,
         CleanupSafety::Clear,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         encode_savings_candidates(
             &recovered_view,
             &recovered_safe,
@@ -1369,7 +1477,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             debug_evidence(),
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
         candidate_for_source(
             &recovered_view,
             recovered_source,
@@ -1377,12 +1485,12 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             second_evidence,
             3,
             CleanupSafety::Clear,
-        ),
+        )?,
     ];
     let recovered_csv = project(&recovered_view, &recovered_safe, &recovered)?;
-    assert_eq!(recovered_csv.lines().count(), 3);
-    assert!(recovered_csv.contains("123456789012,6,USD,monthly,known\r\n"));
-    assert!(recovered_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+    ensure_eq!(recovered_csv.lines().count(), 3);
+    ensure!(recovered_csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(recovered_csv.contains("210987654321,9,USD,monthly,known\r\n"));
     Ok(())
 }
 
@@ -1394,201 +1502,217 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    let valid_query = quote_query(&region, &candidates, Currency::USD);
+    let valid_query = quote_query(&region, &candidates, Currency::USD)?;
     let usd_index = price_index(30_000_000_000, "USD", "GB-Mo")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            valid_query
-        ),
+            valid_query,
+        )
+        .classification(),
         Classification::Priced {
             monthly_savings: 60_000_000_000
         },
     );
 
     let fractional_rate = price_index(2_500_000_000, "USD", "GB-Mo")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &fractional_rate,
-            valid_query
-        ),
+            valid_query,
+        )
+        .classification(),
         Classification::Priced {
             monthly_savings: 5_000_000_000
         },
     );
     let eur_index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &eur_index,
             valid_query,
-        ),
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let eur_quote = quote_with_prices(
         CheckId::OldDebugRetention,
         evidence.clone(),
         &eur_index,
-        quote_query(&region, &candidates, Currency::EUR),
+        quote_query(&region, &candidates, Currency::EUR)?,
     );
-    assert_eq!(eur_quote.currency(), Currency::EUR);
-    assert_eq!(
+    ensure_eq!(eur_quote.currency(), Currency::EUR);
+    ensure_eq!(
         eur_quote.classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &eur_index,
-            quote_query(&region, &candidates, Currency::EUR),
-        ),
+            quote_query(&region, &candidates, Currency::EUR)?,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_unit = price_index(30_000_000_000, "USD", "Requests")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &wrong_unit,
-            valid_query
-        ),
+            valid_query,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
-    let wrong_currency = quote_query(&region, &candidates, Currency::EUR);
-    assert_eq!(
-        classify_with_prices(
+    let wrong_currency = quote_query(&region, &candidates, Currency::EUR)?;
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            wrong_currency
-        ),
+            wrong_currency,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &eur_index,
-            wrong_currency
-        ),
+            wrong_currency,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut future_publication = valid_query;
     future_publication.at = PriceInstant::parse("2026-03-01T12:30:44Z")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
             future_publication,
-        ),
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut wrong_date = valid_query;
     wrong_date.at = PriceInstant::parse("2025-12-01T00:00:00Z")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            wrong_date
-        ),
+            wrong_date,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut unpublished_source_date = valid_query;
     unpublished_source_date.at = PriceInstant::parse("2026-02-15T00:00:00Z")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
             unpublished_source_date,
-        ),
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_sku = [RateCandidate {
         sku: "UNKNOWN",
         dimension_code: CW_DIMENSION,
     }];
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            quote_query(&region, &wrong_sku, Currency::USD)
-        ),
+            quote_query(&region, &wrong_sku, Currency::USD)?,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_dimension = [RateCandidate {
         sku: CW_SKU,
         dimension_code: "CWTESTSKU.OtherRate",
     }];
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            quote_query(&region, &wrong_dimension, Currency::USD),
-        ),
+            quote_query(&region, &wrong_dimension, Currency::USD)?,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let wrong_region = Region::parse("us-west-2")?;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            quote_query(&wrong_region, &candidates, Currency::USD),
-        ),
+            quote_query(&wrong_region, &candidates, Currency::USD)?,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut wrong_service = valid_query;
     wrong_service.service_code = "AmazonEC2";
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
-            wrong_service
-        ),
+            wrong_service,
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let mut wrong_term = valid_query;
     wrong_term.term_type = "Reserved";
-    assert_eq!(
-        classify_with_prices(CheckId::OldDebugRetention, evidence, &usd_index, wrong_term),
+    ensure_eq!(
+        quote_with_prices(CheckId::OldDebugRetention, evidence, &usd_index, wrong_term)
+            .classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
     let duplicate = duplicate_evidence();
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::DuplicateIngestion,
             duplicate.clone(),
             &usd_index,
-            valid_query
-        ),
+            valid_query,
+        )
+        .classification(),
         Classification::Priced {
             monthly_savings: 30_000_000_000
         },
     );
-    let mut incomplete_duplicate = match duplicate {
-        CloudWatchEvidence::Ingestion(evidence) => evidence,
-        CloudWatchEvidence::DebugLog(_) => unreachable!(),
+    let CloudWatchEvidence::Ingestion(mut incomplete_duplicate) = duplicate else {
+        return Err("duplicate fixture has debug-log evidence".into());
     };
     incomplete_duplicate.observation_period_day = None;
-    assert_eq!(
-        classify_with_prices(
+    ensure_eq!(
+        quote_with_prices(
             CheckId::DuplicateIngestion,
             CloudWatchEvidence::Ingestion(incomplete_duplicate),
             &usd_index,
             valid_query,
-        ),
+        )
+        .classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservationPeriod),
     );
     Ok(())
@@ -1598,18 +1722,19 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
 fn failed_quote_stays_explicitly_unpriced_in_candidate() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://unpriced-quote";
-    let finding = finding(source, b"unpriced", 53)?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding(source, &subject, 53)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
-    let bound = view.findings().next().expect("fixture finding");
+    let bound = view.findings().next().ok_or("fixture finding")?;
     let eur_index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    let mismatched_query = quote_query(&region, &candidates, Currency::USD);
-    assert_eq!(
+    let mismatched_query = quote_query(&region, &candidates, Currency::USD)?;
+    ensure_eq!(
         classify_with_prices(
             CheckId::OldDebugRetention,
             debug_evidence(),
@@ -1626,7 +1751,7 @@ fn failed_quote_stays_explicitly_unpriced_in_candidate() -> Result<(), Box<dyn E
         mismatched_query,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
@@ -1637,17 +1762,18 @@ fn failed_quote_stays_explicitly_unpriced_in_candidate() -> Result<(), Box<dyn E
 fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://future-quote";
-    let finding = finding(source, b"future", 54)?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding(source, &subject, 54)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
-    let bound = view.findings().next().expect("fixture finding");
+    let bound = view.findings().next().ok_or("fixture finding")?;
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    let mut future_query = quote_query(&region, &candidates, Currency::USD);
+    let mut future_query = quote_query(&region, &candidates, Currency::USD)?;
     future_query.at = PriceInstant::parse("2026-03-23T00:00:00Z")?;
     let candidate = SavingsCandidate::new(
         bound,
@@ -1657,20 +1783,20 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
         future_query,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    let recovered_query = quote_query(&region, &candidates, Currency::USD);
+    let recovered_query = quote_query(&region, &candidates, Currency::USD)?;
     let recovered = SavingsCandidate::new(
-        view.findings().next().expect("fixture finding"),
+        view.findings().next().ok_or("fixture finding")?,
         CheckId::OldDebugRetention,
         debug_evidence(),
         &index,
         recovered_query,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&recovered))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,60,USD,monthly,known\r\n"),
     );
@@ -1681,10 +1807,11 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
 fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://eur-quote";
-    let finding = finding(source, b"eur", 52)?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding(source, &subject, 52)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
-    let bound = view.findings().next().expect("fixture finding");
+    let bound = view.findings().next().ok_or("fixture finding")?;
     let index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let rate_candidates = [RateCandidate {
@@ -1696,14 +1823,14 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
         CheckId::OldDebugRetention,
         debug_evidence(),
         &index,
-        quote_query(&region, &rate_candidates, Currency::EUR),
+        quote_query(&region, &rate_candidates, Currency::EUR)?,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    assert!(matches!(
+    ensure!(matches!(
         encode_savings_candidates(
             &view,
             &safe,
@@ -1720,10 +1847,11 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
 fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://fractional-quote";
-    let finding = finding(source, b"fractional", 53)?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding(source, &subject, 53)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
-    let bound = view.findings().next().expect("fixture finding");
+    let bound = view.findings().next().ok_or("fixture finding")?;
     let index = price_index(2_500_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let rate_candidates = [RateCandidate {
@@ -1735,10 +1863,10 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
         CheckId::OldDebugRetention,
         debug_evidence(),
         &index,
-        quote_query(&region, &rate_candidates, Currency::USD),
+        quote_query(&region, &rate_candidates, Currency::USD)?,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.5,USD,monthly,known\r\n"),
     );
@@ -1749,7 +1877,8 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
 fn failed_typed_quote_projects_unknown_instead_of_savings() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://currency-mismatch";
-    let finding = finding(source, b"mismatch", 51)?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding(source, &subject, 51)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let unpriced = unpriced_candidate(
@@ -1758,7 +1887,7 @@ fn failed_typed_quote_projects_unknown_instead_of_savings() -> Result<(), Box<dy
         debug_evidence(),
         CleanupSafety::Clear,
     )?;
-    assert_eq!(
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&unpriced))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
@@ -1778,10 +1907,12 @@ fn batch_rejects_evidence_bound_to_another_same_check_finding() -> Result<(), Bo
         bind_evidence_to_supplier(duplicate_evidence(), &first_resource, first_source);
     let second_evidence =
         bind_evidence_to_supplier(duplicate_evidence(), &second_resource, second_source);
+    let first_subject = scoped_resource_subject_key(&first_resource);
+    let second_subject = scoped_resource_subject_key(&second_resource);
     let first_finding = finding_for_evidence_at(
         CheckId::DuplicateIngestion,
         first_source,
-        b"first-log-group",
+        &first_subject,
         81,
         b"aws/123456789012",
         &first_resource,
@@ -1790,7 +1921,7 @@ fn batch_rejects_evidence_bound_to_another_same_check_finding() -> Result<(), Bo
     let second_finding = finding_for_evidence_at(
         CheckId::DuplicateIngestion,
         second_source,
-        b"second-log-group",
+        &second_subject,
         82,
         b"aws/123456789012",
         &second_resource,
@@ -1802,25 +1933,25 @@ fn batch_rejects_evidence_bound_to_another_same_check_finding() -> Result<(), Bo
     let view = scoped_view_pair(&findings, &resources, &sources)?;
     let safe = safe_report(&view)?;
     let mut bindings = view.findings();
-    let first = bindings.next().expect("first duplicate finding");
-    let second = bindings.next().expect("second duplicate finding");
+    let first = bindings.next().ok_or("first duplicate finding")?;
+    let second = bindings.next().ok_or("second duplicate finding")?;
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let rate_candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    let query = quote_query(&region, &rate_candidates, Currency::USD);
+    let query = quote_query(&region, &rate_candidates, Currency::USD)?;
     let mismatched = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(second, second_evidence).expect("matching evidence"),
+        evidence: evidence_binding(second, second_evidence).ok_or("matching evidence")?,
         finding_stable_id: *first.stable_id().as_bytes(),
         subject_key: first.finding().subject_key(),
         evidence_source: first.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert!(matches!(
+    ensure!(matches!(
         publish_savings_batch(
             &view,
             &safe,
@@ -1847,10 +1978,12 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let duplicate_supplier_evidence =
         bind_evidence_to_supplier(duplicate_evidence(), &resource, duplicate_source);
     let debug_evidence = bind_evidence_to_supplier(debug_evidence(), &other_resource, debug_source);
+    let duplicate_subject = scoped_resource_subject_key(&resource);
+    let debug_subject = scoped_resource_subject_key(&other_resource);
     let duplicate_finding = finding_for_evidence_at(
         CheckId::DuplicateIngestion,
         duplicate_source,
-        b"batch-log-group",
+        &duplicate_subject,
         71,
         b"aws/123456789012",
         &resource,
@@ -1859,7 +1992,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let debug_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         debug_source,
-        b"other-log-group",
+        &debug_subject,
         71,
         b"aws/123456789012",
         &other_resource,
@@ -1873,19 +2006,19 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let duplicate_view = view
         .findings()
         .find(|finding| finding.finding().rule_id() == rule_id(CheckId::DuplicateIngestion))
-        .expect("duplicate finding is in view");
+        .ok_or("duplicate finding is in view")?;
     let debug_view = view
         .findings()
         .find(|finding| finding.finding().rule_id() == rule_id(CheckId::OldDebugRetention))
-        .expect("debug finding is in view");
-    assert_ne!(duplicate_view.stable_id(), debug_view.stable_id());
+        .ok_or("debug finding is in view")?;
+    ensure_ne!(duplicate_view.stable_id(), debug_view.stable_id());
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
     let region = Region::parse(CW_REGION)?;
     let rate_candidates = [RateCandidate {
         sku: CW_SKU,
         dimension_code: CW_DIMENSION,
     }];
-    let query = quote_query(&region, &rate_candidates, Currency::USD);
+    let query = quote_query(&region, &rate_candidates, Currency::USD)?;
     let crossed_candidate = SavingsCandidate::new(
         duplicate_view,
         CheckId::OldDebugRetention,
@@ -1894,7 +2027,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         query,
         CleanupSafety::Clear,
     );
-    assert_eq!(
+    ensure_eq!(
         encode_savings_candidates(
             &view,
             &safe,
@@ -1907,14 +2040,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let cross_paired = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
         evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert!(matches!(
+    ensure!(matches!(
         publish_savings_batch(
             &view,
             &safe,
@@ -1927,14 +2060,15 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     ));
     let cross_resource = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(debug_view, debug_evidence.clone()).expect("matching evidence"),
+        evidence: evidence_binding(debug_view, debug_evidence.clone())
+            .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert!(matches!(
+    ensure!(matches!(
         publish_savings_batch(
             &view,
             &safe,
@@ -1949,14 +2083,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let cross_subject = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert!(matches!(
+    ensure!(matches!(
         publish_savings_batch(
             &view,
             &safe,
@@ -1970,14 +2104,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let cross_source = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert!(matches!(
+    ensure!(matches!(
         publish_savings_batch(
             &view,
             &safe,
@@ -1991,14 +2125,15 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
 
     let valid_debug = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(debug_view, debug_evidence.clone()).expect("matching evidence"),
+        evidence: evidence_binding(debug_view, debug_evidence.clone())
+            .ok_or("matching evidence")?,
         finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert_eq!(
+    ensure_eq!(
         publish_savings_batch(
             &view,
             &safe,
@@ -2015,14 +2150,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let invalid_debug = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
         evidence: evidence_binding(debug_view, CloudWatchEvidence::DebugLog(missing_debug_age))
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert_eq!(
+    ensure_eq!(
         publish_savings_batch(
             &view,
             &safe,
@@ -2033,7 +2168,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    assert_eq!(
+    ensure_eq!(
         publish_savings_batch(
             &view,
             &safe,
@@ -2047,14 +2182,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let valid_before_rejection = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(duplicate_view, duplicate_evidence())
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert_eq!(
+    ensure_eq!(
         publish_savings_batch(
             &view,
             &safe,
@@ -2069,7 +2204,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         CloudWatchSavingsInput {
             check: CheckId::DuplicateIngestion,
             evidence: evidence_binding(duplicate_view, duplicate_evidence())
-                .expect("matching evidence"),
+                .ok_or("matching evidence")?,
             finding_stable_id: *duplicate_view.stable_id().as_bytes(),
             subject_key: duplicate_view.finding().subject_key(),
             evidence_source: duplicate_view.finding().evidence_source(),
@@ -2079,7 +2214,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         CloudWatchSavingsInput {
             check: CheckId::DuplicateIngestion,
             evidence: evidence_binding(duplicate_view, duplicate_evidence())
-                .expect("matching evidence"),
+                .ok_or("matching evidence")?,
             finding_stable_id: *duplicate_view.stable_id().as_bytes(),
             subject_key: duplicate_view.finding().subject_key(),
             evidence_source: duplicate_view.finding().evidence_source(),
@@ -2095,12 +2230,12 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
+    ensure_eq!(
         duplicate_batch_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
     );
-    assert_eq!(duplicate_batch_csv.lines().count(), 2);
-    assert_eq!(
+    ensure_eq!(duplicate_batch_csv.lines().count(), 2);
+    ensure_eq!(
         duplicate_batch_csv.matches(",30,USD,monthly,known").count(),
         1
     );
@@ -2114,7 +2249,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
                 ReplicationStatus::IntentionallyReplicated,
             )),
         )
-        .expect("matching evidence"),
+        .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
@@ -2129,7 +2264,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
+    ensure_eq!(
         intentional_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
@@ -2143,7 +2278,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
                 ReplicationStatus::Unknown,
             )),
         )
-        .expect("matching evidence"),
+        .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
@@ -2158,7 +2293,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
+    ensure_eq!(
         unknown_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
@@ -2169,7 +2304,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
             duplicate_view,
             CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1), (2, 4)])),
         )
-        .expect("matching evidence"),
+        .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
@@ -2184,21 +2319,21 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
+    ensure_eq!(
         rejected_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
     let recovered = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(duplicate_view, duplicate_evidence())
-            .expect("matching evidence"),
+            .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    assert_eq!(
+    ensure_eq!(
         publish_savings_batch(
             &view,
             &safe,
@@ -2211,7 +2346,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     );
 
     let empty_candidates: [SavingsCandidate<'_>; 0] = [];
-    assert!(matches!(
+    ensure!(matches!(
         encode_savings_candidates(
             &view,
             &safe,
@@ -2241,18 +2376,21 @@ proptest! {
     ) {
         let resource = key().map_err(|error| TestCaseError::fail(error.to_string()))?;
         let source = b"logs://generated-duplicate";
+        let resource_subject = scoped_resource_subject_key(&resource);
         let debug_finding = finding_for(
             CheckId::OldDebugRetention,
             source,
-            b"generated-log-group",
+            &resource_subject,
             72,
-        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let duplicate_finding = finding_for(
             CheckId::DuplicateIngestion,
             source,
-            b"generated-log-group",
+            &resource_subject,
             72,
-        ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let findings = [&debug_finding, &duplicate_finding];
         let view = view_for(&findings, &resource, source)?;
         let safe = safe_report(&view).map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -2272,7 +2410,8 @@ proptest! {
                 Ok(DestinationIngestion {
                     group_id: i128::try_from(index)
                         .map_err(|error| TestCaseError::fail(error.to_string()))?
-                        + 1,
+                        .checked_add(1)
+                        .ok_or_else(|| TestCaseError::fail("generated group ID overflowed"))?,
                     source_fingerprint: 7,
                     billed: true,
                     period_day: 100,
@@ -2290,15 +2429,19 @@ proptest! {
         }
         let next_group = i128::try_from(destinations.len())
             .map_err(|error| TestCaseError::fail(error.to_string()))?
-            + 1;
+            .checked_add(1)
+            .ok_or_else(|| TestCaseError::fail("next group ID overflowed"))?;
         let decoy_destinations = decoys
             .iter()
             .enumerate()
             .map(|(index, (gb, billed, matching_fingerprint, matching_period))| {
                 Ok(DestinationIngestion {
                     group_id: next_group
-                        + i128::try_from(index)
-                            .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                        .checked_add(
+                            i128::try_from(index)
+                                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                        )
+                        .ok_or_else(|| TestCaseError::fail("decoy group ID overflowed"))?,
                     source_fingerprint: if *matching_fingerprint { 7 } else { 99 },
                     billed: *billed,
                     period_day: if *matching_period { 100 } else { 99 },
@@ -2326,7 +2469,10 @@ proptest! {
         } else if groups.len() != matching.len() {
             Some(None)
         } else {
-            let primary = matching[0].group_id;
+            let primary = matching
+                .first()
+                .ok_or_else(|| TestCaseError::fail("matching group omitted primary"))?
+                .group_id;
             let incremental_gb = matching
                 .iter()
                 .filter(|destination| destination.group_id != primary)
@@ -2334,7 +2480,15 @@ proptest! {
                     total.checked_add(destination.billed_gb_month?)
                 })
                 .ok_or_else(|| TestCaseError::fail("bounded generated quantities overflowed"))?;
-            (incremental_gb > 0).then_some(Some(incremental_gb * 30))
+            if incremental_gb > 0 {
+                Some(Some(
+                    incremental_gb
+                        .checked_mul(30)
+                        .ok_or_else(|| TestCaseError::fail("monthly savings overflowed"))?,
+                ))
+            } else {
+                None
+            }
         };
 
         let index = price_index(30_000_000_000, "USD", "GB-Mo")
@@ -2345,7 +2499,7 @@ proptest! {
             sku: CW_SKU,
             dimension_code: CW_DIMENSION,
         }];
-        let query = quote_query(&region, &rate_candidates, Currency::USD);
+        let query = quote_query(&region, &rate_candidates, Currency::USD)?;
         let primary_group_id = destinations
             .iter()
             .find(|destination| {
@@ -2375,7 +2529,7 @@ proptest! {
                         bound_debug.finding().evidence_source(),
                     ),
                 )
-                .expect("matching evidence"),
+                .ok_or("matching evidence")?,
                 finding_stable_id: *bound_debug.stable_id().as_bytes(),
                 subject_key: bound_debug.finding().subject_key(),
                 evidence_source: bound_debug.finding().evidence_source(),
@@ -2384,7 +2538,7 @@ proptest! {
             },
             CloudWatchSavingsInput {
                 check: CheckId::DuplicateIngestion,
-                evidence: evidence_binding(bound_duplicate, duplicate_case_evidence).expect("matching evidence"),
+                evidence: evidence_binding(bound_duplicate, duplicate_case_evidence).ok_or("matching evidence")?,
                 finding_stable_id: *bound_duplicate.stable_id().as_bytes(),
                 subject_key: bound_duplicate.finding().subject_key(),
                 evidence_source: bound_duplicate.finding().evidence_source(),
@@ -2409,7 +2563,7 @@ proptest! {
             "USD",
             BillingPeriod::Monthly,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_assert_eq!(csv, expected_csv);
+        prop_ensure_eq!(csv, expected_csv);
     }
 }
 
@@ -2417,17 +2571,13 @@ proptest! {
 fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://duplicate-protection";
-    let finding = finding_for(
-        CheckId::DuplicateIngestion,
-        source,
-        b"protected-log-group",
-        42,
-    )?;
+    let subject = scoped_resource_subject_key(&resource);
+    let finding = finding_for(CheckId::DuplicateIngestion, source, &subject, 42)?;
     let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let evidence = duplicate_evidence();
-    assert_eq!(
-        classify(CheckId::DuplicateIngestion, evidence.clone(), 3),
+    ensure_eq!(
+        classify(CheckId::DuplicateIngestion, evidence.clone(), 3)?,
         Classification::Priced { monthly_savings: 3 },
     );
     let clear_baseline = candidate_for(
@@ -2436,9 +2586,9 @@ fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box
         evidence.clone(),
         3,
         CleanupSafety::Clear,
-    );
+    )?;
     let clear_csv = project(&view, &safe, std::slice::from_ref(&clear_baseline))?;
-    assert_eq!(
+    ensure_eq!(
         clear_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,3,USD,monthly,known\r\n"),
     );
@@ -2449,8 +2599,8 @@ fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box
             evidence.clone(),
             3,
             safety,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&blocked))?,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
         );
@@ -2460,8 +2610,8 @@ fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box
             evidence.clone(),
             3,
             CleanupSafety::Clear,
-        );
-        assert_eq!(
+        )?;
+        ensure_eq!(
             project(&view, &safe, std::slice::from_ref(&recovered))?,
             clear_csv,
         );
@@ -2472,8 +2622,8 @@ fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box
         evidence,
         3,
         CleanupSafety::Unknown,
-    );
-    assert_eq!(
+    )?;
+    ensure_eq!(
         project(&view, &safe, std::slice::from_ref(&unknown))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
     );
