@@ -546,18 +546,15 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match instances {
-        0 => 0,
-        positive => positive - 1,
-    },
+    result == if instances > 0 { instances - 1 } else { 0 },
 ))]
 #[cfg_attr(flux, flux::sig(fn(instances: u64) -> u64[
     if instances > 0 { instances - 1 } else { 0 }
 ]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
-    match instances {
-        0 => 0,
-        positive => positive - 1,
+    match instances.checked_sub(1) {
+        Some(removed) => removed,
+        None => 0,
     }
 }
 
