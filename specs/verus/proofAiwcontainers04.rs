@@ -15,11 +15,17 @@ exec fn cluster_evidence(
 ) -> (result: ContainerEvidence)
     ensures
         result.resource_kind == ResourceKind::EksCluster && result.standard_support_ended_days_ago
-            == ended_days_ago && result.extended_support_hours == hours && result.last_task_days_ago
-            == None && result.running_tasks == None && result.dependency_scope_complete
-            && result.deletion_protected == protected && result.retention_days == retention,
+            == ended_days_ago && result.extended_support_hours == hours
+            && result.observation_interval == Some(
+            ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true },
+        ) && result.last_task_days_ago == None && result.running_tasks == None
+            && result.dependency_scope_complete && result.deletion_protected == protected
+            && result.retention_days == retention,
 {
     ContainerEvidence {
+        observation_interval: Some(
+            ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true },
+        ),
         resource_kind: ResourceKind::EksCluster,
         account_id: *b"123456789012",
         subject_id: 1,
@@ -41,13 +47,17 @@ exec fn profile_evidence(
     retention: i128,
 ) -> (result: ContainerEvidence)
     ensures
-        result.resource_kind == ResourceKind::FargateProfile
-            && result.standard_support_ended_days_ago == None && result.extended_support_hours
-            == None && result.last_task_days_ago == last_task_days_ago && result.running_tasks
+        result.resource_kind == ResourceKind::FargateProfile && result.observation_interval == Some(
+            ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true },
+        ) && result.standard_support_ended_days_ago == None && result.extended_support_hours == None
+            && result.last_task_days_ago == last_task_days_ago && result.running_tasks
             == running_tasks && result.dependency_scope_complete == dependency_scope_complete
             && result.deletion_protected == protected && result.retention_days == retention,
 {
     ContainerEvidence {
+        observation_interval: Some(
+            ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true },
+        ),
         resource_kind: ResourceKind::FargateProfile,
         account_id: *b"123456789012",
         subject_id: 2,
@@ -77,6 +87,26 @@ exec fn witness_cluster_priced() {
         ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000) },
     );
     assert(result == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
+}
+
+exec fn witness_missing_profile_interval_blocks_cleanup_then_recovers() {
+    proof {
+        reveal(observation_interval_valid_spec);
+        reveal(classify_spec);
+        reveal(idle_spec);
+    }
+    let mut evidence = profile_evidence(Some(200), Some(0), true, false, 0);
+    evidence.observation_interval = None;
+    let policy = ContainerPolicy {
+        extended_support_flag_threshold_usd_scaled: 1_000_000_000_000,
+        idle_lookback_days: 30,
+    };
+    let rates = ContainerRates { extended_support_premium_usd_scaled_per_hour: None };
+    assert(classify(CheckId::IdleFargateProfile, evidence, policy, rates)
+        == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    let valid = profile_evidence(Some(200), Some(0), true, false, 0);
+    assert(classify(CheckId::IdleFargateProfile, valid, policy, rates)
+        == Classification::HygieneOnly);
 }
 
 exec fn witness_profile_hygiene_only() {
@@ -132,6 +162,28 @@ exec fn witness_missing_rate_not_assessed() {
         rates,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
+}
+
+exec fn witness_missing_interval_not_assessed_then_recovers() {
+    proof {
+        reveal(observation_interval_valid_spec);
+        reveal(classify_spec);
+        reveal(priced_spec);
+    }
+    let mut evidence = cluster_evidence(Some(45), Some(200), false, 0);
+    evidence.observation_interval = None;
+    let policy = ContainerPolicy {
+        extended_support_flag_threshold_usd_scaled: 1_000_000_000_000,
+        idle_lookback_days: 30,
+    };
+    let rates = ContainerRates {
+        extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000),
+    };
+    assert(classify(CheckId::ExtendedSupportPremium, evidence, policy, rates)
+        == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    let valid = cluster_evidence(Some(45), Some(200), false, 0);
+    assert(classify(CheckId::ExtendedSupportPremium, valid, policy, rates)
+        == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
 }
 
 exec fn witness_missing_quantity_not_assessed() {

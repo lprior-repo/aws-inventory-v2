@@ -52,6 +52,18 @@ pub enum ResourceKind {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(start_days_ago: int, end_days_ago: int, complete: bool))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObservationInterval {
+    #[cfg_attr(flux, flux::field(i128[start_days_ago]))]
+    pub start_days_ago: i128,
+    #[cfg_attr(flux, flux::field(i128[end_days_ago]))]
+    pub end_days_ago: i128,
+    #[cfg_attr(flux, flux::field(bool[complete]))]
+    pub complete: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(
     kind: int,
     support_observed: bool,
@@ -61,6 +73,7 @@ pub enum ResourceKind {
     scope_complete: bool,
     protected: bool,
     retention_days: int,
+    interval_observed: bool,
 ))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
@@ -90,6 +103,9 @@ pub struct ContainerEvidence {
 
     #[cfg_attr(flux, flux::field(i128[retention_days]))]
     pub retention_days: i128,
+
+    #[cfg_attr(flux, flux::field(Option<ObservationInterval>[interval_observed]))]
+    pub observation_interval: Option<ObservationInterval>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -203,13 +219,15 @@ verus! {
 
     pub open spec fn idle_spec(ev: ContainerEvidence, policy: ContainerPolicy) -> Classification {
         match ev.resource_kind {
-            ResourceKind::FargateProfile => match ev.last_task_days_ago {
+            ResourceKind::FargateProfile => if !observation_interval_valid_spec(CheckId::IdleFargateProfile, ev, policy) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            } else { match ev.last_task_days_ago {
                 None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
                 Some(days) if days < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 Some(_) if policy.idle_lookback_days <= 0 => Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
                 Some(days) if days <= policy.idle_lookback_days => Classification::NotEligible,
-                Some(_) => match ev.running_tasks {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                    Some(_) => match ev.running_tasks {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
                     Some(tasks) if tasks < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                     Some(tasks) if tasks > 0 => Classification::NotEligible,
                     Some(_) if !ev.dependency_scope_complete => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
@@ -218,7 +236,7 @@ verus! {
                         None => Classification::HygieneOnly,
                     },
                 },
-            },
+            } },
             _ => Classification::NotEligible,
         }
     }
@@ -235,8 +253,17 @@ verus! {
         }
     }
 
-    pub open spec fn idle_kernel_spec(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128) -> Classification {
-        if idle_days < 0 {
+    pub open spec fn idle_kernel_spec(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128, interval: Option<ObservationInterval>) -> Classification {
+        if !match interval {
+            None => false,
+            Some(value) => value.complete
+                && value.end_days_ago == 0
+                && value.start_days_ago > value.end_days_ago
+                && (idle_days <= 0 || value.start_days_ago >= idle_days)
+                && (lookback_days <= 0 || value.start_days_ago >= lookback_days),
+        } {
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        } else if idle_days < 0 {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         } else if lookback_days <= 0 {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -284,8 +311,34 @@ verus! {
         }
     }
 
+    pub open spec fn observation_interval_valid_spec(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy) -> bool {
+        match ev.observation_interval {
+            None => false,
+            Some(interval) => interval.complete
+                && interval.end_days_ago == 0
+                && interval.start_days_ago > interval.end_days_ago
+                && match check {
+                    CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
+                        None => true,
+                        Some(hours) => interval.start_days_ago >= hours.div_ceil(24).max(1),
+                    },
+                    CheckId::IdleFargateProfile => match ev.last_task_days_ago {
+                        None => false,
+                        Some(days) => interval.start_days_ago >= days
+                            && interval.start_days_ago >= policy.idle_lookback_days,
+                    },
+                },
+        }
+    }
+
     pub open spec fn classify_spec(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy, rates: ContainerRates) -> Classification {
-        match check {
+        if (check == CheckId::ExtendedSupportPremium && ev.resource_kind != ResourceKind::EksCluster)
+            || (check == CheckId::IdleFargateProfile && ev.resource_kind != ResourceKind::FargateProfile) {
+            Classification::NotEligible
+        } else if !observation_interval_valid_spec(check, ev, policy) {
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        } else {
+            match check {
             CheckId::ExtendedSupportPremium => match ev.resource_kind {
                 ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
                     None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
@@ -298,6 +351,7 @@ verus! {
                 _ => Classification::NotEligible,
             },
             CheckId::IdleFargateProfile => idle_spec(ev, policy),
+            }
         }
     }
 }
@@ -459,28 +513,68 @@ fn priced_gate(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match check {
-        CheckId::ExtendedSupportPremium => result == classify_spec(check, ev, policy, rates),
-        CheckId::IdleFargateProfile => result == idle_spec(ev, policy),
-    },
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_interval_valid_spec(check, ev, policy),))]
+fn observation_interval_valid(
+    check: CheckId,
+    ev: ContainerEvidence,
+    policy: ContainerPolicy,
+) -> bool {
+    let result = match ev.observation_interval {
+        None => false,
+        Some(interval) => {
+            interval.complete
+                && interval.end_days_ago == 0
+                && interval.start_days_ago > interval.end_days_ago
+                && match check {
+                    CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
+                        None => true,
+                        Some(hours) => interval.start_days_ago >= hours.div_ceil(24).max(1),
+                    },
+                    CheckId::IdleFargateProfile => match ev.last_task_days_ago {
+                        None => false,
+                        Some(days) => {
+                            interval.start_days_ago >= days
+                                && interval.start_days_ago >= policy.idle_lookback_days
+                        }
+                    },
+                }
+        }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == observation_interval_valid_spec(check, ev, policy)) by {
+            reveal(observation_interval_valid_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy, rates),))]
 pub fn classify(
     check: CheckId,
     ev: ContainerEvidence,
     policy: ContainerPolicy,
     rates: ContainerRates,
 ) -> Classification {
-    let result = match check {
-        CheckId::ExtendedSupportPremium => classify_extended_support(ev, policy, rates),
-        CheckId::IdleFargateProfile => classify_idle_fargate(ev, policy),
+    let result = if (check == CheckId::ExtendedSupportPremium
+        && ev.resource_kind != ResourceKind::EksCluster)
+        || (check == CheckId::IdleFargateProfile
+            && ev.resource_kind != ResourceKind::FargateProfile)
+    {
+        Classification::NotEligible
+    } else if observation_interval_valid(check, ev, policy) {
+        match check {
+            CheckId::ExtendedSupportPremium => classify_extended_support(ev, policy, rates),
+            CheckId::IdleFargateProfile => classify_idle_fargate(ev, policy),
+        }
+    } else {
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(match check {
-            CheckId::ExtendedSupportPremium => result == classify_spec(check, ev, policy, rates),
-            CheckId::IdleFargateProfile => result == idle_spec(ev, policy),
-        }) by {
+        assert(result == classify_spec(check, ev, policy, rates)) by {
+            reveal(observation_interval_valid_spec);
             reveal(classify_spec);
             reveal(idle_spec);
         }
@@ -495,24 +589,31 @@ fn classify_extended_support(
     policy: ContainerPolicy,
     rates: ContainerRates,
 ) -> Classification {
-    let result = match ev.resource_kind {
-        ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
-            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(days) if !standard_support_expired(days) => Classification::NotEligible,
-            Some(_) => match protection_gate(ev) {
-                Some(reason) => Classification::NotAssessed(reason),
-                None => priced_gate(
-                    ev.extended_support_hours,
-                    rates.extended_support_premium_usd_scaled_per_hour,
-                    policy.extended_support_flag_threshold_usd_scaled,
-                ),
+    let result = if ev.resource_kind != ResourceKind::EksCluster {
+        Classification::NotEligible
+    } else if !observation_interval_valid(CheckId::ExtendedSupportPremium, ev, policy) {
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    } else {
+        match ev.resource_kind {
+            ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Some(days) if !standard_support_expired(days) => Classification::NotEligible,
+                Some(_) => match protection_gate(ev) {
+                    Some(reason) => Classification::NotAssessed(reason),
+                    None => priced_gate(
+                        ev.extended_support_hours,
+                        rates.extended_support_premium_usd_scaled_per_hour,
+                        policy.extended_support_flag_threshold_usd_scaled,
+                    ),
+                },
             },
-        },
-        _ => Classification::NotEligible,
+            _ => Classification::NotEligible,
+        }
     };
     #[cfg(inventory_verus)]
     proof! {
         assert(result == classify_spec(CheckId::ExtendedSupportPremium, ev, policy, rates)) by {
+            reveal(observation_interval_valid_spec);
             reveal(classify_spec);
             reveal(protection_spec);
             reveal(priced_spec);
@@ -521,9 +622,9 @@ fn classify_extended_support(
     result
 }
 
-#[cfg_attr(flux, flux::sig(fn(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128) -> Classification[if idle_days < 0 { 3 } else if lookback_days <= 0 { 3 } else if idle_days <= lookback_days { 4 } else if !tasks_observed { 3 } else if running_tasks < 0 { 3 } else if running_tasks > 0 { 4 } else if !scope_complete || retention_days < 0 || protected || retention_days > 0 { 3 } else { 2 }, 0]))]
+#[cfg_attr(flux, flux::sig(fn(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128, interval: Option<ObservationInterval>) -> Classification[match interval { None => 3, Some(value) => if !value.complete || value.end_days_ago != 0 || value.start_days_ago <= value.end_days_ago || value.start_days_ago <= 0 || (idle_days > 0 && value.start_days_ago < idle_days) || (lookback_days > 0 && value.start_days_ago < lookback_days) { 3 } else if idle_days < 0 || lookback_days <= 0 { 3 } else if idle_days <= lookback_days { 4 } else if !tasks_observed || running_tasks < 0 { 3 } else if running_tasks > 0 { 4 } else if !scope_complete || protected || retention_days != 0 { 3 } else { 2 } }, 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_kernel_spec(idle_days, running_tasks, lookback_days, tasks_observed, scope_complete, protected, retention_days),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_kernel_spec(idle_days, running_tasks, lookback_days, tasks_observed, scope_complete, protected, retention_days, interval),))]
 pub(crate) fn classify_idle_fargate_kernel(
     idle_days: i128,
     running_tasks: i128,
@@ -532,7 +633,20 @@ pub(crate) fn classify_idle_fargate_kernel(
     scope_complete: bool,
     protected: bool,
     retention_days: i128,
+    interval: Option<ObservationInterval>,
 ) -> Classification {
+    if !match interval {
+        None => false,
+        Some(value) => {
+            value.complete
+                && value.end_days_ago == 0
+                && value.start_days_ago > value.end_days_ago
+                && (idle_days <= 0 || value.start_days_ago >= idle_days)
+                && (lookback_days <= 0 || value.start_days_ago >= lookback_days)
+        }
+    } {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
     if idle_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
@@ -562,29 +676,37 @@ pub(crate) fn classify_idle_fargate(
     policy: ContainerPolicy,
 ) -> Classification {
     let result = match ev.resource_kind {
-        ResourceKind::FargateProfile => match ev.last_task_days_ago {
-            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(days) => match ev.running_tasks {
-                Some(tasks) => classify_idle_fargate_kernel(
-                    days,
-                    tasks,
-                    policy.idle_lookback_days,
-                    true,
-                    ev.dependency_scope_complete,
-                    ev.deletion_protected,
-                    ev.retention_days,
-                ),
-                None => classify_idle_fargate_kernel(
-                    days,
-                    0,
-                    policy.idle_lookback_days,
-                    false,
-                    ev.dependency_scope_complete,
-                    ev.deletion_protected,
-                    ev.retention_days,
-                ),
-            },
-        },
+        ResourceKind::FargateProfile => {
+            if !observation_interval_valid(CheckId::IdleFargateProfile, ev, policy) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            } else {
+                match ev.last_task_days_ago {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                    Some(days) => match ev.running_tasks {
+                        Some(tasks) => classify_idle_fargate_kernel(
+                            days,
+                            tasks,
+                            policy.idle_lookback_days,
+                            true,
+                            ev.dependency_scope_complete,
+                            ev.deletion_protected,
+                            ev.retention_days,
+                            ev.observation_interval,
+                        ),
+                        None => classify_idle_fargate_kernel(
+                            days,
+                            0,
+                            policy.idle_lookback_days,
+                            false,
+                            ev.dependency_scope_complete,
+                            ev.deletion_protected,
+                            ev.retention_days,
+                            ev.observation_interval,
+                        ),
+                    },
+                }
+            }
+        }
         _ => Classification::NotEligible,
     };
     #[cfg(inventory_verus)]
@@ -631,7 +753,10 @@ pub fn threshold_classification(
     }
 }
 
-pub fn remediation(check: CheckId, ev: ContainerEvidence) -> &'static str {
+pub fn remediation(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy) -> &'static str {
+    if !observation_interval_valid(check, ev, policy) {
+        return "unknown: required observation interval is missing, stale, incomplete, or insufficient";
+    }
     if ev.retention_days < 0 {
         return "invalid: retention days must be non-negative";
     }
@@ -1166,7 +1291,7 @@ fn assess_with_rate_source(
             identity: obs.identity.clone(),
             evidence: obs.evidence,
             classification,
-            remediation: remediation(obs.check, obs.evidence),
+            remediation: remediation(obs.check, obs.evidence, obs.policy),
         });
     }
     Ok(AssessmentReport {
@@ -1205,6 +1330,11 @@ mod tests {
             dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: hours.map_or(365, |value| value.div_ceil(24).max(365)),
+                end_days_ago: 0,
+                complete: true,
+            }),
         }
     }
 
@@ -1217,6 +1347,11 @@ mod tests {
             last_task_days_ago: days,
             running_tasks: tasks,
             dependency_scope_complete: true,
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: 200,
+                end_days_ago: 0,
+                complete: true,
+            }),
             ..cluster(id, None, None)
         }
     }
@@ -1258,11 +1393,16 @@ mod tests {
             remediation(
                 CheckId::ExtendedSupportPremium,
                 cluster(1, Some(45), Some(100)),
+                policy(),
             ),
             "upgrade the EKS cluster to a standard-support version"
         );
         assert_eq!(
-            remediation(CheckId::IdleFargateProfile, profile(2, Some(200), Some(0)),),
+            remediation(
+                CheckId::IdleFargateProfile,
+                profile(2, Some(200), Some(0)),
+                policy(),
+            ),
             "delete the idle Fargate profile after confirming no dependents"
         );
     }
@@ -1280,6 +1420,91 @@ mod tests {
             Classification::Priced {
                 monthly_savings_usd_scaled: 100 * USD_SCALE
             }
+        );
+    }
+
+    #[test]
+    fn interval_gaps_staleness_and_missing_evidence_fail_closed_and_recover() {
+        let valid = cluster(73, Some(45), Some(200));
+        let policy = policy();
+        let missing = ContainerEvidence {
+            observation_interval: None,
+            ..valid
+        };
+        let stale = ContainerEvidence {
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: 30,
+                end_days_ago: 1,
+                complete: true,
+            }),
+            ..valid
+        };
+        let incomplete = ContainerEvidence {
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: 30,
+                end_days_ago: 0,
+                complete: false,
+            }),
+            ..valid
+        };
+        let insufficient = ContainerEvidence {
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: 5,
+                end_days_ago: 0,
+                complete: true,
+            }),
+            ..valid
+        };
+        let reversed = ContainerEvidence {
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: -1,
+                end_days_ago: 0,
+                complete: true,
+            }),
+            ..valid
+        };
+        for evidence in [missing, stale, incomplete, insufficient, reversed] {
+            assert_eq!(
+                classify(CheckId::ExtendedSupportPremium, evidence, policy, rates()),
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            );
+            assert_eq!(
+                remediation(CheckId::ExtendedSupportPremium, evidence, policy),
+                "unknown: required observation interval is missing, stale, incomplete, or insufficient"
+            );
+        }
+        assert_eq!(
+            classify(CheckId::ExtendedSupportPremium, valid, policy, rates()),
+            Classification::Priced {
+                monthly_savings_usd_scaled: 100 * USD_SCALE
+            }
+        );
+
+        let profile = profile(74, Some(200), Some(0));
+        let insufficient_history = ContainerEvidence {
+            observation_interval: Some(ObservationInterval {
+                start_days_ago: 30,
+                end_days_ago: 0,
+                complete: true,
+            }),
+            ..profile
+        };
+        assert_eq!(
+            classify(
+                CheckId::IdleFargateProfile,
+                insufficient_history,
+                policy,
+                rates()
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+        assert!(
+            remediation(CheckId::IdleFargateProfile, insufficient_history, policy)
+                .starts_with("unknown:")
+        );
+        assert_eq!(
+            classify(CheckId::IdleFargateProfile, profile, policy, rates()),
+            Classification::HygieneOnly
         );
     }
 
@@ -1593,7 +1818,10 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
         );
-        assert!(remediation(CheckId::ExtendedSupportPremium, protected).starts_with("blocked"));
+        assert!(
+            remediation(CheckId::ExtendedSupportPremium, protected, policy())
+                .starts_with("blocked")
+        );
 
         let held = ContainerEvidence {
             retention_days: 1,
@@ -1603,7 +1831,7 @@ mod tests {
             classify(CheckId::IdleFargateProfile, held, policy(), rates()),
             Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
         );
-        assert!(remediation(CheckId::IdleFargateProfile, held).starts_with("blocked"));
+        assert!(remediation(CheckId::IdleFargateProfile, held, policy()).starts_with("blocked"));
 
         let adjacent_zero = ContainerEvidence {
             retention_days: 0,
@@ -1619,7 +1847,7 @@ mod tests {
             Classification::HygieneOnly
         );
         assert_eq!(
-            remediation(CheckId::IdleFargateProfile, adjacent_zero),
+            remediation(CheckId::IdleFargateProfile, adjacent_zero, policy()),
             POLICY_TABLE[1].remediation
         );
 
@@ -1631,7 +1859,9 @@ mod tests {
             classify(CheckId::ExtendedSupportPremium, invalid, policy(), rates()),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        assert!(remediation(CheckId::ExtendedSupportPremium, invalid).starts_with("invalid"));
+        assert!(
+            remediation(CheckId::ExtendedSupportPremium, invalid, policy()).starts_with("invalid")
+        );
     }
 
     #[test]
@@ -1644,7 +1874,9 @@ mod tests {
             classify(CheckId::IdleFargateProfile, evidence, policy(), rates()),
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
-        assert!(remediation(CheckId::IdleFargateProfile, evidence).starts_with("unknown:"));
+        assert!(
+            remediation(CheckId::IdleFargateProfile, evidence, policy()).starts_with("unknown:")
+        );
         let recovered = ContainerEvidence {
             dependency_scope_complete: true,
             ..evidence

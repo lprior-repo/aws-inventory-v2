@@ -710,6 +710,13 @@ fn cluster_observation(hours: Option<i128>, account_id: [u8; 12]) -> Observation
             dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
+            observation_interval: Some(
+                inventory_assessment::waste::wcontainers04::ObservationInterval {
+                    start_days_ago: 365,
+                    end_days_ago: 0,
+                    complete: true,
+                },
+            ),
         },
         policy: ContainerPolicy::default_policy(),
         rates: ContainerRates {
@@ -753,6 +760,13 @@ fn profile_observation_at_idle_days(account_id: [u8; 12], idle_days: i128) -> Ob
             dependency_scope_complete: true,
             deletion_protected: false,
             retention_days: 0,
+            observation_interval: Some(
+                inventory_assessment::waste::wcontainers04::ObservationInterval {
+                    start_days_ago: 365,
+                    end_days_ago: 0,
+                    complete: true,
+                },
+            ),
         },
         policy: ContainerPolicy::default_policy(),
         rates: ContainerRates {
@@ -912,6 +926,108 @@ fn cluster_valid_rejected_recovery_through_report_boundary() -> Result<(), Box<d
 }
 
 #[test]
+fn cluster_missing_or_stale_interval_is_unknown_then_recovers_through_report_boundary()
+-> Result<(), Box<dyn Error>> {
+    let valid = cluster_observation(Some(200), *b"123456789012");
+    for rejected in [
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: None,
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 199,
+                        end_days_ago: 1,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 365,
+                        end_days_ago: 0,
+                        complete: false,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 365,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 199,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 0,
+                        end_days_ago: 1,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 0,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+    ] {
+        assert_valid_rejected_recovery(
+            valid.clone(),
+            rejected,
+            CheckId::ExtendedSupportPremium,
+            1,
+            NotAssessedReason::MissingObservation,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary()
 -> Result<(), Box<dyn Error>> {
     assert_valid_rejected_recovery(
@@ -921,6 +1037,130 @@ fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary()
         1,
         NotAssessedReason::MissingRate,
     )
+}
+
+#[test]
+fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), Box<dyn Error>> {
+    let valid = profile_observation_at_idle_days(*b"123456789012", 31);
+    let invalid = [
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: None,
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 365,
+                        end_days_ago: 1,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 365,
+                        end_days_ago: 0,
+                        complete: false,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 30,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 0,
+                        end_days_ago: 1,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 0,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+    ];
+    let (index, _) = fixture_price_index()?;
+    for invalid in invalid {
+        let recovered = assess_checked(std::slice::from_ref(&valid))?;
+        ensure_eq!(recovered.items.len(), 1);
+        ensure_eq!(
+            recovered.items[0].classification,
+            Classification::HygieneOnly
+        );
+        ensure_eq!(recovered.total_savings, 0);
+
+        let unknown = assess_checked(std::slice::from_ref(&invalid))?;
+        ensure_eq!(unknown.items.len(), 1);
+        ensure_eq!(
+            unknown.items[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+        ensure_eq!(
+            unknown.items[0].remediation,
+            "unknown: required observation interval is missing, stale, incomplete, or insufficient"
+        );
+        ensure_eq!(unknown.total_savings, 0);
+        let (finding, amount) = current_finding(&unknown.items[0], &index)?;
+        ensure!(amount.is_none());
+        let view = current_view(&finding, &resource_key(&unknown.items[0])?)?;
+        ensure_eq!(finding.amount_basis(), AmountBasis::Absent);
+        ensure_eq!(
+            view.findings()
+                .next()
+                .ok_or("interval finding missing")?
+                .amount_basis(),
+            AmountBasis::Absent
+        );
+        ensure_eq!(
+            current_csv(&unknown.items[0], &index)?,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+
+        let final_valid = assess_checked(std::slice::from_ref(&valid))?;
+        ensure_eq!(
+            final_valid.items[0].classification,
+            Classification::HygieneOnly
+        );
+        ensure_eq!(final_valid.total_savings, 0);
+    }
+    Ok(())
 }
 
 #[test]

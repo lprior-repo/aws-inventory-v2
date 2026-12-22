@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active", "premium-wrong-unit", "premium-wrong-currency", "premium-wrong-tier", "premium-fractional-dollar"}
+Scenarios == {"happy", "failure", "edge", "profile-missing-rate", "profile-scope-recovery", "profile-active", "premium-wrong-unit", "premium-wrong-currency", "premium-wrong-tier", "premium-fractional-dollar", "interval-recovery"}
 ASSUME Scenario \in Scenarios
 
 Accounts == {"123456789012", "999999999999"}
@@ -35,11 +35,15 @@ EligibleKind(check) == IF check = "extended-support-premium" THEN "eks-cluster" 
 ClusterEvid(days, hours, tasks) ==
     [kind |-> "eks-cluster", ended |-> days, hours |-> hours,
      lastTask |-> 0, tasks |-> tasks, scopeComplete |-> TRUE,
-     protected |-> FALSE, retention |-> 0]
+     protected |-> FALSE, retention |-> 0,
+     intervalStart |-> 365, intervalEnd |-> 0, intervalComplete |-> TRUE,
+     intervalObserved |-> TRUE]
 ProfileEvid(days, tasks, scope) ==
     [kind |-> "fargate-profile", ended |-> 0, hours |-> 0,
      lastTask |-> days, tasks |-> tasks, scopeComplete |-> scope,
-     protected |-> FALSE, retention |-> 0]
+     protected |-> FALSE, retention |-> 0,
+     intervalStart |-> 365, intervalEnd |-> 0, intervalComplete |-> TRUE,
+     intervalObserved |-> TRUE]
 
 PriceIndex(eksPremium) == [item \in PriceItems |-> eksPremium]
 FullRates == PriceIndex(HalfDollarRate)
@@ -83,11 +87,20 @@ FractionalBelowInput == Input("extended-support-premium", ClusterEvid(45, 199, 0
                               "123456789012", 1)
 NegativeSubunitRateInput == Input("extended-support-premium", ClusterEvid(45, 1, 0), PriceIndex(-1),
                                   "123456789012", 1)
+MissingIntervalInput == [ClusterInput EXCEPT !.evid.intervalObserved = FALSE]
+StaleIntervalInput == [ClusterInput EXCEPT !.evid.intervalEnd = 1]
+IncompleteIntervalInput == [ClusterInput EXCEPT !.evid.intervalComplete = FALSE]
+InsufficientIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 1]
+InsufficientProfileIntervalInput == [ProfileInput EXCEPT !.evid.intervalStart = 30]
+ReversedIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.intervalEnd = 1]
+EmptyIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.intervalEnd = 0]
 MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
               InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput,
-              FractionalBelowInput, NegativeSubunitRateInput}
+              FractionalBelowInput, NegativeSubunitRateInput, MissingIntervalInput, StaleIntervalInput,
+              IncompleteIntervalInput, InsufficientIntervalInput, ReversedIntervalInput,
+              InsufficientProfileIntervalInput, EmptyIntervalInput}
 
 
 
@@ -116,6 +129,16 @@ RateMissing(input) == input.check = "extended-support-premium" /\ Rate(input) = 
 Eligible(input) == input.evid.kind = EligibleKind(input.check)
 
 InsideSupport(input) == input.check = "extended-support-premium" /\ input.evid.ended <= 0
+ObservationValid(input) ==
+    input.evid.intervalObserved
+    /\ input.evid.intervalComplete
+    /\ input.evid.intervalEnd = 0
+    /\ input.evid.intervalStart > input.evid.intervalEnd
+    /\ IF input.check = "extended-support-premium"
+       THEN (input.evid.hours = MissingQty \/ input.evid.hours >= 0)
+            /\ input.evid.intervalStart >= IF input.evid.hours = MissingQty \/ input.evid.hours <= 1 THEN 1 ELSE (input.evid.hours + 23) \div 24
+       ELSE input.evid.intervalStart >= input.evid.lastTask
+            /\ input.evid.intervalStart >= LookbackDays
 IdleBeyondLookback(input) ==
     input.check = "idle-fargate-profile"
     /\ input.evid.lastTask > LookbackDays
@@ -135,6 +158,8 @@ DeltaInMinorUnitsNumerator(input) == Delta(input) * USDMinorUnitsPerDollar
 Classify(input) ==
     IF ~Eligible(input)
     THEN "not-eligible"
+    ELSE IF ~ObservationValid(input)
+    THEN "not-assessed"
     ELSE IF InsideSupport(input)
          THEN "not-eligible"
     ELSE IF ~SignalReady(input)
@@ -196,6 +221,10 @@ Calls ==
       [] Scenario = "premium-wrong-currency" -> <<InvalidCurrencyInput>>
       [] Scenario = "premium-wrong-tier" -> <<InvalidTierInput>>
       [] Scenario = "premium-fractional-dollar" -> <<FractionalRateInput>>
+      [] Scenario = "interval-recovery" -> <<ProfileInput, InsufficientProfileIntervalInput, ProfileInput,
+                                               ClusterInput, MissingIntervalInput, StaleIntervalInput,
+                                               IncompleteIntervalInput, InsufficientIntervalInput,
+                                               ReversedIntervalInput, EmptyIntervalInput, ClusterInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -261,6 +290,10 @@ EvidenceTypes ==
          /\ (input.evid.hours \in {-1} \cup 0..200)
          /\ input.evid.lastTask \in 0..300
          /\ input.evid.tasks \in 0..2
+         /\ input.evid.intervalStart \in 0..400
+         /\ input.evid.intervalEnd \in 0..400
+         /\ input.evid.intervalComplete \in BOOLEAN
+         /\ input.evid.intervalObserved \in BOOLEAN
          /\ input.evid.scopeComplete \in BOOLEAN
          /\ "eks-premium" \in DOMAIN input.rates
          /\ input.rates["eks-premium"] \in RateDomain
@@ -303,7 +336,7 @@ ProfileActiveNotEligible ==
 
 ThresholdEitherSide ==
     \A input \in AllInputs :
-        (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid =>
+        (ObservationValid(input) /\ Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(ClusterInput) = Threshold
@@ -362,6 +395,10 @@ NotAssessedHasNoSavings ==
     /\ DeltaInMinorUnitsNumerator(NegativeSubunitRateInput) < 0
     /\ -DeltaInMinorUnitsNumerator(NegativeSubunitRateInput) < USDScaledPerDollar
 
+NoUnverifiedIntervalPricing ==
+    \A input \in AllInputs :
+        ~ObservationValid(input) => Classify(input) = "not-assessed" /\ PricedSavings(input) = 0
+
 ProfileScopeIsUnknown ==
     /\ ~DependencyScopeComplete(NoProfileScopeInput)
     /\ Classify(NoProfileScopeInput) = "not-assessed"
@@ -414,6 +451,44 @@ HappyWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<Threshold>>
 
+IntervalRecoveryWitness ==
+    /\ Scenario = "interval-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 11
+    /\ history[1].classification = "hygiene-only"
+    /\ history[1].savings = 0
+    /\ history[1].input.evid.intervalObserved
+    /\ history[1].input.evid.intervalComplete
+    /\ history[1].input.evid.intervalEnd = 0
+    /\ history[1].input.evid.intervalStart >= history[1].input.evid.lastTask
+    /\ history[1].input.evid.intervalStart >= LookbackDays
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[2].input = InsufficientProfileIntervalInput
+    /\ history[3].classification = "hygiene-only"
+    /\ history[3].savings = 0
+    /\ history[4].classification = "priced"
+    /\ history[4].savings = Threshold
+    /\ history[4].input.evid.intervalObserved
+    /\ history[4].input.evid.intervalComplete
+    /\ history[4].input.evid.intervalEnd = 0
+    /\ history[4].input.evid.intervalStart >= (history[4].input.evid.hours + 23) \div 24
+    /\ \A i \in 5..10 : history[i].classification = "not-assessed" /\ history[i].savings = 0
+    /\ history[5].input = MissingIntervalInput
+    /\ history[6].input = StaleIntervalInput
+    /\ history[7].input = IncompleteIntervalInput
+    /\ history[8].input = InsufficientIntervalInput
+    /\ history[9].input = ReversedIntervalInput
+    /\ history[10].input = EmptyIntervalInput
+    /\ history[10].classification = "not-assessed"
+    /\ history[10].savings = 0
+    /\ history[11] = Result(ClusterInput)
+    /\ history[11].classification = "priced"
+    /\ public_result = history[11]
+    /\ consumer_result = public_result
+    /\ publication = <<Threshold>>
+
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
@@ -464,6 +539,8 @@ EdgeWitness ==
     /\ public_result = history[1]
     /\ consumer_result = history[1]
     /\ publication = <<Threshold>>
+
+NotReachedIntervalRecovery == ~IntervalRecoveryWitness
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
