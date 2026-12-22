@@ -832,7 +832,7 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
         rejected_recommendations[0].check,
         CheckId::RecursiveInvocationCost
     );
-    assert_eq!(rejected_recommendations[0].resource, key);
+    assert_eq!(rejected_recommendations[0].finding.resource(), &key);
     assert!(matches!(
         rejected_recommendations[0].outcome,
         super::SavingsOutcome::NotPriced {
