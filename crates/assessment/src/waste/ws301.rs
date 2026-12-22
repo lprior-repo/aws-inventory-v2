@@ -944,7 +944,7 @@ fn period_key(period: &str) -> Option<u64> {
     if year == 0 || !(1..=12).contains(&month) {
         return None;
     }
-    Some(year.checked_mul(100)?.checked_add(month))
+    year.checked_mul(100)?.checked_add(month)
 }
 
 fn month_start_ms(period_key: u64) -> Option<u64> {
