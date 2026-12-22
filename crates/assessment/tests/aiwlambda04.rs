@@ -1,0 +1,611 @@
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+    ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_assessment::waste::wlambda04::{
+    CheckId, Classification, LambdaAssessment, LambdaBinding, LambdaDailyTelemetrySample,
+    LambdaEvidence, LambdaInput, LambdaPolicy, LambdaRates, LambdaRetryAttempt,
+    LambdaTelemetryError, LambdaTelemetryMetric, LambdaTelemetryObservation, LambdaTelemetrySource,
+    NotAssessedReason, assess_lambda_bound, assess_lambda_savings_csv,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const PERIOD: u64 = 30;
+
+fn source_for(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::HighRetrySpend => b"aws/lambda/correlated-invocation-records",
+        CheckId::RecursiveInvocationCost => b"aws/cloudwatch",
+    }
+}
+
+fn deployed_resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::Lambda::Function")?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn finding_for(
+    check: CheckId,
+    key: &ResourceKey,
+    evidence_reference: EvidenceReference,
+) -> Result<Finding, Box<dyn Error>> {
+    let scope = format!("aws/123456789012/{}", key.id.as_str());
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Uncertain { usd_micros: 0 },
+    )?;
+    Ok(Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        key.id.as_str().as_bytes(),
+        source_for(check),
+        evidence_reference,
+        PERIOD,
+        envelope,
+    )?)
+}
+
+fn view_for<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let findings = [finding];
+    let source = finding.evidence_source();
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let source_links = [(key, source)];
+    let finding_resources = [FindingResourceBinding::new(finding, key)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "lambda-waste",
+            status: SectionStatus::Partial,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &finding_resources,
+    )?;
+    Ok(builder.finish())
+}
+
+fn observation_for(
+    check: CheckId,
+    key: &ResourceKey,
+    source_evidence_id: &str,
+    complete: bool,
+) -> Result<LambdaTelemetryObservation, Box<dyn Error>> {
+    let window_start_ms = PERIOD
+        .checked_mul(86_400_000)
+        .and_then(|span| OBSERVED_AT_MS.checked_sub(span))
+        .ok_or("telemetry window exceeds the timestamp range")?;
+    let samples = (0..PERIOD)
+        .map(|day| {
+            let day_start_ms = day
+                .checked_mul(86_400_000)
+                .and_then(|offset| window_start_ms.checked_add(offset))
+                .ok_or_else(|| -> Box<dyn Error> {
+                    "telemetry sample day exceeds the timestamp range".into()
+                })?;
+            Ok(LambdaDailyTelemetrySample {
+                day_start_ms,
+                retry_attempts: if check == CheckId::HighRetrySpend && day == 0 {
+                    vec![LambdaRetryAttempt {
+                        invocation_id: "invoke-001".to_owned(),
+                        attempt_number: 2,
+                    }]
+                } else {
+                    Vec::new()
+                },
+                metric_count: if check == CheckId::RecursiveInvocationCost && day == 0 {
+                    Some(1)
+                } else if check == CheckId::RecursiveInvocationCost {
+                    Some(0)
+                } else {
+                    None
+                },
+                invocation_denominator: if check == CheckId::HighRetrySpend {
+                    10_000
+                } else {
+                    0
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let (source, metric) = match check {
+        CheckId::HighRetrySpend => (
+            LambdaTelemetrySource::CorrelatedInvocationRecords,
+            "correlated-invocation-records:RetryAttemptCount",
+        ),
+        CheckId::RecursiveInvocationCost => (
+            LambdaTelemetrySource::CloudWatchMetrics,
+            "cloudwatch:AWS/Lambda:RecursiveInvocationsDropped:Sum",
+        ),
+    };
+    Ok(LambdaTelemetryObservation {
+        source,
+        resource: key.clone(),
+        metric: match check {
+            CheckId::HighRetrySpend => LambdaTelemetryMetric::RetryAttemptCount,
+            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RecursiveInvocationsDropped,
+        },
+        window_start_ms,
+        observed_at_ms: OBSERVED_AT_MS,
+        provenance: inventory_assessment::evidence::meter::SeriesProvenance {
+            source_id: metric.to_owned(),
+            source_evidence_id: source_evidence_id.to_owned(),
+            origin: if check == CheckId::HighRetrySpend {
+                inventory_assessment::evidence::meter::SampleOrigin::Observed
+            } else {
+                inventory_assessment::evidence::meter::SampleOrigin::CloudWatchMetric {
+                    requested_start_ms: i64::try_from(window_start_ms).unwrap_or(0),
+                    requested_at_ms: i64::try_from(OBSERVED_AT_MS).unwrap_or(0),
+                }
+            },
+            metric_unit: inventory_assessment::evidence::meter::MetricUnit::Count,
+            scope: inventory_assessment::evidence::meter::ResourceScope::Known {
+                id: format!(
+                    "{}/{}/{}",
+                    key.account.as_str(),
+                    key.region.as_str(),
+                    key.id.as_str()
+                ),
+            },
+            eligibility: inventory_assessment::evidence::meter::ResourceEligibility::Eligible,
+            completeness: if complete {
+                inventory_assessment::evidence::meter::SourceCompleteness::Complete
+            } else {
+                inventory_assessment::evidence::meter::SourceCompleteness::Partial {
+                    explanation: "partial test input".to_owned(),
+                    evidence_id: source_evidence_id.to_owned(),
+                }
+            },
+        },
+        samples,
+    })
+}
+
+fn finding_for_observation(
+    check: CheckId,
+    key: &ResourceKey,
+    observation: &LambdaTelemetryObservation,
+) -> Result<Finding, Box<dyn Error>> {
+    finding_for(check, key, observation.evidence_reference(check)?)
+}
+
+fn input_for(
+    check: CheckId,
+    key: &ResourceKey,
+    finding: FindingView<'_>,
+) -> Result<LambdaInput, Box<dyn Error>> {
+    Ok(LambdaInput {
+        check,
+        resource: key.clone(),
+        evidence: LambdaEvidence::from_finding(check, finding)?,
+        binding: LambdaBinding::from_finding(finding),
+    })
+}
+
+fn assert_unpriced_result(
+    assessment: &LambdaAssessment,
+    check: CheckId,
+    key: &ResourceKey,
+    expected_evidence: LambdaEvidence,
+    expected: &Classification,
+) -> Result<(), Box<dyn Error>> {
+    let Some(item) = assessment.items().first() else {
+        return Err("assessment has no result".into());
+    };
+    if assessment.items().len() != 1
+        || item.input.check != check
+        || &item.input.resource != key
+        || item.input.evidence != expected_evidence
+        || &item.classification != expected
+        || !assessment.publication().is_empty()
+        || assessment.priced_total_monthly_savings() != 0
+    {
+        return Err("assessment did not preserve the expected unpriced result".into());
+    }
+    Ok(())
+}
+
+fn public_csv(view: &AssessmentView<'_>, inputs: &[LambdaInput]) -> Result<String, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let redaction = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let safe = share_view(view, &redaction)?;
+    Ok(assess_lambda_savings_csv(
+        view,
+        &safe,
+        inputs,
+        LambdaPolicy::default_policy(),
+        LambdaRates::unresolved(),
+    )?)
+}
+
+fn exercise_unobserved_binding_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Error>> {
+    let key = deployed_resource(id)?;
+    let finding = finding_for(check, &key, EvidenceReference::from_bytes([7; 32]))?;
+    let adverse_finding = finding_for(check, &key, EvidenceReference::from_bytes([8; 32]))?;
+    let current_view = view_for(&finding, &key)?;
+    let adverse_view = view_for(&adverse_finding, &key)?;
+    let finding_view = current_view
+        .findings()
+        .next()
+        .ok_or("current finding missing")?;
+    let bound_unobserved = input_for(check, &key, finding_view)?;
+    let adverse = LambdaInput {
+        check,
+        resource: key.clone(),
+        evidence: bound_unobserved.evidence,
+        binding: LambdaBinding::from_finding(
+            adverse_view
+                .findings()
+                .next()
+                .ok_or("adverse finding missing")?,
+        ),
+    };
+    let rates = LambdaRates::unresolved();
+    let expected_missing_observation =
+        Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    let initially_unpriced = assess_lambda_bound(
+        &current_view,
+        std::slice::from_ref(&bound_unobserved),
+        LambdaPolicy::default_policy(),
+        rates,
+    );
+    assert_unpriced_result(
+        &initially_unpriced,
+        check,
+        &key,
+        bound_unobserved.evidence,
+        &expected_missing_observation,
+    )?;
+    let repeated = assess_lambda_bound(
+        &current_view,
+        &[bound_unobserved.clone(), bound_unobserved.clone()],
+        LambdaPolicy::default_policy(),
+        rates,
+    );
+    if repeated != initially_unpriced {
+        return Err("duplicate evidence changed the assessment result".into());
+    }
+    assert_unpriced_result(
+        &repeated,
+        check,
+        &key,
+        bound_unobserved.evidence,
+        &expected_missing_observation,
+    )?;
+    if public_csv(
+        &current_view,
+        &[bound_unobserved.clone(), bound_unobserved.clone()],
+    )? != SAVINGS_CSV_HEADER
+    {
+        return Err("duplicate unobserved evidence produced public CSV rows".into());
+    }
+
+    let rejected = assess_lambda_bound(
+        &current_view,
+        std::slice::from_ref(&adverse),
+        LambdaPolicy::default_policy(),
+        rates,
+    );
+    assert_unpriced_result(
+        &rejected,
+        check,
+        &key,
+        bound_unobserved.evidence,
+        &Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+    )?;
+    if public_csv(&current_view, std::slice::from_ref(&adverse))? != SAVINGS_CSV_HEADER {
+        return Err("invalid binding produced public CSV rows".into());
+    }
+    if public_csv(&current_view, &[bound_unobserved.clone(), adverse.clone()])?
+        != SAVINGS_CSV_HEADER
+    {
+        return Err("adverse binding produced public CSV rows".into());
+    }
+
+    let recovery = assess_lambda_bound(
+        &current_view,
+        std::slice::from_ref(&bound_unobserved),
+        LambdaPolicy::default_policy(),
+        rates,
+    );
+    if recovery != initially_unpriced {
+        return Err("assessment failed to recover after adverse binding".into());
+    }
+    assert_unpriced_result(
+        &recovery,
+        check,
+        &key,
+        bound_unobserved.evidence,
+        &expected_missing_observation,
+    )?;
+    if public_csv(&current_view, std::slice::from_ref(&bound_unobserved))? != SAVINGS_CSV_HEADER {
+        return Err("recovered unobserved evidence produced public CSV rows".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_rate()
+-> Result<(), Box<dyn Error>> {
+    for (check, id) in [
+        (CheckId::HighRetrySpend, "retry-evidence-fn"),
+        (CheckId::RecursiveInvocationCost, "recursion-evidence-fn"),
+    ] {
+        let key = deployed_resource(id)?;
+        let observation = observation_for(check, &key, "records/2026-12", true)?;
+        let finding = finding_for_observation(check, &key, &observation)?;
+        let view = view_for(&finding, &key)?;
+        let finding_view = view.findings().next().ok_or("finding missing")?;
+        let evidence = observation.clone().into_evidence(check, finding_view)?;
+        let input = LambdaInput {
+            check,
+            resource: key.clone(),
+            evidence,
+            binding: LambdaBinding::from_finding(finding_view),
+        };
+        let assessment = assess_lambda_bound(
+            &view,
+            std::slice::from_ref(&input),
+            LambdaPolicy::default_policy(),
+            LambdaRates::unresolved(),
+        );
+        let expected = match check {
+            CheckId::HighRetrySpend => {
+                Classification::NotAssessed(NotAssessedReason::MissingQuantity)
+            }
+            CheckId::RecursiveInvocationCost => {
+                Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
+            }
+        };
+        assert_unpriced_result(&assessment, check, &key, evidence, &expected)?;
+
+        let mut partial = observation.clone();
+        partial.provenance.completeness =
+            inventory_assessment::evidence::meter::SourceCompleteness::Partial {
+                explanation: "incomplete interval".to_owned(),
+                evidence_id: "records/partial".to_owned(),
+            };
+        if partial.clone().into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::IncompleteSamples)
+        {
+            return Err("partial telemetry was accepted".into());
+        }
+        let mut wrong_resource = observation.clone();
+        wrong_resource.resource = deployed_resource("different-fn")?;
+        if wrong_resource.into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::WrongResource)
+        {
+            return Err("mismatched telemetry resource was accepted".into());
+        }
+        let mut stale_window = observation.clone();
+        stale_window.window_start_ms = stale_window.window_start_ms.saturating_add(1);
+        if stale_window.into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::InvalidWindow)
+        {
+            return Err("stale telemetry interval was accepted".into());
+        }
+        let mut incomplete_interval = observation.clone();
+        incomplete_interval.samples.pop();
+        if incomplete_interval.into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::IncompleteSamples)
+        {
+            return Err("truncated telemetry interval was accepted".into());
+        }
+        let mut wrong_source = observation.clone();
+        wrong_source.source = match check {
+            CheckId::HighRetrySpend => LambdaTelemetrySource::CloudWatchMetrics,
+            CheckId::RecursiveInvocationCost => LambdaTelemetrySource::CorrelatedInvocationRecords,
+        };
+        if wrong_source.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongSource)
+        {
+            return Err("mismatched telemetry source was accepted".into());
+        }
+
+        let mut wrong_unit = observation.clone();
+        wrong_unit.provenance.metric_unit =
+            inventory_assessment::evidence::meter::MetricUnit::Milliseconds;
+        if wrong_unit.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongUnit) {
+            return Err("mismatched telemetry unit was accepted".into());
+        }
+
+        if check == CheckId::RecursiveInvocationCost {
+            let mut not_dropped_metric = observation.clone();
+            not_dropped_metric.provenance.source_id =
+                "cloudwatch:AWS/Lambda:RecursiveInvocations:Sum".to_owned();
+            if not_dropped_metric.into_evidence(check, finding_view)
+                != Err(LambdaTelemetryError::MissingProvenance)
+            {
+                return Err(
+                    "recursive invocation metric was accepted as dropped-event evidence".into(),
+                );
+            }
+        }
+        let mut wrong_metric = observation.clone();
+        wrong_metric.metric = match check {
+            CheckId::HighRetrySpend => LambdaTelemetryMetric::RecursiveInvocationsDropped,
+            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RetryAttemptCount,
+        };
+        if wrong_metric.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongMetric)
+        {
+            return Err("mismatched telemetry metric was accepted".into());
+        }
+        let mut wrong_reference = observation.clone();
+        wrong_reference.provenance.source_evidence_id = "records/forged".to_owned();
+        if wrong_reference.into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::MissingProvenance)
+        {
+            return Err("unbound telemetry provenance was accepted".into());
+        }
+        if check == CheckId::HighRetrySpend {
+            let mut first_attempt = observation.clone();
+            let Some(sample) = first_attempt.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            let Some(attempt) = sample.retry_attempts.get_mut(0) else {
+                return Err("retry telemetry attempt is missing".into());
+            };
+            attempt.attempt_number = 1;
+            if first_attempt.into_evidence(check, finding_view)
+                != Err(LambdaTelemetryError::InvalidCounts)
+            {
+                return Err("initial invocation was counted as a retry".into());
+            }
+            let mut missing_denominator = observation.clone();
+            let Some(sample) = missing_denominator.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            sample.invocation_denominator = 0;
+            if missing_denominator.into_evidence(check, finding_view)
+                != Err(LambdaTelemetryError::InvalidCounts)
+            {
+                return Err("retry attempts without a denominator were accepted".into());
+            }
+        }
+        if check == CheckId::HighRetrySpend {
+            let mut wrong_identity = observation.clone();
+            let Some(sample) = wrong_identity.samples.get_mut(0) else {
+                return Err("retry telemetry sample is missing".into());
+            };
+            let Some(attempt) = sample.retry_attempts.get_mut(0) else {
+                return Err("retry telemetry attempt is missing".into());
+            };
+            attempt.invocation_id.clear();
+            if wrong_identity.into_evidence(check, finding_view)
+                != Err(LambdaTelemetryError::InvalidCounts)
+            {
+                return Err("retry without an invocation identity was accepted".into());
+            }
+        }
+        let recovered = observation.into_evidence(check, finding_view)?;
+        if recovered != evidence {
+            return Err("valid telemetry did not recover after rejected observations".into());
+        }
+        let recovered_input = LambdaInput {
+            evidence: recovered,
+            ..input
+        };
+        let recovered_assessment = assess_lambda_bound(
+            &view,
+            std::slice::from_ref(&recovered_input),
+            LambdaPolicy::default_policy(),
+            LambdaRates::unresolved(),
+        );
+        assert_unpriced_result(&recovered_assessment, check, &key, recovered, &expected)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn high_retry_public_consumers_preserve_unobserved_fail_closed_sequence()
+-> Result<(), Box<dyn Error>> {
+    exercise_unobserved_binding_sequence(CheckId::HighRetrySpend, "retry-fn")
+}
+
+#[test]
+fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
+-> Result<(), Box<dyn Error>> {
+    let check = CheckId::RecursiveInvocationCost;
+    let key = deployed_resource("recursive-fn")?;
+    let observation = observation_for(check, &key, "cloudwatch/recursive-dropped/2026-12", true)?;
+    let finding = finding_for_observation(check, &key, &observation)?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("finding missing")?;
+    let evidence = observation.clone().into_evidence(check, finding_view)?;
+    let accepted = LambdaInput {
+        check,
+        resource: key.clone(),
+        evidence,
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let policy = LambdaPolicy::default_policy();
+    let rates = LambdaRates::unresolved();
+    let expected = Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced);
+
+    let valid = assess_lambda_bound(&view, std::slice::from_ref(&accepted), policy, rates);
+    assert_unpriced_result(&valid, check, &key, evidence, &expected)?;
+    if public_csv(&view, std::slice::from_ref(&accepted))? != SAVINGS_CSV_HEADER {
+        return Err("dropped recursion events produced public savings rows".into());
+    }
+
+    let duplicate =
+        assess_lambda_bound(&view, &[accepted.clone(), accepted.clone()], policy, rates);
+    if duplicate != valid {
+        return Err("duplicate recursion evidence changed public assessment".into());
+    }
+    assert_unpriced_result(&duplicate, check, &key, evidence, &expected)?;
+    if public_csv(&view, &[accepted.clone(), accepted.clone()])? != SAVINGS_CSV_HEADER {
+        return Err("duplicate dropped-event evidence produced public savings rows".into());
+    }
+
+    let adverse_finding = finding_for(check, &key, EvidenceReference::from_bytes([9; 32]))?;
+    let adverse_view = view_for(&adverse_finding, &key)?;
+    let adverse = LambdaInput {
+        binding: LambdaBinding::from_finding(
+            adverse_view
+                .findings()
+                .next()
+                .ok_or("adverse finding missing")?,
+        ),
+        ..accepted.clone()
+    };
+    let rejected = assess_lambda_bound(&view, std::slice::from_ref(&adverse), policy, rates);
+    assert_unpriced_result(
+        &rejected,
+        check,
+        &key,
+        evidence,
+        &Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+    )?;
+    if public_csv(&view, std::slice::from_ref(&adverse))? != SAVINGS_CSV_HEADER {
+        return Err("adverse recursion binding produced public savings rows".into());
+    }
+
+    let recovered = assess_lambda_bound(&view, std::slice::from_ref(&accepted), policy, rates);
+    if recovered != valid {
+        return Err("recursive consumer failed to recover after adverse evidence".into());
+    }
+    assert_unpriced_result(&recovered, check, &key, evidence, &expected)?;
+    if public_csv(&view, std::slice::from_ref(&accepted))? != SAVINGS_CSV_HEADER {
+        return Err("recovered dropped-event evidence produced public savings rows".into());
+    }
+    Ok(())
+}
