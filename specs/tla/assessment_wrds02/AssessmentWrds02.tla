@@ -48,6 +48,7 @@ RateAboveThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), 
 ActiveInput == Input("idle-reader", ReaderRes(6, 744, 7, "reader"), Rate)
 ZeroReaderInput == Input("idle-reader", ReaderRes(2, 0, 7, "reader"), Rate)
 ThresholdLookbackReaderInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+ZeroConnectionReaderInput == Input("idle-reader", ReaderRes(0, 744, 7, "reader"), Rate)
 ShortReaderInput == Input("idle-reader", ReaderRes(2, 743, 7, "reader"), Rate)
 ShortProxyInput == Input("unused-proxy", ProxyRes(0, 743, 11), Rate)
 ZeroProxyInput == Input("unused-proxy", ProxyRes(0, 0, 11), Rate)
@@ -76,7 +77,8 @@ ProtectedInput == Input("idle-reader",
     [ReaderRes(2, 744, 7, "reader") EXCEPT !.protection = "deletion"], Rate)
 ForeignInput == Input("idle-reader", ProxyRes(0, 744, 11), Rate)
 AllInputs == {ReaderInput, ProxyInput, ProxySharedDigestInput, BoundaryInput, ActiveInput,
-              ZeroReaderInput, ThresholdLookbackReaderInput, ShortReaderInput, ShortProxyInput, ZeroProxyInput, ReaderRoleFalseInput,
+              ZeroReaderInput, ThresholdLookbackReaderInput, ZeroConnectionReaderInput,
+              ShortReaderInput, ShortProxyInput, ZeroProxyInput, ReaderRoleFalseInput,
               ReaderRoleMissingInput, NoIntervalInput,
               NegativeLookbackInput, NegativeConnectionsInput, NoRateInput,
               NegativeRateInput, ZeroRateInput, RateBelowThresholdInput, RateAtThresholdInput,
@@ -260,7 +262,7 @@ EvidenceTypes ==
          /\ input.check \in Checks
          /\ input.res.kind \in ResourceKinds
          /\ input.res.connections \in {-2, Missing, 0, 2, 5, 6}
-         /\ input.res.lookback \in {-2, Missing, 0, 1, 744}
+         /\ input.res.lookback \in {-2, Missing, 0, 1, 743, 744}
          /\ input.res.protection \in {"none", "deletion"}
          /\ input.res.isReader \in {"reader", "not-reader", "unknown"}
          /\ input.res.digest \in {0, 7, 11}
@@ -269,6 +271,8 @@ EvidenceTypes ==
          /\ input.threshold = Threshold
     /\ ZeroReaderInput.res.lookback = 0
     /\ ZeroProxyInput.res.lookback = 0
+    /\ ZeroConnectionReaderInput.res.connections = 0
+    /\ ZeroConnectionReaderInput.res.lookback = 744
     /\ NoIntervalInput.res.lookback = Missing
     /\ NoRateInput.rate = Missing
     /\ NegativeRateInput.rate < 0
@@ -327,6 +331,7 @@ NotAssessedHasNoSavings ==
     /\ Classify(ReaderRoleMissingInput) = "not-assessed"
     /\ Classify(NoIntervalInput) = "not-assessed"
     /\ Classify(ThresholdLookbackReaderInput) = "priced"
+    /\ Classify(ZeroConnectionReaderInput) = "priced"
     /\ Classify(ShortReaderInput) = "not-assessed"
     /\ Classify(ShortProxyInput) = "not-assessed"
     /\ Classify(NegativeLookbackInput) = "not-assessed"

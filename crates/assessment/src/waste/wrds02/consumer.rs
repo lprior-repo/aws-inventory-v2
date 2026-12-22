@@ -2,7 +2,7 @@
 use vstd::prelude::*;
 
 use super::decision::{
-    CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, classify,
+    CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, ResourceKind, classify,
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView};
