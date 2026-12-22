@@ -1606,7 +1606,7 @@ mod tests {
             index,
             region,
             sku: "S3STANDARD",
-            dimension_code: "S3STANDARDTERM.MONTH",
+            dimension_code: "S3STANDARD.MONTHLY.MONTH",
             dimensions: &[
                 ("regionCode", "us-east-1"),
                 ("servicecode", "AmazonS3"),
@@ -1774,7 +1774,7 @@ mod tests {
                 index: &index,
                 region: &region,
                 sku: "S3STANDARD",
-                dimension_code: "MONTH",
+                dimension_code: "S3STANDARD.MONTHLY.MONTH",
                 dimensions: &[
                     ("regionCode", "us-east-1"),
                     ("servicecode", "AmazonS3"),
