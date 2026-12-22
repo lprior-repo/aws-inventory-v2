@@ -473,8 +473,24 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
 fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     let year_valid = year > 0 && year <= 9999;
     let month_valid = (1..=12).contains(&month);
-    let period = u64::from(year) * 100 + u64::from(month);
-    year_valid && month_valid && period == finding_period
+    let year_value = u64::from(year);
+    let month_value = u64::from(month);
+    let period = year_value
+        .checked_mul(100)
+        .and_then(|base| base.checked_add(month_value));
+    let matches = year_valid && month_valid && period == Some(finding_period);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(year_value as int * 100 + month_value as int < u64::MAX as int);
+        assert(period == Some((year_value as int * 100 + month_value as int) as u64));
+        assert(matches == finding_period_matches_spec(finding_period, year, month)) by (bit_vector)
+            requires
+                year_valid == (year > 0 && year <= 9999),
+                month_valid == (1 <= month <= 12),
+                period == Some((year_value as int * 100 + month_value as int) as u64),
+                year_value as int * 100 + month_value as int < u64::MAX as int;
+    }
+    matches
 }
 
 #[cfg(not(inventory_verus))]

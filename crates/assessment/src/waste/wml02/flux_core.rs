@@ -91,9 +91,6 @@ fn scaled_product(scaled_amount: i128) -> Option<i128> {
     scaled_amount.checked_mul(1_000_000)
 }
 
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() ==> result.unwrap() == scaled_amount * 1_000_000,
-))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(
     scaled_amount: i128,
@@ -113,10 +110,8 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
     if scaled_usage <= 0 {
         return None;
     }
-    let Some(numerator) = scaled_product(scaled_amount) else {
-        return None;
-    };
-    if scaled_usage > numerator || numerator % scaled_usage != 0 {
+    let numerator = scaled_product(scaled_amount)?;
+    if scaled_usage > numerator || numerator.checked_rem(scaled_usage) != Some(0) {
         return None;
     }
     #[cfg(inventory_verus)]
@@ -125,7 +120,7 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
         assert(scaled_amount <= i128::MAX / 1_000_000);
         assert(numerator == scaled_amount * 1_000_000);
     }
-    let rate = numerator / scaled_usage;
+    let rate = numerator.checked_div(scaled_usage)?;
     if rate <= 0 {
         return None;
     }

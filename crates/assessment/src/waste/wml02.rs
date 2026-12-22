@@ -324,10 +324,7 @@ fn quantities_are_invalid(e: MlEvidence) -> bool {
     result == unused_delta_spec(e),
 ))]
 fn unused_delta(e: MlEvidence) -> i128 {
-    match e.committed_spend_usd_micros {
-        Some(spend) => spend,
-        None => 0,
-    }
+    e.committed_spend_usd_micros.unwrap_or_default()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

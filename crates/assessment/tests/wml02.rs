@@ -833,7 +833,9 @@ fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookbac
             evidence_byte,
         );
         assert!(
-            result.is_ok_and(|csv| csv.ends_with(",,USD,monthly,unknown\r\n")),
+            result
+                .as_ref()
+                .is_ok_and(|csv| csv.ends_with(",,USD,monthly,unknown\r\n")),
             "unauthenticated lookback coverage leaves savings unpublished for {check:?}: {result:?}",
         );
     }
