@@ -65,11 +65,11 @@ fn fixture_step<T, E>(result: Result<T, E>, step: &'static str) -> FixtureResult
 where
     E: std::fmt::Display + 'static,
 {
-    result.map_err(|source| {
+    result.map_err(|source| -> Box<dyn std::error::Error> {
         Box::new(FixtureStepError {
             step,
             detail: source.to_string(),
-        }) as Box<dyn std::error::Error>
+        })
     })
 }
 
@@ -124,14 +124,14 @@ impl Fixtures {
             })),
             "encode fixture price index",
         )?;
-        Ok(fixture_step(
+        fixture_step(
             ingest_offer_file(
                 inventory_fleet_core::Partition::Aws,
                 self.region.clone(),
                 &offers,
             ),
             "ingest fixture price index",
-        )?)
+        )
     }
 }
 
@@ -359,7 +359,11 @@ fn with_nat_inventory<T>(
             mode: SweepMode::Full,
             started_at: fixture_step(EpochMillis::new(0), "build sweep start time")?,
             finished_at: fixture_step(EpochMillis::new(1), "build sweep finish time")?,
-            completion: SweepCompletion::Complete,
+            completion: if route_outcome == ScopeOutcome::Complete {
+                SweepCompletion::Complete
+            } else {
+                SweepCompletion::Incomplete
+            },
             sweep_id: fixture_step(
                 ResourceId::parse("network-inventory"),
                 "parse fixture sweep ID",
@@ -2228,11 +2232,14 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         "price independent-ID batch inputs",
     )?;
     ensure_eq(decisions.len(), 2, "one item per subject and ID")?;
-    let (eip_decision, remaining) = decisions
-        .as_slice()
-        .split_first()
-        .ok_or("EIP and NAT decisions were expected")?;
-    let nat_decision = remaining.first().ok_or("NAT decision was expected")?;
+    let eip_decision = decisions
+        .iter()
+        .find(|decision| decision.check() == Some(CheckId::UnassociatedElasticIp))
+        .ok_or("EIP decision was expected")?;
+    let nat_decision = decisions
+        .iter()
+        .find(|decision| decision.check() == Some(CheckId::NatWithoutRouteReferences))
+        .ok_or("NAT decision was expected")?;
     ensure_eq(
         eip_decision.check(),
         Some(CheckId::UnassociatedElasticIp),
@@ -2290,7 +2297,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
                     catalog(),
                     "load catalog for independent-ID report price lookup",
                 )?;
-                Ok(fixture_step(
+                fixture_step(
                     assess_report_batch_with_inventory(
                         &index,
                         &catalog,
@@ -2300,7 +2307,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
                         &safe,
                     ),
                     "resolve prices and bind independent-ID report findings",
-                )?)
+                )
             },
         ),
         "assess independent-ID report with complete route inventory",

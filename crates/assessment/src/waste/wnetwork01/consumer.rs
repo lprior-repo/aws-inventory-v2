@@ -128,6 +128,7 @@ fn map_unpriced(reason: IndexedUnpricedReason) -> UnpricedReason {
         IndexedUnpricedReason::AmbiguousDimension => UnpricedReason::AmbiguousDimension,
         IndexedUnpricedReason::AmbiguousRate => UnpricedReason::AmbiguousRate,
         IndexedUnpricedReason::UnmatchedDimensions => UnpricedReason::UnmatchedDimensions,
+        _ => UnpricedReason::UnrecognizedPriceReason,
     }
 }
 
