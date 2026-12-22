@@ -13,7 +13,7 @@ use crate::evidence::fact::{
 };
 use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, scoped_resource_subject_key,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use crate::prices::{
     p01::Currency,
@@ -457,7 +457,7 @@ fn finding(rule_id: &'static [u8], resource_id: &'static str) -> Finding {
         "AWS::RDS::Proxy"
     };
     let resource = resource(kind, resource_id);
-    let subject = scoped_resource_subject_key(&resource);
+    let subject = resource.id.as_str().as_bytes();
     Finding::new(
         rule_id,
         b"1",
@@ -1109,7 +1109,7 @@ fn report_view<'a>(
     let bindings: Vec<_> = findings
         .iter()
         .zip(resources)
-        .map(|(finding, resource)| FindingResourceBinding::new_scoped(finding, resource))
+        .map(|(finding, resource)| FindingResourceBinding::new(finding, resource))
         .collect();
     let count = u32::try_from(resources.len()).expect("fixture count fits");
     let mut builder = ViewBuilder::new();

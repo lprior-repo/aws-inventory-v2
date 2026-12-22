@@ -6,7 +6,7 @@ use inventory_assessment::evidence::fact::{
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, scoped_resource_subject_key,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
@@ -91,7 +91,7 @@ fn current_view<'a>(
         true,
         SOURCE,
     )];
-    let bindings = [FindingResourceBinding::new_scoped(finding, resource)];
+    let bindings = [FindingResourceBinding::new(finding, resource)];
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
         SectionInput {
@@ -171,11 +171,11 @@ fn scoped_finding_for_resource(
         1000,
         AmountBasis::Gross { usd_micros: 1 },
     )?;
-    let subject = scoped_resource_subject_key(resource);
+    let subject = resource.id.as_str().as_bytes();
     Ok(Finding::new(
         check.finding_rule_id(),
         b"1",
-        &subject,
+        subject,
         SOURCE,
         EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
         1,
@@ -486,8 +486,8 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         ResourceCoverageEvidence::new(&second_resource, Eligibility::Eligible, true, SOURCE),
     ];
     let bindings = [
-        FindingResourceBinding::new_scoped(&first_finding, &first_resource),
-        FindingResourceBinding::new_scoped(&second_finding, &second_resource),
+        FindingResourceBinding::new(&first_finding, &first_resource),
+        FindingResourceBinding::new(&second_finding, &second_resource),
     ];
     let source_links = [(&first_resource, SOURCE), (&second_resource, SOURCE)];
     let mut builder = ViewBuilder::new();
@@ -623,7 +623,7 @@ fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
         Err(BoundaryBindingError::FindingUnavailable)
     );
 
-    let wrong_binding = [FindingResourceBinding::new_scoped(
+    let wrong_binding = [FindingResourceBinding::new(
         &first_finding,
         &second_resource,
     )];

@@ -5,7 +5,7 @@ use super::decision::{
     CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, classify,
 };
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, scoped_resource_subject_key};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]
@@ -458,15 +458,15 @@ fn matching_view_finding<'data>(
     view: &AssessmentView<'data>,
     check: CheckId,
     evidence: RdsEvidence,
+    pricing: RdsPricingRequest<'_>,
 ) -> Result<FindingView<'data>, BoundaryBindingError> {
-    let Some(resource_digest) = evidence.deployed_resource_digest else {
-        return Err(BoundaryBindingError::FindingUnavailable);
-    };
     let mut matched = None;
     for finding in view.findings() {
         if finding.finding().rule_id() == check.finding_rule_id()
-            && finding.finding().subject_key()
-                == scoped_resource_subject_key(finding.resource()).as_slice()
+            && finding.resource().region.as_str() == pricing.region.as_str()
+            && pricing
+                .partition
+                .accepts_region(finding.resource().region.as_str())
             && super::decision::finding_binding_matches(
                 check,
                 evidence,
@@ -492,7 +492,7 @@ pub fn project_row_public<'view, 'data>(
     view: &'view AssessmentView<'data>,
     row: &BoundaryRow<'_>,
 ) -> Result<BoundBoundaryOutcome<'data>, BoundaryBindingError> {
-    let finding = matching_view_finding(view, row.check, row.evidence)?;
+    let finding = matching_view_finding(view, row.check, row.evidence, row.pricing)?;
     Ok(BoundBoundaryOutcome {
         finding,
         outcome: project_row(row),
@@ -560,7 +560,7 @@ pub fn project_batch<'view, 'data>(
             return Err(BatchError::DuplicateBinding);
         }
         seen.push(binding);
-        let finding = matching_view_finding(view, row.check, row.evidence)
+        let finding = matching_view_finding(view, row.check, row.evidence, row.pricing)
             .map_err(|_| BatchError::FindingUnavailable)?;
         outcomes.push(BoundBoundaryOutcome {
             finding,
