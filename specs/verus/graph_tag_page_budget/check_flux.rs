@@ -46,11 +46,13 @@ fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
         } else if let Some(rest) = line.strip_prefix("summary. ") {
             rest
         } else {
-            if line.contains("summary.")
-                || line.contains(" functions processed:")
-                || line.contains(" function processed:")
-                || line.contains("\x1b[1msummary")
-            {
+            let bare_summary = line
+                .split_once(" functions processed:")
+                .or_else(|| line.split_once(" function processed:"))
+                .is_some_and(|(count, _)| {
+                    !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
+                });
+            if bare_summary || line.starts_with("summary.") || line.starts_with("\x1b[1msummary") {
                 return false;
             }
             continue;
@@ -294,6 +296,12 @@ mod tests {
             b"warning: details"
         ));
         assert!(exact_positive_receipt(b"", color.as_bytes()));
+    }
+
+    #[test]
+    fn recovers_after_diagnostics_when_one_receipt_is_present() {
+        let output = format!("warning: cached summary was incomplete\n{}\n", plain());
+        assert!(exact_positive_receipt(output.as_bytes(), b"solver note"));
     }
 
     #[test]
