@@ -418,7 +418,7 @@ pub type SavingsProjectionRow<'a, 'view> = (
     i128,
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SavingsProjectionInput<'a, 'view> {
     check: CheckId,
     finding: FindingView<'view>,

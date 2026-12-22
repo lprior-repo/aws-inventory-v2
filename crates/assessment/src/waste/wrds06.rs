@@ -5,6 +5,8 @@ use vstd::prelude::*;
 mod core;
 pub use core::ClassificationInput;
 #[cfg(inventory_verus)]
+pub use core::classify_values as classify_values_exec;
+#[cfg(inventory_verus)]
 pub use core::{classify as classify_exec, classify_spec as classify_core_spec};
 #[path = "wrds06/flux_core.rs"]
 mod flux_core;
@@ -341,8 +343,31 @@ pub fn previous_generation_delta(
     && v.has_current == rates.current_rate_per_hour.is_some()
     && v.current_rate == rates.current_rate_per_hour.unwrap_or(0)
     && v.threshold == threshold
-}))]
-fn core_classification_input(
+} ))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.check == if check == CheckId::ExtendedSupportPremium { 0u8 } else { 1u8 },
+    result.has_lookback == evidence.lookback_hours.is_some(),
+    result.lookback_hours == evidence.lookback_hours.unwrap_or(0),
+    result.has_running == evidence.observed_running_hours.is_some(),
+    result.running_hours == evidence.observed_running_hours.unwrap_or(0),
+    result.extended == evidence.extended_support_observed,
+    result.generation == match evidence.generation_class {
+        GenerationClass::Current => 0u8,
+        GenerationClass::Previous => 1u8,
+        GenerationClass::Unknown => 2u8,
+    },
+    result.has_base == rates.base_rate_per_hour.is_some(),
+    result.base_rate == rates.base_rate_per_hour.unwrap_or(0),
+    result.has_premium == rates.premium_rate_per_hour.is_some(),
+    result.premium_rate == rates.premium_rate_per_hour.unwrap_or(0),
+    result.has_previous == rates.previous_rate_per_hour.is_some(),
+    result.previous_rate == rates.previous_rate_per_hour.unwrap_or(0),
+    result.has_current == rates.current_rate_per_hour.is_some(),
+    result.current_rate == rates.current_rate_per_hour.unwrap_or(0),
+    result.threshold == threshold,
+))]
+pub fn core_classification_input(
     check: CheckId,
     evidence: RdsEvidence,
     rates: ClassRates,
