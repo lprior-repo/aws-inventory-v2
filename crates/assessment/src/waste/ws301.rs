@@ -1730,11 +1730,11 @@ mod tests {
         );
         assert_eq!(output[0].price, None);
 
-        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-01T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-15T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
         let expired_index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
-        context.at = PriceInstant::parse("2026-12-01T00:00:00Z").unwrap();
+        context.at = PriceInstant::parse("2026-12-10T00:00:00Z").unwrap();
         let input = PolicyInput {
             resource: bucket(),
             partition: Partition::Aws,
