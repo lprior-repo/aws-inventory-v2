@@ -1367,7 +1367,7 @@ mod tests {
     }
     #[test]
     fn bare_foreign_currency_metadata_does_not_create_price_authority() {
-        for (check, mut evidence) in [
+        for (check, evidence) in [
             (CheckId::TemporaryMigrationBackup, migration(45)),
             (CheckId::ExpiredAmiArchive, archive(46)),
         ] {
@@ -1655,16 +1655,22 @@ mod tests {
                 }
             )
         }));
-        assert!(
-            results
-                .iter()
-                .any(|a| matches!(a.expired_ami_archive, Finding::Match { scope_id: 7, .. })),
-        );
-        assert!(
-            results
-                .iter()
-                .any(|a| matches!(a.expired_ami_archive, Finding::Match { scope_id: 8, .. })),
-        );
+        assert!(results.iter().any(|assessment| matches!(
+            assessment.expired_ami_archive,
+            Finding::Unknown {
+                scope_id: Some(7),
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }
+        )));
+        assert!(results.iter().any(|assessment| matches!(
+            assessment.expired_ami_archive,
+            Finding::Unknown {
+                scope_id: Some(8),
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }
+        )));
     }
     #[test]
     fn insufficient_interval_and_age_are_not_eligible_or_zero() {

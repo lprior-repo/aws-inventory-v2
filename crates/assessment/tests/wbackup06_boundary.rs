@@ -96,8 +96,8 @@ fn backup_report_finding_in_region(
             inventory_assessment::evidence::fact::Eligibility::Eligible,
             scope.as_bytes(),
         )?,
-        inventory_assessment::evidence::fact::CoverageClass::Fresh,
-        inventory_assessment::evidence::fact::ReasonCode::None,
+        inventory_assessment::evidence::fact::CoverageClass::NoCoverage,
+        inventory_assessment::evidence::fact::ReasonCode::FieldAbsent,
         1_735_689_600_000,
         0,
         inventory_assessment::evidence::fact::AmountBasis::Absent,
@@ -117,6 +117,37 @@ fn backup_report_finding_in_region(
 
 #[test]
 fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+            if !$condition {
+                return Err(format!("assertion failed: {}", stringify!($condition)).into());
+            }
+        };
+    }
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+            if $left != $right {
+                return Err(format!(
+                    "equality assertion failed: {} == {}",
+                    stringify!($left),
+                    stringify!($right)
+                )
+                .into());
+            }
+        };
+    }
+    macro_rules! assert_ne {
+        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+            if $left == $right {
+                return Err(format!(
+                    "inequality assertion failed: {} != {}",
+                    stringify!($left),
+                    stringify!($right)
+                )
+                .into());
+            }
+        };
+    }
     let view = ViewBuilder::new().finish();
     let safe = safe_report(&view)?;
     for (check, evidence) in [
@@ -377,7 +408,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         builder.add_section_with_finding_resources(
             SectionInput {
                 id: "backup-waste",
-                status: SectionStatus::Complete,
+                status: SectionStatus::Partial,
                 findings: &[&report_finding],
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
@@ -454,7 +485,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             wrong_builder.add_section_with_finding_resources(
                 SectionInput {
                     id: "backup-waste-wrong-resource",
-                    status: SectionStatus::Complete,
+                    status: SectionStatus::Partial,
                     findings: &[&report_finding],
                     eligible_resources: ResourceDenominator::Known {
                         eligible: 1,
@@ -508,7 +539,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         other_builder.add_section_with_finding_resources(
             SectionInput {
                 id: "backup-waste-other-scope",
-                status: SectionStatus::Complete,
+                status: SectionStatus::Partial,
                 findings: &[&other_finding],
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
@@ -978,6 +1009,25 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
 #[test]
 fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
 -> Result<(), Box<dyn Error>> {
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+            if !$condition {
+                return Err(format!("assertion failed: {}", stringify!($condition)).into());
+            }
+        };
+    }
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+            if $left != $right {
+                return Err(format!(
+                    "equality assertion failed: {} == {}",
+                    stringify!($left),
+                    stringify!($right)
+                )
+                .into());
+            }
+        };
+    }
     let view = ViewBuilder::new().finish();
     let safe = safe_report(&view)?;
     for check in CheckId::ALL {
@@ -1046,6 +1096,25 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
 #[test]
 fn ages_one_day_above_each_policy_threshold_remain_eligible_but_unpriced()
 -> Result<(), Box<dyn Error>> {
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+            if !$condition {
+                return Err(format!("assertion failed: {}", stringify!($condition)).into());
+            }
+        };
+    }
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+            if $left != $right {
+                return Err(format!(
+                    "equality assertion failed: {} == {}",
+                    stringify!($left),
+                    stringify!($right)
+                )
+                .into());
+            }
+        };
+    }
     for (check, evidence) in [
         (CheckId::TemporaryMigrationBackup, {
             let mut ev = migration(31);
@@ -1164,7 +1233,7 @@ proptest! {
                 .add_section_with_finding_resources(
                     SectionInput {
                         id: "backup-waste",
-                        status: SectionStatus::Complete,
+                        status: SectionStatus::Partial,
                         findings: &[&report_finding],
                         eligible_resources: ResourceDenominator::Known {
                             eligible: 1,
