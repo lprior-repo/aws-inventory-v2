@@ -417,11 +417,17 @@ pub fn before_minimum(minimum_days: i64, stored_days: i64) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(minimum_days: i64, stored_days: i64{0 <= stored_days && stored_days < minimum_days}) -> i64[minimum_days - stored_days]))]
 pub fn shortfall_days(minimum_days: i64, stored_days: i64) -> i64 {
-    minimum_days
-        .checked_sub(stored_days)
-        .expect("stored days are bounded by the minimum")
+    #[cfg(flux)]
+    {
+        minimum_days - stored_days
+    }
+    #[cfg(not(flux))]
+    {
+        minimum_days.saturating_sub(stored_days)
+    }
 }
 
 #[cfg(not(inventory_verus))]

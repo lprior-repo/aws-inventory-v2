@@ -812,7 +812,7 @@ mod tests {
                 result: Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence),
             })
         ));
-        let one = assess_batch(core::slice::from_ref(&item), [Some(rate()); 5], currency())?;
+        let one = assess_batch(std::slice::from_ref(&item), [Some(rate()); 5], currency())?;
         assert!(matches!(
             one.first().map(|item| item.result),
             Some(Assessment::Cost(CostComponent {
@@ -874,12 +874,12 @@ mod tests {
                     continue;
                 };
                 *rate_slot = Some(indexed_rate);
-                let Ok(batch) = assess_batch(core::slice::from_ref(&item), rates, currency()) else {
+                let Ok(batch) = assess_batch(std::slice::from_ref(&item), rates, currency()) else {
                     return Err(proptest::test_runner::TestCaseError::fail(
                         "one bounded evidence item fits the public batch limit",
                     ));
                 };
-                let Ok(report) = assess_report(core::slice::from_ref(&item), &price_index, deleted_at, currency()) else {
+                let Ok(report) = assess_report(std::slice::from_ref(&item), &price_index, deleted_at, currency()) else {
                     return Err(proptest::test_runner::TestCaseError::fail(
                         "one bounded evidence item fits the public report limit",
                     ));

@@ -30,7 +30,6 @@ exec fn witness_standard_ia_cost() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     reveal(ws308::shortfall_days_spec);
     let storage_match = evidence.storage_kind.matches_check(CheckId::StandardIaEarlyDelete);
     assert(storage_match);
@@ -244,7 +243,6 @@ exec fn witness_missing_scope_unknown() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NotAssessed(ws308::DecisionReason::MissingDependencyScope));
 }
 
@@ -269,7 +267,6 @@ exec fn witness_active_counterexample_no_match() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NoMatch);
 }
 
@@ -342,7 +339,6 @@ exec fn witness_lookback_boundary_is_inclusive() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == ws308::classify_spec(CheckId::StandardIaEarlyDelete, evidence));
     assert(result == Decision::Eligible(
         Eligibility {
@@ -376,7 +372,6 @@ exec fn witness_exact_minimum_is_not_eligible() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NoMatch);
 }
 
@@ -401,7 +396,6 @@ exec fn witness_missing_delete_observation_is_unknown() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NotAssessed(ws308::DecisionReason::MissingDeleteObservation));
 }
 
@@ -451,7 +445,6 @@ exec fn witness_empty_subject_is_unknown() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NotAssessed(ws308::DecisionReason::MissingSubject));
 }
 
@@ -476,7 +469,6 @@ exec fn witness_missing_evidence_reference_is_unknown() {
     reveal(ws308::storage_matches_spec);
     reveal(ws308::observation_present_spec);
     reveal(ws308::minimum_days_spec);
-    reveal(ws308::before_minimum_spec);
     assert(result == Decision::NotAssessed(ws308::DecisionReason::MissingEvidenceReference));
 }
 
