@@ -193,7 +193,7 @@ fn dynamodb_binding(
         stable_id,
         evidence_reference,
         period,
-        index_identity: None,
+        index_identity: evidence.index_identity,
     }
 }
 
@@ -238,29 +238,6 @@ mod consumer {
             AmountBasis::Gross { usd_micros: 1 },
             input.binding.evidence_reference,
             input.binding.period,
-        )
-    }
-
-    pub(super) fn stale_dynamodb_finding_for_input(
-        input: &DynamoDbInput,
-    ) -> Result<Finding, FactError> {
-        let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope)?,
-            CoverageClass::Stale,
-            ReasonCode::StaleWindow,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
-        Finding::new(
-            input.check.as_str().as_bytes(),
-            b"1",
-            input.binding.resource.id.as_str().as_bytes(),
-            input.binding.source.as_bytes(),
-            input.binding.evidence_reference,
-            input.binding.period,
-            envelope,
         )
     }
 
@@ -409,9 +386,83 @@ mod consumer {
         use crate::prices::p02::ingest_offer_file;
         use inventory_fleet_core::Partition;
 
-        let offer = format!(
-            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBREAD":{{"sku":"DDBREAD","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}},"DDBWRITE":{{"sku":"DDBWRITE","productFamily":"Database","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned write capacity"}}}}}},"terms":{{"OnDemand":{{"DDBREAD":{{"DDBREAD.TERM":{{"sku":"DDBREAD","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBREAD.TERM.DDBREADDIM":{{"rateCode":"DDBREAD.TERM.DDBREADDIM","description":"DynamoDB read capacity hour","unit":"ReadCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{read_price}"}}}}}}}},"DDBWRITE":{{"DDBWRITE.TERM":{{"sku":"DDBWRITE","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBWRITE.TERM.DDBWRITEDIM":{{"rateCode":"DDBWRITE.TERM.DDBWRITEDIM","description":"DynamoDB write capacity hour","unit":"WriteCapacityUnit-Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"{write_price}"}}}}}}}}}}}}}}}}}}"#
+        let mut read_price_per_unit = serde_json::Map::new();
+        read_price_per_unit.insert(
+            currency.to_owned(),
+            serde_json::Value::String(read_price.to_owned()),
         );
+        let mut write_price_per_unit = serde_json::Map::new();
+        write_price_per_unit.insert(
+            currency.to_owned(),
+            serde_json::Value::String(write_price.to_owned()),
+        );
+        let offer = serde_json::json!({
+            "formatVersion": "v1.0",
+            "publicationDate": "2024-12-01T00:00:00Z",
+            "products": {
+                "DDBREAD": {
+                    "sku": "DDBREAD",
+                    "productFamily": "Database",
+                    "attributes": {
+                        "servicecode": "AmazonDynamoDB",
+                        "regionCode": "us-east-1",
+                        "group": "Provisioned read capacity"
+                    }
+                },
+                "DDBWRITE": {
+                    "sku": "DDBWRITE",
+                    "productFamily": "Database",
+                    "attributes": {
+                        "servicecode": "AmazonDynamoDB",
+                        "regionCode": "us-east-1",
+                        "group": "Provisioned write capacity"
+                    }
+                }
+            },
+            "terms": {
+                "OnDemand": {
+                    "DDBREAD": {
+                        "DDBREAD.TERM": {
+                            "sku": "DDBREAD",
+                            "offerTermCode": "TERM",
+                            "effectiveDate": effective_date,
+                            "termAttributes": {},
+                            "priceDimensions": {
+                                "DDBREAD.TERM.DDBREADDIM": {
+                                    "rateCode": "DDBREAD.TERM.DDBREADDIM",
+                                    "description": "DynamoDB read capacity hour",
+                                    "unit": "ReadCapacityUnit-Hrs",
+                                    "beginRange": "0",
+                                    "endRange": "Inf",
+                                    "appliesTo": [],
+                                    "pricePerUnit": read_price_per_unit
+                                }
+                            }
+                        }
+                    },
+                    "DDBWRITE": {
+                        "DDBWRITE.TERM": {
+                            "sku": "DDBWRITE",
+                            "offerTermCode": "TERM",
+                            "effectiveDate": effective_date,
+                            "termAttributes": {},
+                            "priceDimensions": {
+                                "DDBWRITE.TERM.DDBWRITEDIM": {
+                                    "rateCode": "DDBWRITE.TERM.DDBWRITEDIM",
+                                    "description": "DynamoDB write capacity hour",
+                                    "unit": "WriteCapacityUnit-Hrs",
+                                    "beginRange": "0",
+                                    "endRange": "Inf",
+                                    "appliesTo": [],
+                                    "pricePerUnit": write_price_per_unit
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let offer = offer.to_string();
         let index = ingest_offer_file(
             Partition::Aws,
             finding.resource().region.clone(),
@@ -1176,7 +1227,10 @@ mod consumer {
 
 #[test]
 fn positive_table_and_index_isolate_their_ids() {
-    let policy = DynamoDbPolicy::default_policy();
+    let policy = DynamoDbPolicy {
+        savings_threshold: 0,
+        ..DynamoDbPolicy::default_policy()
+    };
     let rates = DynamoDbRates::resolved(1);
     let table = table_ev(true, 10, 45);
     assert_eq!(
@@ -1523,6 +1577,12 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
         classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
     );
+    let mut evidence = index_ev(true, 0, 200, 45);
+    evidence.lookback_hours = Some(335);
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
     let mut evidence = table_ev(true, 100, 45);
     evidence.observed_read_units = Some(5);
     assert_eq!(
@@ -1550,7 +1610,12 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
     let mut evidence = table_ev(true, 100, 45);
     evidence.read_capacity_unit_hours = Some(i128::MAX);
     assert_eq!(
-        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        classify(
+            CheckId::IdleProvisionedTable,
+            evidence,
+            policy,
+            DynamoDbRates::resolved(2),
+        ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
     let policy = DynamoDbPolicy {
@@ -1570,7 +1635,10 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
 
 #[test]
 fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
-    let policy = DynamoDbPolicy::default_policy();
+    let policy = DynamoDbPolicy {
+        savings_threshold: 0,
+        ..DynamoDbPolicy::default_policy()
+    };
     let rates = DynamoDbRates::resolved(1);
 
     for (quantity, expected) in [
@@ -1631,6 +1699,25 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
             monthly_savings: 200
         }
     );
+
+    let mut short_lookback = valid.clone();
+    short_lookback.evidence.lookback_hours = Some(335);
+    short_lookback.binding = dynamodb_binding(
+        CheckId::UnusedSecondaryIndex,
+        "AWS::DynamoDB::Table",
+        "tb-0indexrecovery",
+        "cur://dynamodb",
+        20,
+        &mut short_lookback.evidence,
+    );
+    let short_lookback = assess_authoritative(&request(vec![short_lookback], rates));
+    assert_eq!(short_lookback.items().len(), 1);
+    assert_eq!(
+        at(short_lookback.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    assert!(short_lookback.publication().is_empty());
+    assert_eq!(short_lookback.priced_total_monthly_savings(), 0);
 
     let mut rejected = valid.clone();
     rejected.evidence.table_read_units = None;

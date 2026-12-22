@@ -75,14 +75,36 @@ fn idle_table_rejects_lookback_one_hour_short() -> bool {
     decision::idle_table_candidate_admitted(true, true, true, true, 335, 336, 0, 0)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn idle_table_negative_observed_reads_reach_later_public_validation() -> bool {
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn idle_table_rejects_negative_observed_reads() -> bool {
     decision::idle_table_candidate_admitted(true, true, true, true, 336, 336, -1, 0)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn idle_table_rejects_negative_threshold() -> bool {
     decision::idle_table_candidate_admitted(true, true, true, true, 336, 336, 0, -1)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn idle_table_rejects_negative_observed_reads_through_classifier() -> bool {
+    decision::classify(
+        CheckId::IdleProvisionedTable,
+        DynamoDbEvidence {
+            resource_kind: ResourceKind::Table,
+            billing_mode: BillingMode::ProvisionedOnly,
+            observations_available: true,
+            lookback_hours: Some(-1),
+            observed_read_units: Some(0),
+            table_read_units: None,
+            age_days: 45,
+            read_capacity_unit_hours: Some(100),
+            write_capacity_unit_hours: None,
+            index_identity: None,
+            deployed_resource_digest: Some([1; 32]),
+        },
+        DynamoDbPolicy::default_policy(),
+        DynamoDbRates::unpriced(),
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -105,8 +127,8 @@ fn unused_index_rejects_lookback_one_hour_short() -> bool {
     decision::unused_index_candidate_admitted(true, true, true, true, true, 335, 336, 0, 1, 0)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn unused_index_negative_index_reads_reach_later_public_validation() -> bool {
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn unused_index_rejects_negative_index_reads() -> bool {
     decision::unused_index_candidate_admitted(true, true, true, true, true, 336, 336, -1, 1, 0)
 }
 
@@ -115,7 +137,7 @@ fn unused_index_rejects_inactive_parent_table() -> bool {
     decision::unused_index_candidate_admitted(true, true, true, true, true, 336, 336, 0, 0, 0)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn unused_index_negative_table_reads_reach_later_public_validation() -> bool {
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn unused_index_rejects_negative_table_reads() -> bool {
     decision::unused_index_candidate_admitted(true, true, true, true, true, 336, 336, 0, -1, 0)
 }

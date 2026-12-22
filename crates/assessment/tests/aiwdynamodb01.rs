@@ -835,7 +835,8 @@ fn public_boundaries_duplicates_and_counterexamples_do_not_publish_savings()
     ensure_eq!(duplicate_outcome.csv.matches("123456789012").count(), 1);
 
     let mut index_active = make_input(CheckId::UnusedSecondaryIndex, "ix-active", 100)?;
-    index_active.evidence.table_read_units = Some(0);
+    index_active.evidence.observed_read_units = Some(1);
+    index_active.evidence.table_read_units = Some(1);
     rebind(&mut index_active)?;
     let index_outcome = assess_public(vec![index_active])?;
     ensure_eq!(
