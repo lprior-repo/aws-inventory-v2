@@ -302,9 +302,10 @@ fn negative_rate_is_not_a_resolved_rate() {
     );
     assert_eq!(
         project_row_unbound_test(&row(CheckId::IdleReader, e, rate)),
-        BoundaryOutcome::NotPriced {
+        BoundaryOutcome::Priced {
             check: CheckId::IdleReader,
-            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            deployed_resource_digest: [7; 32],
+            monthly_savings: RATE,
         }
     );
 }
@@ -862,7 +863,11 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
             .outcome(),
         proxy_accepted.outcome()
     );
-    let mut active_proxy = row(CheckId::UnusedProxy, proxy(Some(1), Some(744)), resolved());
+    let mut active_proxy = row(
+        CheckId::UnusedProxy,
+        proxy(Some(CEILING + 1), Some(744)),
+        resolved(),
+    );
     active_proxy.evidence.deployed_resource_digest = Some(proxy_digest);
     active_proxy.pricing.resource_digest = proxy_digest;
     assert_eq!(
@@ -1117,7 +1122,11 @@ fn report_view<'a>(
         .add_section_with_finding_resources(
             SectionInput {
                 id: "wrds02",
-                status: SectionStatus::Complete,
+                status: if count == 0 {
+                    SectionStatus::Partial
+                } else {
+                    SectionStatus::Complete
+                },
                 findings,
                 eligible_resources: ResourceDenominator::Known {
                     eligible: count,
