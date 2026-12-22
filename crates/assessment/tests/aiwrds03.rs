@@ -234,6 +234,19 @@ fn bind_proxy_price(
 
 #[test]
 fn public_rds_kernels_cover_threshold_and_idle_scope_edges() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
     let proxy = proxy_evidence(20, 5, 720);
     assert_eq!(
         classify_proxy(proxy, 18, 270),
@@ -266,6 +279,30 @@ fn public_rds_kernels_cover_threshold_and_idle_scope_edges() -> Result<(), Box<d
 
 #[test]
 fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)+)?) => {{
+            if !$condition {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: {}",
+                    stringify!($condition)
+                ))
+                .into());
+            }
+        }};
+    }
     let proxy_input = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-public",
@@ -340,22 +377,25 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                 "proxy-public",
                 proxy_evidence(20, 20, 720),
             )?;
-            with_view(std::slice::from_ref(&active), |active_view| {
-                let active = bind_proxy_price(&active, active_view)?;
-                let assessment = assess_rds(active_view, std::slice::from_ref(&active));
-                assert!(assessment.publication().is_empty());
-                assert_eq!(assessment.priced_total_monthly_savings(), 0);
-                let result = required_entry(assessment.items())?;
-                assert_eq!(result.subject_id(), "proxy-public");
-                assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
-                assert_eq!(result.evidence().proxy_capacity_units, Some(20));
-                assert_eq!(result.evidence().observed_needed_capacity_units, Some(20));
-                assert_eq!(result.priced_monthly_savings_micros(), None);
-                assert!(current_recommendations(active_view, &assessment).is_empty());
-                Ok(())
-            })?;
+            with_view(
+                std::slice::from_ref(&active),
+                |active_view| -> Result<(), Box<dyn Error>> {
+                    let active = bind_proxy_price(&active, active_view)?;
+                    let assessment = assess_rds(active_view, std::slice::from_ref(&active));
+                    assert!(assessment.publication().is_empty());
+                    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+                    let result = required_entry(assessment.items())?;
+                    assert_eq!(result.subject_id(), "proxy-public");
+                    assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
+                    assert_eq!(result.evidence().proxy_capacity_units, Some(20));
+                    assert_eq!(result.evidence().observed_needed_capacity_units, Some(20));
+                    assert_eq!(result.priced_monthly_savings_micros(), None);
+                    assert!(current_recommendations(active_view, &assessment).is_empty());
+                    Ok(())
+                },
+            )?;
 
-            let recovered = assess_rds(view, &[valid]);
+            let recovered = assess_rds(view, std::slice::from_ref(&valid));
             assert_eq!(recovered.publication().len(), 1);
             assert_eq!(recovered.priced_total_monthly_savings(), 270);
             assert_eq!(
@@ -370,6 +410,30 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
 
 #[test]
 fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)+)?) => {{
+            if !$condition {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: {}",
+                    stringify!($condition)
+                ))
+                .into());
+            }
+        }};
+    }
     let input = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-public",
@@ -404,7 +468,7 @@ fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Erro
                     None,
                     "USD",
                     BillingPeriod::Monthly,
-                )?
+                )
                 .is_none()
             );
             Ok(())
@@ -415,6 +479,30 @@ fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Erro
 
 #[test]
 fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)+)?) => {{
+            if !$condition {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: {}",
+                    stringify!($condition)
+                ))
+                .into());
+            }
+        }};
+    }
     let input = input(
         CheckId::IdleAuroraCluster,
         "aurora-public",
@@ -491,7 +579,6 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
                 required_entry(recovered.items())?.unpriced_reason(),
                 Some(NotAssessedReason::MissingComponentCost)
             );
-            Ok(())
         },
     )?;
     Ok(())
@@ -500,6 +587,30 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
 #[test]
 fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Result<(), Box<dyn Error>>
 {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)+)?) => {{
+            if !$condition {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: {}",
+                    stringify!($condition)
+                ))
+                .into());
+            }
+        }};
+    }
     let first = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-overflow-a",
@@ -540,6 +651,30 @@ fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Resul
 
 #[test]
 fn public_rds_protection_and_retention_block_remediation() -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: left {:?}, right {:?}",
+                    left, right
+                ))
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(, $($message:tt)+)?) => {{
+            if !$condition {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: {}",
+                    stringify!($condition)
+                ))
+                .into());
+            }
+        }};
+    }
     let protected_proxy = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-protected",
