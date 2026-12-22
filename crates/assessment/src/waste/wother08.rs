@@ -236,12 +236,23 @@ pub fn policy_retained() -> PolicyRow {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (!protected)))]
 #[cfg_attr(flux, flux::sig(fn(protected: bool[@is_protected]) -> bool[!is_protected]))]
 const fn cleanup_allowed(protected: bool) -> bool {
-    !protected
+    #[cfg(inventory_verus)]
+    {
+        !protected
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::cleanup_is_allowed(protected)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    #[cfg(inventory_verus)]
+    let reaches_threshold = cost > 0 && cost >= threshold;
+    #[cfg(not(inventory_verus))]
+    let reaches_threshold = flux_core::savings_reaches_threshold(cost, threshold);
+    if reaches_threshold {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -396,58 +407,63 @@ pub struct Assessment<'a> {
 const MAX_PRICE_AGE_DAYS: i64 = 31;
 
 #[cfg(not(inventory_verus))]
-fn ordinal_day(date: crate::prices::p01::PriceDate) -> i64 {
-    let mut year = i64::from(date.year());
+fn ordinal_day(date: crate::prices::p01::PriceDate) -> Option<i64> {
+    let year = i64::from(date.year()).checked_sub(i64::from(date.month() <= 2))?;
     let month = i64::from(date.month());
     let day = i64::from(date.day());
-    year -= i64::from(month <= 2);
     let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let adjusted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era
+    let year_of_era = year.checked_sub(era.checked_mul(400)?)?;
+    let adjusted_month = month.checked_add(if month > 2 { -3 } else { 9 })?;
+    let day_of_year = 153i64
+        .checked_mul(adjusted_month)?
+        .checked_add(2)?
+        .checked_div(5)?
+        .checked_add(day)?
+        .checked_sub(1)?;
+    let day_of_era = year_of_era
+        .checked_mul(365)?
+        .checked_add(year_of_era / 4)?
+        .checked_sub(year_of_era / 100)?
+        .checked_add(day_of_year)?;
+    era.checked_mul(146_097)?.checked_add(day_of_era)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == (
-    start_month >= 1 && start_month <= 12
-    && end_month >= 1 && end_month <= 12
-    && start_day == 1 && end_day == 1
-    && start_second == 0 && end_second == 0
-    && if start_month < 12 {
-        end_year == start_year && end_month == start_month + 1
+    start.1 >= 1 && start.1 <= 12
+    && end.1 >= 1 && end.1 <= 12
+    && start.2 == 1 && end.2 == 1
+    && start.3 == 0 && end.3 == 0
+    && if start.1 < 12 {
+        end.0 == start.0 && end.1 == start.1 + 1
     } else {
-        start_month == 12 && end_month == 1
-            && end_year > start_year && end_year - start_year == 1
+        start.1 == 12 && end.1 == 1
+            && end.0 > start.0 && end.0 - start.0 == 1
     }
 )))]
 pub(crate) fn monthly_interval_bounds_valid(
-    start_year: u32,
-    start_month: u32,
-    start_day: u32,
-    start_second: u32,
-    end_year: u32,
-    end_month: u32,
-    end_day: u32,
-    end_second: u32,
+    start: (u32, u32, u32, u32),
+    end: (u32, u32, u32, u32),
 ) -> bool {
-    start_month >= 1
-        && start_month <= 12
-        && end_month >= 1
-        && end_month <= 12
-        && start_day == 1
-        && end_day == 1
-        && start_second == 0
-        && end_second == 0
-        && if start_month < 12 {
-            end_year == start_year && end_month == start_month + 1
-        } else {
-            start_month == 12
-                && end_month == 1
-                && end_year > start_year
-                && end_year - start_year == 1
-        }
+    #[cfg(inventory_verus)]
+    let consecutive = if start.1 < 12 {
+        end.0 == start.0 && end.1 == start.1 + 1
+    } else {
+        start.1 == 12 && end.1 == 1 && end.0 > start.0 && end.0 - start.0 == 1
+    };
+    #[cfg(not(inventory_verus))]
+    let consecutive = if start.1 < 12 {
+        end.0 == start.0 && start.1.checked_add(1) == Some(end.1)
+    } else {
+        start.1 == 12 && end.1 == 1 && end.0 > start.0 && end.0.checked_sub(start.0) == Some(1)
+    };
+    (1..=12).contains(&start.1)
+        && (1..=12).contains(&end.1)
+        && start.2 == 1
+        && end.2 == 1
+        && start.3 == 0
+        && end.3 == 0
+        && consecutive
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -462,13 +478,32 @@ pub(crate) fn monthly_interval_end_not_after_assessment(
     assessment_day: i128,
     assessment_second: i128,
 ) -> bool {
-    end_day < assessment_day || (end_day == assessment_day && end_second <= assessment_second)
+    #[cfg(inventory_verus)]
+    {
+        end_day < assessment_day || (end_day == assessment_day && end_second <= assessment_second)
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::interval_end_not_after_assessment(
+            end_day,
+            end_second,
+            assessment_day,
+            assessment_second,
+        )
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (age_days >= lookback_days)))]
 const fn age_reaches_lookback(age_days: i128, lookback_days: i128) -> bool {
-    age_days >= lookback_days
+    #[cfg(inventory_verus)]
+    {
+        age_days >= lookback_days
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::age_reaches_lookback(age_days, lookback_days)
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -479,14 +514,18 @@ fn is_calendar_month(
     let start_date = start.date();
     let end_date = end.date();
     monthly_interval_bounds_valid(
-        u32::from(start_date.year()),
-        u32::from(start_date.month()),
-        u32::from(start_date.day()),
-        start.second_of_day(),
-        u32::from(end_date.year()),
-        u32::from(end_date.month()),
-        u32::from(end_date.day()),
-        end.second_of_day(),
+        (
+            u32::from(start_date.year()),
+            u32::from(start_date.month()),
+            u32::from(start_date.day()),
+            start.second_of_day(),
+        ),
+        (
+            u32::from(end_date.year()),
+            u32::from(end_date.month()),
+            u32::from(end_date.day()),
+            end.second_of_day(),
+        ),
     )
 }
 
@@ -554,10 +593,18 @@ pub(crate) fn price_amount_to_monthly_cents(amount: i128) -> Result<i128, NotAss
     if amount < 0 {
         return Err(NotAssessedReason::InvalidQuote);
     }
-    if amount % 100_000_000i128 != 0 {
+    #[cfg(inventory_verus)]
+    let exact_cents = amount >= 0 && amount % 100_000_000 == 0;
+    #[cfg(not(inventory_verus))]
+    let exact_cents = flux_core::scaled_amount_is_exact_cents(amount);
+    if !exact_cents {
         return Err(NotAssessedReason::FractionalCentQuote);
     }
-    Ok(amount / 100_000_000i128)
+    #[cfg(inventory_verus)]
+    let cents = amount / 100_000_000;
+    #[cfg(not(inventory_verus))]
+    let cents = flux_core::scaled_amount_to_cents(amount);
+    Ok(cents)
 }
 
 #[cfg(not(inventory_verus))]
@@ -591,9 +638,13 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     if quote.currency != Currency::USD {
         return Err(NotAssessedReason::WrongCurrency);
     }
-    let quote_age =
-        ordinal_day(quote.assessment_at.date()) - ordinal_day(quote.index.source_date());
-    if quote_age < 0 || quote_age > MAX_PRICE_AGE_DAYS {
+    let Some(quote_age) = ordinal_day(quote.assessment_at.date())
+        .zip(ordinal_day(quote.index.source_date()))
+        .and_then(|(assessment, source)| assessment.checked_sub(source))
+    else {
+        return Err(NotAssessedReason::StaleQuote);
+    };
+    if !(0..=MAX_PRICE_AGE_DAYS).contains(&quote_age) {
         return Err(NotAssessedReason::StaleQuote);
     }
     let Some(monthly_usage) = quote.monthly_usage else {
@@ -603,9 +654,11 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     let assessment_date = quote.assessment_at.date();
     if !is_calendar_month(monthly_usage.start, monthly_usage.end)
         || !monthly_interval_end_not_after_assessment(
-            i128::from(ordinal_day(interval_end_date)),
+            i128::from(
+                ordinal_day(interval_end_date).ok_or(NotAssessedReason::InvalidUsagePeriod)?,
+            ),
             i128::from(monthly_usage.end.second_of_day()),
-            i128::from(ordinal_day(assessment_date)),
+            i128::from(ordinal_day(assessment_date).ok_or(NotAssessedReason::InvalidUsagePeriod)?),
             i128::from(quote.assessment_at.second_of_day()),
         )
     {
@@ -660,8 +713,13 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
         })?;
     let source_date = priced.source().source_date();
     let quoted_date = quote.assessment_at.date();
-    let age = ordinal_day(quoted_date) - ordinal_day(source_date);
-    if age < 0 || age > MAX_PRICE_AGE_DAYS {
+    let Some(age) = ordinal_day(quoted_date)
+        .zip(ordinal_day(source_date))
+        .and_then(|(quoted, source)| quoted.checked_sub(source))
+    else {
+        return Err(NotAssessedReason::StaleQuote);
+    };
+    if !(0..=MAX_PRICE_AGE_DAYS).contains(&age) {
         return Err(NotAssessedReason::StaleQuote);
     }
     if priced.priced().amount().currency() != quote.currency {
@@ -689,7 +747,8 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
             }
             let conflicting = records
                 .iter()
-                .skip(index + 1)
+                .skip(index)
+                .skip(1)
                 .filter(|record| record.subject == first.subject)
                 .any(|record| {
                     record.stack_id != first.stack_id

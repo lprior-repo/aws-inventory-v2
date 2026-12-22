@@ -9,25 +9,13 @@ verus! {
 
 fn witness_quote_helpers() {
     let month_boundary = wother08::monthly_interval_bounds_valid(
-        2026u32,
-        11u32,
-        1u32,
-        0u32,
-        2026u32,
-        12u32,
-        1u32,
-        0u32,
+        (2026u32, 11u32, 1u32, 0u32),
+        (2026u32, 12u32, 1u32, 0u32),
     );
     assert(month_boundary);
     let invalid_month = wother08::monthly_interval_bounds_valid(
-        2026u32,
-        11u32,
-        2u32,
-        0u32,
-        2026u32,
-        12u32,
-        1u32,
-        0u32,
+        (2026u32, 11u32, 2u32, 0u32),
+        (2026u32, 12u32, 1u32, 0u32),
     );
     assert(!invalid_month);
     let interval_end_equal = wother08::monthly_interval_end_not_after_assessment(

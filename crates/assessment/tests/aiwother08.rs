@@ -2,7 +2,7 @@ use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit, UsageQuan
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::waste::wother08::{
     Assessment, CheckId, Classification, Environment, MonthlyUsage, NotAssessedReason, PolicyRow,
-    Record, StackEvidence, StackPriceEvidence, StackState, assess, assess_table,
+    Record, StackEvidence, StackPriceEvidence, StackState, assess,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -184,7 +184,7 @@ fn quote_for<'a>(
     }
 }
 
-fn consume(records: &[Record<'_>]) -> Vec<Assessment> {
+fn consume<'a>(records: &'a [Record<'a>]) -> Vec<Assessment<'a>> {
     assess(records)
 }
 
@@ -236,9 +236,10 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
         Classification::NotAssessed(NotAssessedReason::MissingUsageInterval),
     );
 
-    let valid = quote(&index, &region, Currency::USD)
-        .monthly_usage
-        .fixture("fixture usage is supplied");
+    let valid = match quote(&index, &region, Currency::USD).monthly_usage {
+        Some(usage) => usage,
+        None => panic!("fixture usage is supplied"),
+    };
     let mut assessment_at_interval_end = quote(&index, &region, Currency::USD);
     assessment_at_interval_end.assessment_at = PriceInstant::parse("2026-12-01T00:00:00Z")
         .fixture("assessment instant equals the usage interval end");
@@ -861,7 +862,7 @@ fn public_cleanup_threshold_boundaries_and_duplicate_evidence_are_exact() {
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
-        rng_seed: RngSeed::Fixed(0xA1_0B_08),
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_0B_08),
         ..ProptestConfig::default()
     })]
 
