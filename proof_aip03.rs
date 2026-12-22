@@ -13,10 +13,10 @@ verus! {
     }
 
     fn production_boundary_tick_is_preserved() {
-        let below = production_tier_numeric::tier_quantity(15_000_000_000, 0, Some(9_000_000_000));
+        let below = production_tier_numeric::tier_quantity(15_000_000_000, 0, Some(9_000_000_000i128));
         let above = production_tier_numeric::tier_quantity(15_000_000_000, 9_000_000_000, None);
         assert(below == Some(9_000_000_000i128));
-        assert(above == Some(6_000_000_000));
+        assert(above == Some(6_000_000_000i128));
     }
 
     fn production_fractional_weighting_preserves_remainder() {
@@ -54,14 +54,14 @@ verus! {
         let first_result = production_tier_numeric::weighted_amount(10_000_000, lower);
         let second_result = production_tier_numeric::weighted_amount(5_000_000, upper);
         assert(first_result == Some((1_000_000_000i128, 0i128)));
-        assert(second_result == Some((250_000_000, 0)));
+        assert(second_result == Some((250_000_000i128, 0i128)));
         let first = match first_result { Some(value) => value, None => return };
         let second = match second_result { Some(value) => value, None => return };
         let amount = production_tier_numeric::checked_total(first.0, second.0);
         assert(lower + upper == quantity);
-        assert(first == (1_000_000_000, 0));
-        assert(second == (250_000_000, 0));
-        assert(amount == Some(1_250_000_000));
+        assert(first == (1_000_000_000i128, 0i128));
+        assert(second == (250_000_000i128, 0i128));
+        assert(amount == Some(1_250_000_000i128));
     }
 }
 
@@ -75,8 +75,8 @@ fn main() {
 
 #[cfg(not(inventory_verus))]
 fn main() -> std::process::ExitCode {
-    let bounds_valid = production_tier_numeric::tier_bounds_valid(0, Some(10));
-    let invalid_bounds_rejected = !production_tier_numeric::tier_bounds_valid(5, Some(5));
+    let bounds_valid = production_tier_numeric::tier_bounds_valid(0, Some(10i128));
+    let invalid_bounds_rejected = !production_tier_numeric::tier_bounds_valid(5, Some(5i128));
     let production_quantity = 1_500_000_000_000;
     let production_boundary = 1_000_000_000_000;
     let tier = production_tier_numeric::tier_quantity(
@@ -95,8 +95,8 @@ fn main() -> std::process::ExitCode {
         (Some(first), Some(second))
             if bounds_valid
                 && invalid_bounds_rejected
-                && values == (500_000_000_000, 1_000_000_000_000)
-                && production_tier_numeric::checked_total(first.0, second.0) == Some(1_250_000_000) =>
+                && values == (500_000_000_000i128, 1_000_000_000_000i128)
+                && production_tier_numeric::checked_total(first.0, second.0) == Some(1_250_000_000i128) =>
         {
             std::process::ExitCode::SUCCESS
         }
