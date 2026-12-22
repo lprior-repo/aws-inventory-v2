@@ -225,19 +225,22 @@ fn view_for<'a>(
     };
     let mut builder = ViewBuilder::new();
     let bindings = [FindingResourceBinding::new(finding, key)];
-    builder.add_section_with_finding_resources(SectionInput {
-        id: "balancing",
-        status,
-        findings: &[finding],
-        eligible_resources,
-        default_resources,
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &[(key, source)],
-        scope_explanations: &[],
-        observed_at_ms: finding.envelope().observed_at_ms(),
-    }, &bindings)?;
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "balancing",
+            status,
+            findings: &[finding],
+            eligible_resources,
+            default_resources,
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, source)],
+            scope_explanations: &[],
+            observed_at_ms: finding.envelope().observed_at_ms(),
+        },
+        &bindings,
+    )?;
     Ok(builder.finish())
 }
 
@@ -283,19 +286,22 @@ fn view_for_many<'a>(
             0 => "balancing-first",
             _ => "balancing-second",
         };
-        builder.add_section_with_finding_resources(SectionInput {
-            id,
-            status: SectionStatus::Partial,
-            findings: std::slice::from_ref(finding),
-            eligible_resources,
-            default_resources,
-            resource_coverage: &coverage,
-            expected_scopes: ScopeDenominator::Known { expected: 0 },
-            scope_outcomes: &[],
-            source_links: &source_links,
-            scope_explanations: &[],
-            observed_at_ms: finding.envelope().observed_at_ms(),
-        }, &binding)?;
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id,
+                status: SectionStatus::Partial,
+                findings: std::slice::from_ref(finding),
+                eligible_resources,
+                default_resources,
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: finding.envelope().observed_at_ms(),
+            },
+            &binding,
+        )?;
     }
     Ok(builder.finish())
 }
@@ -348,7 +354,6 @@ proptest! {
             (CheckId::ZeroConnections, BalancerKind::Network, Signal::NewFlows),
         ] {
             let mut log = BalancingLog::new();
-            let mut oracle_current = None;
             for (step, event) in events.iter().enumerate() {
                 let step_offset = u64::try_from(step)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -368,23 +373,17 @@ proptest! {
                 let actual = record(&mut log, input(check, observed, reference, &key), &price)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 match event {
-                    0 => {
-                        prop_assert_eq!(actual.classification.priced_micros(), Some(4_200_000));
-                        oracle_current = Some((true, true));
-                    }
-                    1 => {
-                        prop_assert_eq!(actual.classification, Classification::NotMatched);
-                        oracle_current = Some((true, false));
-                    }
-                    2 => {
-                        prop_assert_eq!(actual.classification, Classification::Unknown(UnknownReason::MissingInterval));
-                        oracle_current = Some((false, false));
-                    }
-                    _ => {
-                        prop_assert_eq!(actual.classification, Classification::Excluded(Exclusion::Retention));
-                        oracle_current = Some((false, true));
-                    }
+                    0 => prop_assert_eq!(actual.classification.priced_micros(), Some(4_200_000)),
+                    1 => prop_assert_eq!(actual.classification, Classification::NotMatched),
+                    2 => prop_assert_eq!(actual.classification, Classification::Unknown(UnknownReason::MissingInterval)),
+                    _ => prop_assert_eq!(actual.classification, Classification::Excluded(Exclusion::Retention)),
                 }
+                let oracle_current = match event {
+                    0 => (true, true),
+                    1 => (true, false),
+                    2 => (false, false),
+                    _ => (false, true),
+                };
 
                 let report = if let Some(finding) = log.entries().first() {
                     let view = view_for(finding, &key)
@@ -401,24 +400,20 @@ proptest! {
                         .map_err(|error| TestCaseError::fail(error.to_string()))?
                 };
                 match oracle_current {
-                    Some((true, true)) => {
+                    (true, true) => {
                         prop_assert_eq!(log.len(), 1);
                         prop_assert_eq!(report, format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n"));
                     }
-                    Some((false, false)) => {
+                    (false, false) => {
                         prop_assert_eq!(log.len(), 1);
                         prop_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
                         prop_assert!(!report.contains(",4.2,"));
                     }
-                    Some((true, false)) => {
+                    (true, false) => {
                         prop_assert!(log.is_empty());
                         prop_assert_eq!(report, SAVINGS_CSV_HEADER);
                     }
-                    Some((false, true)) => {
-                        prop_assert!(log.is_empty());
-                        prop_assert_eq!(report, SAVINGS_CSV_HEADER);
-                    }
-                    None => {
+                    (false, true) => {
                         prop_assert!(log.is_empty());
                         prop_assert_eq!(report, SAVINGS_CSV_HEADER);
                     }
@@ -774,6 +769,40 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         );
     }
     assert_eq!(log.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<dyn Error>> {
+    let fixtures = Fixtures::new()?;
+    let key = fixtures.resource(KIND)?;
+    let index = fixtures.index()?;
+    let components = all_specs();
+    let resources = [NetworkingResource {
+        component: support::NetworkingComponent::LoadBalancer,
+        hours: hours("168")?,
+        shared_address: None,
+    }];
+    let evidence = support::evidence(
+        &key,
+        &resources,
+        &components,
+        None,
+        None,
+        fixtures.instant(),
+    );
+    let fixed = support::resolve_networking_price(&index, evidence)?;
+    let charge = support::charge_for(&fixed, support::NetworkingComponent::LoadBalancer)?;
+    match charge {
+        support::ComponentCharge::Priced(charge) => {
+            assert_eq!(charge.amount(), Money::new(42_000_000_000, Currency::USD));
+            assert_eq!(charge.amount().currency(), Currency::USD);
+        }
+        support::ComponentCharge::Unpriced { .. } => {
+            return Err("known LoadBalancer rate was not priced".into());
+        }
+    }
+    assert!(matches!(fixed.variable(), VariableTraffic::Unknown));
     Ok(())
 }
 
@@ -1772,50 +1801,35 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
     assert_ne!(key, other_key);
     let index = fixtures.index()?;
     let price = resolved_price(&fixtures, &key, &index, false)?;
-    assert!(matches!(
-        resolved_price(&fixtures, &other_key, &index, false),
-        Err(BalanceError::NetworkingCost(
-            NetworkingCostError::UnsupportedResourceKind
-        ))
-    ));
-    let observed = observation(BalancerKind::Application, Signal::Requests);
-    let mut log = BalancingLog::new();
-    record(&mut log, input(CheckId::ZeroRequests, observed, 42, &key), &price)?;
-    let finding = log.entries().first().ok_or("missing finding")?;
-    let view = view_for(finding, &key)?;
-    assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
-    Ok(())
-}
-
-#[test]
-fn unsupported_kind_cannot_resolve_a_substitute_load_balancer_price() -> Result<(), Box<dyn Error>> {
-    let fixtures = Fixtures::new()?;
-    let key = fixtures.resource(KIND)?;
-    let unsupported = ResourceKey {
-        kind: inventory_core::inventory::Kind::parse("AWS::ElasticLoadBalancing::LoadBalancer")?,
-        ..key
-    };
-    let index = fixtures.index()?;
     let components = all_specs();
     let resources = [NetworkingResource {
         component: support::NetworkingComponent::LoadBalancer,
         hours: hours("168")?,
         shared_address: None,
     }];
-    let evidence = NetworkingEvidence {
-        resource: &unsupported,
-        resources: &resources,
-        components: &components,
-        bytes_spec: None,
-        variable_bytes: None,
-        ownership: AddressOwnership::Unattested,
-        at: fixtures.instant(),
-    };
+    let evidence = support::evidence(
+        &other_key,
+        &resources,
+        &components,
+        None,
+        None,
+        fixtures.instant(),
+    );
     assert!(matches!(
-        BalancingPrice::resolve(&index, &unsupported, evidence),
+        BalancingPrice::resolve(&index, &other_key, evidence),
         Err(BalanceError::NetworkingCost(
             NetworkingCostError::UnsupportedResourceKind
         ))
     ));
+    let observed = observation(BalancerKind::Application, Signal::Requests);
+    let mut log = BalancingLog::new();
+    record(
+        &mut log,
+        input(CheckId::ZeroRequests, observed, 42, &key),
+        &price,
+    )?;
+    let finding = log.entries().first().ok_or("missing finding")?;
+    let view = view_for(finding, &key)?;
+    assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
     Ok(())
 }

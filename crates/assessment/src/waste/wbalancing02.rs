@@ -1061,7 +1061,9 @@ mod public {
             AmountBasis::Gross { usd_micros } => {
                 let expected_source = match check {
                     CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),
-                    CheckId::ZeroConnections => b"aws.cloudwatch.count.verified.new-flows".as_slice(),
+                    CheckId::ZeroConnections => {
+                        b"aws.cloudwatch.count.verified.new-flows".as_slice()
+                    }
                 };
                 if finding.finding().evidence_source() != expected_source {
                     return Err(BalanceError::EvidenceBindingMismatch);
