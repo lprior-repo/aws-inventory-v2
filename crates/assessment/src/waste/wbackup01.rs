@@ -1912,6 +1912,12 @@ pub fn savings_recommendation_current_only<'data>(
     currency: &'data str,
     period: BillingPeriod,
 ) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'data>, ProjectionRejection> {
+    if matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+    ) {
+        return Err(ProjectionRejection::NotAWasteFinding);
+    }
     let mut identity_matched = false;
     let mut expected_kind_matched = false;
     let mut provenance_matched = None;

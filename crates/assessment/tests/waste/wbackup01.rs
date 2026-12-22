@@ -753,11 +753,11 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
                 "USD",
                 BillingPeriod::Monthly,
             ),
-            Err(ProjectionRejection::EvidenceProvenanceMismatch),
+            Err(ProjectionRejection::NotAWasteFinding),
         );
-        fallible_assert!(
-            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,)
-                .is_ok_and(|recommendations| recommendations.is_empty())
+        fallible_assert_eq!(
+            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,),
+            Ok(Vec::new()),
         );
     }
     Ok(())
