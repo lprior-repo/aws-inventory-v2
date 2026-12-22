@@ -496,38 +496,9 @@ fn current_finding(
             );
         }
     };
-    let mut scope = Vec::new();
-    let resource_kind = match item.check {
-        CheckId::ExtendedSupportPremium => "AWS::EKS::Cluster",
-        CheckId::IdleFargateProfile => "AWS::EKS::FargateProfile",
-    };
-    let scope_len = 4usize
-        .checked_add(account.len())
-        .and_then(|length| {
-            1usize
-                .checked_add(REGION.len())
-                .and_then(|part| length.checked_add(part))
-        })
-        .and_then(|length| {
-            1usize
-                .checked_add(resource_kind.len())
-                .and_then(|part| length.checked_add(part))
-        })
-        .and_then(|length| {
-            1usize
-                .checked_add(resource_id.len())
-                .and_then(|part| length.checked_add(part))
-        })
-        .ok_or("finding scope length overflow")?;
-    scope.try_reserve_exact(scope_len)?;
-    scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(account.as_bytes());
-    scope.push(b'/');
-    scope.extend_from_slice(REGION.as_bytes());
-    scope.push(b'/');
-    scope.extend_from_slice(resource_kind.as_bytes());
-    scope.push(b'/');
-    scope.extend_from_slice(resource_id.as_bytes());
+    let mut scope = [0; 16];
+    scope[..4].copy_from_slice(b"aws/");
+    scope[4..].copy_from_slice(&item.identity.account_id);
     let context = if coverage_class == CoverageClass::Partial {
         EvidenceContext::unknown_scope(Eligibility::Eligible)
     } else {
@@ -768,7 +739,7 @@ fn profile_observation_at_idle_days(account_id: [u8; 12], idle_days: i128) -> Ob
             region: REGION.to_owned(),
             resource_id: format!(
                 "arn:aws:eks:{REGION}:{}:fargateprofile/production-cluster/profile-a/0d5e4b10-1234-5678-9abc-def012345678",
-                std::str::from_utf8(&account_id).expect("account id is UTF-8")
+                String::from_utf8_lossy(&account_id)
             ),
         },
         evidence: ContainerEvidence {
@@ -1067,9 +1038,10 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             observation: observation.clone(),
             finding: view.findings().next().ok_or("hygiene finding missing")?,
         };
+        let duplicate_bounds = [bound.clone(), bound];
         let projection = assess_to_report(
             &view,
-            &[bound.clone(), bound.clone()],
+            &duplicate_bounds,
             &index,
             queries.extended_support_query(at),
         )?;
@@ -1384,7 +1356,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     let queries = QueryFixture::new()?;
     let control = assess_to_report(
         &view,
-        &[bound.clone()],
+        std::slice::from_ref(&bound),
         &index,
         queries.extended_support_query(at),
     )?;
@@ -1408,15 +1380,15 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     ));
     let mut wrong_currency_bridge = queries.extended_support_query(at);
     wrong_currency_bridge.currency = Currency::EUR;
-    ensure!(
+    ensure!(matches!(
         assess_to_report(
             &view,
             std::slice::from_ref(&bound),
             &index,
             wrong_currency_bridge
-        )
-        .is_err()
-    );
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::InvalidPriceQuery)
+    ));
 
     let stale_query = queries.extended_support_query(PriceInstant::parse("2026-02-28T23:59:59Z")?);
     ensure!(matches!(
@@ -1427,15 +1399,12 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     let wrong_period_finding = Finding::new(
         item.check.as_str().as_bytes(),
         b"1-123456789012",
-        b"1",
+        item.identity.resource_id.as_bytes(),
         SOURCE,
         EvidenceReference::from_bytes(*index.source_sha256()),
         202602,
         Envelope::new(
-            EvidenceContext::known(
-                Eligibility::Eligible,
-                b"aws/123456789012/us-east-1/AWS::EKS::Cluster/1",
-            )?,
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             CoverageClass::Fresh,
             ReasonCode::None,
             OBSERVED_AT_MS,
@@ -1470,13 +1439,17 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         indexed_rates(&foreign_index, at)?.extended_support_premium_usd_scaled_per_hour,
         Some(5_000_000_000)
     );
-    let foreign = current_finding(item, &foreign_index)?.0;
+    let (foreign, _) = current_finding(item, &foreign_index)?;
+    ensure_ne!(
+        foreign.selected_provenance().evidence_reference(),
+        EvidenceReference::from_bytes(*index.source_sha256())
+    );
     let foreign_view = current_view(&foreign, &key)?;
     let foreign_finding = foreign_view
         .findings()
         .next()
         .ok_or("foreign finding missing")?;
-    ensure!(
+    ensure!(matches!(
         assess_to_report(
             &foreign_view,
             &[BoundObservation {
@@ -1485,9 +1458,9 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
             }],
             &index,
             queries.extended_support_query(at),
-        )
-        .is_err()
-    );
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
     Ok(())
 }
 
@@ -1508,18 +1481,13 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     ensure!(report.items.is_empty());
     ensure_eq!(report.total_savings, 0);
 
-    let key = ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse("AWS::EKS::FargateProfile")?,
-        id: ResourceId::parse("2")?,
-    };
     let valid_profile = profile_observation(*b"123456789012");
     let valid_item = assess_checked(std::slice::from_ref(&valid_profile))?;
     let valid_report_item = valid_item
         .items
         .first()
         .ok_or("valid assessment item missing")?;
+    let key = resource_key(valid_report_item)?;
     let (finding, _) = current_finding(valid_report_item, &index)?;
     let view = current_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
@@ -1673,11 +1641,11 @@ fn report_boundary_preserves_same_numeric_id_across_accounts() -> Result<(), Box
     let (second_finding, _) = current_finding(second_item, &index)?;
     ensure_ne!(first_finding.stable_id(), second_finding.stable_id());
     for item in &report.items {
-        let account = std::str::from_utf8(&item.identity.account_id)?;
+        let account = String::from_utf8_lossy(&item.identity.account_id);
         let (finding, _) = current_finding(item, &index)?;
         ensure_eq!(finding.rule_version(), format!("1-{account}").as_bytes());
         let key = resource_key(item)?;
-        ensure_eq!(key.account.as_str(), account);
+        ensure_eq!(key.account.as_str(), &*account);
         ensure_eq!(
             current_csv(item, &index)?,
             format!("{SAVINGS_CSV_HEADER}{account},100.00,USD,monthly,known\r\n")
@@ -1699,7 +1667,29 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
         .ok_or("historical assessment item missing")?;
     let key = resource_key(item)?;
     let (finding, amount) = current_finding(item, &index)?;
-    let view = historical_view(&finding, &key)?;
+    let mut historical_scope = [0; 16];
+    historical_scope[..4].copy_from_slice(b"aws/");
+    historical_scope[4..].copy_from_slice(&item.identity.account_id);
+    let historical_envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &historical_scope)?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross {
+            usd_micros: 200_000_000,
+        },
+    )?;
+    let historical_finding = Finding::new(
+        item.check.as_str().as_bytes(),
+        finding.rule_version(),
+        finding.subject_key(),
+        SOURCE,
+        EvidenceReference::from_bytes(*index.source_sha256()),
+        202602,
+        historical_envelope,
+    )?;
+    let view = historical_view(&historical_finding, &key)?;
     let safe = safe_report(&view, true)?;
     ensure_eq!(amount.as_deref(), Some("100.00"));
     let historical_finding = view

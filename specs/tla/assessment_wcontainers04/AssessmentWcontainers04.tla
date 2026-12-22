@@ -74,8 +74,8 @@ InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 
                                "123456789012", 1) EXCEPT !.currencyValid = FALSE]
 InvalidTierInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                            "123456789012", 1) EXCEPT !.tierValid = FALSE]
-FractionalRateInput == Input("extended-support-premium", ClusterEvid(45, 200, 0),
-                             PriceIndex(HalfDollarRate), "123456789012", 1)
+FractionalRateInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), PriceIndex(HalfDollarRate),
+                            "123456789012", 1)
 MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
@@ -306,12 +306,6 @@ FractionalPriceIsKnownAndPriced ==
     /\ PricedSavings(FractionalRateInput) = Delta(FractionalRateInput)
     /\ Delta(FractionalRateInput) = Threshold
     /\ Rate(FractionalRateInput) = HalfDollarRate
-
-NotReachedPremiumFraction == ~PremiumFractionWitness
-
-
-
-
 
 PriceMisalignedRatesNeverEarnSavings ==
     /\ ~InvalidUnitInput.unitValid

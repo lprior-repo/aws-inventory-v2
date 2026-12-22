@@ -107,12 +107,19 @@ impl ContainerPolicy {
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default_policy() -> Self {
         Self {
-            extended_support_flag_threshold_usd_scaled: 100 * USD_SCALE,
+            extended_support_flag_threshold_usd_scaled: 100 * USD_SCALE_VERUS,
             idle_lookback_days: 30,
         }
     }
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub const USD_SCALE_VERUS: i128 = 10_000_000_000;
+}
+#[cfg(not(inventory_verus))]
+pub const USD_SCALE_VERUS: i128 = 10_000_000_000;
+#[cfg(not(inventory_verus))]
 pub const USD_SCALE: i128 = 10_000_000_000;
 pub const USD_CENT: i128 = 100_000_000;
 pub const USD_MICRO: i128 = 10_000;
@@ -1718,31 +1725,55 @@ mod tests {
         let observations = [
             Observation {
                 check: CheckId::ExtendedSupportPremium,
+                identity: ContainerResourceIdentity {
+                    account_id: *b"123456789012",
+                    region: "us-east-1".to_owned(),
+                    resource_id: "production-cluster".to_owned(),
+                },
                 evidence: cluster(1, Some(45), Some(100)),
                 policy: policy(),
                 rates: rates(),
             },
             Observation {
                 check: CheckId::ExtendedSupportPremium,
+                identity: ContainerResourceIdentity {
+                    account_id: *b"123456789012",
+                    region: "us-east-1".to_owned(),
+                    resource_id: "production-cluster".to_owned(),
+                },
                 evidence: cluster(1, Some(45), Some(100)),
                 policy: policy(),
                 rates: rates(),
             },
             Observation {
                 check: CheckId::IdleFargateProfile,
-                evidence: cluster(1, Some(45), Some(100)),
+                identity: ContainerResourceIdentity {
+                    account_id: *b"123456789012",
+                    region: "us-east-1".to_owned(),
+                    resource_id: "arn:aws:eks:us-east-1:123456789012:fargateprofile/production-cluster/profile-a/2d5e4b10-1234-5678-9abc-def012345678".to_owned(),
+                },
+                evidence: ContainerEvidence {
+                    running_tasks: Some(1),
+                    ..profile(3, Some(200), Some(0))
+                },
                 policy: policy(),
                 rates: rates(),
             },
             Observation {
                 check: CheckId::IdleFargateProfile,
+                identity: ContainerResourceIdentity {
+                    account_id: *b"123456789012",
+                    region: "us-east-1".to_owned(),
+                    resource_id: "arn:aws:eks:us-east-1:123456789012:fargateprofile/production-cluster/profile-a/1d5e4b10-1234-5678-9abc-def012345678".to_owned(),
+                },
                 evidence: profile(2, Some(200), Some(0)),
                 policy: policy(),
                 rates: rates(),
             },
         ];
-        let mut cross_account = observations[0];
+        let mut cross_account = observations[0].clone();
         cross_account.evidence.account_id = *b"210987654321";
+        cross_account.identity.account_id = *b"210987654321";
         let observations = [
             observations[0],
             observations[1],
@@ -1753,14 +1784,14 @@ mod tests {
         let report = assess(&observations).expect("assess");
         assert_eq!(report.items.len(), 3);
         assert_eq!(report.total_savings, 400);
-        assert_eq!(report.items[0].account_id, *b"123456789012");
-        assert_eq!(report.items[2].account_id, *b"210987654321");
+        assert_eq!(report.items[0].identity.account_id, *b"123456789012");
+        assert_eq!(report.items[2].identity.account_id, *b"210987654321");
         assert_eq!(report.items[0].evidence.extended_support_hours, Some(100));
         assert_eq!(report.items[0].check, CheckId::ExtendedSupportPremium);
-        assert_eq!(report.items[0].subject_id, 1);
+        assert_eq!(report.items[0].evidence.subject_id, 1);
         assert_eq!(report.items[0].identity.resource_id, "production-cluster");
         assert_eq!(report.items[1].check, CheckId::IdleFargateProfile);
-        assert_eq!(report.items[1].subject_id, 2);
+        assert_eq!(report.items[1].evidence.subject_id, 2);
         assert!(
             report.items[1]
                 .identity
@@ -1773,6 +1804,11 @@ mod tests {
     fn rejected_case_after_valid_case_has_no_stale_publication() {
         let valid = Observation {
             check: CheckId::ExtendedSupportPremium,
+            identity: ContainerResourceIdentity {
+                account_id: *b"123456789012",
+                region: "us-east-1".to_owned(),
+                resource_id: "production-cluster".to_owned(),
+            },
             evidence: cluster(1, Some(45), Some(100)),
             policy: policy(),
             rates: rates(),
@@ -1782,6 +1818,7 @@ mod tests {
 
         let missing = Observation {
             check: CheckId::ExtendedSupportPremium,
+            identity: valid.identity.clone(),
             evidence: cluster(1, Some(45), None),
             policy: policy(),
             rates: rates(),
