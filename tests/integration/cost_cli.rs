@@ -334,6 +334,27 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
 }
 
 #[tokio::test]
+async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
+    // Found by the cost_part fuzz target: parquet 60.2 asserts on a negative
+    // column chunk offset instead of returning an error.
+    let dir = ExportDir::new()?;
+    std::fs::write(
+        dir.data("bad.snappy.parquet"),
+        include_bytes!("cost_cli/negative-chunk-offset.parquet"),
+    )?;
+    dir.manifest(&[ExportDir::uri("bad.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+    let output = binary(&dir, &[]).output()?;
+    check_eq!(output.status.code(), Some(1));
+    check!(output.stdout.is_empty(), "a refusal wrote to stdout");
+    check!(
+        String::from_utf8(output.stderr)?.contains("cost refused (unreadable_part)"),
+        "unreadable_part refusal"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_empty_listed_part_contributes_nothing() -> Result {
     let dir = ExportDir::new()?;
     write_part(&dir.data("a.snappy.parquet"), &[], Variant::Documented)?;
@@ -514,4 +535,22 @@ async fn the_binary_matches_bill_lines_against_one_inventory_snapshot() -> Resul
     .await;
     drop_database(&admin_url, &name).await?;
     outcome
+}
+
+/// Writes seed parts for the `cost_part` fuzz target into
+/// `$COST_FUZZ_SEED_DIR` (run with `--ignored`).
+#[test]
+#[ignore = "writes fuzz seeds when COST_FUZZ_SEED_DIR is set"]
+fn write_fuzz_seeds() -> Result {
+    let dir = std::path::PathBuf::from(std::env::var("COST_FUZZ_SEED_DIR")?);
+    std::fs::create_dir_all(&dir)?;
+    let mut credit = usage(ACCOUNT_B, -0.000_000_000_17);
+    credit.kind = "Credit";
+    credit.region = None;
+    let rows = [usage(ACCOUNT_A, 2.0), credit];
+    write_part(&dir.join("documented.parquet"), &rows, Variant::Documented)?;
+    write_part(&dir.join("micros.parquet"), &rows, Variant::Micros)?;
+    write_part(&dir.join("no-optional.parquet"), &rows[..1], Variant::NoOptional)?;
+    write_part(&dir.join("string-cost.parquet"), &rows[..1], Variant::StringCost)?;
+    Ok(())
 }

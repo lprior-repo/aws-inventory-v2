@@ -184,6 +184,29 @@ pub fn read_part<R: ChunkReader + 'static>(
     period: &str,
     count: &mut usize,
 ) -> Result<Vec<OwnedRow>, Refusal> {
+    // The Parquet crate asserts on some corrupt metadata (for example a
+    // negative column chunk offset) instead of returning an error. Such a
+    // part is unreadable: refuse it rather than abort without a reason.
+    let mut read = *count;
+    let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        read_part_rows(source, file_id, period, &mut read)
+    }))
+    .unwrap_or_else(|_| {
+        Err(refuse(
+            Reason::UnreadablePart,
+            format!("{file_id}: the Parquet reader rejected the file"),
+        ))
+    })?;
+    *count = read;
+    Ok(rows)
+}
+
+fn read_part_rows<R: ChunkReader + 'static>(
+    source: R,
+    file_id: &str,
+    period: &str,
+    count: &mut usize,
+) -> Result<Vec<OwnedRow>, Refusal> {
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
         SerializedFileReader::new(source).map_err(|error| unreadable(error.to_string()))?;
