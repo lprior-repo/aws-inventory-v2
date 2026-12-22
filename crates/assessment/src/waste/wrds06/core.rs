@@ -106,7 +106,7 @@ pub open spec fn classify_spec(
         (10, 0)
     } else if lookback.is_none() {
         (13, 0)
-    } else if lookback == Some(0) {
+    } else if lookback == Some(0i128) {
         (14, 0)
     } else if match (running, lookback) {
         (Some(hours), Some(window)) => hours > window,

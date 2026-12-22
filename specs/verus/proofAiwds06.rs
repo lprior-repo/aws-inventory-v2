@@ -92,7 +92,7 @@ fn witness_extended_support_kernel_priced()
     assert(input.base_rate == 240);
     assert(input.premium_rate == 60);
     let actual = wrds06::classify_values_exec(input);
-    assert(actual == (0, 43200));
+    assert(actual == (0u8, 43200i128));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
         monthly_savings: 43200,
     });
@@ -140,7 +140,7 @@ fn witness_previous_generation_kernel_priced()
     assert(input.previous_rate == 300);
     assert(input.current_rate == 120);
     let actual = wrds06::classify_values_exec(input);
-    assert(actual == (0, 129600));
+    assert(actual == (0u8, 129600i128));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
         monthly_savings: 129600,
     });
@@ -171,7 +171,7 @@ fn witness_missing_premium_not_assessed()
             Some(300),
             Some(120),
             100,
-        ) == (16, 0),
+        ) == (16u8, 0i128),
 {
     let check = CheckId::ExtendedSupportPremium;
     let evidence = RdsEvidence {
@@ -189,7 +189,7 @@ fn witness_missing_premium_not_assessed()
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_premium == false);
     let result = wrds06::classify_values_exec(input);
-    assert(result == (16, 0));
+    assert(result == (16u8, 0i128));
 }
 
 pub open spec fn evidence_without_lookback(running: i128) -> RdsEvidence {
@@ -204,8 +204,8 @@ pub open spec fn evidence_without_lookback(running: i128) -> RdsEvidence {
 fn witness_missing_lookback_not_assessed()
     ensures
         classify_core_spec(1, None, Some(720), false, 1, None, None, Some(300), Some(120), 100) == (
-            13,
-            0,
+            13u8,
+            0i128,
         ),
 {
     let check = CheckId::PreviousGenerationDelta;
@@ -243,7 +243,7 @@ pub open spec fn evidence_full(
 
 fn witness_zero_lookback_not_assessed_before_rates()
     ensures
-        classify_core_spec(1, Some(0), Some(0), false, 1, None, None, None, None, 100) == (14, 0),
+        classify_core_spec(1, Some(0), Some(0), false, 1, None, None, None, None, 100) == (14u8, 0i128),
 {
     let check = CheckId::PreviousGenerationDelta;
     let evidence = RdsEvidence {
@@ -277,7 +277,7 @@ fn witness_missing_running_hours_not_assessed()
             Some(300),
             Some(120),
             100,
-        ) == (12, 0),
+        ) == (12u8, 0i128),
 {
     let check = CheckId::ExtendedSupportPremium;
     let evidence = RdsEvidence {
@@ -311,7 +311,7 @@ fn witness_current_generation_not_eligible()
             Some(300),
             Some(120),
             100,
-        ) == (2, 0),
+        ) == (2u8, 0i128),
         classify_core_spec(
             1,
             Some(720),
@@ -374,7 +374,7 @@ fn witness_without_window_not_eligible()
             Some(300),
             Some(120),
             100,
-        ) == (2, 0),
+        ) == (2u8, 0i128),
 {
     let input = wrds06::core_classification_input(
         CheckId::ExtendedSupportPremium,
@@ -440,7 +440,7 @@ fn witness_interval_exceeded_invalid()
             Some(300),
             Some(120),
             100,
-        ) == (14, 0),
+        ) == (14u8, 0i128),
 {
     let input = wrds06::core_classification_input(
         CheckId::ExtendedSupportPremium,
@@ -475,7 +475,7 @@ fn witness_negative_rate_invalid()
             Some(300),
             Some(120),
             100,
-        ) == (11, 0),
+        ) == (11u8, 0i128),
 {
     let rates = ClassRates {
         base_rate_per_hour: Some(240),
@@ -500,7 +500,7 @@ fn witness_negative_rate_invalid()
 
 fn witness_core_missing_untrusted_usage_is_unpriced()
     ensures
-        classify_core_spec(0, None, Some(720), false, 0, None, None, None, None, 100) == (13, 0),
+        classify_core_spec(0, None, Some(720), false, 0, None, None, None, None, 100) == (13u8, 0i128),
 {
     let result =
         classify_values_exec!(0, None::<i128>, Some(720), false, 0, None::<i128>, None::<i128>, None::<i128>, None::<i128>, 100);
