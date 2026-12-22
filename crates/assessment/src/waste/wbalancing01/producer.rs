@@ -1,5 +1,5 @@
 use super::core::{
-    AwsSource, CheckId, EvidenceScope, Interval, Kind, Observation, Protection, Provenance, Signal,
+    AwsSource, CheckId, EvidenceScope, Interval, Kind, Observation, Provenance, Signal,
     SignalUnit,
 };
 use crate::evidence::fact::{Finding, ObservationKey};
@@ -37,7 +37,7 @@ pub struct DeployedBalancerEvidence<'a> {
     pub target_health_provenance: Option<Provenance>,
     pub load_balancer_provenance: Option<Provenance>,
     pub listeners_provenance: Option<Provenance>,
-    pub protection: Protection,
+    pub role_evidence: super::core::RoleEvidence,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -163,7 +163,7 @@ pub fn observation_from_deployed_evidence(
         interval,
         scope,
         signal,
-        protection: deployed.protection,
+        role_evidence: deployed.role_evidence,
     })
 }
 

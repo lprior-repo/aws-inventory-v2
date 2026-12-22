@@ -17,10 +17,10 @@ verus! {
 fn witness_interval() -> (result: Interval)
     ensures
         result.start_ms == 100,
-        result.end_ms == 604800100,
+        result.end_ms == 2592000100,
         result.complete,
 {
-    Interval { start_ms: 100i128, end_ms: 604800100i128, complete: true }
+    Interval { start_ms: 100i128, end_ms: 2592000100i128, complete: true }
 }
 
 fn witness_provenance(value: u64) -> (result: Provenance)
@@ -55,7 +55,7 @@ fn witness_observation(id: CheckId, subject: u64) -> (result: Observation<u64>)
         result.provenance->Some_0.observation_digest == 7,
         result.interval.is_some(),
         result.interval->Some_0.start_ms == 100,
-        result.interval->Some_0.end_ms == 604800100,
+        result.interval->Some_0.end_ms == 2592000100,
         result.interval->Some_0.complete,
         result.scope == EvidenceScope::Complete,
         result.signal == Some(
@@ -70,7 +70,7 @@ fn witness_observation(id: CheckId, subject: u64) -> (result: Observation<u64>)
                 },
             },
         ),
-        result.protection == Protection::None,
+        result.role_evidence == RoleEvidence::Applicable,
 {
     match id {
         CheckId::LoadBalancerNoTargets => Observation {
@@ -83,7 +83,7 @@ fn witness_observation(id: CheckId, subject: u64) -> (result: Observation<u64>)
             interval: Some(witness_interval()),
             scope: EvidenceScope::Complete,
             signal: Some(Signal { unit: SignalUnit::RegisteredTargets, count: 0 }),
-            protection: Protection::None,
+            role_evidence: RoleEvidence::Applicable,
         },
         CheckId::LoadBalancerEmptyListeners => Observation {
             id,
@@ -95,7 +95,7 @@ fn witness_observation(id: CheckId, subject: u64) -> (result: Observation<u64>)
             interval: Some(witness_interval()),
             scope: EvidenceScope::Complete,
             signal: Some(Signal { unit: SignalUnit::Listeners, count: 0 }),
-            protection: Protection::None,
+            role_evidence: RoleEvidence::Applicable,
         },
     }
 }
@@ -105,7 +105,7 @@ fn witness_price(observation: Observation<u64>) -> (result: Price<u64>)
         result.id == observation.id,
         result.subject == observation.subject,
         result.interval.start_ms == 100,
-        result.interval.end_ms == 604800100,
+        result.interval.end_ms == 2592000100,
         result.interval.complete,
         result.unit == PriceUnit::LoadBalancerHours,
         result.source == PriceSource::AwsPriceList,
@@ -137,7 +137,7 @@ fn witness_key_observation(id: CheckId, subject: ObservationKey) -> (result: Obs
         result.provenance.is_some(),
         result.interval.is_some(),
         result.scope == EvidenceScope::Complete,
-        result.protection == Protection::None,
+        result.role_evidence == RoleEvidence::Applicable,
 {
     match id {
         CheckId::LoadBalancerNoTargets => Observation {
@@ -150,7 +150,7 @@ fn witness_key_observation(id: CheckId, subject: ObservationKey) -> (result: Obs
             interval: Some(witness_interval()),
             scope: EvidenceScope::Complete,
             signal: Some(Signal { unit: SignalUnit::RegisteredTargets, count: 0 }),
-            protection: Protection::None,
+            role_evidence: RoleEvidence::Applicable,
         },
         CheckId::LoadBalancerEmptyListeners => Observation {
             id,
@@ -162,7 +162,7 @@ fn witness_key_observation(id: CheckId, subject: ObservationKey) -> (result: Obs
             interval: Some(witness_interval()),
             scope: EvidenceScope::Complete,
             signal: Some(Signal { unit: SignalUnit::Listeners, count: 0 }),
-            protection: Protection::None,
+            role_evidence: RoleEvidence::Applicable,
         },
     }
 }
@@ -172,7 +172,7 @@ fn witness_key_price(observation: Observation<ObservationKey>) -> (result: Price
         result.id == observation.id,
         result.subject == observation.subject,
         result.interval.start_ms == 100,
-        result.interval.end_ms == 604800100,
+        result.interval.end_ms == 2592000100,
         result.interval.complete,
         result.unit == PriceUnit::LoadBalancerHours,
         result.source == PriceSource::AwsPriceList,

@@ -5,7 +5,7 @@ use std::vec::Vec;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_MS: i128 = 7 * 24 * 60 * 60 * 1000;
+pub const LOOKBACK_MS: i128 = 30 * 24 * 60 * 60 * 1000;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MONEY_SCALE: i128 = 10_000_000_000;
 
@@ -53,6 +53,14 @@ verus! {
 
         fn same_identity(left: &Self, right: &Self) -> (result: bool)
             ensures result == (left.identity_model() == right.identity_model()) {
+            proof! {
+                reveal(ObservationKey::identity_model);
+                reveal(crate::evidence::fact::observation_key_fields);
+                reveal(observation_keys_match);
+                assert((crate::evidence::fact::observation_key_fields(*left)
+                    == crate::evidence::fact::observation_key_fields(*right))
+                    == (left.identity_model() == right.identity_model())) by (compute);
+            }
             observation_keys_match(*left, *right)
         }
     }
@@ -114,17 +122,22 @@ pub enum EvidenceScope {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub enum Protection {
-    None,
-    Protected,
-    RetentionLocked,
+pub enum Exclusion {
+    Failover,
+    WarmTarget,
+    HealthCheckListener,
+    SharedListener,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub enum Exclusion {
-    Protection,
-    RetentionLock,
+pub enum RoleEvidence {
+    Applicable,
+    Failover,
+    WarmTarget,
+    HealthCheckListener,
+    SharedListener,
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -183,7 +196,7 @@ pub struct Observation<S> {
     pub interval: Option<Interval>,
     pub scope: EvidenceScope,
     pub signal: Option<Signal>,
-    pub protection: Protection,
+    pub role_evidence: RoleEvidence,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -244,7 +257,7 @@ pub const POLICIES: [Policy; 2] = [
         ],
         units: "registered targets",
         evidenced_signal: "zero registered targets in the complete target-group scope",
-        exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+        exclusions: [Exclusion::Failover, Exclusion::WarmTarget],
         remediation: Remediation::ReviewAndRemoveIdleLoadBalancer,
         remediation_guidance: "Review dependencies, then remove or repurpose the idle load balancer.",
     },
@@ -265,7 +278,7 @@ pub const POLICIES: [Policy; 2] = [
         ],
         units: "listeners",
         evidenced_signal: "zero listeners in the complete listener-set scope",
-        exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+        exclusions: [Exclusion::HealthCheckListener, Exclusion::SharedListener],
         remediation: Remediation::ReviewAndRemoveOrConfigureLoadBalancer,
         remediation_guidance: "Review dependencies, then remove the idle load balancer or add intended listeners.",
     },
@@ -281,8 +294,8 @@ impl CheckId {
     #[cfg(not(inventory_verus))]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::LoadBalancerNoTargets => "aiwbalancing01.load_balancer.no_targets",
-            Self::LoadBalancerEmptyListeners => "aiwbalancing01.load_balancer.empty_listeners",
+            Self::LoadBalancerNoTargets => "balancing.lb_no_targets",
+            Self::LoadBalancerEmptyListeners => "balancing.empty_listener_set",
         }
     }
 
@@ -299,7 +312,7 @@ impl CheckId {
                 ],
                 units: "registered targets",
                 evidenced_signal: "zero registered targets in the complete target-group scope",
-                exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+                exclusions: [Exclusion::Failover, Exclusion::WarmTarget],
                 remediation: Remediation::ReviewAndRemoveIdleLoadBalancer,
                 remediation_guidance: "Review dependencies, then remove or repurpose the idle load balancer.",
             },
@@ -313,7 +326,7 @@ impl CheckId {
                 ],
                 units: "listeners",
                 evidenced_signal: "zero listeners in the complete listener-set scope",
-                exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
+                exclusions: [Exclusion::HealthCheckListener, Exclusion::SharedListener],
                 remediation: Remediation::ReviewAndRemoveOrConfigureLoadBalancer,
                 remediation_guidance: "Review dependencies, then remove the idle load balancer or add intended listeners.",
             },
@@ -358,6 +371,8 @@ pub enum NotAssessedReason {
     MissingSignal,
     InvalidSignal,
     ConflictingEvidence,
+    InvalidExclusion,
+    UnknownRoleEvidence,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -385,8 +400,7 @@ pub enum Decision {
     NotAssessed,
     NoSavings,
     RemediationRecommended,
-    Protected,
-    RetentionBlocked,
+    Excluded(Exclusion),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -426,6 +440,18 @@ enum PriceSelection<S> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_fault_spec(*observation)))]
 fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssessedReason> {
     let policy = observation.id.core();
+    if observation.role_evidence == RoleEvidence::Unknown {
+        return Some(NotAssessedReason::UnknownRoleEvidence);
+    }
+    let valid_role = matches!(
+        (observation.id, observation.role_evidence),
+        (_, RoleEvidence::Applicable | RoleEvidence::Unknown)
+            | (CheckId::LoadBalancerNoTargets, RoleEvidence::Failover | RoleEvidence::WarmTarget)
+            | (CheckId::LoadBalancerEmptyListeners, RoleEvidence::HealthCheckListener | RoleEvidence::SharedListener)
+    );
+    if !valid_role {
+        return Some(NotAssessedReason::InvalidExclusion);
+    }
     #[cfg(inventory_verus)]
     proof! {
         reveal(observation_fault_spec);
@@ -653,6 +679,8 @@ fn price_fault<S: Copy + SubjectIdentity>(
     proof! {
         reveal(price_fault_spec);
         reveal(checked_price_product_spec);
+        assert(checked_price_product(*price.quantity_scaled, *price.rate_minor_per_scaled_hour)
+            == checked_price_product_spec(price.quantity_scaled, price.rate_minor_per_scaled_hour));
         assert(result == price_fault_spec(*observation, *price));
     }
     result
@@ -661,14 +689,14 @@ fn price_fault<S: Copy + SubjectIdentity>(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decision_spec(*observation, amount_minor)))]
 fn decision<S: Copy>(observation: &Observation<S>, amount_minor: i128) -> Decision {
-    let result = if amount_minor == 0 {
-        Decision::NoSavings
-    } else {
-        match observation.protection {
-            Protection::None => Decision::RemediationRecommended,
-            Protection::Protected => Decision::Protected,
-            Protection::RetentionLocked => Decision::RetentionBlocked,
-        }
+    let result = match observation.role_evidence {
+        RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
+        RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
+        RoleEvidence::HealthCheckListener => Decision::Excluded(Exclusion::HealthCheckListener),
+        RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
+        RoleEvidence::Applicable if amount_minor > 0 => Decision::RemediationRecommended,
+        RoleEvidence::Applicable => Decision::NoSavings,
+        RoleEvidence::Unknown => Decision::NotAssessed,
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -692,9 +720,19 @@ fn matched<S: Copy + SubjectIdentity>(
             None => Pricing::Priced(price),
         },
     };
-    let decision = match pricing {
-        Pricing::Priced(price) => decision(&observation, price.amount_minor),
-        Pricing::Unpriced(_) => Decision::NotAssessed,
+    let decision = if matches!(
+        observation.role_evidence,
+        RoleEvidence::Failover
+            | RoleEvidence::WarmTarget
+            | RoleEvidence::HealthCheckListener
+            | RoleEvidence::SharedListener
+    ) {
+        decision(&observation, 0)
+    } else {
+        match pricing {
+            Pricing::Priced(price) => decision(&observation, price.amount_minor),
+            Pricing::Unpriced(_) => Decision::NotAssessed,
+        }
     };
     let result = Classification::Match(Assessment {
         id: observation.id,
@@ -943,7 +981,16 @@ verus! {
 
     pub open spec fn observation_fault_spec<S>(observation: Observation<S>) -> Option<NotAssessedReason> {
         let policy = policy_core_spec(observation.id);
-        if observation.source.is_none() {
+        if observation.role_evidence == RoleEvidence::Unknown {
+            Some(NotAssessedReason::UnknownRoleEvidence)
+        } else if !matches!(
+            (observation.id, observation.role_evidence),
+            (_, RoleEvidence::Applicable)
+                | (CheckId::LoadBalancerNoTargets, RoleEvidence::Failover | RoleEvidence::WarmTarget)
+                | (CheckId::LoadBalancerEmptyListeners, RoleEvidence::HealthCheckListener | RoleEvidence::SharedListener)
+        ) {
+            Some(NotAssessedReason::InvalidExclusion)
+        } else if observation.source.is_none() {
             Some(NotAssessedReason::MissingSource)
         } else if observation.dependency_source.is_none() {
             Some(NotAssessedReason::MissingDependencySource)
@@ -978,6 +1025,7 @@ verus! {
         observation.kind == policy.kind
             && observation.source == Some(policy.source)
             && observation.dependency_source == Some(policy.dependency_source)
+            && observation.role_evidence != RoleEvidence::Unknown
             && match observation.signal {
                 Some(signal) => signal.unit == policy.unit && signal.count == policy.threshold,
                 None => false,
@@ -1028,14 +1076,14 @@ verus! {
     }
 
     pub open spec fn decision_spec<S>(observation: Observation<S>, amount_minor: i128) -> Decision {
-        if amount_minor == 0 {
-            Decision::NoSavings
-        } else {
-            match observation.protection {
-                Protection::None => Decision::RemediationRecommended,
-                Protection::Protected => Decision::Protected,
-                Protection::RetentionLocked => Decision::RetentionBlocked,
-            }
+        match observation.role_evidence {
+            RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
+            RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
+            RoleEvidence::HealthCheckListener => Decision::Excluded(Exclusion::HealthCheckListener),
+            RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
+            RoleEvidence::Applicable if amount_minor > 0 => Decision::RemediationRecommended,
+            RoleEvidence::Applicable => Decision::NoSavings,
+            RoleEvidence::Unknown => Decision::NotAssessed,
         }
     }
 
@@ -1047,9 +1095,19 @@ verus! {
                 None => Pricing::Priced(price),
             },
         };
-        let decision = match pricing {
-            Pricing::Priced(price) => decision_spec(observation, price.amount_minor),
-            Pricing::Unpriced(_) => Decision::NotAssessed,
+        let decision = if matches!(
+            observation.role_evidence,
+            RoleEvidence::Failover
+                | RoleEvidence::WarmTarget
+                | RoleEvidence::HealthCheckListener
+                | RoleEvidence::SharedListener
+        ) {
+            decision_spec(observation, 0)
+        } else {
+            match pricing {
+                Pricing::Priced(price) => decision_spec(observation, price.amount_minor),
+                Pricing::Unpriced(_) => Decision::NotAssessed,
+            }
         };
         Classification::Match(Assessment {
             id: observation.id,
