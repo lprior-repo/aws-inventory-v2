@@ -129,7 +129,10 @@ pub struct ContainerRates {
 impl ContainerRates {
     pub fn from_price_index(index: &PriceIndex, extended_support: ItemRateQuery<'_>) -> Self {
         Self {
-            extended_support_premium_usd_scaled_per_hour: indexed_rate_units(index, extended_support),
+            extended_support_premium_usd_scaled_per_hour: indexed_rate_units(
+                index,
+                extended_support,
+            ),
         }
     }
 }
@@ -264,7 +267,7 @@ verus! {
                     let product = (q as int) * (r as int);
                     if product < i128::MIN as int || product > i128::MAX as int {
                         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                    } else if product > 0 && product >= threshold as int {
+                    } else if product > 0 && product >= threshold_usd_scaled as int {
                         Classification::Priced { monthly_savings_usd_scaled: product as i128 }
                     } else {
                         Classification::BelowThreshold { monthly_cost_usd_scaled: product as i128 }
@@ -420,7 +423,11 @@ fn protection_gate(ev: ContainerEvidence) -> Option<NotAssessedReason> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(quantity, rate_usd_scaled_per_hour, threshold_usd_scaled),))]
-fn priced_gate(quantity: Option<i128>, rate_usd_scaled_per_hour: Option<i128>, threshold_usd_scaled: i128) -> Classification {
+fn priced_gate(
+    quantity: Option<i128>,
+    rate_usd_scaled_per_hour: Option<i128>,
+    threshold_usd_scaled: i128,
+) -> Classification {
     let q = match quantity {
         None => return Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         Some(q) if q < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
@@ -602,13 +609,18 @@ pub(crate) fn savings_threshold(cost_usd_scaled: i128, threshold_usd_scaled: i12
     },
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification[if cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled { 0 } else { 1 }, cost_usd_scaled]))]
-pub fn threshold_classification(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification {
+pub fn threshold_classification(
+    cost_usd_scaled: i128,
+    threshold_usd_scaled: i128,
+) -> Classification {
     if savings_threshold(cost_usd_scaled, threshold_usd_scaled) {
         Classification::Priced {
             monthly_savings_usd_scaled: cost_usd_scaled,
         }
     } else {
-        Classification::BelowThreshold { monthly_cost_usd_scaled: cost_usd_scaled }
+        Classification::BelowThreshold {
+            monthly_cost_usd_scaled: cost_usd_scaled,
+        }
     }
 }
 
@@ -763,8 +775,7 @@ pub fn assess_to_report<'view>(
     let mut projected = Vec::new();
     for item in &mut assessment.items {
         let mut matching_bounds = observations.iter().filter(|bound| {
-            bound.observation.check == item.check
-                && bound.observation.identity == item.identity
+            bound.observation.check == item.check && bound.observation.identity == item.identity
         });
         let Some(bound) = matching_bounds.next() else {
             return Err(ReportProjectionError::FindingBinding);
@@ -799,7 +810,9 @@ pub fn assess_to_report<'view>(
                 }
                 None
             }
-            Classification::BelowThreshold { monthly_cost_usd_scaled } => {
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled,
+            } => {
                 if monthly_cost_usd_scaled < 0
                     || monthly_cost_usd_scaled % USD_MICRO != 0
                     || finding.finding().period() != price_period(extended_support.at)
@@ -817,9 +830,15 @@ pub fn assess_to_report<'view>(
                     .checked_add(USD_CENT / 2)
                     .ok_or(ReportProjectionError::AmountOverflow)?
                     / USD_CENT;
-                Some(format!("{}.{:02}", rounded_cents / 100, rounded_cents % 100))
+                Some(format!(
+                    "{}.{:02}",
+                    rounded_cents / 100,
+                    rounded_cents % 100
+                ))
             }
-            Classification::Priced { monthly_savings_usd_scaled } => {
+            Classification::Priced {
+                monthly_savings_usd_scaled,
+            } => {
                 if finding.finding().period() != price_period(extended_support.at) {
                     return Err(ReportProjectionError::FindingBinding);
                 }
@@ -838,7 +857,11 @@ pub fn assess_to_report<'view>(
                 {
                     return Err(ReportProjectionError::AmountBasisMismatch);
                 }
-                Some(format!("{}.{:02}", rounded_cents / 100, rounded_cents % 100))
+                Some(format!(
+                    "{}.{:02}",
+                    rounded_cents / 100,
+                    rounded_cents % 100
+                ))
             }
             _ if finding.amount_basis() == AmountBasis::Absent => None,
             _ => return Err(ReportProjectionError::AmountBasisMismatch),
@@ -851,6 +874,7 @@ pub fn assess_to_report<'view>(
     })
 }
 
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     if check != CheckId::ExtendedSupportPremium {
         return false;
@@ -1039,7 +1063,11 @@ fn same_observation_key(left: &Observation, right: &Observation) -> bool {
 
 fn observation_identity_is_valid(observation: &Observation) -> bool {
     observation.identity.account_id == observation.evidence.account_id
-        && observation.identity.account_id.iter().all(u8::is_ascii_digit)
+        && observation
+            .identity
+            .account_id
+            .iter()
+            .all(u8::is_ascii_digit)
         && !observation.identity.region.is_empty()
         && !observation.identity.resource_id.is_empty()
         && match (observation.check, observation.evidence.resource_kind) {
@@ -1064,17 +1092,17 @@ fn fargate_profile_identity_matches(identity: &ContainerResourceIdentity) -> boo
     };
     let mut parts = profile.split('/');
     matches!((parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some(cluster), Some(name), Some(id), None)
-            if !cluster.is_empty()
-                && !name.is_empty()
-                && id.len() == 36
-                && id.bytes().enumerate().all(|(position, byte)| {
-                    if [8, 13, 18, 23].contains(&position) {
-                        byte == b'-'
-                    } else {
-                        byte.is_ascii_hexdigit()
-                    }
-                }))
+    (Some(cluster), Some(name), Some(id), None)
+        if !cluster.is_empty()
+            && !name.is_empty()
+            && id.len() == 36
+            && id.bytes().enumerate().all(|(position, byte)| {
+                if [8, 13, 18, 23].contains(&position) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            }))
 }
 
 fn assess_with_rate_source(
@@ -1083,9 +1111,11 @@ fn assess_with_rate_source(
 ) -> Result<AssessmentReport, NotAssessedReason> {
     for (position, observation) in observations.iter().enumerate() {
         if !observation_identity_is_valid(observation)
-            || observations[..position].iter().any(|prior| {
-                same_observation_key(prior, observation) && prior != observation
-            })
+            || observations
+                .get(..position)
+                .into_iter()
+                .flatten()
+                .any(|prior| same_observation_key(prior, observation) && prior != observation)
         {
             return Err(NotAssessedReason::MissingObservation);
         }
@@ -1106,7 +1136,10 @@ fn assess_with_rate_source(
         if classification == Classification::NotEligible {
             continue;
         }
-        if let Classification::Priced { monthly_savings_usd_scaled } = classification {
+        if let Classification::Priced {
+            monthly_savings_usd_scaled,
+        } = classification
+        {
             total = total
                 .checked_add(monthly_savings_usd_scaled)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
@@ -1175,11 +1208,15 @@ mod tests {
     fn threshold_classification_keeps_nonpositive_amounts_unpriced() {
         assert_eq!(
             threshold_classification(0, 0),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: 0 }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: 0
+            }
         );
         assert_eq!(
             threshold_classification(-5, -10),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: -5 }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: -5
+            }
         );
     }
 
@@ -1273,7 +1310,9 @@ mod tests {
                 policy(),
                 rates()
             ),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: 99 * USD_SCALE
+            }
         );
         assert_eq!(
             classify(
@@ -1293,11 +1332,15 @@ mod tests {
         let at_threshold = cluster(72, Some(45), Some(200));
         assert_eq!(
             classify(CheckId::ExtendedSupportPremium, zero, policy(), rates()),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: 0 }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: 0
+            }
         );
         assert_eq!(
             classify(CheckId::ExtendedSupportPremium, low, policy(), rates()),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: 99 * USD_SCALE
+            }
         );
         assert_eq!(
             classify(
@@ -1321,7 +1364,9 @@ mod tests {
                 policy(),
                 rates(),
             ),
-            Classification::BelowThreshold { monthly_cost_usd_scaled: 99 * USD_SCALE }
+            Classification::BelowThreshold {
+                monthly_cost_usd_scaled: 99 * USD_SCALE
+            }
         );
     }
 
@@ -1716,7 +1761,12 @@ mod tests {
         assert_eq!(report.items[0].identity.resource_id, "production-cluster");
         assert_eq!(report.items[1].check, CheckId::IdleFargateProfile);
         assert_eq!(report.items[1].subject_id, 2);
-        assert!(report.items[1].identity.resource_id.contains("production-cluster/profile-a"));
+        assert!(
+            report.items[1]
+                .identity
+                .resource_id
+                .contains("production-cluster/profile-a")
+        );
     }
 
     #[test]

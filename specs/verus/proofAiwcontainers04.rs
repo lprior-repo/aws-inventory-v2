@@ -91,6 +91,20 @@ exec fn witness_profile_hygiene_only() {
     assert(result == Classification::HygieneOnly);
 }
 
+exec fn witness_fractional_hourly_quote_priced() {
+    proof {
+        reveal(classify_spec);
+        reveal(protection_spec);
+        reveal(priced_spec);
+    }
+    let result = classify(
+        CheckId::ExtendedSupportPremium,
+        cluster_evidence(Some(45), Some(200), false, 0),
+        ContainerPolicy { extended_support_flag_threshold_usd_scaled: 1_000_000_000_000, idle_lookback_days: 30 },
+        ContainerRates { extended_support_premium_usd_scaled_per_hour: Some(USD_SCALE / 2) },
+    );
+    assert(result == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
+}
 exec fn witness_missing_rate_not_assessed() {
     proof {
         reveal(classify_spec);

@@ -17,13 +17,13 @@ Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "hygiene-only"}
 PriceItems == {"eks-premium"}
 MissingRate == -1
-RateDomain == {MissingRate, HalfDollarRate}
 
 
 MissingQty == -1
 
-USDScaledPerDollar == 10_000_000_000
-HalfDollarRate == USDScaledPerDollar / 2
+USDScaledPerDollar == 10000000000
+HalfDollarRate == USDScaledPerDollar \div 2
+RateDomain == {MissingRate, HalfDollarRate}
 Threshold == 100 * USDScaledPerDollar
 LookbackDays == 30
 
@@ -74,10 +74,12 @@ InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 
                                "123456789012", 1) EXCEPT !.currencyValid = FALSE]
 InvalidTierInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                            "123456789012", 1) EXCEPT !.tierValid = FALSE]
+FractionalRateInput == Input("extended-support-premium", ClusterEvid(45, 200, 0),
+                             PriceIndex(HalfDollarRate), "123456789012", 1)
 MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
-              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
+              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput}
 
 
 
@@ -234,9 +236,9 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-             /\ publication \in {<<n>> : n \in 0..1_000_000_000_000} \cup {<<>>}
-             /\ publication_history \in Seq({<<n>> : n \in 0..1_000_000_000_000} \cup {<<>>})
-             /\ Len(publication_history) <= CallLimit
+    /\ publication \in {<<n>> : n \in 0..1000000000000} \cup {<<>>}
+    /\ publication_history \in Seq({<<n>> : n \in 0..1000000000000} \cup {<<>>})
+    /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
     /\ CrossAccountSameResourceNumber
@@ -254,6 +256,7 @@ EvidenceTypes ==
          /\ input.rates["eks-premium"] \in RateDomain
          /\ input.unitValid \in BOOLEAN
          /\ input.currencyValid \in BOOLEAN
+         /\ input.tierValid \in BOOLEAN
          /\ input.threshold = Threshold
 
 EligibilityIsolatesCheck ==
@@ -293,9 +296,18 @@ ThresholdEitherSide ==
         (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
-    /\ Delta(ClusterInput) = 1_000_000_000_000
-    /\ Delta(BoundaryInput) = 1_000_000_000_000
+    /\ Delta(ClusterInput) = 1000000000000
+    /\ Delta(FractionalRateInput) = 1000000000000
+    /\ Delta(BoundaryInput) = 1000000000000
     /\ Classify(BoundaryInput) = "priced"
+
+FractionalPriceIsKnownAndPriced ==
+    /\ Classify(FractionalRateInput) = "priced"
+    /\ PricedSavings(FractionalRateInput) = Delta(FractionalRateInput)
+    /\ Delta(FractionalRateInput) = Threshold
+    /\ Rate(FractionalRateInput) = HalfDollarRate
+
+NotReachedPremiumFraction == ~PremiumFractionWitness
 
 
 
@@ -308,8 +320,11 @@ PriceMisalignedRatesNeverEarnSavings ==
     /\ Classify(InvalidUnitInput) # "priced"
     /\ Classify(InvalidCurrencyInput) = "not-assessed"
     /\ Classify(InvalidCurrencyInput) # "priced"
+    /\ Classify(InvalidTierInput) = "not-assessed"
+    /\ Classify(InvalidTierInput) # "priced"
     /\ PricedSavings(InvalidUnitInput) = 0
     /\ PricedSavings(InvalidCurrencyInput) = 0
+    /\ PricedSavings(InvalidTierInput) = 0
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
@@ -372,10 +387,10 @@ HappyWitness ==
     /\ history[2] = Result(ClusterInput)
     /\ history[1] = history[2]
     /\ history[1].classification = "priced"
-    /\ history[2].savings = 1_000_000_000_000
+    /\ history[2].savings = 1000000000000
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<1_000_000_000_000>>
+    /\ publication = <<1000000000000>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -383,7 +398,7 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 3
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1_000_000_000_000
+    /\ history[1].savings = 1000000000000
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ QuantityMissing(history[2].input)
@@ -422,11 +437,11 @@ EdgeWitness ==
     /\ Len(history) = 1
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1_000_000_000_000
+    /\ history[1].savings = 1000000000000
     /\ Delta(BoundaryInput) = Threshold
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<1_000_000_000_000>>
+    /\ publication = <<1000000000000>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
@@ -522,13 +537,14 @@ PremiumFractionWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
+    /\ history[1] = Result(FractionalRateInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1_000_000_000_000
+    /\ history[1].savings = 1000000000000
     /\ history[1].input.rates["eks-premium"] = HalfDollarRate
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<1_000_000_000_000>>
-    /\ publication_history = <<<<1_000_000_000_000>>>>
+    /\ publication = <<1000000000000>>
+    /\ publication_history = <<<<1000000000000>>>>
 
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness

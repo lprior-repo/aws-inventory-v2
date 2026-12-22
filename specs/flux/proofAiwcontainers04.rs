@@ -73,6 +73,11 @@ pub fn fractional_dollar_amount_remains_known_below_threshold() -> Classificatio
     threshold_classification(995_000_000_000, 1_000_000_000_000)
 }
 
+#[flux::sig(fn() -> Classification[0, 1_000_000_000_000])]
+pub fn fractional_hourly_quote_reaches_exact_threshold() -> Classification {
+    threshold_classification(200 * (wcontainers04::USD_SCALE / 2), 1_000_000_000_000)
+}
+
 #[flux::sig(fn() -> Classification[1, 0])]
 pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
     threshold_classification(0, 0)

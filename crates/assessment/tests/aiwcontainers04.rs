@@ -18,8 +18,8 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wcontainers04::{
     AssessmentItem, CheckId, Classification, ContainerEvidence, ContainerPolicy, ContainerRates,
-    ContainerResourceIdentity,
-    NotAssessedReason, Observation, ResourceKind, assess, assess_with_price_index,
+    ContainerResourceIdentity, NotAssessedReason, Observation, ResourceKind, assess,
+    assess_with_price_index,
 };
 use inventory_assessment::waste::wcontainers04::{BoundObservation, assess_to_report};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -297,8 +297,12 @@ fn actual_usd_amount(
     at: PriceInstant,
 ) -> Result<(Money, String, u64), Box<dyn Error>> {
     let expected_scaled = match item.classification {
-        Classification::Priced { monthly_savings_usd_scaled } => monthly_savings_usd_scaled,
-        Classification::BelowThreshold { monthly_cost_usd_scaled } => monthly_cost_usd_scaled,
+        Classification::Priced {
+            monthly_savings_usd_scaled,
+        } => monthly_savings_usd_scaled,
+        Classification::BelowThreshold {
+            monthly_cost_usd_scaled,
+        } => monthly_cost_usd_scaled,
         _ => return Err("non-priced assessment item cannot produce a USD quote".into()),
     };
     actual_usd_amount_for_scaled(item, index, at, expected_scaled)
@@ -351,9 +355,7 @@ fn actual_usd_amount_for_scaled(
     };
     let selected = resolve_item_rate(index, query)?;
     let rate = selected.rate();
-    if rate.amount().currency() != Currency::USD
-        || rate.amount().scaled_units() < 0
-    {
+    if rate.amount().currency() != Currency::USD || rate.amount().scaled_units() < 0 {
         return Err("indexed rate cannot be represented as non-negative USD".into());
     }
     let amount = Money::new(
@@ -453,7 +455,9 @@ fn current_finding(
                 Some(amount),
             )
         }
-        Classification::BelowThreshold { monthly_cost_usd_scaled } => {
+        Classification::BelowThreshold {
+            monthly_cost_usd_scaled,
+        } => {
             let (_money, amount, usd_micros) = actual_usd_amount_for_scaled(
                 item,
                 index,
@@ -706,7 +710,7 @@ fn current_csv(item: &AssessmentItem, index: &PriceIndex) -> Result<String, Box<
     };
     let finding = view.findings().next().ok_or("projected finding missing")?;
     let bound = BoundObservation {
-        observation,
+        observation: observation.clone(),
         finding,
     };
     let queries = QueryFixture::new()?;
@@ -830,13 +834,16 @@ fn assert_valid_rejected_recovery(
         rates: resolved_rates,
         ..valid
     };
-    let valid_report = assess_checked(&[valid])?;
+    ensure_eq!(valid.evidence.subject_id, subject_id);
+    ensure_eq!(rejected.evidence.subject_id, subject_id);
+    let valid_report = assess_checked(std::slice::from_ref(&valid))?;
     ensure_eq!(valid_report.items.len(), 1);
     let valid_item = valid_report
         .items
         .first()
         .ok_or("valid report item missing")?;
     ensure_eq!(valid_item.check, check);
+    ensure_eq!(valid_item.evidence.subject_id, subject_id);
     ensure_eq!(valid_item.identity.resource_id, valid.identity.resource_id);
     ensure_eq!(
         valid_item.classification,
@@ -861,9 +868,9 @@ fn assert_valid_rejected_recovery(
     );
 
     let rejected_report = if let Some(missing_index) = missing_index.as_ref() {
-        assess_index_checked(&[rejected], missing_index)?
+        assess_index_checked(std::slice::from_ref(&rejected), missing_index)?
     } else {
-        assess_checked(&[rejected])?
+        assess_checked(std::slice::from_ref(&rejected))?
     };
     ensure_eq!(rejected_report.items.len(), 1);
     let rejected_item = rejected_report
@@ -871,7 +878,11 @@ fn assert_valid_rejected_recovery(
         .first()
         .ok_or("rejected report item missing")?;
     ensure_eq!(rejected_item.check, check);
-    ensure_eq!(rejected_item.identity.resource_id, rejected.identity.resource_id);
+    ensure_eq!(rejected_item.evidence.subject_id, subject_id);
+    ensure_eq!(
+        rejected_item.identity.resource_id,
+        rejected.identity.resource_id
+    );
     ensure_eq!(
         rejected_item.classification,
         Classification::NotAssessed(rejected_reason)
@@ -892,14 +903,18 @@ fn assert_valid_rejected_recovery(
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    let recovery_report = assess_checked(&[valid])?;
+    let recovery_report = assess_checked(std::slice::from_ref(&valid))?;
     ensure_eq!(recovery_report.items.len(), 1);
     let recovery_item = recovery_report
         .items
         .first()
         .ok_or("recovery report item missing")?;
     ensure_eq!(recovery_item.check, check);
-    ensure_eq!(recovery_item.identity.resource_id, valid.identity.resource_id);
+    ensure_eq!(recovery_item.evidence.subject_id, subject_id);
+    ensure_eq!(
+        recovery_item.identity.resource_id,
+        valid.identity.resource_id
+    );
     ensure_eq!(
         recovery_item.classification,
         Classification::Priced {
@@ -941,7 +956,7 @@ fn cluster_missing_price_is_unknown_then_recovers_through_report_boundary()
 fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Box<dyn Error>> {
     let (index, _) = fixture_price_index_missing(true)?;
     let profile = profile_observation(*b"123456789012");
-    let report = assess_index_checked(&[profile], &index)?;
+    let report = assess_index_checked(std::slice::from_ref(&profile), &index)?;
     ensure_eq!(report.items.len(), 1);
     let item = report
         .items
@@ -959,12 +974,12 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
     let view = current_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
     let bound = BoundObservation {
-        observation: profile,
+        observation: profile.clone(),
         finding: view.findings().next().ok_or("hygiene finding missing")?,
     };
     let projection = assess_to_report(
         &view,
-        &[bound],
+        std::slice::from_ref(&bound),
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
@@ -1007,13 +1022,13 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
         (31, Classification::HygieneOnly),
     ] {
         let observation = profile_observation_at_idle_days(account, idle_days);
-        let observations = [observation, observation];
+        let observations = [observation.clone(), observation.clone()];
         let report = assess_checked(&observations)?;
         if expected == Classification::NotEligible {
             ensure!(report.items.is_empty());
             ensure_eq!(report.total_savings, 0);
             let bound = BoundObservation {
-                observation,
+                observation: observation.clone(),
                 finding: seed_view
                     .findings()
                     .next()
@@ -1021,7 +1036,7 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             };
             let projection = assess_to_report(
                 &seed_view,
-                &[bound],
+                std::slice::from_ref(&bound),
                 &index,
                 queries.extended_support_query(at),
             )?;
@@ -1049,12 +1064,12 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
         let view = current_view(&finding, &key)?;
         let safe = safe_report(&view, true)?;
         let bound = BoundObservation {
-            observation,
+            observation: observation.clone(),
             finding: view.findings().next().ok_or("hygiene finding missing")?,
         };
         let projection = assess_to_report(
             &view,
-            &[bound, bound],
+            &[bound.clone(), bound.clone()],
             &index,
             queries.extended_support_query(at),
         )?;
@@ -1101,7 +1116,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     let (index, _) = fixture_price_index()?;
     let valid = profile_observation(*b"123456789012");
     let incomplete = profile_without_scope(*b"123456789012");
-    let valid_report = assess_checked(&[valid])?;
+    let valid_report = assess_checked(std::slice::from_ref(&valid))?;
     let hygiene = valid_report.items.first().ok_or("hygiene item missing")?;
     ensure_eq!(hygiene.classification, Classification::HygieneOnly);
     ensure_eq!(valid_report.total_savings, 0);
@@ -1122,7 +1137,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    let rejected_report = assess_checked(&[incomplete])?;
+    let rejected_report = assess_checked(std::slice::from_ref(&incomplete))?;
     let rejected = rejected_report
         .items
         .first()
@@ -1173,7 +1188,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     };
     let rejected_projection = assess_to_report(
         &view,
-        &[rejected_bound],
+        std::slice::from_ref(&rejected_bound),
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
@@ -1181,7 +1196,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         assess_to_report(
             &view,
             &[BoundObservation {
-                observation: valid,
+                observation: valid.clone(),
                 finding: view
                     .findings()
                     .next()
@@ -1197,7 +1212,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         assess_to_report(
             &hygiene_view,
             &[BoundObservation {
-                observation: incomplete,
+                observation: incomplete.clone(),
                 finding: hygiene_view
                     .findings()
                     .next()
@@ -1223,7 +1238,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    let recovered_report = assess_checked(&[valid])?;
+    let recovered_report = assess_checked(std::slice::from_ref(&valid))?;
     let recovered = recovered_report
         .items
         .first()
@@ -1240,19 +1255,16 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
 #[test]
 fn fractional_hourly_price_is_preserved_through_report_and_csv() -> Result<(), Box<dyn Error>> {
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
-    let (index, _) = fixture_price_index_override(
-        CheckId::ExtendedSupportPremium,
-        None,
-        None,
-        Some("0.50"),
-    )?;
-    let query = QueryFixture::new()?.extended_support_query(at);
+    let (index, _) =
+        fixture_price_index_override(CheckId::ExtendedSupportPremium, None, None, Some("0.50"))?;
+    let queries = QueryFixture::new()?;
+    let query = queries.extended_support_query(at);
     ensure_eq!(
         indexed_rates(&index, at)?.extended_support_premium_usd_scaled_per_hour,
         Some(5_000_000_000)
     );
     let observation = cluster_observation(Some(200), *b"123456789012");
-    let report = assess_with_price_index(&[observation], &index, query)
+    let report = assess_with_price_index(std::slice::from_ref(&observation), &index, query)
         .map_err(|reason| format!("fractional-rate assessment failed: {reason:?}"))?;
     let item = report.items.first().ok_or("fractional-rate item missing")?;
     ensure_eq!(report.total_savings, 1_000_000_000_000);
@@ -1277,9 +1289,12 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
         let index =
             fixture_price_index_override(CheckId::ExtendedSupportPremium, unit, currency, None)?.0;
         let observation = cluster_observation(Some(200), *b"123456789012");
-        let report =
-            assess_with_price_index(&[observation], &index, fixture.extended_support_query(at))
-                .map_err(|reason| format!("{reason:?}"))?;
+        let report = assess_with_price_index(
+            std::slice::from_ref(&observation),
+            &index,
+            fixture.extended_support_query(at),
+        )
+        .map_err(|reason| format!("{reason:?}"))?;
         ensure_eq!(report.items.len(), 1);
         let item = report.items.first().ok_or("missing-rate item missing")?;
         ensure_eq!(
@@ -1299,7 +1314,7 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
 fn below_threshold_positive_amount_remains_known_in_savings_csv() -> Result<(), Box<dyn Error>> {
     let (index, _) = fixture_price_index()?;
     let observation = cluster_observation(Some(199), *b"123456789012");
-    let report = assess_checked(&[observation])?;
+    let report = assess_checked(std::slice::from_ref(&observation))?;
     let item = report.items.first().ok_or("below-threshold item missing")?;
     ensure_eq!(
         item.classification,
@@ -1310,7 +1325,12 @@ fn below_threshold_positive_amount_remains_known_in_savings_csv() -> Result<(), 
     ensure_eq!(report.total_savings, 0);
     let (finding, amount) = current_finding(item, &index)?;
     ensure_eq!(amount.as_deref(), Some("99.50"));
-    ensure_eq!(finding.envelope().amount_basis(), AmountBasis::Gross { usd_micros: 99_500_000 });
+    ensure_eq!(
+        finding.envelope().amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 99_500_000
+        }
+    );
     ensure_eq!(
         current_csv(item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,99.50,USD,monthly,known\r\n")
@@ -1358,15 +1378,15 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         policy: ContainerPolicy::default_policy(),
     };
     let bound = BoundObservation {
-        observation,
+        observation: observation.clone(),
         finding,
     };
     let queries = QueryFixture::new()?;
     let control = assess_to_report(
         &view,
-        &[bound],
+        &[bound.clone()],
         &index,
-        QueryFixture::new()?.extended_support_query(at),
+        queries.extended_support_query(at),
     )?;
     let control_inputs = control.savings_inputs(BillingPeriod::Monthly)?;
     ensure_eq!(
@@ -1388,11 +1408,19 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     ));
     let mut wrong_currency_bridge = queries.extended_support_query(at);
     wrong_currency_bridge.currency = Currency::EUR;
-    ensure!(assess_to_report(&view, &[bound], &index, wrong_currency_bridge).is_err());
+    ensure!(
+        assess_to_report(
+            &view,
+            std::slice::from_ref(&bound),
+            &index,
+            wrong_currency_bridge
+        )
+        .is_err()
+    );
 
     let stale_query = queries.extended_support_query(PriceInstant::parse("2026-02-28T23:59:59Z")?);
     ensure!(matches!(
-        assess_to_report(&view, &[bound], &index, stale_query),
+        assess_to_report(&view, std::slice::from_ref(&bound), &index, stale_query),
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
 
@@ -1419,7 +1447,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     )?;
     let wrong_period_view = current_view(&wrong_period_finding, &key)?;
     let wrong_period_bound = BoundObservation {
-        observation,
+        observation: observation.clone(),
         finding: wrong_period_view
             .findings()
             .next()
@@ -1428,7 +1456,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     ensure!(matches!(
         assess_to_report(
             &wrong_period_view,
-            &[wrong_period_bound],
+            std::slice::from_ref(&wrong_period_bound),
             &index,
             queries.extended_support_query(at),
         ),
@@ -1452,7 +1480,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         assess_to_report(
             &foreign_view,
             &[BoundObservation {
-                observation,
+                observation: observation.clone(),
                 finding: foreign_finding
             }],
             &index,
@@ -1476,7 +1504,7 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
         rates,
         ..profile_observation(*b"123456789012")
     };
-    let report = assess_checked(&[active])?;
+    let report = assess_checked(std::slice::from_ref(&active))?;
     ensure!(report.items.is_empty());
     ensure_eq!(report.total_savings, 0);
 
@@ -1487,7 +1515,7 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
         id: ResourceId::parse("2")?,
     };
     let valid_profile = profile_observation(*b"123456789012");
-    let valid_item = assess_checked(&[valid_profile])?;
+    let valid_item = assess_checked(std::slice::from_ref(&valid_profile))?;
     let valid_report_item = valid_item
         .items
         .first()
@@ -1496,12 +1524,12 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     let view = current_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
     let bound = BoundObservation {
-        observation: active,
+        observation: active.clone(),
         finding: view.findings().next().ok_or("profile finding missing")?,
     };
     let projection = assess_to_report(
         &view,
-        &[bound],
+        std::slice::from_ref(&bound),
         &index,
         QueryFixture::new()?.extended_support_query(at),
     )?;
@@ -1561,7 +1589,7 @@ proptest! {
             cluster.rates = ContainerRates {
                 extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000),
             };
-            observations.extend([cluster, cluster]);
+            observations.extend([cluster.clone(), cluster.clone()]);
             expected.push((
                 CheckId::ExtendedSupportPremium,
                 cluster_id,
@@ -1575,7 +1603,7 @@ proptest! {
                 std::str::from_utf8(&account).map_err(|error| TestCaseError::fail(error.to_string()))?
             );
             profile.evidence.subject_id = cluster_id;
-            observations.extend([profile, profile]);
+            observations.extend([profile.clone(), profile.clone()]);
             if idle_days > 30 {
                 expected.push((
                     CheckId::IdleFargateProfile,
@@ -1622,7 +1650,11 @@ fn report_boundary_preserves_same_numeric_id_across_accounts() -> Result<(), Box
         rates,
         ..cluster_observation(Some(200), *b"999999999999")
     };
-    let observations = [first_account, first_account, second_account];
+    let observations = [
+        first_account.clone(),
+        first_account.clone(),
+        second_account.clone(),
+    ];
     let report = assess_checked(&observations)?;
     ensure_eq!(report.items.len(), 2);
     let first_item = report.items.first().ok_or("first account item missing")?;
@@ -1631,7 +1663,10 @@ fn report_boundary_preserves_same_numeric_id_across_accounts() -> Result<(), Box
     ensure_eq!(second_item.evidence, second_account.evidence);
     ensure_eq!(report.total_savings, 2_000_000_000_000);
     ensure_ne!(resource_key(first_item)?, resource_key(second_item)?);
-    ensure_eq!(first_item.evidence.subject_id, second_item.evidence.subject_id);
+    ensure_eq!(
+        first_item.evidence.subject_id,
+        second_item.evidence.subject_id
+    );
     ensure_eq!(first_item.identity.account_id, *b"123456789012");
     ensure_eq!(second_item.identity.account_id, *b"999999999999");
     let (first_finding, _) = current_finding(first_item, &index)?;
