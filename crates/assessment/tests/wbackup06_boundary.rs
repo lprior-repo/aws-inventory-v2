@@ -118,14 +118,24 @@ fn backup_report_finding_in_region(
 #[test]
 fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Box<dyn Error>> {
     macro_rules! assert {
-        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+        ($condition:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if !$condition {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($condition:expr $(,)?) => {
             if !$condition {
                 return Err(format!("assertion failed: {}", stringify!($condition)).into());
             }
         };
     }
     macro_rules! assert_eq {
-        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+        ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if $left != $right {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($left:expr, $right:expr $(,)?) => {
             if $left != $right {
                 return Err(format!(
                     "equality assertion failed: {} == {}",
@@ -137,7 +147,12 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         };
     }
     macro_rules! assert_ne {
-        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+        ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if $left == $right {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($left:expr, $right:expr $(,)?) => {
             if $left == $right {
                 return Err(format!(
                     "inequality assertion failed: {} != {}",
@@ -1010,14 +1025,24 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
 fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
 -> Result<(), Box<dyn Error>> {
     macro_rules! assert {
-        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+        ($condition:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if !$condition {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($condition:expr $(,)?) => {
             if !$condition {
                 return Err(format!("assertion failed: {}", stringify!($condition)).into());
             }
         };
     }
     macro_rules! assert_eq {
-        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+        ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if $left != $right {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($left:expr, $right:expr $(,)?) => {
             if $left != $right {
                 return Err(format!(
                     "equality assertion failed: {} == {}",
@@ -1097,14 +1122,24 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
 fn ages_one_day_above_each_policy_threshold_remain_eligible_but_unpriced()
 -> Result<(), Box<dyn Error>> {
     macro_rules! assert {
-        ($condition:expr $(, $($message:tt)*)? $(,)?) => {
+        ($condition:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if !$condition {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($condition:expr $(,)?) => {
             if !$condition {
                 return Err(format!("assertion failed: {}", stringify!($condition)).into());
             }
         };
     }
     macro_rules! assert_eq {
-        ($left:expr, $right:expr $(, $($message:tt)*)? $(,)?) => {
+        ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {
+            if $left != $right {
+                return Err(format!($message $(, $argument)*).into());
+            }
+        };
+        ($left:expr, $right:expr $(,)?) => {
             if $left != $right {
                 return Err(format!(
                     "equality assertion failed: {} == {}",
