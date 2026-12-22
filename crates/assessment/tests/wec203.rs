@@ -139,11 +139,18 @@ fn finding_with_rule(
     subject: &[u8],
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
-    let mut scope = Vec::new();
-    scope.try_reserve_exact(b"aws/123456789012".len())?;
-    scope.extend_from_slice(b"aws/123456789012");
+    finding_with_rule_and_scope(rule_id, source, subject, period, b"aws/123456789012")
+}
+
+fn finding_with_rule_and_scope(
+    rule_id: &[u8],
+    source: &[u8],
+    subject: &[u8],
+    period: u64,
+    scope: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        EvidenceContext::known(Eligibility::Eligible, scope)?,
         CoverageClass::Fresh,
         ReasonCode::None,
         OBSERVED_AT_MS,
@@ -1886,7 +1893,13 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         matches!(bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
         "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
     );
-    let unbound = finding(source, b"i-0abc1234", 17)?;
+    let unbound = finding_with_rule_and_scope(
+        b"aws.ec2.legacy_generation_price_gap",
+        source,
+        b"i-0abc1234",
+        17,
+        b"aws/999999999999",
+    )?;
     let other_key = ResourceKey {
         account: AccountId::parse("999999999999")?,
         region: key.region.clone(),
