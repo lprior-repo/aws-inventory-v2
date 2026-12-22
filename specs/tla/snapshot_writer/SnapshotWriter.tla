@@ -21,7 +21,10 @@ CONSTANTS
     StoredTimes,    \* largest stored observation time in a version
     Scopes,         \* account x region scopes of the sweep product
     RawOrders,      \* whether PostgreSQL's kind-by-kind scan is globally sorted
-    InitDirChoices, \* "empty", "copy" (valid prior file), "bad" (torn prior file)
+    InitDirChoices, \* "empty"; "copy" (valid prior file of the stored data);
+                    \* "other" (valid prior file of Default data); "bad" (any
+                    \* prior state HistoryIndex::build rejects: torn file,
+                    \* symlink or directory named *.snap, other catalog)
     EncoderModes,   \* "monotone" (real CBOR widths) or "oscillating" (adversary)
     MaxClock,       \* wall clock values; the clock may move backwards
     DirCap,         \* h05 MAX_HISTORY_INPUT_BYTES in size units
@@ -32,11 +35,11 @@ CONSTANTS
 VARIABLES
     db, ver, clock, enc, vis, lock, crashes, initOK,
     pc, reason, pin, verA, verB, dA, dB, started, finished, cand, seal,
-    tmp, tmpDur, touched
+    tmp, tmpDur, touched, base
 
 envVars == <<db, ver, clock, enc, vis, lock, crashes, initOK>>
 wVars == <<pc, reason, pin, verA, verB, dA, dB, started, finished, cand, seal,
-           tmp, tmpDur, touched>>
+           tmp, tmpDur, touched, base>>
 vars == <<envVars, wVars>>
 
 -----------------------------------------------------------------------------
@@ -51,7 +54,10 @@ Default == [fault |-> "none", size |-> 1, maxTime |-> 1,
 CatalogFaults == {"catalog_other", "catalog_absent"}
 \* Read in the first half of the transaction (catalog, records) ...
 BoundFaultsA == {"resources", "section"}
-\* ... and in the second half (history, tags, scope coverage): "scopes".
+\* ... and in the second half (history, tags, scope coverage): "scopes" stands
+\* for every second-half refusal (scope_freshness total_scopes > rows listed,
+\* no observed scope at all, page_row_slice truncated, > 100 tags on one
+\* resource); the code reports them with finer reasons.
 CompleteIn(cov) == {s \in Scopes : cov[s] = "complete"}
 
 \* Encoded directory length for a guessed directory length d and payload p.
@@ -84,7 +90,8 @@ Build(a, b, st, fin) ==
      tags     |-> IF Variant = "tags_unfiltered" THEN b.tagged
                   ELSE b.tagged \cap CompleteIn(b.cov),
      cov      |-> b.cov,
-     complete |-> CompleteIn(b.cov) = Scopes,
+     complete |-> IF Variant = "claim_complete" THEN TRUE
+                  ELSE CompleteIn(b.cov) = Scopes,
      maxTime  |-> b.maxTime,
      started  |-> st,
      finished |-> fin,
@@ -113,6 +120,17 @@ RECURSIVE Sum(_)
 Sum(S) == IF S = {} THEN 0
           ELSE LET e == CHOOSE x \in S : TRUE IN e.f.size + Sum(S \ {e})
 
+\* The coordinator's "unchanged" rule compares everything but the sweep's
+\* started_at/finished_at: identity, records, history, tags, coverage,
+\* completion (and sweep_id, edges, authority, which the build derives from
+\* stored data only, never from the clock).
+SameContent(f, g) ==
+    [f EXCEPT !.started = 0, !.finished = 0] = [g EXCEPT !.started = 0, !.finished = 0]
+
+\* The entries h05's selector picks for an as-of time at or after every
+\* sweep: greatest finished_at (ties are broken by file name order).
+Latest(V) == {e \in V : \A x \in V : x.f.finished <= e.f.finished}
+
 DistinctDigests(V) ==
     \A e1, e2 \in V :
         (e1 # e2 /\ e1.content = "full" /\ e2.content = "full") => e1.f # e2.f
@@ -125,20 +143,32 @@ DirAccepts(V) ==
     /\ DistinctDigests(V)
 
 \* plan::admission, evaluated on the listing taken under the directory lock.
+\* "unchanged": the latest file differs only in its sweep times. "stale": a
+\* file at or after our finished_at exists (clock stepped back, or another
+\* writer published a newer read); history is append-only, which also rules
+\* out a byte-identical duplicate of any older file.
+Unchanged(V, f) ==
+    CASE Variant = "byte_dedup"    -> \E e \in V : e.f = f
+      [] Variant = "unchanged_any" -> \E e \in V : SameContent(e.f, f)
+      [] OTHER -> Latest(V) # {} /\ \A e \in Latest(V) : SameContent(e.f, f)
 Admission(V, f) ==
     IF ~DirAccepts(V) THEN "history_invalid"
-    ELSE IF Variant # "no_dedup" /\ \E e \in V : e.f = f THEN "unchanged"
+    ELSE IF Unchanged(V, f) THEN "unchanged"
+    ELSE IF Variant \notin {"skip_monotone", "byte_dedup"}
+            /\ \E e \in V : e.f.finished >= f.finished THEN "stale"
     ELSE IF Variant # "ignore_count" /\ Cardinality(V) + 1 > MaxFiles THEN "count"
     ELSE IF Variant # "ignore_budget" /\ Sum(V) + f.size > DirCap THEN "budget"
     ELSE "ok"
 
-PreFile(d) == LET f == Build(d, d, 1, 1) IN [f EXCEPT !.dir = Fix(0, f.size, MaxSealIter)]
+PreFile(d) == LET f == [Build(d, d, 1, 1) EXCEPT !.complete = CompleteIn(d.cov) = Scopes]
+              IN [f EXCEPT !.dir = Fix(0, f.size, MaxSealIter)]
 PreEntry(d, content) ==
     [origin |-> "pre", f |-> PreFile(d), src |-> <<0, 0>>,
      content |-> content, dcontent |-> content, durName |-> TRUE]
 InitDir(choice, d) ==
     CASE choice = "empty" -> {}
       [] choice = "copy"  -> {PreEntry(d, "full")}
+      [] choice = "other" -> {PreEntry(Default, "full")}
       [] choice = "bad"   -> {PreEntry(d, "partial")}
 
 WriterEntry(w, content, dcontent) ==
@@ -179,6 +209,7 @@ Init ==
     /\ tmp = [w \in Writers |-> "none"]
     /\ tmpDur = [w \in Writers |-> "none"]
     /\ touched = [w \in Writers |-> FALSE]
+    /\ base = [w \in Writers |-> {}]
 
 \* BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; started_at = clock.
 Start(w) ==
@@ -187,7 +218,7 @@ Start(w) ==
     /\ pin' = [pin EXCEPT ![w] = ver]
     /\ started' = [started EXCEPT ![w] = clock]
     /\ UNCHANGED <<envVars, reason, verA, verB, dA, dB, finished, cand, seal,
-                   tmp, tmpDur, touched>>
+                   tmp, tmpDur, touched, base>>
 
 ReadVersion(w) == IF Variant = "torn_read" THEN ver ELSE pin[w]
 
@@ -198,7 +229,7 @@ ReadA(w) ==
     /\ dA' = [dA EXCEPT ![w] = db[ReadVersion(w)]]
     /\ pc' = [pc EXCEPT ![w] = "readB"]
     /\ UNCHANGED <<envVars, reason, pin, verB, dB, started, finished, cand,
-                   seal, tmp, tmpDur, touched>>
+                   seal, tmp, tmpDur, touched, base>>
 
 \* page_row_slice (history, tags), scope_freshness; finished_at = clock.
 ReadB(w) ==
@@ -208,7 +239,7 @@ ReadB(w) ==
     /\ finished' = [finished EXCEPT ![w] = clock]
     /\ pc' = [pc EXCEPT ![w] = "build"]
     /\ UNCHANGED <<envVars, reason, pin, verA, dA, started, cand, seal, tmp,
-                   tmpDur, touched>>
+                   tmpDur, touched, base>>
 
 BuildStep(w) ==
     /\ pc[w] = "build"
@@ -222,7 +253,7 @@ BuildStep(w) ==
             /\ pc' = [pc EXCEPT ![w] = "seal"]
             /\ UNCHANGED reason
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, tmp,
-                   tmpDur, touched>>
+                   tmpDur, touched, base>>
 
 \* One iteration of the directory/offset fixed point.
 SealStep(w) ==
@@ -241,7 +272,7 @@ SealStep(w) ==
                     iter |-> IF Variant = "unbounded_seal" THEN 0 ELSE seal[w].iter + 1]]
             /\ UNCHANGED <<cand, pc, reason>>
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, tmp,
-                   tmpDur, touched>>
+                   tmpDur, touched, base>>
 
 \* snap::open(expected identity, sealed bytes) before any file is created.
 Validate(w) ==
@@ -253,7 +284,7 @@ Validate(w) ==
        ELSE /\ pc' = [pc EXCEPT ![w] = "refused"]
             /\ reason' = [reason EXCEPT ![w] = "invalid"]
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, cand,
-                   seal, tmp, tmpDur, touched>>
+                   seal, tmp, tmpDur, touched, base>>
 
 \* Negative control only: admission on an unlocked listing.
 AdmitUnlocked(w) ==
@@ -263,6 +294,7 @@ AdmitUnlocked(w) ==
                                     [] a = "unchanged" -> "unchanged"
                                     [] OTHER -> "refused"]
        /\ reason' = [reason EXCEPT ![w] = IF a \in {"ok", "unchanged"} THEN "none" ELSE a]
+    /\ base' = [base EXCEPT ![w] = {e.f : e \in Latest(vis)}]
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, cand,
                    seal, tmp, tmpDur, touched>>
 
@@ -271,27 +303,30 @@ LockStep(w) ==
     /\ pc[w] = "lock"
     /\ IF lock # "none"
        THEN /\ pc' = [pc EXCEPT ![w] = "busy"]
-            /\ UNCHANGED <<lock, reason>>
+            /\ UNCHANGED <<lock, reason, base>>
        ELSE IF Variant \in {"check_outside_lock", "validate_after_publish"}
        THEN /\ lock' = w
             /\ pc' = [pc EXCEPT ![w] = "create"]
             /\ UNCHANGED reason
+            /\ IF Variant = "check_outside_lock" THEN UNCHANGED base
+               ELSE base' = [base EXCEPT ![w] = {e.f : e \in Latest(vis)}]
        ELSE LET a == Admission(vis, cand[w]) IN
-            CASE a = "ok" ->
-                    /\ lock' = w
-                    /\ pc' = [pc EXCEPT ![w] = "create"]
-                    /\ UNCHANGED reason
-              [] a = "unchanged" ->
-                    IF Variant = "unchanged_no_sync"
-                    THEN /\ pc' = [pc EXCEPT ![w] = "unchanged"]
-                         /\ UNCHANGED <<lock, reason>>
-                    ELSE /\ lock' = w
-                         /\ pc' = [pc EXCEPT ![w] = "sync_unchanged"]
-                         /\ UNCHANGED reason
-              [] OTHER ->
-                    /\ pc' = [pc EXCEPT ![w] = "refused"]
-                    /\ reason' = [reason EXCEPT ![w] = a]
-                    /\ UNCHANGED lock
+            /\ base' = [base EXCEPT ![w] = {e.f : e \in Latest(vis)}]
+            /\ CASE a = "ok" ->
+                       /\ lock' = w
+                       /\ pc' = [pc EXCEPT ![w] = "create"]
+                       /\ UNCHANGED reason
+                 [] a = "unchanged" ->
+                       IF Variant = "unchanged_no_sync"
+                       THEN /\ pc' = [pc EXCEPT ![w] = "unchanged"]
+                            /\ UNCHANGED <<lock, reason>>
+                       ELSE /\ lock' = w
+                            /\ pc' = [pc EXCEPT ![w] = "sync_unchanged"]
+                            /\ UNCHANGED reason
+                 [] OTHER ->
+                       /\ pc' = [pc EXCEPT ![w] = "refused"]
+                       /\ reason' = [reason EXCEPT ![w] = a]
+                       /\ UNCHANGED lock
     /\ UNCHANGED <<db, ver, clock, enc, vis, crashes, initOK, pin, verA, verB,
                    dA, dB, started, finished, cand, seal, tmp, tmpDur, touched>>
 
@@ -303,7 +338,7 @@ SyncUnchanged(w) ==
     /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, crashes, initOK, reason, pin, verA,
                    verB, dA, dB, started, finished, cand, seal, tmp, tmpDur,
-                   touched>>
+                   touched, base>>
 
 \* Mode 0600 temp `.tmp0*` / `.stage1*` (no `.snap` extension) in DIR.
 Create(w) ==
@@ -315,7 +350,7 @@ Create(w) ==
        ELSE UNCHANGED <<vis, touched>>
     /\ pc' = [pc EXCEPT ![w] = "write1"]
     /\ UNCHANGED <<db, ver, clock, enc, lock, crashes, initOK, reason, pin,
-                   verA, verB, dA, dB, started, finished, cand, seal, tmpDur>>
+                   verA, verB, dA, dB, started, finished, cand, seal, tmpDur, base>>
 
 WriteChunk(w, from, to, content) ==
     /\ pc[w] = from
@@ -326,7 +361,7 @@ WriteChunk(w, from, to, content) ==
     /\ pc' = [pc EXCEPT ![w] = to]
     /\ UNCHANGED <<db, ver, clock, enc, lock, crashes, initOK, reason, pin,
                    verA, verB, dA, dB, started, finished, cand, seal, tmpDur,
-                   touched>>
+                   touched, base>>
 
 FsyncFile(w) ==
     /\ pc[w] = "fsync"
@@ -338,7 +373,7 @@ FsyncFile(w) ==
     /\ pc' = [pc EXCEPT ![w] = "rename"]
     /\ UNCHANGED <<db, ver, clock, enc, lock, crashes, initOK, reason, pin,
                    verA, verB, dA, dB, started, finished, cand, seal, tmp,
-                   touched>>
+                   touched, base>>
 
 \* rename(temp, DIR/<finished_at>-<sha256>.snap): atomic, not yet durable.
 Rename(w) ==
@@ -351,7 +386,7 @@ Rename(w) ==
                  IF Variant = "validate_after_publish" THEN "postcheck" ELSE "fsyncdir"]
     /\ UNCHANGED <<db, ver, clock, enc, lock, crashes, initOK, reason, pin,
                    verA, verB, dA, dB, started, finished, cand, seal, tmp,
-                   tmpDur>>
+                   tmpDur, base>>
 
 \* Negative control only: check the directory after the file is visible.
 PostCheck(w) ==
@@ -365,7 +400,7 @@ PostCheck(w) ==
             /\ reason' = [reason EXCEPT ![w] = a]
             /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, crashes, initOK, pin, verA, verB, dA,
-                   dB, started, finished, cand, seal, tmp, tmpDur, touched>>
+                   dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
 \* fsync(DIR): every rename so far becomes durable; report "published".
 FsyncDir(w) ==
@@ -377,7 +412,7 @@ FsyncDir(w) ==
     /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, crashes, initOK, reason, pin, verA,
                    verB, dA, dB, started, finished, cand, seal, tmp, tmpDur,
-                   touched>>
+                   touched, base>>
 
 \* PublishError::BeforeRename: temp unlinked, DIR unchanged.
 IoFail(w) ==
@@ -387,7 +422,7 @@ IoFail(w) ==
     /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, vis, crashes, initOK, reason, pin,
                    verA, verB, dA, dB, started, finished, cand, seal, tmpDur,
-                   touched>>
+                   touched, base>>
 
 \* PublishError::DurabilityUnknown: renamed, fsync(DIR) or read-back failed.
 DirSyncFail(w) ==
@@ -396,7 +431,7 @@ DirSyncFail(w) ==
     /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, vis, crashes, initOK, reason, pin,
                    verA, verB, dA, dB, started, finished, cand, seal, tmp,
-                   tmpDur, touched>>
+                   tmpDur, touched, base>>
 
 WStep(w) ==
     \/ Start(w) \/ ReadA(w) \/ ReadB(w) \/ BuildStep(w) \/ SealStep(w)
@@ -413,7 +448,7 @@ Kill(w) ==
     /\ pc' = [pc EXCEPT ![w] = "crashed"]
     /\ Unlock(w)
     /\ UNCHANGED <<db, ver, clock, enc, vis, initOK, reason, pin, verA, verB,
-                   dA, dB, started, finished, cand, seal, tmp, tmpDur, touched>>
+                   dA, dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
 \* Power loss: only durable names survive, plus any subset of pending renames;
 \* each surviving file holds only its fsynced content.
@@ -426,7 +461,7 @@ PowerLoss ==
     /\ pc' = [w \in Writers |-> IF pc[w] \in Terminal THEN pc[w] ELSE "crashed"]
     /\ lock' = "none"
     /\ UNCHANGED <<db, ver, clock, enc, initOK, reason, pin, verA, verB, dA,
-                   dB, started, finished, cand, seal, tmp, tmpDur, touched>>
+                   dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
 \* Another inventory writer commits a new PostgreSQL version.
 Commit ==
@@ -502,11 +537,27 @@ PublishedDurable ==
         \E e \in WriterEntries : e.f = cand[w] /\ e.durName /\ e.dcontent = "full"
 UnchangedDurable ==
     \A w \in Writers : pc[w] = "unchanged" =>
-        \E e \in vis : e.f = cand[w] /\ e.durName /\ e.dcontent = "full"
+        \E e \in vis : e.f \in base[w] /\ SameContent(e.f, cand[w])
+                       /\ e.durName /\ e.dcontent = "full"
+\* Amendment: "unchanged" only when the file an as-of reader selects (the
+\* latest one at admission) has the same content apart from sweep times ...
+UnchangedMatchesLatest ==
+    \A w \in Writers : pc[w] = "unchanged" =>
+        base[w] # {} /\ \A f \in base[w] : SameContent(f, cand[w])
+\* ... and never a new file that only restates the latest one's content.
+NoRedundantPublish ==
+    \A w \in Writers : pc[w] = "published" =>
+        \A f \in base[w] : ~SameContent(f, cand[w])
+\* Append-only history: a new .snap is strictly later than every visible one,
+\* so no as-of answer already given changes and no finished_at is tied.
+AppendOnly ==
+    [][\A e \in vis' : (\A x \in vis : Name(x) # Name(e)) =>
+                       \A x \in vis : x.f.finished < e.f.finished]_vars
 
 \* Reachability probes (each is violated by design in a witness config).
 NeverPublished == \A w \in Writers : pc[w] # "published"
 NeverUnchanged == \A w \in Writers : pc[w] # "unchanged"
+NeverStale == \A w \in Writers : reason[w] # "stale"
 
 \* Liveness under weak fairness of each writer's own steps.
 Termination == \A w \in Writers : <>(pc[w] \in Terminal)
