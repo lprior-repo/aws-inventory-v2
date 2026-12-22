@@ -159,7 +159,7 @@ fn view_for<'a>(
     findings: &[&'a Finding],
     key: &'a ResourceKey,
     source: &'a [u8],
-) -> AssessmentView<'a> {
+) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
     let coverage = [ResourceCoverageEvidence::new(
         key,
         Eligibility::Eligible,
@@ -170,11 +170,15 @@ fn view_for<'a>(
     let mut builder = ViewBuilder::new();
     let mut section = input(findings, &source_links);
     section.resource_coverage = &coverage;
-    builder.add_section(section).expect("valid fixture section");
-    builder.finish()
+    builder.add_section(section)?;
+    Ok(builder.finish())
 }
 
-fn view<'a>(finding: &'a Finding, key: &'a ResourceKey, source: &'a [u8]) -> AssessmentView<'a> {
+fn view<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+    source: &'a [u8],
+) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
     view_for(std::slice::from_ref(&finding), key, source)
 }
 
@@ -182,7 +186,7 @@ fn scoped_view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
     source: &'a [u8],
-) -> AssessmentView<'a> {
+) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
     let coverage = [ResourceCoverageEvidence::new(
         key,
         Eligibility::Eligible,
@@ -194,17 +198,15 @@ fn scoped_view<'a>(
     let mut builder = ViewBuilder::new();
     let mut section = input(std::slice::from_ref(&finding), &source_links);
     section.resource_coverage = &coverage;
-    builder
-        .add_section_with_finding_resources(section, &bindings)
-        .expect("valid scoped fixture section");
-    builder.finish()
+    builder.add_section_with_finding_resources(section, &bindings)?;
+    Ok(builder.finish())
 }
 
 fn scoped_view_pair<'a>(
     findings: &[&'a Finding],
     resources: &[&'a ResourceKey],
     sources: &[&'a [u8]],
-) -> AssessmentView<'a> {
+) -> Result<AssessmentView<'a>, inventory_assessment::evidence::view::ViewError> {
     assert_eq!(findings.len(), 2);
     assert_eq!(resources.len(), 2);
     assert_eq!(sources.len(), 2);
@@ -230,10 +232,8 @@ fn scoped_view_pair<'a>(
         FindingResourceBinding::new_scoped(findings[0], resources[0]),
         FindingResourceBinding::new_scoped(findings[1], resources[1]),
     ];
-    builder
-        .add_section_with_finding_resources(section, &bindings)
-        .expect("valid scoped fixture");
-    builder.finish()
+    builder.add_section_with_finding_resources(section, &bindings)?;
+    Ok(builder.finish())
 }
 
 fn safe_report<'a>(view: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box<dyn Error>> {
