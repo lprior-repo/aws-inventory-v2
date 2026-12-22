@@ -91,6 +91,17 @@ fn scaled_product(scaled_amount: i128) -> Option<i128> {
     scaled_amount.checked_mul(1_000_000)
 }
 
+#[cfg_attr(flux, flux::sig(fn(numerator: i128, divisor: i128) -> bool[numerator % divisor == 0][numerator >= 0 && divisor > 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    numerator >= 0,
+    divisor > 0,
+    ensures result == (numerator % divisor == 0),
+))]
+fn exact_division(numerator: i128, divisor: i128) -> bool {
+    numerator % divisor == 0
+}
+
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(
     scaled_amount: i128,
@@ -99,7 +110,6 @@ fn scaled_product(scaled_amount: i128) -> Option<i128> {
     scaled_amount > 0 && scaled_usage > 0
         && scaled_amount <= i128::MAX / 1_000_000
         && scaled_usage <= scaled_amount * 1_000_000
-        && (scaled_amount * 1_000_000) % scaled_usage == 0
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -111,20 +121,19 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
         return None;
     }
     let numerator = scaled_product(scaled_amount)?;
-    if scaled_usage > scaled_amount * 1_000_000 {
+    if scaled_usage > numerator {
         return None;
     }
-    if (scaled_amount * 1_000_000) % scaled_usage != 0 {
+    let Some(rate) = numerator.checked_div(scaled_usage) else {
         return None;
-    }
+    };
     #[cfg(inventory_verus)]
     proof! {
         assert(scaled_amount > 0);
         assert(scaled_amount <= i128::MAX / 1_000_000);
         assert(numerator == scaled_amount * 1_000_000);
     }
-    let rate = numerator.checked_div(scaled_usage)?;
-    if rate <= 0 {
+    if rate <= 0 || !exact_division(numerator, scaled_usage) {
         return None;
     }
     #[cfg(inventory_verus)]

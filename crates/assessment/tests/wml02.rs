@@ -23,39 +23,35 @@ fn one<T>(values: &[T; 1]) -> &T {
     let [value] = values;
     value
 }
-macro_rules! result_assertions {
-    () => {
-        macro_rules! assert_eq {
-            ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {{
-                let left = &$left;
-                let right = &$right;
-                if left != right {
-                    return Err(std::io::Error::other(format!($message $(, $argument)* )).into());
-                }
-            }};
-            ($left:expr, $right:expr $(,)?) => {{
-                let left = &$left;
-                let right = &$right;
-                if left != right {
-                    return Err(std::io::Error::other(format!(
-                        "assertion failed: left={left:?}, right={right:?}"
-                    )).into());
-                }
-            }};
+macro_rules! assert_eq_result {
+    ($left:expr, $right:expr, $message:expr $(, $argument:expr)* $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(std::io::Error::other(format!($message, $($argument),*)).into());
         }
-        macro_rules! assert {
-            ($condition:expr, $message:expr $(, $argument:expr)* $(,)?) => {{
-                if !$condition {
-                    return Err(std::io::Error::other(format!($message $(, $argument)* )).into());
-                }
-            }};
-            ($condition:expr $(,)?) => {{
-                if !$condition {
-                    return Err(std::io::Error::other("assertion failed").into());
-                }
-            }};
+    }};
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: left={left:?}, right={right:?}"
+            )).into());
         }
-    };
+    }};
+}
+macro_rules! assert_result {
+    ($condition:expr, $message:expr $(, $argument:expr)* $(,)?) => {{
+        if !$condition {
+            return Err(std::io::Error::other(format!($message, $($argument),*)).into());
+        }
+    }};
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(std::io::Error::other("assertion failed").into());
+        }
+    }};
 }
 
 fn notebook(usage: Option<i128>) -> MlEvidence {
@@ -369,7 +365,6 @@ fn project_observation(observation: ProjectionObservation<'_>) -> Result<String,
 #[test]
 fn external_consumer_only_receives_nonfinancial_candidates()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     let first = assess_batch(&[(CheckId::InactiveNotebook, notebook(Some(0)))], 100);
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
     let bedrock_evidence = MlEvidence {
@@ -387,7 +382,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         retention_guard: false,
     };
     let bedrock_success = assess_batch(&[(bedrock_check, bedrock_evidence)], 100);
-    assert_eq!(
+    assert_eq_result!(
         bedrock_success.items(),
         &[(
             bedrock_check,
@@ -432,9 +427,9 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         ),
     ] {
         let rejected = assess_batch(&[(check, evidence)], 100);
-        assert_eq!(rejected.items(), &[(check, expected)]);
+        assert_eq_result!(rejected.items(), &[(check, expected)]);
     }
-    assert_eq!(
+    assert_eq_result!(
         first.items(),
         &[(
             CheckId::InactiveNotebook,
@@ -449,14 +444,14 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         .items()
         .first()
         .ok_or_else(|| std::io::Error::other("missing assessed item"))?;
-    assert_eq!(
+    assert_eq_result!(
         later.items(),
         &[(
             CheckId::InactiveNotebook,
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation),
         )]
     );
-    assert!(matches!(later_item.1, Classification::NotAssessed(_)));
+    assert_result!(matches!(later_item.1, Classification::NotAssessed(_)));
 
     let valid = project_observation(ProjectionObservation {
         check: CheckId::InactiveNotebook,
@@ -469,7 +464,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         evidence_byte: 23,
     })
     .map_err(std::io::Error::other)?;
-    assert!(valid.ends_with(",,USD,monthly,unknown\r\n"), "{valid}");
+    assert_result!(valid.ends_with(",,USD,monthly,unknown\r\n"), "{valid}");
 
     let adverse = project_observation(ProjectionObservation {
         check: CheckId::InactiveNotebook,
@@ -483,7 +478,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
     })
     .err()
     .ok_or_else(|| std::io::Error::other("unknown usage must not reuse a prior success"))?;
-    assert!(adverse.contains("MissingUsageObservation"), "{adverse}");
+    assert_result!(adverse.contains("MissingUsageObservation"), "{adverse}");
 
     let recovered = project_observation(ProjectionObservation {
         check: CheckId::InactiveNotebook,
@@ -496,7 +491,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         evidence_byte: 25,
     })
     .map_err(std::io::Error::other)?;
-    assert_eq!(recovered, valid);
+    assert_eq_result!(recovered, valid);
 
     for (period, evidence_byte) in [(202602, 26), (202603, 27)] {
         let repeat_adverse = project_observation(ProjectionObservation {
@@ -511,7 +506,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         })
         .err()
         .ok_or_else(|| std::io::Error::other("adverse evidence reused publication"))?;
-        assert!(
+        assert_result!(
             repeat_adverse.contains("MissingUsageObservation"),
             "{repeat_adverse}"
         );
@@ -529,13 +524,12 @@ fn external_consumer_only_receives_nonfinancial_candidates()
     })
     .err()
     .ok_or_else(|| std::io::Error::other("negative quantity was accepted"))?;
-    assert!(negative.contains("InvalidQuantity"), "{negative}");
+    assert_result!(negative.contains("InvalidQuantity"), "{negative}");
     Ok(())
 }
 
 #[test]
 fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     let check = CheckId::InactiveNotebook;
     let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-rate-0abc1234")?;
     let finding = ml_finding(check, "notebook-rate-0abc1234", 1_000_000, 61, 202601)?;
@@ -556,14 +550,13 @@ fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn s
     )
     .err()
     .ok_or_else(|| std::io::Error::other("fractional USD-micro rate was accepted"))?;
-    assert_eq!(error, SavingsProjectionError::MonthlyQuantityNotEstablished);
+    assert_eq_result!(error, SavingsProjectionError::MonthlyQuantityNotEstablished);
     Ok(())
 }
 
 #[test]
 fn mixed_finding_consumer_projects_only_the_selected_check_and_resource()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
     let notebook_check = CheckId::InactiveNotebook;
     let mut bedrock_key = resource_key(
@@ -596,27 +589,26 @@ fn mixed_finding_consumer_projects_only_the_selected_check_and_resource()
     let keys = [bedrock_key, notebook_key];
     let view = ml_view(&findings, &keys)?;
     let safe = safe_ml_report(&view)?;
-    assert_eq!(view.findings().count(), 2);
+    assert_eq_result!(view.findings().count(), 2);
     let selected = view
         .findings()
         .find(|candidate| candidate.finding().rule_id() == notebook_check.finding_rule_id())
         .ok_or_else(|| std::io::Error::other("selected notebook finding is missing"))?;
-    assert_eq!(selected.finding(), &notebook_finding);
+    assert_eq_result!(selected.finding(), &notebook_finding);
     let signal = ml_signal(notebook_check, selected, 12_340_000, Some(0))?;
     let output = project_savings_row(&view, &safe, signal, 100)?;
-    assert_eq!(output.matches("\r\n").count(), 2);
-    assert!(
+    assert_eq_result!(output.matches("\r\n").count(), 2);
+    assert_result!(
         output.ends_with("222222222222,,USD,monthly,unknown\r\n"),
         "{output}"
     );
-    assert!(!output.contains("111111111111"), "{output}");
+    assert_result!(!output.contains("111111111111"), "{output}");
     Ok(())
 }
 
 #[test]
 fn finding_bound_consumer_rejects_active_usage_for_both_checks()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     for (check, kind, subject, spend, evidence_byte) in [
         (
             CheckId::UnusedProvisionedBedrockThroughput,
@@ -647,8 +639,7 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks()
             spend,
             Some(1),
         )?;
-        result_assertions!();
-        assert_eq!(
+        assert_eq_result!(
             project_savings_row(&view, &safe, signal, 100),
             Err(SavingsProjectionError::NotPriced(
                 Classification::NotEligible
@@ -662,7 +653,7 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks()
             },
             ..signal
         };
-        assert_eq!(
+        assert_eq_result!(
             project_savings_row(&view, &safe, zero_window, 100),
             Err(SavingsProjectionError::NotPriced(
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -676,7 +667,6 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks()
 #[test]
 fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     let check = CheckId::UnusedProvisionedBedrockThroughput;
     let key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")?;
     let finding = ml_finding(check, "bedrock-0abc1234", 50_000_000, 51, 202601)?;
@@ -691,7 +681,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
     let valid = ml_signal(check, finding_view, 50_000_000, Some(0))?;
 
     let published = project_savings_row(&view, &safe, valid, 100)?;
-    assert!(
+    assert_result!(
         published.ends_with(",,USD,monthly,unknown\r\n"),
         "{published}"
     );
@@ -710,7 +700,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, mismatched_resource, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -725,7 +715,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, missing_usage_identity, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -741,7 +731,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, mismatched_window, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -755,7 +745,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, incomplete_usage_window, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -769,7 +759,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, incomplete_spend_window, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -777,7 +767,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         "incomplete spend interval must not publish",
     );
 
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, missing_usage, 100),
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
@@ -786,7 +776,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
     );
 
     let recovered = project_savings_row(&view, &safe, valid, 100)?;
-    assert_eq!(recovered, published);
+    assert_eq_result!(recovered, published);
     Ok(())
 }
 
@@ -869,7 +859,6 @@ proptest! {
 #[test]
 fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookback_evidence()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     for (check, kind, subject, spend, evidence_byte) in [
         (
             CheckId::InactiveNotebook,
@@ -896,19 +885,19 @@ fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookbac
             period: 202601,
             evidence_byte,
         });
-        assert!(
+        assert_result!(
             result
                 .as_ref()
                 .is_ok_and(|csv| csv.ends_with(",,USD,monthly,unknown\r\n")),
             "unauthenticated lookback coverage leaves savings unpublished for {check:?}: {result:?}",
         );
     }
+    Ok(())
 }
 
 #[test]
 fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
 -> Result<(), Box<dyn std::error::Error>> {
-    result_assertions!();
     let check = CheckId::InactiveNotebook;
     let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-0abc1234")?;
     let finding = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202601)?;
@@ -923,7 +912,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     let valid = ml_signal(check, finding_view, 12_340_000, Some(0))
         .map_err(|error| std::io::Error::other(format!("monthly evidence: {error:?}")))?;
     let initial = project_savings_row(&view, &safe, valid, 100)?;
-    assert!(initial.ends_with(",,USD,monthly,unknown\r\n"), "{initial}");
+    assert_result!(initial.ends_with(",,USD,monthly,unknown\r\n"), "{initial}");
     let stale_month = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202602)?;
     let stale_findings = [&stale_month];
     let stale_view = ml_view(&stale_findings, &keys)?;
@@ -931,7 +920,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         .findings()
         .next()
         .ok_or_else(|| std::io::Error::other("stale-month finding view missing"))?;
-    assert_eq!(
+    assert_eq_result!(
         monthly_evidence(
             check,
             stale_finding_view,
@@ -944,19 +933,19 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
 
     let mut wrong_source = valid;
     wrong_source.source = b"cur://other";
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, wrong_source, 100),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_period = valid;
     wrong_period.period = 202602;
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, wrong_period, 100),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_reference = valid;
     wrong_reference.evidence_reference = EvidenceReference::from_bytes([99; 32]);
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, wrong_reference, 100),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
@@ -965,23 +954,23 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     let [first, ..] = &mut mismatched_digest;
     *first ^= 1;
     wrong_digest.evidence.deployed_resource_digest = Some(mismatched_digest);
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, wrong_digest, 100),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let recovered = project_savings_row(&view, &safe, valid, 100)?;
-    assert_eq!(recovered, initial);
+    assert_eq_result!(recovered, initial);
 
     let mut wrong_quantity = valid;
     wrong_quantity.evidence.committed_spend_usd_micros = Some(12_340_001);
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, wrong_quantity, 100),
         Err(SavingsProjectionError::QuantityMismatch)
     );
     let mut hourly_without_monthly = valid;
     hourly_without_monthly.evidence.lookback_hours = Some(1);
     hourly_without_monthly.monthly_evidence = None;
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, hourly_without_monthly, 100),
         Err(SavingsProjectionError::MonthlyQuantityNotEstablished)
     );
@@ -994,7 +983,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         "0.5",
         ("2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"),
     )?);
-    assert_eq!(
+    assert_eq_result!(
         project_savings_row(&view, &safe, distinct_monthly, 100)?,
         initial,
         "complete CUR month data does not authenticate caller-supplied lookback usage",
@@ -1022,7 +1011,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         .findings()
         .next()
         .ok_or_else(|| std::io::Error::other("Bedrock finding view missing"))?;
-    assert_eq!(
+    assert_eq_result!(
         monthly_evidence_with_usage(
             CheckId::UnusedProvisionedBedrockThroughput,
             wrong_region_finding_view,
@@ -1050,7 +1039,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         "USE1ProvisionedModelUnits",
         "USE1-OtherOperation-ProvisionedModelUnits",
     ] {
-        assert_eq!(
+        assert_eq_result!(
             monthly_evidence_with_usage(
                 CheckId::UnusedProvisionedBedrockThroughput,
                 bedrock_finding_view,
@@ -1066,7 +1055,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         "US-Wrong-NotebookInstance:ml.t3.medium",
         "USE1-NotebookInstance:ml.t3.medium-extra",
     ] {
-        assert_eq!(
+        assert_eq_result!(
             monthly_evidence_with_usage(
                 check,
                 finding_view,
@@ -1080,7 +1069,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     let stale_checksum = ml_finding(check, "notebook-0abc1234", 12_340_000, 32, 202601)?;
     let stale_checksum_findings = [&stale_checksum];
     let stale_checksum_view = ml_view(&stale_checksum_findings, &keys)?;
-    assert_eq!(
+    assert_eq_result!(
         monthly_evidence(
             check,
             stale_checksum_view
@@ -1094,7 +1083,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         Err(SavingsProjectionError::EvidenceBindingMismatch),
     );
 
-    assert!(matches!(
+    assert_result!(matches!(
         monthly_evidence(
             check,
             finding_view,
@@ -1105,7 +1094,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         Err(SavingsProjectionError::MonthlyQuantityNotEstablished)
     ));
 
-    assert_eq!(
+    assert_eq_result!(
         project_savings_batch(&view, &safe, &[valid, valid], 100),
         Err(SavingsProjectionError::DuplicateBinding)
     );
@@ -1118,7 +1107,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         },
         ..valid
     };
-    assert_eq!(
+    assert_eq_result!(
         project_savings_batch(&view, &safe, &[valid, cross_check], 100),
         Err(SavingsProjectionError::DuplicateBinding)
     );
@@ -1126,7 +1115,8 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
 }
 
 #[test]
-fn external_consumer_gets_fail_closed_conflict_for_both_orders() {
+fn external_consumer_gets_fail_closed_conflict_for_both_orders()
+-> Result<(), Box<dyn std::error::Error>> {
     let complete = notebook(Some(0));
     let incomplete = notebook(None);
     let complete_first = [
@@ -1139,18 +1129,19 @@ fn external_consumer_gets_fail_closed_conflict_for_both_orders() {
     ];
     for rows in [&complete_first[..], &incomplete_first[..]] {
         let assessment = assess_batch(rows, 100);
-        assert_eq!(
+        assert_eq_result!(
             assessment.items(),
             &[(
                 CheckId::InactiveNotebook,
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
             )]
         );
-        assert!(
+        assert_result!(
             assessment
                 .items()
                 .iter()
                 .all(|(_, result)| !matches!(result, Classification::Candidate { .. }))
         );
     }
+    Ok(())
 }

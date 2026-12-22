@@ -484,14 +484,14 @@ fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     let matches = year_valid && month_valid && period == Some(finding_period);
     #[cfg(inventory_verus)]
     proof! {
-        assert(year_value as int * 100 + month_value as int < (u64::MAX as int));
-        assert(period == Some((year_value as int * 100 + month_value as int) as u64));
+        assert((year_value as int) * 100 + (month_value as int) < (u64::MAX as int));
+        assert(period == Some(((year_value as int) * 100 + (month_value as int)) as u64));
         assert(matches == finding_period_matches_spec(finding_period, year, month)) by (bit_vector)
             requires
                 year_valid == (year > 0 && year <= 9999),
                 month_valid == (1 <= month <= 12),
-                period == Some((year_value as int * 100 + month_value as int) as u64),
-                year_value as int * 100 + month_value as int < u64::MAX as int;
+                period == Some(((year_value as int) * 100 + (month_value as int)) as u64),
+                (year_value as int) * 100 + (month_value as int) < (u64::MAX as int);
     }
     matches
 }
