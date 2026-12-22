@@ -15,14 +15,14 @@ verus! {
     fn production_boundary_tick_is_preserved() {
         let below = production_tier_numeric::tier_quantity(15_000_000_000, 0, Some(9_000_000_000));
         let above = production_tier_numeric::tier_quantity(15_000_000_000, 9_000_000_000, None);
-        assert(below == Some(9_000_000_000));
+        assert(below == Some(9_000_000_000i128));
         assert(above == Some(6_000_000_000));
     }
 
     fn production_fractional_weighting_preserves_remainder() {
         assert(production_tier_numeric::weighted_amount_fits(1, 5_000_000_000)) by (compute);
         let product = production_tier_numeric::weighted_amount(1, 5_000_000_000);
-        assert(product == Some((0, 5_000_000_000)));
+        assert(product == Some((0i128, 5_000_000_000i128)));
         let (amount, remainder) = match product {
             Some(value) => value,
             None => return,
@@ -53,7 +53,7 @@ verus! {
         assert(production_tier_numeric::weighted_amount_fits(5_000_000, upper)) by (compute);
         let first_result = production_tier_numeric::weighted_amount(10_000_000, lower);
         let second_result = production_tier_numeric::weighted_amount(5_000_000, upper);
-        assert(first_result == Some((1_000_000_000, 0)));
+        assert(first_result == Some((1_000_000_000i128, 0i128)));
         assert(second_result == Some((250_000_000, 0)));
         let first = match first_result { Some(value) => value, None => return };
         let second = match second_result { Some(value) => value, None => return };
