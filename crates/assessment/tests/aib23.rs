@@ -1,10 +1,12 @@
+#![allow(clippy::expect_used, clippy::indexing_slicing)]
+
 use inventory_assessment::finance::bedrock_spend::{
     BedrockModel, BedrockModelEvidence, BedrockSpendError, aggregate_bedrock_spend,
 };
 use inventory_assessment::finance::cur2_adapter::{
     Cur2ExportRow, Cur2Line, MAX_CUR2_ROWS, adapt_cur2_row,
 };
-use inventory_assessment::prices::p01::{Currency, Money};
+use inventory_assessment::prices::p01::{Currency, DecimalScaled, Money};
 
 fn row<'a>(
     row_number: usize,
@@ -98,19 +100,38 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
         })
         .expect("matching model and account total");
     assert_eq!(
+        model_total.usage_amount(),
+        DecimalScaled::from_scaled(2_000_000_000_000)
+    );
+    assert_eq!(
         model_total.spend(),
         Money::new(37_500_000_000, Currency::USD)
     );
     assert_eq!(model_total.source_count(), 2);
-    assert_eq!(model_total.sources()[0].row_number(), 10);
-    assert_eq!(model_total.sources()[1].row_number(), 11);
+    assert_eq!(
+        model_total
+            .sources()
+            .first()
+            .map(|source| source.row_number()),
+        Some(10)
+    );
+    assert_eq!(
+        model_total
+            .sources()
+            .get(1)
+            .map(|source| source.row_number()),
+        Some(11)
+    );
     assert_eq!(model_total.key().payer_account(), "123456789012");
     assert_eq!(model_total.key().region(), "us-east-1");
     assert_eq!(
         model_total.key().resource_id(),
         Some("anthropic.claude-3-haiku")
     );
-    assert_eq!(model_total.sources()[0].usage(), "USE1-InputTokenCount");
+    assert_eq!(
+        model_total.sources().first().map(|source| source.usage()),
+        Some("USE1-InputTokenCount")
+    );
     assert_eq!(model_total.key().period().year(), 2026);
     assert_eq!(model_total.key().period().month(), 1);
     assert_eq!(model_total.key().currency(), Currency::USD);
@@ -415,14 +436,54 @@ fn unknown_bedrock_usage_metric_is_retained_as_unverified_spend() {
 
 #[test]
 fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
-    let known_row = row(
-        20,
+    let mut known_row = row(20, "1.00", "Amazon Bedrock", "123456789012", None);
+    known_row.bedrock_model = Some("anthropic.claude-3-haiku");
+    let line = adapt(&known_row);
+    let valid_evidence = [Some(known(&line))];
+    let accepted = aggregate_bedrock_spend(&[line], &valid_evidence)
+        .expect("known model observations produce a complete result");
+    assert!(accepted.is_complete());
+    assert!(!accepted.report().has_unknown_model());
+    assert_eq!(
+        accepted.report().totals()[0].spend(),
+        Money::new(10_000_000_000, Currency::USD)
+    );
+
+    let second_model_row = row(
+        22,
         "1.00",
         "Amazon Bedrock",
         "123456789012",
-        Some("anthropic.claude-3-haiku"),
+        Some("amazon.titan-text-express-v1"),
     );
+    let second_model_line = adapt(&second_model_row);
+    let mismatched_evidence = [Some(known(&second_model_line))];
+    assert_eq!(
+        aggregate_bedrock_spend(&[line], &mismatched_evidence),
+        Err(BedrockSpendError::EvidenceScopeMismatch { row_number: 20 }),
+    );
+
+    let missing_evidence = [None];
+    let partial = aggregate_bedrock_spend(&[line], &missing_evidence)
+        .expect("missing model evidence remains a visible partial report");
+    assert!(!partial.is_complete());
+    assert!(partial.report().has_unknown_model());
+    assert_eq!(
+        partial.report().totals()[0].key().model(),
+        BedrockModel::Unknown
+    );
+    assert_eq!(
+        partial.report().totals()[0].spend(),
+        Money::new(10_000_000_000, Currency::USD)
+    );
+    assert_eq!(partial.report().totals()[0].sources()[0].row_number(), 20);
+
+    let recovered = aggregate_bedrock_spend(&[line], &valid_evidence)
+        .expect("a subsequent valid input recovers without stale partial state");
+    assert_eq!(recovered, accepted);
+
     let missing_row = row(21, "2.25", "Amazon Bedrock", "123456789012", None);
+
     let lines = [adapt(&known_row), adapt(&missing_row)];
     let accepted =
         aggregate_bedrock_spend(std::slice::from_ref(&lines[0]), &[Some(known(&lines[0]))])
@@ -464,7 +525,7 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
 }
 
 #[test]
-fn model_identifiers_must_be_observed_in_valid_cur_resource_ids() {
+fn model_identifiers_must_be_observed_in_valid_cur_dimensions() {
     let without_model = row(43, "1.00", "Amazon Bedrock", "123456789012", None);
     for resource_id in [
         "invented-model",
@@ -516,6 +577,63 @@ fn model_identifiers_must_be_observed_in_valid_cur_resource_ids() {
     let evidence = BedrockModelEvidence::for_line(&line_with_model)
         .expect("model identifier is sourced from the CUR resource ID");
     assert_eq!(evidence.model_id(), "anthropic.claude-3-haiku");
+
+    let mut product_row = row(43, "1.00", "Amazon Bedrock", "123456789012", None);
+    product_row.bedrock_model = Some("anthropic.claude-3-haiku");
+    let product_line = adapt(&product_row);
+    assert_eq!(
+        BedrockModelEvidence::for_line(&product_line).map(BedrockModelEvidence::model_id),
+        Ok("anthropic.claude-3-haiku")
+    );
+
+    let mut conflicting_row = row(
+        43,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("amazon.titan-text-express-v1"),
+    );
+    conflicting_row.bedrock_model = Some("anthropic.claude-3-haiku");
+    let conflicting_line = adapt(&conflicting_row);
+    assert_eq!(
+        BedrockModelEvidence::for_line(&conflicting_line),
+        Err(BedrockSpendError::InvalidModelId { row_number: 43 })
+    );
+}
+
+#[test]
+fn signed_credits_accumulate_spend_without_inventing_usage() {
+    let mut usage_row = row(
+        45,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    usage_row.usage_amount = Some("100");
+    let mut credit_row = row(
+        46,
+        "-0.25",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    credit_row.line_item_type = Some("Credit");
+    credit_row.usage_amount = Some("-25");
+    let lines = [adapt(&usage_row), adapt(&credit_row)];
+    let evidence = [Some(known(&lines[0])), Some(known(&lines[1]))];
+
+    let outcome = aggregate_bedrock_spend(&lines, &evidence)
+        .expect("signed inference usage and credits remain reconciled");
+    assert!(outcome.is_complete());
+    assert_eq!(outcome.report().totals().len(), 1);
+    let total = &outcome.report().totals()[0];
+    assert_eq!(
+        total.usage_amount(),
+        DecimalScaled::from_scaled(1_000_000_000_000)
+    );
+    assert_eq!(total.spend(), Money::new(7_500_000_000, Currency::USD));
+    assert_eq!(total.source_count(), 2);
 }
 
 #[test]
@@ -573,6 +691,21 @@ fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
         Err(BedrockSpendError::EvidenceCountMismatch {
             lines: 1,
             evidence: 0
+        }),
+    );
+
+    let mut mismatched_product_row = row(
+        32,
+        "2.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    mismatched_product_row.bedrock_model = Some("amazon.titan-text-express-v1");
+    assert_eq!(
+        adapt_cur2_row(&mismatched_product_row),
+        Err(inventory_assessment::finance::cur2_adapter::Cur2AdapterError::InvalidProductModel {
+            row_number: 32,
         }),
     );
 }
