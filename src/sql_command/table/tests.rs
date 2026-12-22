@@ -140,3 +140,18 @@ fn given_bytea_cells_at_cell_bound_when_byte_budget_exhausts_then_no_preview_all
     assert_eq!(BYTE_PREVIEW_ALLOCATIONS.with(std::cell::Cell::get), 0);
     Ok(())
 }
+
+#[test]
+fn given_wide_characters_when_rendering_then_separators_align_by_display_width() {
+    let result = SqlResult {
+        columns: vec!["k".into(), "v".into()],
+        rows: vec![
+            vec![SqlValue::Text("日本".into()), SqlValue::Text("a".into())],
+            vec![SqlValue::Text("ab".into()), SqlValue::Text("b".into())],
+        ],
+    };
+    assert_eq!(
+        render(&result, 1000).ok().as_deref(),
+        Some("k    | v\n---- | -\n日本 | a\nab   | b\n")
+    );
+}

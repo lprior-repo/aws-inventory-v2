@@ -172,7 +172,7 @@ fn compile_branch(
     validate_branch(name, branch)?;
     let bindings = compile_branch_bindings(service, operation, branch, services)?;
     let region = compile_branch_region(branch)?;
-    let emission = compile_branch_emission(branch);
+    let emission = compile_branch_emission(branch)?;
     let ctx = BranchCompileCtx {
         service,
         operation,
@@ -254,17 +254,27 @@ fn compile_branch_region(
         .transpose()
 }
 
-fn compile_branch_emission(branch: &crate::overlay::ExecutionBranch) -> Option<(u32, Value)> {
-    branch.emission.map(|emission| {
-        (
-            5,
-            Value::Int(match emission {
-                crate::overlay::Emission::EmitMetadata => 0,
-                crate::overlay::Emission::DiscoveryOnly => 1,
-                crate::overlay::Emission::WorkOnly => 2,
-            }),
-        )
-    })
+fn compile_branch_emission(
+    branch: &crate::overlay::ExecutionBranch,
+) -> Result<Option<(u32, Value)>, RuntimeCatalogCompileError> {
+    branch
+        .emission
+        .map(|emission| -> Result<_, RuntimeCatalogCompileError> {
+            Ok((
+                5,
+                Value::Int(match emission {
+                    crate::overlay::Emission::EmitMetadata => 0,
+                    crate::overlay::Emission::DiscoveryOnly => 1,
+                    // The runtime branch decoder accepts only metadata and discovery-only.
+                    crate::overlay::Emission::WorkOnly => {
+                        return Err(RuntimeCatalogCompileError::Path {
+                            path: "branch emission".to_owned(),
+                        });
+                    }
+                }),
+            ))
+        })
+        .transpose()
 }
 
 struct BranchCompileCtx<'a> {
@@ -304,4 +314,39 @@ pub(super) fn valid_branch_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::overlay::{Emission, ExecutionBranch, Scope};
+
+    fn branch(emission: Option<Emission>) -> ExecutionBranch {
+        ExecutionBranch {
+            discriminator: "detail".into(),
+            fixed: BTreeMap::new(),
+            bind: BTreeMap::new(),
+            emission,
+            row_policy: None,
+            scope: Scope::Region,
+            request_region: None,
+        }
+    }
+
+    #[test]
+    fn branch_emission_compiles_only_values_the_runtime_decoder_accepts() {
+        assert!(matches!(compile_branch_emission(&branch(None)), Ok(None)));
+        assert!(matches!(
+            compile_branch_emission(&branch(Some(Emission::EmitMetadata))),
+            Ok(Some((5, Value::Int(0))))
+        ));
+        assert!(matches!(
+            compile_branch_emission(&branch(Some(Emission::DiscoveryOnly))),
+            Ok(Some((5, Value::Int(1))))
+        ));
+        assert!(matches!(
+            compile_branch_emission(&branch(Some(Emission::WorkOnly))),
+            Err(RuntimeCatalogCompileError::Path { .. })
+        ));
+    }
 }

@@ -7,7 +7,7 @@ use inventory_assessment::{
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_fleet_core::Partition;
-use std::{ffi::OsStr, path::{Path, PathBuf}};
+use std::{ffi::OsStr, path::{Path, PathBuf}, process::ExitCode};
 use tokio_util::sync::CancellationToken;
 
 const DEFAULT_SQL: &str = "SELECT account, region, kind, id FROM resources ORDER BY account, region, kind, id LIMIT 50";
@@ -20,7 +20,7 @@ pub(super) fn requested(options: &SqlArgs) -> bool {
         || options.account.is_some() || options.region.is_some()
 }
 
-pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<String> {
+pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<(String, ExitCode)> {
     ensure!(options.local_history, "--local-history is required to query caller-selected local snapshots");
     let history_dir = options.history_dir.as_deref().ok_or_else(|| anyhow::anyhow!("--history-dir is required for local as-of SQL"))?;
     let as_of_local_ms = options.as_of_local_ms.ok_or_else(|| anyhow::anyhow!("--as-of-local-ms is required for local as-of SQL"))?;
@@ -35,7 +35,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<String> {
     result
 }
 
-async fn run_local(options: &SqlArgs, history_dir: &Path, as_of_local_ms: i64, cancel: &CancellationToken) -> anyhow::Result<String> {
+async fn run_local(options: &SqlArgs, history_dir: &Path, as_of_local_ms: i64, cancel: &CancellationToken) -> anyhow::Result<(String, ExitCode)> {
     let catalog_path = options.history_catalog.as_deref().unwrap_or(Path::new(DEFAULT_HISTORY_CATALOG));
     let catalog_bytes = catalog::read_catalog(catalog_path)?;
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
@@ -87,7 +87,7 @@ fn build_history(identity: &SnapshotIdentity<'_>, paths: &[PathBuf], timezone_of
     HistoryIndex::build(identity, policy, &inputs).map_err(Into::into)
 }
 
-fn render_local_result(result: q06::AsOfQueryResult) -> anyhow::Result<String> {
+fn render_local_result(result: q06::AsOfQueryResult) -> anyhow::Result<(String, ExitCode)> {
     let q06::AsOfQueryResult { outcome, source } = result;
     let source = source.ok_or_else(|| match &outcome {
         q03::QueryOutcome::Unavailable(_) => anyhow::anyhow!("no revision at or before the requested time in the caller-selected local file set; this does not establish previous absence, system-wide absence, or retention completeness"),
@@ -99,14 +99,14 @@ fn render_local_result(result: q06::AsOfQueryResult) -> anyhow::Result<String> {
         q03::QueryOutcome::Complete { columns, rows, .. } => (columns, rows, "complete"),
         q03::QueryOutcome::Truncated { columns, rows, reason, .. } => {
             let table = render_rows(columns, rows)?;
-            return Ok(format!("source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query=truncated:{reason:?}\n{}", source.provenance.revision_id, source.provenance.revision_time_ms, source.coverage, table));
+            return Ok((format!("source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query=truncated:{reason:?}\n{}", source.provenance.revision_id, source.provenance.revision_time_ms, source.coverage, table), ExitCode::from(2)));
         }
         q03::QueryOutcome::Cancelled => return Err(anyhow::anyhow!("local as-of SQL was cancelled")),
         q03::QueryOutcome::Rejected(error) => return Err(anyhow::anyhow!("local as-of SQL rejected: {error}")),
         q03::QueryOutcome::Unavailable(_) => return Err(anyhow::anyhow!("local as-of SQL has no selected revision")),
     };
     let table = render_rows(columns, rows)?;
-    Ok(format!("source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query={status}\n{}", source.provenance.revision_id, source.provenance.revision_time_ms, source.coverage, table))
+    Ok((format!("source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query={status}\n{}", source.provenance.revision_id, source.provenance.revision_time_ms, source.coverage, table), ExitCode::SUCCESS))
 }
 
 fn render_rows(columns: Vec<q03::ColumnSchema>, rows: Vec<q03::EvalRow>) -> anyhow::Result<String> {
@@ -137,4 +137,64 @@ fn render_scalar(value: q03::Scalar) -> anyhow::Result<inventory_engine::sql::Sq
             inventory_engine::sql::SqlValue::Timestamp { seconds: value.div_euclid(1_000), micros }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(outcome: q03::QueryOutcome) -> q06::AsOfQueryResult {
+        q06::AsOfQueryResult {
+            outcome,
+            source: Some(q06::AsOfSource {
+                provenance: provenance(),
+                coverage: q01::ScopeCoverageState::Complete,
+            }),
+        }
+    }
+
+    fn provenance() -> q03::QueryProvenance {
+        q03::QueryProvenance {
+            revision_id: "rev-1".to_owned(),
+            revision_time_ms: 1,
+            catalog_digest: [0; 32],
+        }
+    }
+
+    fn columns() -> Vec<q03::ColumnSchema> {
+        vec![q03::ColumnSchema::new("id", q03::ScalarType::Text, false)]
+    }
+
+    fn rows() -> Vec<q03::EvalRow> {
+        vec![q03::EvalRow(vec![q03::Scalar::Text("i-1".into())])]
+    }
+
+    #[test]
+    fn truncated_local_result_exits_with_partial_code() {
+        let rendered = render_local_result(result(q03::QueryOutcome::Truncated {
+            columns: columns(),
+            rows: rows(),
+            reason: q03::TruncationReason::RowLimit,
+            provenance: provenance(),
+        }));
+        assert!(
+            matches!(&rendered, Ok((text, code))
+                if text.contains("query=truncated:RowLimit") && *code == ExitCode::from(2)),
+            "{rendered:?}"
+        );
+    }
+
+    #[test]
+    fn complete_local_result_exits_successfully() {
+        let rendered = render_local_result(result(q03::QueryOutcome::Complete {
+            columns: columns(),
+            rows: rows(),
+            provenance: provenance(),
+        }));
+        assert!(
+            matches!(&rendered, Ok((text, code))
+                if text.contains("query=complete") && *code == ExitCode::SUCCESS),
+            "{rendered:?}"
+        );
+    }
 }

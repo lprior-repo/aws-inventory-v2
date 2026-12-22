@@ -20,8 +20,9 @@ pub(super) fn require_known_relation_kinds<'a>(
 pub(super) fn row_error(line: usize, reason: &'static str) -> KindMapError {
     KindMapError::InvalidRow { line, reason }
 }
+/// Kinds load as `inventory_core::inventory::Kind`, which is stricter than a CFN type name.
 pub(super) fn valid_kind(value: &str) -> bool {
-    valid_cfn_type(value)
+    inventory_core::inventory::Kind::is_valid(value)
 }
 pub(super) fn valid_reason(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
@@ -81,13 +82,39 @@ fn valid_calendar_day(year: u16, month: u8, day: u8) -> bool {
     };
     year > 0 && day > 0 && day <= max_day
 }
+/// Services load as `inventory_core::inventory::ServiceId`.
 pub(super) fn valid_service(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    inventory_core::inventory::ServiceId::is_valid(value)
 }
 pub(super) fn valid_operation(value: &str) -> bool {
     value.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
         && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{Kind, ServiceId};
+
+    #[test]
+    fn kind_map_identifiers_match_the_inventory_core_identifiers_they_load_as() {
+        for kind in [
+            "AWS::EC2::Instance",
+            "AWS::ApiOnly::KafkaConnectConnectorOperation",
+            "AWS::EC2::Instance::Extra",
+            "AWS::EC2::My_Instance",
+            "_AWS::EC2::Instance",
+            "AWS::EC2",
+            "AWS::EC2::",
+        ] {
+            assert_eq!(valid_kind(kind), Kind::is_valid(kind), "{kind}");
+        }
+        for service in ["ec2", "elastic-load-balancing", "-ec2", "s3v2", "EC2", ""] {
+            assert_eq!(
+                valid_service(service),
+                ServiceId::is_valid(service),
+                "{service}"
+            );
+        }
+    }
 }

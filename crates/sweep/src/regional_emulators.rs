@@ -98,10 +98,7 @@ impl RegionalEmulators {
         let mut home = None;
         for line in text.lines() {
             if let Some(region) = line.strip_prefix("home\t") {
-                if home.is_some()
-                    || inventory_core::inventory::RegionId::parse(region).is_err()
-                    || routes.contains_key(region)
-                {
+                if home.is_some() || inventory_core::inventory::RegionId::parse(region).is_err() {
                     return Err("regional emulator config has an invalid or duplicate home region");
                 }
                 home = Some(region.to_owned());
@@ -401,6 +398,22 @@ mod tests {
             .await?;
         assert_eq!(credentials.access_key_id(), "KEY-us-west-2");
         Ok(())
+    }
+
+    #[test]
+    fn home_row_after_its_route_row_is_accepted() {
+        let parsed = tempfile::tempdir()
+            .map_err(Box::<dyn Error>::from)
+            .and_then(|directory| {
+                files(directory.path(), "us-east-1")?;
+                let config = format!("{}\nhome\tus-east-1\n", route("us-east-1", 19001));
+                Ok(RegionalEmulators::parse(&config, directory.path())
+                    .map(|routes| routes.home_region().to_owned()))
+            });
+        assert!(
+            matches!(&parsed, Ok(Ok(home)) if home == "us-east-1"),
+            "{parsed:?}"
+        );
     }
 
     #[test]
