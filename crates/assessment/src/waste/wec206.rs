@@ -232,20 +232,27 @@ mod specs {
                                         Wec206NotAssessedReason::InvalidQuantity,
                                     )
                                 } else if stale_lt_signal(age, total_versions) {
-                                    price_or_unprice(
-                                        true,
-                                        rates.stale_version_monthly_micros,
-                                        {
-                                            #[cfg(not(inventory_verus))]
-                                            {
-                                                flux_core::stale_version_count(total_versions)
-                                            }
-                                            #[cfg(inventory_verus)]
-                                            {
-                                                (total_versions - 1) as i128
-                                            }
-                                        },
-                                    )
+                                    #[cfg(not(inventory_verus))]
+                                    {
+                                        match flux_core::stale_version_count(total_versions) {
+                                            Some(quantity) => price_or_unprice(
+                                                true,
+                                                rates.stale_version_monthly_micros,
+                                                quantity,
+                                            ),
+                                            None => Wec206Classification::NotAssessed(
+                                                Wec206NotAssessedReason::InvalidQuantity,
+                                            ),
+                                        }
+                                    }
+                                    #[cfg(inventory_verus)]
+                                    {
+                                        price_or_unprice(
+                                            true,
+                                            rates.stale_version_monthly_micros,
+                                            (total_versions - 1) as i128,
+                                        )
+                                    }
                                 } else {
                                     Wec206Classification::NotAssessed(
                                         Wec206NotAssessedReason::MissingSignal,
@@ -419,16 +426,25 @@ pub fn classify(
             }
             match version_in_use_age_days {
                 Some(age) if stale_lt_signal(age, total_versions) => {
-                    price_or_unprice(true, rates.stale_version_monthly_micros, {
-                        #[cfg(not(inventory_verus))]
-                        {
-                            flux_core::stale_version_count(total_versions)
+                    #[cfg(not(inventory_verus))]
+                    {
+                        match flux_core::stale_version_count(total_versions) {
+                            Some(quantity) => {
+                                price_or_unprice(true, rates.stale_version_monthly_micros, quantity)
+                            }
+                            None => Wec206Classification::NotAssessed(
+                                Wec206NotAssessedReason::InvalidQuantity,
+                            ),
                         }
-                        #[cfg(inventory_verus)]
-                        {
-                            (total_versions - 1) as i128
-                        }
-                    })
+                    }
+                    #[cfg(inventory_verus)]
+                    {
+                        price_or_unprice(
+                            true,
+                            rates.stale_version_monthly_micros,
+                            (total_versions - 1) as i128,
+                        )
+                    }
                 }
                 _ => Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
             }
@@ -632,12 +648,11 @@ pub fn valid_evidence_binding(
                 return false;
             }
             match (version_in_use_age_days, binding.version_created_at_ms) {
-                (None, None) => true,
+                (None, None) => false,
                 (None, Some(created_at)) => created_at >= 0 && created_at <= observed_at,
                 (Some(_), None) => false,
                 (Some(age_days), Some(created_at)) => {
-                    let Some(elapsed) =
-                        i128::from(observed_at).checked_sub(i128::from(created_at))
+                    let Some(elapsed) = i128::from(observed_at).checked_sub(i128::from(created_at))
                     else {
                         return false;
                     };

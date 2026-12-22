@@ -3,9 +3,9 @@ pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = 200;
 pub const UNDERUSED_MIN_WINDOWS: i128 = 6;
 pub const MILLIS_PER_DAY: i128 = 86_400_000;
 
-#[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> i128{count: count >= 1 && count + 1 == total_versions}))]
-pub const fn stale_version_count(total_versions: i128) -> i128 {
-    total_versions.saturating_sub(1)
+#[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> Option<i128{count: count >= 1 && count + 1 == total_versions}>))]
+pub const fn stale_version_count(total_versions: i128) -> Option<i128> {
+    total_versions.checked_sub(1)
 }
 
 #[cfg_attr(flux, flux::sig(fn(elapsed_ms: i128, age_days: i128) -> bool[elapsed_ms >= 0 && elapsed_ms / 86400000 == age_days]))]

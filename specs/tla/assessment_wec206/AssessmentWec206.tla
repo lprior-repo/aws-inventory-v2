@@ -135,16 +135,16 @@ BindingValid(input) ==
               /\               e.samples[i].window_end <= e.samples[i].at
               /\ e.samples[i].utilization_milli >= 0
               /\ e.samples[i].utilization_milli <= 1000
-         /\ IF Len(e.samples) > 0
-               THEN /\ \E peakIndex \in 1..Len(e.samples) :
-                         e.samples[peakIndex].utilization_milli = e.peak_milli
-                    /\ \A sampleIndex \in 1..Len(e.samples) :
-                         e.samples[sampleIndex].utilization_milli <= e.peak_milli
-               ELSE e.peak_milli = 0
-         /\     \A windowIndex \in 2..Len(e.samples) :
+         /\ (IF Len(e.samples) > 0
+                THEN /\ \E peakIndex \in 1..Len(e.samples) :
+                          e.samples[peakIndex].utilization_milli = e.peak_milli
+                     /\ \A sampleIndex \in 1..Len(e.samples) :
+                          e.samples[sampleIndex].utilization_milli <= e.peak_milli
+                ELSE e.peak_milli = 0)
+         /\ \A windowIndex \in 2..Len(e.samples) :
               e.samples[windowIndex].at - e.samples[windowIndex - 1].at >= MinuteMillis
               /\ e.samples[windowIndex].window_start >= e.samples[windowIndex - 1].window_end
-          /\ e.observed \div MinuteMillis - e.samples[1].at \div MinuteMillis <= SampleMaxAgeMinutes
+         /\ e.observed \div MinuteMillis - e.samples[1].at \div MinuteMillis <= SampleMaxAgeMinutes
 EvidenceBound(input) == BindingValid(input)
 
 LtInput == Input("wec206.stale_launch_template", LtGood, FullRates)

@@ -29,8 +29,8 @@ pub fn launch_template_elapsed_day_obligation(elapsed_ms: i128, age_days: i128) 
     elapsed_days_match(elapsed_ms, age_days)
 }
 
-#[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> i128{count: count >= 1 && count + 1 == total_versions}))]
-pub fn stale_version_quantity_obligation(total_versions: i128) -> i128 {
+#[cfg_attr(flux, flux::sig(fn(total_versions: i128{total_versions >= 2}) -> Option<i128{count: count >= 1 && count + 1 == total_versions}>))]
+pub fn stale_version_quantity_obligation(total_versions: i128) -> Option<i128> {
     flux_core::stale_version_count(total_versions)
 }
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
