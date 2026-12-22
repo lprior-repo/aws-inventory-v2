@@ -106,6 +106,7 @@ fn ensure(condition: bool, message: &'static str) -> FixtureResult<()> {
     } else {
         Err(message.into())
     }
+}
 
 fn ensure_eq<T: std::fmt::Debug + PartialEq>(
     left: T,
