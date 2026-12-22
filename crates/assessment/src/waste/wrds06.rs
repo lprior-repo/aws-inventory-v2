@@ -5,9 +5,9 @@ use vstd::prelude::*;
 mod core;
 pub use core::ClassificationInput;
 #[cfg(inventory_verus)]
-pub use core::classify_values as classify_values_exec;
+pub use core::classify_spec as classify_core_spec;
 #[cfg(inventory_verus)]
-pub use core::{classify as classify_exec, classify_spec as classify_core_spec};
+pub use core::classify_values as classify_values_exec;
 #[path = "wrds06/flux_core.rs"]
 mod flux_core;
 

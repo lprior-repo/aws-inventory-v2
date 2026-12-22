@@ -8,7 +8,7 @@ mod wrds06;
 use wrds06::classify_core_spec;
 use wrds06::*;
 
-macro_rules! classify_exec {
+macro_rules! classify_values_exec {
     ($check:expr, $lookback:expr, $running:expr, $extended:expr, $generation:expr, $base:expr, $premium:expr, $previous:expr, $current:expr, $threshold:expr $(,)?) => {{
         let lookback: Option<i128> = $lookback;
         let running: Option<i128> = $running;
@@ -16,7 +16,7 @@ macro_rules! classify_exec {
         let premium: Option<i128> = $premium;
         let previous: Option<i128> = $previous;
         let current: Option<i128> = $current;
-        classify_exec(ClassificationInput {
+        classify_values_exec(ClassificationInput {
             check: $check,
             has_lookback: lookback.is_some(),
             lookback_hours: lookback.unwrap_or(0i128),
@@ -91,7 +91,7 @@ fn witness_extended_support_kernel_priced()
     assert(input.generation == 0);
     assert(input.base_rate == 240);
     assert(input.premium_rate == 60);
-    let actual = wrds06::classify_exec(input);
+    let actual = wrds06::classify_values_exec(input);
     assert(actual == (0, 43200));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
         monthly_savings: 43200,
@@ -139,7 +139,7 @@ fn witness_previous_generation_kernel_priced()
     assert(input.generation == 1);
     assert(input.previous_rate == 300);
     assert(input.current_rate == 120);
-    let actual = wrds06::classify_exec(input);
+    let actual = wrds06::classify_values_exec(input);
     assert(actual == (0, 129600));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
         monthly_savings: 129600,
@@ -188,7 +188,7 @@ fn witness_missing_premium_not_assessed()
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_premium == false);
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (16, 0));
 }
 
@@ -223,7 +223,7 @@ fn witness_missing_lookback_not_assessed()
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_lookback == false);
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (13, 0));
 }
 
@@ -260,7 +260,7 @@ fn witness_zero_lookback_not_assessed_before_rates()
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.lookback_hours == 0);
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (14, 0));
 }
 
@@ -294,7 +294,7 @@ fn witness_missing_running_hours_not_assessed()
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_running == false);
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (12, 0));
 }
 
@@ -355,8 +355,8 @@ fn witness_current_generation_not_eligible()
     );
     assert(current_input.generation == 0);
     assert(unknown_input.generation == 2);
-    let current = wrds06::classify_exec(current_input);
-    let unknown = wrds06::classify_exec(unknown_input);
+    let current = wrds06::classify_values_exec(current_input);
+    let unknown = wrds06::classify_values_exec(unknown_input);
     assert(current == (2, 0));
     assert(unknown == (2, 0));
 }
@@ -392,7 +392,7 @@ fn witness_without_window_not_eligible()
         },
         100,
     );
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (2, 0));
 }
 
@@ -458,7 +458,7 @@ fn witness_interval_exceeded_invalid()
         },
         100,
     );
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (14, 0));
 }
 
@@ -494,7 +494,7 @@ fn witness_negative_rate_invalid()
         rates,
         100,
     );
-    let result = wrds06::classify_exec(input);
+    let result = wrds06::classify_values_exec(input);
     assert(result == (11, 0));
 }
 
@@ -503,7 +503,7 @@ fn witness_core_missing_untrusted_usage_is_unpriced()
         classify_core_spec(0, None, Some(720), false, 0, None, None, None, None, 100) == (13, 0),
 {
     let result =
-        classify_exec!(0, None::<i128>, Some(720), false, 0, None::<i128>, None::<i128>, None::<i128>, None::<i128>, 100);
+        classify_values_exec!(0, None::<i128>, Some(720), false, 0, None::<i128>, None::<i128>, None::<i128>, None::<i128>, 100);
     assert(result == (13, 0));
 }
 

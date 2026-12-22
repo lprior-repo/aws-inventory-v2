@@ -487,30 +487,9 @@ pub fn classify_values(input: ClassificationInput) -> (u8, i128) {
     }
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(
-        input.check,
-        if input.has_lookback { Some(input.lookback_hours) } else { None },
-        if input.has_running { Some(input.running_hours) } else { None },
-        input.extended,
-        input.generation,
-        if input.has_base { Some(input.base_rate) } else { None },
-        if input.has_premium { Some(input.premium_rate) } else { None },
-        if input.has_previous { Some(input.previous_rate) } else { None },
-        if input.has_current { Some(input.current_rate) } else { None },
-        input.threshold,
-    ),
-))]
-#[cfg(inventory_verus)]
-pub fn classify(input: ClassificationInput) -> (u8, i128) {
-    classify_values(input)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{ClassificationInput, checked_spread_product, classify};
+    use super::{ClassificationInput, checked_spread_product, classify_values};
 
     #[test]
     fn subtract_overflow_is_rejected_then_recovery_prices() {
@@ -521,7 +500,7 @@ mod tests {
     #[test]
     fn missing_lookback_precedes_resolved_rates() {
         assert_eq!(
-            classify(ClassificationInput {
+            classify_values(ClassificationInput {
                 check: 1,
                 has_lookback: false,
                 lookback_hours: 0,
@@ -545,7 +524,7 @@ mod tests {
 
     #[test]
     fn zero_lookback_precedes_missing_rates_and_recovery_prices() {
-        let absent = classify(ClassificationInput {
+        let absent = classify_values(ClassificationInput {
             check: 1,
             has_lookback: true,
             lookback_hours: 0,
@@ -564,7 +543,7 @@ mod tests {
             threshold: 1,
         });
         assert_eq!(absent, (14, 0));
-        let recovered = classify(ClassificationInput {
+        let recovered = classify_values(ClassificationInput {
             check: 1,
             has_lookback: true,
             lookback_hours: 720,
