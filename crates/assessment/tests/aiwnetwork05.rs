@@ -12,7 +12,7 @@ use inventory_assessment::{
     snapshot::{SnapshotIdentity, snap::SnapshotManifest},
     waste::wnetwork05::{
         Assessment, CostDecision, NetworkEvidenceFields, NetworkInventoryInput, NoMatchReason,
-        PolicyId, UnknownReason, UnpricedReason, assess_inventory_report,
+        PolicyId, Remediation, UnknownReason, UnpricedReason, assess_inventory_report,
     },
 };
 use inventory_core::{
@@ -264,7 +264,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         id: PolicyId::UnassociatedIpamAllocationCost,
         evidence,
         decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
-        remediation: Some(_),
+        remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
     }] if evidence.quantity.value() == 256 && evidence.hours == 1 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
     assert_eq!(first.priced_total_micro_usd(), 0);
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
@@ -408,7 +408,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         id: PolicyId::OrphanedInterfaceEndpoint,
         evidence,
         decision: CostDecision::Priced { amount_micro_usd: 1_000_000 },
-        remediation: Some(_),
+        remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
     }] if evidence.hours == 1 && evidence.quantity.value() == 1 && evidence.resource_identity == Some(("123456789012", "us-east-1", "vpce-1"))));
     assert_eq!(first.priced_total_micro_usd(), 1_000_000);
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
@@ -627,6 +627,40 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         Err(
             inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
                 inventory_assessment::waste::wnetwork05::EvidenceError::OrphanDurationNotProven
+            )
+        )
+    ));
+}
+
+#[test]
+fn public_consumer_rejects_resource_regions_outside_snapshot_partition() {
+    let mut snapshot = manifest(END);
+    snapshot.identity.partition = Partition::AwsCn;
+    let ipam = ipam(END - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    assert!(matches!(
+        assess_inventory_report(&[input(
+            PolicyId::UnassociatedIpamAllocationCost,
+            &ipam,
+            &snapshot,
+            None,
+        )]),
+        Err(
+            inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
+                inventory_assessment::waste::wnetwork05::EvidenceError::InventoryScopeMismatch
+            )
+        )
+    ));
+    let endpoint = endpoint("vpce-1", END - HOUR, &[]);
+    assert!(matches!(
+        assess_inventory_report(&[input(
+            PolicyId::OrphanedInterfaceEndpoint,
+            &endpoint,
+            &snapshot,
+            Some(price("1.0")),
+        )]),
+        Err(
+            inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
+                inventory_assessment::waste::wnetwork05::EvidenceError::InventoryScopeMismatch
             )
         )
     ));

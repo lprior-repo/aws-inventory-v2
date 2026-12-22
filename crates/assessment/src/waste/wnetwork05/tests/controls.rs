@@ -276,6 +276,18 @@ pub const CONTROLS: [(Control, Control); 80] = [
 ];
 
 #[test]
+fn preserves_stable_policy_ids() {
+    assert_eq!(
+        PolicyId::UnassociatedIpamAllocationCost.as_str(),
+        "network.unassociated_ipam_allocation_cost"
+    );
+    assert_eq!(
+        PolicyId::OrphanedInterfaceEndpoint.as_str(),
+        "network.orphaned_interface_endpoint"
+    );
+}
+
+#[test]
 fn preserves_all_independent_controls() {
     assert_eq!(CONTROLS.len() * 2, 160);
     for (ipam, endpoint) in CONTROLS {

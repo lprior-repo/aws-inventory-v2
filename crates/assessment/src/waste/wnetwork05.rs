@@ -355,6 +355,8 @@ pub enum EvidenceError {
     InventoryRecord(#[from] RecordError),
     #[error("inventory observation kind does not match the requested network evidence")]
     WrongInventoryKind,
+    #[error("native inventory region does not belong to the snapshot partition")]
+    InventoryScopeMismatch,
     #[error("IPAM allocation CIDR field is absent")]
     MissingCidrField,
     #[error("IPAM allocation CIDR is not a canonical network CIDR")]
@@ -690,6 +692,14 @@ impl<'a> NetworkObservation<'a> {
         };
         if resource.key.kind.as_str() != expected_kind {
             return Err(EvidenceError::WrongInventoryKind);
+        }
+        if !inventory_core::inventory::Region::is_valid(resource.key.region.as_str())
+            || !snapshot
+                .identity
+                .partition
+                .accepts_region(resource.key.region.as_str())
+        {
+            return Err(EvidenceError::InventoryScopeMismatch);
         }
         let interval = native_interval(resource, snapshot)?;
         if id == PolicyId::UnassociatedIpamAllocationCost && price.is_some() {

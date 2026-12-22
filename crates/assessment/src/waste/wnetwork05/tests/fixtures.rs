@@ -689,6 +689,13 @@ fn assert_match(
     }
 }
 
+fn expected_remediation(id: PolicyId) -> Option<Remediation> {
+    Some(match id {
+        PolicyId::UnassociatedIpamAllocationCost => Remediation::ReviewAndReleaseIpamAllocation,
+        PolicyId::OrphanedInterfaceEndpoint => Remediation::ReviewAndDeleteOrphanedEndpoint,
+    })
+}
+
 pub fn assert_control(observation: NetworkObservation<'static>, expected: Expect) {
     let actual = assess(observation);
     assert_eq!(actual.id(), observation.id);
@@ -699,7 +706,7 @@ pub fn assert_control(observation: NetworkObservation<'static>, expected: Expect
             CostDecision::Priced {
                 amount_micro_usd: amount,
             },
-            Some(policy_spec(observation.id).remediation),
+            expected_remediation(observation.id),
         ),
         Expect::Zero => assert_match(&observation, actual, CostDecision::CredibleZero, None),
         Expect::Unpriced => assert_match(
@@ -708,7 +715,7 @@ pub fn assert_control(observation: NetworkObservation<'static>, expected: Expect
             CostDecision::Unpriced {
                 reason: UnpricedReason::MissingPrice,
             },
-            Some(policy_spec(observation.id).remediation),
+            expected_remediation(observation.id),
         ),
         Expect::Excluded(reason) => assert_match(
             &observation,
