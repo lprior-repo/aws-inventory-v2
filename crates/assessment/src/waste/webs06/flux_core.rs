@@ -105,7 +105,7 @@ verified_core_items! {
     ))]
     pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> Option<i128> {
         if provisioned > target {
-            provisioned.checked_sub(target)
+            Some(provisioned - target)
         } else {
             Some(0)
         }
