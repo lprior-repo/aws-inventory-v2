@@ -1,0 +1,306 @@
+---- MODULE AssessmentWec205 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"reservation", "asg", "failure", "edge", "scope-recovery", "active", "same-evidence-repeat", "invalid-quantity", "exclusions"}
+ASSUME Scenario \in Scenarios
+
+ReservationID == "wec205.unused_capacity_reservation"
+AsgID == "wec205.overprovisioned_asg_floor"
+Missing == -1
+RequiredDays == 14
+ThresholdUnits == 1
+SubjectId == 101
+
+ReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
+                     used |-> 0, minSize |-> Missing, peak |-> Missing,
+                     days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+AsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+             used |-> Missing, minSize |-> 6, peak |-> 2,
+             days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+ReservationEdgeInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 1,
+                          used |-> 0, minSize |-> Missing, peak |-> Missing,
+                          days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+AsgEdgeInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                 used |-> Missing, minSize |-> 3, peak |-> 2,
+                 days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+ActiveReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
+                           used |-> 1, minSize |-> Missing, peak |-> Missing,
+                           days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+ActiveAsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                   used |-> Missing, minSize |-> 2, peak |-> 3,
+                   days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+MissingInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
+                 used |-> 0, minSize |-> Missing, peak |-> Missing,
+                 days |-> Missing, scope |-> TRUE, exclusion |-> "none"]
+IncompleteScopeInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
+                         used |-> 0, minSize |-> Missing, peak |-> Missing,
+                         days |-> 30, scope |-> FALSE, exclusion |-> "none"]
+IncompleteAsgScopeInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                            used |-> Missing, minSize |-> 6, peak |-> 2,
+                            days |-> 30, scope |-> FALSE, exclusion |-> "none"]
+InvalidReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 0,
+                            used |-> 0, minSize |-> Missing, peak |-> Missing,
+                            days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+
+ProtectedReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
+                               used |-> 0, minSize |-> Missing, peak |-> Missing,
+                               days |-> 30, scope |-> TRUE, exclusion |-> "protection"]
+RetainedAsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                     used |-> Missing, minSize |-> 6, peak |-> 2,
+                     days |-> 30, scope |-> TRUE, exclusion |-> "retention"]
+
+ExpectedKind(id) == IF id = ReservationID THEN "reservation" ELSE "asg"
+Excess(i) == IF i.id = ReservationID THEN i.reserved ELSE i.minSize - i.peak
+InvalidQuantity(i) ==
+    IF i.id = ReservationID
+    THEN i.reserved <= 0 \/ i.used < 0 \/ i.used > i.reserved
+    ELSE i.minSize < 0 \/ i.peak < 0
+QualifyingSignal(i) ==
+    IF i.id = ReservationID
+    THEN i.used = 0
+    ELSE i.minSize > i.peak
+
+Classify(i) ==
+    IF i.kind # ExpectedKind(i.id) THEN "not-eligible"
+    ELSE IF i.exclusion = "protection" THEN "excluded-protection"
+    ELSE IF i.exclusion = "retention" THEN "excluded-retention"
+    ELSE IF i.days = Missing THEN "not-assessed"
+    ELSE IF i.days < RequiredDays THEN "not-assessed"
+    ELSE IF ~i.scope THEN "not-assessed"
+    ELSE IF (i.id = ReservationID /\ (i.reserved = Missing \/ i.used = Missing))
+         \/ (i.id = AsgID /\ (i.minSize = Missing \/ i.peak = Missing))
+         THEN "not-assessed"
+    ELSE IF InvalidQuantity(i) THEN "not-assessed"
+    ELSE IF ~QualifyingSignal(i) THEN "no-match"
+    ELSE IF Excess(i) < ThresholdUnits THEN "no-match"
+    ELSE "unpriced"
+
+PolicyIds == <<ReservationID, AsgID>>
+PolicyIdSet == {ReservationID, AsgID}
+SubjectOf(row) == row.subject
+ClassificationFor(i, id) ==
+    IF i.kind # ExpectedKind(id) THEN "not-eligible" ELSE Classify(i)
+ResultForPolicy(i, id) ==
+    [subject |-> SubjectOf(i),
+     id |-> id,
+     classification |-> ClassificationFor(i, id),
+     excess |-> IF ClassificationFor(i, id) = "unpriced" THEN Excess(i) ELSE 0]
+Result(i) == ResultForPolicy(i, i.id)
+NoResult == [subject |-> 0, id |-> "", classification |-> "none", excess |-> 0]
+Calls ==
+    CASE Scenario = "reservation" -> <<ReservationInput>>
+      [] Scenario = "asg" -> <<AsgInput>>
+      [] Scenario = "failure" -> <<ReservationInput, MissingInput>>
+      [] Scenario = "edge" -> <<ReservationEdgeInput, AsgEdgeInput>>
+      [] Scenario = "scope-recovery" -> <<IncompleteScopeInput, ReservationInput,
+                                             IncompleteAsgScopeInput, AsgInput>>
+      [] Scenario = "active" -> <<ActiveReservationInput, ActiveAsgInput>>
+      [] Scenario = "same-evidence-repeat" -> <<ReservationInput, ReservationInput>>
+      [] Scenario = "invalid-quantity" -> <<InvalidReservationInput>>
+      [] Scenario = "exclusions" -> <<ProtectedReservationInput, RetainedAsgInput>>
+CallLimit == Len(Calls)
+InputDomain == {ReservationInput, AsgInput, MissingInput, IncompleteScopeInput,
+                IncompleteAsgScopeInput, ReservationEdgeInput, AsgEdgeInput,
+                ActiveReservationInput, ActiveAsgInput, InvalidReservationInput,
+                ProtectedReservationInput, RetainedAsgInput}
+ResultDomain == {NoResult} \cup
+    {ResultForPolicy(i, id) : i \in InputDomain, id \in PolicyIdSet}
+
+VARIABLES phase, call, publicResult, consumedResult, history, evidenceRows
+vars == <<phase, call, publicResult, consumedResult, history, evidenceRows>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ publicResult = NoResult
+    /\ consumedResult = NoResult
+    /\ history = <<>>
+    /\ evidenceRows = <<>>
+
+UniqueRows(rows) == {rows[i] : i \in 1..Len(rows)}
+PolicyForInput(row) == IF row.kind = "reservation" THEN ReservationID ELSE AsgID
+UniqueSubjectPolicyKeys(rows) ==
+    {<<SubjectOf(rows[i]), PolicyForInput(rows[i])>> : i \in 1..Len(rows)}
+UniqueResultKeys(rows) ==
+    {<<SubjectOf(rows[i]), id>> : id \in PolicyIdSet, i \in 1..Len(rows)}
+DuplicateEvidenceResults(rows) ==
+    LET oneRow == CHOOSE row \in UniqueRows(rows) : row = rows[1]
+    IN <<ResultForPolicy(oneRow, PolicyIds[1]),
+        ResultForPolicy(oneRow, PolicyIds[2])>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ IF Scenario = "same-evidence-repeat"
+       THEN /\ evidenceRows' = Append(evidenceRows, Calls[call])
+            /\ publicResult' = NoResult
+            /\ consumedResult' = NoResult
+            /\ history' = history
+            /\ IF call < CallLimit
+               THEN /\ phase' = "ready" /\ call' = call + 1
+               ELSE /\ phase' = "aggregating" /\ call' = call
+       ELSE /\ LET r == Result(Calls[call])
+                 IN /\ publicResult' = r
+                    /\ consumedResult' = r
+                    /\ history' = Append(history, r)
+                    /\ evidenceRows' = evidenceRows
+            /\ IF call < CallLimit
+               THEN /\ phase' = "ready" /\ call' = call + 1
+               ELSE /\ phase' = "done" /\ call' = call
+
+AggregateDuplicates ==
+    /\ Scenario = "same-evidence-repeat"
+    /\ phase = "aggregating"
+    /\ Len(evidenceRows) = 2
+    /\ evidenceRows[1] = evidenceRows[2]
+    /\ Cardinality(UniqueSubjectPolicyKeys(evidenceRows)) = 1
+    /\ Cardinality(UniqueResultKeys(evidenceRows)) = 2
+    /\ LET results == DuplicateEvidenceResults(evidenceRows)
+       IN /\ publicResult' = results[2]
+          /\ consumedResult' = results[2]
+          /\ history' = Append(Append(history, results[1]), results[2])
+    /\ evidenceRows' = evidenceRows
+    /\ phase' = "done"
+    /\ UNCHANGED call
+
+Terminal == /\ phase = "done" /\ UNCHANGED vars
+Next == Evaluate \/ AggregateDuplicates \/ Terminal
+Spec == Init /\ [][Next]_vars /\ WF_vars(Evaluate \/ AggregateDuplicates)
+
+
+TypeOK ==
+    /\ phase \in {"ready", "aggregating", "done"}
+    /\ call \in 1..CallLimit
+    /\ publicResult \in ResultDomain
+    /\ consumedResult \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ evidenceRows \in Seq(InputDomain)
+    /\ Len(evidenceRows) <= CallLimit
+
+HistoryMatchesCalls ==
+    /\ IF Scenario = "same-evidence-repeat"
+       THEN /\ (phase = "ready" => Len(history) = 0)
+            /\ (phase = "aggregating" => Len(history) = 0)
+            /\ (phase = "done" => Len(history) = 2)
+            /\ (phase = "ready" => Len(evidenceRows) = call - 1)
+            /\ (phase \in {"aggregating", "done"} => Len(evidenceRows) = CallLimit)
+            /\ (Len(history) = 0 => publicResult = NoResult)
+            /\ (Len(history) = 2 => publicResult = history[2]
+                 /\ history[1] = DuplicateEvidenceResults(evidenceRows)[1]
+                 /\ history[2] = DuplicateEvidenceResults(evidenceRows)[2])
+       ELSE /\ (phase = "ready" => Len(history) = call - 1)
+            /\ (phase = "done" => Len(history) = call)
+            /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+            /\ (Len(history) = 0 => publicResult = NoResult)
+            /\ (Len(history) > 0 => publicResult = history[Len(history)])
+    /\ consumedResult = publicResult
+
+NoMonetaryFields ==
+    \A r \in ResultDomain :
+        /\ "price" \notin DOMAIN r
+        /\ "savings" \notin DOMAIN r
+        /\ "currency" \notin DOMAIN r
+        /\ "unitRate" \notin DOMAIN r
+
+NoPricedClassification ==
+    \A r \in ResultDomain : r.classification # "priced"
+
+RejectedResultHasNoExcess ==
+    publicResult.classification = "not-assessed" => publicResult.excess = 0
+
+ReservationWitness ==
+    Scenario = "reservation" /\ phase = "done" /\ Len(history) = 1
+    /\ history[1].id = ReservationID /\ history[1].classification = "unpriced"
+    /\ history[1].excess = 4
+
+AsgWitness ==
+    Scenario = "asg" /\ phase = "done" /\ Len(history) = 1
+    /\ history[1].id = AsgID /\ history[1].classification = "unpriced"
+    /\ history[1].excess = 4
+
+EdgeWitness ==
+    Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].classification = "unpriced" /\ history[1].excess = 1
+    /\ history[2].classification = "unpriced" /\ history[2].excess = 1
+    /\ history[1].id = ReservationID /\ history[2].id = AsgID
+    /\ publicResult = history[2] /\ consumedResult = history[2]
+
+FailureWitness ==
+    Scenario = "failure" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].classification = "unpriced"
+    /\ history[2].id = ReservationID
+    /\ history[2].classification = "not-assessed"
+
+ExclusionWitness ==
+    Scenario = "exclusions" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].id = ReservationID /\ history[1].classification = "excluded-protection"
+    /\ history[1].excess = 0
+    /\ history[2].id = AsgID /\ history[2].classification = "excluded-retention"
+    /\ history[2].excess = 0
+    /\ publicResult = history[2] /\ consumedResult = history[2]
+
+ActiveCounterexampleWitness ==
+    Scenario = "active" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].id = ReservationID /\ history[1].classification = "no-match"
+    /\ history[1].excess = 0
+    /\ history[2].id = AsgID /\ history[2].classification = "no-match"
+    /\ history[2].excess = 0
+    /\ publicResult = history[2] /\ consumedResult = history[2]
+
+ScopeRecoveryWitness ==
+    Scenario = "scope-recovery" /\ phase = "done" /\ Len(history) = 4
+    /\ history[1].id = ReservationID /\ history[1].classification = "not-assessed"
+    /\ history[2].id = ReservationID /\ history[2].classification = "unpriced"
+    /\ history[2].excess = 4
+    /\ history[3].id = AsgID /\ history[3].classification = "not-assessed"
+    /\ history[4].id = AsgID /\ history[4].classification = "unpriced"
+    /\ history[4].excess = 4
+    /\ publicResult = history[4] /\ consumedResult = history[4]
+
+InvalidQuantityWitness ==
+    Scenario = "invalid-quantity" /\ phase = "done" /\ Len(history) = 1
+    /\ history[1].id = ReservationID
+    /\ history[1].classification = "not-assessed" /\ history[1].excess = 0
+InvalidQuantityReached == <>InvalidQuantityWitness
+NotReachedInvalidQuantity == ~InvalidQuantityWitness
+NotReachedExclusion == ~ExclusionWitness
+ReservationReached == <>ReservationWitness
+EdgeReached == <>EdgeWitness
+RepeatedEvidenceRemainsUnpricedWitness ==
+    Scenario = "same-evidence-repeat" /\ phase = "done" /\ Len(evidenceRows) = 2
+    /\ evidenceRows[1] = ReservationInput /\ evidenceRows[2] = ReservationInput
+    /\ Cardinality(UniqueRows(evidenceRows)) = 1
+    /\ Cardinality(UniqueSubjectPolicyKeys(evidenceRows)) = 1
+    /\ Cardinality(UniqueResultKeys(evidenceRows)) = 2
+    /\ Len(history) = 2
+    /\ history[1].subject = SubjectId /\ history[1].id = ReservationID
+    /\ history[1].classification = "unpriced" /\ history[1].excess = 4
+    /\ history[2].subject = SubjectId /\ history[2].id = AsgID
+    /\ history[2].classification = "not-eligible" /\ history[2].excess = 0
+    /\ publicResult = history[2] /\ consumedResult = history[2]
+    /\ <<history[1].subject, history[1].id>> # <<history[2].subject, history[2].id>>
+RepeatedEvidenceRemainsUnpricedReached == <>RepeatedEvidenceRemainsUnpricedWitness
+
+ScopeRecoveryRemainsUnitOnlyWitness ==
+    Scenario = "scope-recovery" /\ phase = "done" /\ Len(history) = 4
+    /\ history[1].classification = "not-assessed"
+    /\ history[2].classification = "unpriced"
+    /\ history[3].classification = "not-assessed"
+    /\ history[4].classification = "unpriced"
+    /\ history[4].excess = 4
+    /\ "price" \notin DOMAIN history[4]
+    /\ "savings" \notin DOMAIN history[4]
+ScopeRecoveryRemainsUnitOnlyReached == <>ScopeRecoveryRemainsUnitOnlyWitness
+AsgReached == <>AsgWitness
+FailureReached == <>FailureWitness
+ScopeRecoveryReached == <>ScopeRecoveryWitness
+ActiveCounterexampleReached == <>ActiveCounterexampleWitness
+ExclusionReached == <>ExclusionWitness
+NotReachedFailure == ~FailureWitness
+NotReachedScopeRecovery == ~ScopeRecoveryWitness
+NotReachedRepeatedEvidence == ~RepeatedEvidenceRemainsUnpricedWitness
+
+====
