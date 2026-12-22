@@ -371,7 +371,7 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                 Some(NotAssessedReason::InvalidBinding)
             );
             assert!(current_recommendations(view, &rejected).is_empty());
-            assert!(
+            assert!(matches!(
                 savings_input(
                     view,
                     &rejected,
@@ -379,9 +379,20 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                     amount.as_deref(),
                     "USD",
                     BillingPeriod::Monthly,
-                )?
-                .is_none()
-            );
+                ),
+                Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidAmount)
+            ));
+            assert!(matches!(
+                savings_input(
+                    view,
+                    &rejected,
+                    recommendation,
+                    None,
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidAmount)
+            ));
 
             let active = input(
                 CheckId::OverprovisionedProxyCapacity,
