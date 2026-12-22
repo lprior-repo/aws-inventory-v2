@@ -162,8 +162,8 @@ fn source_link_matches(section: &SectionView<'_>, finding: FindingView<'_>, sour
 }
 
 #[cfg(not(inventory_verus))]
-fn lambda_candidate_for_result<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn lambda_candidate_for_result<'data>(
+    view: &AssessmentView<'data>,
     result: &LambdaResult,
 ) -> Option<FindingView<'data>> {
     let mut matches = view.sections().iter().flat_map(|section| {
@@ -180,8 +180,8 @@ fn lambda_candidate_for_result<'view, 'data>(
 }
 
 #[cfg(not(inventory_verus))]
-fn lambda_finding_for_result<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn lambda_finding_for_result<'data>(
+    view: &AssessmentView<'data>,
     result: &LambdaResult,
 ) -> Option<FindingView<'data>> {
     let finding = lambda_candidate_for_result(view, result)?;
@@ -207,7 +207,7 @@ fn lambda_binding_matches(result: &LambdaResult, finding: FindingView<'_>) -> bo
             .input
             .evidence
             .lookback_days
-            .map_or(true, |days| days == i128::from(finding.finding().period()))
+            .is_none_or(|days| days == i128::from(finding.finding().period()))
 }
 
 #[cfg(not(inventory_verus))]
@@ -227,22 +227,23 @@ pub fn assess_lambda_bound(
         };
         let valid = lambda_finding_for_result(view, &provisional)
             .is_some_and(|finding| lambda_binding_matches(&provisional, finding));
-        if let Some(index) = accepted.iter().position(|existing| {
-            existing.check == input.check && existing.resource == input.resource
-        }) {
-            let existing_classification = classify(
-                accepted[index].check,
-                accepted[index].evidence,
-                policy,
-                rates,
-            );
+        if let Some(((existing, existing_valid), existing_reason)) = accepted
+            .iter_mut()
+            .zip(validity.iter_mut())
+            .zip(validity_reasons.iter_mut())
+            .find(|((existing, _), _)| {
+                existing.check == input.check && existing.resource == input.resource
+            })
+        {
+            let existing_classification =
+                classify(existing.check, existing.evidence, policy, rates);
             let replaces_less_actionable =
                 matches!(existing_classification, Classification::NotAssessed(_))
                     && !matches!(provisional.classification, Classification::NotAssessed(_));
-            if valid && (!validity[index] || replaces_less_actionable) {
-                accepted[index] = input.clone();
-                validity[index] = true;
-                validity_reasons[index] = None;
+            if valid && (!*existing_valid || replaces_less_actionable) {
+                *existing = input.clone();
+                *existing_valid = true;
+                *existing_reason = None;
             }
             continue;
         }
@@ -396,7 +397,7 @@ pub fn assess_lambda_savings_csv(
             .checked_add(body.len())
             .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
             .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        csv.try_reserve(next_len - csv.len())
+        csv.try_reserve(body.len())
             .map_err(|_| SavingsProjectionError::Allocation)?;
         csv.push_str(body);
     }

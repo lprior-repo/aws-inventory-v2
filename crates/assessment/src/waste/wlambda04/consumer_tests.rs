@@ -84,11 +84,11 @@ fn view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
 ) -> crate::evidence::view::AssessmentView<'a> {
-    view_with_findings(std::slice::from_ref(finding), key)
+    view_with_findings(std::slice::from_ref(&finding), key)
 }
 
 fn view_with_findings<'a>(
-    findings: &'a [Finding],
+    findings: &'a [&Finding],
     key: &'a ResourceKey,
 ) -> crate::evidence::view::AssessmentView<'a> {
     let coverage = [ResourceCoverageEvidence::new(
@@ -229,7 +229,7 @@ fn public_constructor_returns_only_unobserved_bound_evidence()
     for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
         let key = resource();
         let finding = finding_for(check);
-        let view = view(&finding, &key.clone());
+        let view = view(&finding, &key);
         let finding_view = view.sections()[0].findings()[0];
         let evidence = super::LambdaEvidence::from_finding(check, finding_view)?;
         let wrong_check = match check {
@@ -343,7 +343,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
     ] {
         let key = resource();
         let finding = finding_for(check);
-        let view = view(&finding, &key.clone());
+        let view = view(&finding, &key);
         let finding_view = view.sections()[0].findings()[0];
         let input = LambdaInput {
             check,
@@ -389,7 +389,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
 fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     let key = resource();
     let finding = finding();
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let valid = LambdaInput {
         check: CheckId::HighRetrySpend,
@@ -516,7 +516,7 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
     ] {
         let key = resource();
         let finding = finding_for(check);
-        let view = view(&finding, &key.clone());
+        let view = view(&finding, &key);
         let finding_view = view.sections()[0].findings()[0];
         let valid = LambdaInput {
             check,
@@ -701,7 +701,7 @@ fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
 fn recursion_result_reaches_savings_consumer_and_report() {
     let key = resource();
     let finding = finding_for(CheckId::RecursiveInvocationCost);
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let input = LambdaInput {
         check: CheckId::RecursiveInvocationCost,
@@ -750,7 +750,7 @@ fn recursion_result_reaches_savings_consumer_and_report() {
 fn recursion_repeated_accepted_case_has_stable_consumer_projection() {
     let key = resource();
     let finding = finding_for(CheckId::RecursiveInvocationCost);
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let input = LambdaInput {
         check: CheckId::RecursiveInvocationCost,
@@ -782,7 +782,7 @@ fn recursion_repeated_accepted_case_has_stable_consumer_projection() {
 fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
     let key = resource();
     let finding = finding_for(CheckId::RecursiveInvocationCost);
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let valid = LambdaInput {
         check: CheckId::RecursiveInvocationCost,
@@ -869,7 +869,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
     for (check, check_evidence, expected_micros, expected_amount) in cases {
         let key = resource();
         let finding = finding_for(check);
-        let view = view(&finding, &key.clone());
+        let view = view(&finding, &key);
         let finding_view = view.sections()[0].findings()[0];
         let input = LambdaInput {
             check,
@@ -942,7 +942,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
 fn inactive_retry_signal_does_not_surface_as_a_recommendation() {
     let key = resource();
     let finding = finding();
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let mut inactive = evidence();
     inactive.retries_observed = Some(false);
@@ -970,7 +970,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
     let key = resource();
     let retry_finding = finding_for(CheckId::HighRetrySpend);
     let recursion_finding = finding_for(CheckId::RecursiveInvocationCost);
-    let retry_findings = [retry_finding, recursion_finding];
+    let retry_findings = [&retry_finding, &recursion_finding];
     let shared_view = view_with_findings(&retry_findings, &key);
     let retry_finding_view = shared_view.sections()[0]
         .findings()
@@ -994,7 +994,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
     };
     let recursion_input = LambdaInput {
         check: CheckId::RecursiveInvocationCost,
-        resource: key,
+        resource: key.clone(),
         evidence: recursive_evidence(),
         binding: LambdaBinding::from_finding(recursion_finding_view),
     };
@@ -1067,7 +1067,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
 fn deployed_function_invalid_period_blocks_publication_before_retention() {
     let key = resource();
     let finding = finding();
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let mut input = LambdaInput {
         check: CheckId::HighRetrySpend,
@@ -1100,7 +1100,7 @@ fn deployed_function_invalid_period_blocks_publication_before_retention() {
 fn other_function_class_preserves_not_eligible_with_invalid_binding() {
     let key = resource();
     let finding = finding();
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let mut input = LambdaInput {
         check: CheckId::HighRetrySpend,
@@ -1129,7 +1129,7 @@ fn other_function_class_preserves_not_eligible_with_invalid_binding() {
 fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
     let key = resource();
     let finding = finding();
-    let view = view(&finding, &key.clone());
+    let view = view(&finding, &key);
     let finding_view = view.sections()[0].findings()[0];
     let accepted_input = LambdaInput {
         check: CheckId::HighRetrySpend,

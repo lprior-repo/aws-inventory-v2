@@ -493,15 +493,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub fn threshold_for_check(check: CheckId, cost: i128, policy: LambdaPolicy) -> Classification {
-    let threshold = match check {
-        CheckId::HighRetrySpend => policy.retry_threshold,
-        CheckId::RecursiveInvocationCost => policy.recursion_threshold,
-    };
-    threshold_classification(cost, threshold)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid_spec(e),
 ))]
@@ -683,7 +674,10 @@ fn classify_recursion(
                         Classification::NotEligible
                     }
                     Classification::Priced { monthly_savings } => {
-                        threshold_classification(monthly_savings, policy.recursion_threshold)
+                        threshold_classification(
+                            monthly_savings,
+                            policy.recursion_threshold,
+                        )
                     }
                     other => other,
                 }

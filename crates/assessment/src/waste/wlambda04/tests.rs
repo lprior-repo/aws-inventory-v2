@@ -287,12 +287,12 @@ fn invalid_policy_is_not_assessed_for_each_check() {
 
 #[test]
 fn policy_table_has_distinct_cost_signals_and_monthly_period() {
-    assert_eq!(super::super::POLICY_TABLE[0].id, CheckId::HighRetrySpend);
+    assert_eq!(super::POLICY_TABLE[0].id, CheckId::HighRetrySpend);
     assert_eq!(
-        super::super::POLICY_TABLE[1].id,
+        super::POLICY_TABLE[1].id,
         CheckId::RecursiveInvocationCost
     );
-    assert!(super::super::POLICY_TABLE.iter().all(|entry| {
+    assert!(super::POLICY_TABLE.iter().all(|entry| {
         entry.eligible_kind.contains("Lambda::Function")
             && entry.aws_source.contains("CloudWatch")
             && entry.units.contains("GB-seconds per month")
