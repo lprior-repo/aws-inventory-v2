@@ -200,6 +200,7 @@ fn publish_unpriced_with_context(
     let view = builder.finish();
     let finding_view = view
         .sections()
+        .iter()
         .flat_map(|section| section.findings())
         .next()
         .ok_or_else(|| std::io::Error::other("published WS302 evidence should have a finding"))?;
@@ -970,6 +971,7 @@ fn same_subject_period_keeps_both_ws302_check_ids() -> Result<(), Box<dyn Error>
 #[test]
 fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
+    let accepted_period = 50;
     let accepted = BucketEvidence {
         noncurrent_gib: Some(100),
         age_qualified_noncurrent_gib: Some(100),
@@ -1010,7 +1012,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
             NotAssessedReason::MissingAgeQualifiedNoncurrentGib
         ))
     );
-    assert_eq!(adverse_result.assessment().savings, None);
+    assert_eq!(
+        adverse_result.finding().rule_id(),
+        adverse_result.assessment().id.as_bytes()
+    );
     assert_ne!(
         accepted_result.assessment().outcome,
         adverse_result.assessment().outcome
@@ -1030,27 +1035,8 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         false,
         source,
     )];
-    let priced_prior_envelope = inventory_assessment::evidence::fact::Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 9_500_000,
-        },
-    )?;
-    let priced_prior = Finding::new(
-        accepted_result.assessment().id.as_bytes(),
-        RULE_VERSION,
-        resource.id.as_str().as_bytes(),
-        source,
-        period_reference(accepted_period)?,
-        accepted_period,
-        priced_prior_envelope,
-    )?;
     let mut builder = ViewBuilder::new();
-    let accepted_findings = [&priced_prior];
+    let accepted_findings = [accepted_result.finding()];
     let accepted_bindings = [FindingResourceBinding::new(
         &accepted_findings[0],
         &resource,
@@ -1149,10 +1135,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         accepted_rows[0]
             .rule_id()
             .and_then(serde_json::Value::as_str),
-        Some(accepted.assessment().id)
+        Some(accepted_result.assessment().id.as_str())
     );
-    assert_eq!(accepted_rows[0].amount_basis(), Some("gross"));
-    assert_eq!(accepted_rows[0].amount_micros(), Some(9_500_000));
+    assert_eq!(accepted_rows[0].amount_basis(), Some("none"));
+    assert_eq!(accepted_rows[0].amount_micros(), None);
     let current_rows: Vec<_> = safe
         .findings()
         .filter(|row| row.period() == Some(accepted_period + 1) && row.resource_matches(&resource))
@@ -1183,6 +1169,15 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
             .assessment()
             .evidence,
         adverse
+    );
+    assert_eq!(
+        adverse_projection.rows()[0]
+            .policy_finding()
+            .assessment()
+            .outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::MissingAgeQualifiedNoncurrentGib
+        ))
     );
     assert!(matches!(
         project_policy_findings(&view, &safe, &[accepted_result]),

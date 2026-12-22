@@ -1,49 +1,74 @@
-#[cfg_attr(flux, flux::sig(fn(age_present: bool, age: i128, gib_present: bool, gib: i128, qualified_gib_present: bool, qualified_gib: i128, lookback_days: i128, minimum_gib: i128) -> bool{v: v == (age_present && gib_present && age >= 0 && gib >= 0 && age >= lookback_days && qualified_gib_present && qualified_gib >= 0 && qualified_gib <= gib && qualified_gib >= minimum_gib)}))]
-pub fn stale_evidence_eligible(
-    age_present: bool,
-    age: i128,
-    gib_present: bool,
-    gib: i128,
-    qualified_gib_present: bool,
-    qualified_gib: i128,
-    lookback_days: i128,
-    minimum_gib: i128,
-) -> bool {
-    age_present
-        && gib_present
-        && age >= 0
-        && gib >= 0
-        && age >= lookback_days
-        && qualified_gib_present
-        && qualified_gib >= 0
-        && qualified_gib <= gib
-        && qualified_gib >= minimum_gib
+#[cfg_attr(flux, flux::refined_by(age_present: bool, age: int, gib_present: bool, gib: int, qualified_gib_present: bool, qualified_gib: int, lookback: int, minimum: int))]
+pub struct StaleEvidenceInput {
+    #[cfg_attr(flux, flux::field(bool[age_present]))]
+    pub age_present: bool,
+    #[cfg_attr(flux, flux::field(i128[age]))]
+    pub age_days: i128,
+    #[cfg_attr(flux, flux::field(bool[gib_present]))]
+    pub gib_present: bool,
+    #[cfg_attr(flux, flux::field(i128[gib]))]
+    pub noncurrent_gib: i128,
+    #[cfg_attr(flux, flux::field(bool[qualified_gib_present]))]
+    pub qualified_gib_present: bool,
+    #[cfg_attr(flux, flux::field(i128[qualified_gib]))]
+    pub age_qualified_gib: i128,
+    #[cfg_attr(flux, flux::field(i128[lookback]))]
+    pub lookback_days: i128,
+    #[cfg_attr(flux, flux::field(i128[minimum]))]
+    pub minimum_gib: i128,
 }
 
-#[cfg_attr(flux, flux::sig(fn(lifecycle_present: bool, lifecycle_enabled: bool, total_count_present: bool, total_count: i128, qualified_count_present: bool, qualified_count: i128, minimum_count: i128, current_present: bool, current: bool, no_remaining_present: bool, no_remaining: bool) -> bool{v: v == (lifecycle_present && lifecycle_enabled && total_count_present && qualified_count_present && total_count >= 0 && qualified_count >= 0 && qualified_count <= total_count && qualified_count >= minimum_count && current_present && current && no_remaining_present && no_remaining)}))]
-pub fn marker_evidence_eligible(
-    lifecycle_present: bool,
-    lifecycle_enabled: bool,
-    total_count_present: bool,
-    total_count: i128,
-    qualified_count_present: bool,
-    qualified_count: i128,
-    minimum_count: i128,
-    current_present: bool,
-    current: bool,
-    no_remaining_present: bool,
-    no_remaining: bool,
-) -> bool {
-    lifecycle_present
-        && lifecycle_enabled
-        && total_count_present
-        && qualified_count_present
-        && total_count >= 0
-        && qualified_count >= 0
-        && qualified_count <= total_count
-        && qualified_count >= minimum_count
-        && current_present
-        && current
-        && no_remaining_present
-        && no_remaining
+#[cfg_attr(flux, flux::refined_by(lifecycle_present: bool, lifecycle_enabled: bool, count_present: bool, count: int, qualified_count_present: bool, qualified_count: int, minimum: int, current_present: bool, current: bool, no_remaining_present: bool, no_remaining: bool))]
+pub struct MarkerEvidenceInput {
+    #[cfg_attr(flux, flux::field(bool[lifecycle_present]))]
+    pub lifecycle_present: bool,
+    #[cfg_attr(flux, flux::field(bool[lifecycle_enabled]))]
+    pub lifecycle_enabled: bool,
+    #[cfg_attr(flux, flux::field(bool[count_present]))]
+    pub count_present: bool,
+    #[cfg_attr(flux, flux::field(i128[count]))]
+    pub count: i128,
+    #[cfg_attr(flux, flux::field(bool[qualified_count_present]))]
+    pub qualified_count_present: bool,
+    #[cfg_attr(flux, flux::field(i128[qualified_count]))]
+    pub qualified_count: i128,
+    #[cfg_attr(flux, flux::field(i128[minimum]))]
+    pub minimum_count: i128,
+    #[cfg_attr(flux, flux::field(bool[current_present]))]
+    pub current_present: bool,
+    #[cfg_attr(flux, flux::field(bool[current]))]
+    pub current: bool,
+    #[cfg_attr(flux, flux::field(bool[no_remaining_present]))]
+    pub no_remaining_present: bool,
+    #[cfg_attr(flux, flux::field(bool[no_remaining]))]
+    pub no_remaining: bool,
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: StaleEvidenceInput[@age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (age_present && gib_present && age >= 0 && gib >= 0 && age >= lookback && qualified_gib_present && qualified_gib >= 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
+pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
+    input.age_present
+        && input.gib_present
+        && input.age_days >= 0
+        && input.noncurrent_gib >= 0
+        && input.age_days >= input.lookback_days
+        && input.qualified_gib_present
+        && input.age_qualified_gib >= 0
+        && input.age_qualified_gib <= input.noncurrent_gib
+        && input.age_qualified_gib >= input.minimum_gib
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: MarkerEvidenceInput[@lifecycle_present, @lifecycle_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (lifecycle_present && lifecycle_enabled && count_present && qualified_count_present && count >= 0 && qualified_count >= 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
+pub fn marker_evidence_eligible(input: MarkerEvidenceInput) -> bool {
+    input.lifecycle_present
+        && input.lifecycle_enabled
+        && input.count_present
+        && input.qualified_count_present
+        && input.count >= 0
+        && input.qualified_count >= 0
+        && input.qualified_count <= input.count
+        && input.qualified_count >= input.minimum_count
+        && input.current_present
+        && input.current
+        && input.no_remaining_present
+        && input.no_remaining
 }

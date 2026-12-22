@@ -219,16 +219,16 @@ pub fn classify_with_policy(
                     );
                 }
             };
-            if !super::flux_core::stale_evidence_eligible(
-                ev.oldest_noncurrent_age_days.is_some(),
-                age,
-                ev.noncurrent_gib.is_some(),
-                gib,
-                ev.age_qualified_noncurrent_gib.is_some(),
-                qualified_gib,
-                policy.lookback_days,
-                policy.minimum_billable_quantity,
-            ) {
+            if !super::flux_core::stale_evidence_eligible(super::flux_core::StaleEvidenceInput {
+                age_present: ev.oldest_noncurrent_age_days.is_some(),
+                age_days: age,
+                gib_present: ev.noncurrent_gib.is_some(),
+                noncurrent_gib: gib,
+                qualified_gib_present: ev.age_qualified_noncurrent_gib.is_some(),
+                age_qualified_gib: qualified_gib,
+                lookback_days: policy.lookback_days,
+                minimum_gib: policy.minimum_billable_quantity,
+            }) {
                 return Classification::NotEligible;
             }
             Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
@@ -273,20 +273,21 @@ pub fn classify_with_policy(
                 Some(false) => return Classification::NotEligible,
                 Some(true) => {}
             }
-            if !super::flux_core::marker_evidence_eligible(
-                ev.expired_delete_marker_lifecycle_enabled.is_some(),
-                ev.expired_delete_marker_lifecycle_enabled == Some(true),
-                ev.expired_delete_marker_count.is_some(),
-                total_count,
-                ev.individually_qualified_expired_delete_marker_count
+            if !super::flux_core::marker_evidence_eligible(super::flux_core::MarkerEvidenceInput {
+                lifecycle_present: ev.expired_delete_marker_lifecycle_enabled.is_some(),
+                lifecycle_enabled: ev.expired_delete_marker_lifecycle_enabled == Some(true),
+                count_present: ev.expired_delete_marker_count.is_some(),
+                count: total_count,
+                qualified_count_present: ev
+                    .individually_qualified_expired_delete_marker_count
                     .is_some(),
                 qualified_count,
-                policy.minimum_billable_quantity,
-                ev.expired_markers_are_current.is_some(),
-                ev.expired_markers_are_current == Some(true),
-                ev.no_remaining_object_versions.is_some(),
-                ev.no_remaining_object_versions == Some(true),
-            ) {
+                minimum_count: policy.minimum_billable_quantity,
+                current_present: ev.expired_markers_are_current.is_some(),
+                current: ev.expired_markers_are_current == Some(true),
+                no_remaining_present: ev.no_remaining_object_versions.is_some(),
+                no_remaining: ev.no_remaining_object_versions == Some(true),
+            }) {
                 return Classification::NotEligible;
             }
             Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
