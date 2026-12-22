@@ -816,6 +816,52 @@ verus! {
             && observed.0.reason_code != ReasonCode::RuleVersionMismatch
             && observed.0.reason_code != ReasonCode::SuppressionExpired
     }
+
+    pub proof fn ordinary_fresh_model_witness<C>(evidence: Evidence<C>)
+        requires
+            evidence.coverage_class is Fresh,
+            evidence.reason_code is None,
+            !(evidence.amount_basis is Absent),
+        ensures ordinary_fresh_model(evidence),
+    {
+    }
+
+    pub proof fn ordinary_stale_model_witness<C>(evidence: Evidence<C>)
+        requires
+            evidence.coverage_class is Stale,
+            evidence.reason_code is StaleWindow,
+            evidence.amount_basis is Gross,
+        ensures ordinary_stale_model(evidence),
+    {
+    }
+
+    pub proof fn ordinary_stale_model_near_miss<C>(evidence: Evidence<C>)
+        requires
+            evidence.coverage_class is Stale,
+            evidence.reason_code != ReasonCode::StaleWindow,
+            evidence.amount_basis is Gross,
+        ensures !ordinary_stale_model(evidence),
+    {
+    }
+
+    pub proof fn competing_recovery_model_witness<C>(prior: Evidence<C>, new: Evidence<C>)
+        requires
+            prior.observed_at_ms != new.observed_at_ms,
+            prior.amount_basis == new.amount_basis,
+            ordinary_stale_model(prior),
+            ordinary_fresh_model(new),
+        ensures competing_recovery_model(prior, new),
+    {
+    }
+
+    pub proof fn recovery_supersedes_witness(observed: SnapshotEnvelope, at: u64)
+        requires
+            observed.0.observed_at_ms < at,
+            observed.0.reason_code != ReasonCode::RuleVersionMismatch,
+            observed.0.reason_code != ReasonCode::SuppressionExpired,
+        ensures recovery_supersedes(observed, at),
+    {
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn(evidence: &Evidence<C>[@basis]) -> bool{v: v => basis != BASIS_ABSENT}))]
