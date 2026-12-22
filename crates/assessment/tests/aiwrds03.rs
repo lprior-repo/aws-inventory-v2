@@ -446,7 +446,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() {
         );
         assert!(current_recommendations(view, &rejected).is_empty());
 
-        let recovered = assess_rds(view, &[input]);
+        let recovered = assess_rds(view, std::slice::from_ref(&input));
         assert!(recovered.publication().is_empty());
         assert_eq!(recovered.priced_total_monthly_savings(), 0);
         assert_eq!(

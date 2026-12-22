@@ -83,7 +83,9 @@ pub(crate) fn proxy_capacity_covers_need(capacity: i128, needed: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (capacity >= 0 && needed >= 0 && needed <= capacity)))]
 pub(crate) fn proxy_evidence_quantities_valid(capacity: i128, needed: i128) -> bool {
-    capacity >= 0 && needed >= 0 && needed <= capacity
+    nonnegative_quantity(capacity)
+        && nonnegative_quantity(needed)
+        && proxy_capacity_covers_need(capacity, needed)
 }
 
 #[cfg_attr(flux, flux::sig(fn(connections: i128) -> bool{v: v == (connections == 0)}))]

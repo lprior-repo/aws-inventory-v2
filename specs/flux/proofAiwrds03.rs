@@ -1,3 +1,6 @@
+#[cfg(flux)]
+extern crate flux_core as flux_std_specs;
+
 #[path = "../../crates/assessment/src/waste/wrds03/flux_core.rs"]
 mod flux_core;
 
@@ -26,7 +29,7 @@ fn proxy_exact_month_price_scale_becomes_usd_micros() -> bool {
     flux_core::exact_usd_micros_scale(18_000_000)
 }
 
-#[flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>[scaled >= 0 && scaled % 10_000 == 0])]
+#[flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>[if scaled >= 0 && scaled % 10_000 == 0 { Some(scaled / 10_000) } else { None }])]
 fn exact_month_price_scale_converts_to_usd_micros(scaled: i128) -> Option<i128> {
     flux_core::scaled_usd_to_micros(scaled)
 }

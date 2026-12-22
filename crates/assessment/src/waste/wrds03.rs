@@ -338,17 +338,18 @@ pub const RDS_POLICY: [RdsPolicy; 2] = [
 
 #[cfg(not(inventory_verus))]
 pub fn rds_policy(check: CheckId) -> &'static RdsPolicy {
-    RDS_POLICY
-        .iter()
-        .find(|policy| policy.check == check)
-        .expect("every RDS check has a policy row")
+    let [proxy, aurora] = &RDS_POLICY;
+    match check {
+        CheckId::OverprovisionedProxyCapacity => proxy,
+        CheckId::IdleAuroraCluster => aurora,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == opt_nonneg(value),))]
 fn option_nonnegative(value: Option<i128>) -> bool {
     match value {
-        Some(v) => v >= 0,
+        Some(v) => flux_core::nonnegative_quantity(v),
         None => true,
     }
 }
@@ -368,7 +369,9 @@ fn option_nonnegative(value: Option<i128>) -> bool {
 )]))]
 pub fn quantities_valid(e: RdsEvidence) -> bool {
     let proxy_valid = match (e.proxy_capacity_units, e.observed_needed_capacity_units) {
-        (Some(capacity), Some(needed)) => capacity >= 0 && needed >= 0 && needed <= capacity,
+        (Some(capacity), Some(needed)) => {
+            flux_core::proxy_evidence_quantities_valid(capacity, needed)
+        }
         _ => true,
     };
     let result = option_nonnegative(e.proxy_capacity_units)
@@ -505,17 +508,17 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
             }
             return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
         }
-        Some(hours) if hours < 720 => {
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(classify_proxy_spec);
-                assert(e.proxy_capacity_units == Some(capacity));
-                assert(e.observed_needed_capacity_units == Some(needed));
-                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours));
-            }
-            return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
-        }
         Some(hours) => {
+            if !flux_core::sufficient_lookback(true, hours) {
+                #[cfg(inventory_verus)]
+                proof! {
+                    reveal(classify_proxy_spec);
+                    assert(e.proxy_capacity_units == Some(capacity));
+                    assert(e.observed_needed_capacity_units == Some(needed));
+                    assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours));
+                }
+                return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
+            }
             #[cfg(inventory_verus)]
             proof! {
                 assert(hours >= 720);
@@ -523,15 +526,11 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
         }
     }
     let excess = capacity.checked_sub(needed);
-    let result = match excess {
+    let savings = flux_core::proxy_candidate_savings(true, capacity, true, needed, true, cost)
+        .or_else(|| excess.and_then(|units| units.checked_mul(cost)));
+    let result = match savings {
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        Some(units) => {
-            let savings = units.checked_mul(cost);
-            match savings {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(delta, threshold),
-            }
-        }
+        Some(delta) => threshold_classification(delta, threshold),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -595,7 +594,7 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             return Classification::NotAssessed(NotAssessedReason::MissingConnectionCount);
         }
     };
-    match e.lookback_hours {
+    let lookback_hours = match e.lookback_hours {
         None => {
             #[cfg(inventory_verus)]
             proof! {
@@ -605,7 +604,7 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             }
             return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
         }
-        Some(hours) if hours < 720 => {
+        Some(hours) if !flux_core::sufficient_lookback(true, hours) => {
             #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_idle_spec);
@@ -614,9 +613,27 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             }
             return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
         }
-        Some(_) => {}
+        Some(hours) => hours,
+    };
+    let idle_candidate = flux_core::idle_aurora_candidate(
+        e.kind == EligibleKind::AuroraCluster,
+        e.connection_count.is_some(),
+        connections,
+        true,
+        lookback_hours,
+    );
+    let activity_observed = !flux_core::no_observed_activity(connections);
+    if idle_candidate {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(classify_idle_spec);
+            assert(e.connection_count == Some(connections));
+            assert(connections == 0);
+            assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
+        }
+        return Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope);
     }
-    if connections > 0 {
+    if activity_observed && connections > 0 {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_idle_spec);
@@ -624,13 +641,6 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             assert(classify_idle_spec(e, _cost, _threshold) == Classification::BelowThreshold { delta: 0 });
         }
         return Classification::BelowThreshold { delta: 0 };
-    }
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(classify_idle_spec);
-        assert(e.connection_count == Some(connections));
-        assert(connections <= 0);
-        assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
     }
     Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
 }

@@ -441,16 +441,14 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
             rds_policy(input.check).threshold_usd_micros_per_month,
             observation_valid,
         );
-        if !observation_valid {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        } else if input.check == CheckId::OverprovisionedProxyCapacity
+        let invalid_priced_binding = input.check == CheckId::OverprovisionedProxyCapacity
             && input.cost.usd_micros_per_month.is_some()
             && !pricing_binding_matches(input.cost, &result)
             && matches!(
                 result.classification,
                 Classification::Priced { .. } | Classification::BelowThreshold { .. }
-            )
-        {
+            );
+        if !observation_valid || invalid_priced_binding {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
         let binding_valid = observation_valid
