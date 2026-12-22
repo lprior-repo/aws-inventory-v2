@@ -865,13 +865,16 @@ mod public {
                 AmountBasis::Absent,
             )?,
         };
-        let source_base = evidence_source(input.check, &input.observation);
-        let (source, source_len) = generation::resource_bound_source(source_base, input.resource)?;
+        let (version, version_len) =
+            generation::resource_bound_version(RULE_VERSION, input.resource)?;
+        let version = version
+            .get(..version_len)
+            .ok_or(BalanceError::EvidenceBindingMismatch)?;
         let finding = Finding::new(
             input.check.rule_id(),
-            RULE_VERSION,
+            version,
             input.resource.id.as_str().as_bytes(),
-            &source[..source_len],
+            evidence_source(input.check, &input.observation),
             input.evidence_reference,
             policy(input.check).lookback_ms,
             envelope,
@@ -1048,7 +1051,12 @@ mod public {
         if finding.finding().period() != policy(check).lookback_ms {
             return Err(BalanceError::IntervalMismatch);
         }
-        if finding.finding().rule_version() != RULE_VERSION {
+        let (version, version_len) =
+            generation::resource_bound_version(RULE_VERSION, finding.resource())?;
+        let version = version
+            .get(..version_len)
+            .ok_or(BalanceError::EvidenceBindingMismatch)?;
+        if finding.finding().rule_version() != version {
             return Err(BalanceError::EvidenceBindingMismatch);
         }
         let check_source = match check {
@@ -1057,13 +1065,8 @@ mod public {
         };
         let invalid_source = b"aws.balancing.invalid-source-unit-provenance".as_slice();
         let actual_source = finding.finding().evidence_source();
-        let (bound_check_source, bound_check_source_len) =
-            generation::resource_bound_source(check_source, finding.resource())?;
-        let check_source_matches = actual_source == &bound_check_source[..bound_check_source_len];
-        let (bound_invalid_source, bound_invalid_source_len) =
-            generation::resource_bound_source(invalid_source, finding.resource())?;
-        let invalid_source_matches =
-            actual_source == &bound_invalid_source[..bound_invalid_source_len];
+        let check_source_matches = actual_source == check_source;
+        let invalid_source_matches = actual_source == invalid_source;
         if !check_source_matches && !invalid_source_matches {
             return Err(BalanceError::ResourceMismatch);
         }

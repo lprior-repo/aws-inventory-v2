@@ -1760,6 +1760,7 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
     let other_finding = log.entries()[1];
     assert_eq!(finding.subject_key(), other_finding.subject_key());
     assert_eq!(finding.envelope(), other_finding.envelope());
+    assert_ne!(finding.rule_version(), other_finding.rule_version());
 
     let view = view_for(&finding, &key)?;
     let other_view = view_for(&other_finding, &other_key)?;
