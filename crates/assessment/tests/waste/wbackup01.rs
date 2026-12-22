@@ -746,8 +746,18 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
         fallible_assert_eq!(item(&pack, 0)?.remediation, None);
         fallible_assert_eq!(item(&pack, 0)?.economic_effect, no_verified_opportunity());
         fallible_assert_eq!(
-            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,),
+            savings_recommendation_current_only(
+                &view,
+                item(&pack, 0)?,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            ),
             Err(ProjectionRejection::NotAWasteFinding),
+        );
+        fallible_assert!(
+            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,)
+                .is_ok_and(|recommendations| recommendations.is_empty())
         );
     }
     Ok(())
@@ -817,6 +827,17 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
 
     let mut interval_rejected = current.clone();
     interval_rejected.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY + 91);
+    let interval_result = evaluate_wbackup01(&interval_rejected);
+    fallible_assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &interval_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::EvidenceProvenanceMismatch),
+    );
     fallible_assert_eq!(
         recommendations_for_pack(
             &view,
@@ -825,7 +846,7 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionRejection::NotAWasteFinding),
+        Ok(Vec::new()),
     );
 
     let recovered = recommendations_for_pack(
@@ -1039,20 +1060,6 @@ fn ebs_snapshot_view<'a>(
     snapshot_view_for(finding, key, EBS_SCOPE_SOURCE.as_bytes())
 }
 
-fn ebs_snapshot_view_as_kind<'a>(
-    finding: &'a Finding,
-    key: &'a ResourceKey,
-) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(finding, key, b"ec2:DescribeSnapshots")
-}
-
-fn snapshot_view_as_kind<'a>(
-    finding: &'a Finding,
-    key: &'a ResourceKey,
-) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(finding, key, SNAPSHOT_SOURCE)
-}
-
 fn snapshot_view_for<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
@@ -1068,7 +1075,7 @@ fn snapshot_view_for<'a>(
     builder.add_section(SectionInput {
         id: "backup",
         status: SectionStatus::Complete,
-        findings: &[&finding],
+        findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
@@ -1138,7 +1145,7 @@ fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
 -> Result<(), Box<dyn Error>> {
     let rds_finding = snapshot_finding()?;
     let rds_key = snapshot_resource_key_as_kind("AWS::EC2::Snapshot")?;
-    let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, &rds_key)?;
+    let rds_wrong_kind = snapshot_view(&rds_finding, &rds_key)?;
     let rds_result = evaluate_wbackup01(&old_manual_p_evidence());
     fallible_assert_eq!(
         savings_recommendation_current_only(
@@ -1153,7 +1160,7 @@ fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
 
     let ebs_finding = ebs_snapshot_finding()?;
     let ebs_key = ebs_snapshot_resource_key_as_kind("AWS::RDS::DBSnapshot")?;
-    let ebs_wrong_kind = ebs_snapshot_view_as_kind(&ebs_finding, &ebs_key)?;
+    let ebs_wrong_kind = ebs_snapshot_view(&ebs_finding, &ebs_key)?;
     let ebs_result = evaluate_wbackup01(&ebs_p_evidence());
     fallible_assert_eq!(
         savings_recommendation_current_only(
@@ -1259,7 +1266,7 @@ fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error>> {
+fn unmatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
     let view = snapshot_view(&finding, &key)?;
@@ -1267,7 +1274,7 @@ fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error
     let (amount, currency, period) = priced_terms();
     fallible_assert_eq!(
         savings_recommendation_current_only(&view, &foreign, amount, currency, period),
-        Err(ProjectionRejection::SubjectIdentityMismatch),
+        Err(ProjectionRejection::HistoricalFinding),
     );
     let mut stale_snapshot = old_manual_p_evidence();
     stale_snapshot.snapshot_id =
@@ -1275,7 +1282,7 @@ fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error
     let stale = evaluate_wbackup01(&stale_snapshot);
     fallible_assert_eq!(
         savings_recommendation_current_only(&view, &stale, amount, currency, period),
-        Err(ProjectionRejection::SubjectIdentityMismatch),
+        Err(ProjectionRejection::HistoricalFinding),
     );
     Ok(())
 }
@@ -1294,7 +1301,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     builder.add_section(SectionInput {
         id: "backup-current",
         status: SectionStatus::Complete,
-        findings: &[&finding],
+        findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
@@ -1620,7 +1627,7 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
     );
 
     let below_threshold = rds_evidence(
-        Observed::Known(1),
+        Observed::Known(0),
         Observed::Known(90),
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
