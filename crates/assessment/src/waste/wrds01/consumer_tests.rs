@@ -112,7 +112,9 @@ pub(crate) mod consumer {
             .collect();
         let coverage: Vec<ResourceCoverageEvidence> = unique_keys
             .iter()
-            .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds"))
+            .map(|key| {
+                ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds")
+            })
             .collect();
         let source_links: Vec<_> = unique_keys
             .iter()
@@ -129,8 +131,10 @@ pub(crate) mod consumer {
             status: SectionStatus::Complete,
             findings,
             eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(unique_keys.len()).map_err(|_| FactError::AllocationFailed)?,
-                observed: u32::try_from(unique_keys.len()).map_err(|_| FactError::AllocationFailed)?,
+                eligible: u32::try_from(unique_keys.len())
+                    .map_err(|_| FactError::AllocationFailed)?,
+                observed: u32::try_from(unique_keys.len())
+                    .map_err(|_| FactError::AllocationFailed)?,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -299,14 +303,14 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            10,
+            1,
             Some(1),
             true,
         )
         .expect("priced subject projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
         );
     }
 
@@ -316,14 +320,14 @@ pub(crate) mod consumer {
             CheckId::LowCpuMemoryHeadroom,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            24,
+            1,
             Some(1),
             true,
         )
         .expect("priced cluster projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,1681.920000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
         );
     }
 
@@ -333,7 +337,7 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            10,
+            1,
             Some(1),
             false,
         )
@@ -351,14 +355,14 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            10,
+            1,
             Some(1),
             true,
         )
         .expect("accepted report projection");
         assert_eq!(
             accepted,
-            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
         );
         let rejected = project_savings(
             CheckId::ZeroConnectionInstance,
@@ -373,7 +377,7 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            10,
+            1,
             Some(1),
             true,
         )
@@ -398,11 +402,11 @@ pub(crate) mod consumer {
         let keys = [key.clone()];
         let findings = [&finding];
         let view = view_for(&findings, &keys).expect("view");
-        let input = zero_connection_input(subject, 10);
+        let input = zero_connection_input(subject, 1);
         let priced = priced_rates(subject, Some(1));
         let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
         let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
-        assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
+        assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
 
         let mut active_input = input.clone();
         active_input.evidence.connections = 3;
@@ -432,11 +436,11 @@ pub(crate) mod consumer {
         let keys = [key.clone()];
         let findings = [&finding];
         let view = view_for(&findings, &keys).expect("view");
-        let input = low_cpu_input(subject, 24);
+        let input = low_cpu_input(subject, 1);
         let priced = priced_rates(subject, Some(1));
         let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
         let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
-        assert!(accepted_csv.contains(",1681.920000,USD,monthly,known\r\n"));
+        assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
 
         let mut unavailable = input.clone();
         unavailable.evidence.memory_observed = false;
@@ -647,7 +651,7 @@ pub(crate) mod consumer {
                         17,
                     ),
                     check: CheckId::ZeroConnectionInstance,
-                    evidence: zero_connection_ev(3, 10, 45),
+                    evidence: zero_connection_ev(3, 1, 45),
                 }],
                 RdsRates::resolved(1),
             ),

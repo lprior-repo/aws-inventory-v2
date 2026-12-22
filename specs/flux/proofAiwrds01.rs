@@ -92,4 +92,3 @@ pub fn one_instance_month_is_accepted() -> bool {
 pub fn multiple_instance_months_are_rejected_for_one_resource() -> bool {
     !rds_core::single_instance_month_quantity(2)
 }
-

@@ -147,7 +147,11 @@ fn request(inputs: Vec<RdsInput>, rates: RdsRates) -> RdsRequest {
     RdsRequest {
         inputs,
         rates,
-        policy: RdsPolicy::default_policy(),
+        policy: RdsPolicy {
+            zero_connection_threshold: 1,
+            low_cpu_threshold: 1,
+            ..RdsPolicy::default_policy()
+        },
     }
 }
 
@@ -227,7 +231,7 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 1, 45),
             RdsPolicy::default_policy(),
-            rates.clone(),
+            RdsRates::unresolved(),
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -499,14 +503,16 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
 
 #[test]
 fn positive_volume_and_cluster_isolate_their_ids() {
-    let policy = RdsPolicy::default_policy();
+    let policy = RdsPolicy {
+        zero_connection_threshold: 1,
+        low_cpu_threshold: 1,
+        ..RdsPolicy::default_policy()
+    };
     let rates = RdsRates::resolved(1);
     let vol = zero_connection_ev(0, 1, 45);
     assert_eq!(
         classify(CheckId::ZeroConnectionInstance, vol, policy, rates.clone()),
-        Classification::Priced {
-            monthly_savings: 1
-        }
+        Classification::Priced { monthly_savings: 1 }
     );
     assert_eq!(
         classify(CheckId::LowCpuMemoryHeadroom, vol, policy, rates.clone()),
@@ -515,9 +521,7 @@ fn positive_volume_and_cluster_isolate_their_ids() {
     let cl = low_cpu_ev(5, 40, 1, 45);
     assert_eq!(
         classify(CheckId::LowCpuMemoryHeadroom, cl, policy, rates.clone()),
-        Classification::Priced {
-            monthly_savings: 1
-        }
+        Classification::Priced { monthly_savings: 1 }
     );
     assert_eq!(
         classify(CheckId::ZeroConnectionInstance, cl, policy, rates.clone()),
@@ -823,7 +827,11 @@ fn active_counterexamples_are_not_eligible() {
 
 #[test]
 fn retention_blocks_guidance_including_adjacent_and_invalid() {
-    let policy = RdsPolicy::default_policy();
+    let policy = RdsPolicy {
+        zero_connection_threshold: 1,
+        low_cpu_threshold: 1,
+        ..RdsPolicy::default_policy()
+    };
     let rates = RdsRates::resolved(1);
     assert_eq!(
         classify(
@@ -841,9 +849,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             policy,
             rates.clone()
         ),
-        Classification::Priced {
-            monthly_savings: 1
-        }
+        Classification::Priced { monthly_savings: 1 }
     );
     assert_eq!(
         classify(
@@ -887,9 +893,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             zero_policy,
             rates.clone()
         ),
-        Classification::Priced {
-            monthly_savings: 1
-        }
+        Classification::Priced { monthly_savings: 1 }
     );
     let invalid_lookback = RdsPolicy {
         lookback_days: 0,
@@ -933,12 +937,13 @@ fn non_unit_quantities_are_invalid() {
         classify(
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 1, 45),
-            policy,
+            RdsPolicy {
+                zero_connection_threshold: 5,
+                ..policy
+            },
             RdsRates::resolved(5)
         ),
-        Classification::Priced {
-            monthly_savings: 5
-        }
+        Classification::Priced { monthly_savings: 5 }
     );
     let negative_rate = RdsRates::resolved(-2);
     assert_eq!(

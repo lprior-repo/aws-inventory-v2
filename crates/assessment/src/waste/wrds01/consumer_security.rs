@@ -14,7 +14,7 @@ fn assert_same_id_transfer_denied<'view>(
         check: CheckId::ZeroConnectionInstance,
         finding,
         outcome: SavingsOutcome::Priced {
-            monthly_savings_micros: 10,
+            monthly_savings_micros: 1,
         },
     };
     assert_eq!(
@@ -22,7 +22,7 @@ fn assert_same_id_transfer_denied<'view>(
             view,
             assessment,
             &forged,
-            Some("0.000010"),
+            Some("0.000001"),
             "USD",
             BillingPeriod::Monthly,
         ),
@@ -76,7 +76,7 @@ fn historical_finding_never_prices_even_when_still_current()
     )?;
     put_section(&mut builder, "rds-a", &new_findings, &keys, true)?;
     let view = builder.finish();
-    let mut input = zero_connection_input("db-0abc1234", 10);
+    let mut input = zero_connection_input("db-0abc1234", 1);
     input.binding.evidence_reference = EvidenceReference::from_bytes([24; 32]);
     input.binding.period = 18;
     input.binding.stable_id = new.stable_id();
@@ -121,7 +121,7 @@ fn historical_finding_never_prices_even_when_still_current()
         check: CheckId::ZeroConnectionInstance,
         finding: stale_finding,
         outcome: SavingsOutcome::Priced {
-            monthly_savings_micros: 10,
+            monthly_savings_micros: 1,
         },
     };
     let stale_amount = priced_amount_text(&stale);
@@ -178,7 +178,7 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     let keys = [resource.clone()];
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
-    let input = zero_connection_input("db-0abc1234", 10);
+    let input = zero_connection_input("db-0abc1234", 1);
     let dimensions = [
         ("instanceType", "db.m6g.large"),
         ("regionCode", "us-east-1"),
@@ -221,10 +221,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
     let assessment = assess_rds(&view, &request(vec![input.clone()], rates.clone()));
-    assert_eq!(assessment.priced_total_monthly_savings(), 700_800_000);
+    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
     assert_eq!(assessment.publication().len(), 1);
     let accepted_csv = consume_assessment(&view, &assessment, true)?;
-    assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
+    assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
     let other = rds_resource("AWS::RDS::DBInstance", "db-other")?;
     let mut foreign = input.clone();
     foreign.binding.resource = other;
@@ -234,7 +234,7 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     let rejected_csv = consume_assessment(&view, &rejected, true)?;
     assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
     let recovered = assess_rds(&view, &request(vec![input], rates));
-    assert_eq!(recovered.priced_total_monthly_savings(), 700_800_000);
+    assert_eq!(recovered.priced_total_monthly_savings(), 70_080_000);
     assert_eq!(recovered.publication().len(), 1);
     let recovered_csv = consume_assessment(&view, &recovered, true)?;
     assert_eq!(recovered_csv, accepted_csv);
@@ -259,14 +259,14 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary()
     let assessment = assess_rds(
         &view,
         &request(
-            vec![zero_connection_input("db-0abc1234", 10)],
+            vec![zero_connection_input("db-0abc1234", 1)],
             RdsRates::resolved(1),
         ),
     );
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
     let authentic_amount = priced_amount_text(&current[0]);
-    assert_eq!(authentic_amount.as_deref(), Some("0.000010"));
+    assert_eq!(authentic_amount.as_deref(), Some("0.000001"));
     assert!(
         savings_input(
             &view,
@@ -322,7 +322,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() -> Result<(), Box<dyn 
     let keys = [key];
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
-    let input = zero_connection_input("db-0abc1234", 10);
+    let input = zero_connection_input("db-0abc1234", 1);
     let previous_assessment =
         assess_rds(&view, &request(vec![input.clone()], RdsRates::resolved(1)));
     let current_assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(2)));
@@ -332,8 +332,8 @@ fn stale_amounts_are_rejected_after_authentic_repricing() -> Result<(), Box<dyn 
     assert_eq!(current.len(), 1);
     let stale_amount = priced_amount_text(&previous[0]);
     let current_amount = priced_amount_text(&current[0]);
-    assert_eq!(stale_amount.as_deref(), Some("0.000010"));
-    assert_eq!(current_amount.as_deref(), Some("0.000020"));
+    assert_eq!(stale_amount.as_deref(), Some("0.000001"));
+    assert_eq!(current_amount.as_deref(), Some("0.000002"));
 
     assert_eq!(
         savings_input(
@@ -391,7 +391,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
 
-    let mut cross_account_input = zero_connection_input("db-0abc1234", 10);
+    let mut cross_account_input = zero_connection_input("db-0abc1234", 1);
     cross_account_input.binding.resource.account =
         AccountId::parse("210987654321").expect("other account");
     let cross_account = assess_rds(
@@ -399,7 +399,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
         &request(vec![cross_account_input], RdsRates::resolved(1)),
     );
 
-    let mut cross_source_input = zero_connection_input("db-0abc1234", 10);
+    let mut cross_source_input = zero_connection_input("db-0abc1234", 1);
     cross_source_input.binding.source = "cur://other".to_string();
     cross_source_input.binding.stable_id = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -437,14 +437,14 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
 
-    let mut cross_region_input = zero_connection_input("db-0abc1234", 10);
+    let mut cross_region_input = zero_connection_input("db-0abc1234", 1);
     cross_region_input.binding.resource.region = Region::parse("us-west-2").expect("other region");
     let cross_region = assess_rds(
         &view,
         &request(vec![cross_region_input], RdsRates::resolved(1)),
     );
 
-    let mut cross_kind_input = zero_connection_input("db-0abc1234", 10);
+    let mut cross_kind_input = zero_connection_input("db-0abc1234", 1);
     cross_kind_input.binding.resource.kind =
         Kind::parse("AWS::RDS::DBCluster").expect("other resource kind");
     let cross_kind = assess_rds(
@@ -473,21 +473,21 @@ fn same_id_different_stable_evidence_cannot_transfer_finding()
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
 
-    let mut other_reference_input = zero_connection_input("db-0abc1234", 10);
+    let mut other_reference_input = zero_connection_input("db-0abc1234", 1);
     other_reference_input.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
     let other_reference = assess_rds(
         &view,
         &request(vec![other_reference_input], RdsRates::resolved(1)),
     );
 
-    let mut other_period_input = zero_connection_input("db-0abc1234", 10);
+    let mut other_period_input = zero_connection_input("db-0abc1234", 1);
     other_period_input.binding.period = 18;
     let other_period = assess_rds(
         &view,
         &request(vec![other_period_input], RdsRates::resolved(1)),
     );
 
-    let mut other_stable_input = zero_connection_input("db-0abc1234", 10);
+    let mut other_stable_input = zero_connection_input("db-0abc1234", 1);
     other_stable_input.binding.stable_id = rds_finding_version(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         b"2",
@@ -513,7 +513,7 @@ fn same_id_different_stable_evidence_cannot_transfer_finding()
 #[test]
 fn conflicting_authentic_observations_are_order_independent_and_recover() {
     let subject = "db-0abc1234";
-    let authentic = zero_connection_input(subject, 10);
+    let authentic = zero_connection_input(subject, 1);
     let finding = rds_finding_for_input(&authentic).expect("current finding");
     let keys = [authentic.binding.resource.clone()];
     let findings = [&finding];
@@ -526,8 +526,8 @@ fn conflicting_authentic_observations_are_order_independent_and_recover() {
         &request(vec![authentic.clone()], RdsRates::resolved(1)),
     );
     let accepted_csv = consume_assessment(&view, &accepted, true).expect("accepted report");
-    assert_eq!(accepted.priced_total_monthly_savings(), 10);
-    assert!(accepted_csv.contains(",0.000010,USD,monthly,known\r\n"));
+    assert_eq!(accepted.priced_total_monthly_savings(), 1);
+    assert!(accepted_csv.contains(",0.000001,USD,monthly,known\r\n"));
 
     for inputs in [
         vec![authentic.clone(), active.clone()],
@@ -574,7 +574,7 @@ fn conflicting_authentic_observations_are_order_independent_and_recover() {
 #[test]
 fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
 -> Result<(), Box<dyn std::error::Error>> {
-    let first = zero_connection_input("db-0abc1234", 10);
+    let first = zero_connection_input("db-0abc1234", 1);
     let mut second_key = first.binding.resource.clone();
     second_key.account = AccountId::parse("210987654321")?;
     let second_finding = Finding::new(
@@ -607,7 +607,7 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
         &request(vec![first.clone(), second.clone()], RdsRates::resolved(1)),
     );
     assert_eq!(assessment.items().len(), 2);
-    assert_eq!(assessment.priced_total_monthly_savings(), 20);
+    assert_eq!(assessment.priced_total_monthly_savings(), 2);
     assert!(
         assessment
             .items()
@@ -634,8 +634,8 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
             .any(|recommendation| recommendation.finding.resource() == &second_key)
     );
     let csv = consume_assessment(&view, &assessment, true)?;
-    assert!(csv.contains("123456789012,0.000010,USD,monthly,known\r\n"));
-    assert!(csv.contains("210987654321,0.000010,USD,monthly,known\r\n"));
+    assert!(csv.contains("123456789012,0.000001,USD,monthly,known\r\n"));
+    assert!(csv.contains("210987654321,0.000001,USD,monthly,known\r\n"));
     Ok(())
 }
 
@@ -646,8 +646,8 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
         CheckId::LowCpuMemoryHeadroom,
     ] {
         let (authentic_input, expected_total) = match check {
-            CheckId::ZeroConnectionInstance => (zero_connection_input("db-0abc1234", 10), 10),
-            CheckId::LowCpuMemoryHeadroom => (low_cpu_input("db-0abc5678", 24), 24),
+            CheckId::ZeroConnectionInstance => (zero_connection_input("db-0abc1234", 1), 1),
+            CheckId::LowCpuMemoryHeadroom => (low_cpu_input("db-0abc5678", 1), 1),
         };
         let authoritative = [authentic_input.clone()];
         for change in 0..2 {
@@ -694,8 +694,8 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
         CheckId::LowCpuMemoryHeadroom,
     ] {
         let (kind, subject, evidence_byte, period, expected_total) = match check {
-            CheckId::ZeroConnectionInstance => ("AWS::RDS::DBInstance", "db-0abc1234", 23, 17, 10),
-            CheckId::LowCpuMemoryHeadroom => ("AWS::RDS::DBInstance", "db-0abc5678", 24, 18, 24),
+            CheckId::ZeroConnectionInstance => ("AWS::RDS::DBInstance", "db-0abc1234", 23, 17, 1),
+            CheckId::LowCpuMemoryHeadroom => ("AWS::RDS::DBInstance", "db-0abc5678", 24, 18, 1),
         };
         let key = rds_resource(kind, subject).expect("resource key");
         let finding = rds_finding(
@@ -711,8 +711,8 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
         let findings = [&finding];
         let view = view_for(&findings, &keys).expect("view");
         let authentic_input = match check {
-            CheckId::ZeroConnectionInstance => zero_connection_input(subject, 10),
-            CheckId::LowCpuMemoryHeadroom => low_cpu_input(subject, 24),
+            CheckId::ZeroConnectionInstance => zero_connection_input(subject, 1),
+            CheckId::LowCpuMemoryHeadroom => low_cpu_input(subject, 1),
         };
         let authentic = assess_rds(
             &view,

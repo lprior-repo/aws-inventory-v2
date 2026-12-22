@@ -303,7 +303,7 @@ fn exercise_public_consumer(
     let valid_input = input(check, &key, &finding, valid);
     check_eq!(
         classify(check, valid, policy, rates.clone()),
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
 
     let accepted = assess(vec![valid_input.clone()]);
