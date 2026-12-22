@@ -1268,9 +1268,10 @@ fn indexed_premium_rate_is_bound_to_each_observation_region() -> Result<(), Box<
     )
     .map_err(|reason| format!("regional mismatch assessment failed: {reason:?}"))?;
     ensure_eq!(rejected.items.len(), 1);
-    ensure_eq!(rejected.items[0].identity.region, "us-west-2");
+    let rejected_item = rejected.items.first().ok_or("west-region item missing")?;
+    ensure_eq!(rejected_item.identity.region.as_str(), "us-west-2");
     ensure_eq!(
-        rejected.items[0].classification,
+        rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     ensure_eq!(rejected.total_savings, 0);
@@ -1286,14 +1287,18 @@ fn indexed_premium_rate_is_bound_to_each_observation_region() -> Result<(), Box<
     )
     .map_err(|reason| format!("mixed-region assessment failed: {reason:?}"))?;
     ensure_eq!(mixed.items.len(), 2);
+    let east_item = mixed.items.first().ok_or("east-region item missing")?;
+    let west_item = mixed.items.get(1).ok_or("west-region item missing")?;
+    ensure_eq!(east_item.identity.region.as_str(), REGION);
+    ensure_eq!(west_item.identity.region.as_str(), "us-west-2");
     ensure_eq!(
-        mixed.items[0].classification,
+        east_item.classification,
         Classification::Priced {
             monthly_savings_usd_scaled: 1_000_000_000_000
         }
     );
     ensure_eq!(
-        mixed.items[1].classification,
+        west_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     ensure_eq!(mixed.total_savings, 1_000_000_000_000);
@@ -1301,8 +1306,10 @@ fn indexed_premium_rate_is_bound_to_each_observation_region() -> Result<(), Box<
     let recovered =
         assess_index_checked(&[cluster_observation(Some(200), *b"123456789012")], &index)?;
     ensure_eq!(recovered.items.len(), 1);
+    let recovered_item = recovered.items.first().ok_or("recovered item missing")?;
+    ensure_eq!(recovered_item.identity.region.as_str(), REGION);
     ensure_eq!(
-        recovered.items[0].classification,
+        recovered_item.classification,
         Classification::Priced {
             monthly_savings_usd_scaled: 1_000_000_000_000
         }
