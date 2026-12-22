@@ -729,7 +729,7 @@ fn public_intake_overflowing_monthly_savings_are_not_a_fabricated_amount() {
 }
 
 #[test]
-fn wrong_currency_and_expired_offer_are_not_assessed() {
+fn wrong_currency_and_future_effective_offer_are_not_assessed() {
     let mut wrong_currency = test_price_context();
     wrong_currency.currency = Currency::EUR;
     let wrong_currency_input = PolicyInput {
@@ -753,20 +753,85 @@ fn wrong_currency_and_expired_offer_are_not_assessed() {
     );
     assert!(outputs.iter().all(|output| output.price.is_none()));
 
-    let mut expired = test_price_context();
-    expired.at = fixture_ok(PriceInstant::parse("2027-01-01T00:00:00Z"), "valid instant");
+    let region = fixture_ok(
+        inventory_core::inventory::Region::parse("us-east-1"),
+        "valid region",
+    );
+    let future_offer = fixture_ok(
+        String::from_utf8(S3_STANDARD_OFFER.to_vec()),
+        "UTF-8 S3 offer fixture",
+    )
+    .replace(
+        "\"effectiveDate\":\"2026-12-01T00:00:00Z\"",
+        "\"effectiveDate\":\"2027-02-01T00:00:00Z\"",
+    );
+    let future_index = fixture_ok(
+        ingest_offer_file(Partition::Aws, region.clone(), future_offer.as_bytes()),
+        "future-effective S3 offer fixture",
+    );
+    let future = price_context_for_index(&future_index, &region);
     let policy_input = PolicyInput {
-        price: Some(expired),
-        ..input("evidence-expired-offer", abandoned_bucket())
+        price: Some(future),
+        ..input("evidence-future-effective-offer", abandoned_bucket())
     };
     let outputs = fixture_ok(
         assess_all(&[policy_input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
-        "expired offer is an explicit unpriced result",
+        "future-effective offer is an explicit unpriced result",
     );
     assert_eq!(
         abandoned_classification(&outputs),
         Some(Classification::NotAssessed(
             NotAssessedReason::UnpricedEffectiveDate
+        ))
+    );
+    assert!(outputs.iter().all(|output| output.price.is_none()));
+}
+
+#[test]
+fn expired_rate_within_current_period_is_not_priced() {
+    let expired_offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}},"S3STANDARD.LATER":{"offerTermCode":"LATER","sku":"S3STANDARD","effectiveDate":"2026-12-15T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.LATER.MONTH":{"rateCode":"S3STANDARD.LATER.MONTH","description":"Later Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.024"}}}}}}}}}"#;
+    let region = fixture_ok(
+        inventory_core::inventory::Region::parse("us-east-1"),
+        "valid region",
+    );
+    let index = fixture_ok(
+        ingest_offer_file(Partition::Aws, region.clone(), expired_offer),
+        "S3 offer with a later rate cutover",
+    );
+    let mut expired = price_context_for_index(&index, &region);
+    expired.at = fixture_ok(PriceInstant::parse("2026-12-20T00:00:00Z"), "valid instant");
+    let record = PolicyInput {
+        price: Some(expired),
+        ..input("evidence-expired-current-period-rate", abandoned_bucket())
+    };
+    let outputs = fixture_ok(
+        assess_all(&[record], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        "expired current-period rate is explicitly unpriced",
+    );
+    assert_eq!(
+        abandoned_classification(&outputs),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::UnpricedEffectiveDate
+        ))
+    );
+    assert!(outputs.iter().all(|output| output.price.is_none()));
+}
+#[test]
+fn wrong_period_quote_is_not_priced() {
+    let mut january = test_price_context();
+    january.at = fixture_ok(PriceInstant::parse("2027-01-01T00:00:00Z"), "valid instant");
+    let input = PolicyInput {
+        price: Some(january),
+        ..input("evidence-wrong-period-january", abandoned_bucket())
+    };
+    let outputs = fixture_ok(
+        assess_all(&[input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        "mismatched period remains an explicit unpriced result",
+    );
+    assert_eq!(
+        abandoned_classification(&outputs),
+        Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidPriceContext
         ))
     );
     assert!(outputs.iter().all(|output| output.price.is_none()));
