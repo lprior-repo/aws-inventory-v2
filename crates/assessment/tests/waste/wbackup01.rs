@@ -753,7 +753,7 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
                 "USD",
                 BillingPeriod::Monthly,
             ),
-            Err(ProjectionRejection::NotAWasteFinding),
+            Err(ProjectionRejection::EvidenceProvenanceMismatch),
         );
         fallible_assert!(
             recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,)
