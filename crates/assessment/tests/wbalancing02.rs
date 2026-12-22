@@ -24,6 +24,30 @@ use support::{
     AddressOwnership, Fixtures, NetworkingEvidence, NetworkingResource, all_specs, hours, spec,
 };
 
+macro_rules! ensure_assert {
+    ($condition:expr $(,)?) => {
+        support::ensure($condition, stringify!($condition))?
+    };
+}
+
+macro_rules! ensure_assert_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        support::ensure($left == $right, stringify!($left == $right))?
+    };
+}
+
+macro_rules! ensure_assert_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        support::ensure($left != $right, stringify!($left != $right))?
+    };
+}
+
+fn entry(log: &BalancingLog, index: usize) -> Result<&Finding, Box<dyn Error>> {
+    log.entries()
+        .get(index)
+        .ok_or_else(|| format!("missing finding at index {index}").into())
+}
+
 const KIND: &str = "AWS::ElasticLoadBalancingV2::LoadBalancer";
 const START: u64 = 1_000_000;
 const END: u64 = START + LOOKBACK_MS;
@@ -65,13 +89,16 @@ fn observation(kind: BalancerKind, signal: Signal) -> Observation {
     }
 }
 
-fn shifted(mut observation: Observation, amount: u64) -> Observation {
-    observation.interval = Some(Interval {
-        start_ms: START + amount,
-        end_ms: END + amount,
-    });
-    observation.observed_at_ms = END + amount;
-    observation
+fn shifted(mut observation: Observation, amount: u64) -> Result<Observation, Box<dyn Error>> {
+    let start_ms = START
+        .checked_add(amount)
+        .ok_or("observation start timestamp overflow")?;
+    let end_ms = END
+        .checked_add(amount)
+        .ok_or("observation end timestamp overflow")?;
+    observation.interval = Some(Interval { start_ms, end_ms });
+    observation.observed_at_ms = end_ms;
+    Ok(observation)
 }
 
 fn input<'a>(
@@ -306,8 +333,8 @@ fn view_for_many<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &AssessmentView<'data>,
 ) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
@@ -359,11 +386,13 @@ proptest! {
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let offset = step_offset.checked_add(1)
                     .ok_or_else(|| TestCaseError::fail("observation offset overflow"))?;
-                let reference_number = step.checked_add(1)
+                let reference_number = step
+                    .checked_add(1)
                     .ok_or_else(|| TestCaseError::fail("evidence reference overflow"))?;
                 let reference = u8::try_from(reference_number)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let mut observed = shifted(observation(kind, signal), offset);
+                let mut observed = shifted(observation(kind, signal), offset)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 match event {
                     1 => observed.value = Some(1),
                     2 => observed.interval = None,
@@ -426,15 +455,15 @@ proptest! {
     }
 }
 #[test]
-fn table_ids_and_deployed_examples_are_isolated() {
-    assert_ne!(
+fn table_ids_and_deployed_examples_are_isolated() -> Result<(), Box<dyn Error>> {
+    ensure_assert_ne!(
         CheckId::ZeroRequests.as_str(),
         CheckId::ZeroConnections.as_str()
     );
     for check in CheckId::ALL {
         let info = policy_info(check);
-        assert_eq!(info.id, check.as_str());
-        assert_eq!(
+        ensure_assert_eq!(info.id, check.as_str());
+        ensure_assert_eq!(
             info.eligible_kind,
             match check {
                 CheckId::ZeroRequests => {
@@ -445,24 +474,24 @@ fn table_ids_and_deployed_examples_are_isolated() {
                 }
             }
         );
-        assert_eq!(info.aws_source, "AWS CloudWatch");
-        assert_eq!(info.units, "Count summed over every bucket in the window");
-        assert_eq!(
+        ensure_assert_eq!(info.aws_source, "AWS CloudWatch");
+        ensure_assert_eq!(info.units, "Count summed over every bucket in the window");
+        ensure_assert_eq!(
             info.evidenced_signal,
             match check {
                 CheckId::ZeroRequests => "RequestCount: complete, conflict-free, verified zero",
                 CheckId::ZeroConnections => "NewFlowCount: complete, conflict-free, verified zero",
             }
         );
-        assert_eq!(info.threshold, 0);
-        assert_eq!(info.lookback_ms, LOOKBACK_MS);
-        assert!(info.exclusions.contains("protection"));
-        assert!(info.remediation.contains("review dependencies"));
+        ensure_assert_eq!(info.threshold, 0);
+        ensure_assert_eq!(info.lookback_ms, LOOKBACK_MS);
+        ensure_assert!(info.exclusions.contains("protection"));
+        ensure_assert!(info.remediation.contains("review dependencies"));
     }
 
     let application = observation(BalancerKind::Application, Signal::Requests);
     let network = observation(BalancerKind::Network, Signal::NewFlows);
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroRequests,
             application,
@@ -471,7 +500,7 @@ fn table_ids_and_deployed_examples_are_isolated() {
         .priced_micros(),
         Some(4_200_000)
     );
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroConnections,
             application,
@@ -479,7 +508,7 @@ fn table_ids_and_deployed_examples_are_isolated() {
         ),
         Classification::NotMatched
     );
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroConnections,
             network,
@@ -488,7 +517,7 @@ fn table_ids_and_deployed_examples_are_isolated() {
         .priced_micros(),
         Some(4_200_000)
     );
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroRequests,
             network,
@@ -508,15 +537,16 @@ fn table_ids_and_deployed_examples_are_isolated() {
                 observation(BalancerKind::Network, Signal::Requests),
             ),
         };
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, kind_only, pure_price(check)),
             Classification::NotMatched
         );
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, signal_only, pure_price(check)),
             Classification::NotMatched
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -540,39 +570,39 @@ fn deployed_examples_preserve_result_through_real_savings_consumer() -> Result<(
         let observed = observation(kind, signal);
         let mut log = BalancingLog::new();
         let result = record(&mut log, input(check, observed, 7, &key), &price)?;
-        assert_eq!(result.classification.priced_micros(), Some(4_200_000));
-        assert_eq!(result.outcome, Some(RecordOutcome::Added));
-        assert_eq!(log.len(), 1);
+        ensure_assert_eq!(result.classification.priced_micros(), Some(4_200_000));
+        ensure_assert_eq!(result.outcome, Some(RecordOutcome::Added));
+        ensure_assert_eq!(log.len(), 1);
 
         let other = match check {
             CheckId::ZeroRequests => CheckId::ZeroConnections,
             CheckId::ZeroConnections => CheckId::ZeroRequests,
         };
         let isolated = record(&mut log, input(other, observed, 8, &key), &price)?;
-        assert_eq!(isolated.classification, Classification::NotMatched);
-        assert_eq!(isolated.outcome, None);
-        assert_eq!(log.len(), 1);
+        ensure_assert_eq!(isolated.classification, Classification::NotMatched);
+        ensure_assert_eq!(isolated.outcome, None);
+        ensure_assert_eq!(log.len(), 1);
 
-        let finding = &log.entries()[0];
-        assert_eq!(finding.rule_id(), check.rule_id());
-        assert_eq!(finding.subject_key(), SUBJECT);
-        assert_eq!(finding.period(), LOOKBACK_MS);
-        assert_eq!(
+        let finding = entry(&log, 0)?;
+        ensure_assert_eq!(finding.rule_id(), check.rule_id());
+        ensure_assert_eq!(finding.subject_key(), SUBJECT);
+        ensure_assert_eq!(finding.period(), LOOKBACK_MS);
+        ensure_assert_eq!(
             finding
                 .selected_provenance()
                 .evidence_reference()
                 .as_bytes(),
             &[7; 32]
         );
-        assert_eq!(
+        ensure_assert_eq!(
             finding.envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 4_200_000
             }
         );
         let view = view_for(finding, &key)?;
-        assert_eq!(view.findings().count(), 1);
-        assert_eq!(
+        ensure_assert_eq!(view.findings().count(), 1);
+        ensure_assert_eq!(
             consumer_csv(&log, &view, &price, Some("4.2"))?,
             format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
         );
@@ -598,24 +628,24 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     ];
     let prices = [&price, &price, &price];
     let results = record_batch(&mut log, &inputs, &prices)?;
-    assert_eq!(results.len(), 3);
-    assert_eq!(
+    ensure_assert_eq!(results.len(), 3);
+    ensure_assert_eq!(
         results
-            .get(0)
+            .first()
             .ok_or("missing first batch result")?
             .classification
             .priced_micros(),
         Some(4_200_000)
     );
-    assert_eq!(
-        results.get(0).ok_or("missing first batch result")?.outcome,
+    ensure_assert_eq!(
+        results.first().ok_or("missing first batch result")?.outcome,
         Some(RecordOutcome::Added)
     );
-    assert_eq!(
+    ensure_assert_eq!(
         results.get(1).ok_or("missing second batch result")?.outcome,
         Some(RecordOutcome::Duplicate)
     );
-    assert_eq!(
+    ensure_assert_eq!(
         results
             .get(2)
             .ok_or("missing third batch result")?
@@ -623,18 +653,18 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
             .priced_micros(),
         Some(4_200_000)
     );
-    assert_eq!(
+    ensure_assert_eq!(
         results.get(2).ok_or("missing third batch result")?.outcome,
         Some(RecordOutcome::Added)
     );
-    assert_eq!(log.len(), 2);
+    ensure_assert_eq!(log.len(), 2);
     let repeated_connections = record(
         &mut log,
         input(CheckId::ZeroConnections, connections, 22, &key),
         &price,
     )?;
-    assert_eq!(repeated_connections.outcome, Some(RecordOutcome::Duplicate));
-    assert_eq!(log.len(), 2);
+    ensure_assert_eq!(repeated_connections.outcome, Some(RecordOutcome::Duplicate));
+    ensure_assert_eq!(log.len(), 2);
     let repeated_view = view_for(log.entries().get(1).ok_or("missing second finding")?, &key)?;
     let repeated_report = savings_report_csv(
         &log,
@@ -642,7 +672,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         &safe_report(&repeated_view)?,
         &[&price],
     )?;
-    assert_eq!(
+    ensure_assert_eq!(
         repeated_report
             .matches("123456789012,4.2,USD,weekly,known")
             .count(),
@@ -658,25 +688,25 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
             .iter()
             .find(|finding| finding.rule_id() == check.rule_id())
             .ok_or("missing batch finding")?;
-        assert_eq!(
+        ensure_assert_eq!(
             finding
                 .selected_provenance()
                 .evidence_reference()
                 .as_bytes(),
             &reference
         );
-        assert_eq!(
+        ensure_assert_eq!(
             finding.envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 4_200_000
             }
         );
         let view = view_for(finding, &key)?;
-        assert_eq!(
+        ensure_assert_eq!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?,
             format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
         );
-        assert!(matches!(
+        ensure_assert!(matches!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[]),
             Err(BalanceError::ResourceMismatch)
         ));
@@ -688,14 +718,14 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     ];
     let full_view = view_for_many(&both_findings, &key)?;
     let full_report = savings_report_csv(&log, &full_view, &safe_report(&full_view)?, &[&price])?;
-    assert_eq!(
+    ensure_assert_eq!(
         full_report
             .matches("123456789012,4.2,USD,weekly,known")
             .count(),
         2
     );
     let before_failure = log.clone();
-    assert!(matches!(
+    ensure_assert!(matches!(
         record_batch(
             &mut log,
             &[input(CheckId::ZeroRequests, requests, 25, &key)],
@@ -703,11 +733,11 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         ),
         Err(BalanceError::BatchLengthMismatch)
     ));
-    assert_eq!(log.entries(), before_failure.entries());
+    ensure_assert_eq!(log.entries(), before_failure.entries());
 
-    let mut missing_requests = shifted(requests, 1);
+    let mut missing_requests = shifted(requests, 1)?;
     missing_requests.scope = Scope::Unknown;
-    let mut missing_connections = shifted(connections, 1);
+    let mut missing_connections = shifted(connections, 1)?;
     missing_connections.scope = Scope::Unknown;
     let adverse_inputs = [
         input(CheckId::ZeroRequests, missing_requests, 23, &key),
@@ -716,27 +746,27 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     let adverse_prices = [&price, &price];
     let adverse = record_batch(&mut log, &adverse_inputs, &adverse_prices)?;
     for (result, check) in adverse.iter().zip(CheckId::ALL) {
-        assert_eq!(
+        ensure_assert_eq!(
             result.classification,
             Classification::Unknown(UnknownReason::UnknownScope)
         );
-        assert_eq!(result.classification.priced_micros(), None);
-        assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
+        ensure_assert_eq!(result.classification.priced_micros(), None);
+        ensure_assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
         let current = log
             .entries()
             .iter()
             .find(|finding| finding.rule_id() == check.rule_id())
             .ok_or("missing adverse finding")?;
-        assert_eq!(current.envelope().amount_basis(), AmountBasis::Absent);
+        ensure_assert_eq!(current.envelope().amount_basis(), AmountBasis::Absent);
         let view = view_for(current, &key)?;
         let csv = savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?;
-        assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-        assert!(!csv.contains(",4.2,"));
+        ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+        ensure_assert!(!csv.contains(",4.2,"));
     }
 
-    let mut recovered_requests = shifted(requests, 2);
+    let mut recovered_requests = shifted(requests, 2)?;
     recovered_requests.scope = Scope::Known;
-    let mut recovered_connections = shifted(connections, 2);
+    let mut recovered_connections = shifted(connections, 2)?;
     recovered_connections.scope = Scope::Known;
     let recovery_inputs = [
         input(CheckId::ZeroRequests, recovered_requests, 24, &key),
@@ -748,14 +778,14 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         (CheckId::ZeroRequests, [24; 32]),
         (CheckId::ZeroConnections, [27; 32]),
     ]) {
-        assert_eq!(result.classification.priced_micros(), Some(4_200_000));
-        assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
+        ensure_assert_eq!(result.classification.priced_micros(), Some(4_200_000));
+        ensure_assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
         let current = log
             .entries()
             .iter()
             .find(|finding| finding.rule_id() == check.rule_id())
             .ok_or("missing recovered finding")?;
-        assert_eq!(
+        ensure_assert_eq!(
             current
                 .selected_provenance()
                 .evidence_reference()
@@ -763,12 +793,12 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
             &reference
         );
         let view = view_for(current, &key)?;
-        assert_eq!(
+        ensure_assert_eq!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?,
             format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
         );
     }
-    assert_eq!(log.len(), 2);
+    ensure_assert_eq!(log.len(), 2);
     Ok(())
 }
 
@@ -783,32 +813,86 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
         hours: hours("168")?,
         shared_address: None,
     }];
+    let bytes_spec = support::bytes_spec(&support::LB_BYTES_DIMS);
+    let zero_bytes = support::resolve_networking_price(
+        &index,
+        support::evidence(
+            &key,
+            &resources,
+            &components,
+            Some(bytes_spec),
+            Some(0),
+            fixtures.instant(),
+        ),
+    )?;
+    support::ensure(
+        zero_bytes.is_complete(),
+        "explicit zero bytes must complete the fixed charge",
+    )?;
     let evidence = support::evidence(
         &key,
         &resources,
         &components,
-        None,
+        Some(bytes_spec),
         None,
         fixtures.instant(),
     );
     let fixed = support::resolve_networking_price(&index, evidence)?;
+    support::ensure_eq(
+        fixed
+            .charges()
+            .iter()
+            .find(|charge| charge.component() == support::NetworkingComponent::LoadBalancer)
+            .ok_or("missing LoadBalancer charge")?
+            .billed_hours()
+            .scaled_units(),
+        support::HOUR_SCALE * 168,
+        "168 actual LoadBalancer hours must be retained",
+    )?;
     let charge = support::charge_for(&fixed, support::NetworkingComponent::LoadBalancer)?;
     match charge {
         support::ComponentCharge::Priced(charge) => {
-            assert_eq!(
+            support::ensure_eq(
+                charge.billed_hours().scaled_units(),
+                support::HOUR_SCALE * 168,
+                "the resolved fixture preserves 168 billed hours",
+            )?;
+            ensure_assert_eq!(
                 charge.amount(),
                 support::Money::new(42_000_000_000, support::Currency::USD)
             );
-            assert_eq!(charge.amount().currency(), support::Currency::USD);
+            ensure_assert_eq!(charge.amount().currency(), support::Currency::USD);
         }
         support::ComponentCharge::Unpriced { .. } => {
             return Err("known LoadBalancer rate was not priced".into());
         }
     }
-    assert!(matches!(
+    ensure_assert!(matches!(
         fixed.variable(),
         support::VariableTraffic::Unknown
     ));
+
+    let nat = fixtures.resource("AWS::EC2::NatGateway")?;
+    let foreign_resource = [NetworkingResource {
+        component: support::NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: Some("eipalloc-foreign"),
+    }];
+    support::ensure_err(
+        support::resolve_networking_price(
+            &index,
+            support::evidence_with_owned(
+                &nat,
+                &foreign_resource,
+                &components,
+                &[],
+                fixtures.instant(),
+            ),
+        )
+        .err(),
+        support::NetworkingCostError::ForeignResourceClaim,
+        "complete ownership evidence must reject a foreign address",
+    )?;
     Ok(())
 }
 
@@ -834,9 +918,9 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
         let observed = observation(kind, signal);
         let mut log = BalancingLog::new();
         let result = record(&mut log, input(check, observed, 9, &key), &unpriced)?;
-        assert_eq!(result.unpriced_reason, Some(UnpricedReason::SkuAbsent));
-        assert_eq!(result.classification.priced_micros(), None);
-        assert!(matches!(
+        ensure_assert_eq!(result.unpriced_reason, Some(UnpricedReason::SkuAbsent));
+        ensure_assert_eq!(result.classification.priced_micros(), None);
+        ensure_assert!(matches!(
             result.classification,
             Classification::Matched(MatchedFinding {
                 amount: Amount::NotAssessed(PriceReason::Unpriced),
@@ -844,54 +928,54 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
             })
         ));
         let stale_log = log.clone();
-        let finding = &stale_log.entries()[0];
-        assert_eq!(finding.rule_id(), check.rule_id());
-        assert_eq!(
+        let finding = entry(&stale_log, 0)?;
+        ensure_assert_eq!(finding.rule_id(), check.rule_id());
+        ensure_assert_eq!(
             finding.envelope().amount_basis(),
             AmountBasis::Uncertain { usd_micros: 0 }
         );
         let view = view_for(finding, &key)?;
         let report = savings_report_csv(&log, &view, &safe_report(&view)?, &[&unpriced])?;
-        assert!(report.contains(",,USD,weekly,"));
-        assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
-        assert!(!report.contains(",0,"));
+        ensure_assert!(report.contains(",,USD,weekly,"));
+        ensure_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
+        ensure_assert!(!report.contains(",0,"));
         let csv = consumer_csv(&stale_log, &view, &unpriced, None)?;
-        assert_eq!(
+        ensure_assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,weekly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
-        assert!(!csv.contains(",0,"));
+        ensure_assert!(!csv.contains(",0,"));
 
         let recovered = record(
             &mut log,
-            input(check, shifted(observed, 1), 10, &key),
+            input(check, shifted(observed, 1)?, 10, &key),
             &priced,
         )?;
-        assert_eq!(recovered.unpriced_reason, None);
-        assert_eq!(recovered.outcome, Some(RecordOutcome::Replaced));
-        assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
-        assert_eq!(log.len(), 1);
-        assert_eq!(log.entries()[0].rule_id(), check.rule_id());
-        assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+        ensure_assert_eq!(recovered.unpriced_reason, None);
+        ensure_assert_eq!(recovered.outcome, Some(RecordOutcome::Replaced));
+        ensure_assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
+        ensure_assert_eq!(log.len(), 1);
+        ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
+        ensure_assert_eq!(
+            entry(&log, 0)?.envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 4_200_000
             }
         );
-        let recovered_view = view_for(&log.entries()[0], &key)?;
+        let recovered_view = view_for(entry(&log, 0)?, &key)?;
         let public_report = savings_report_csv(
             &log,
             &recovered_view,
             &safe_report(&recovered_view)?,
             &[&priced],
         )?;
-        assert!(public_report.contains(",4.2,USD,weekly,known"));
+        ensure_assert!(public_report.contains(",4.2,USD,weekly,known"));
         let recovered_csv = consumer_csv(&log, &recovered_view, &priced, Some("4.2"))?;
-        assert_eq!(
+        ensure_assert_eq!(
             recovered_csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
         );
-        assert!(consumer_csv(&log, &view, &unpriced, None).is_err());
+        ensure_assert!(consumer_csv(&log, &view, &unpriced, None).is_err());
     }
     Ok(())
 }
@@ -915,7 +999,7 @@ fn removed_required_fields_are_unknown_and_never_priced() -> Result<(), Box<dyn 
         (missing_interval, UnknownReason::MissingInterval),
         (missing_scope, UnknownReason::UnknownScope),
     ] {
-        assert_eq!(
+        ensure_assert_eq!(
             classify(
                 CheckId::ZeroRequests,
                 observed,
@@ -929,14 +1013,14 @@ fn removed_required_fields_are_unknown_and_never_priced() -> Result<(), Box<dyn 
             input(CheckId::ZeroRequests, observed, 10, &key),
             &price,
         )?;
-        assert_eq!(result.classification, Classification::Unknown(reason));
-        assert_eq!(result.classification.priced_micros(), None);
-        let finding = &log.entries()[0];
-        assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+        ensure_assert_eq!(result.classification, Classification::Unknown(reason));
+        ensure_assert_eq!(result.classification.priced_micros(), None);
+        let finding = entry(&log, 0)?;
+        ensure_assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
         let view = view_for(finding, &key)?;
         let csv = consumer_csv(&log, &view, &price, None)?;
-        assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-        assert!(!csv.contains(",4.2,"));
+        ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+        ensure_assert!(!csv.contains(",4.2,"));
     }
     Ok(())
 }
@@ -960,57 +1044,57 @@ fn active_adverse_after_success_revokes_then_recovery_restores() -> Result<(), B
         let index = fixtures.index()?;
         let price = resolved_price(&fixtures, &key, &index, false)?;
         let valid = observation(kind, signal);
-        let mut active = shifted(valid, 1);
+        let mut active = shifted(valid, 1)?;
         active.value = Some(1);
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, active, pure_price(check)),
             Classification::NotMatched
         );
 
         let mut log = BalancingLog::new();
         record(&mut log, input(check, valid, 11, &key), &price)?;
-        let old_finding = log.entries()[0];
+        let old_finding = *entry(&log, 0)?;
         let old_view = view_for(&old_finding, &key)?;
         let old = old_view.findings().next().ok_or("missing old finding")?;
         let adverse = record(&mut log, input(check, active, 12, &key), &price)?;
-        assert_eq!(adverse.classification, Classification::NotMatched);
-        assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
-        assert!(log.is_empty());
-        assert!(matches!(
+        ensure_assert_eq!(adverse.classification, Classification::NotMatched);
+        ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
+        ensure_assert!(log.is_empty());
+        ensure_assert!(matches!(
             recommendation(&log, old, &price, Some("4.2")),
             Err(BalanceError::StaleFinding)
         ));
         let empty = ViewBuilder::new().finish();
         let safe = safe_report(&empty)?;
-        assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
+        ensure_assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
         let stale_success = record(&mut log, input(check, valid, 27, &key), &price)?;
-        assert_eq!(stale_success.outcome, Some(RecordOutcome::Superseded));
-        assert!(log.is_empty());
+        ensure_assert_eq!(stale_success.outcome, Some(RecordOutcome::Superseded));
+        ensure_assert!(log.is_empty());
 
-        let recovered = record(&mut log, input(check, shifted(valid, 2), 13, &key), &price)?;
-        assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
-        assert_eq!(log.entries()[0].rule_id(), check.rule_id());
-        assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+        let recovered = record(&mut log, input(check, shifted(valid, 2)?, 13, &key), &price)?;
+        ensure_assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
+        ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
+        ensure_assert_eq!(
+            entry(&log, 0)?.envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 4_200_000
             }
         );
-        let recovered_view = view_for(&log.entries()[0], &key)?;
-        assert!(
+        let recovered_view = view_for(entry(&log, 0)?, &key)?;
+        ensure_assert!(
             consumer_csv(&log, &recovered_view, &price, Some("4.2"))?
                 .contains(",4.2,USD,weekly,known")
         );
-        assert!(matches!(
+        ensure_assert!(matches!(
             recommendation(&log, old, &price, Some("4.2")),
             Err(BalanceError::StaleFinding)
         ));
-        assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
 
         let stale = record(&mut log, input(check, active, 12, &key), &price)?;
-        assert_eq!(stale.outcome, Some(RecordOutcome::Superseded));
-        assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+        ensure_assert_eq!(stale.outcome, Some(RecordOutcome::Superseded));
+        ensure_assert_eq!(
+            entry(&log, 0)?.envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 4_200_000
             }
@@ -1025,16 +1109,23 @@ fn active_adverse_after_success_revokes_then_recovery_restores() -> Result<(), B
             input(check, active_same_window, 25, &key),
             &price,
         )?;
-        assert_eq!(removed.outcome, Some(RecordOutcome::Removed));
-        assert!(same_window_log.is_empty());
+        ensure_assert_eq!(removed.outcome, Some(RecordOutcome::Removed));
+        ensure_assert!(same_window_log.is_empty());
         let recovered_same_window =
             record(&mut same_window_log, input(check, valid, 26, &key), &price)?;
-        assert_eq!(recovered_same_window.outcome, Some(RecordOutcome::Added));
-        assert_eq!(
+        ensure_assert_eq!(recovered_same_window.outcome, Some(RecordOutcome::Added));
+        ensure_assert_eq!(
             recovered_same_window.classification.priced_micros(),
             Some(4_200_000)
         );
-        assert_eq!(same_window_log.entries()[0].rule_id(), check.rule_id());
+        ensure_assert_eq!(
+            same_window_log
+                .entries()
+                .first()
+                .ok_or("missing same-window finding")?
+                .rule_id(),
+            check.rule_id()
+        );
     }
     Ok(())
 }
@@ -1060,50 +1151,50 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
         let valid = observation(kind, signal);
         let mut log = BalancingLog::new();
         record(&mut log, input(check, valid, 21, &key), &price)?;
-        let old_finding = log.entries()[0];
+        let old_finding = *entry(&log, 0)?;
         let old_view = view_for(&old_finding, &key)?;
         let mut missing = valid;
         missing.value = None;
         let adverse = record(&mut log, input(check, missing, 22, &key), &price)?;
-        assert_eq!(
+        ensure_assert_eq!(
             adverse.classification,
             Classification::Unknown(UnknownReason::MissingValue)
         );
-        assert_eq!(adverse.outcome, Some(RecordOutcome::Replaced));
-        assert_eq!(log.len(), 1);
-        assert_eq!(log.entries()[0].rule_id(), check.rule_id());
-        assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+        ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Replaced));
+        ensure_assert_eq!(log.len(), 1);
+        ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
+        ensure_assert_eq!(
+            entry(&log, 0)?.envelope().amount_basis(),
             AmountBasis::Absent
         );
-        assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
-        let unknown_finding = log.entries()[0];
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        let unknown_finding = *entry(&log, 0)?;
         let unknown_view = view_for(&unknown_finding, &key)?;
         let csv = consumer_csv(&log, &unknown_view, &price, None)?;
-        assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-        assert!(!csv.contains(",4.2,"));
+        ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+        ensure_assert!(!csv.contains(",4.2,"));
 
         let mut protected = valid;
         protected.protection = Protection::Protected;
         let revoked = record(&mut log, input(check, protected, 22, &key), &price)?;
-        assert_eq!(
+        ensure_assert_eq!(
             revoked.classification,
             Classification::Excluded(Exclusion::Protection)
         );
-        assert_eq!(revoked.outcome, Some(RecordOutcome::Removed));
-        assert!(log.is_empty());
-        assert!(consumer_csv(&log, &unknown_view, &price, None).is_err());
+        ensure_assert_eq!(revoked.outcome, Some(RecordOutcome::Removed));
+        ensure_assert!(log.is_empty());
+        ensure_assert!(consumer_csv(&log, &unknown_view, &price, None).is_err());
 
         let recovered = record(&mut log, input(check, valid, 23, &key), &price)?;
-        assert_eq!(recovered.outcome, Some(RecordOutcome::Added));
-        assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
-        assert_eq!(log.entries()[0].rule_id(), check.rule_id());
-        let recovered_view = view_for(&log.entries()[0], &key)?;
-        assert!(
+        ensure_assert_eq!(recovered.outcome, Some(RecordOutcome::Added));
+        ensure_assert_eq!(recovered.classification.priced_micros(), Some(4_200_000));
+        ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
+        let recovered_view = view_for(entry(&log, 0)?, &key)?;
+        ensure_assert!(
             consumer_csv(&log, &recovered_view, &price, Some("4.2"))?
                 .contains(",4.2,USD,weekly,known")
         );
-        assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
 
         let mut reverse_log = BalancingLog::new();
         let mut counterexample = valid;
@@ -1113,38 +1204,38 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
             input(check, counterexample, 32, &key),
             &price,
         )?;
-        assert_eq!(retired.classification, Classification::NotMatched);
-        assert!(reverse_log.is_empty());
+        ensure_assert_eq!(retired.classification, Classification::NotMatched);
+        ensure_assert!(reverse_log.is_empty());
         let mut missing = valid;
         missing.value = None;
         let unknown = record(&mut reverse_log, input(check, missing, 32, &key), &price)?;
-        assert_eq!(
+        ensure_assert_eq!(
             unknown.classification,
             Classification::Unknown(UnknownReason::MissingValue)
         );
-        assert_eq!(unknown.outcome, Some(RecordOutcome::Added));
-        assert_eq!(reverse_log.len(), 1);
-        let reverse_finding = reverse_log.entries()[0];
+        ensure_assert_eq!(unknown.outcome, Some(RecordOutcome::Added));
+        ensure_assert_eq!(reverse_log.len(), 1);
+        let reverse_finding = *entry(&reverse_log, 0)?;
         let reverse_view = view_for(&reverse_finding, &key)?;
         let reverse_csv = consumer_csv(&reverse_log, &reverse_view, &price, None)?;
-        assert!(reverse_csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-        assert!(!reverse_csv.contains(",4.2,"));
+        ensure_assert!(reverse_csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+        ensure_assert!(!reverse_csv.contains(",4.2,"));
         let reverse_recovered = record(
             &mut reverse_log,
-            input(check, shifted(valid, 1), 33, &key),
+            input(check, shifted(valid, 1)?, 33, &key),
             &price,
         )?;
-        assert_eq!(reverse_recovered.outcome, Some(RecordOutcome::Replaced));
-        assert_eq!(
+        ensure_assert_eq!(reverse_recovered.outcome, Some(RecordOutcome::Replaced));
+        ensure_assert_eq!(
             reverse_recovered.classification.priced_micros(),
             Some(4_200_000)
         );
-        let reverse_recovered_view = view_for(&reverse_log.entries()[0], &key)?;
-        assert!(
+        let reverse_recovered_view = view_for(entry(&reverse_log, 0)?, &key)?;
+        ensure_assert!(
             consumer_csv(&reverse_log, &reverse_recovered_view, &price, Some("4.2"))?
                 .contains(",4.2,USD,weekly,known")
         );
-        assert!(consumer_csv(&reverse_log, &reverse_view, &price, None).is_err());
+        ensure_assert!(consumer_csv(&reverse_log, &reverse_view, &price, None).is_err());
     }
     Ok(())
 }
@@ -1171,16 +1262,16 @@ fn every_adverse_case_revokes_prior_success_without_savings() -> Result<(), Box<
             let valid = observation(kind, signal);
             let mut log = BalancingLog::new();
             record(&mut log, input(check, valid, 30, &key), &price)?;
-            assert_eq!(
-                log.entries()[0].envelope().amount_basis(),
+            ensure_assert_eq!(
+                entry(&log, 0)?.envelope().amount_basis(),
                 AmountBasis::Gross {
                     usd_micros: 4_200_000
                 }
             );
-            let old_finding = log.entries()[0];
+            let old_finding = *entry(&log, 0)?;
             let old_view = view_for(&old_finding, &key)?;
             let old = old_view.findings().next().ok_or("missing old finding")?;
-            let mut adverse_observation = shifted(valid, 1);
+            let mut adverse_observation = shifted(valid, 1)?;
             let expected = match case {
                 0 => {
                     adverse_observation.value = None;
@@ -1204,28 +1295,28 @@ fn every_adverse_case_revokes_prior_success_without_savings() -> Result<(), Box<
                 input(check, adverse_observation, 31 + case, &key),
                 &price,
             )?;
-            assert_eq!(adverse.classification, expected);
-            assert_eq!(adverse.classification.priced_micros(), None);
-            assert!(matches!(
+            ensure_assert_eq!(adverse.classification, expected);
+            ensure_assert_eq!(adverse.classification.priced_micros(), None);
+            ensure_assert!(matches!(
                 recommendation(&log, old, &price, Some("4.2")),
                 Err(BalanceError::StaleFinding)
             ));
-            assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
             let csv = if let Some(finding) = log.entries().first() {
-                assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+                ensure_assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
                 let view = view_for(finding, &key)?;
                 consumer_csv(&log, &view, &price, None)?
             } else {
-                assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
+                ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
                 let view = ViewBuilder::new().finish();
                 let safe = safe_report(&view)?;
                 encode_savings_csv(&view, &safe, &[])?
             };
-            assert!(!csv.contains(",4.2,"));
+            ensure_assert!(!csv.contains(",4.2,"));
             if case == 3 {
-                assert_eq!(csv, SAVINGS_CSV_HEADER);
+                ensure_assert_eq!(csv, SAVINGS_CSV_HEADER);
             } else {
-                assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+                ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
             }
         }
     }
@@ -1251,29 +1342,29 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
         ),
     ] {
         let policy = policy(check);
-        assert_eq!(policy.threshold, 0);
-        assert_eq!(policy.id, check);
+        ensure_assert_eq!(policy.threshold, 0);
+        ensure_assert_eq!(policy.id, check);
         let exact = observation(kind, signal);
-        let mut above = shifted(exact, 1);
+        let mut above = shifted(exact, 1)?;
         above.value = Some(1);
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, exact, pure_price(check)).priced_micros(),
             Some(4_200_000)
         );
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, above, pure_price(check)),
             Classification::NotMatched
         );
 
         let mut log = BalancingLog::new();
         record(&mut log, input(check, exact, 41, &key), &price)?;
-        let old = log.entries()[0];
+        let old = *entry(&log, 0)?;
         let old_view = view_for(&old, &key)?;
         let beyond_threshold = record(&mut log, input(check, above, 42, &key), &price)?;
-        assert_eq!(beyond_threshold.outcome, Some(RecordOutcome::Removed));
-        assert_eq!(beyond_threshold.classification, Classification::NotMatched);
-        assert!(log.is_empty());
-        assert!(matches!(
+        ensure_assert_eq!(beyond_threshold.outcome, Some(RecordOutcome::Removed));
+        ensure_assert_eq!(beyond_threshold.classification, Classification::NotMatched);
+        ensure_assert!(log.is_empty());
+        ensure_assert!(matches!(
             recommendation(
                 &log,
                 old_view.findings().next().ok_or("missing old finding")?,
@@ -1284,7 +1375,7 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
         ));
         let empty = ViewBuilder::new().finish();
         let safe = safe_report(&empty)?;
-        assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
+        ensure_assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
     }
 
     let valid = observation(BalancerKind::Application, Signal::Requests);
@@ -1293,7 +1384,7 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
         start_ms: START,
         end_ms: END - 1,
     });
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroRequests,
             short,
@@ -1303,7 +1394,7 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
     );
     let mut wrong_observation_time = valid;
     wrong_observation_time.observed_at_ms = END + 1;
-    assert_eq!(
+    ensure_assert_eq!(
         classify(
             CheckId::ZeroRequests,
             wrong_observation_time,
@@ -1330,17 +1421,17 @@ fn malformed_aws_account_scope_cannot_publish_savings() -> Result<(), Box<dyn Er
     };
     let mut log = BalancingLog::new();
     let rejected = record(&mut log, malformed, &price)?;
-    assert_eq!(
+    ensure_assert_eq!(
         rejected.classification,
         Classification::Unknown(UnknownReason::UnknownScope)
     );
-    assert_eq!(rejected.classification.priced_micros(), None);
+    ensure_assert_eq!(rejected.classification.priced_micros(), None);
     let finding = log.entries().first().ok_or("missing unknown finding")?;
-    assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+    ensure_assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
     let view = view_for(finding, &key)?;
     let report = savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?;
-    assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
-    assert!(!report.contains(",4.2,"));
+    ensure_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
+    ensure_assert!(!report.contains(",4.2,"));
     Ok(())
 }
 
@@ -1364,28 +1455,28 @@ fn mismatched_known_scope_is_unknown_at_public_recording_boundary() -> Result<()
         observation: observed,
     };
     let accepted = record(&mut log, valid, &price)?;
-    assert_eq!(accepted.classification.priced_micros(), Some(4_200_000));
+    ensure_assert_eq!(accepted.classification.priced_micros(), Some(4_200_000));
     let adverse = FindingInput {
         check: CheckId::ZeroRequests,
         resource: &key,
         scope_id: SCOPE,
         evidence_reference: EvidenceReference::from_bytes([175; 32]),
-        observation: shifted(observed, 1),
+        observation: shifted(observed, 1)?,
     };
     let result = record(&mut log, adverse, &price)?;
-    assert_eq!(
+    ensure_assert_eq!(
         result.classification,
         Classification::Unknown(UnknownReason::UnknownScope)
     );
-    assert_eq!(result.classification.priced_micros(), None);
-    assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
-    assert_eq!(log.len(), 1);
+    ensure_assert_eq!(result.classification.priced_micros(), None);
+    ensure_assert_eq!(result.outcome, Some(RecordOutcome::Replaced));
+    ensure_assert_eq!(log.len(), 1);
     let finding = log.entries().first().ok_or("missing unknown finding")?;
-    assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+    ensure_assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
     let view = view_for(finding, &key)?;
     let report = savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?;
-    assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
-    assert!(!report.contains(",4.2,"));
+    ensure_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
+    ensure_assert!(!report.contains(",4.2,"));
     Ok(())
 }
 
@@ -1400,18 +1491,18 @@ fn duplicates_conflicts_and_reordering_never_double_count() -> Result<(), Box<dy
     let mut log = BalancingLog::new();
     record(&mut log, first, &price)?;
     let duplicate = record(&mut log, first, &price)?;
-    assert_eq!(duplicate.outcome, Some(RecordOutcome::Duplicate));
-    assert_eq!(log.len(), 1);
+    ensure_assert_eq!(duplicate.outcome, Some(RecordOutcome::Duplicate));
+    ensure_assert_eq!(log.len(), 1);
 
     let conflicting = input(CheckId::ZeroRequests, observed, 28, &key);
     let conflict = record(&mut log, conflicting, &price);
-    assert!(matches!(
+    ensure_assert!(matches!(
         conflict,
         Err(BalanceError::Fact(FactError::ConflictingObservation { .. }))
     ));
-    assert_eq!(log.len(), 1);
-    assert_eq!(
-        log.entries()[0].envelope().amount_basis(),
+    ensure_assert_eq!(log.len(), 1);
+    ensure_assert_eq!(
+        entry(&log, 0)?.envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 4_200_000
         }
@@ -1419,13 +1510,13 @@ fn duplicates_conflicts_and_reordering_never_double_count() -> Result<(), Box<dy
 
     let mut reverse_conflict = BalancingLog::new();
     record(&mut reverse_conflict, conflicting, &price)?;
-    assert!(matches!(
+    ensure_assert!(matches!(
         record(&mut reverse_conflict, first, &price),
         Err(BalanceError::Fact(FactError::ConflictingObservation { .. }))
     ));
-    assert_eq!(reverse_conflict.len(), 1);
-    assert_eq!(
-        reverse_conflict.entries()[0].envelope().amount_basis(),
+    ensure_assert_eq!(reverse_conflict.len(), 1);
+    ensure_assert_eq!(
+        entry(&reverse_conflict, 0)?.envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 4_200_000
         }
@@ -1455,10 +1546,10 @@ fn duplicates_conflicts_and_reordering_never_double_count() -> Result<(), Box<dy
     ] {
         record(&mut reverse, item, item_price)?;
     }
-    assert_eq!(forward.len(), 2);
-    assert_eq!(reverse.len(), 2);
+    ensure_assert_eq!(forward.len(), 2);
+    ensure_assert_eq!(reverse.len(), 2);
     for subject in [SUBJECT, b"net-other".as_slice()] {
-        assert_eq!(
+        ensure_assert_eq!(
             forward
                 .entries()
                 .iter()
@@ -1466,7 +1557,7 @@ fn duplicates_conflicts_and_reordering_never_double_count() -> Result<(), Box<dy
                 .count(),
             1
         );
-        assert_eq!(
+        ensure_assert_eq!(
             reverse
                 .entries()
                 .iter()
@@ -1501,11 +1592,11 @@ fn protection_and_retention_block_cleanup_and_revoke_success() -> Result<(), Box
         protected.protection = Protection::Protected;
         let mut retained = valid;
         retained.retention = Retention::Required;
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, protected, pure_price(check)),
             Classification::Excluded(Exclusion::Protection)
         );
-        assert_eq!(
+        ensure_assert_eq!(
             classify(check, retained, pure_price(check)),
             Classification::Excluded(Exclusion::Retention)
         );
@@ -1515,25 +1606,25 @@ fn protection_and_retention_block_cleanup_and_revoke_success() -> Result<(), Box
         ] {
             let mut log = BalancingLog::new();
             record(&mut log, input(check, valid, 17, &key), &price)?;
-            let old = log.entries()[0];
+            let old = *entry(&log, 0)?;
             let old_view = view_for(&old, &key)?;
             let stale = old_view.findings().next().ok_or("missing old finding")?;
             let adverse = record(
                 &mut log,
-                input(check, shifted(adverse_observation, 1), reference, &key),
+                input(check, shifted(adverse_observation, 1)?, reference, &key),
                 &price,
             )?;
-            assert_eq!(adverse.classification, Classification::Excluded(reason));
-            assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
-            assert!(log.is_empty());
-            assert!(matches!(
+            ensure_assert_eq!(adverse.classification, Classification::Excluded(reason));
+            ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
+            ensure_assert!(log.is_empty());
+            ensure_assert!(matches!(
                 recommendation(&log, stale, &price, Some("4.2")),
                 Err(BalanceError::StaleFinding)
             ));
             let empty = ViewBuilder::new().finish();
             let safe = safe_report(&empty)?;
-            assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
-            assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            ensure_assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
         }
     }
     Ok(())
@@ -1581,26 +1672,26 @@ fn incomplete_conflicting_and_untrusted_signals_are_not_negative_or_zero()
             }
             let mut log = BalancingLog::new();
             let accepted = record(&mut log, input(check, valid, reference - 10, &key), &price)?;
-            assert_eq!(accepted.classification.priced_micros(), Some(4_200_000));
+            ensure_assert_eq!(accepted.classification.priced_micros(), Some(4_200_000));
             let stale_log = log.clone();
             let old_view = view_for(
                 stale_log.entries().first().ok_or("missing valid finding")?,
                 &key,
             )?;
             let adverse = record(&mut log, input(check, observed, reference, &key), &price)?;
-            assert_eq!(adverse.classification, Classification::Unknown(reason));
-            assert_eq!(adverse.outcome, Some(RecordOutcome::Replaced));
-            assert_eq!(log.len(), 1);
-            assert_eq!(log.entries()[0].rule_id(), check.rule_id());
-            assert_eq!(
-                log.entries()[0].envelope().amount_basis(),
+            ensure_assert_eq!(adverse.classification, Classification::Unknown(reason));
+            ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Replaced));
+            ensure_assert_eq!(log.len(), 1);
+            ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
+            ensure_assert_eq!(
+                entry(&log, 0)?.envelope().amount_basis(),
                 AmountBasis::Absent
             );
-            assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
-            let unknown_view = view_for(&log.entries()[0], &key)?;
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            let unknown_view = view_for(entry(&log, 0)?, &key)?;
             let csv = consumer_csv(&log, &unknown_view, &price, None)?;
-            assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
-            assert!(!csv.contains(",4.2,"));
+            ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
+            ensure_assert!(!csv.contains(",4.2,"));
         }
     }
     Ok(())
@@ -1619,13 +1710,13 @@ fn consumer_rejects_substituted_or_stale_amounts() -> Result<(), Box<dyn Error>>
         input(CheckId::ZeroRequests, observed, 19, &key),
         &price,
     )?;
-    let view = view_for(&log.entries()[0], &key)?;
+    let view = view_for(entry(&log, 0)?, &key)?;
     let finding = view.findings().next().ok_or("missing finding")?;
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, finding, &price, Some("4.21")),
         Err(BalanceError::AmountTextMismatch)
     ));
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, finding, &price, None),
         Err(BalanceError::AmountTextMismatch)
     ));
@@ -1638,12 +1729,12 @@ fn consumer_rejects_substituted_or_stale_amounts() -> Result<(), Box<dyn Error>>
         input(CheckId::ZeroRequests, missing, 20, &key),
         &price,
     )?;
-    let adverse_view = view_for(&adverse_log.entries()[0], &key)?;
+    let adverse_view = view_for(entry(&adverse_log, 0)?, &key)?;
     let adverse = adverse_view
         .findings()
         .next()
         .ok_or("missing adverse finding")?;
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&adverse_log, adverse, &price, Some("4.2")),
         Err(BalanceError::UnexpectedAmountText)
     ));
@@ -1663,7 +1754,7 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
     let other_price = resolved_price(&fixtures, &other_key, &index, false)?;
     let observed = observation(BalancerKind::Application, Signal::Requests);
     let mut log = BalancingLog::new();
-    assert!(matches!(
+    ensure_assert!(matches!(
         record(
             &mut log,
             input(CheckId::ZeroRequests, observed, 40, &other_key),
@@ -1671,23 +1762,23 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
         ),
         Err(BalanceError::ResourceMismatch)
     ));
-    assert!(log.is_empty());
+    ensure_assert!(log.is_empty());
 
     record(
         &mut log,
         input(CheckId::ZeroRequests, observed, 41, &key),
         &price,
     )?;
-    let finding = log.entries()[0];
+    let finding = *entry(&log, 0)?;
     let added = record(
         &mut log,
         input(CheckId::ZeroRequests, observed, 41, &other_key),
         &other_price,
     )?;
-    assert_eq!(added.outcome, Some(RecordOutcome::Added));
-    assert_eq!(log.len(), 2);
-    let other_finding = log.entries()[1];
-    assert_eq!(
+    ensure_assert_eq!(added.outcome, Some(RecordOutcome::Added));
+    ensure_assert_eq!(log.len(), 2);
+    let other_finding = *entry(&log, 1)?;
+    ensure_assert_eq!(
         other_finding.envelope().amount_basis(),
         finding.envelope().amount_basis()
     );
@@ -1696,11 +1787,11 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
         input(CheckId::ZeroRequests, observed, 41, &other_key),
         &other_price,
     )?;
-    assert_eq!(duplicate.outcome, Some(RecordOutcome::Duplicate));
-    assert_eq!(log.len(), 2);
+    ensure_assert_eq!(duplicate.outcome, Some(RecordOutcome::Duplicate));
+    ensure_assert_eq!(log.len(), 2);
 
-    assert!(view_for(&finding, &other_key).is_err());
-    assert!(view_for(&other_finding, &key).is_err());
+    ensure_assert!(view_for(&finding, &other_key).is_err());
+    ensure_assert!(view_for(&other_finding, &key).is_err());
     let view = view_for(&finding, &key)?;
     let other_view = view_for(&other_finding, &other_key)?;
     let current = view.findings().next().ok_or("missing current finding")?;
@@ -1708,21 +1799,21 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
         .findings()
         .next()
         .ok_or("missing other current finding")?;
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, current, &other_price, Some("4.2")),
         Err(BalanceError::ResourceMismatch)
     ));
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, other_current, &price, Some("4.2")),
         Err(BalanceError::ResourceMismatch)
     ));
-    assert!(consumer_csv(&log, &view, &other_price, Some("4.2")).is_err());
-    assert!(consumer_csv(&log, &other_view, &price, Some("4.2")).is_err());
-    assert!(
+    ensure_assert!(consumer_csv(&log, &view, &other_price, Some("4.2")).is_err());
+    ensure_assert!(consumer_csv(&log, &other_view, &price, Some("4.2")).is_err());
+    ensure_assert!(
         consumer_csv(&log, &view, &price, Some("4.2"))?
             .contains("123456789012,4.2,USD,weekly,known")
     );
-    assert!(
+    ensure_assert!(
         consumer_csv(&log, &other_view, &other_price, Some("4.2"))?
             .contains("210987654321,4.2,USD,weekly,known")
     );
@@ -1753,8 +1844,8 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         input(CheckId::ZeroRequests, observed, 43, &other_key),
         &other_price,
     )?;
-    assert_eq!(added.outcome, Some(RecordOutcome::Added));
-    assert_eq!(log.len(), 2);
+    ensure_assert_eq!(added.outcome, Some(RecordOutcome::Added));
+    ensure_assert_eq!(log.len(), 2);
 
     let finding = log
         .entries()
@@ -1780,9 +1871,9 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         })
         .copied()
         .ok_or("missing second-origin finding")?;
-    assert_eq!(finding.subject_key(), other_finding.subject_key());
-    assert_eq!(finding.envelope(), other_finding.envelope());
-    assert_ne!(finding.rule_version(), other_finding.rule_version());
+    ensure_assert_eq!(finding.subject_key(), other_finding.subject_key());
+    ensure_assert_eq!(finding.envelope(), other_finding.envelope());
+    ensure_assert_ne!(finding.rule_version(), other_finding.rule_version());
 
     let view = view_for(&finding, &key)?;
     let other_view = view_for(&other_finding, &other_key)?;
@@ -1796,26 +1887,26 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         .findings()
         .next()
         .ok_or("missing reverse crossed finding")?;
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, crossed, &other_price, Some("4.2")),
         Err(BalanceError::ResourceMismatch)
     ));
-    assert!(matches!(
+    ensure_assert!(matches!(
         recommendation(&log, reverse_crossed, &price, Some("4.2")),
         Err(BalanceError::ResourceMismatch)
     ));
-    assert!(consumer_csv(&log, &crossed_view, &other_price, Some("4.2")).is_err());
-    assert!(consumer_csv(&log, &reverse_crossed_view, &price, Some("4.2")).is_err());
-    assert_eq!(
+    ensure_assert!(consumer_csv(&log, &crossed_view, &other_price, Some("4.2")).is_err());
+    ensure_assert!(consumer_csv(&log, &reverse_crossed_view, &price, Some("4.2")).is_err());
+    ensure_assert_eq!(
         consumer_csv(&log, &view, &price, Some("4.2"))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
     );
-    assert_eq!(
+    ensure_assert_eq!(
         consumer_csv(&log, &other_view, &other_price, Some("4.2"))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
     );
-    assert_ne!(finding.observation_key(), other_finding.observation_key());
-    assert_ne!(finding.stable_id(), other_finding.stable_id());
+    ensure_assert_ne!(finding.observation_key(), other_finding.observation_key());
+    ensure_assert_ne!(finding.stable_id(), other_finding.stable_id());
     Ok(())
 }
 
@@ -1827,7 +1918,7 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
         kind: inventory_core::inventory::Kind::parse("AWS::ElasticLoadBalancing::LoadBalancer")?,
         ..key.clone()
     };
-    assert_ne!(key, other_key);
+    ensure_assert_ne!(key, other_key);
     let index = fixtures.index()?;
     let price = resolved_price(&fixtures, &key, &index, false)?;
     let components = all_specs();
@@ -1844,12 +1935,16 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
         None,
         fixtures.instant(),
     );
-    assert!(matches!(
-        BalancingPrice::resolve(&index, &other_key, evidence),
-        Err(BalanceError::NetworkingCost(
-            NetworkingCostError::UnsupportedResourceKind
-        ))
-    ));
+    support::ensure_err(
+        BalancingPrice::resolve(&index, &other_key, evidence)
+            .err()
+            .and_then(|error| match error {
+                BalanceError::NetworkingCost(error) => Some(error),
+                _ => None,
+            }),
+        NetworkingCostError::UnsupportedResourceKind,
+        "unsupported resource kinds must be rejected",
+    )?;
     let observed = observation(BalancerKind::Application, Signal::Requests);
     let mut log = BalancingLog::new();
     record(
@@ -1859,6 +1954,6 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
     )?;
     let finding = log.entries().first().ok_or("missing finding")?;
     let view = view_for(finding, &key)?;
-    assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
+    ensure_assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
     Ok(())
 }
