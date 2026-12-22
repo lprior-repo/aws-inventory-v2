@@ -1128,7 +1128,7 @@ fn report_view<'a>(
         })
         .map(|(_, (finding, resource))| FindingResourceBinding::new(finding, resource))
         .collect();
-    let count = u32::try_from(resources.len()).expect("fixture count fits");
+    let count = u32::try_from(coverage.len()).expect("fixture count fits");
     let mut builder = ViewBuilder::new();
     builder
         .add_section_with_finding_resources(
