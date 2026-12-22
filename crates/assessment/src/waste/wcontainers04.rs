@@ -69,11 +69,16 @@ pub struct ObservationInterval {
     support_observed: bool,
     hours_observed: bool,
     last_task_observed: bool,
+    last_task_days: int,
     tasks_observed: bool,
+    running_task_count: int,
     scope_complete: bool,
     protected: bool,
     retention_days: int,
     interval_observed: bool,
+    interval_start: int,
+    interval_end: int,
+    interval_complete: bool,
 ))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
@@ -89,10 +94,10 @@ pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(Option<i128>[hours_observed]))]
     pub extended_support_hours: Option<i128>,
 
-    #[cfg_attr(flux, flux::field(Option<i128>[last_task_observed]))]
+    #[cfg_attr(flux, flux::field(Option<i128[if last_task_observed { last_task_days } else { 0 }]>[last_task_observed]))]
     pub last_task_days_ago: Option<i128>,
 
-    #[cfg_attr(flux, flux::field(Option<i128>[tasks_observed]))]
+    #[cfg_attr(flux, flux::field(Option<i128[if tasks_observed { running_task_count } else { 0 }]>[tasks_observed]))]
     pub running_tasks: Option<i128>,
 
     #[cfg_attr(flux, flux::field(bool[scope_complete]))]
@@ -104,7 +109,7 @@ pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(i128[retention_days]))]
     pub retention_days: i128,
 
-    #[cfg_attr(flux, flux::field(Option<ObservationInterval>[interval_observed]))]
+    #[cfg_attr(flux, flux::field(Option<ObservationInterval[if interval_observed { interval_start } else { 0 }, if interval_observed { interval_end } else { 0 }, if interval_observed { interval_complete } else { false }]>[interval_observed]))]
     pub observation_interval: Option<ObservationInterval>,
 }
 
@@ -318,7 +323,10 @@ verus! {
                 && match check {
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         None => true,
-                        Some(hours) if hours > 0 => interval.start_days_ago >= (hours - 1) / 24 + 1,
+                        Some(hours) if hours > 0 => match hours.checked_sub(1).and_then(|value| value.checked_div(24)).and_then(|days| days.checked_add(1)) {
+                            Some(days) => interval.start_days_ago >= days,
+                            None => false,
+                        },
                         Some(_) => false,
                     },
                     CheckId::IdleFargateProfile => match ev.last_task_days_ago {
@@ -549,6 +557,7 @@ fn observation_interval_valid(
     proof! {
         assert(result == observation_interval_valid_spec(check, ev, policy)) by {
             reveal(observation_interval_valid_spec);
+            reveal(idle_interval_sufficient_spec);
         }
     }
     result
@@ -580,6 +589,7 @@ pub fn classify(
     proof! {
         assert(result == classify_spec(check, ev, policy, rates)) by {
             reveal(observation_interval_valid_spec);
+            reveal(idle_interval_sufficient_spec);
             reveal(classify_spec);
             reveal(idle_spec);
         }
@@ -619,6 +629,8 @@ fn classify_extended_support(
     proof! {
         assert(result == classify_spec(CheckId::ExtendedSupportPremium, ev, policy, rates)) by {
             reveal(observation_interval_valid_spec);
+            reveal(idle_interval_sufficient_spec);
+            reveal(standard_support_expired_spec);
             reveal(classify_spec);
             reveal(protection_spec);
             reveal(priced_spec);
@@ -627,7 +639,7 @@ fn classify_extended_support(
     result
 }
 
-#[cfg_attr(flux, flux::sig(fn(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, ev: ContainerEvidence) -> Classification[if idle_days < 0 { 3 } else if lookback_days <= 0 { 3 } else if idle_days <= lookback_days { 4 } else if !tasks_observed { 3 } else if running_tasks < 0 { 3 } else if running_tasks > 0 { 4 } else if !ev.dependency_scope_complete || ev.deletion_protected || ev.retention_days != 0 { 3 } else { 2 }, 0]))]
+#[cfg_attr(flux, flux::sig(fn(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, ev: ContainerEvidence) -> Classification[if idle_days < 0 { 3 } else if lookback_days <= 0 { 3 } else if idle_days <= lookback_days { 4 } else if !tasks_observed { 3 } else if running_tasks < 0 { 3 } else if running_tasks > 0 { 4 } else if !ev.scope_complete || ev.protected || ev.retention_days != 0 { 3 } else { 2 }, 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_kernel_spec(idle_days, running_tasks, lookback_days, tasks_observed, ev),))]
 fn classify_idle_fargate_kernel(
@@ -716,6 +728,8 @@ pub(crate) fn classify_idle_fargate(
     proof! {
         assert(result == idle_spec(ev, policy)) by {
             reveal(idle_spec);
+            reveal(observation_interval_valid_spec);
+            reveal(idle_interval_sufficient_spec);
             reveal(idle_kernel_spec);
             reveal(profile_final_spec);
             reveal(protection_spec);

@@ -1140,7 +1140,8 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
         ensure_eq!(unknown.total_savings, 0);
         let (finding, amount) = current_finding(&unknown.items[0], &index)?;
         ensure!(amount.is_none());
-        let view = current_view(&finding, &resource_key(&unknown.items[0])?)?;
+        let key = resource_key(&unknown.items[0])?;
+        let view = current_view(&finding, &key)?;
         ensure_eq!(
             view.findings()
                 .next()

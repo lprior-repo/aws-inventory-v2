@@ -372,7 +372,7 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
     }
     let result = classify(
         CheckId::ExtendedSupportPremium,
-        cluster_evidence(Some(-3i128), Some(-1i128), false, 0),
+        cluster_evidence(Some(-3i128), Some(200i128), false, 0),
         ContainerPolicy {
             extended_support_flag_threshold_usd_scaled: 1_000_000_000_000,
             idle_lookback_days: 30,
