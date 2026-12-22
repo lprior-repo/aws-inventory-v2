@@ -1865,14 +1865,8 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"),
         "validated outcome should publish its proven amount before mismatch attempt: {csv}"
     );
-    let mismatched_key = ResourceKey {
-        account: key.account.clone(),
-        region: key.region.clone(),
-        kind: key.kind.clone(),
-        id: ResourceId::parse("i-other-subject")?,
-    };
     let mismatched = finding(source, b"i-other-subject", 17)?;
-    let (_mismatched_view, mismatched_bound) = view_of(&mismatched, &mismatched_key, source)?;
+    let (_mismatched_view, mismatched_bound) = view_of(&mismatched, &key, source)?;
     let bound = wec203::recommendation_projection(
         &outcome,
         mismatched_bound,
