@@ -702,12 +702,22 @@ fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
         Some("anthropic.claude-3-haiku"),
     );
     mismatched_product_row.bedrock_model = Some("amazon.titan-text-express-v1");
+    let mismatched_line = adapt_cur2_row(&mismatched_product_row)
+        .expect("CUR adapter retains spend despite model disagreement");
     assert_eq!(
-        adapt_cur2_row(&mismatched_product_row),
-        Err(
-            inventory_assessment::finance::cur2_adapter::Cur2AdapterError::InvalidProductModel {
-                row_number: 32,
-            }
-        ),
+        BedrockModelEvidence::for_line(&mismatched_line),
+        Err(BedrockSpendError::InvalidModelId { row_number: 32 }),
+    );
+    let mismatched = aggregate_bedrock_spend(&[mismatched_line], &[None])
+        .expect("unverified spend remains visible");
+    assert!(!mismatched.is_complete());
+    assert_eq!(mismatched.report().totals().len(), 1);
+    assert_eq!(
+        mismatched.report().totals()[0].key().model(),
+        BedrockModel::Unknown,
+    );
+    assert_eq!(
+        mismatched.report().totals()[0].spend(),
+        Money::new(20_000_000_000, Currency::USD),
     );
 }

@@ -250,6 +250,8 @@ pub enum BedrockSpendError {
     InvalidModelId { row_number: usize },
     #[error("could not reserve space for Bedrock spend results")]
     AllocationFailure,
+    #[error("Bedrock spend group has no source rows")]
+    EmptyGroup,
     #[error("spend arithmetic failed at CUR2 row {row_number}: {source}")]
     Spend {
         row_number: usize,

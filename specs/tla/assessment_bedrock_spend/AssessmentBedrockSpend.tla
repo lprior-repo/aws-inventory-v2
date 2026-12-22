@@ -36,7 +36,7 @@ AcceptKnown ==
       /\ lineCount' = lineCount + 1
       /\ phase' = "accepting"
   /\ complete' = complete
-  /\ lastPublicationSuccessful' = complete
+  /\ lastPublicationSuccessful' = FALSE
   /\ UNCHANGED <<unknownSpend, recovered>>
 
 AcceptMissingAfterKnown ==
@@ -53,16 +53,18 @@ AcceptMissingAfterKnown ==
 
 Finish ==
   /\ phase = "accepting"
+  /\ lineCount > 0
   /\ phase' = "done"
+  /\ lastPublicationSuccessful' = complete
   /\ UNCHANGED <<lineCount, knownTotals, knownSpend, unknownSpend,
-      unmatchedResourceSpend, complete, lastPublicationSuccessful, recovered>>
+      unmatchedResourceSpend, complete, recovered>>
 
 Recover ==
   /\ recovered = FALSE
   /\ phase = "done"
   /\ unknownSpend > 0
   /\ recovered' = TRUE
-  /\ phase' = "accepting"
+  /\ phase' = "start"
   /\ lineCount' = 0
   /\ knownTotals' = [group \in GroupKeys |-> 0]
   /\ knownSpend' = 0
@@ -104,7 +106,8 @@ PublicationHonest ==
   /\ (phase = "done" /\ unknownSpend = 0 /\ lineCount > 0) =>
       complete /\ lastPublicationSuccessful
   /\ unknownSpend > 0 => ~complete /\ ~lastPublicationSuccessful
-  /\ recovered => phase = "accepting" \/ (phase = "done" /\ complete /\ lastPublicationSuccessful)
+  /\ recovered => phase = "start" \/ phase = "accepting"
+      \/ (phase = "done" /\ complete /\ lastPublicationSuccessful)
 
 ReachedHappy ==
   /\ phase = "done"

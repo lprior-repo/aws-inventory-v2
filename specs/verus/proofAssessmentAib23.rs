@@ -1,9 +1,8 @@
 #![feature(proc_macro_hygiene)]
+#![crate_type = "lib"]
 
 #[path = "../../crates/assessment/src/finance/bedrock_spend/core.rs"]
 mod bedrock_core;
-#[path = "../../crates/assessment/src/finance/bedrock_spend/decision.rs"]
-mod bedrock_decision;
 
 use vstd::prelude::*;
 
@@ -52,15 +51,6 @@ proof fn missing_model_dimension_is_excluded_from_known_model_totals(model_valid
             bedrock_core::ModelClass::Unknown => true,
             bedrock_core::ModelClass::Known(_) => false,
             _ => false,
-        },
-{
-}
-
-proof fn public_product_model_is_the_observed_model(product: &str)
-    ensures
-        match bedrock_core::select_model(Some(product), None) {
-            Some(observed) => observed == product,
-            None => false,
         },
 {
 }

@@ -603,14 +603,12 @@ pub(super) fn aggregate<'row, 'data, 'model>(
         let observed_model = evidence.map(|entry| entry.model_id);
         let model_class = super::core::classify_model(
             observed_model,
-            evidence.is_some(),
+            observed_model.is_some_and(valid_model_id),
             is_bedrock_spend_candidate(line),
         );
         if let Some(evidence) = evidence
             && is_bedrock_spend_candidate(line)
-            && (!is_bedrock_inference_usage(line)
-                || !core::ptr::eq(evidence.line, line)
-                || observed_model_id(line) != Some(evidence.model_id))
+            && (!is_bedrock_inference_usage(line) || !core::ptr::eq(evidence.line, line))
         {
             return Err(BedrockSpendError::EvidenceScopeMismatch {
                 row_number: line.row_number(),
@@ -766,15 +764,25 @@ pub(super) fn aggregate<'row, 'data, 'model>(
         let Some(first) = contributions.get(index).copied() else {
             break;
         };
-        let mut next = index + 1;
+        let mut next = index.checked_add(1).ok_or(BedrockSpendError::Spend {
+            row_number: first.source.row_number(),
+            source: PriceError::Overflow,
+        })?;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant index < next <= contributions.len(),
             invariant forall |group_index: int| index <= group_index < next
                 ==> contributions@[group_index].key == first.key,
             decreases contributions.len() - next,
         ))]
-        while next < contributions.len() && contributions[next].key == first.key {
-            next += 1;
+        while next < contributions.len()
+            && contributions
+                .get(next)
+                .is_some_and(|entry| entry.key == first.key)
+        {
+            next = next.checked_add(1).ok_or(BedrockSpendError::Spend {
+                row_number: first.source.row_number(),
+                source: PriceError::Overflow,
+            })?;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -829,16 +837,28 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             }
             assert(group[0].model_known == matches!(first.key.model, BedrockModel::Known(_)));
         }
-        let folded = super::core::fold_spend_group(&fold_lines[index..next]).map_err(|error| {
-            let (row_number, source) = match error {
-                super::core::SpendFoldError::CurrencyMismatch { row_number } => {
-                    (row_number, PriceError::CurrencyMismatch)
+        let group_len = next
+            .checked_sub(index)
+            .ok_or(BedrockSpendError::EmptyGroup)?;
+        let folded = super::core::fold_spend_group(
+            fold_lines
+                .get(index..next)
+                .ok_or(BedrockSpendError::EmptyGroup)?,
+        )
+        .map_err(|error| match error {
+            super::core::SpendFoldError::EmptyGroup | super::core::SpendFoldError::InvalidGroup => {
+                BedrockSpendError::EmptyGroup
+            }
+            super::core::SpendFoldError::CurrencyMismatch { row_number } => {
+                BedrockSpendError::Spend {
+                    row_number,
+                    source: PriceError::CurrencyMismatch,
                 }
-                super::core::SpendFoldError::Overflow { row_number } => {
-                    (row_number, PriceError::Overflow)
-                }
-            };
-            BedrockSpendError::Spend { row_number, source }
+            }
+            super::core::SpendFoldError::Overflow { row_number } => BedrockSpendError::Spend {
+                row_number,
+                source: PriceError::Overflow,
+            },
         })?;
         let usage_amount = DecimalScaled::from_scaled(folded.usage_units);
         let spend = Money::new(folded.spend_units, first.source.amount().currency());
@@ -854,14 +874,17 @@ pub(super) fn aggregate<'row, 'data, 'model>(
 
         let mut sources = Vec::new();
         sources
-            .try_reserve_exact(next - index)
+            .try_reserve_exact(group_len)
             .map_err(|_| BedrockSpendError::AllocationFailure)?;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant sources@.len() <= next - index,
             invariant forall |source_index: int| 0 <= source_index < sources@.len()
                 ==> sources@[source_index] == contributions@[(index as int + source_index)].source,
         ))]
-        for entry in &contributions[index..next] {
+        for entry in contributions
+            .get(index..next)
+            .ok_or(BedrockSpendError::EmptyGroup)?
+        {
             sources.push(entry.source);
         }
         #[cfg(inventory_verus)]

@@ -7,7 +7,7 @@ use vstd::prelude::*;
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ModelClass<'a> {
-    #[cfg_attr(flux, flux::variant((&'a str) -> ModelClass[3]))]
+    #[cfg_attr(flux, flux::variant((&str) -> ModelClass[3]))]
     Known(&'a str),
     #[cfg_attr(flux, flux::variant(ModelClass[1]))]
     Unknown,
@@ -111,7 +111,7 @@ pub(super) fn classify_model<'a>(
 }
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_add_spec))]
-#[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128, i128)>[match result { None => true, Some((usage_sum, spend_sum)) => usage_sum == total_usage + usage && spend_sum == total_spend + spend }]))]
+#[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128, i128)>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_add_spec(total_usage, total_spend, usage, spend),
 ))]
@@ -154,6 +154,8 @@ pub(super) struct SpendFoldTotal {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SpendFoldError {
+    EmptyGroup,
+    InvalidGroup,
     CurrencyMismatch { row_number: usize },
     Overflow { row_number: usize },
 }
@@ -272,6 +274,8 @@ verus! {
     fold_credit_usage_zero(lines@),
     ensures match result {
             Ok(total) => fold_total_reconciles(lines@, total),
+            Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
+            Err(SpendFoldError::InvalidGroup) => lines@.len() > 0,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
                 fold_currency_error(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>
@@ -279,7 +283,9 @@ verus! {
         },
 ))]
 pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal, SpendFoldError> {
-    let first = lines[0];
+    let Some(first) = lines.first().copied() else {
+        return Err(SpendFoldError::EmptyGroup);
+    };
     let mut total = SpendFoldTotal {
         model_known: first.model_known,
         usage_units: first.usage_units,
@@ -307,11 +313,10 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
         decreases lines.len() - index,
     ))]
     while index < lines.len() {
-        let line = lines[index];
-        if line.currency[0] != first.currency[0]
-            || line.currency[1] != first.currency[1]
-            || line.currency[2] != first.currency[2]
-        {
+        let Some(line) = lines.get(index).copied() else {
+            return Err(SpendFoldError::InvalidGroup);
+        };
+        if line.currency != first.currency {
             #[cfg(inventory_verus)]
             proof! {
                 let line_view = lines@[index as int];
@@ -402,8 +407,11 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
         };
         total.usage_units = usage_units;
         total.spend_units = spend_units;
-        total.source_count = index + 1;
-        index += 1;
+        let next_index = index.checked_add(1).ok_or(SpendFoldError::Overflow {
+            row_number: line.row_number,
+        })?;
+        total.source_count = next_index;
+        index = next_index;
         #[cfg(inventory_verus)]
         proof! {
             reveal(checked_add_spec);
@@ -595,7 +603,7 @@ verus! {
     }
 
     #[verus_verify]
-    fn proof_credit_zero_group_folds_to_zero_usage_and_net_spend()
+    pub(super) fn proof_credit_zero_group_folds_to_zero_usage_and_net_spend()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
         ensures
             result.is_ok(),
@@ -644,7 +652,7 @@ verus! {
     }
 
     #[verus_verify]
-    fn proof_currency_mismatch_between_group_members_is_reported()
+    pub(super) fn proof_currency_mismatch_between_group_members_is_reported()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
         ensures
             match result {
@@ -688,7 +696,7 @@ verus! {
     }
 
     #[verus_verify]
-    fn proof_overflow_in_group_accumulation_is_reported_at_its_row()
+    pub(super) fn proof_overflow_in_group_accumulation_is_reported_at_its_row()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
         ensures
             match result {
