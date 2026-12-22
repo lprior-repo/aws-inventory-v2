@@ -39,6 +39,24 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     for id in ["kept", "deleted"] {
         insert(pool, &table, id, &record(id, 10)?).await?;
     }
+    // More rows than one 1,000-row page, sorted after the two above.
+    let bulk = record("z", 10)?;
+    let hash = bulk.content_hash(&Exclusions::none())?;
+    sqlx::query(
+        "INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT $1,$2,$3,'z-'||lpad(n::text,4,'0'),NULL,$4,10,20 FROM generate_series(1,1100) n",
+    )
+    .bind(ACCOUNT)
+    .bind(REGION)
+    .bind(KIND)
+    .bind(hash.as_bytes().as_slice())
+    .execute(pool)
+    .await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO inventory.\"{table}\"(account,region,id,content_hash,first_seen,last_changed,record) SELECT account,region,id,content_hash,first_seen,last_changed,$1 FROM inventory.resources WHERE id LIKE 'z-%'"
+    )))
+    .bind(bulk.as_bytes())
+    .execute(pool)
+    .await?;
     sqlx::query(
         "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',30)",
     )
@@ -81,6 +99,21 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let refused = snapshot(url, &other_catalog, &history).await?;
     check_eq!(refused.status.code(), Some(3));
     check_eq!(String::from_utf8(refused.stdout)?, "refused catalog\n");
+    check_eq!(names(&history)?, vec![first_name.clone()]);
+
+    let locked = fs::File::open(&history)?;
+    locked.try_lock()?;
+    let busy = snapshot(url, &catalog_path, &history).await?;
+    locked.unlock()?;
+    check_eq!(busy.status.code(), Some(4));
+    check_eq!(String::from_utf8(busy.stdout)?, "busy\n");
+
+    let missing = snapshot(url, &catalog_path, &files.path().join("missing")).await?;
+    check_eq!(missing.status.code(), Some(1));
+    check!(
+        missing.stdout.is_empty(),
+        "a failed publish printed a result"
+    );
     check_eq!(names(&history)?, vec![first_name.clone()]);
 
     let first_ms = finished_ms(&first_name)?;
@@ -208,7 +241,7 @@ async fn query(history: &Path, catalog: &Path, as_of_ms: i64) -> anyhow::Result<
         .arg("--history-catalog")
         .arg(catalog)
         .args(["--as-of-local-ms", &as_of_ms.to_string()])
-        .arg("SELECT id, confidence FROM resources ORDER BY id")
+        .arg("SELECT id, confidence FROM resources ORDER BY id LIMIT 2")
         .output()
         .await?;
     check!(

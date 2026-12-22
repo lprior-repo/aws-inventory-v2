@@ -147,6 +147,15 @@ fn refusals_come_in_model_order() {
         }),
         None
     );
+    assert_eq!(
+        first_refusal(Checks {
+            started_ms: 0,
+            finished_ms: 0,
+            latest_stored_ms: Some(0),
+            ..base_checks()
+        }),
+        None
+    );
 }
 
 #[test]
@@ -809,4 +818,40 @@ proptest! {
             fold_coverage(&backward.scopes).into_iter().collect::<Vec<_>>()
         );
     }
+}
+
+#[test]
+fn sweep_axis_bounds_refuse_rather_than_truncate() {
+    let mut wide = read(&[]);
+    wide.scopes = (0..257)
+        .map(|account| {
+            scope(
+                &format!("{account:012}"),
+                "us-east-1",
+                "DescribeInstances",
+                ScopeOutcome::Complete,
+            )
+        })
+        .collect();
+    wide.scopes_total = 257;
+    assert_eq!(built(&wide, 1, 40), Err(Refusal::Bounds));
+    wide.scopes.pop();
+    wide.scopes_total = 256;
+    assert_eq!(built(&wide, 1, 40).err(), None);
+}
+
+#[test]
+fn directory_refuses_a_file_over_the_size_limit() -> TestResult {
+    let sections = build(&read(&["i-1"]), &identity(), 1, 40).map_err(Refusal::as_str)?;
+    let payload = sections
+        .iter()
+        .map(|(_, _, bytes)| u64::try_from(bytes.len()))
+        .sum::<Result<u64, _>>()?;
+    let largest = MAX_FILE_BYTES.saturating_sub(payload);
+    assert!(directory_at(&sections, largest).is_ok());
+    assert_eq!(
+        directory_at(&sections, largest.saturating_add(1)),
+        Err(Refusal::Bounds)
+    );
+    Ok(())
 }
