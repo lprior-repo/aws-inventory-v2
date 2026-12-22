@@ -39,11 +39,13 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     for id in ["kept", "deleted"] {
         insert(pool, &table, id, &record(id, 10)?).await?;
     }
-    // More rows than one 1,000-row page, sorted after the two above.
+    // More rows than one 1,000-row page, sorted after the two above, with
+    // names long enough that `page_row_slice` also cuts a page short at its
+    // 10 MiB byte budget (`truncated`, with a cursor to go on from).
     let bulk = record("z", 10)?;
     let hash = bulk.content_hash(&Exclusions::none())?;
     sqlx::query(
-        "INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT $1,$2,$3,'z-'||lpad(n::text,4,'0'),NULL,$4,10,20 FROM generate_series(1,1100) n",
+        "INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT $1,$2,$3,'z-'||lpad(n::text,4,'0'),repeat('n',12000),$4,10,20 FROM generate_series(1,1100) n",
     )
     .bind(ACCOUNT)
     .bind(REGION)
@@ -74,7 +76,8 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let first = snapshot(url, &catalog_path, &history).await?;
     check!(
         first.status.success(),
-        "{}",
+        "{}{}",
+        String::from_utf8_lossy(&first.stdout),
         String::from_utf8_lossy(&first.stderr)
     );
     let first_line = String::from_utf8(first.stdout)?;
@@ -154,6 +157,20 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         earlier.contains("deleted"),
         "as-of rows lost the deleted resource: {earlier}"
     );
+
+    // More tags than the reader returns for one resource: refuse, not drop.
+    sqlx::query(
+        "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) SELECT $1,$2,$3,'kept','k'||n,'v' FROM generate_series(1,1001) n",
+    )
+    .bind(ACCOUNT)
+    .bind(REGION)
+    .bind(KIND)
+    .execute(pool)
+    .await?;
+    let tagged = snapshot(url, &catalog_path, &history).await?;
+    check_eq!(tagged.status.code(), Some(3));
+    check_eq!(String::from_utf8(tagged.stdout)?, "refused bounds\n");
+    check_eq!(names(&history)?.len(), 2);
     Ok(())
 }
 

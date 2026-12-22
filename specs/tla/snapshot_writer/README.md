@@ -1,19 +1,19 @@
 # Snapshot writer (`aws-inventory snapshot`)
 
-`SnapshotWriter.tla` is the design model for a new command:
+`SnapshotWriter.tla` is the design model for the command:
 
 ```sh
-aws-inventory snapshot --database-env NAME --catalog PATH --history-dir DIR [--account A] [--region R]
+aws-inventory snapshot --database-env NAME --catalog PATH --history-dir DIR
 ```
 
 It reads the stored inventory from PostgreSQL in one `REPEATABLE READ READ ONLY`
 transaction, builds and seals one `.snap` file, and publishes it atomically
 into DIR so that `aws-inventory sql --local-history --history-dir DIR
 --history-catalog PATH --as-of-local-ms ...` (`src/asof_sql_command.rs`,
-`history::h05`, `query::q06`/`q01`) can query it. No Rust exists yet; this is
-phase-1 design evidence. Source locations below marked *planned* are where the
-implementation is intended to live. The `--account`/`--region` filters are
-not modelled; see *Open questions*.
+`history::h05`, `query::q06`/`q01`) can query it. The model was written
+before the code; the source map below gives where each action now lives
+(line numbers as of the review commit). The `--account`/`--region` filters
+were dropped, as *Open questions* recommended.
 
 ## States
 
@@ -48,16 +48,16 @@ content. `base[w]` is a ghost: the contents of the latest visible files when
 
 ## Transitions and source map
 
-| Action | Planned / existing source |
+| Action | Source |
 |---|---|
-| `Start` | *planned* `src/snapshot_command.rs::run`: `inventory_read::pg` `snapshot()` opens `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` (`crates/inventory-read/src/pg.rs:145`); every later query uses that `Snapshot`'s `tx`; `started_at` = clock |
-| `ReadA` | `Snapshot::reviewed_catalog` (`pg/catalog.rs:9`), `visit_records_bounded` (`pg/scan.rs:474`) with `max_rows` = 16,384 (`q01::MAX_RESOURCES`; `preflight_record_scan` `scan.rs:539` already fails with `RecordVisitLimit::Rows` above it, so no `+1` probe) and byte bounds |
-| `ReadB` | `page_row_slice` (`pg/snapshot.rs:85`; refuse on `truncated`, which includes `tags_truncated` `pg.rs:196`), `scope_freshness` (`pg/freshness.rs:202`; refuse when `total_scopes` > rows listed, i.e. more than 1,000 scopes, or when it is 0); `finished_at` = clock after the last query |
-| `BuildStep` (`Refusal`, `Build`) | *planned* pure `src/snapshot_command/plan.rs::refusal` and `plan::build` (see *Pure obligations*) |
-| `SealStep` | *planned* pure `plan::seal`: `SectionDirectory::build(0x7f, frames, len)` (`s01.rs:276`) and `encode` until the directory length is a fixed point, at most 16 iterations, else refuse |
-| `Validate` | `snap::open(&SnapshotIdentity::for_catalog(Aws, catalog), &bytes)` (`snap.rs:247`) |
-| `LockStep`, `SyncUnchanged` | *planned* `crates/assessment/src/snapshot/s08.rs::SnapshotIdentity::publish_new`: the existing `try_lock` (`s08.rs:90`) taken before admission; the admission callback runs pure *planned* `plan::admission` on the locked listing; `unchanged` runs `fsync(DIR)` first |
-| `Create` .. `FsyncDir` | existing `publish_locked` path: private temp `.tmp0*`/`.stage1*` (`s08.rs:123-131`), write, `sync_all`, `persist` (rename, `s08.rs:140`), `fsync(DIR)` and read-back (`s08.rs:148-152`); `publish_new` refuses when the destination exists instead of replacing it |
+| `Start` | `src/snapshot_command.rs::run` (`:25`; `started_at` = `now_ms` `:84`, before connecting) and `read` (`:126`): `inventory_read::pg` `snapshot()` opens `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` (`crates/inventory-read/src/pg.rs:145`); every later query uses that `Snapshot`'s `tx`; `started_at` = clock |
+| `ReadA` | `read_snapshot` (`src/snapshot_command.rs:142`): `Snapshot::reviewed_catalog` (`pg/catalog.rs:9`), `visit_records_bounded` (`pg/scan.rs:474`) with `max_rows` = 16,384 (`q01::MAX_RESOURCES`; `preflight_record_scan` `scan.rs:539` already fails with `RecordVisitLimit::Rows` above it, so no `+1` probe) and byte bounds |
+| `ReadB` | `page_row_slice` (`pg/snapshot.rs:85`) followed page by page; refuse when a row has `tags_truncated` (`pg.rs:196`, more than 1,000 tags dropped; `src/snapshot_command.rs:181`). Its `truncated` flag also means the page stopped at the 10 MiB `ROW_PAGE_BYTES` budget (`pg.rs:337`) with `next` set, which loses nothing, so that alone is not refused. `scope_freshness` (`pg/freshness.rs:202`, `src/snapshot_command.rs:209`; refuse when `total_scopes` != rows listed, i.e. more than 1,000 scopes, or when it is 0); `finished_at` = clock after the transaction ends |
+| `BuildStep` (`Refusal`, `Build`) | pure `src/snapshot_command/plan.rs`: `checks` (`:105`) reduced to `Checks`, decided by `first_refusal` (`plan/decision.rs:55`); `plan::build` (`:307`); both run from `plan::candidate` (`:504`) |
+| `SealStep` | pure `plan::seal` (`:463`) over `decision::fixed_point` (`plan/decision.rs:87`): `SectionDirectory::build(0x7f, frames, len)` and `encode` until the directory length is a fixed point, at most 16 encodings, else refuse `seal`. Deviation: the first guess is `SEAL_START` = 4,096 (above any 8-frame directory) rather than 0, so the guesses fall to the fixed point instead of rising to it; the accepted length is still checked to encode to itself, and `snap::open` validates the result |
+| `Validate` | `snap::open(&SnapshotIdentity::for_catalog(Aws, catalog), &bytes)` (`snap.rs:247`) in `plan::candidate`; `publish_new` validates the frames again before it takes the lock |
+| `LockStep`, `SyncUnchanged` | `crates/assessment/src/snapshot/s08.rs::SnapshotIdentity::publish_new` (`:65`): `try_lock` (`:83`) taken before admission; the admission callback (`:85`) gets the `/proc/self/fd` path of the locked directory and runs `list` (`src/snapshot_command.rs:94`, `HistoryIndex::build` via `selected_snapshot_paths`/`build_history`, `src/asof_sql_command.rs:61`/`:77`), `plan::restates_latest` (`plan.rs:536`) and pure `decision::admission` (`plan/decision.rs:130`); `unchanged` runs `fsync(DIR)` first (`s08.rs:96`) |
+| `Create` .. `FsyncDir` | `publish_locked` (`s08.rs:172`): private temp `.tmp0*`/`.stage1*` (`:199`), write, `sync_all`, `persist_noclobber` (`:212`; `renameat2(RENAME_NOREPLACE)`, or link then unlink where the file system lacks it), `fsync(DIR)` and read-back (`:222`-`:225`); an existing destination is never replaced |
 | `IoFail`, `DirSyncFail` | `PublishError::BeforeRename` (ENOSPC, EACCES, DIR not owned or group/world-writable `s08.rs:704`) / `PublishError::DurabilityUnknown` (also a `persist` error after the rename happened) |
 | `Kill`, `PowerLoss` | process death (flock released, page cache kept); power loss (only fsynced content and durable names survive, any subset of pending renames may survive) |
 | `Commit`, `Tick` | concurrent inventory writers; NTP clock steps |
@@ -198,6 +198,25 @@ covered because every invariant holds in every state and the writer never
 deletes a visible file. Temp files left by crashes have no `.snap` extension
 and are ignored by the reader and the budget, but they use disk space.
 
+## Implementation evidence
+
+- Unit and property tests: `src/snapshot_command/plan/tests.rs`
+  (`cargo test --locked --bin aws-inventory snapshot_command`).
+- `publish_new`: `crates/assessment/src/snapshot/s08/tests.rs`
+  (`publish_new_admits_under_the_lock_and_never_replaces`,
+  `publish_new_admission_lists_the_locked_directory_not_its_name`).
+- Integration: `tests/integration/snapshot_cli.rs` (needs
+  `INVENTORY_POSTGRES_URL`; `--ignored`), including a page cut at its byte
+  budget and a resource with more than 1,000 tags.
+- End to end with the real binary: `scripts/snapshot-e2e.sh`.
+- Kani: `verification/snapshot-writer-kani` includes the production
+  `plan/decision.rs` and `plan/proofs.rs` by path (`cargo kani` there).
+- Fuzz: `fuzz/fuzz_targets/snapshot_plan.rs`.
+- Known limit: `scope_freshness` lists at most 1,000 scopes and has no
+  cursor, so an inventory with more stored scope keys is refused `bounds`;
+  the `.snap` sweep section itself allows at most 4,096 coverage entries
+  (`s02::MAX_SWEEP_COVERAGE`).
+
 ## Design decisions beyond the brief
 
 - Admission runs while holding DIR's `flock`. `flock` belongs to an open file
@@ -205,8 +224,8 @@ and are ignored by the reader and the budget, but they use disk space.
   `publish` (its `try_lock` on a second descriptor would fail): `publish_new`
   takes an admission callback. Without admission under the lock two writers
   can both pass the budget (`check-outside-lock`).
-- Admission reuses `selected_snapshot_paths` (move it next to `h05`) and
-  `HistoryIndex::build` for rule 1, the latest file and its time, instead of a
+- Admission reuses `selected_snapshot_paths` (left in `asof_sql_command.rs`,
+  made `pub(super)`) and `HistoryIndex::build` for rule 1, the latest file and its time, instead of a
   second directory scanner.
 - `publish_new` never replaces an existing destination (`persist` would).
 - A lock held by another writer is a `busy` refusal (non-blocking `try_lock`).
@@ -217,6 +236,8 @@ and are ignored by the reader and the budget, but they use disk space.
 - Tags are filtered per account/region rather than all-or-nothing.
 
 ## Open questions for the coordinator
+
+Resolved in the implementation: both flags were dropped.
 
 - `--account`/`--region`: the reader already filters at query time
   (`q01::Scope`), `visit_records_bounded` has no filter (its 16,384-row
