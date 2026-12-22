@@ -580,3 +580,53 @@ fn credential_cache_timing_probe() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn given_throttled_provider_failure_when_replayed_from_cache_then_throttle_signal_survives()
+-> TestResult {
+    use aws_credential_types::provider::error::CredentialsError;
+
+    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
+    #[derive(Debug)]
+    struct UnhandledSts(&'static str);
+
+    impl std::fmt::Display for UnhandledSts {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "unhandled error ({})", self.0)
+        }
+    }
+
+    impl Error for UnhandledSts {}
+
+    let now = cache::Now {
+        wall: SystemTime::UNIX_EPOCH,
+        monotonic: tokio::time::Instant::now(),
+    };
+    let store = cache::Cache::default();
+    let throttled =
+        CredentialError::Provider(CredentialsError::provider_error(UnhandledSts("Throttling")));
+    if store
+        .publish(Err(throttled), now, Duration::from_secs(1))
+        .is_ok()
+    {
+        return Err("publishing a failure should return it".into());
+    }
+    let Err(replayed) = store.read(now, |_| ()) else {
+        return Err("a cached failure should be replayed".into());
+    };
+    if !replayed.is_retryable() {
+        return Err("a throttled failure should stay retryable".into());
+    }
+    let provider = replayed.into_provider();
+    let mut current: Option<&(dyn Error + 'static)> = Some(&provider);
+    let mut throttle = false;
+    while let Some(cause) = current {
+        throttle |= cause.to_string() == "AWS credential provider was throttled";
+        current = cause.source();
+    }
+    if throttle {
+        Ok(())
+    } else {
+        Err("replayed failure lost the throttle signal".into())
+    }
+}

@@ -106,6 +106,27 @@ async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
 }
 
 #[tokio::test]
+async fn empty_gzip_response_decodes_to_an_empty_body() -> TestResult {
+    use http::header::CONTENT_ENCODING;
+
+    // HEAD, 204 and 304 replies can carry content-encoding: gzip with no body.
+    let mut empty = response(SdkBody::empty())?;
+    empty.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    let capped = bounded_response(empty, 2048, SharedStatistics::default(), false, None)?;
+    let mut decoded = super::decode_gzip_response(capped, 2048)
+        .await
+        .map_err(std::io::Error::other)?;
+    let body = decoded
+        .take_body()
+        .collect()
+        .await
+        .map_err(std::io::Error::other)?
+        .to_bytes();
+    ensure(body.is_empty(), "empty gzip body should stay empty")?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn concatenated_gzip_members_are_all_decoded_and_bounded() -> TestResult {
     use std::io::Write;
 

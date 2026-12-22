@@ -30,7 +30,9 @@ impl CredentialError {
         }
     }
 
-    pub(super) fn into_provider(self) -> CredentialsError {
+    /// Converts to the SDK credential error, keeping only redacted text and the
+    /// `CREDENTIAL_PROVIDER_THROTTLED` marker for throttled providers.
+    pub fn into_provider(self) -> CredentialsError {
         if self.sts_throttled() {
             // Keep the signal and drop the provider body. STS error debug can echo request
             // metadata; the collector retry path only needs to know this was a throttle.
@@ -52,7 +54,10 @@ impl CredentialError {
         };
         let mut current: Option<&(dyn std::error::Error + 'static)> = Some(inner);
         while let Some(cause) = current {
-            if sts_operation_throttled(cause) {
+            // A replayed cached throttle carries the redacted marker instead
+            // of the original STS error.
+            if sts_operation_throttled(cause) || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
+            {
                 return true;
             }
             current = cause.source();
@@ -113,6 +118,7 @@ impl Error for CredentialError {}
 #[derive(Clone, Copy)]
 pub(super) enum Failure {
     Provider { retryable: bool },
+    Throttled,
     Timeout,
     Expired,
     InvalidCredentials,
@@ -122,6 +128,7 @@ pub(super) enum Failure {
 impl Failure {
     pub(super) fn capture(error: &CredentialError) -> Self {
         match error {
+            CredentialError::Provider(_) if error.sts_throttled() => Self::Throttled,
             CredentialError::Provider(_) => Self::Provider {
                 retryable: error.is_retryable(),
             },
@@ -137,6 +144,9 @@ impl Failure {
             Self::Provider { retryable: true } => CredentialError::Provider(
                 CredentialsError::provider_error("credential provider failed"),
             ),
+            Self::Throttled => CredentialError::Provider(CredentialsError::provider_error(
+                std::io::Error::other(CREDENTIAL_PROVIDER_THROTTLED),
+            )),
             Self::Provider { retryable: false } => {
                 CredentialError::Provider(CredentialsError::invalid_configuration(
                     "credential provider is unavailable or invalid",

@@ -204,6 +204,22 @@ mod tests {
     }
 
     #[test]
+    fn ec2_members_sit_directly_under_the_response() {
+        let names = vec!["tagSet".to_owned()];
+        let body =
+            b"<DescribeTagsResponse><requestId>r</requestId><tagSet/></DescribeTagsResponse>";
+        assert_eq!(
+            super::scan(super::WireProtocol::Xml, &names, body, true).ok(),
+            Some(vec![true])
+        );
+        assert_eq!(
+            super::scan(super::WireProtocol::QueryXml, &names, body, true).ok(),
+            Some(vec![false]),
+            "the Query layout only opens member scope inside a *Result element",
+        );
+    }
+
+    #[test]
     fn query_result_scope_ends_at_namespaced_close_and_ignores_self_closing_metadata() {
         let names = vec!["Tags".to_owned()];
         assert_eq!(

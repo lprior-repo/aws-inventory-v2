@@ -219,10 +219,57 @@ impl ProvideCredentials for TargetCredentials {
     }
 }
 
+/// Keeps the redacted throttle marker that sdk-runtime classifies as Throttled.
 fn provider_error(error: CredentialError) -> CredentialsError {
-    if error.is_retryable() {
-        CredentialsError::provider_error("cached credential resolution failed")
-    } else {
-        CredentialsError::invalid_configuration("cached credential resolution failed")
+    error.into_provider()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::fmt;
+
+    use aws_credential_types::provider::error::CredentialsError;
+    use inventory_aws::model_credentials::CredentialError;
+
+    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
+    #[derive(Debug)]
+    struct UnhandledSts(&'static str);
+
+    impl fmt::Display for UnhandledSts {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "unhandled error ({})", self.0)
+        }
+    }
+
+    impl Error for UnhandledSts {}
+
+    fn causes(error: &CredentialsError) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut current: Option<&(dyn Error + 'static)> = Some(error);
+        while let Some(cause) = current {
+            found.push(cause.to_string());
+            current = cause.source();
+        }
+        found
+    }
+
+    #[test]
+    fn provider_error_keeps_the_throttle_signal() {
+        let throttled = super::provider_error(CredentialError::Provider(
+            CredentialsError::provider_error(UnhandledSts("Throttling")),
+        ));
+        assert!(
+            causes(&throttled)
+                .iter()
+                .any(|cause| cause == "AWS credential provider was throttled"),
+            "{:?}",
+            causes(&throttled)
+        );
+        assert!(matches!(throttled, CredentialsError::ProviderError(_)));
+        let absent = super::provider_error(CredentialError::Provider(
+            CredentialsError::not_loaded_no_source(),
+        ));
+        assert!(matches!(absent, CredentialsError::InvalidConfiguration(_)));
     }
 }

@@ -408,6 +408,11 @@ fn dispatch_failure_kind(
     let Some(connector) = failure.as_connector_error() else {
         return SdkErrorKind::Transient;
     };
+    // Credential resolution and signing failures reach the wire as
+    // dispatch failures; classify them like construction failures.
+    if let Some(kind) = connector.source().and_then(credential_failure_kind) {
+        return kind;
+    }
     if connector.source().is_some_and(|source| {
         source
             .downcast_ref::<crate::BodyLimitError>()
@@ -500,7 +505,9 @@ fn fits_significand(value: i64, digits: u32) -> bool {
 
 /// Narrows a finite `f64` only when the value is representable as `f32`.
 pub fn narrow_f32(value: f64) -> Option<f32> {
-    if !value.is_finite() || value < f64::from(f32::MIN) || value > f64::from(f32::MAX) {
+    // Overflow is decided after rounding: values just above f32::MAX (such
+    // as its printed form 3.4028235e38) round back to it.
+    if !value.is_finite() {
         return None;
     }
     let bits = value.to_bits();

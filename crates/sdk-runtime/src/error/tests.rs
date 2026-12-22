@@ -327,3 +327,36 @@ fn code_free_status_fallback_preserves_http_reason_text() {
         "fallback"
     );
 }
+
+#[test]
+fn narrow_f32_rounds_printed_extremes_before_overflow_check() {
+    // `f32::MAX` prints as 3.4028235e38, which parses to an f64 slightly
+    // above `f64::from(f32::MAX)` but rounds back to it.
+    assert_eq!(super::narrow_f32(3.402_823_5e38), Some(f32::MAX));
+    assert_eq!(super::narrow_f32(-3.402_823_5e38), Some(f32::MIN));
+    assert_eq!(super::narrow_f32(f64::from(f32::MAX) * 2.0), None);
+    // Exactly half an ulp above f32::MAX ties to even, which overflows.
+    assert_eq!(super::narrow_f32(3.402_823_567_797_336_6e38), None);
+    assert_eq!(super::narrow_f32(-3.402_823_567_797_336_6e38), None);
+}
+
+#[test]
+fn credential_failures_wrapped_as_dispatch_failures_keep_their_kind() {
+    use aws_credential_types::provider::error::CredentialsError;
+
+    let absent =
+        SdkServiceError::dispatch_failure(Box::new(CredentialsError::not_loaded_no_source()));
+    assert_eq!(absent.kind, SdkErrorKind::Permanent);
+    let throttled = SdkServiceError::dispatch_failure(Box::new(CredentialsError::provider_error(
+        std::io::Error::other(super::CREDENTIAL_PROVIDER_THROTTLED),
+    )));
+    assert_eq!(throttled.kind, SdkErrorKind::Throttled);
+    let timed_out = SdkServiceError::dispatch_failure(Box::new(
+        CredentialsError::provider_timed_out(Duration::from_secs(5)),
+    ));
+    assert_eq!(timed_out.kind, SdkErrorKind::Timeout);
+    let refresh = SdkServiceError::dispatch_failure(Box::new(CredentialsError::provider_error(
+        std::io::Error::other("refresh failed"),
+    )));
+    assert_eq!(refresh.kind, SdkErrorKind::Transient);
+}

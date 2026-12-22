@@ -179,6 +179,7 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
     }));
     let mut work = 0_usize;
     let mut frames = 0_usize;
+    let mut fed = false;
     while let Some(frame) = body.frame().await {
         let frame = frame?;
         frames = frames.saturating_add(1);
@@ -194,6 +195,7 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
         let Ok(mut bytes) = frame.into_data() else {
             continue;
         };
+        fed |= !bytes.is_empty();
         // A small deflate block can expand by orders of magnitude. Check
         // output progress between decoder writes, even within a single frame.
         while !bytes.is_empty() {
@@ -219,6 +221,11 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
                 work = 0;
             }
         }
+    }
+    // HEAD, 204 and 304 replies may advertise gzip with no body at all; an
+    // empty input is an empty body, not a truncated stream.
+    if !fed {
+        return Ok(Vec::new());
     }
     Ok(decoding
         .and_then(|decoder| decoder.finish())
