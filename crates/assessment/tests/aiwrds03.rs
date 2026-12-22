@@ -266,15 +266,15 @@ fn public_rds_kernels_cover_threshold_and_idle_scope_edges() -> Result<(), Box<d
 
 #[test]
 fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<dyn Error>> {
-    let input = input(
+    let proxy_input = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-public",
         proxy_evidence(20, 5, 720),
     )?;
     with_view(
-        std::slice::from_ref(&input),
+        std::slice::from_ref(&proxy_input),
         |view| -> Result<(), Box<dyn Error>> {
-            let valid = bind_proxy_price(&input, view)?;
+            let valid = bind_proxy_price(&proxy_input, view)?;
             let first = assess_rds(view, std::slice::from_ref(&valid));
             assert_eq!(first.items().len(), 1);
             assert_eq!(first.publication().len(), 1);
@@ -305,7 +305,7 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
             );
             assert_eq!(
                 recommendation.evidence_reference(),
-                input.binding.evidence_reference
+                proxy_input.binding.evidence_reference
             );
             assert_eq!(recommendation.evidence_period(), 17);
             assert_eq!(recommendation.priced_monthly_savings_micros(), Some(270));
