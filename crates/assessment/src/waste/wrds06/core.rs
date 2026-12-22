@@ -4,6 +4,7 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
 verus! {
 
 pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> (u8, i128) {
@@ -179,7 +180,7 @@ pub open spec fn classify_spec(
 
 }
 
-verus! {
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(flux, flux::refined_by(check: int, has_lookback: bool, lookback_hours: int, has_running: bool, running_hours: int, extended: bool, generation: int, has_base: bool, base_rate: int, has_premium: bool, premium_rate: int, has_previous: bool, previous_rate: int, has_current: bool, current_rate: int, threshold: int))]
 pub struct ClassificationInput {
@@ -220,6 +221,7 @@ pub struct ClassificationInput {
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> (
     u8[if delta > 0 && delta >= threshold { 0 } else { 1 }], i128[delta]
 )))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
@@ -235,6 +237,7 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> (u8, i128) {
     i128::MIN <= hours * rate && hours * rate <= i128::MAX
 ])
 )]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == checked_product_fits(hours, rate),
     result.is_some() ==> result->Some_0 as int == hours as int * rate as int,
@@ -257,6 +260,7 @@ pub fn checked_product(hours: i128, rate: i128) -> Option<i128> {
         && i128::MIN <= hours * premium_rate && hours * premium_rate <= i128::MAX
         { hours * premium_rate } else { 0 }]
 )))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == extended_support_decision_spec(
         extended, base_present, premium_present, hours, premium_rate, threshold,
@@ -309,6 +313,7 @@ pub fn extended_support_decision(
         && hours * (previous_rate - current_rate) <= i128::MAX
         { hours * (previous_rate - current_rate) } else { 0 }]
 )))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == previous_generation_decision_spec(
         generation, previous_present, current_present, hours, previous_rate, current_rate, threshold,
@@ -345,8 +350,8 @@ pub fn previous_generation_decision(
     i128::MIN <= previous - current && previous - current <= i128::MAX
         && i128::MIN <= hours * (previous - current)
         && hours * (previous - current) <= i128::MAX
-])
-)]
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_spread_product_spec(hours, previous, current),
 ))]
@@ -407,21 +412,22 @@ pub fn checked_spread_product(hours: i128, previous: i128, current: i128) -> Opt
         { running_hours * (previous_rate - current_rate) } else { 0 }
     }]
 )))]
-pub fn classify_values(input: ClassificationInput) -> (result: (u8, i128))
-    ensures
-        result == classify_spec(
-            input.check,
-            if input.has_lookback { Some(input.lookback_hours) } else { None },
-            if input.has_running { Some(input.running_hours) } else { None },
-            input.extended,
-            input.generation,
-            if input.has_base { Some(input.base_rate) } else { None },
-            if input.has_premium { Some(input.premium_rate) } else { None },
-            if input.has_previous { Some(input.previous_rate) } else { None },
-            if input.has_current { Some(input.current_rate) } else { None },
-            input.threshold,
-        )
-{
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(
+        input.check,
+        if input.has_lookback { Some(input.lookback_hours) } else { None },
+        if input.has_running { Some(input.running_hours) } else { None },
+        input.extended,
+        input.generation,
+        if input.has_base { Some(input.base_rate) } else { None },
+        if input.has_premium { Some(input.premium_rate) } else { None },
+        if input.has_previous { Some(input.previous_rate) } else { None },
+        if input.has_current { Some(input.current_rate) } else { None },
+        input.threshold,
+    ),
+))]
+pub fn classify_values(input: ClassificationInput) -> (u8, i128) {
     let ClassificationInput {
         check,
         has_lookback,
@@ -482,28 +488,28 @@ pub fn classify_values(input: ClassificationInput) -> (result: (u8, i128))
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-pub fn classify(input: ClassificationInput) -> (result: (u8, i128))
-    ensures
-        result == classify_spec(
-            input.check,
-            if input.has_lookback { Some(input.lookback_hours) } else { None },
-            if input.has_running { Some(input.running_hours) } else { None },
-            input.extended,
-            input.generation,
-            if input.has_base { Some(input.base_rate) } else { None },
-            if input.has_premium { Some(input.premium_rate) } else { None },
-            if input.has_previous { Some(input.previous_rate) } else { None },
-            if input.has_current { Some(input.current_rate) } else { None },
-            input.threshold,
-        )
-{
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(
+        input.check,
+        if input.has_lookback { Some(input.lookback_hours) } else { None },
+        if input.has_running { Some(input.running_hours) } else { None },
+        input.extended,
+        input.generation,
+        if input.has_base { Some(input.base_rate) } else { None },
+        if input.has_premium { Some(input.premium_rate) } else { None },
+        if input.has_previous { Some(input.previous_rate) } else { None },
+        if input.has_current { Some(input.current_rate) } else { None },
+        input.threshold,
+    ),
+))]
+pub fn classify(input: ClassificationInput) -> (u8, i128) {
     classify_values(input)
-}
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{checked_spread_product, classify};
+    use super::{checked_spread_product, classify, ClassificationInput};
 
     #[test]
     fn subtract_overflow_is_rejected_then_recovery_prices() {
