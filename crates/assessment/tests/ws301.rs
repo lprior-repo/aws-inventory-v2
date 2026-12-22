@@ -186,7 +186,7 @@ fn public_report_projects_both_findings_without_hygiene_billing() {
     assert_eq!(priced.observed_at_ms, 1_797_724_800_000);
     assert_eq!(priced.period, CURRENT_PERIOD);
     assert_eq!(priced.period_key, 202_612);
-    let price = match priced.billing {
+    let price = match &priced.billing {
         BillingTreatment::MonthlySavings { price, .. } => price,
         _ => std::process::abort(),
     };
@@ -196,7 +196,7 @@ fn public_report_projects_both_findings_without_hygiene_billing() {
         test_price_context().index.source_sha256()
     );
     assert!(matches!(
-        priced.billing,
+        &priced.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             price,
@@ -241,7 +241,7 @@ fn public_report_publishes_standalone_abandoned_multipart_component() {
     assert_eq!(finding.period, CURRENT_PERIOD);
     assert_eq!(finding.period_key, 202_612);
     assert!(matches!(
-        finding.billing,
+        &finding.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             ..
@@ -439,7 +439,7 @@ fn public_report_missing_adverse_evidence_after_success_stays_unassessed_and_rec
     let active_finding = test_some(active.first());
     assert_eq!(active_finding.check_id, CheckId::AbandonedMultipartBytes);
     assert!(matches!(
-        active_finding.billing,
+        &active_finding.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             ..
@@ -456,13 +456,13 @@ fn public_report_missing_adverse_evidence_after_success_stays_unassessed_and_rec
             && finding.partition == Partition::Aws
             && finding.evidence == "evidence-adverse"
             && finding.evidence_reference == EvidenceReference::from_bytes([1; 32])
-            && matches!(finding.billing, BillingTreatment::NoBilling(_))
+            && matches!(&finding.billing, BillingTreatment::NoBilling(_))
     }));
     assert_eq!(
         adverse
             .iter()
             .find(|finding| finding.check_id == CheckId::AbandonedMultipartBytes)
-            .map(|finding| finding.billing),
+            .map(|finding| finding.billing.clone()),
         Some(BillingTreatment::NoBilling(NoBillingReason::Unassessed(
             NotAssessedReason::MissingAgeEvidence
         )))
@@ -471,7 +471,7 @@ fn public_report_missing_adverse_evidence_after_success_stays_unassessed_and_rec
         adverse
             .iter()
             .find(|finding| finding.check_id == CheckId::IncompleteMultipartPolicyGap)
-            .map(|finding| finding.billing),
+            .map(|finding| finding.billing.clone()),
         Some(BillingTreatment::NoBilling(NoBillingReason::Unassessed(
             NotAssessedReason::MissingPolicyEvidence
         )))
@@ -479,7 +479,7 @@ fn public_report_missing_adverse_evidence_after_success_stays_unassessed_and_rec
     assert!(
         adverse
             .iter()
-            .all(|finding| { matches!(finding.billing, BillingTreatment::NoBilling(_)) })
+            .all(|finding| { matches!(&finding.billing, BillingTreatment::NoBilling(_)) })
     );
 
     let recovered = report_one("evidence-ready", abandoned_bucket());
@@ -620,12 +620,12 @@ fn public_report_rejects_nonstandard_and_missing_storage_pricing() {
             NotAssessedReason::MissingStorageClass
         ))
     );
-    assert!(matches!(finding.billing, BillingTreatment::NoBilling(_)));
+    assert!(matches!(&finding.billing, BillingTreatment::NoBilling(_)));
 
     let recovered = report_one("evidence-storage-class-recovered", abandoned_bucket());
     assert_eq!(recovered.len(), 1);
     assert!(matches!(
-        test_some(recovered.first()).billing,
+        &test_some(recovered.first()).billing,
         BillingTreatment::MonthlySavings { .. }
     ));
 }
@@ -750,12 +750,12 @@ fn wrong_currency_and_expired_offer_are_not_assessed() {
 
     let mut expired = test_price_context();
     expired.at = fixture_ok(PriceInstant::parse("2027-01-01T00:00:00Z"), "valid instant");
-    let input = PolicyInput {
+    let policy_input = PolicyInput {
         price: Some(expired),
         ..input("evidence-expired-offer", abandoned_bucket())
     };
     let outputs = fixture_ok(
-        assess_all(&[input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        assess_all(&[policy_input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
         "expired offer is an explicit unpriced result",
     );
     assert_eq!(
@@ -816,7 +816,7 @@ fn successful_rejected_then_repeated_successful_public_intake_has_no_stale_resul
     assert_eq!(first_finding.check_id, CheckId::AbandonedMultipartBytes);
     assert_eq!(first_finding.evidence, "evidence-replay");
     assert!(matches!(
-        first_finding.billing,
+        &first_finding.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             ..
@@ -1415,7 +1415,7 @@ fn single_upload_age_and_aggregate_must_both_be_observed() {
     assert_eq!(finding.check_id, CheckId::AbandonedMultipartBytes);
     assert_eq!(finding.evidence, "evidence-single-upload");
     assert!(matches!(
-        finding.billing,
+        &finding.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             ..
@@ -1478,7 +1478,7 @@ fn report_prices_only_the_age_qualified_sum_of_a_mixed_bucket() {
     );
     assert_eq!(findings.len(), 1);
     assert!(matches!(
-        test_some(findings.first()).billing,
+        &test_some(findings.first()).billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
             ..
@@ -1504,7 +1504,7 @@ fn qualified_subtotal_cannot_be_reused_with_a_different_observed_total() {
     );
     assert_eq!(findings.len(), 1);
     assert_eq!(
-        test_some(findings.first()).billing,
+        test_some(findings.first()).billing.clone(),
         BillingTreatment::NoBilling(NoBillingReason::Unassessed(
             NotAssessedReason::InvalidQuantity
         ))
@@ -1528,7 +1528,7 @@ fn mismatched_qualification_lookback_is_not_assessed_or_priced() {
     );
     assert_eq!(findings.len(), 1);
     assert_eq!(
-        test_some(findings.first()).billing,
+        test_some(findings.first()).billing.clone(),
         BillingTreatment::NoBilling(NoBillingReason::Unassessed(
             NotAssessedReason::MissingAgeEvidence
         ))

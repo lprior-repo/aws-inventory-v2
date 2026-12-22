@@ -122,8 +122,9 @@ impl AgeQualifiedBytes {
         }
         if uploads.iter().enumerate().any(|(index, upload)| {
             upload.upload_id.is_empty()
-                || uploads[..index]
+                || uploads
                     .iter()
+                    .take(index)
                     .any(|previous| previous.upload_id == upload.upload_id)
         }) {
             return Ok(None);
@@ -589,36 +590,14 @@ fn validate_quantities(ev: MultipartEvidence) -> Result<(), NotAssessedReason> {
     }
     Ok(())
 }
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if rates_valid_spec(rates) {
-        Ok(())
-    } else {
-        Err(NotAssessedReason::InvalidRate)
-    },
-))]
-fn validate_rates(rates: MultipartRates) -> Result<(), NotAssessedReason> {
-    if matches!(rates.standard_per_gib_month, Some(rate) if rate < 0) {
-        return Err(NotAssessedReason::InvalidRate);
-    }
-    Ok(())
-}
-
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     bytes >= 0,
     ensures result as int == size_gib_spec(bytes as int),
 ))]
 fn size_gib(bytes: i128) -> i128 {
-    #[cfg(inventory_verus)]
-    {
-        bytes / BYTES_PER_GIB
-    }
-    #[cfg(not(inventory_verus))]
-    {
-        flux_core::size_gib(bytes)
-    }
+    bytes / BYTES_PER_GIB
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -834,17 +813,17 @@ pub enum NoBillingReason {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BillingTreatment<'a> {
     MonthlySavings {
         amount: i128,
-        price: ResolvedS3Price<'a>,
+        price: Box<ResolvedS3Price<'a>>,
     },
     NoBilling(NoBillingReason),
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportFinding<'a> {
     pub check_id: CheckId,
     pub resource: &'a ResourceKey,
@@ -866,7 +845,7 @@ fn report_finding<'a>(output: PolicyOutput<'a>) -> Result<ReportFinding<'a>, Int
             let price = output.price.ok_or(IntakeError::MissingPriceForSavings)?;
             BillingTreatment::MonthlySavings {
                 amount: monthly_savings,
-                price,
+                price: Box::new(price),
             }
         }
         Classification::PolicyGap if output.price.is_none() => {
@@ -955,10 +934,17 @@ fn period_key(period: &str) -> Option<u64> {
     let year = [year_0, year_1, year_2, year_3]
         .into_iter()
         .try_fold(0u64, |value, digit| {
-            value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+            value
+                .checked_mul(10)?
+                .checked_add(u64::from(digit.checked_sub(b'0')?))
         })?;
-    let month = u64::from(month_0 - b'0') * 10 + u64::from(month_1 - b'0');
-    (year > 0 && (1..=12).contains(&month)).then(|| year * 100 + month)
+    let month = u64::from(month_0.checked_sub(b'0')?)
+        .checked_mul(10)?
+        .checked_add(u64::from(month_1.checked_sub(b'0')?))?;
+    if year == 0 || !(1..=12).contains(&month) {
+        return None;
+    }
+    Some(year.checked_mul(100)?.checked_add(month))
 }
 
 fn month_start_ms(period_key: u64) -> Option<u64> {
@@ -970,7 +956,7 @@ fn month_start_ms(period_key: u64) -> Option<u64> {
     let prior_year = year.checked_sub(1)?;
     let leap_year = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let month_days = [0i64, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    let days_before_month = *month_days.get(usize::try_from(month - 1).ok()?)?;
+    let days_before_month = *month_days.get(usize::try_from(month.checked_sub(1)?).ok()?)?;
     let leap_adjustment = if leap_year && month > 2 { 1 } else { 0 };
     let days_since_epoch = prior_year
         .checked_mul(365)?
@@ -1216,13 +1202,29 @@ fn price_in_period(at: PriceInstant, period: &str) -> bool {
     {
         return false;
     }
-    let year = u16::from(year_0 - b'0') * 1_000
-        + u16::from(year_1 - b'0') * 100
-        + u16::from(year_2 - b'0') * 10
-        + u16::from(year_3 - b'0');
-    let month = (month_0 - b'0') * 10 + (month_1 - b'0');
+    let Some(year) = [year_0, year_1, year_2, year_3]
+        .into_iter()
+        .try_fold(0u16, |value, digit| {
+            value
+                .checked_mul(10)?
+                .checked_add(u16::from(digit.checked_sub(b'0')?))
+        })
+    else {
+        return false;
+    };
+    let Some(month) = month_0
+        .checked_sub(b'0')
+        .and_then(|tens| tens.checked_mul(10))
+        .and_then(|tens| {
+            month_1
+                .checked_sub(b'0')
+                .and_then(|ones| tens.checked_add(ones))
+        })
+    else {
+        return false;
+    };
     let date = at.date();
-    month >= 1 && month <= 12 && date.year() == year && date.month() == month
+    (1..=12).contains(&month) && date.year() == year && date.month() == month
 }
 
 #[cfg(not(inventory_verus))]
@@ -1256,9 +1258,12 @@ fn resolve_s3_price<'a>(
             .iter()
             .enumerate()
             .any(|(position, (key, _))| {
-                context.dimensions[..position]
-                    .iter()
-                    .any(|(prior, _)| prior == key)
+                context
+                    .dimensions
+                    .get(..position)
+                    .is_some_and(|prior_dimensions| {
+                        prior_dimensions.iter().any(|(prior, _)| prior == key)
+                    })
             })
         || context
             .term_attributes
@@ -1269,16 +1274,24 @@ fn resolve_s3_price<'a>(
             .iter()
             .enumerate()
             .any(|(position, (key, _))| {
-                context.term_attributes[..position]
-                    .iter()
-                    .any(|(prior, _)| prior == key)
+                context
+                    .term_attributes
+                    .get(..position)
+                    .is_some_and(|prior_attributes| {
+                        prior_attributes.iter().any(|(prior, _)| prior == key)
+                    })
             })
         || context.applicable_to.iter().any(|value| value.is_empty())
         || context
             .applicable_to
             .iter()
             .enumerate()
-            .any(|(position, value)| context.applicable_to[..position].contains(value))
+            .any(|(position, value)| {
+                context
+                    .applicable_to
+                    .get(..position)
+                    .is_some_and(|prior_values| prior_values.contains(value))
+            })
     {
         return Err(NotAssessedReason::InvalidPriceContext);
     }
