@@ -335,3 +335,35 @@ fn given_more_native_tags_than_render_capacity_when_projecting_then_vertices_sta
     assert!(graph.edges().len() <= super::super::graph::MAX_EDGES);
     assert_eq!(DagLayout::compute(&graph).node_count(), MAX_NODES);
 }
+
+#[test]
+fn given_a_row_named_by_its_arn_when_projected_then_cards_carry_the_short_name() {
+    let arn = "arn:aws:lambda:us-east-1:294022175841:function:basicFunction";
+    let row = projected_row(
+        "294022175841",
+        "us-east-1",
+        "AWS::Lambda::Function",
+        arn,
+        "key-lambda",
+    );
+    let source = Graph {
+        nodes: vec![row],
+        ..Graph::default()
+    };
+    let label = |graph: &super::super::graph::DagGraph| {
+        graph
+            .index_of("key-lambda")
+            .and_then(|index| graph.node(index))
+            .map(|node| node.label().to_owned())
+    };
+
+    let hierarchy = builder::from_data_graph(&source);
+    assert_eq!(label(&hierarchy).as_deref(), Some("basicFunction"));
+
+    let relationships = builder::from_relationship_graph(&source);
+    let card = label(&relationships).unwrap_or_default();
+    assert!(
+        card.starts_with("basicFunction\n"),
+        "relationship card shows {card:?}"
+    );
+}

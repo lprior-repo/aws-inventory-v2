@@ -168,9 +168,14 @@ pub(crate) fn fold_ontology(
     fold.finish(truncated, None)
 }
 
-/// The service part of an `AWS::<Service>::<Type>` kind; empty for any other shape.
+/// The service part of an `AWS::<Service>::<Type>` kind, or of an
+/// `AWS::ApiOnly::<Service>::<Type>` kind as the estate map reads it; empty for any
+/// other shape.
 fn service_of(kind: &str) -> &str {
-    kind.split("::").nth(1).unwrap_or("")
+    match kind.strip_prefix("AWS::ApiOnly::") {
+        Some(rest) => rest.split("::").next().unwrap_or(""),
+        None => kind.split("::").nth(1).unwrap_or(""),
+    }
 }
 
 #[cfg(test)]
@@ -323,5 +328,13 @@ mod tests {
         let counts = vec![("Odd".to_string(), 1)];
         let model = fold_ontology(std::iter::empty(), &counts, MAX_EDGES_SCANNED);
         assert_eq!(model.kinds[0].service, "");
+    }
+
+    #[test]
+    fn given_an_api_only_kind_when_folded_then_service_is_the_aws_service() {
+        let counts = vec![("AWS::ApiOnly::Bedrock::Agent".to_string(), 1)];
+        let model = fold_ontology(std::iter::empty(), &counts, MAX_EDGES_SCANNED);
+        let service = model.kinds.first().map(|kind| kind.service.as_str());
+        assert_eq!(service, Some("Bedrock"));
     }
 }

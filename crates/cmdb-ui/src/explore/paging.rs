@@ -1,14 +1,28 @@
 //! Paging a stack past what is loaded: which bounded read brings its next members,
 //! and how a page lands in the explorer.
 
+use std::collections::BTreeSet;
+
 use super::budget::{MAX_HELD, admit};
 use super::model::ExploreGraph;
-use super::{Hood, Merge, PAGE_SIZE, PageRequest};
+use super::{Hood, HoodNode, Merge, PAGE_SIZE, PageRequest};
 
 impl ExploreGraph {
     /// Resources stored in memory, shown or folded.
     pub fn held(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Distinct resources in `nodes` that are not held yet: what a load would add to
+    /// the held count. Every answer repeats its root and may repeat held neighbours,
+    /// and those cost nothing.
+    pub(super) fn unheld(&self, nodes: &[HoodNode]) -> usize {
+        nodes
+            .iter()
+            .filter(|node| !self.nodes.contains_key(&node.id))
+            .map(|node| node.id.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
     }
 
     /// Whether the held-resource cap is reached: no page can be stored until a release.
@@ -50,7 +64,8 @@ impl ExploreGraph {
     /// not duplicated; the stack's loaded count advances by the page size.
     pub fn absorb_page(&mut self, stack_id: &str, page: &Hood) -> Merge {
         let mut result = Merge::default();
-        if admit(self.nodes.len(), page.nodes.len(), MAX_HELD) < page.nodes.len() {
+        let incoming = self.unheld(&page.nodes);
+        if admit(self.nodes.len(), incoming, MAX_HELD) < incoming {
             result.limit_reached = true;
             return result;
         }
@@ -148,6 +163,20 @@ mod tests {
             hood.nodes.push(node(&id, "Svc"));
         }
         hood
+    }
+
+    #[test]
+    fn given_cap_nearly_full_when_page_repeats_the_held_root_then_all_new_members_land() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&paged_hood(Some(MAX_HELD + 100), 9_993));
+        assert_eq!(graph.held(), MAX_HELD - 6);
+
+        // The page carries the held root plus six new members: exactly the room left.
+        let merge = graph.absorb_page(stack_id(), &page(9_993, 6));
+
+        assert!(!merge.limit_reached, "a page that fits was refused");
+        assert_eq!(merge.added_nodes, 6);
+        assert_eq!(graph.held(), MAX_HELD);
     }
 
     #[test]

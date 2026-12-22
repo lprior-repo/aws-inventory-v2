@@ -722,3 +722,19 @@ fn given_a_window_too_narrow_for_the_minimum_then_the_minimum_wins_over_forty_pe
         220.0
     );
 }
+
+#[test]
+fn given_one_loaded_resource_copied_as_tsv_then_the_status_is_singular() {
+    assert_eq!(
+        super::tsv_copy_status(1, 1),
+        "Copied 1 loaded resource as TSV"
+    );
+    assert_eq!(
+        super::tsv_copy_status(3, 3),
+        "Copied 3 loaded resources as TSV"
+    );
+    assert_eq!(
+        super::tsv_copy_status(5_000, 6_000),
+        "Copied the first 5000 of 6000 loaded resources as TSV"
+    );
+}

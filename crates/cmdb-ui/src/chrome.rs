@@ -425,7 +425,8 @@ fn tag_summary(row: &Row, expanded: bool) -> String {
     }
     let remaining = row.tags.len().saturating_sub(limit);
     if remaining > 0 {
-        text.push_str(&format!("… {remaining} more tags\n"));
+        let noun = if remaining == 1 { "tag" } else { "tags" };
+        text.push_str(&format!("… {remaining} more {noun}\n"));
     }
     if row.tags_truncated {
         text.push_str("Tag list truncated by read limit\n");
@@ -476,9 +477,28 @@ fn tag_observation_summary(row: &Row) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        chip_text, displayed_options, format_utc_millis, last_changed_text, tag_observation_summary,
+        chip_text, displayed_options, format_utc_millis, last_changed_text,
+        tag_observation_summary, tag_summary,
     };
     use crate::data::{Facet, Row};
+
+    #[test]
+    fn given_one_tag_past_the_collapsed_list_when_summarised_then_the_noun_is_singular() {
+        let tagged = |count: usize| Row {
+            record_bytes: Some(1),
+            tags: (0..count)
+                .map(|index| inventory_read::model::ResourceTag {
+                    key: format!("k{index}"),
+                    value: String::new(),
+                })
+                .collect(),
+            ..Row::default()
+        };
+        let nine = tag_summary(&tagged(9), false);
+        assert!(nine.contains("… 1 more tag\n"), "{nine}");
+        let ten = tag_summary(&tagged(10), false);
+        assert!(ten.contains("… 2 more tags\n"), "{ten}");
+    }
 
     #[test]
     fn failed_portable_tag_read_is_never_presented_as_complete() {

@@ -55,7 +55,8 @@ impl ExploreGraph {
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
-        if admit(self.nodes.len(), hood.nodes.len(), MAX_HELD) < hood.nodes.len() {
+        let incoming = self.unheld(&hood.nodes);
+        if admit(self.nodes.len(), incoming, MAX_HELD) < incoming {
             result.limit_reached = true;
             return result;
         }
@@ -923,6 +924,27 @@ mod tests {
         assert!(folded.expanded);
         assert!(view.nodes.iter().any(|node| node.id == "leaf"));
         Ok(())
+    }
+
+    #[test]
+    fn given_cap_nearly_full_when_hood_brings_only_held_nodes_then_root_is_expanded() {
+        // Seed: root plus MAX_HELD - 2 members, one under the cap.
+        let mut graph = seeded(&fan("root", "a", "Svc", MAX_HELD - 2));
+        assert_eq!(graph.held(), MAX_HELD - 1);
+
+        // Expanding a held member: the answer carries only ids already held.
+        let merge = graph.merge(&neighbourhood(
+            "a000",
+            vec![node("a000", "Svc"), node("root", "Root")],
+            vec![link("root", "a000", "uses")],
+        ));
+
+        assert!(
+            !merge.limit_reached,
+            "a load adding no new node was refused"
+        );
+        assert!(graph.expanded.contains("a000"));
+        assert_eq!(graph.held(), MAX_HELD - 1);
     }
 
     /// After a collapse of `just`, no unprotected orphan may remain except `just` itself.

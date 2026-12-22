@@ -514,3 +514,23 @@ fn given_a_changed_window_when_a_view_is_saved_then_the_file_has_no_trace_of_it_
     assert_eq!(window, ChangedWithin::Day);
     Ok(())
 }
+
+#[test]
+fn given_a_changed_window_when_a_page_lands_with_a_hidden_first_row_then_a_shown_row_is_selected()
+-> TestResult {
+    let (mut cx, app) = app()?;
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    // The page's first row is outside the window; only `fresh` is shown.
+    snapshot_rows(
+        &app,
+        &mut cx,
+        vec![
+            changed_row("old", Some(SIXTY_DAYS_MS)),
+            changed_row("fresh", Some(HOUR_MS)),
+        ],
+    )?;
+    match selected_key(&app, &mut cx).as_deref() {
+        Some("key-fresh") => Ok(()),
+        other => Err(format!("the selection sits on {other:?}, not the shown row").into()),
+    }
+}
