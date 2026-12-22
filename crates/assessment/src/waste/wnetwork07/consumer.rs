@@ -74,7 +74,7 @@ impl ConsumerInput<'_> {
         match self.networking.bytes_spec {
             Some(spec) => {
                 hash.update([1]);
-                hash_bytes_rate_spec(&mut hash, spec);
+                hash_bytes_rate_spec(&mut hash, &spec);
             }
             None => hash.update([0]),
         }
