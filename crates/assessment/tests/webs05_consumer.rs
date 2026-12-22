@@ -21,7 +21,7 @@ use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
-    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
+    BoundSignal, CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
     Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -240,6 +240,47 @@ fn sibling(check: CheckId) -> CheckId {
     }
 }
 
+fn signal_for(
+    resource: &ResourceKey,
+    check: CheckId,
+    evidence: Evidence,
+    reference: [u8; 32],
+) -> Result<BoundSignal, Box<dyn Error>> {
+    let reference = EvidenceReference::from_bytes(reference);
+    match check {
+        STOPPED => {
+            let instance = ResourceKey {
+                account: resource.account.clone(),
+                region: resource.region.clone(),
+                kind: Kind::parse("AWS::EC2::Instance")?,
+                id: ResourceId::parse("i-0webs05fixture")?,
+            };
+            Ok(BoundSignal::attachment(
+                resource,
+                resource.id.as_str(),
+                &instance,
+                reference,
+                evidence.instance_state,
+                evidence.observation_window_days,
+                evidence.observed_days,
+                evidence.dependency_scope_complete,
+            )?)
+        }
+        UNCLAIMED => Ok(BoundSignal::claim(
+            resource,
+            resource.id.as_str(),
+            "cluster-fixture",
+            "namespace-fixture",
+            "pvc-uid-fixture",
+            reference,
+            evidence.claim_state,
+            evidence.observation_window_days,
+            evidence.observed_days,
+            evidence.dependency_scope_complete,
+        )?),
+    }
+}
+
 fn observation(
     case: &Case,
     check: CheckId,
@@ -249,6 +290,7 @@ fn observation(
         subject_key: case.subject,
         resource: case.resource.clone(),
         check,
+        signal: signal_for(&case.resource, check, evidence, [5; 32])?,
         evidence,
     })
 }
@@ -268,6 +310,7 @@ fn one_in_region(
 ) -> Result<Assessment<'static>, Box<dyn Error>> {
     let mut observation = observation(case, case.check, evidence)?;
     observation.resource = volume_key_in_region(case.subject, region)?;
+    observation.signal = signal_for(&observation.resource, case.check, evidence, [5; 32])?;
     let assessments = assess_observations(&[observation])?;
     assessments
         .into_iter()
@@ -492,6 +535,7 @@ fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
         subject_key: assessment.subject_key,
         resource: assessment.resource.clone(),
         check: assessment.check,
+        signal: signal_for(&assessment.resource, assessment.check, assessment.evidence, [5; 32])?,
         evidence: assessment.evidence,
     };
     Ok(savings::project_observations_csv(
@@ -519,6 +563,94 @@ fn assert_header_only(csv: &str) -> Result<(), Box<dyn Error>> {
     ensure_eq!(csv, SAVINGS_CSV_HEADER);
     ensure!(!csv.contains(EXPECTED_AMOUNT));
     ensure!(!csv.contains(",0,"));
+    Ok(())
+}
+
+#[test]
+fn bound_relation_rejects_cross_volume_region_and_stale_reference() -> Result<(), Box<dyn Error>> {
+    let case = cases()?.into_iter().next().ok_or("stopped case missing")?;
+    let other_volume = volume_key(b"vol-0web05other")?;
+    let wrong_volume = Observation {
+        signal: signal_for(&other_volume, STOPPED, case.valid, [5; 32])?,
+        ..observation(&case, STOPPED, case.valid)?
+    };
+    ensure_eq!(
+        assess_observations(&[wrong_volume]),
+        Err(AssessmentError::RelationIdentityMismatch)
+    );
+
+    let wrong_region = BoundSignal::attachment(
+        &case.resource,
+        case.resource.id.as_str(),
+        &ResourceKey {
+            account: case.resource.account.clone(),
+            region: Region::parse("us-west-2")?,
+            kind: Kind::parse("AWS::EC2::Instance")?,
+            id: ResourceId::parse("i-0webs05fixture")?,
+        },
+        EvidenceReference::from_bytes([5; 32]),
+        Some(InstanceState::Stopped),
+        Some(90),
+        Some(30),
+        Some(true),
+    );
+    ensure_eq!(
+        wrong_region,
+        Err(inventory_assessment::waste::webs05::BoundSignalError::AttachmentScopeMismatch)
+    );
+
+    let assessment = one(&case, case.valid)?;
+    let finding = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [6; 32])?;
+    let view = view_for(&assessment, &finding, &case.resource)?;
+    let safe = safe_report(&view)?;
+    ensure!(matches!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        ),
+        Err(savings::AssessmentProjectionError::Projection(
+            ProjectionError::RelationEvidenceMismatch
+        ))
+    ));
+    let valid_reference_finding = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [5; 32])?;
+    let valid_reference_view = view_for(&assessment, &valid_reference_finding, &case.resource)?;
+    let valid_reference_safe = safe_report(&valid_reference_view)?;
+    ensure_eq!(
+        savings::project_assessment_csv(
+            &assessment,
+            &valid_reference_view,
+            &valid_reference_safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+    );
+
+    let claim_case = cases()?.into_iter().nth(1).ok_or("claim case missing")?;
+    let mismatched_claim = BoundSignal::claim(
+        &other_volume,
+        other_volume.id.as_str(),
+        "cluster-fixture",
+        "namespace-fixture",
+        "pvc-uid-fixture",
+        EvidenceReference::from_bytes([5; 32]),
+        Some(ClaimState::Released),
+        Some(30),
+        Some(14),
+        Some(true),
+    )?;
+    let claim_observation = Observation {
+        subject_key: claim_case.subject,
+        resource: claim_case.resource.clone(),
+        check: UNCLAIMED,
+        signal: mismatched_claim,
+        evidence: claim_case.valid,
+    };
+    ensure_eq!(
+        assess_observations(&[claim_observation]),
+        Err(AssessmentError::RelationIdentityMismatch)
+    );
     Ok(())
 }
 
@@ -664,12 +796,14 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
             subject_key: subject,
             resource: resource.clone(),
             check: STOPPED,
+            signal: signal_for(&resource, STOPPED, shared_evidence, [5; 32])?,
             evidence: shared_evidence,
         },
         Observation {
             subject_key: subject,
-            resource,
+            resource: resource.clone(),
             check: UNCLAIMED,
+            signal: signal_for(&resource, UNCLAIMED, shared_evidence, [5; 32])?,
             evidence: shared_evidence,
         },
     ];
@@ -722,12 +856,14 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         subject_key: subject,
         resource: first_resource.clone(),
         check: STOPPED,
+        signal: signal_for(&first_resource, STOPPED, first_evidence, [5; 32])?,
         evidence: first_evidence,
     };
     let same_evidence_in_other_scope = Observation {
         subject_key: subject,
         resource: second_resource.clone(),
         check: STOPPED,
+        signal: signal_for(&second_resource, STOPPED, second_region_evidence, [5; 32])?,
         evidence: second_region_evidence,
     };
     let same_evidence_scopes = [first.clone(), same_evidence_in_other_scope];
@@ -788,6 +924,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         subject_key: subject,
         resource: second_resource.clone(),
         check: STOPPED,
+        signal: signal_for(&second_resource, STOPPED, second_evidence, [5; 32])?,
         evidence: second_evidence,
     };
     let replay = [first.clone(), second.clone(), first.clone()];
@@ -810,6 +947,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         subject_key: subject,
         resource: first_resource.clone(),
         check: UNCLAIMED,
+        signal: signal_for(&first_resource, UNCLAIMED, first_evidence, [5; 32])?,
         evidence: first_evidence,
     };
     let alternate_policy = [first.clone(), second_policy_same_evidence];
@@ -890,6 +1028,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let mut adverse = first_evidence;
     adverse.instance_state = Some(InstanceState::Running);
     let adverse_observation = Observation {
+        signal: signal_for(&first.resource, first.check, adverse, [5; 32])?,
         evidence: adverse,
         ..first.clone()
     };
@@ -904,6 +1043,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     changed_repriced.provisioned_gib = Some(40);
     changed_repriced.priced_gib = Some(40);
     let recovery = Observation {
+        signal: signal_for(&first.resource, first.check, changed_repriced, [5; 32])?,
         evidence: changed_repriced,
         ..first.clone()
     };
@@ -933,18 +1073,21 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
             subject_key: first_subject,
             resource: volume_key(first_subject)?,
             check: STOPPED,
+            signal: signal_for(&volume_key(first_subject)?, STOPPED, first_evidence, [5; 32])?,
             evidence: first_evidence,
         },
         Observation {
             subject_key: first_subject,
             resource: volume_key(first_subject)?,
             check: UNCLAIMED,
+            signal: signal_for(&volume_key(first_subject)?, UNCLAIMED, first_evidence, [5; 32])?,
             evidence: first_evidence,
         },
         Observation {
             subject_key: second_subject,
             resource: volume_key(second_subject)?,
             check: STOPPED,
+            signal: signal_for(&volume_key(second_subject)?, STOPPED, second_evidence, [5; 32])?,
             evidence: second_evidence,
         },
     ];
@@ -997,17 +1140,21 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
     stopped.provisioned_gib = Some(40);
     stopped.priced_gib = Some(40);
     let unclaimed = stopped;
+    let stopped_resource = volume_key(subject)?;
+    let unclaimed_resource = volume_key(subject)?;
     let observations = [
         Observation {
             subject_key: subject,
-            resource: volume_key(subject)?,
+            resource: stopped_resource.clone(),
             check: STOPPED,
+            signal: signal_for(&stopped_resource, STOPPED, stopped, [5; 32])?,
             evidence: stopped,
         },
         Observation {
             subject_key: subject,
-            resource: volume_key(subject)?,
+            resource: unclaimed_resource.clone(),
             check: UNCLAIMED,
+            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed, [6; 32])?,
             evidence: unclaimed,
         },
     ];
@@ -1065,17 +1212,21 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
     let mut unclaimed_evidence = stopped_evidence;
     unclaimed_evidence.provisioned_gib = Some(80);
     unclaimed_evidence.priced_gib = Some(80);
+    let stopped_resource = volume_key(subject)?;
+    let unclaimed_resource = volume_key(subject)?;
     let observations = [
         Observation {
             subject_key: subject,
-            resource: volume_key(subject)?,
+            resource: stopped_resource.clone(),
             check: STOPPED,
+            signal: signal_for(&stopped_resource, STOPPED, stopped_evidence, [5; 32])?,
             evidence: stopped_evidence,
         },
         Observation {
             subject_key: subject,
-            resource: volume_key(subject)?,
+            resource: unclaimed_resource.clone(),
             check: UNCLAIMED,
+            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed_evidence, [6; 32])?,
             evidence: unclaimed_evidence,
         },
     ];
@@ -1169,18 +1320,22 @@ proptest! {
         ));
         shared_evidence.provisioned_gib = Some(provisioned_gib);
         shared_evidence.priced_gib = Some(provisioned_gib);
-        let stopped = Observation {
-            subject_key: subject,
-            resource: try_property_case!(volume_key(subject)),
-            check: STOPPED,
-            evidence: shared_evidence,
-        };
-        let unclaimed = Observation {
-            subject_key: subject,
-            resource: try_property_case!(volume_key(subject)),
-            check: UNCLAIMED,
-            evidence: shared_evidence,
-        };
+    let stopped_resource = try_property_case!(volume_key(subject));
+    let stopped = Observation {
+        subject_key: subject,
+        resource: stopped_resource.clone(),
+        check: STOPPED,
+        signal: try_property_case!(signal_for(&stopped_resource, STOPPED, shared_evidence, [5; 32])),
+        evidence: shared_evidence,
+    };
+    let unclaimed_resource = try_property_case!(volume_key(subject));
+    let unclaimed = Observation {
+        subject_key: subject,
+        resource: unclaimed_resource.clone(),
+        check: UNCLAIMED,
+        signal: try_property_case!(signal_for(&unclaimed_resource, UNCLAIMED, shared_evidence, [6; 32])),
+        evidence: shared_evidence,
+    };
         let observations = if reverse_order {
             [unclaimed, stopped]
         } else {

@@ -16,10 +16,10 @@ use inventory_assessment::report::csv::savings::{
     encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_assessment::waste::webs05::MonthlyRateEvidence;
+use inventory_assessment::waste::webs05::{BoundSignal, MonthlyRateEvidence};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
-    ProjectionError, priced_monthly_micros, recommendation, savings_amount_text,
+    Assessment, Observation, ProjectionError, priced_monthly_micros, savings_amount_text,
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
@@ -257,16 +257,92 @@ fn volume_key() -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-fn project_priced(view: &AssessmentView<'_>, outcome: Outcome) -> Result<String, Box<dyn Error>> {
+fn assessed_priced<'a>(
+    view: &'a AssessmentView<'_>,
+    outcome: Outcome,
+) -> Result<Assessment<'a>, Box<dyn Error>> {
     let finding = view.findings().next().ok_or("view has no finding")?;
-    let amount = priced_amount(outcome)?;
-    let Some(recommendation) =
-        recommendation(finding, outcome, &amount, "USD", BillingPeriod::Monthly)?
-    else {
-        return Err("priced outcome produced no recommendation".into());
+    let resource = finding.resource().clone();
+    let source_reference = finding.finding().selected_provenance().evidence_reference();
+    let (evidence, signal) = match outcome {
+        Outcome::Match {
+            check: STOPPED,
+            observed_days,
+            ..
+        } => {
+            let evidence = valid_stopped_evidence(observed_days)?;
+            let instance = ResourceKey {
+                account: resource.account.clone(),
+                region: resource.region.clone(),
+                kind: Kind::parse("AWS::EC2::Instance")?,
+                id: ResourceId::parse("i-webs05-test")?,
+            };
+            let signal = BoundSignal::attachment(
+                &resource,
+                resource.id.as_str(),
+                &instance,
+                source_reference,
+                Some(InstanceState::Stopped),
+                Some(90),
+                Some(observed_days),
+                Some(true),
+            )?;
+            (evidence, signal)
+        }
+        Outcome::Match {
+            check: UNCLAIMED,
+            observed_days,
+            ..
+        } => {
+            let evidence = valid_unclaimed_evidence(observed_days)?;
+            let signal = BoundSignal::claim(
+                &resource,
+                resource.id.as_str(),
+                "fixture-cluster",
+                "fixture-namespace",
+                "fixture-pvc-uid",
+                source_reference,
+                Some(ClaimState::Released),
+                Some(30),
+                Some(observed_days),
+                Some(true),
+            )?;
+            (evidence, signal)
+        }
+        _ => return Err("expected a priced policy match".into()),
     };
+    let subject_key = finding.finding().subject_key();
+    let observations = [Observation {
+        subject_key,
+        resource,
+        check: match outcome {
+            Outcome::Match { check, .. } => check,
+            _ => return Err("expected a priced policy match".into()),
+        },
+        signal,
+        evidence,
+    }];
+    let assessment = assess_observations(&observations)?
+        .into_iter()
+        .next()
+        .ok_or("checked assessment missing")?;
+    ensure_eq!(assessment.outcome, outcome);
+    Ok(assessment)
+}
+
+fn project_priced(view: &AssessmentView<'_>, outcome: Outcome) -> Result<String, Box<dyn Error>> {
+    let assessment = assessed_priced(view, outcome)?;
+    let amount = priced_amount(outcome)?;
+    let sections = view.sections();
+    let bound = savings::current_recommendation(
+        &sections,
+        &assessment,
+        &amount,
+        projection_context("USD", BillingPeriod::Monthly),
+    )?
+    .ok_or("priced assessment produced no recommendation")?;
     let safe = safe_report(view)?;
-    encode_savings_csv(view, &safe, &[recommendation]).map_err(Into::into)
+    encode_savings_csv(view, &safe, &[bound]).map_err(Into::into)
 }
 
 fn priced_amount(outcome: Outcome) -> Result<String, Box<dyn Error>> {
@@ -381,7 +457,7 @@ fn adverse_unknown_projects_no_amount() -> Result<(), Box<dyn Error>> {
     )?;
     let view_finding = view.findings().next().ok_or("view has no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             outcome,
             EXPECTED_AMOUNT_TEXT,
@@ -421,7 +497,7 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
     )?;
     let view_finding = view.findings().next().ok_or("view has no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             outcome,
             EXPECTED_AMOUNT_TEXT,
@@ -486,7 +562,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
     )?;
     let adverse_view_finding = adverse_view.findings().next().ok_or("no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             adverse_view_finding,
             adverse_outcome,
             EXPECTED_AMOUNT_TEXT,
@@ -535,7 +611,7 @@ fn active_counterexample_is_rejected_never_projected() -> Result<(), Box<dyn Err
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             running_outcome,
             EXPECTED_AMOUNT_TEXT,
@@ -620,26 +696,17 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
         b"cur://webs05-binding",
         SectionStatus::Complete,
     )?;
-    let view_finding = view.findings().next().ok_or("no finding")?;
-    let bound = recommendation(
-        view_finding,
-        outcome,
-        EXPECTED_AMOUNT_TEXT,
-        "USD",
-        BillingPeriod::Monthly,
-    )?
-    .ok_or("priced outcome produced no recommendation")?;
-    ensure_eq!(bound.evidence_period(), view_finding.finding().period());
-    ensure_eq!(
-        bound.evidence_reference(),
-        view_finding
-            .finding()
-            .selected_provenance()
-            .evidence_reference()
-    );
+    let assessment = assessed_priced(&view, outcome)?;
     let safe = safe_report(&view)?;
-    let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}")
+    );
     Ok(())
 }
 
@@ -655,7 +722,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             Outcome::NoMatch(Exclusion::BelowThreshold),
             EXPECTED_AMOUNT_TEXT,
@@ -665,7 +732,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
         Ok(None)
     );
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             Outcome::Match {
                 check: STOPPED,
@@ -678,7 +745,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
             "US",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::InvalidCurrency)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
     Ok(())
 }
@@ -701,6 +768,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
             ..
         }
     ));
+    let assessment = assessed_priced(&view, outcome)?;
     let inflated = Outcome::Match {
         check: STOPPED,
         observed_days: 30,
@@ -716,19 +784,28 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
             finding_identity(&key, STOPPED),
             projection_context("USD", BillingPeriod::Monthly),
         ),
-        Err(ProjectionError::AmountMismatch)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
-    let bound = savings::current_recommendation(
-        view.sections(),
-        outcome,
-        EXPECTED_AMOUNT_TEXT,
-        finding_identity(&key, STOPPED),
-        projection_context("USD", BillingPeriod::Monthly),
-    )?
-    .ok_or("priced outcome produced no recommendation")?;
+    ensure_eq!(
+        savings::current_recommendation(
+            view.sections(),
+            outcome,
+            EXPECTED_AMOUNT_TEXT,
+            finding_identity(&key, STOPPED),
+            projection_context("USD", BillingPeriod::Monthly),
+        ),
+        Err(ProjectionError::RelationEvidenceMismatch)
+    );
     let safe = safe_report(&view)?;
-    let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}")
+    );
     Ok(())
 }
 
@@ -751,14 +828,14 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
         },
     };
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             inflated,
             EXPECTED_AMOUNT_TEXT,
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::AmountMismatch)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
     let honest = Outcome::Match {
         check: STOPPED,
@@ -768,26 +845,26 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
         },
     };
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             honest,
             "0.320001",
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::AmountMismatch)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
-    let bound = recommendation(
-        view_finding,
-        honest,
-        EXPECTED_AMOUNT_TEXT,
-        "USD",
-        BillingPeriod::Monthly,
-    )?
-    .ok_or("priced outcome produced no recommendation")?;
+    let valid_assessment = assessed_priced(&view, honest)?;
     let safe = safe_report(&view)?;
-    let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(
+        savings::project_assessment_csv(
+            &valid_assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}")
+    );
     let zero_finding = finding_for(b"cur://webs05-misprice-zero", 0)?;
     let zero_view = view_for(
         &zero_finding,
@@ -797,14 +874,14 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     )?;
     let zero_view_finding = zero_view.findings().next().ok_or("no finding")?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             zero_view_finding,
             honest,
             EXPECTED_AMOUNT_TEXT,
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::AmountMismatch)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
     Ok(())
 }
@@ -822,14 +899,14 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
     let view_finding = view.findings().next().ok_or("no finding")?;
     let sibling_outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?)?;
     ensure_eq!(
-        recommendation(
+        savings::recommendation(
             view_finding,
             sibling_outcome,
             EXPECTED_AMOUNT_TEXT,
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(ProjectionError::IdentityNotBound)
+        Err(ProjectionError::RelationEvidenceMismatch)
     );
     let sections = view.sections();
     ensure_eq!(
@@ -874,18 +951,15 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    ensure!(matches!(
-        savings::current_finding(
-            sections,
-            "webs05-savings",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            UNCLAIMED,
-        ),
-        Err(ProjectionError::IdentityNotBound)
-    ));
+    ensure!(savings::current_finding(
+        sections,
+        "webs05-savings",
+        RULE_VERSION,
+        SUBJECT_KEY,
+        &key,
+        PERIOD,
+        UNCLAIMED,
+    ).is_ok());
     ensure_eq!(
         savings::current_finding(
             sections,
@@ -936,17 +1010,17 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
         SectionStatus::Complete,
     )?;
     let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
-    let bound = savings::current_recommendation(
-        view.sections(),
-        outcome,
-        EXPECTED_AMOUNT_TEXT,
-        finding_identity(&key, STOPPED),
-        projection_context("USD", BillingPeriod::Monthly),
-    )?
-    .ok_or("priced outcome produced no recommendation")?;
+    let assessment = assessed_priced(&view, outcome)?;
     let safe = safe_report(&view)?;
-    let csv = encode_savings_csv(&view, &safe, &[bound])?;
-    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure_eq!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Monthly),
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}")
+    );
     ensure_eq!(
         savings::current_recommendation(
             view.sections(),

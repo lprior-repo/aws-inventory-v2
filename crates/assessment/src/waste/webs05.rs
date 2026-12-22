@@ -175,6 +175,208 @@ pub enum ClaimState {
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelatedSubject {
+    Ec2Attachment {
+        instance: inventory_core::inventory::ResourceKey,
+        volume_id: String,
+    },
+    KubernetesClaim {
+        cluster: String,
+        namespace: String,
+        uid: String,
+        volume_handle: String,
+    },
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundSignal {
+    target: inventory_core::inventory::ResourceKey,
+    related: RelatedSubject,
+    reference: crate::evidence::fact::EvidenceReference,
+    state: SignalState,
+    observation_window_days: Option<i128>,
+    observed_days: Option<i128>,
+    dependency_scope_complete: Option<bool>,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SignalState {
+    Instance(Option<InstanceState>),
+    Claim(Option<ClaimState>),
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BoundSignalError {
+    #[error("relation target is not the supplied EBS volume")]
+    TargetMismatch,
+    #[error("attachment instance is outside the volume account or region")]
+    AttachmentScopeMismatch,
+    #[error("attachment relation has the wrong resource kinds")]
+    AttachmentKindMismatch,
+    #[error("claim identity fields must be non-empty and bounded")]
+    InvalidClaimIdentity,
+    #[error("observation reference must not be all zeroes")]
+    InvalidReference,
+    #[error("relation observation interval or dependency completeness is invalid")]
+    InvalidObservation,
+}
+
+#[cfg(not(inventory_verus))]
+impl BoundSignal {
+    fn valid_interval(window: Option<i128>, observed: Option<i128>) -> bool {
+        matches!((window, observed), (Some(window), Some(observed)) if window > 0 && observed >= 0 && observed <= window)
+    }
+
+    pub fn attachment(
+        volume: &inventory_core::inventory::ResourceKey,
+        attached_volume_id: &str,
+        instance: &inventory_core::inventory::ResourceKey,
+        reference: crate::evidence::fact::EvidenceReference,
+        state: Option<InstanceState>,
+        observation_window_days: Option<i128>,
+        observed_days: Option<i128>,
+        dependency_scope_complete: Option<bool>,
+    ) -> Result<Self, BoundSignalError> {
+        if volume.kind.as_str() != "AWS::EC2::Volume"
+            || volume.id.as_str().is_empty()
+            || attached_volume_id != volume.id.as_str()
+        {
+            return Err(BoundSignalError::TargetMismatch);
+        }
+        if instance.kind.as_str() != "AWS::EC2::Instance" {
+            return Err(BoundSignalError::AttachmentKindMismatch);
+        }
+        if instance.account != volume.account || instance.region != volume.region {
+            return Err(BoundSignalError::AttachmentScopeMismatch);
+        }
+        if reference.as_bytes().iter().all(|byte| *byte == 0) {
+            return Err(BoundSignalError::InvalidReference);
+        }
+        if !Self::valid_interval(observation_window_days, observed_days)
+            || dependency_scope_complete != Some(true)
+        {
+            return Err(BoundSignalError::InvalidObservation);
+        }
+        Ok(Self {
+            target: volume.clone(),
+            related: RelatedSubject::Ec2Attachment {
+                instance: instance.clone(),
+                volume_id: attached_volume_id.to_owned(),
+            },
+            reference,
+            state: SignalState::Instance(state),
+            observation_window_days,
+            observed_days,
+            dependency_scope_complete,
+        })
+    }
+
+    pub(crate) fn apply_to(self, check: CheckId, evidence: &mut Evidence) {
+        match (check, self.state) {
+            (CheckId::StoppedInstanceRetention, SignalState::Instance(state)) => {
+                evidence.instance_state = state;
+                evidence.claim_state = None;
+            }
+            (CheckId::UnclaimedKubernetesDisk, SignalState::Claim(state)) => {
+                evidence.instance_state = None;
+                evidence.claim_state = state;
+            }
+            _ => {
+                evidence.instance_state = None;
+                evidence.claim_state = None;
+            }
+        }
+        evidence.observation_window_days = self.observation_window_days;
+        evidence.observed_days = self.observed_days;
+        evidence.dependency_scope_complete = self.dependency_scope_complete;
+    }
+
+    pub fn reference(&self) -> crate::evidence::fact::EvidenceReference {
+        self.reference
+    }
+
+    pub fn claim(
+        volume: &inventory_core::inventory::ResourceKey,
+        volume_handle: &str,
+        cluster: &str,
+        namespace: &str,
+        uid: &str,
+        reference: crate::evidence::fact::EvidenceReference,
+        state: Option<ClaimState>,
+        observation_window_days: Option<i128>,
+        observed_days: Option<i128>,
+        dependency_scope_complete: Option<bool>,
+    ) -> Result<Self, BoundSignalError> {
+        if volume.kind.as_str() != "AWS::EC2::Volume" || volume.id.as_str().is_empty() {
+            return Err(BoundSignalError::TargetMismatch);
+        }
+        if [cluster, namespace, uid]
+            .iter()
+            .any(|value| value.is_empty() || value.len() > 256)
+            || reference.as_bytes().iter().all(|byte| *byte == 0)
+        {
+            return Err(if reference.as_bytes().iter().all(|byte| *byte == 0) {
+                BoundSignalError::InvalidReference
+            } else {
+                BoundSignalError::InvalidClaimIdentity
+            });
+        }
+        if !Self::valid_interval(observation_window_days, observed_days)
+            || dependency_scope_complete != Some(true)
+        {
+            return Err(BoundSignalError::InvalidObservation);
+        }
+        Ok(Self {
+            target: volume.clone(),
+            related: RelatedSubject::KubernetesClaim {
+                cluster: cluster.to_owned(),
+                namespace: namespace.to_owned(),
+                uid: uid.to_owned(),
+                volume_handle: volume_handle.to_owned(),
+            },
+            reference,
+            state: SignalState::Claim(state),
+            observation_window_days,
+            observed_days,
+            dependency_scope_complete,
+        })
+    }
+
+    pub(crate) fn has_reference(&self, reference: crate::evidence::fact::EvidenceReference) -> bool {
+        self.reference == reference
+    }
+
+    pub(crate) fn binds(&self, check: CheckId, resource: &inventory_core::inventory::ResourceKey) -> bool {
+        self.target == *resource
+            && match (check, &self.related, &self.state) {
+                (
+                    CheckId::StoppedInstanceRetention,
+                    RelatedSubject::Ec2Attachment { instance, volume_id },
+                    SignalState::Instance(_),
+                ) => {
+                    volume_id == resource.id.as_str()
+                        && instance.kind.as_str() == "AWS::EC2::Instance"
+                        && instance.account == resource.account
+                        && instance.region == resource.region
+                }
+                (
+                    CheckId::UnclaimedKubernetesDisk,
+                    RelatedSubject::KubernetesClaim { cluster, namespace, uid, volume_handle },
+                    SignalState::Claim(_),
+                ) => !cluster.is_empty()
+                    && !namespace.is_empty()
+                    && !uid.is_empty()
+                    && volume_handle == resource.id.as_str(),
+                _ => false,
+            }
+    }
+}
+
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub resource_kind: ResourceKind,
@@ -249,6 +451,7 @@ pub const fn rule(check: CheckId) -> &'static Rule {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unknown {
+    MissingRelationEvidence,
     MissingInstanceState,
     MissingClaimState,
     MissingObservationWindow,
@@ -435,7 +638,7 @@ fn unpriced(check: CheckId, observed_days: i128, reason: Unpriced) -> Outcome {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn classify(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
+pub(crate) fn classify(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
     classify_for_resource(check, ev, region)
 }
 

@@ -5,7 +5,7 @@ use crate::report::csv::savings::{
     SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
-use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, rule};
+use crate::waste::webs05::{BoundSignal, CheckId, Component, Evidence, Outcome, RULES, rule};
 use inventory_core::inventory::ResourceKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -24,6 +24,8 @@ pub enum ProjectionError {
     AmountMismatch,
     #[error("finding identity is not bound to this check")]
     IdentityNotBound,
+    #[error("finding provenance does not bind the assessment relation evidence")]
+    RelationEvidenceMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +33,7 @@ pub struct Observation<'a> {
     pub subject_key: &'a [u8],
     pub resource: ResourceKey,
     pub check: CheckId,
+    pub signal: BoundSignal,
     pub evidence: Evidence,
 }
 
@@ -40,6 +43,7 @@ pub struct Assessment<'a> {
     pub resource: ResourceKey,
     pub check: CheckId,
     pub evidence: Evidence,
+    signal: BoundSignal,
     pub outcome: Outcome,
 }
 
@@ -62,6 +66,8 @@ pub enum AssessmentError {
     ConflictingEvidence,
     #[error("resource identity does not match the subject key")]
     ResourceIdentityMismatch,
+    #[error("relation evidence is absent or does not bind to the target resource and check")]
+    RelationIdentityMismatch,
     #[error("assessment observation count exceeds the supported row limit")]
     TooManyObservations,
     #[error("assessment output allocation failed")]
@@ -82,20 +88,26 @@ pub fn assess_observations<'a>(
         if observation.resource.id.as_str().as_bytes() != observation.subject_key {
             return Err(AssessmentError::ResourceIdentityMismatch);
         }
+        if !observation.signal.binds(observation.check, &observation.resource) {
+            return Err(AssessmentError::RelationIdentityMismatch);
+        }
+        let signal = observation.signal.clone();
         if let Some(existing) = assessments.iter().find(|existing| {
             existing.resource == observation.resource && existing.check == observation.check
         }) {
-            if existing.evidence != observation.evidence {
+            if existing.evidence != observation.evidence || existing.signal != observation.signal {
                 return Err(AssessmentError::ConflictingEvidence);
             }
             continue;
         }
+        let mut evidence = observation.evidence;
+        observation.signal.clone().apply_to(observation.check, &mut evidence);
         let outcome = if observation.resource.kind.as_str() != "AWS::EC2::Volume" {
             Outcome::NoMatch(crate::waste::webs05::Exclusion::WrongKind)
         } else {
             crate::waste::webs05::classify_for_resource(
                 observation.check,
-                observation.evidence,
+                evidence,
                 &observation.resource.region,
             )
         };
@@ -103,7 +115,8 @@ pub fn assess_observations<'a>(
             subject_key: observation.subject_key,
             resource: observation.resource.clone(),
             check: observation.check,
-            evidence: observation.evidence,
+            evidence,
+            signal,
             outcome,
         });
     }
@@ -159,7 +172,7 @@ fn require_monthly_period(period: BillingPeriod) -> Result<(), ProjectionError> 
     }
 }
 
-pub fn recommendation<'a>(
+fn recommendation_bound<'a>(
     finding: FindingView<'a>,
     outcome: Outcome,
     amount: &'a str,
@@ -202,6 +215,20 @@ fn rule_id(check: CheckId) -> Option<&'static str> {
         .map(|rule| rule.id)
 }
 
+pub fn recommendation<'a>(
+    _finding: FindingView<'a>,
+    outcome: Outcome,
+    _amount: &'a str,
+    _currency: &'a str,
+    _period: BillingPeriod,
+) -> Result<Option<SavingsRecommendationInput<'a>>, ProjectionError> {
+    if priced_monthly_micros(outcome).is_some() {
+        Err(ProjectionError::RelationEvidenceMismatch)
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn current_finding<'a>(
     sections: &[SectionView<'a>],
     section_id: &str,
@@ -238,6 +265,36 @@ pub fn current_finding<'a>(
         }
     }
     matched.ok_or(ProjectionError::IdentityNotBound)
+}
+
+fn require_bound_reference(
+    assessment: &Assessment<'_>,
+    finding: FindingView<'_>,
+) -> Result<(), ProjectionError> {
+    let provenance = finding.finding().selected_provenance();
+    let context = provenance.context();
+    let mut derived = assessment.evidence;
+    assessment.signal.clone().apply_to(assessment.check, &mut derived);
+    let expected_outcome = crate::waste::webs05::classify_for_resource(
+        assessment.check,
+        derived,
+        &assessment.resource.region,
+    );
+    let expected_account = assessment.resource.account.as_str().as_bytes();
+    if assessment.signal.binds(assessment.check, &assessment.resource)
+        && derived == assessment.evidence
+        && expected_outcome == assessment.outcome
+        && assessment
+            .signal
+            .has_reference(provenance.evidence_reference())
+        && context.eligibility() == crate::evidence::fact::Eligibility::Eligible
+        && matches!(context.scope(), crate::evidence::fact::ResourceScope::Known(id)
+            if id.as_bytes().strip_prefix(b"aws/") == Some(expected_account))
+    {
+        Ok(())
+    } else {
+        Err(ProjectionError::RelationEvidenceMismatch)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -286,8 +343,9 @@ pub fn project_assessment_csv<'data>(
         context.period,
         assessment.check,
     )?;
+    require_bound_reference(assessment, finding)?;
     let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
-    let recommendation = recommendation(
+    let recommendation = recommendation_bound(
         finding,
         assessment.outcome,
         &amount,
@@ -346,6 +404,7 @@ pub fn project_observations_csv<'data>(
                             candidate.check,
                         )
                         .ok()
+                        .filter(|finding| require_bound_reference(candidate, *finding).is_ok())
                         .and_then(|finding| recorded_gross_micros(&finding))
                             == u64::try_from(micros).ok()
                     })
@@ -364,7 +423,8 @@ pub fn project_observations_csv<'data>(
             context.period,
             assessment.check,
         )?;
-        if let Some(recommendation) = recommendation(
+        require_bound_reference(assessment, finding)?;
+        if let Some(recommendation) = recommendation_bound(
             finding,
             assessment.outcome,
             amount,
@@ -384,7 +444,11 @@ pub fn current_recommendation<'a>(
     identity: FindingIdentity<'a>,
     context: ProjectionContext<'a>,
 ) -> Result<Option<SavingsRecommendationInput<'a>>, ProjectionError> {
-    let finding = current_finding(
+    if priced_monthly_micros(outcome).is_none() {
+        return Ok(None);
+    }
+    let _ = amount;
+    let _ = current_finding(
         sections,
         context.section_id,
         context.rule_version,
@@ -393,11 +457,5 @@ pub fn current_recommendation<'a>(
         context.period,
         identity.check,
     )?;
-    recommendation(
-        finding,
-        outcome,
-        amount,
-        context.currency,
-        context.billing_period,
-    )
+    Err(ProjectionError::RelationEvidenceMismatch)
 }
