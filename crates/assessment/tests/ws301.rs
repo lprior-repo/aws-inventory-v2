@@ -55,7 +55,7 @@ fn policy_gap_bucket() -> MultipartEvidence {
 }
 
 const CURRENT_PERIOD: &str = "2026-12";
-const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
 
 fn test_some<T>(value: Option<T>) -> T {
     assert!(value.is_some(), "expected fixture item to exist");
@@ -78,7 +78,7 @@ fn price_context_for_index<'a>(index: &'a PriceIndex, region: &'a Region) -> S3P
         index,
         region,
         sku: "S3STANDARD",
-        dimension_code: "S3STANDARDTERM.MONTH",
+        dimension_code: "S3STANDARD.MONTHLY.MONTH",
         dimensions: &[
             ("regionCode", "us-east-1"),
             ("servicecode", "AmazonS3"),
@@ -514,7 +514,7 @@ fn abandoned_multipart_bytes_id_isolated_with_priced_component() {
     assert_eq!(output.evidence, "evidence-abandoned");
     let price = output.price.unwrap_or_else(|| std::process::abort());
     assert_eq!(price.sku, "S3STANDARD");
-    assert_eq!(price.dimension_code, "S3STANDARDTERM.MONTH");
+    assert_eq!(price.dimension_code, "S3STANDARD.MONTHLY.MONTH");
     assert_eq!(price.term_type, "OnDemand");
     assert_eq!(price.tier, 0);
     assert_eq!(price.currency, Currency::USD);
@@ -778,7 +778,7 @@ fn price_instant_must_match_current_period_label() {
     assert_eq!(accepted_before.len(), 1);
     assert!(test_some(accepted_before.first()).price.is_some());
 
-    let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+    let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
     let region = fixture_ok(
         inventory_core::inventory::Region::parse("us-east-1"),
         "valid region",
@@ -1311,8 +1311,16 @@ fn age_qualification_sums_only_old_uploads_and_rejects_incomplete_aggregates() {
         },
     ];
     assert_eq!(
-        AgeQualifiedBytes::from_uploads(&uploads, 6 * GIB, LOOKBACK_DAYS),
-        Ok(Some(qualified_bytes(3 * GIB)))
+        AgeQualifiedBytes::from_uploads(&uploads, 6 * GIB, LOOKBACK_DAYS).map(|qualified| {
+            qualified.map(|value| {
+                (
+                    value.bytes(),
+                    value.aggregate_bytes(),
+                    value.lookback_days(),
+                )
+            })
+        }),
+        Ok(Some((3 * GIB, 6 * GIB, LOOKBACK_DAYS)))
     );
     assert_eq!(
         AgeQualifiedBytes::from_uploads(&uploads[..2], 6 * GIB, LOOKBACK_DAYS),
@@ -1567,6 +1575,8 @@ fn aggregate_only_mixed_age_observation_never_reaches_a_savings_finding() {
         ))
     );
 }
+
+#[test]
 fn registration_keys_are_stable() {
     assert_eq!(POLICY_TABLE.len(), 2);
     assert_eq!(
