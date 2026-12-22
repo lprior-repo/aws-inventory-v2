@@ -278,6 +278,10 @@ pub open spec fn classify_old_manual_spec(
     }
 }
 
+pub open spec fn cleanup_authorized_spec(protection: Observed<ProtectionState>) -> bool {
+    protection == Observed::Known(ProtectionState::Unprotected)
+}
+
 pub open spec fn classify_unreferenced_ebs_spec(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -315,15 +319,11 @@ pub open spec fn classify_unreferenced_ebs_spec(
                                     Observed::Missing | Observed::Partial => {
                                         CoreOutcome::MissingProtectionState
                                     }
+                                    Observed::Known(ProtectionState::Unprotected) => {
+                                        CoreOutcome::Waste { age_days: age as i64 }
+                                    }
                                     Observed::Known(state) => {
-                                        if flux_core::cleanup_authorized(
-                                            true,
-                                            matches!(state, ProtectionState::Unprotected),
-                                        ) {
-                                            CoreOutcome::Waste { age_days: age as i64 }
-                                        } else {
-                                            CoreOutcome::ExclusionProtected { state }
-                                        }
+                                        CoreOutcome::ExclusionProtected { state }
                                     }
                                 },
                             },
@@ -1234,7 +1234,6 @@ pub fn classify_unreferenced_ebs(
     volume_referenced: Observed<bool>,
     protection: Observed<ProtectionState>,
 ) -> CoreOutcome {
-
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
             let age = flux_core::age_days(i128::from(c), i128::from(w));
@@ -1276,10 +1275,11 @@ pub fn classify_unreferenced_ebs(
                                         CoreOutcome::MissingProtectionState
                                     }
                                     Observed::Known(state) => {
-                                        if flux_core::cleanup_authorized(
+                                        let authorized = flux_core::cleanup_authorized(
                                             true,
                                             matches!(state, ProtectionState::Unprotected),
-                                        ) {
+                                        );
+                                        if authorized {
                                             CoreOutcome::Waste { age_days }
                                         } else {
                                             CoreOutcome::ExclusionProtected { state }

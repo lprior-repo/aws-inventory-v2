@@ -560,18 +560,26 @@ fn ebs_missing_volume_references_is_not_assessed() -> Result<(), Box<dyn Error>>
 fn ebs_protection_must_be_known_and_unprotected_for_guidance() -> Result<(), Box<dyn Error>> {
     let mut ev = ebs_p_evidence();
     let valid = evaluate_wbackup01(&ev);
-    fallible_assert_eq!(valid.disposition, Disposition::Finding {
-        class: FindingClass::Waste,
-        reason: FindingReason::UnreferencedEbsSnapshot,
-    });
+    fallible_assert_eq!(
+        valid.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::UnreferencedEbsSnapshot,
+        }
+    );
     fallible_assert_eq!(valid.economic_effect, hygiene_only());
-    fallible_assert_eq!(valid.remediation, Some(Remediation::OwnerReviewReferenceClosure));
+    fallible_assert_eq!(
+        valid.remediation,
+        Some(Remediation::OwnerReviewReferenceClosure)
+    );
 
     ev.protection = Observed::Missing;
     let missing = evaluate_wbackup01(&ev);
     fallible_assert_eq!(
         missing.disposition,
-        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(MissingField::ProtectionState))
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::ProtectionState
+        ))
     );
     fallible_assert_eq!(missing.evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
     fallible_assert_eq!(missing.economic_effect, no_verified_opportunity());
@@ -581,19 +589,28 @@ fn ebs_protection_must_be_known_and_unprotected_for_guidance() -> Result<(), Box
     let partial = evaluate_wbackup01(&ev);
     fallible_assert_eq!(
         partial.disposition,
-        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(MissingField::ProtectionState))
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::ProtectionState
+        ))
     );
     fallible_assert_eq!(partial.evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
     fallible_assert_eq!(partial.economic_effect, no_verified_opportunity());
     fallible_assert_eq!(partial.remediation, None);
 
-    for state in [ProtectionState::LegalHold, ProtectionState::VaultLock, ProtectionState::RetainedPolicy] {
+    for state in [
+        ProtectionState::LegalHold,
+        ProtectionState::VaultLock,
+        ProtectionState::RetainedPolicy,
+    ] {
         ev.protection = Observed::Known(state);
         let protected = evaluate_wbackup01(&ev);
-        fallible_assert_eq!(protected.disposition, Disposition::Finding {
-            class: FindingClass::Exclusion,
-            reason: FindingReason::ProtectedResource,
-        });
+        fallible_assert_eq!(
+            protected.disposition,
+            Disposition::Finding {
+                class: FindingClass::Exclusion,
+                reason: FindingReason::ProtectedResource,
+            }
+        );
         fallible_assert_eq!(protected.evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
         fallible_assert_eq!(protected.economic_effect, no_verified_opportunity());
         fallible_assert_eq!(protected.remediation, None);
@@ -601,12 +618,18 @@ fn ebs_protection_must_be_known_and_unprotected_for_guidance() -> Result<(), Box
 
     ev.protection = Observed::Known(ProtectionState::Unprotected);
     let recovered = evaluate_wbackup01(&ev);
-    fallible_assert_eq!(recovered.disposition, Disposition::Finding {
-        class: FindingClass::Waste,
-        reason: FindingReason::UnreferencedEbsSnapshot,
-    });
+    fallible_assert_eq!(
+        recovered.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::UnreferencedEbsSnapshot,
+        }
+    );
     fallible_assert_eq!(recovered.economic_effect, hygiene_only());
-    fallible_assert_eq!(recovered.remediation, Some(Remediation::OwnerReviewReferenceClosure));
+    fallible_assert_eq!(
+        recovered.remediation,
+        Some(Remediation::OwnerReviewReferenceClosure)
+    );
     Ok(())
 }
 
@@ -712,6 +735,7 @@ fn threshold_is_exact_on_both_sides() -> Result<(), Box<dyn Error>> {
             Observed::Known(true),
             Observed::Known(false),
             Observed::Known(false),
+            Observed::Known(ProtectionState::Unprotected),
         ),
         super_check_outcome_waste(OLD_SNAPSHOT_AGE_DAYS)
     );
@@ -722,6 +746,7 @@ fn threshold_is_exact_on_both_sides() -> Result<(), Box<dyn Error>> {
             Observed::Known(true),
             Observed::Known(false),
             Observed::Known(false),
+            Observed::Known(ProtectionState::Unprotected),
         ),
         inventory_assessment::waste::wbackup01::CoreOutcome::BelowAgeThreshold {
             observed_age_days: OLD_SNAPSHOT_AGE_DAYS - 1

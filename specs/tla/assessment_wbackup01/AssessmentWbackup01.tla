@@ -426,26 +426,28 @@ ProtectionExcludesGuidance ==
     /\ Classify(EbsNoScope) # "waste"
     /\ Classify(EbsP) = "waste"
     /\ Remedy(EbsP) = "owner-review-reference-closure"
-    /\ \A input \in AllInputs :
-          input.check = CheckEbs /\ input.protection \in {ProtMissing, ProtPartial}
-              => (Classify(input) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"}
-                  /\ Effect(input) = "no-verified-opportunity"
-                  /\ Savings(input) = 0
-                  /\ Remedy(input) = "none")
-    /\ \A input \in AllInputs :
-         input.protection \in {"legal-hold", "vault-lock", "retained-policy"}
-             /\ input.check = CheckOldManual
-             /\ OldManualEligible(input) => Classify(input) = "exclusion-protected"
+    /\ \A protectionInput \in AllInputs :
+          protectionInput.check = CheckEbs
+              /\ protectionInput.protection \in {ProtMissing, ProtPartial}
+              => (Classify(protectionInput) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"}
+                  /\ Effect(protectionInput) = "no-verified-opportunity"
+                  /\ Savings(protectionInput) = 0
+                  /\ Remedy(protectionInput) = "none")
+    /\ \A protectedInput \in AllInputs :
+         protectedInput.protection \in {"legal-hold", "vault-lock", "retained-policy"}
+             /\ protectedInput.check = CheckOldManual
+             /\ OldManualEligible(protectedInput)
+                 => Classify(protectedInput) = "exclusion-protected"
 
 MissingCreationIsNotAssessed ==
     \A input \in AllInputs :
         MissingAge(input) => PublishedAge(input) = CreatedMissing
-    /\ \A input \in AllInputs :
-        input.created = CreatedMissing =>
-            (Classify(input) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"})
-            /\ Effect(input) = "no-verified-opportunity"
-            /\ Savings(input) = 0
-            /\ Remedy(input) = "none"
+    /\ \A missingInput \in AllInputs :
+        missingInput.created = CreatedMissing =>
+            (Classify(missingInput) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"})
+            /\ Effect(missingInput) = "no-verified-opportunity"
+            /\ Savings(missingInput) = 0
+            /\ Remedy(missingInput) = "none"
     /\ Classify(OldManualNoCreated) = "not-assessed"
     /\ Classify(OldManualInvalidChronology) = "invalid-observation"
     /\ Classify(OldManualNoEnd) = "not-assessed"
@@ -735,9 +737,6 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
-ProtectionRecoverySafety ==
-    (Scenario = "protection" /\ phase = "done") => ProtectionRecoveryWitness
-
 ProtectionRecoveryWitness ==
     /\ Scenario = "protection"
     /\ phase = "done"
@@ -748,16 +747,20 @@ ProtectionRecoveryWitness ==
     /\ history[2] = Result(EbsNoProtection)
     /\ history[2].classification = "not-assessed"
     /\ history[2].input.snapshot_id = history[1].input.snapshot_id
-    /\ history[2].age = 120
+    /\ history[2].age = Threshold
     /\ history[2].effect = "no-verified-opportunity"
     /\ history[2].remedy = "none"
     /\ publication_history[2] = <<>>
     /\ history[3] = Result(EbsP)
     /\ history[3].classification = "waste"
+    /\ history[3].input.snapshot_id = history[1].input.snapshot_id
     /\ publication_history[3] = <<Remedy(EbsP)>>
     /\ public_result = history[3]
     /\ consumer_result = history[3]
     /\ publication = <<Remedy(EbsP)>>
+
+ProtectionRecoverySafety ==
+    (Scenario = "protection" /\ phase = "done") => ProtectionRecoveryWitness
 
 NotReachedStale == ~StaleConsumerRejectsThenRecovers
 NotReachedProtection == ~ProtectionRecoveryWitness
