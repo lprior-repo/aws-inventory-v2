@@ -202,7 +202,7 @@ pub open spec fn finding_period_matches_spec(finding_period: u64, year: u16, mon
         && year <= 9999
         && month > 0
         && month <= 12
-        && finding_period as int == year as int * 100 + month as int
+        && finding_period == year as u64 * 100 + month as u64
 }
 
 pub(crate) open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
@@ -478,20 +478,15 @@ fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     let month_valid = (1..=12).contains(&month);
     let year_value = u64::from(year);
     let month_value = u64::from(month);
-    let period = year_value
-        .checked_mul(100)
-        .and_then(|base| base.checked_add(month_value));
-    let matches = year_valid && month_valid && period == Some(finding_period);
+    let period = year_value * 100 + month_value;
+    let matches = year_valid && month_valid && period == finding_period;
     #[cfg(inventory_verus)]
     proof! {
-        assert((year_value as int) * 100 + (month_value as int) < (u64::MAX as int));
-        assert(period == Some(((year_value as int) * 100 + (month_value as int)) as u64));
         assert(matches == finding_period_matches_spec(finding_period, year, month)) by (bit_vector)
             requires
                 year_valid == (year > 0 && year <= 9999),
                 month_valid == (1 <= month <= 12),
-                period == Some(((year_value as int) * 100 + (month_value as int)) as u64),
-                (year_value as int) * 100 + (month_value as int) < (u64::MAX as int);
+                period == year_value * 100 + month_value;
     }
     matches
 }

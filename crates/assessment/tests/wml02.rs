@@ -13,7 +13,7 @@ use inventory_assessment::waste::wml02::consumer::{
     MlSignal, MonthlyEvidence, SavingsProjectionError, project_savings_batch, project_savings_row,
 };
 use inventory_assessment::waste::wml02::{
-    CheckId, Classification, MlEvidence, MlKind, NotAssessedReason, assess_batch,
+    CheckId, Classification, MlEvidence, MlKind, NotAssessedReason, assess_batch, classify,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
@@ -222,10 +222,7 @@ fn monthly_evidence_with_usage(
         .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
     let amount = format!("{major}.{minor:010}");
     let (usage, usage_start, usage_end) = usage_and_interval;
-    let billing_period_start = usage_start
-        .split('T')
-        .next()
-        .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+    let billing_period_start = usage_start;
     let service = match check {
         CheckId::InactiveNotebook => "Amazon SageMaker",
         CheckId::UnusedProvisionedBedrockThroughput => "AmazonBedrock",
@@ -854,6 +851,67 @@ proptest! {
             );
         }
     }
+}
+
+#[test]
+fn public_consumer_preserves_inclusive_threshold_for_both_checks()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (check, kind, subject, evidence_byte) in [
+        (
+            CheckId::InactiveNotebook,
+            "AWS::SageMaker::NotebookInstance",
+            "notebook-threshold-0abc1234",
+            63,
+        ),
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            "AWS::Bedrock::ProvisionedThroughput",
+            "bedrock-threshold-0abc1234",
+            64,
+        ),
+    ] {
+        for (spend, expected) in [
+            (99, Classification::BelowThreshold { delta: 99 }),
+            (
+                100,
+                Classification::Candidate {
+                    lookback_spend_usd_micros: 100,
+                },
+            ),
+            (
+                101,
+                Classification::Candidate {
+                    lookback_spend_usd_micros: 101,
+                },
+            ),
+        ] {
+            let key = resource_key(kind, subject)?;
+            let finding = ml_finding(check, subject, spend, evidence_byte, 202601)?;
+            let findings = [&finding];
+            let keys = [key];
+            let view = ml_view(&findings, &keys)?;
+            let safe = safe_ml_report(&view)?;
+            let finding_view = view
+                .findings()
+                .next()
+                .ok_or_else(|| std::io::Error::other("threshold finding view missing"))?;
+            assert_eq_result!(finding_view.resource().id.as_str(), subject);
+            let signal = ml_signal(check, finding_view, i128::from(spend), Some(0))?;
+            assert_eq_result!(classify(check, signal.evidence, 100), expected);
+            match expected {
+                Classification::BelowThreshold { .. } => assert_eq_result!(
+                    project_savings_row(&view, &safe, signal, 100),
+                    Err(SavingsProjectionError::NotPriced(expected)),
+                ),
+                Classification::Candidate { .. } => assert_result!(
+                    project_savings_row(&view, &safe, signal, 100).is_ok(),
+                    "candidate spend {spend} must publish for {check:?}",
+                ),
+                _ => unreachable!(),
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

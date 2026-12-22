@@ -531,6 +531,7 @@ mod tests {
         MlEvidence {
             kind: MlKind::SageMakerNotebook,
             deployed_resource_digest: Some([8; 32]),
+            usage_deployed_resource_digest: Some([8; 32]),
             ..bedrock(spend, usage)
         }
     }
