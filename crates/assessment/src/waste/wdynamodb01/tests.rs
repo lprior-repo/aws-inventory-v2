@@ -963,7 +963,10 @@ mod consumer {
         let non_usd =
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "EUR", "2024-01-01");
         assert!(non_usd.is_err());
-        assert!(quoted_test_index(finding, "0.000001", "0.000001", "USD", "2025-01-01").is_err());
+        assert!(
+            quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2025-01-01",)
+                .is_err()
+        );
         let recovered =
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2024-01-01")
                 .unwrap_or_else(|_| panic!("exact quote resolves"));
@@ -1646,7 +1649,7 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
 #[test]
 fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     let policy = DynamoDbPolicy {
-        savings_threshold: 0,
+        savings_threshold: 100,
         ..DynamoDbPolicy::default_policy()
     };
     let rates = DynamoDbRates::resolved(1);
