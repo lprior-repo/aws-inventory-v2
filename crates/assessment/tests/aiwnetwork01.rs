@@ -2144,30 +2144,28 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         rejected.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "active NAT after success publishes no savings",
     )?;
+    let conflicting_catalog = fixture_step(catalog(), "load catalog for conflicting NAT report")?;
+    let conflicting_result = with_nat_inventory(
+        &fixtures,
+        &conflicting_catalog,
+        input,
+        false,
+        ScopeOutcome::Complete,
+        |inventory| {
+            Ok(assess_report_batch_with_inventory(
+                &index,
+                &conflicting_catalog,
+                inventory,
+                &[input, active],
+                &view,
+                &safe,
+            ))
+        },
+    );
     ensure(
         matches!(
             fixture_step(
-                with_nat_inventory(
-                    &fixtures,
-                    &fixture_step(catalog(), "load catalog for conflicting NAT report")?,
-                    input,
-                    false,
-                    ScopeOutcome::Complete,
-                    |inventory| {
-                        let catalog = fixture_step(
-                            catalog(),
-                            "load catalog for conflicting NAT report price lookup",
-                        )?;
-                        assess_report_batch_with_inventory(
-                            &index,
-                            &catalog,
-                            inventory,
-                            &[input, active],
-                            &view,
-                            &safe,
-                        )
-                    },
-                ),
+                conflicting_result,
                 "build inventory for conflicting NAT report"
             )?,
             Err(NetworkReportError::Assessment(

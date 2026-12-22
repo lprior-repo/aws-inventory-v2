@@ -620,7 +620,8 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
     let Some(kind) = evidence.kind else {
         return unknown(check, UnknownReason::MissingKind);
     };
-    if !kind_matches_policy(check, kind) {
+    let kind_matches = kind_matches_policy(check, kind);
+    if !kind_matches {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_spec);
@@ -694,7 +695,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
-                assert(kind_matches_policy(check, kind));
+                assert(kind_matches);
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -720,7 +721,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
-                assert(kind_matches_policy(check, kind));
+                assert(kind_matches);
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -764,7 +765,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
-                assert(kind_matches_policy(check, kind));
+                assert(kind_matches);
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -791,7 +792,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
-                assert(kind_matches_policy(check, kind));
+                assert(kind_matches);
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
