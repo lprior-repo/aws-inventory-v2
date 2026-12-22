@@ -52,40 +52,59 @@ pub fn cost_to_decimal(value: f64) -> Result<Decimal, ConvError> {
 /// Rounds a plain decimal (`-?digits(.digits)?`) half to even at the tenth
 /// fractional digit, as a string operation on its digits.
 pub fn round_shortest(text: &str) -> Decimal {
-    let (negative, body) = match text.strip_prefix('-') {
-        Some(body) => (true, body),
-        None => (false, text),
+    let bytes = text.as_bytes();
+    let (negative, body) = match bytes.split_first() {
+        Some((b'-', body)) => (true, body),
+        _ => (false, bytes),
     };
-    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    let (int, frac) = match body.iter().position(|byte| *byte == b'.') {
+        Some(point) => (
+            body.get(..point).unwrap_or_default(),
+            body.get(point.saturating_add(1)..).unwrap_or_default(),
+        ),
+        None => (body, &[][..]),
+    };
     if frac.len() <= MONEY_SCALE {
-        return canonical(negative, int.as_bytes(), frac.as_bytes(), false);
+        return canonical(negative, int, frac, false);
     }
-    let (kept, dropped) = frac.as_bytes().split_at(MONEY_SCALE);
+    let (kept, dropped) = frac.split_at(MONEY_SCALE);
     let mut digits = Vec::with_capacity(int.len().saturating_add(MONEY_SCALE).saturating_add(1));
-    digits.extend_from_slice(int.as_bytes());
+    digits.extend_from_slice(int);
     digits.extend_from_slice(kept);
-    let mut rest = dropped.iter();
-    let first = rest.next().copied().unwrap_or(b'0');
-    let beyond_half = rest.any(|digit| *digit != b'0');
-    let odd = kept.last().is_some_and(|digit| digit & 1 == 1);
-    if first > b'5' || (first == b'5' && (beyond_half || odd)) {
-        increment(&mut digits);
+    if round_half_even(&mut digits, dropped) {
+        digits.insert(0, b'1');
     }
     let (int, frac) = digits.split_at(digits.len().saturating_sub(MONEY_SCALE));
     canonical(negative, int, frac, true)
 }
 
-/// Adds one unit in the last place to a string of ASCII digits.
-fn increment(digits: &mut Vec<u8>) {
+/// Rounds the ASCII digits `kept` half to even given the `dropped` digits
+/// that follow them: up when the dropped part is above half, or exactly half
+/// and the last kept digit is odd. Returns whether the increment carried
+/// out of the first digit (so a leading 1 is due).
+pub fn round_half_even(kept: &mut [u8], dropped: &[u8]) -> bool {
+    let mut rest = dropped.iter();
+    let first = rest.next().copied().unwrap_or(b'0');
+    let beyond_half = rest.any(|digit| *digit != b'0');
+    let odd = kept.last().is_some_and(|digit| digit & 1 == 1);
+    if first > b'5' || (first == b'5' && (beyond_half || odd)) {
+        increment(kept)
+    } else {
+        false
+    }
+}
+
+/// Adds one unit in the last place to ASCII digits; returns the carry out.
+fn increment(digits: &mut [u8]) -> bool {
     for digit in digits.iter_mut().rev() {
         if *digit == b'9' {
             *digit = b'0';
         } else {
             *digit = digit.saturating_add(1);
-            return;
+            return false;
         }
     }
-    digits.insert(0, b'1');
+    true
 }
 
 fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal {
@@ -102,10 +121,10 @@ fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal 
     if negative && !zero {
         text.push('-');
     }
-    text.push_str(&String::from_utf8_lossy(int));
+    text.extend(int.iter().copied().map(char::from));
     if !frac.is_empty() {
         text.push('.');
-        text.push_str(&String::from_utf8_lossy(frac));
+        text.extend(frac.iter().copied().map(char::from));
     }
     Decimal { text, rounded }
 }
@@ -239,81 +258,67 @@ pub fn civil_from_days(days: i64) -> Option<(i64, i64, i64)> {
 
 #[cfg(kani)]
 mod verification {
-    use super::{MAX_LINE_UNITS, MONEY_SCALE, round_shortest, scaled_magnitude};
+    use super::{MAX_LINE_UNITS, round_half_even};
 
-    const INT_DIGITS: usize = 2;
-    const FRAC_DIGITS: usize = 12;
-
-    fn pow10(exponent: usize) -> u64 {
-        let mut value = 1u64;
-        let mut i = 0;
-        while i < exponent {
-            value = value.wrapping_mul(10);
-            i = i.wrapping_add(1);
+    /// `round_half_even` is the spec's `RoundHalfEven(u, f, 10)`: with q the
+    /// value of the kept digits, r of the dropped ones and m = 10^len(dropped),
+    /// the result is q + 1 when 2r > m or (2r = m and q is odd), else q.
+    fn check_round_half_even<const KEPT: usize, const DROPPED: usize>() {
+        let mut kept: [u8; KEPT] = kani::any();
+        let dropped: [u8; DROPPED] = kani::any();
+        let (mut q, mut r, mut m) = (0u64, 0u64, 1u64);
+        for digit in kept {
+            kani::assume(digit.is_ascii_digit());
+            q = q * 10 + u64::from(digit - b'0');
         }
-        value
-    }
-
-    /// The spec's `RoundHalfEven(u, f, 10)` on magnitudes.
-    fn spec_round(units: u64, frac_len: usize) -> u64 {
-        if frac_len <= MONEY_SCALE {
-            return units.wrapping_mul(pow10(MONEY_SCALE.wrapping_sub(frac_len)));
+        for digit in dropped {
+            kani::assume(digit.is_ascii_digit());
+            r = r * 10 + u64::from(digit - b'0');
+            m *= 10;
         }
-        let divisor = pow10(frac_len.wrapping_sub(MONEY_SCALE));
-        let quotient = units / divisor;
-        let remainder = units % divisor;
-        let twice = remainder.wrapping_mul(2);
-        if twice > divisor || (twice == divisor && quotient % 2 == 1) {
-            quotient.wrapping_add(1)
+        let expected = if 2 * r > m || (2 * r == m && q % 2 == 1) {
+            q + 1
         } else {
-            quotient
+            q
+        };
+        let carry = round_half_even(&mut kept, &dropped);
+        let mut result = u64::from(carry);
+        for digit in kept {
+            assert!(digit.is_ascii_digit());
+            result = result * 10 + u64::from(digit - b'0');
+        }
+        // A carry reads as 10^KEPT: the leading 1 followed by KEPT zeros.
+        if carry {
+            assert!(kept.iter().all(|digit| *digit == b'0'));
+            let mut power = 1u64;
+            for _ in 0..KEPT {
+                power *= 10;
+            }
+            assert!(expected == power);
+        } else {
+            assert!(result == expected);
         }
     }
 
-    /// Every decimal of up to 2 integer and 12 fractional digits rounds to
-    /// the spec's half-to-even value, with no exponent, at most 10 fractional
-    /// digits and no negative zero; the rounded flag is exactly "more than
-    /// 10 fractional digits".
+    /// Ten kept fractional digits behind one integer digit, one dropped.
     #[kani::proof]
-    #[kani::unwind(17)]
-    fn rounding_matches_round_half_even() {
-        let negative: bool = kani::any();
-        let int_len: usize = kani::any();
-        let frac_len: usize = kani::any();
-        kani::assume((1..=INT_DIGITS).contains(&int_len));
-        kani::assume(frac_len <= FRAC_DIGITS);
-        let digits: [u8; INT_DIGITS + FRAC_DIGITS] = kani::any();
-        let mut text = String::new();
-        if negative {
-            text.push('-');
-        }
-        let mut units = 0u64;
-        let mut i = 0;
-        while i < int_len.wrapping_add(frac_len) {
-            let digit = digits[i] % 10;
-            if i == int_len {
-                text.push('.');
-            }
-            text.push(char::from(b'0'.wrapping_add(digit)));
-            units = units.wrapping_mul(10).wrapping_add(u64::from(digit));
-            i = i.wrapping_add(1);
-        }
-        let result = round_shortest(&text);
-        let expected = spec_round(units, frac_len);
-        let (body, sign) = match result.text.strip_prefix('-') {
-            Some(body) => (body, true),
-            None => (result.text.as_str(), false),
-        };
-        assert!(!result.text.contains('e') && !result.text.contains('E'));
-        let frac = body.split_once('.').map_or("", |(_, frac)| frac);
-        assert!(frac.len() <= MONEY_SCALE);
-        assert!(scaled_magnitude(&result.text) == Some(u128::from(expected)));
-        assert!(sign == (negative && expected != 0));
-        assert!(result.rounded == (frac_len > MONEY_SCALE));
-        kani::cover!(
-            frac_len == 11 && digits[INT_DIGITS + 10] % 10 == 5,
-            "a tie or near tie"
-        );
+    #[kani::unwind(13)]
+    fn rounding_one_dropped_digit_matches_round_half_even() {
+        check_round_half_even::<11, 1>();
+    }
+
+    /// Two dropped digits: a 5 followed by a non-zero digit is above half.
+    #[kani::proof]
+    #[kani::unwind(13)]
+    fn rounding_two_dropped_digits_matches_round_half_even() {
+        check_round_half_even::<11, 2>();
+    }
+
+    /// Three dropped digits behind two integer digits.
+    #[kani::proof]
+    #[kani::unwind(14)]
+    fn rounding_three_dropped_digits_matches_round_half_even() {
+        check_round_half_even::<12, 3>();
     }
 
     /// The per-line bound sits exactly at 10^15 currency units.

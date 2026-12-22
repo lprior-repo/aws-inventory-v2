@@ -169,7 +169,7 @@ fuzz targets in `fuzz/`.
 | Invariant | Rust checks |
 |---|---|
 | `OnlyTargetPeriod` | `projection::check_period`; `row_refusals_follow_the_spec_order`, `the_period_check_compares_the_start_month_only`; e2e `wrong_period` |
-| `ExactAmounts`, `RoundingBounded` | `convert::round_shortest`; Kani `rounding_matches_round_half_even`; proptests `every_finite_double_rounds_half_to_even_from_its_shortest_decimal`, `rounding_is_exact_on_generated_decimals`; fuzz `cost_decimal` |
+| `ExactAmounts`, `RoundingBounded` | `convert::round_shortest` and its digit core `convert::round_half_even`; Kani `rounding_{one,two,three}_dropped_digit(s)_matches_round_half_even`; proptests `every_finite_double_rounds_half_to_even_from_its_shortest_decimal`, `rounding_is_exact_on_generated_decimals`; fuzz `cost_decimal` |
 | `OnlyListedParts` | `manifest::plan_manifest`, `read_export`; e2e leftover part never read; fuzz `cost_manifest` |
 | `GlobalRowNumbers` | `read_part`; `rows_are_numbered_across_parts_in_manifest_order`, `identical_rows_in_two_parts_do_not_collide_with_global_row_numbers`; fuzz `cost_part` |
 | `*Conservation`, `CategoryPartition` | `report::build_report`, `fold::add_category`; proptest `every_bucket_family_conserves_the_lines_and_order_does_not_matter`; Kani `categories_partition_lines` |
@@ -177,7 +177,7 @@ fuzz targets in `fuzz/`.
 | `CandidatePartition` | `fold::count_verdicts`; Kani `verdicts_partition_lines`; proptest above; Postgres e2e |
 | `OneSnapshot` | `read_stored_keys` (one repeatable-read snapshot, distinct keys read once) |
 | `NoTruncation`, `ManifestRowCountAgrees` | `read_part` row bound, `report::validate_counts`; `more_rows_than_the_bound_are_refused_not_truncated` |
-| `OverflowUnreachable` | `convert::cost_to_decimal` line bound; Kani `bounded_buckets_never_overflow`, `line_bound_product_fits`, `line_bound_constant_is_ten_to_the_twenty_five` |
+| `OverflowUnreachable` | `convert::cost_to_decimal` line bound; Kani `bounded_sums_never_overflow`, `line_bound_product_fits`, `line_bound_constant_is_ten_to_the_twenty_five` |
 | `OutputOnlyWhenDone` | one `String` returned, written once by `main`; e2e checks empty stdout and exit 1 on refusal |
 | `AcceptanceExact` | each refusal reason in `every_export_fault_refuses_with_its_reason`; deterministic output checked byte for byte |
 
