@@ -47,6 +47,36 @@ use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use sha2::{Digest, Sha256};
 type FixtureResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Debug)]
+struct FixtureStepError {
+    step: &'static str,
+    source: Box<dyn std::error::Error>,
+}
+
+impl std::fmt::Display for FixtureStepError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.step, self.source)
+    }
+}
+
+impl std::error::Error for FixtureStepError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+fn fixture_step<T, E>(result: Result<T, E>, step: &'static str) -> FixtureResult<T>
+where
+    E: std::error::Error + 'static,
+{
+    result.map_err(|source| {
+        Box::new(FixtureStepError {
+            step,
+            source: Box::new(source),
+        }) as Box<dyn std::error::Error>
+    })
+}
+
 struct Fixtures {
     region: Region,
     instant: PriceInstant,
@@ -55,17 +85,20 @@ struct Fixtures {
 impl Fixtures {
     fn new() -> FixtureResult<Self> {
         Ok(Self {
-            region: Region::parse("us-east-1")?,
-            instant: PriceInstant::parse("2025-06-01T00:00:00Z")?,
+            region: fixture_step(Region::parse("us-east-1"), "parse fixture region")?,
+            instant: fixture_step(
+                PriceInstant::parse("2025-06-01T00:00:00Z"),
+                "parse fixture price instant",
+            )?,
         })
     }
 
     fn resource(&self, kind: &str) -> FixtureResult<ResourceKey> {
         Ok(ResourceKey {
-            account: AccountId::parse("123456789012")?,
+            account: fixture_step(AccountId::parse("123456789012"), "parse fixture account ID")?,
             region: self.region.clone(),
-            kind: Kind::parse(kind)?,
-            id: ResourceId::parse("net-prod")?,
+            kind: fixture_step(Kind::parse(kind), "parse fixture resource kind")?,
+            id: fixture_step(ResourceId::parse("net-prod"), "parse fixture resource ID")?,
         })
     }
 
@@ -86,17 +119,17 @@ impl Fixtures {
             "EP-SKU": {"EP-SKU.T1": {"sku": "EP-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"EP-SKU.T1.SharedRate": {"rateCode": "EP-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.010"}}}}},
             "LB-SKU": {"LB-SKU.T1": {"sku": "LB-SKU", "offerTermCode": "T1", "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {}, "priceDimensions": {"LB-SKU.T1.SharedRate": {"rateCode": "LB-SKU.T1.SharedRate", "description": "fixed hourly component", "unit": "Hrs", "beginRange": "0", "endRange": "Inf", "appliesTo": [], "pricePerUnit": {"USD": "0.025"}}}}}
         });
-        let offers = serde_json::to_vec(&serde_json::json!({
+        let offers = fixture_step(serde_json::to_vec(&serde_json::json!({
             "formatVersion": "v1.0",
             "publicationDate": "2026-03-01T00:00:00Z",
             "products": products,
             "terms": {"OnDemand": terms}
-        }))?;
-        Ok(ingest_offer_file(
+        })), "encode fixture price index")?;
+        Ok(fixture_step(ingest_offer_file(
             inventory_fleet_core::Partition::Aws,
             self.region.clone(),
             &offers,
-        )?)
+        ), "ingest fixture price index")?)
     }
 }
 
@@ -117,7 +150,7 @@ fn ensure_eq<T: std::fmt::Debug + PartialEq>(
 }
 
 fn hours(value: &str) -> FixtureResult<DecimalScaled> {
-    Ok(DecimalScaled::parse(value)?)
+    fixture_step(DecimalScaled::parse(value), "parse fixture quantity")
 }
 
 const HOUR_SCALE: i128 = 10_000_000_000;
@@ -207,9 +240,10 @@ const ROUTE_TABLE_KIND: &str = "AWS::EC2::RouteTable";
 const NETWORK_EVIDENCE_SOURCE: &[u8] = b"ec2://network-observation";
 
 fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn std::error::Error>> {
-    Ok(RuntimeCatalog::from_bytes(include_bytes!(
-        "../../../catalog/aws-api.catalog"
-    ))?)
+    fixture_step(
+        RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog")),
+        "load fixture API catalog",
+    )
 }
 
 fn with_nat_inventory<T>(
@@ -221,19 +255,21 @@ fn with_nat_inventory<T>(
     assess: impl FnOnce(&CompleteInventory<'_>) -> Result<T, Box<dyn std::error::Error>>,
 ) -> Result<T, Box<dyn std::error::Error>> {
     let nat = input.networking.resource;
-    let mut route_table = fixtures.resource(ROUTE_TABLE_KIND)?;
-    route_table.id = ResourceId::parse("rtb-network-fixture")?;
-    let nat_observation = empty_observation(nat.clone())?;
-    let route_observation =
-        route_table_observation(&route_table, nat.id.as_str(), route_to_nat, catalog)?;
+    let mut route_table = fixture_step(fixtures.resource(ROUTE_TABLE_KIND), "build route-table fixture resource")?;
+    route_table.id = fixture_step(ResourceId::parse("rtb-network-fixture"), "parse route-table fixture ID")?;
+    let nat_observation = fixture_step(empty_observation(nat.clone()), "encode NAT fixture observation")?;
+    let route_observation = fixture_step(
+        route_table_observation(&route_table, nat.id.as_str(), route_to_nat, catalog),
+        "encode route-table fixture observation",
+    )?;
     let observations = [nat_observation, route_observation];
     let mut entries = observations
         .iter()
         .map(|observation| EndpointEvidence::new(observation, &[]))
         .collect::<Vec<_>>();
     entries.sort_unstable_by_key(EndpointEvidence::endpoint);
-    let nat_scope = scope_key("DescribeNatGateways")?;
-    let route_scope = scope_key("DescribeRouteTables")?;
+    let nat_scope = fixture_step(scope_key("DescribeNatGateways"), "encode NAT scope key")?;
+    let route_scope = fixture_step(scope_key("DescribeRouteTables"), "encode route-table scope key")?;
     let scopes = [nat_scope.as_slice(), route_scope.as_slice()];
     let sweep_outcome = SweepOutcome {
         sweep_id: "network-inventory",
@@ -261,7 +297,7 @@ fn with_nat_inventory<T>(
             .ok_or("network inventory member missing from census")?;
         retirement_members.push(ResourceScope {
             scope,
-            resource: u32::try_from(position)?,
+            resource: fixture_step(u32::try_from(position), "index network inventory member")?,
             last_seen: 1,
             evidence: SweepEvidence {
                 observed_sweep: "network-inventory",
@@ -273,35 +309,35 @@ fn with_nat_inventory<T>(
         });
     }
     let authority = AuthoritySnapshot {
-        resource_count: u32::try_from(entries.len())?,
+        resource_count: fixture_step(u32::try_from(entries.len()), "count network inventory resources")?,
         scopes: authority_scopes,
         parent_links: Vec::new(),
         retirement_members,
     };
     let operations = ["DescribeNatGateways", "DescribeRouteTables"];
-    let identity = SweepIdentity::new(SweepIdentityInput {
+    let identity = fixture_step(SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
-        accounts: vec![AccountId::parse("123456789012")?],
-        regions: vec![Region::parse(REGION)?],
-        services: vec![ServiceId::parse("ec2")?],
+        accounts: vec![fixture_step(AccountId::parse("123456789012"), "parse inventory sweep account")?],
+        regions: vec![fixture_step(Region::parse(REGION), "parse inventory sweep region")?],
+        services: vec![fixture_step(ServiceId::parse("ec2"), "parse inventory sweep service")?],
         operations: operations
             .iter()
-            .map(|operation| OperationId::parse(operation))
+            .map(|operation| fixture_step(OperationId::parse(operation), "parse inventory sweep operation"))
             .collect::<Result<Vec<_>, _>>()?,
         mode: SweepMode::Full,
-        started_at: EpochMillis::new(0)?,
-        finished_at: EpochMillis::new(1)?,
+        started_at: fixture_step(EpochMillis::new(0), "build sweep start time")?,
+        finished_at: fixture_step(EpochMillis::new(1), "build sweep finish time")?,
         completion: SweepCompletion::Complete,
-        sweep_id: ResourceId::parse("network-inventory")?,
-    })?;
-    let coverage = operations
+        sweep_id: fixture_step(ResourceId::parse("network-inventory"), "parse fixture sweep ID")?,
+    }), "build inventory sweep identity")?;
+    let coverage = fixture_step(operations
         .iter()
         .map(|operation| {
             Ok(ScopeCoverage::new(
-                AccountId::parse("123456789012")?,
-                Region::parse(REGION)?,
-                ServiceId::parse("ec2")?,
-                OperationId::parse(operation)?,
+                fixture_step(AccountId::parse("123456789012"), "parse inventory coverage account")?,
+                fixture_step(Region::parse(REGION), "parse inventory coverage region")?,
+                fixture_step(ServiceId::parse("ec2"), "parse inventory coverage service")?,
+                fixture_step(OperationId::parse(operation), "parse inventory coverage operation")?,
                 if *operation == "DescribeRouteTables" {
                     route_outcome
                 } else {
@@ -309,13 +345,18 @@ fn with_nat_inventory<T>(
                 },
             ))
         })
-        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-    let sweep = SweepSnapshot::new(identity, coverage)?;
-    let snapshot =
-        network_inventory_snapshot(&entries, &authority, &sweep, catalog.source_digest())?;
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>(), "build inventory scope coverage")?;
+    let sweep = fixture_step(SweepSnapshot::new(identity, coverage), "build inventory sweep snapshot")?;
+    let snapshot = fixture_step(
+        network_inventory_snapshot(&entries, &authority, &sweep, catalog.source_digest()),
+        "encode network inventory snapshot",
+    )?;
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, catalog);
-    let inventory = CompleteInventory::open(&expected, catalog, &snapshot, &entries)?;
-    assess(&inventory)
+    let inventory = fixture_step(
+        CompleteInventory::open(&expected, catalog, &snapshot, &entries),
+        "open complete network inventory",
+    )?;
+    fixture_step(assess(&inventory), "run network inventory assessment callback")
 }
 
 fn inventory_nat_decision(
@@ -333,8 +374,14 @@ fn inventory_nat_decision(
         route_to_nat,
         route_outcome,
         |inventory| {
-            let direct = assess_deployed_with_inventory(index, catalog, inventory, input)?;
-            let decisions = assess_batch_with_inventory(index, catalog, inventory, &[input])?;
+            let direct = fixture_step(
+                assess_deployed_with_inventory(index, catalog, inventory, input),
+                "resolve inventory-backed NAT price lookup",
+            )?;
+            let decisions = fixture_step(
+                assess_batch_with_inventory(index, catalog, inventory, &[input]),
+                "price NAT in inventory batch lookup",
+            )?;
             if direct == Decision::NoMatch {
                 ensure(
                     decisions.is_empty(),
@@ -357,15 +404,14 @@ fn inventory_nat_decision(
 }
 
 fn empty_observation(resource: ResourceKey) -> Result<Observation, Box<dyn std::error::Error>> {
-    let mut builder = RecordBuilder::new(4096, 16, 4)?;
-    builder.begin_map(None)?;
-    builder.end()?;
-    Ok(Observation::new(
-        resource,
-        builder.finish()?,
-        &Exclusions::none(),
-        None,
-    )?)
+    let mut builder = fixture_step(RecordBuilder::new(4096, 16, 4), "allocate empty observation record")?;
+    fixture_step(builder.begin_map(None), "begin empty observation record")?;
+    fixture_step(builder.end(), "finish empty observation record")?;
+    let record = fixture_step(builder.finish(), "encode empty observation record")?;
+    fixture_step(
+        Observation::new(resource, record, &Exclusions::none(), None),
+        "build empty resource observation",
+    )
 }
 
 fn route_table_observation(
@@ -375,55 +421,56 @@ fn route_table_observation(
     catalog: &RuntimeCatalog<'_>,
 ) -> Result<Observation, Box<dyn std::error::Error>> {
     let field = |name: &str| -> Result<FieldId, Box<dyn std::error::Error>> {
-        catalog
-            .catalog()
-            .field_id(name)?
+        fixture_step(catalog.catalog().field_id(name), "resolve route-table fixture field")?
             .ok_or_else(|| format!("catalog field absent: {name}").into())
     };
-    let mut builder = RecordBuilder::new(16_384, 64, 8)?;
-    builder.begin_map(None)?;
-    builder.scalar(
+    let mut builder = fixture_step(RecordBuilder::new(16_384, 64, 8), "allocate route-table observation record")?;
+    fixture_step(builder.begin_map(None), "begin route-table observation record")?;
+    fixture_step(builder.scalar(
         Some(KeyRef::Field(field("RouteTableId")?)),
         ValueRef::Text(resource.id.as_str()),
-    )?;
-    builder.scalar(
+    ), "encode route-table ID")?;
+    fixture_step(builder.scalar(
         Some(KeyRef::Field(field("VpcId")?)),
         ValueRef::Text("vpc-network-fixture"),
-    )?;
-    builder.begin_list(Some(KeyRef::Field(field("Routes")?)))?;
+    ), "encode route-table VPC ID")?;
+    fixture_step(builder.begin_list(Some(KeyRef::Field(field("Routes")?))), "begin route-table routes")?;
     if route_to_nat {
-        builder.begin_map(None)?;
-        builder.scalar(
+        fixture_step(builder.begin_map(None), "begin NAT route entry")?;
+        fixture_step(builder.scalar(
             Some(KeyRef::Field(field("DestinationCidrBlock")?)),
             ValueRef::Text("0.0.0.0/0"),
-        )?;
-        builder.scalar(
+        ), "encode NAT route destination")?;
+        fixture_step(builder.scalar(
             Some(KeyRef::Field(field("NatGatewayId")?)),
             ValueRef::Text(nat_id),
-        )?;
-        builder.end()?;
+        ), "encode NAT route target")?;
+        fixture_step(builder.end(), "finish NAT route entry")?;
     }
-    builder.end()?;
-    builder.end()?;
-    Ok(Observation::new(
-        resource.clone(),
-        builder.finish()?,
-        &Exclusions::none(),
-        None,
-    )?)
+    fixture_step(builder.end(), "finish route-table route list")?;
+    fixture_step(builder.end(), "finish route-table record")?;
+    let record = fixture_step(builder.finish(), "encode route-table record")?;
+    fixture_step(
+        Observation::new(resource.clone(), record, &Exclusions::none(), None),
+        "build route-table resource observation",
+    )
 }
 
 fn scope_key(operation: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let scope = ScopeKey::new(
-        AccountId::parse("123456789012")?,
-        Region::parse(REGION)?,
-        ServiceId::parse("ec2")?,
-        OperationId::parse(operation)?,
-        None,
+    let scope = fixture_step(
+        ScopeKey::new(
+            fixture_step(AccountId::parse("123456789012"), "parse fixture scope account")?,
+            fixture_step(Region::parse(REGION), "parse fixture scope region")?,
+            fixture_step(ServiceId::parse("ec2"), "parse fixture scope service")?,
+            fixture_step(OperationId::parse(operation), "parse fixture scope operation")?,
+            None,
+        ),
+        "build fixture scope key",
     )?;
-    Ok(inventory_core::inventory::page_charge::encode_scope_key(
-        &scope,
-    )?)
+    fixture_step(
+        inventory_core::inventory::page_charge::encode_scope_key(&scope),
+        "encode fixture scope key",
+    )
 }
 
 fn network_inventory_snapshot(
@@ -433,20 +480,24 @@ fn network_inventory_snapshot(
     digest: &[u8; 32],
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut records = Vec::new();
-    EndpointEvidenceSet::encode_records(
+    fixture_step(EndpointEvidenceSet::encode_records(
         entries,
         RecordOutcome::Complete,
         &mut minicbor::Encoder::new(&mut records),
-    )?;
-    let authority_bytes = authority.encode()?;
-    let sweep_bytes = sweep.to_bytes()?;
-    let edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
+    ), "encode network inventory endpoint records")?;
+    let authority_bytes = fixture_step(authority.encode(), "encode network inventory authority")?;
+    let sweep_bytes = fixture_step(sweep.to_bytes(), "encode network inventory sweep")?;
+    let edges = fixture_step(ReferenceSection::new(Vec::new()), "build network inventory reference section")?;
+    let edges = fixture_step(edges.encode_to_vec(), "encode network inventory reference section")?;
     let mut identity = Vec::new();
-    minicbor::Encoder::new(&mut identity)
-        .array(3)?
-        .u8(1)?
-        .u8(0)?
-        .bytes(digest)?;
+    fixture_step(
+        minicbor::Encoder::new(&mut identity)
+            .array(3)
+            .and_then(|encoder| encoder.u8(1))
+            .and_then(|encoder| encoder.u8(0))
+            .and_then(|encoder| encoder.bytes(digest)),
+        "encode network inventory identity",
+    )?;
     let payloads = [
         identity,
         sweep_bytes,
@@ -471,8 +522,8 @@ fn network_inventory_snapshot(
         0,
         0,
         0,
-        u32::try_from(authority.scopes.len())?,
-        u32::try_from(entries.len())?,
+        fixture_step(u32::try_from(authority.scopes.len()), "count inventory authority scopes")?,
+        fixture_step(u32::try_from(entries.len()), "count inventory endpoint records")?,
     ];
     let mut directory_length = 4096_u64;
     for _ in 0..8 {
@@ -485,23 +536,24 @@ fn network_inventory_snapshot(
                 codec: SectionCodec::Cbor,
                 count,
                 offset,
-                length: u64::try_from(payload.len())?,
+                length: fixture_step(u64::try_from(payload.len()), "measure network snapshot section")?,
                 digest: Sha256::digest(payload).into(),
             });
-            offset = offset
-                .checked_add(u64::try_from(payload.len())?)
-                .ok_or("snapshot size overflow")?;
+            offset = fixture_step(
+                offset.checked_add(fixture_step(u64::try_from(payload.len()), "measure network snapshot section")?),
+                "advance network snapshot section offset",
+            )?;
         }
-        let directory = SectionDirectory::build(0x7f, frames, offset)?;
-        let header = directory.encode()?;
-        if u64::try_from(header.len())? == directory_length {
+        let directory = fixture_step(SectionDirectory::build(0x7f, frames, offset), "build network snapshot directory")?;
+        let header = fixture_step(directory.encode(), "encode network snapshot directory")?;
+        if fixture_step(u64::try_from(header.len()), "measure network snapshot directory")? == directory_length {
             let mut file = header;
             for payload in payloads {
                 file.extend_from_slice(&payload);
             }
             return Ok(file);
         }
-        directory_length = u64::try_from(header.len())?;
+        directory_length = fixture_step(u64::try_from(header.len()), "measure network snapshot directory")?;
     }
     Err("network inventory directory did not converge".into())
 }
@@ -512,7 +564,7 @@ fn report_view<'a>(
     observed_at_ms: u64,
 ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
     let mut coverage = Vec::new();
-    coverage.try_reserve_exact(keys.len())?;
+    fixture_step(coverage.try_reserve_exact(keys.len()), "reserve network report resource coverage")?;
     for key in keys {
         coverage.push(ResourceCoverageEvidence::new(
             key,
@@ -526,7 +578,7 @@ fn report_view<'a>(
         .map(|key| (key, NETWORK_EVIDENCE_SOURCE))
         .collect();
     let mut bindings = Vec::new();
-    bindings.try_reserve_exact(findings.len())?;
+    fixture_step(bindings.try_reserve_exact(findings.len()), "reserve network report finding bindings")?;
     for finding in findings {
         let resource_kind = if finding.rule_id()
             == stable_id(CheckId::UnassociatedElasticIp).as_bytes()
@@ -547,14 +599,14 @@ fn report_view<'a>(
         bindings.push(FindingResourceBinding::new(finding, resource));
     }
     let mut builder = ViewBuilder::new();
-    builder.add_section_with_finding_resources(
+    fixture_step(builder.add_section_with_finding_resources(
         SectionInput {
             id: "network",
             status: SectionStatus::Complete,
             findings,
             eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(keys.len())?,
-                observed: u32::try_from(keys.len())?,
+                eligible: fixture_step(u32::try_from(keys.len()), "count eligible network report resources")?,
+                observed: fixture_step(u32::try_from(keys.len()), "count observed network report resources")?,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -568,7 +620,7 @@ fn report_view<'a>(
             observed_at_ms,
         },
         &bindings,
-    )?;
+    ), "add network report section and findings")?;
     Ok(builder.finish())
 }
 
@@ -579,18 +631,18 @@ fn network_finding(
     amount: i128,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
     let scope = format!("aws/{}", key.account.as_str());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+    let envelope = fixture_step(Envelope::new(
+        fixture_step(EvidenceContext::known(Eligibility::Eligible, scope.as_bytes()), "build network finding eligibility context")?,
         CoverageClass::Fresh,
         ReasonCode::None,
         observed_at_ms,
         1000,
         AmountBasis::Gross {
-            usd_micros: u64::try_from(amount / 10_000)?,
+            usd_micros: fixture_step(u64::try_from(amount / 10_000), "convert network finding amount")?,
         },
-    )?;
+    ), "build network finding envelope")?;
     let rule = stable_id(check);
-    Ok(Finding::new(
+    fixture_step(Finding::new(
         rule.as_bytes(),
         b"1",
         key.id.as_str().as_bytes(),
@@ -598,7 +650,7 @@ fn network_finding(
         EvidenceReference::from_bytes(*key.digest().as_bytes()),
         observed_at_ms,
         envelope,
-    )?)
+    ), "build network finding")
 }
 
 fn hygiene(check: CheckId) -> Evidence {
@@ -687,17 +739,17 @@ fn subject_of(decision: &Decision) -> Option<u64> {
 
 #[test]
 fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
+    let fixtures = fixture_step(Fixtures::new(), "create real-caller fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest real-caller price index")?;
     let specs = all_specs();
 
-    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
+    let eip_resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build real-caller EIP resource")?;
     let eip_resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse real-caller EIP hours")?,
         shared_address: None,
     }];
-    let eip = assess_deployed(
+    let eip = fixture_step(assess_deployed(
         &index,
         deployed(
             CheckId::UnassociatedElasticIp,
@@ -708,7 +760,7 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
             &specs,
             fixtures.instant(),
         ),
-    )?;
+    ), "price real-caller EIP decision")?;
     ensure_eq(eip.savings(), Some(50_000_000), "EIP savings")?;
     let Decision::Priced {
         evidence: eip_evidence,
@@ -737,10 +789,11 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         "EIP price provenance",
     )?;
 
-    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let mut nat_resource = fixture_step(fixtures.resource("AWS::EC2::NatGateway"), "build real-caller NAT resource")?;
+    nat_resource.id = fixture_step(ResourceId::parse("nat-prod"), "parse real-caller NAT resource ID")?;
     let nat_resources = [NetworkingResource {
         component: NetworkingComponent::NatGateway,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse real-caller NAT hours")?,
         shared_address: None,
     }];
     let nat_subject = stable_resource_subject_id(&nat_resource);
@@ -753,7 +806,7 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         &specs,
         fixtures.instant(),
     );
-    let direct_nat = assess_deployed(&index, nat_input)?;
+    let direct_nat = fixture_step(assess_deployed(&index, nat_input), "assess direct NAT real-caller decision")?;
     ensure_eq(
         direct_nat,
         Decision::Unknown {
@@ -763,14 +816,14 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         "caller-supplied zero route count is not inventory evidence",
     )?;
     ensure_eq(direct_nat.savings(), None, "unbound NAT has no savings")?;
-    let nat = inventory_nat_decision(
+    let nat = fixture_step(inventory_nat_decision(
         &fixtures,
         &index,
-        &catalog()?,
+        &fixture_step(catalog(), "load real-caller NAT catalog")?,
         nat_input,
         false,
         ScopeOutcome::Complete,
-    )?;
+    ), "assess real-caller NAT with complete route inventory")?;
     ensure_eq(
         nat.savings(),
         Some(450_000_000),
@@ -787,8 +840,8 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         "valid route-free NAT joins its deployed price evidence",
     )?;
 
-    let mut other_resource = fixtures.resource("AWS::EC2::NatGateway")?;
-    other_resource.id = ResourceId::parse("nat-other")?;
+    let mut other_resource = fixture_step(fixtures.resource("AWS::EC2::NatGateway"), "build mismatched NAT resource")?;
+    other_resource.id = fixture_step(ResourceId::parse("nat-other"), "parse mismatched NAT resource ID")?;
     let mismatched_networking = DeployedNetwork {
         subject_resource: &other_resource,
         evidence: identity(nat_input.evidence, &other_resource),
@@ -801,7 +854,10 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         ..nat_input
     };
     let mismatched_resource = mismatched_networking;
-    let mismatch_decision = assess_deployed(&index, mismatched_resource)?;
+    let mismatch_decision = fixture_step(
+        assess_deployed(&index, mismatched_resource),
+        "resolve mismatched NAT price input",
+    )?;
     ensure_eq(
         mismatch_decision,
         Decision::Unknown {
@@ -822,7 +878,10 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         },
         ..nat_input
     };
-    let missing_nat_decision = assess_deployed(&index, missing_nat_routes)?;
+    let missing_nat_decision = fixture_step(
+        assess_deployed(&index, missing_nat_routes),
+        "resolve missing-route NAT price input",
+    )?;
     ensure_eq(
         missing_nat_decision.savings(),
         None,
@@ -837,7 +896,10 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         "missing NAT route evidence is not zero routes",
     )?;
     ensure_eq(
-        assess_deployed(&index, nat_input)?,
+        fixture_step(
+            assess_deployed(&index, nat_input),
+            "resolve unbound NAT price input",
+        )?,
         Decision::Unknown {
             check: CheckId::NatWithoutRouteReferences,
             reason: UnknownReason::MissingDependencyScope,
@@ -852,7 +914,10 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         },
         ..nat_input
     };
-    let active_nat_decision = assess_deployed(&index, active_nat)?;
+    let active_nat_decision = fixture_step(
+        assess_deployed(&index, active_nat),
+        "resolve active NAT price input",
+    )?;
     ensure_eq(
         active_nat_decision,
         Decision::NoMatch,
@@ -863,6 +928,23 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         None,
         "active NAT has no savings",
     )?;
+    let active_nat_missing_scope = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            route_references: None,
+            dependency_scope: None,
+            ..nat_input.evidence
+        },
+        ..nat_input
+    };
+    ensure_eq(
+        fixture_step(
+            assess_deployed(&index, active_nat_missing_scope),
+            "resolve active NAT with missing dependency scope",
+        )?,
+        Decision::NoMatch,
+        "active NAT counterexample precedes missing dependency scope",
+    )?;
     ensure(
         matches!(
             assess_batch(&index, &[nat_input, active_nat]),
@@ -870,15 +952,14 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         ),
         "active NAT conflicting with the valid row rejects the whole batch",
     )?;
-
-    let referenced_nat = inventory_nat_decision(
+    let referenced_nat = fixture_step(inventory_nat_decision(
         &fixtures,
         &index,
-        &catalog()?,
+        &fixture_step(catalog(), "load referenced-NAT inventory catalog")?,
         nat_input,
         true,
         ScopeOutcome::Complete,
-    )?;
+    ), "resolve NAT with a route reference")?;
     ensure_eq(
         referenced_nat,
         Decision::NoMatch,
@@ -897,30 +978,51 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         ..nat_input
     };
     ensure_eq(
-        inventory_nat_decision(
+        fixture_step(inventory_nat_decision(
             &fixtures,
             &index,
-            &catalog()?,
+            &fixture_step(catalog(), "load active-NAT inventory catalog")?,
             active_nat_with_inventory,
             false,
             ScopeOutcome::Complete,
-        )?,
+        ), "resolve active NAT through complete inventory")?,
         Decision::NoMatch,
         "inventory consumer rejects an active NAT counterexample",
     )?;
-    let incomplete_nat = inventory_nat_decision(
+    let incomplete_nat = fixture_step(inventory_nat_decision(
         &fixtures,
         &index,
-        &catalog()?,
+        &fixture_step(catalog(), "load incomplete-NAT inventory catalog")?,
         nat_input,
         false,
         ScopeOutcome::Partial,
+    ), "resolve NAT through partial route inventory")?;
+    let active_incomplete_nat = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            route_references: None,
+            dependency_scope: Some(DependencyScope::Partial),
+            ..nat_input.evidence
+        },
+        ..nat_input
+    };
+    ensure_eq(
+        fixture_step(inventory_nat_decision(
+            &fixtures,
+            &index,
+            &fixture_step(catalog(), "load active incomplete-NAT inventory catalog")?,
+            active_incomplete_nat,
+            false,
+            ScopeOutcome::Partial,
+        ), "resolve active NAT through partial route inventory")?,
+        Decision::NoMatch,
+        "active NAT counterexample remains decisive with incomplete route scope",
     )?;
     ensure_eq(
         incomplete_nat,
         Decision::Unknown {
             check: CheckId::NatWithoutRouteReferences,
-            reason: UnknownReason::MissingDependencyScope,
+            reason: UnknownReason::IncompleteDependencyScope,
         },
         "partial route-table enumeration cannot assert zero routes",
     )?;
@@ -952,19 +1054,19 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
 
 #[test]
 fn real_caller_preserves_an_explicit_unpriced_reason() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
-    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let fixtures = fixture_step(Fixtures::new(), "create explicit-unpriced fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest explicit-unpriced price index")?;
+    let resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build explicit-unpriced EIP resource")?;
     let resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse explicit-unpriced EIP hours")?,
         shared_address: None,
     }];
     let mut specs = all_specs();
     let eip_spec = specs.first_mut().ok_or("EIP rate fixture is absent")?;
     eip_spec.sku = "MISSING-EIP-SKU";
     eip_spec.dimension_code = "MISSING-EIP-RATE";
-    let decision = assess_deployed(
+    let decision = fixture_step(assess_deployed(
         &index,
         deployed(
             CheckId::UnassociatedElasticIp,
@@ -975,7 +1077,7 @@ fn real_caller_preserves_an_explicit_unpriced_reason() -> FixtureResult<()> {
             &specs,
             fixtures.instant(),
         ),
-    )?;
+    ), "resolve explicit-unpriced EIP price lookup")?;
     ensure_eq(decision.savings(), None, "unpriced savings")?;
     ensure(!decision.cleanup_guidance_allowed(), "unpriced guidance")?;
     let Decision::NotAssessed { evidence, reason } = decision else {
@@ -1039,6 +1141,67 @@ fn missing_evidence_and_active_counterexamples_fail_closed() -> FixtureResult<()
         classify(check, partial_scope, price).savings(),
         None,
         "partial scope has no savings",
+    )?;
+    let active_partial_nat = Evidence {
+        dependency_scope: Some(DependencyScope::Partial),
+        active_counterexample: Some(true),
+        ..hygiene(CheckId::NatWithoutRouteReferences)
+    };
+    ensure_eq(
+        classify(
+            CheckId::NatWithoutRouteReferences,
+            active_partial_nat,
+            priced(
+                CheckId::NatWithoutRouteReferences,
+                policy_for(CheckId::NatWithoutRouteReferences).threshold,
+            ),
+        ),
+        Decision::NoMatch,
+        "active NAT counterexample defeats incomplete route scope",
+    )?;
+    ensure_eq(
+        classify(
+            CheckId::NatWithoutRouteReferences,
+            Evidence {
+                dependency_scope: None,
+                active_counterexample: Some(true),
+                ..hygiene(CheckId::NatWithoutRouteReferences)
+            },
+            PriceEvidence::Missing,
+        ),
+        Decision::NoMatch,
+        "active NAT counterexample precedes missing dependency scope",
+    )?;
+    ensure_eq(
+        classify(
+            CheckId::NatWithoutRouteReferences,
+            Evidence {
+                dependency_scope: None,
+                active_counterexample: Some(false),
+                ..hygiene(CheckId::NatWithoutRouteReferences)
+            },
+            PriceEvidence::Missing,
+        ),
+        Decision::Unknown {
+            check: CheckId::NatWithoutRouteReferences,
+            reason: UnknownReason::MissingDependencyScope,
+        },
+        "no active NAT counterexample leaves missing dependency scope unknown",
+    )?;
+    ensure_eq(
+        classify(
+            CheckId::NatWithoutRouteReferences,
+            Evidence {
+                dependency_scope: Some(DependencyScope::Partial),
+                ..hygiene(CheckId::NatWithoutRouteReferences)
+            },
+            PriceEvidence::Missing,
+        ),
+        Decision::Unknown {
+            check: CheckId::NatWithoutRouteReferences,
+            reason: UnknownReason::IncompleteDependencyScope,
+        },
+        "missing active evidence leaves incomplete NAT scope unknown",
     )?;
     let missing_active = Evidence {
         active_counterexample: None,
@@ -1109,9 +1272,7 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     ] {
         let threshold = policy_for(check).threshold;
         let evidence = hygiene(check);
-        let below_threshold = threshold
-            .checked_sub(1)
-            .ok_or("policy threshold cannot be decremented")?;
+        let below_threshold = fixture_step(threshold.checked_sub(1), "build below-threshold amount")?;
         ensure_eq(
             classify(check, evidence, priced(check, below_threshold)).savings(),
             Some(0),
@@ -1122,9 +1283,7 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
             Some(threshold),
             "exact threshold matches",
         )?;
-        let above_threshold = threshold
-            .checked_add(1)
-            .ok_or("policy threshold cannot be incremented")?;
+        let above_threshold = fixture_step(threshold.checked_add(1), "build above-threshold amount")?;
         ensure_eq(
             classify(check, evidence, priced(check, above_threshold)).savings(),
             Some(above_threshold),
@@ -1132,12 +1291,12 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         )?;
     }
 
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
-    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let fixtures = fixture_step(Fixtures::new(), "create mismatch and duplicate fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest mismatch and duplicate price index")?;
+    let resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build primary mismatch EIP resource")?;
     let resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse mismatch EIP hours")?,
         shared_address: None,
     }];
     let specs = all_specs();
@@ -1150,14 +1309,17 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         &specs,
         fixtures.instant(),
     );
-    let mut other_resource = fixtures.resource("AWS::EC2::EIP")?;
-    other_resource.id = ResourceId::parse("net-other")?;
+    let mut other_resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build conflicting EIP resource")?;
+    other_resource.id = fixture_step(ResourceId::parse("net-other"), "parse conflicting EIP ID")?;
     let mismatched_resource = DeployedNetwork {
         subject_resource: &other_resource,
         networking: networking_evidence(&other_resource, &resources, &specs, fixtures.instant()),
         ..input
     };
-    let mismatch_decision = assess_deployed(&index, mismatched_resource)?;
+    let mismatch_decision = fixture_step(
+        assess_deployed(&index, mismatched_resource),
+        "resolve mismatched EIP price input",
+    )?;
     ensure_eq(
         mismatch_decision,
         Decision::Unknown {
@@ -1171,12 +1333,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         None,
         "resource mismatch has no savings",
     )?;
-    let duplicate = assess_batch(&index, &[input, input])?;
+    let duplicate = fixture_step(assess_batch(&index, &[input, input]), "price duplicate EIP batch")?;
     ensure_eq(duplicate.len(), 1, "exact duplicate deduplication")?;
 
-    let conflicting_quantity = HOUR_SCALE
-        .checked_mul(2)
-        .ok_or("fixture quantity overflow")?;
+    let conflicting_quantity = fixture_step(HOUR_SCALE.checked_mul(2), "build conflicting EIP quantity")?;
     let conflicting_evidence = Evidence {
         quantity: Some(conflicting_quantity),
         ..hygiene(CheckId::UnassociatedElasticIp)
@@ -1198,14 +1358,14 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         "conflicting duplicate evidence fails the whole batch",
     )?;
 
-    let mut later_resource = fixtures.resource("AWS::EC2::EIP")?;
-    later_resource.id = ResourceId::parse("net-later")?;
+    let mut later_resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build later EIP resource")?;
+    later_resource.id = fixture_step(ResourceId::parse("net-later"), "parse later EIP ID")?;
     let later_subject = stable_resource_subject_id(&later_resource);
     let mismatched_subject = DeployedNetwork {
         subject_id: stable_resource_subject_id(&resource) ^ 1,
         ..input
     };
-    let subject_mismatch = assess_deployed(&index, mismatched_subject)?;
+    let subject_mismatch = fixture_step(assess_deployed(&index, mismatched_subject), "resolve mismatched EIP caller subject")?;
     ensure_eq(
         subject_mismatch.savings(),
         None,
@@ -1225,8 +1385,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
             fixtures.instant(),
         )
     };
-    let mismatched_subject_decision =
-        assess_deployed(&index, mismatched_subject_for_later_resource)?;
+    let mismatched_subject_decision = fixture_step(
+        assess_deployed(&index, mismatched_subject_for_later_resource),
+        "resolve cross-resource EIP caller subject",
+    )?;
     ensure_eq(
         mismatched_subject_decision,
         Decision::Unknown {
@@ -1244,7 +1406,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         evidence: identity(input.evidence, &later_resource),
         ..input
     };
-    let identity_mismatch = assess_deployed(&index, mismatched_resource_identity)?;
+    let identity_mismatch = fixture_step(
+        assess_deployed(&index, mismatched_resource_identity),
+        "resolve mismatched resource identity price input",
+    )?;
     ensure_eq(
         identity_mismatch,
         Decision::Unknown {
@@ -1260,7 +1425,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         },
         ..input
     };
-    let evidence_mismatch = assess_deployed(&index, mismatched_evidence)?;
+    let evidence_mismatch = fixture_step(
+        assess_deployed(&index, mismatched_evidence),
+        "resolve missing resource identity price input",
+    )?;
     ensure_eq(
         evidence_mismatch,
         Decision::Unknown {
@@ -1291,8 +1459,8 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         &specs,
         fixtures.instant(),
     );
-    let forward = assess_batch(&index, &[input, later])?;
-    let reverse = assess_batch(&index, &[later, input])?;
+    let forward = fixture_step(assess_batch(&index, &[input, later]), "price forward EIP batch order")?;
+    let reverse = fixture_step(assess_batch(&index, &[later, input]), "price reverse EIP batch order")?;
     ensure_eq(&forward, &reverse, "batch reordering")?;
     ensure_eq(forward.len(), 2, "exactly two batch results were expected")?;
     let (first, second) = forward
@@ -1322,13 +1490,13 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
 
 #[test]
 fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
+    let fixtures = fixture_step(Fixtures::new(), "create EIP report publication fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest EIP report price index")?;
     let specs = all_specs();
-    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build EIP report resource")?;
     let resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse EIP report hours")?,
         shared_address: None,
     }];
     let input = deployed(
@@ -1340,21 +1508,21 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         &specs,
         fixtures.instant(),
     );
-    let observed_at = u64::try_from(INTERVAL.end_ms)?;
-    let finding = network_finding(
+    let observed_at = fixture_step(u64::try_from(INTERVAL.end_ms), "convert EIP report observation time")?;
+    let finding = fixture_step(network_finding(
         &resource,
         CheckId::UnassociatedElasticIp,
         observed_at,
         50_000_000,
-    )?;
+    ), "build EIP report finding")?;
     let findings = [&finding];
     let keys = [resource.to_owned()];
-    let view = report_view(&findings, &keys, observed_at)?;
-    let safe = share_view(
+    let view = fixture_step(report_view(&findings, &keys, observed_at), "build EIP report view")?;
+    let safe = fixture_step(share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let valid_report = assess_report_batch(&index, &[input], &view, &safe)?;
+    ), "build EIP safe report")?;
+    let valid_report = fixture_step(assess_report_batch(&index, &[input], &view, &safe), "price and publish valid EIP report")?;
     ensure(
         valid_report
             .savings_csv()
@@ -1368,6 +1536,14 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             .is_some_and(Decision::cleanup_guidance_allowed),
         "valid EIP cleanup guidance is available for review",
     )?;
+    ensure(
+        valid_report.decisions().iter().any(|decision| {
+            decision.check() == Some(CheckId::UnassociatedElasticIp)
+                && subject_of(decision) == Some(stable_resource_subject_id(&resource))
+                && decision.savings() == Some(50_000_000)
+        }),
+        "typed EIP report binds priced savings to its resource identity",
+    )?;
     let active = DeployedNetwork {
         evidence: Evidence {
             active_counterexample: Some(true),
@@ -1375,7 +1551,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    let rejected = fixture_step(assess_report_batch(&index, &[active], &view, &safe), "reject active EIP report savings")?;
     ensure(
         rejected.decisions().is_empty(),
         "active EIP is omitted rather than retaining a stale decision",
@@ -1392,7 +1568,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             },
             ..input
         };
-        let report = assess_report_batch(&index, &[protected], &view, &safe)?;
+        let report = fixture_step(assess_report_batch(&index, &[protected], &view, &safe), "publish protected EIP report decision")?;
         ensure_eq(
             report.decisions().len(),
             1,
@@ -1422,7 +1598,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    let rejected = fixture_step(assess_report_batch(&index, &[active], &view, &safe), "reject active EIP after-success report savings")?;
     ensure(
         rejected.decisions().is_empty(),
         "active EIP after success publishes no stale result",
@@ -1445,13 +1621,13 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
 
 #[test]
 fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
+    let fixtures = fixture_step(Fixtures::new(), "create NAT report fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest NAT report price index")?;
     let specs = all_specs();
-    let resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let resource = fixture_step(fixtures.resource("AWS::EC2::NatGateway"), "build NAT report resource")?;
     let resources = [NetworkingResource {
         component: NetworkingComponent::NatGateway,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse NAT report hours")?,
         shared_address: None,
     }];
     let input = deployed(
@@ -1463,37 +1639,38 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         &specs,
         fixtures.instant(),
     );
-    let observed_at = u64::try_from(INTERVAL.end_ms)?;
-    let finding = network_finding(
+    let observed_at = fixture_step(u64::try_from(INTERVAL.end_ms), "convert NAT report observation time")?;
+    let finding = fixture_step(network_finding(
         &resource,
         CheckId::NatWithoutRouteReferences,
         observed_at,
         450_000_000,
-    )?;
+    ), "build NAT report finding")?;
     let findings = [&finding];
     let keys = [resource.to_owned()];
-    let view = report_view(&findings, &keys, observed_at)?;
-    let safe = share_view(
+    let view = fixture_step(report_view(&findings, &keys, observed_at), "build NAT report view")?;
+    let safe = fixture_step(share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let valid_report = with_nat_inventory(
+    ), "redact NAT report view")?;
+    let valid_report = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load catalog for complete NAT report")?,
         input,
         false,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
+            let catalog = fixture_step(catalog(), "load catalog for complete NAT report price lookup")?;
+            fixture_step(assess_report_batch_with_inventory(
                 &index,
-                &catalog()?,
+                &catalog,
                 inventory,
                 &[input],
                 &view,
                 &safe,
-            )?)
+            ), "resolve complete NAT report price and findings")
         },
-    )?;
+    ), "assess complete route-free NAT report")?;
     ensure(
         valid_report
             .savings_csv()
@@ -1508,7 +1685,10 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         }),
         "inventory report binds priced NAT to its resource identity",
     )?;
-    let unbound_report = assess_report_batch(&index, &[input], &view, &safe)?;
+    let unbound_report = fixture_step(
+        assess_report_batch(&index, &[input], &view, &safe),
+        "assess unbound NAT report price lookup",
+    )?;
     ensure(
         unbound_report.savings_csv() == HEADER_ONLY_SAVINGS_CSV
             && unbound_report.decisions().iter().any(|decision| {
@@ -1529,7 +1709,10 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let scope_rejected = assess_report_batch(&index, &[missing_scope], &view, &safe)?;
+    let scope_rejected = fixture_step(
+        assess_report_batch(&index, &[missing_scope], &view, &safe),
+        "assess missing-scope NAT report price lookup",
+    )?;
     ensure_eq(
         scope_rejected.decisions().len(),
         1,
@@ -1555,23 +1738,24 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let rejected = with_nat_inventory(
+    let rejected = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load catalog for active NAT report")?,
         active,
         false,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
+            let catalog = fixture_step(catalog(), "load catalog for active NAT report price lookup")?;
+            fixture_step(assess_report_batch_with_inventory(
                 &index,
-                &catalog()?,
+                &catalog,
                 inventory,
                 &[active],
                 &view,
                 &safe,
-            )?)
+            ), "resolve active NAT report pricing")
         },
-    )?;
+    ), "assess active NAT report")?;
     ensure(
         rejected.decisions().is_empty(),
         "active NAT is omitted rather than retaining a stale decision",
@@ -1588,23 +1772,24 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             },
             ..input
         };
-        let report = with_nat_inventory(
+        let report = fixture_step(with_nat_inventory(
             &fixtures,
-            &catalog()?,
+            &fixture_step(catalog(), "load catalog for protected NAT report")?,
             protected,
             false,
             ScopeOutcome::Complete,
             |inventory| {
-                Ok(assess_report_batch_with_inventory(
+                let catalog = fixture_step(catalog(), "load catalog for protected NAT report price lookup")?;
+                fixture_step(assess_report_batch_with_inventory(
                     &index,
-                    &catalog()?,
+                    &catalog,
                     inventory,
                     &[protected],
                     &view,
                     &safe,
-                )?)
+                ), "resolve protected NAT report pricing")
             },
-        )?;
+        ), "assess protected NAT report")?;
         ensure_eq(
             report.decisions().len(),
             1,
@@ -1635,23 +1820,24 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         },
         ..input
     };
-    let rejected = with_nat_inventory(
+    let rejected = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load catalog for active NAT after success")?,
         active,
         false,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
+            let catalog = fixture_step(catalog(), "load catalog for active NAT after-success price lookup")?;
+            fixture_step(assess_report_batch_with_inventory(
                 &index,
-                &catalog()?,
+                &catalog,
                 inventory,
                 &[active],
                 &view,
                 &safe,
-            )?)
+            ), "resolve active NAT after-success report pricing")
         },
-    )?;
+    ), "assess active NAT after prior success")?;
     ensure(
         rejected.decisions().is_empty(),
         "active NAT after success publishes no stale result",
@@ -1662,23 +1848,24 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     )?;
     ensure(
         matches!(
-            with_nat_inventory(
+            fixture_step(with_nat_inventory(
                 &fixtures,
-                &catalog()?,
+                &fixture_step(catalog(), "load catalog for conflicting NAT report")?,
                 input,
                 false,
                 ScopeOutcome::Complete,
                 |inventory| {
+                    let catalog = fixture_step(catalog(), "load catalog for conflicting NAT report price lookup")?;
                     Ok(assess_report_batch_with_inventory(
                         &index,
-                        &catalog()?,
+                        &catalog,
                         inventory,
                         &[input, active],
                         &view,
                         &safe,
                     ))
                 },
-            ),
+            ), "build inventory for conflicting NAT report")?,
             Ok(Err(NetworkReportError::Assessment(
                 NetworkConsumerError::ConflictingEvidence { .. }
             )))
@@ -1690,13 +1877,13 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
 
 #[test]
 fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
+    let fixtures = fixture_step(Fixtures::new(), "create independent-ID report fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest independent-ID report price index")?;
     let specs = all_specs();
-    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
+    let eip_resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build independent-ID EIP resource")?;
     let eip_resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse independent-ID EIP hours")?,
         shared_address: None,
     }];
     let eip_subject = stable_resource_subject_id(&eip_resource);
@@ -1709,10 +1896,11 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         &specs,
         fixtures.instant(),
     );
-    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let mut nat_resource = fixture_step(fixtures.resource("AWS::EC2::NatGateway"), "build independent-ID NAT resource")?;
+    nat_resource.id = fixture_step(ResourceId::parse("nat-prod"), "parse independent-ID NAT resource ID")?;
     let nat_resources = [NetworkingResource {
         component: NetworkingComponent::NatGateway,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse independent-ID NAT hours")?,
         shared_address: None,
     }];
     let nat = deployed(
@@ -1724,7 +1912,7 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         &specs,
         fixtures.instant(),
     );
-    let decisions = assess_batch(&index, &[eip, nat, eip, nat])?;
+    let decisions = fixture_step(assess_batch(&index, &[eip, nat, eip, nat]), "price independent-ID batch inputs")?;
     ensure_eq(decisions.len(), 2, "one item per subject and ID")?;
     let (eip_decision, remaining) = decisions
         .as_slice()
@@ -1741,43 +1929,44 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         Some(CheckId::NatWithoutRouteReferences),
         "NAT remains a separate ID",
     )?;
-    let observed_at = u64::try_from(INTERVAL.end_ms)?;
-    let eip_finding = network_finding(
+    let observed_at = fixture_step(u64::try_from(INTERVAL.end_ms), "convert independent-ID report observation time")?;
+    let eip_finding = fixture_step(network_finding(
         &eip_resource,
         CheckId::UnassociatedElasticIp,
         observed_at,
         50_000_000,
-    )?;
-    let nat_finding = network_finding(
+    ), "build independent-ID EIP report finding")?;
+    let nat_finding = fixture_step(network_finding(
         &nat_resource,
         CheckId::NatWithoutRouteReferences,
         observed_at,
         450_000_000,
-    )?;
+    ), "build independent-ID NAT report finding")?;
     let findings = [&eip_finding, &nat_finding];
     let keys = [eip_resource.to_owned(), nat_resource.to_owned()];
-    let view = report_view(&findings, &keys, observed_at)?;
-    let safe = share_view(
+    let view = fixture_step(report_view(&findings, &keys, observed_at), "build independent-ID report view")?;
+    let safe = fixture_step(share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
-    )?;
-    let report = with_nat_inventory(
+    ), "redact independent-ID report view")?;
+    let report = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load independent-ID report catalog")?,
         nat,
         false,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
+            let catalog = fixture_step(catalog(), "load catalog for independent-ID report price lookup")?;
+            Ok(fixture_step(assess_report_batch_with_inventory(
                 &index,
-                &catalog()?,
+                &catalog,
                 inventory,
                 &[eip, nat],
                 &view,
                 &safe,
-            )?)
+            ), "resolve prices and bind independent-ID report findings")?)
         },
-    )?;
+    ), "assess independent-ID report with complete route inventory")?;
     ensure_eq(report.decisions().len(), 2, "report caller keeps both IDs")?;
     let eip_subject = stable_resource_subject_id(&eip_resource);
     let nat_subject = stable_resource_subject_id(&nat_resource);
@@ -1802,56 +1991,103 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
             && report.savings_csv().contains(",0.045,USD,hourly,known\r\n"),
         "inventory-backed report publishes independently priced EIP and NAT savings",
     )?;
-    let referenced_nat_report = with_nat_inventory(
+    let referenced_nat_report = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load referenced-NAT report catalog")?,
         nat,
         true,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
-                &index,
-                &catalog()?,
-                inventory,
-                &[nat],
-                &view,
-                &safe,
-            )?)
+            let catalog = fixture_step(catalog(), "load catalog for referenced-NAT report lookup")?;
+            fixture_step(
+                assess_report_batch_with_inventory(
+                    &index,
+                    &catalog,
+                    inventory,
+                    &[nat],
+                    &view,
+                    &safe,
+                ),
+                "price and bind referenced-NAT report finding",
+            )
         },
-    )?;
+    ), "assess referenced NAT report")?;
     ensure(
         referenced_nat_report.decisions().is_empty()
             && referenced_nat_report.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "route-table reference rejects NAT without publishing savings",
     )?;
-    let incomplete_nat_report = with_nat_inventory(
+    let incomplete_nat_report = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load incomplete-NAT report catalog")?,
         nat,
         false,
         ScopeOutcome::Partial,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
-                &index,
-                &catalog()?,
-                inventory,
-                &[nat],
-                &view,
-                &safe,
-            )?)
+            let catalog = fixture_step(catalog(), "load catalog for incomplete-NAT report lookup")?;
+            fixture_step(
+                assess_report_batch_with_inventory(
+                    &index,
+                    &catalog,
+                    inventory,
+                    &[nat],
+                    &view,
+                    &safe,
+                ),
+                "price and bind incomplete-NAT report finding",
+            )
         },
-    )?;
+    ), "assess incomplete NAT report")?;
+    let active_incomplete_nat = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            route_references: None,
+            dependency_scope: Some(DependencyScope::Partial),
+            ..nat.evidence
+        },
+        ..nat
+    };
     ensure(
         incomplete_nat_report.decisions().iter().any(|decision| {
             matches!(
                 decision,
                 Decision::Unknown {
                     check: CheckId::NatWithoutRouteReferences,
-                    reason: UnknownReason::MissingDependencyScope,
+                    reason: UnknownReason::IncompleteDependencyScope,
                 }
             )
         }) && incomplete_nat_report.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
         "incomplete route-table enumeration rejects NAT without savings",
+    )?;
+    let active_incomplete_report = fixture_step(with_nat_inventory(
+        &fixtures,
+        &fixture_step(catalog(), "load active incomplete-NAT report catalog")?,
+        active_incomplete_nat,
+        false,
+        ScopeOutcome::Partial,
+        |inventory| {
+            let catalog = fixture_step(catalog(), "load catalog for active incomplete-NAT report lookup")?;
+            fixture_step(
+                assess_report_batch_with_inventory(
+                    &index,
+                    &catalog,
+                    inventory,
+                    &[active_incomplete_nat],
+                    &view,
+                    &safe,
+                ),
+                "resolve active incomplete-NAT report",
+            )
+        },
+    ), "assess active NAT with incomplete route inventory")?;
+    ensure_eq(
+        active_incomplete_report.decisions(),
+        &[],
+        "active NAT remains a typed non-match under incomplete route scope",
+    )?;
+    ensure(
+        active_incomplete_report.savings_csv() == HEADER_ONLY_SAVINGS_CSV,
+        "incomplete route enumeration cannot price explicitly active NAT",
     )?;
     let adverse_nat = DeployedNetwork {
         evidence: Evidence {
@@ -1861,23 +2097,27 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         },
         ..nat
     };
-    let rejected_report = with_nat_inventory(
+    let rejected_report = fixture_step(with_nat_inventory(
         &fixtures,
-        &catalog()?,
+        &fixture_step(catalog(), "load adverse-NAT report catalog")?,
         adverse_nat,
         false,
         ScopeOutcome::Complete,
         |inventory| {
-            Ok(assess_report_batch_with_inventory(
-                &index,
-                &catalog()?,
-                inventory,
-                &[eip, adverse_nat],
-                &view,
-                &safe,
-            )?)
+            let catalog = fixture_step(catalog(), "load catalog for adverse-NAT report lookup")?;
+            fixture_step(
+                assess_report_batch_with_inventory(
+                    &index,
+                    &catalog,
+                    inventory,
+                    &[eip, adverse_nat],
+                    &view,
+                    &safe,
+                ),
+                "price and bind adverse-NAT report findings",
+            )
         },
-    )?;
+    ), "assess adverse NAT report")?;
     ensure_eq(
         rejected_report.decisions().len(),
         1,
@@ -1914,12 +2154,12 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
 
 #[test]
 fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
-    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let fixtures = fixture_step(Fixtures::new(), "create stale-result recovery fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest stale-result recovery price index")?;
+    let resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build stale-result recovery EIP resource")?;
     let resources = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
-        hours: hours("1")?,
+        hours: fixture_step(hours("1"), "parse stale-result recovery EIP hours")?,
         shared_address: None,
     }];
     let specs = all_specs();
@@ -1933,17 +2173,17 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         fixtures.instant(),
     );
     ensure(
-        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        matches!(fixture_step(assess_deployed(&index, valid), "price initial valid EIP")?, Decision::Priced { .. }),
         "initial valid case",
     )?;
     let forged = DeployedNetwork {
         networking: NetworkingEvidence {
-            at: PriceInstant::parse("2025-06-02T00:00:00Z")?,
+            at: fixture_step(PriceInstant::parse("2025-06-02T00:00:00Z"), "parse forged EIP price instant")?,
             ..valid.networking
         },
         ..valid
     };
-    let forged_decision = assess_deployed(&index, forged)?;
+    let forged_decision = fixture_step(assess_deployed(&index, forged), "reject forged EIP price instant")?;
     ensure_eq(forged_decision.savings(), None, "forged instant savings")?;
     ensure_eq(
         forged_decision,
@@ -1965,7 +2205,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         ..valid
     };
     ensure_eq(
-        assess_deployed(&index, mismatched_interval)?,
+        fixture_step(assess_deployed(&index, mismatched_interval), "reject mismatched EIP evidence interval")?,
         Decision::Unknown {
             check: CheckId::UnassociatedElasticIp,
             reason: UnknownReason::PriceInstantMismatch,
@@ -1973,7 +2213,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         "1970 evidence interval with a 2025 price instant",
     )?;
     ensure(
-        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        matches!(fixture_step(assess_deployed(&index, valid), "recover valid EIP after forged instant")?, Decision::Priced { .. }),
         "valid recovery after forged instant",
     )?;
     let removed = DeployedNetwork {
@@ -1983,7 +2223,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         },
         ..valid
     };
-    let rejected = assess_deployed(&index, removed)?;
+    let rejected = fixture_step(assess_deployed(&index, removed), "reject EIP after interval removal")?;
     ensure_eq(rejected.savings(), None, "removed evidence savings")?;
     ensure_eq(
         rejected,
@@ -2000,7 +2240,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         },
         ..valid
     };
-    let active_decision = assess_deployed(&index, active)?;
+    let active_decision = fixture_step(assess_deployed(&index, active), "reject active EIP after success")?;
     ensure_eq(active_decision.savings(), None, "active case savings")?;
     ensure_eq(
         active_decision,
@@ -2015,7 +2255,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         ..valid
     };
     ensure_eq(
-        assess_deployed(&index, missing_scope)?,
+        fixture_step(assess_deployed(&index, missing_scope), "reject EIP after dependency-scope removal")?,
         Decision::Unknown {
             check: CheckId::UnassociatedElasticIp,
             reason: UnknownReason::MissingDependencyScope,
@@ -2023,7 +2263,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
         "dependency scope removed after success",
     )?;
     ensure(
-        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        matches!(fixture_step(assess_deployed(&index, valid), "recover EIP after adverse evidence")?, Decision::Priced { .. }),
         "recovery case",
     )?;
 
@@ -2035,7 +2275,7 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
             },
             ..valid
         };
-        let decision = assess_deployed(&index, protected)?;
+        let decision = fixture_step(assess_deployed(&index, protected), "resolve protected EIP after recovery")?;
         ensure(
             matches!(decision, Decision::Protected { .. }),
             "protection blocks match guidance",
@@ -2060,12 +2300,12 @@ fn lookback_interval_overflow_fails_closed() -> FixtureResult<()> {
 
 #[test]
 fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()> {
-    let fixtures = Fixtures::new()?;
-    let index = fixtures.index()?;
-    let catalog = catalog()?;
+    let fixtures = fixture_step(Fixtures::new(), "create generated consumer fixtures")?;
+    let index = fixture_step(fixtures.index(), "ingest generated consumer price index")?;
+    let catalog = fixture_step(catalog(), "load generated consumer catalog")?;
     let specs = all_specs();
-    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
-    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let eip_resource = fixture_step(fixtures.resource("AWS::EC2::EIP"), "build generated EIP resource")?;
+    let nat_resource = fixture_step(fixtures.resource("AWS::EC2::NatGateway"), "build generated NAT resource")?;
     let mut runner = TestRunner::new(ProptestConfig {
         cases: 24,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0001),

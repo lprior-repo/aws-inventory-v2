@@ -128,6 +128,7 @@ fn map_unpriced(reason: IndexedUnpricedReason) -> UnpricedReason {
         IndexedUnpricedReason::AmbiguousDimension => UnpricedReason::AmbiguousDimension,
         IndexedUnpricedReason::AmbiguousRate => UnpricedReason::AmbiguousRate,
         IndexedUnpricedReason::UnmatchedDimensions => UnpricedReason::UnmatchedDimensions,
+        _ => UnpricedReason::UnrecognizedPriceReason,
     }
 }
 
@@ -150,10 +151,11 @@ pub fn assess_deployed_with_inventory(
     let Some(route_references) =
         complete_nat_route_references(catalog, inventory, input.networking.resource)
     else {
-        return Ok(Decision::Unknown {
-            check: input.check,
-            reason: UnknownReason::MissingDependencyScope,
-        });
+        let evidence = Evidence {
+            dependency_scope: Some(super::decision::DependencyScope::Partial),
+            ..input.evidence
+        };
+        return Ok(classify(input.check, evidence, PriceEvidence::Missing));
     };
     let input = DeployedNetwork {
         evidence: Evidence {

@@ -39,6 +39,9 @@ MissingInterval == [ValidEip EXCEPT !.interval = "Missing"]
 MissingScope == [ValidNat EXCEPT !.scope = "Missing"]
 ActiveEip == [ValidEip EXCEPT !.active = "Active"]
 ActiveNat == [ValidNat EXCEPT !.active = "Active"]
+PartialActiveNat == [ValidNat EXCEPT !.scope = "Partial", !.active = "Active"]
+PartialMissingActiveNat == [ValidNat EXCEPT !.scope = "Partial", !.active = "Missing"]
+MissingScopeActiveNat == [ValidNat EXCEPT !.scope = "Missing", !.active = "Active"]
 MissingActiveEip == [ValidEip EXCEPT !.active = "Missing"]
 MissingSignal == [ValidEip EXCEPT !.signal = "Missing"]
 MissingNatSignal == [ValidNat EXCEPT !.signal = "Missing"]
@@ -51,7 +54,7 @@ MissingPriceEip == [ValidEip EXCEPT !.price = "Missing"]
 ForgedInstantEip == [ValidEip EXCEPT !.price_instant = "Forged"]
 WrongKind == [ValidNat EXCEPT !.kind = "ElasticIp"]
 Inputs == {ValidEip, ValidNat, MissingInterval, MissingScope, MissingSignal, MissingNatSignal, MissingActiveEip,
-    ActiveEip, ActiveNat, BelowEip, AboveEip, BelowNat, ProtectedEip, UnpricedNat, MissingPriceEip,
+    ActiveEip, ActiveNat, PartialActiveNat, PartialMissingActiveNat, MissingScopeActiveNat, BelowEip, AboveEip, BelowNat, ProtectedEip, UnpricedNat, MissingPriceEip,
     ForgedInstantEip, WrongKind}
 
 Threshold(check) == IF check = "EIP" THEN 50000000 ELSE 450000000
@@ -69,6 +72,8 @@ Result(i) ==
         [status |-> "NoMatch", check |-> i.check, reason |-> "None", savings |-> Nil]
     ELSE IF i.interval = "Missing" THEN
         [status |-> "Unknown", check |-> i.check, reason |-> "MissingInterval", savings |-> Nil]
+    ELSE IF i.check = "NAT" /\ i.scope /= "Complete" /\ i.active = "Active" THEN
+        [status |-> "NoMatch", check |-> i.check, reason |-> "None", savings |-> Nil]
     ELSE IF i.scope /= "Complete" THEN
         [status |-> "Unknown", check |-> i.check, reason |-> "MissingScope", savings |-> Nil]
     ELSE IF (i.check = "EIP" /\ i.signal = "Missing")
@@ -164,6 +169,19 @@ CorrectSignal == (input.check = "EIP" /\ input.signal = "Unassociated")
 
 Safety ==
     /\ result /= Nil => result.check = input.check
+    /\ input = PartialActiveNat /\ result /= Nil =>
+        /\ result.status = "NoMatch"
+        /\ result.savings = Nil
+        /\ ~published
+    /\ input = PartialMissingActiveNat /\ result /= Nil =>
+        /\ result.status = "Unknown"
+        /\ result.reason = "MissingScope"
+        /\ result.savings = Nil
+        /\ ~published
+    /\ input = MissingScopeActiveNat /\ result /= Nil =>
+        /\ result.status = "NoMatch"
+        /\ result.savings = Nil
+        /\ ~published
     /\ result /= Nil /\ result.status \in {"Unknown", "NoMatch", "Protected", "NotAssessed"}
         => result.savings = Nil
     /\ result /= Nil /\ result.status = "BelowThreshold" => result.savings = 0

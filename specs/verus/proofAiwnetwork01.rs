@@ -419,6 +419,16 @@ fn classifier_failure_witness() {
     );
     proof! { assert(active_nat_result == Decision::NoMatch); }
     proof! { assert(active_nat_result.savings_model() == None); }
+    let mut active_incomplete_nat = nat_evidence();
+    active_incomplete_nat.dependency_scope = Some(DependencyScope::Partial);
+    active_incomplete_nat.active_counterexample = Some(true);
+    let active_incomplete_nat_result = classify(
+        CheckId::NatWithoutRouteReferences,
+        active_incomplete_nat,
+        active_nat_price,
+    );
+    proof! { assert(active_incomplete_nat_result == Decision::NoMatch); }
+    proof! { assert(active_incomplete_nat_result.savings_model() == None); }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
