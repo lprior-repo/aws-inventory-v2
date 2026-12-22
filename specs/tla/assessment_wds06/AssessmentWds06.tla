@@ -236,8 +236,6 @@ TypeOK ==
     /\ Len(history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..500000} \cup {<<>>}
 
-\* These types support only the pure policy-kernel decision model. The public
-\* consumer projects all generic findings as unpriced absent authenticated usage.
 EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.check \in Checks

@@ -1,5 +1,3 @@
-//! Current-only RDS savings projection backed by exact managed-database offers.
-//! No finding, rate or resource identity is synthesized by this boundary.
 use crate::evidence::fact::StableId;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::ops::rds_cost::{RdsManagedDbEvidence, resolve_rds_managed_db};
@@ -41,8 +39,6 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
-/// RDS evidence bound to the finding's inventory identity, retained provenance,
-/// and period; generic provenance does not authenticate usage measurements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundRdsEvidence {
     evidence: super::RdsEvidence,
@@ -101,9 +97,6 @@ impl BoundRdsEvidence {
         {
             return Err(SavingsProjectionError::InvalidEvidenceBinding);
         }
-        // Generic provenance lacks an authenticated RDS usage payload. Ignore
-        // caller assertions, retain only policy identity, and make the missing
-        // observation window explicit so no usage value can authorize savings.
         let evidence = super::RdsEvidence {
             lookback_hours: None,
             observed_running_hours: None,
@@ -123,7 +116,6 @@ impl BoundRdsEvidence {
         })
     }
 
-    /// Test-fixture binding for focused internal policy tests.
     #[cfg(test)]
     pub(super) fn bind(
         check: CheckId,
@@ -161,11 +153,8 @@ fn evidence_scope_matches(
 
 #[derive(Clone, Copy, Debug)]
 pub struct CheckPriceEvidence<'a> {
-    /// Ordinary instance offer used to verify the premium base context.
     pub base: Option<RdsManagedDbEvidence<'a>>,
-    /// Premium component or currently paid previous-generation offer.
     pub adverse: RdsManagedDbEvidence<'a>,
-    /// Current-generation comparison offer.
     pub current: Option<RdsManagedDbEvidence<'a>>,
 }
 
@@ -210,16 +199,11 @@ fn resolve_price_queries<'a>(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckPriceQueries<'a> {
-    /// Ordinary instance rate required to establish the base context of a
-    /// premium finding. Used only for `ExtendedSupportPremium`.
     pub base: ManagedDbQuery<'a>,
-    /// Extended-support premium component or previous-generation paid rate.
     pub adverse: ManagedDbQuery<'a>,
-    /// Current-generation comparison rate. Used only for `PreviousGenerationDelta`.
     pub current: ManagedDbQuery<'a>,
 }
 
-/// One policy's result tied to the exact current finding identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsRowOutcome {
     pub check: CheckId,
@@ -227,7 +211,6 @@ pub struct SavingsRowOutcome {
     pub classification: Classification,
 }
 
-/// Atomic CSV projection and typed outcomes for each unique accepted finding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavingsBatchOutcome {
     pub csv: String,
@@ -421,8 +404,6 @@ fn amount_text(amount: i128) -> Result<String, SavingsProjectionError> {
     Ok(text)
 }
 
-/// One caller-supplied projection binding. The finding and deployed evidence
-/// stay attached to the selected check and exact price queries.
 pub type SavingsProjectionRow<'a, 'view> = (
     CheckId,
     FindingView<'view>,
@@ -431,8 +412,6 @@ pub type SavingsProjectionRow<'a, 'view> = (
     i128,
 );
 
-/// Resolve the active check's exact RDS price evidence, classify through the
-/// production decision, and project only a current, cost-consented finding.
 pub fn project_savings_row(
     check: CheckId,
     view: &AssessmentView<'_>,
@@ -619,10 +598,6 @@ fn project_savings_row_outcome(
     ))
 }
 
-/// Project a batch atomically through the same public row boundary. Exact
-/// duplicate evidence is idempotent (one row per subject and check); a
-/// conflicting duplicate or invalid binding returns no partial CSV. Missing
-/// quantities produce explicit unpriced CSV rows and typed classifications.
 pub fn project_savings_batch<'a, 'view>(
     view: &AssessmentView<'view>,
     safe_report: &ShareSafeReport<'view>,
@@ -632,8 +607,6 @@ pub fn project_savings_batch<'a, 'view>(
     project_savings_batch_outcome(view, safe_report, rows, index).map(|outcome| outcome.csv)
 }
 
-/// Project each unique row through the production CSV consumer and retain its
-/// typed policy result, including identity-bound outcomes without quantities.
 pub fn project_savings_batch_outcome<'a, 'view>(
     view: &AssessmentView<'view>,
     safe_report: &ShareSafeReport<'view>,

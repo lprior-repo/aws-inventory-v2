@@ -421,8 +421,6 @@ fn public_rds_intake_accepts_identity_bound_unpriced_findings() -> Result<(), Bo
         accepted
     );
 
-    // A valid evidence binding for one policy cannot be replayed against the
-    // other finding or selected check, even after an accepted unpriced result.
     let wrong_policy = (
         CheckId::PreviousGenerationDelta,
         premium_finding,

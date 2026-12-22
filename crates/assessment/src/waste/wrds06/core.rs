@@ -1,4 +1,3 @@
-//! Shared executable RDS classification kernel and its linked Verus contract.
 #[cfg(flux)]
 extern crate flux_core;
 
@@ -179,7 +178,6 @@ pub open spec fn classify_spec(
     }
 }
 
-} // verus!
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> (
     u8[if delta > 0 && delta >= threshold { 0 } else { 1 }], i128[delta]
 )))]
