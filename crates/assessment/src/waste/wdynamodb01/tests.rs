@@ -1787,7 +1787,14 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
     );
-    let rejected = assess_against(&request(vec![rejected], rates), &[valid.clone()]);
+    let crossed_rejected =
+        assess_against(&request(vec![rejected.clone()], rates), &[valid.clone()]);
+    assert_eq!(crossed_rejected.items().len(), 1);
+    assert_eq!(
+        at(crossed_rejected.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    let rejected = assess_against(&request(vec![rejected.clone()], rates), &[rejected]);
     assert_eq!(rejected.items().len(), 1);
     assert!(rejected.publication().is_empty());
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
@@ -1815,7 +1822,13 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         ),
         Classification::NotEligible
     );
-    let active = assess_against(&request(vec![active], rates), &[valid.clone()]);
+    let crossed_active = assess_against(&request(vec![active.clone()], rates), &[valid.clone()]);
+    assert_eq!(crossed_active.items().len(), 1);
+    assert_eq!(
+        at(crossed_active.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    let active = assess_against(&request(vec![active.clone()], rates), &[active]);
     assert_eq!(
         at(active.items(), 0).classification,
         Classification::NotEligible
