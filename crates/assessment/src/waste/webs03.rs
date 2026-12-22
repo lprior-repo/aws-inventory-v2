@@ -142,7 +142,8 @@ verus! {
     }
 
     pub open spec fn deployed_difference_fits(check: CheckId, evidence: DeploymentEvidence) -> bool {
-        evidence.volume.provisioned as int - rule_for_spec(check).threshold as int <= i128::MAX
+        i128::MIN <= evidence.volume.provisioned as int - rule_for_spec(check).threshold as int
+            && evidence.volume.provisioned as int - rule_for_spec(check).threshold as int <= i128::MAX
     }
     pub open spec fn deployed_qualifying(
         check: CheckId,
@@ -554,9 +555,21 @@ pub fn assess(
     #[cfg(inventory_verus)]
     proof! {
         reveal(deployed_difference_fits);
+        reveal(qualifies_values);
+        assert(qualifies_values(observed, vol.provisioned, rule.threshold));
+        assert(vol.provisioned > rule.threshold);
+        assert(rule.threshold >= 0);
+        assert(vol.provisioned >= 0);
         assert(deployed_difference_fits(check, evidence));
+        assert(i128::MIN as int <= vol.provisioned as int - rule.threshold as int);
+        assert(vol.provisioned as int - rule.threshold as int <= i128::MAX as int);
+        reveal(checked_excess);
+        assert(checked_excess(vol.provisioned, rule.threshold).is_some());
     }
     let Some(excess) = checked_excess(vol.provisioned, rule.threshold) else {
+        proof! {
+            assert(false);
+        }
         return Assessment::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     match price {

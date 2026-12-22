@@ -4,7 +4,7 @@ use inventory_fleet_core::Partition;
 use super::super::flux_core::STORAGE_SCALE;
 use super::{
     DeploymentError, DeploymentInput, DeploymentOutput, StoragePriceBinding, StoragePriceEvidence,
-    finding_for, storage_excess_price,
+    storage_excess_price,
 };
 use crate::evidence::fact::ResourceScope;
 use crate::prices::p01::{Currency, Unit};
@@ -19,8 +19,7 @@ use crate::report::csv::savings::{
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
 use crate::waste::webs03::{
-    Assessment, CheckId, DependencyScope, DeploymentEvidence, Exclusion, NotAssessedReason,
-    Unpriced, assess,
+    Assessment, CheckId, DependencyScope, DeploymentEvidence, Exclusion, NotAssessedReason, Unpriced,
 };
 
 #[derive(Debug, thiserror::Error)]

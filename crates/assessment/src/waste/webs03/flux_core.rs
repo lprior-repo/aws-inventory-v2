@@ -370,6 +370,8 @@ pub(crate) fn qualifies_values(observed: i128, provisioned: i128, threshold: i12
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() <==> i128::MIN as int <= provisioned as int - threshold as int
+        && provisioned as int - threshold as int <= i128::MAX as int,
     result.is_some() ==> result.unwrap() as int == provisioned as int - threshold as int,
 ))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

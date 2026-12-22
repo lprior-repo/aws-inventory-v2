@@ -50,11 +50,11 @@ pub enum DeploymentError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeploymentInput<'a> {
+pub struct DeploymentInput<'a, 'scope> {
     pub check: CheckId,
     pub subject_key: &'a [u8],
     pub evidence_source: &'a [u8],
-    pub scope_id: &'a [u8],
+    pub scope_id: &'scope [u8],
     pub evidence_reference: [u8; 32],
     pub period: u64,
     pub observed_at_ms: u64,
@@ -201,7 +201,7 @@ impl DeploymentOutput<'_> {
     }
 }
 
-fn context_for(input: &DeploymentInput<'_>) -> Result<EvidenceContext, FactError> {
+fn context_for(input: &DeploymentInput<'_, '_>) -> Result<EvidenceContext, FactError> {
     let rule = rule_for(input.check);
     let evidence = input.evidence;
     let eligible = evidence.kind == Some(VolumeKind::Gp3)
@@ -220,7 +220,7 @@ fn context_for(input: &DeploymentInput<'_>) -> Result<EvidenceContext, FactError
 }
 
 fn finding_for(
-    input: &DeploymentInput<'_>,
+    input: &DeploymentInput<'_, '_>,
     assessment: Assessment,
 ) -> Result<Option<Finding>, DeploymentError> {
     let (coverage, reason, basis, confidence) = match assessment {
@@ -307,8 +307,8 @@ fn component_price(
 }
 
 #[cfg(test)]
-pub(crate) fn evaluate_storage_deployed<'a>(
-    mut input: DeploymentInput<'a>,
+pub(crate) fn evaluate_storage_deployed<'a, 'scope>(
+    mut input: DeploymentInput<'a, 'scope>,
     storage: Option<&StoragePrice<'_>>,
 ) -> Result<DeploymentOutput<'a>, DeploymentError> {
     input.price = storage
@@ -317,8 +317,8 @@ pub(crate) fn evaluate_storage_deployed<'a>(
     evaluate_deployed(input)
 }
 
-pub(crate) fn evaluate_deployed<'a>(
-    input: DeploymentInput<'a>,
+pub(crate) fn evaluate_deployed<'a, 'scope>(
+    input: DeploymentInput<'a, 'scope>,
 ) -> Result<DeploymentOutput<'a>, DeploymentError> {
     let assessment = assess(input.check, input.evidence, input.price);
     let finding = finding_for(&input, assessment)?;
@@ -332,10 +332,10 @@ pub(crate) fn evaluate_deployed<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn evaluate_deployed_batch<'a>(
-    inputs: &[DeploymentInput<'a>],
+pub(crate) fn evaluate_deployed_batch<'a, 'scope>(
+    inputs: &[DeploymentInput<'a, 'scope>],
 ) -> Result<Vec<DeploymentOutput<'a>>, DeploymentError> {
-    let mut versioned: Vec<(DeploymentInput<'a>, DeploymentOutput<'a>)> = Vec::new();
+    let mut versioned: Vec<(DeploymentInput<'a, 'scope>, DeploymentOutput<'a>)> = Vec::new();
     versioned
         .try_reserve_exact(inputs.len())
         .map_err(|_| DeploymentError::Allocation)?;
@@ -394,7 +394,7 @@ mod tests {
         check: CheckId,
         evidence: DeploymentEvidence,
         price: Option<ExcessPrice>,
-    ) -> DeploymentInput<'a> {
+    ) -> DeploymentInput<'a, 'static> {
         DeploymentInput {
             check,
             subject_key: b"vol-0123456789abcdef0",
@@ -408,7 +408,9 @@ mod tests {
         }
     }
 
-    fn later(mut input: DeploymentInput<'_>) -> DeploymentInput<'_> {
+    fn later<'subject, 'scope>(
+        mut input: DeploymentInput<'subject, 'scope>,
+    ) -> DeploymentInput<'subject, 'scope> {
         input.observed_at_ms = input.observed_at_ms.saturating_add(1);
         input
     }

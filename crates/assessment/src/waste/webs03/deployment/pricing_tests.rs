@@ -135,7 +135,7 @@ fn evidence(check: CheckId, provisioned: i128, observed: i128) -> DeploymentEvid
     }
 }
 
-fn input(check: CheckId, evidence: DeploymentEvidence) -> DeploymentInput<'static> {
+fn input(check: CheckId, evidence: DeploymentEvidence) -> DeploymentInput<'static, 'static> {
     DeploymentInput {
         check,
         subject_key: b"vol-0123456789abcdef0",
