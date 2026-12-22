@@ -205,9 +205,12 @@ fn catalog_quote_for_region(
         at: PriceInstant::parse("2025-01-01T00:00:00Z")?,
         tier: 0,
     };
-    Ok(CloudWatchRateQuote::resolve(
-        check, alarm_kind, &index, query,
-    )?)
+    CloudWatchRateQuote::resolve(check, alarm_kind, &index, query).map_err(|error| {
+        std::io::Error::other(format!(
+            "CloudWatch test quote resolution failed: {error:?}"
+        ))
+        .into()
+    })
 }
 
 fn metric_evidence(count: i128) -> Result<CloudWatchEvidence, Box<dyn Error>> {
@@ -910,7 +913,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
     let mut fresh_buffer = String::new();
     let mut fresh_builder = ViewBuilder::new();
     let other = CloudWatchObservation {
-        evidence: alarm_evidence(5),
+        evidence: alarm_evidence(5)?,
         ..valid
     };
     assert_eq!(
@@ -1374,6 +1377,7 @@ fn priced_metric_survives_unassessed_alarm_in_shared_section() -> Result<(), Box
     let key = alarm_key("alarm/partial-metric")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
+    let mut alarm_snapshot = Vec::new();
     let mut builder = ViewBuilder::new();
     let metric = observation(CheckId::UnusedCustomMetrics, metric_evidence(40)?, &key, 1);
     assert_eq!(
@@ -1394,7 +1398,7 @@ fn priced_metric_survives_unassessed_alarm_in_shared_section() -> Result<(), Box
         turn(
             &mut log,
             &mut builder,
-            &mut snapshot,
+            &mut alarm_snapshot,
             alarm,
             "cloudwatch-mixed"
         ),
@@ -2074,7 +2078,7 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         CheckId::OrphanedPaidAlarms,
         Some(AlarmKind::StandardResolution),
         "us-west-2",
-    );
+    )?;
     assert_ne!(cloudwatch_subject_key(&east), cloudwatch_subject_key(&west));
 
     let mut east_observation =
