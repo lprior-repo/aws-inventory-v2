@@ -52,9 +52,9 @@ pub fn assess_observation(
     let (coverage, reason, basis) = match assessment.outcome {
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::MissingStaleRate | NotAssessedReason::MissingMarkerRate,
-        )) if input.context.eligibility == crate::evidence::fact::Eligibility::Eligible
+        )) if input.context.eligibility() == crate::evidence::fact::Eligibility::Eligible
             && matches!(
-                input.context.scope,
+                input.context.scope(),
                 crate::evidence::fact::ResourceScope::Known(_)
             ) =>
         {

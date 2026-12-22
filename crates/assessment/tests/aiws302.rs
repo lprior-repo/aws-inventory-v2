@@ -354,9 +354,13 @@ fn publish_unpriced_with_context(
             finding_view.finding().envelope().reason_code()
         ))));
     }
+    let expected_action = match context.scope() {
+        inventory_assessment::evidence::fact::ResourceScope::Known(_) => NextAction::CollectMissing,
+        inventory_assessment::evidence::fact::ResourceScope::Unknown => NextAction::ResolveScope,
+    };
     ensure_equal(
         finding_view.finding().envelope().next_action(),
-        NextAction::CollectMissing,
+        expected_action,
         "unpriced report next action",
     )?;
     ensure_equal(policy_result.assessment().check, check, "assessment check")?;
@@ -402,6 +406,27 @@ fn publish_unpriced_with_context(
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent(),
+    )?;
+    let redacted_accounts = [AccountId::parse(resource.account.as_str())?];
+    let redacted_with_consent = share_view(
+        &view,
+        &RedactionPolicy::new(&redacted_accounts, &resources, &contacts).with_cost_consent(),
+    )?;
+    let redacted_with_consent_csv =
+        encode_savings_csv(&view, &redacted_with_consent, &recommendations)?;
+    ensure(
+        redacted_with_consent_csv == format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n"),
+        "configured account redaction survives cost consent",
+    )?;
+    let redacted_without_consent = share_view(
+        &view,
+        &RedactionPolicy::new(&redacted_accounts, &resources, &contacts),
+    )?;
+    let redacted_without_consent_csv =
+        encode_savings_csv(&view, &redacted_without_consent, &recommendations)?;
+    ensure(
+        redacted_without_consent_csv == format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n"),
+        "configured account redaction without cost consent",
     )?;
     if published_assessment.outcome == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible) {
         ensure(
@@ -811,7 +836,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     result_assert_eq!(recommendation_period, 17);
     result_assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
     );
     Ok(())
 }
@@ -915,7 +940,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
     result_assert_eq!(recommendation_period, 18);
     result_assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
     );
     Ok(())
 }
@@ -1408,9 +1433,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         accepted_rows.next().is_none(),
         "accepted finding row must be unique",
     )?;
-    result_assert_eq!(
-        accepted_row.rule_id().and_then(serde_json::Value::as_str),
-        Some(accepted_result.assessment().id)
+    result_assert!(
+        accepted_row.rule_id().is_some_and(
+            |rule_id| rule_id == &serde_json::json!(b"ws302.stale_noncurrent_versions")
+        )
     );
     result_assert_eq!(accepted_row.amount_basis(), Some("uncertain"));
     result_assert_eq!(accepted_row.amount_micros(), None);
@@ -1426,9 +1452,10 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     )?;
     result_assert_eq!(current_row.amount_basis(), Some("uncertain"));
     result_assert_eq!(current_row.amount_micros(), None);
-    result_assert_eq!(
-        current_row.rule_id().and_then(serde_json::Value::as_str),
-        Some("ws302.stale_noncurrent_versions")
+    result_assert!(
+        current_row.rule_id().is_some_and(
+            |rule_id| rule_id == &serde_json::json!(b"ws302.stale_noncurrent_versions")
+        )
     );
     let adverse_finding_view = view
         .findings()
@@ -1438,7 +1465,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         SavingsRecommendationInput::new(adverse_finding_view, None, "USD", BillingPeriod::Monthly)?;
     let current_savings = encode_savings_csv(&view, &safe, &[adverse_recommendation])?;
     ensure(
-        current_savings == format!("{SAVINGS_CSV_HEADER},,USD,monthly,unknown\r\n"),
+        current_savings == format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
         "adverse replacement emits no stale savings amount",
     )?;
     ensure(
