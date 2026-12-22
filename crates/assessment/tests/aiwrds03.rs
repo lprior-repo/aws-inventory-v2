@@ -371,6 +371,17 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                 Some(NotAssessedReason::InvalidBinding)
             );
             assert!(current_recommendations(view, &rejected).is_empty());
+            assert!(
+                savings_input(
+                    view,
+                    &rejected,
+                    recommendation,
+                    amount.as_deref(),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )?
+                .is_none()
+            );
 
             let active = input(
                 CheckId::OverprovisionedProxyCapacity,
@@ -468,7 +479,7 @@ fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Erro
                     None,
                     "USD",
                     BillingPeriod::Monthly,
-                )
+                )?
                 .is_none()
             );
             Ok(())
@@ -579,6 +590,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
                 required_entry(recovered.items())?.unpriced_reason(),
                 Some(NotAssessedReason::MissingComponentCost)
             );
+            Ok(())
         },
     )?;
     Ok(())

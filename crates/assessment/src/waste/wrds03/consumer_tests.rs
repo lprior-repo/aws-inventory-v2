@@ -1093,6 +1093,12 @@ proptest! {
         connections in 0_i128..=3,
         missing_field in 0_u8..=2,
     ) {
+        prop_assert_eq!(
+            super::threshold_classification(100, 100),
+            Classification::Priced {
+                monthly_savings: 100
+            }
+        );
         for (case, excess, unit_cost, expected_delta) in [
             ("below", 11_i128, 9_i128, 99_i128),
             ("above-by-8", 12_i128, 9_i128, 108_i128),
