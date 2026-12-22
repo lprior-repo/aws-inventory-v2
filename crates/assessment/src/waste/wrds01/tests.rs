@@ -985,25 +985,46 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         )
     );
 
-    let mixed = assess_authoritative(&request(
-        vec![
+    let mut unavailable = zero_connection_input("db-2", 1);
+    unavailable.evidence.connections_observed = false;
+    let mixed_request = RdsRequest {
+        inputs: vec![
             zero_connection_input("db-1", 1),
-            RdsInput {
-                binding: rds_binding(
-                    CheckId::ZeroConnectionInstance,
-                    "AWS::RDS::DBInstance",
-                    "db-2",
-                    "cur://rds",
-                    23,
-                    17,
-                ),
-                check: CheckId::ZeroConnectionInstance,
-                evidence: unobserved_zero_connection_ev(1, 0),
-            },
+            unavailable,
             low_cpu_input("db-2", 1),
         ],
-        RdsRates::resolved(1),
-    ));
+        rates: RdsRates::resolved(1),
+        policy: RdsPolicy {
+            zero_connection_threshold: 1,
+            low_cpu_threshold: 10,
+            ..RdsPolicy::default_policy()
+        },
+    };
+    let findings = mixed_request
+        .inputs
+        .iter()
+        .map(|input| consumer_tests::consumer::rds_finding_for_input(input).expect("finding"))
+        .collect::<Vec<_>>();
+    let keys = mixed_request
+        .inputs
+        .iter()
+        .map(|input| input.binding.resource.clone())
+        .collect::<Vec<_>>();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view = consumer_tests::consumer::view_for(&finding_refs, &keys).expect("view");
+    let mixed = assess_rds(&view, &mixed_request);
+    assert_eq!(mixed.items().len(), 3);
+    assert!(mixed.items().iter().any(|result| {
+        result.binding.resource.id.as_str() == "db-2"
+            && result.check == CheckId::ZeroConnectionInstance
+            && result.classification
+                == Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    }));
+    assert!(mixed.items().iter().any(|result| {
+        result.binding.resource.id.as_str() == "db-2"
+            && result.check == CheckId::LowCpuMemoryHeadroom
+            && result.classification == Classification::BelowThreshold { monthly_cost: 1 }
+    }));
     assert_eq!(mixed.publication().len(), 1);
     assert_eq!(mixed.publication()[0].binding.resource.id.as_str(), "db-1");
     assert_eq!(mixed.priced_total_monthly_savings(), 1);

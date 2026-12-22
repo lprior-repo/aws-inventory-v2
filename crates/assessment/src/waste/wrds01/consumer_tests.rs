@@ -244,6 +244,26 @@ pub(crate) mod consumer {
         rate: Option<i128>,
         cost_consent: bool,
     ) -> Result<String, String> {
+        project_savings_with_input_subject(
+            check,
+            kind,
+            subject,
+            subject,
+            quantity,
+            rate,
+            cost_consent,
+        )
+    }
+
+    fn project_savings_with_input_subject(
+        check: CheckId,
+        kind: &str,
+        subject: &str,
+        input_subject: &str,
+        quantity: i128,
+        rate: Option<i128>,
+        cost_consent: bool,
+    ) -> Result<String, String> {
         let resource_key = rds_resource(kind, subject).map_err(|error| error.to_string())?;
         let resource_finding = rds_finding(
             check.as_str().as_bytes(),
@@ -258,18 +278,31 @@ pub(crate) mod consumer {
         let findings = [&resource_finding];
         let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
         let mut input = match check {
-            CheckId::ZeroConnectionInstance => zero_connection_input(subject, quantity),
-            CheckId::LowCpuMemoryHeadroom => low_cpu_input(subject, quantity),
+            CheckId::ZeroConnectionInstance => zero_connection_input(input_subject, quantity),
+            CheckId::LowCpuMemoryHeadroom => low_cpu_input(input_subject, quantity),
         };
-        input.binding = rds_binding(check, kind, subject, "cur://rds", 23, 17);
-        let rates = priced_rates(subject, rate);
+        input.binding = rds_binding(check, kind, input_subject, "cur://rds", 23, 17);
+        let rates = priced_rates(input_subject, rate);
         let assessment = assess_rds(&view, &request(vec![input], rates));
-        let expected_savings = if rate.is_some() && quantity == 1 {
+        let expected_savings = if input_subject == subject && rate.is_some() && quantity == 1 {
             70_080_000
         } else {
             0
         };
         assert_eq!(assessment.priced_total_monthly_savings(), expected_savings);
+        if input_subject != subject {
+            let expected_resource =
+                rds_resource(kind, input_subject).map_err(|error| error.to_string())?;
+            if assessment.items().len() != 1
+                || assessment.items()[0].binding.resource != expected_resource
+                || assessment.items()[0].classification
+                    != Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+                || !assessment.publication().is_empty()
+            {
+                return Err("mismatched subject reached publication".to_string());
+            }
+            return consume_assessment(&view, &assessment, cost_consent);
+        }
         let recommendations = recommendations(&view, &assessment);
         if recommendations.len() != 1 {
             return Err("expected exactly one current recommendation".to_string());
@@ -368,11 +401,23 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
             "db-0abc1234",
-            10,
+            1,
             None,
             true,
-        );
-        assert!(rejected.is_err());
+        )
+        .expect("unpriced subject projection");
+        assert_eq!(rejected, SAVINGS_CSV_HEADER);
+        let mismatched_subject = project_savings_with_input_subject(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            "db-0abc9999",
+            1,
+            Some(1),
+            true,
+        )
+        .expect("mismatched subject is not published");
+        assert_eq!(mismatched_subject, SAVINGS_CSV_HEADER);
         let recovered = project_savings(
             CheckId::ZeroConnectionInstance,
             "AWS::RDS::DBInstance",
