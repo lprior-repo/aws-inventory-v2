@@ -37,7 +37,6 @@ mod inventory;
 use std::error::Error;
 
 const LOOKBACK_MS: i128 = 2_592_000_000;
-const GIB: i128 = 1_073_741_824;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -121,6 +120,26 @@ fn finding_with_context(
         1_735_689_600_000,
         1000,
         amount_basis,
+    )?;
+    Ok(Finding::new(
+        rule_id,
+        b"2",
+        subject_key,
+        b"aws.containers.scan",
+        EvidenceReference::from_bytes([17; 32]),
+        PERIOD,
+        envelope,
+    )?)
+}
+
+fn stale_finding(rule_id: &[u8], subject_key: &[u8]) -> Result<Finding, Box<dyn Error>> {
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        CoverageClass::Stale,
+        ReasonCode::StaleWindow,
+        1_735_689_600_000,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
     )?;
     Ok(Finding::new(
         rule_id,
@@ -301,9 +320,9 @@ fn assert_projection_rejected<'a>(
 }
 
 #[test]
-fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim() {
+fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
+-> Result<(), Box<dyn Error>> {
     run_ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
@@ -356,9 +375,8 @@ fn run_ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
 }
 
 #[test]
-fn stale_priced_classification_is_rejected_for_unknown_scope_csv() {
+fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(), Box<dyn Error>> {
     run_stale_priced_classification_is_rejected_for_unknown_scope_csv()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(), Box<dyn Error>>
@@ -397,12 +415,7 @@ fn run_stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    let stale_finding = finding_with_context(
-        RULE_ECR,
-        b"backend-images",
-        AmountBasis::Absent,
-        EvidenceContext::unknown_scope(Eligibility::Eligible),
-    )?;
+    let stale_finding = stale_finding(RULE_ECR, b"backend-images")?;
     let stale_view = view_for(
         &stale_finding,
         &key,
@@ -417,8 +430,12 @@ fn run_stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result
         .first()
         .copied()
         .ok_or("view has no finding")?;
-    check_eq!(stale_view_finding.coverage_class(), CoverageClass::Fresh);
-    check_eq!(stale_view_finding.next_action(), NextAction::ResolveScope);
+    if stale_view_finding.coverage_class() != CoverageClass::Stale {
+        return Err("stale evidence did not remain stale in the consumer view".into());
+    }
+    if stale_view_finding.next_action() != NextAction::Refresh {
+        return Err("stale evidence did not request refresh".into());
+    }
 
     let stale = SavingsAssessment {
         check: CheckId::UnreferencedEcrLayerBytes,
@@ -445,9 +462,8 @@ fn run_stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result
 }
 
 #[test]
-fn priced_projection_rejects_currency_period_and_amount_relabeling() {
+fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(), Box<dyn Error>> {
     run_priced_projection_rejects_currency_period_and_amount_relabeling()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_priced_projection_rejects_currency_period_and_amount_relabeling()
@@ -517,9 +533,9 @@ fn run_priced_projection_rejects_currency_period_and_amount_relabeling()
 }
 
 #[test]
-fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv() {
+fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
+-> Result<(), Box<dyn Error>> {
     run_stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
@@ -612,9 +628,9 @@ fn run_stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
 }
 
 #[test]
-fn duplicate_subject_assessment_is_published_once_and_conflict_rejected() {
+fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
+-> Result<(), Box<dyn Error>> {
     run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
@@ -667,23 +683,41 @@ fn run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
+    let conflicting_finding = finding(
+        RULE_ECR,
+        b"backend-images",
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    let conflicting_view = view_for(
+        &conflicting_finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Partial,
+    )?;
+    let conflicting_view_finding = conflicting_view
+        .sections()
+        .first()
+        .ok_or("conflicting view has no section")?
+        .findings()
+        .first()
+        .copied()
+        .ok_or("conflicting view has no finding")?;
     let conflicting = SavingsAssessment {
-        classification: Classification::NotAssessed(
-            inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate,
-        ),
+        finding: conflicting_view_finding,
         ..first
     };
-    check!(matches!(
+    if !matches!(
         project_unique_assessments(&[first, conflicting], "USD", BillingPeriod::Monthly,),
         Err(SavingsBatchProjectionError::ConflictingEvidence)
-    ));
+    ) {
+        return Err("conflicting duplicate findings were not rejected".into());
+    }
     Ok(())
 }
 
 #[test]
-fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() {
+fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), Box<dyn Error>> {
     run_unknown_scope_duplicates_are_idempotent_and_withhold_savings()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), Box<dyn Error>>
@@ -782,9 +816,8 @@ fn run_unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<
 }
 
 #[test]
-fn active_provider_counterexample_is_rejected_before_projection() {
+fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), Box<dyn Error>> {
     run_active_provider_counterexample_is_rejected_before_projection()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_active_provider_counterexample_is_rejected_before_projection() -> Result<(), Box<dyn Error>>
@@ -829,9 +862,8 @@ fn run_active_provider_counterexample_is_rejected_before_projection() -> Result<
 }
 
 #[test]
-fn unpriced_capacity_provider_requires_inventory_evidence() {
+fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dyn Error>> {
     run_unpriced_capacity_provider_requires_inventory_evidence()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dyn Error>> {
@@ -891,9 +923,8 @@ fn run_unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Bo
 }
 
 #[test]
-fn not_assessed_then_recovered_classification_projects_correctly() {
+fn not_assessed_then_recovered_classification_projects_correctly() -> Result<(), Box<dyn Error>> {
     run_not_assessed_then_recovered_classification_projects_correctly()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_not_assessed_then_recovered_classification_projects_correctly() -> Result<(), Box<dyn Error>>
@@ -978,9 +1009,8 @@ fn run_not_assessed_then_recovered_classification_projects_correctly() -> Result
 }
 
 #[test]
-fn missing_dependency_scope_projects_as_unknown_without_savings() {
+fn missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), Box<dyn Error>> {
     run_missing_dependency_scope_projects_as_unknown_without_savings()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), Box<dyn Error>>
@@ -1027,9 +1057,8 @@ fn run_missing_dependency_scope_projects_as_unknown_without_savings() -> Result<
 }
 
 #[test]
-fn unpriced_classification_without_cost_consent_stays_amountless() {
+fn unpriced_classification_without_cost_consent_stays_amountless() -> Result<(), Box<dyn Error>> {
     run_unpriced_classification_without_cost_consent_stays_amountless()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_unpriced_classification_without_cost_consent_stays_amountless() -> Result<(), Box<dyn Error>>

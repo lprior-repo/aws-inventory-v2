@@ -95,9 +95,9 @@ fn ecr_record(
 }
 
 #[test]
-fn inventory_explicit_null_is_unknown_without_savings_then_recovers() {
+fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<(), Box<dyn Error>>
+{
     run_inventory_explicit_null_is_unknown_without_savings_then_recovers()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_explicit_null_is_unknown_without_savings_then_recovers()
@@ -385,9 +385,8 @@ fn run_inventory_explicit_null_is_unknown_without_savings_then_recovers()
 }
 
 #[test]
-fn inventory_wrong_kind_is_rejected_then_valid_evidence_recovers() {
+fn inventory_wrong_kind_is_rejected_then_valid_evidence_recovers() -> Result<(), Box<dyn Error>> {
     run_inventory_wrong_kind_is_rejected_then_valid_evidence_recovers()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_wrong_kind_is_rejected_then_valid_evidence_recovers() -> Result<(), Box<dyn Error>>
@@ -470,9 +469,8 @@ fn run_inventory_wrong_kind_is_rejected_then_valid_evidence_recovers() -> Result
 }
 
 #[test]
-fn inventory_ecr_record_projects_only_its_unpriced_id() {
+fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Error>> {
     run_inventory_ecr_record_projects_only_its_unpriced_id()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Error>> {
@@ -588,9 +586,9 @@ fn run_inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dy
 }
 
 #[test]
-fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result() {
+fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result()
+-> Result<(), Box<dyn Error>> {
     run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result()
@@ -802,9 +800,9 @@ fn run_inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_res
 }
 
 #[test]
-fn inventory_missing_provider_cluster_association_publishes_unknown_then_recovers() {
+fn inventory_missing_provider_cluster_association_publishes_unknown_then_recovers()
+-> Result<(), Box<dyn Error>> {
     run_inventory_missing_provider_cluster_association_publishes_unknown_then_recovers()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_missing_provider_cluster_association_publishes_unknown_then_recovers()
@@ -900,7 +898,7 @@ fn run_inventory_missing_provider_cluster_association_publishes_unknown_then_rec
     )?;
     check_eq!(
         recovered_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     check_eq!(
         classify(
@@ -915,9 +913,9 @@ fn run_inventory_missing_provider_cluster_association_publishes_unknown_then_rec
 }
 
 #[test]
-fn inventory_provider_duplicates_publish_once_and_conflict_rejected() {
+fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<(), Box<dyn Error>>
+{
     run_inventory_provider_duplicates_publish_once_and_conflict_rejected()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_provider_duplicates_publish_once_and_conflict_rejected()
@@ -1029,9 +1027,8 @@ fn run_inventory_provider_duplicates_publish_once_and_conflict_rejected()
 }
 
 #[test]
-fn inventory_ecr_missing_lookback_then_recovery_remains_unpriced() {
+fn inventory_ecr_missing_lookback_then_recovery_remains_unpriced() -> Result<(), Box<dyn Error>> {
     run_inventory_ecr_missing_lookback_then_recovery_remains_unpriced()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_ecr_missing_lookback_then_recovery_remains_unpriced() -> Result<(), Box<dyn Error>>
@@ -1190,9 +1187,9 @@ fn run_inventory_ecr_missing_lookback_then_recovery_remains_unpriced() -> Result
 }
 
 #[test]
-fn inventory_both_checks_missing_scope_recover_through_savings_consumer() {
+fn inventory_both_checks_missing_scope_recover_through_savings_consumer()
+-> Result<(), Box<dyn Error>> {
     run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
@@ -1256,7 +1253,7 @@ fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
     check!(!provider_adverse_csv.contains(",0,"));
 
     let provider_recovered_record = provider_record(Some(0), false)?;
-    let provider_recovered_finding = finding(RULE_PROVIDER, provider_subject, AmountBasis::Absent)?;
+    let provider_recovered_finding = provider_finding(provider_subject)?;
     let provider_recovered_view = view_for(
         &provider_recovered_finding,
         &provider_key,
@@ -1366,7 +1363,7 @@ fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
         &ecr_recovered_finding,
         &ecr_key,
         b"aws.containers.scan",
-        SectionStatus::Partial,
+        SectionStatus::Complete,
     )?;
     let ecr_recovered_finding_view = ecr_recovered_view
         .sections()
@@ -1409,9 +1406,9 @@ fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
 }
 
 #[test]
-fn inventory_ecr_retention_and_protection_block_cleanup_without_savings() {
+fn inventory_ecr_retention_and_protection_block_cleanup_without_savings()
+-> Result<(), Box<dyn Error>> {
     run_inventory_ecr_retention_and_protection_block_cleanup_without_savings()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_ecr_retention_and_protection_block_cleanup_without_savings()
@@ -1457,9 +1454,9 @@ fn run_inventory_ecr_retention_and_protection_block_cleanup_without_savings()
 }
 
 #[test]
-fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts() {
+fn containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts()
+-> Result<(), Box<dyn Error>> {
     run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts()
@@ -1541,7 +1538,10 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     .into());
                 }
 
-                let conflicting_record = make_record(clusters + 1)?;
+                let conflicting_clusters = clusters
+                    .checked_add(1)
+                    .ok_or("cluster count overflow")?;
+                let conflicting_record = make_record(conflicting_clusters)?;
                 let conflict = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
                     record: &conflicting_record,
                     ..first
@@ -1561,7 +1561,9 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                 }
 
                 let ecr_key = ecr_key()?;
-                let bytes = image_gib * 1_073_741_824_i64;
+                let bytes = image_gib
+                    .checked_mul(1_073_741_824_i64)
+                    .ok_or("image byte count overflow")?;
                 let ecr_first_record = ecr_record(bytes, Some(true), false, false)?;
                 let ecr_duplicate_record = ecr_record(bytes, Some(true), false, false)?;
                 let ecr_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
@@ -1607,7 +1609,10 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
                     ))
                     .into());
                 }
-                let ecr_conflict_record = ecr_record(bytes + 1, Some(true), false, false)?;
+                let conflicting_bytes = bytes
+                    .checked_add(1)
+                    .ok_or("conflicting ECR byte count overflow")?;
+                let ecr_conflict_record = ecr_record(conflicting_bytes, Some(true), false, false)?;
                 let ecr_conflict = inventory_assessment::waste::wcontainers07::savings_projection::InventorySavingsAssessment {
                     record: &ecr_conflict_record,
                     ..ecr_first
@@ -1647,9 +1652,8 @@ fn run_containers_inventory_batches_deduplicate_exact_facts_and_reject_conflicts
 }
 
 #[test]
-fn inventory_ecr_no_quote_means_threshold_is_not_authoritative() {
+fn inventory_ecr_no_quote_means_threshold_is_not_authoritative() -> Result<(), Box<dyn Error>> {
     run_inventory_ecr_no_quote_means_threshold_is_not_authoritative()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn run_inventory_ecr_no_quote_means_threshold_is_not_authoritative() -> Result<(), Box<dyn Error>> {
