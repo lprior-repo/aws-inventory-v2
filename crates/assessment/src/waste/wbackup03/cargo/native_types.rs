@@ -98,8 +98,11 @@ pub enum Remediation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupSchedulePair {
     pub rule_id: String,
-    pub frequency: String,
-    pub expression: String,
+    pub vault_id: String,
+    pub resource_selector: String,
+    pub schedule: String,
+    pub retention_days: i64,
+    pub active: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +112,8 @@ pub struct Wbackup03Evidence {
     pub window_start_epoch_day: Observed<i64>,
     pub window_end_epoch_day: Observed<i64>,
     pub newest_snapshot_epoch_day: Observed<i64>,
+    pub chain_retirement_epoch_days: Observed<Vec<i64>>,
+    pub live_launch_template_refs: Observed<bool>,
     pub chain_complete: Observed<bool>,
     pub chain_nonempty: Observed<bool>,
     pub entries_complete: Observed<bool>,
