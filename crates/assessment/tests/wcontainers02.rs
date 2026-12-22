@@ -621,6 +621,20 @@ fn container_finding_for_observation_in_scope(
     resource_id: &str,
     scope: ContainerScope<'_>,
 ) -> Result<(Finding, ContainerKey), Box<dyn Error>> {
+    container_finding_for_observation_with_subject(
+        check, evidence, source, kind, resource_id, resource_id, scope,
+    )
+}
+
+fn container_finding_for_observation_with_subject(
+    check: CheckId,
+    evidence: ContainerEvidence,
+    source: &[u8],
+    kind: &str,
+    resource_id: &str,
+    subject: &str,
+    scope: ContainerScope<'_>,
+) -> Result<(Finding, ContainerKey), Box<dyn Error>> {
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     let ContainerScope {
         account, region, ..
@@ -637,7 +651,7 @@ fn container_finding_for_observation_in_scope(
         );
     container_finding_in_scope_with_reference(
         check.as_str().as_bytes(),
-        resource_id.as_bytes(),
+        subject.as_bytes(),
         source,
         kind,
         resource_id,
@@ -1465,15 +1479,8 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
             ..mem(1024, Observed::Known(256), Some(1))
         },
     ] {
-        let (evidence_finding, evidence_key) =
-            container_finding_for_memory_observation(source, evidence)?;
-        let evidence_view = container_view(&evidence_finding, &evidence_key, source)?;
-        let evidence_finding_view = evidence_view
-            .findings()
-            .next()
-            .ok_or("incomplete-window finding missing")?;
         let rejected = assess_and_project_recommendation(
-            evidence_finding_view,
+            finding_view,
             CheckId::LowRequestedMemory,
             evidence,
             price,
@@ -1942,21 +1949,33 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
 
     let memory_source = b"cur://wcontainers02-memory";
     let memory_evidence = mem(1024, Observed::Known(256), Some(1));
-    let (memory, memory_key) = container_finding_for_observation(
+    let (memory, memory_key) = container_finding_for_observation_with_subject(
         CheckId::LowRequestedMemory,
         memory_evidence,
         memory_source,
         "AWS::ECS::TaskDefinition",
         "ecs-task-wcontainers02",
+        "ecs-container-workload-wcontainers02",
+        ContainerScope {
+            account: "123456789012",
+            region: "us-east-1",
+            amount_micros: 12_500_000,
+        },
     )?;
     let reserved_source = b"cur://wcontainers02-reserved";
     let reserved_evidence = svc(3, Observed::Known(0), Some(10));
-    let (reserved, reserved_key) = container_finding_for_observation(
+    let (reserved, reserved_key) = container_finding_for_observation_with_subject(
         CheckId::UnscheduledReservedCapacity,
         reserved_evidence,
         reserved_source,
         "AWS::ECS::Service",
         "ecs-container-wcontainers02",
+        "ecs-container-workload-wcontainers02",
+        ContainerScope {
+            account: "123456789012",
+            region: "us-east-1",
+            amount_micros: 12_500_000,
+        },
     )?;
     let view = container_view_pair(
         &memory,
@@ -2261,7 +2280,7 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     )?;
     ensure(
         memory_view.finding().subject_key() == reserved_view.finding().subject_key(),
-        "distinct rules unexpectedly changed the subject",
+        "distinct rules unexpectedly changed the shared ECS workload subject",
     )?;
     ensure(
         memory_view.stable_id() != reserved_view.stable_id(),

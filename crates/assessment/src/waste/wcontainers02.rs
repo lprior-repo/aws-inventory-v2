@@ -106,14 +106,14 @@ verus! {
         pub closed spec fn missing_spec() -> Self {
             ObservedFamily {
                 state: ObservedFamilyState::Missing,
-                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
             }
         }
 
         pub closed spec fn partial_spec() -> Self {
             ObservedFamily {
                 state: ObservedFamilyState::Partial,
-                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
             }
         }
 
@@ -130,7 +130,7 @@ verus! {
         {
             ObservedFamily {
                 state: ObservedFamilyState::Missing,
-                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
             }
         }
 
@@ -140,7 +140,7 @@ verus! {
         {
             ObservedFamily {
                 state: ObservedFamilyState::Partial,
-                family: TaskDefinitionFamily { bytes: [0; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
             }
         }
     }
@@ -159,8 +159,7 @@ impl ObservedFamily {
         Self {
             state: ObservedFamilyState::Missing,
             family: TaskDefinitionFamily {
-                bytes: [0; 255],
-                length: 0,
+                bytes: [0u8; 255], length: 0,
             },
         }
     }
@@ -169,8 +168,7 @@ impl ObservedFamily {
         Self {
             state: ObservedFamilyState::Partial,
             family: TaskDefinitionFamily {
-                bytes: [0; 255],
-                length: 0,
+                bytes: [0u8; 255], length: 0,
             },
         }
     }

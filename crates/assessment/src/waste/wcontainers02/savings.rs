@@ -262,9 +262,9 @@ fn price_identity(
         || !dimensions
             .iter()
             .any(|(key, value)| key == "location" && !value.is_empty())
-        || !dimensions.iter().all(|(key, _)| {
-            matches!(key.as_str(), "servicecode" | "regionCode" | "location")
-        })
+        || !dimensions
+            .iter()
+            .all(|(key, _)| matches!(key.as_str(), "servicecode" | "regionCode" | "location"))
         || !offer
             .rates()
             .iter()
