@@ -41,12 +41,18 @@ pub(super) fn service_capacity_is_eligible(
 }
 
 #[cfg_attr(flux, flux::sig(fn(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> Option<u32[allocated_vcpu_milli - target_vcpu_milli]>[allocated_vcpu_milli > target_vcpu_milli]))]
-pub(super) fn reducible_vcpu_milli(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> Option<u32> {
+pub(super) fn reducible_vcpu_milli(
+    allocated_vcpu_milli: u32,
+    target_vcpu_milli: u32,
+) -> Option<u32> {
     allocated_vcpu_milli.checked_sub(target_vcpu_milli)
 }
 
 #[cfg_attr(flux, flux::sig(fn(quantity_milli: u32, micro_usd_per_hour: u64) -> Option<u128[quantity_milli * PROJECTION_SECONDS * micro_usd_per_hour]>))]
-pub(super) fn vcpu_projection_numerator(quantity_milli: u32, micro_usd_per_hour: u64) -> Option<u128> {
+pub(super) fn vcpu_projection_numerator(
+    quantity_milli: u32,
+    micro_usd_per_hour: u64,
+) -> Option<u128> {
     u128::from(quantity_milli)
         .checked_mul(u128::from(PROJECTION_SECONDS))
         .and_then(|amount| amount.checked_mul(u128::from(micro_usd_per_hour)))

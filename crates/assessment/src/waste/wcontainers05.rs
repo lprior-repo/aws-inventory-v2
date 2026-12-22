@@ -12,8 +12,7 @@ mod signal;
 pub use signal::{
     CPU_LOOKBACK_SECONDS, CPU_UTILIZATION_THRESHOLD_PERCENT, ORPHAN_LOOKBACK_SECONDS,
     OrphanTaskSignalInput, ScopeEvidence, SignalClassification, UnderutilizedServiceSignalInput,
-    classify_orphan_task_signal,
-    classify_underutilized_service_signal,
+    classify_orphan_task_signal, classify_underutilized_service_signal,
 };
 pub const MAX_OBSERVATIONS: usize = 4096;
 pub const MAX_PRICE_RECORDS: usize = 4096;
@@ -323,7 +322,7 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
-    match classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
+    match classify_orphan_task_signal(signal::OrphanTaskSignalInput {
         scope: task.scope,
         running: task.running,
         fargate: task.fargate,
@@ -395,7 +394,7 @@ fn assess_service<'a>(
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
-    match classify_underutilized_service_signal(wcontainers05_signal::UnderutilizedServiceSignalInput {
+    match classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
         scope: service.scope,
         fargate: service.fargate,
         active_deployment: service.active_deployment,
@@ -470,7 +469,10 @@ fn project<'a>(
         reducible_vcpu_milli,
         cpu_price.micro_usd_per_unit_hour,
     ) else {
-        return result(observation, Decision::NotAssessed(NotAssessedReason::ProjectionOverflow));
+        return result(
+            observation,
+            Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
+        );
     };
     let cpu_denominator = flux_core::VCPU_PROJECTION_DENOMINATOR;
     let cpu_amount = match flux_core::exact_projection_amount(cpu_numerator, cpu_denominator) {
@@ -497,7 +499,10 @@ fn project<'a>(
                 quantity,
                 memory_price.micro_usd_per_unit_hour,
             ) else {
-                return result(observation, Decision::NotAssessed(NotAssessedReason::ProjectionOverflow));
+                return result(
+                    observation,
+                    Decision::NotAssessed(NotAssessedReason::ProjectionOverflow),
+                );
             };
             let denominator = flux_core::MEMORY_PROJECTION_DENOMINATOR;
             match flux_core::exact_projection_amount(numerator, denominator) {

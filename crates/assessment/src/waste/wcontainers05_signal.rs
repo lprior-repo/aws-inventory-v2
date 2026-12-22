@@ -282,7 +282,6 @@ pub closed spec fn service_classification_spec(
 
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(scope: Option<ScopeEvidence>[@present]) -> bool[!present]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope.is_none()))]
@@ -329,8 +328,10 @@ pub(super) fn orphan_values_are_eligible(input: OrphanTaskValues) -> bool {
         && input.fargate
         && !input.attached
         && !input.protected
-        && flux_core::elapsed_since(input.started_at, input.now)
-            .is_some_and(|age| orphan_task_quantity_is_eligible(age, input.vcpu, input.memory))
+        && input.now >= input.started_at
+        && input.now - input.started_at >= ORPHAN_LOOKBACK_SECONDS
+        && input.vcpu > 0
+        && input.memory > 0
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> SignalClassification[if !running || !fargate || attached || protected { 3 } else if now < started_at { 2 } else if now - started_at < ORPHAN_LOOKBACK_SECONDS || vcpu == 0 || memory == 0 { 3 } else { 4 }, if running && fargate && !attached && !protected && now >= started_at && now - started_at >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0 { vcpu } else { 0 }]))]
@@ -341,7 +342,10 @@ pub(super) fn classify_orphan_values(input: OrphanTaskValues) -> SignalClassific
         SignalClassification::NoMatch
     } else if input.now < input.started_at {
         SignalClassification::InvalidInterval
-    } else if !orphan_values_are_eligible(input) {
+    } else if input.now - input.started_at < ORPHAN_LOOKBACK_SECONDS
+        || input.vcpu == 0
+        || input.memory == 0
+    {
         SignalClassification::NoMatch
     } else {
         SignalClassification::Eligible {
@@ -359,7 +363,12 @@ pub(super) fn service_values_are_eligible(input: ServiceSignalValues) -> bool {
         && !input.active
         && !input.protected
         && input.guardrails
-        && service_capacity_is_eligible(input.cpu, input.window, input.allocated, input.target, input.minimum)
+        && input.cpu < CPU_UTILIZATION_THRESHOLD_PERCENT
+        && input.window >= CPU_LOOKBACK_SECONDS
+        && input.allocated > 0
+        && input.target > 0
+        && input.target < input.allocated
+        && input.target >= input.minimum
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: ServiceSignalValues[@cpu, @window, @allocated, @target, @minimum, @active, @protected, @fargate, @guardrails]) -> SignalClassification[if fargate && !active && !protected && guardrails && cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum { 4 } else { 3 }, if fargate && !active && !protected && guardrails && cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum { allocated - target } else { 0 }]))]
@@ -368,13 +377,11 @@ pub(super) fn service_values_are_eligible(input: ServiceSignalValues) -> bool {
 pub(super) fn classify_service_values(input: ServiceSignalValues) -> SignalClassification {
     if !service_values_are_eligible(input) {
         SignalClassification::NoMatch
-    } else if let Some(vcpu_milli) = flux_core::reducible_vcpu_milli(input.allocated, input.target) {
+    } else {
         SignalClassification::Eligible {
-            vcpu_milli,
+            vcpu_milli: input.allocated - input.target,
             memory_milli_mib: None,
         }
-    } else {
-        SignalClassification::NoMatch
     }
 }
 
@@ -629,7 +636,9 @@ pub fn classify_orphan_task_signal(input: OrphanTaskSignalInput) -> SignalClassi
             && input.target_vcpu_milli->Some_0 >= input.minimum_safe_vcpu_milli->Some_0
             ==> result == SignalClassification::NoMatch),
 ))]
-pub fn classify_underutilized_service_signal(input: UnderutilizedServiceSignalInput) -> SignalClassification {
+pub fn classify_underutilized_service_signal(
+    input: UnderutilizedServiceSignalInput,
+) -> SignalClassification {
     let scope = input.scope;
     let fargate = input.fargate;
     let active_deployment = input.active_deployment;

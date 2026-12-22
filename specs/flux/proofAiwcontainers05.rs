@@ -305,7 +305,7 @@ fn service_attached_task_is_not_orphaned(age: u64, vcpu: u32, memory: u32) -> bo
         memory,
         protected: false,
         now: age,
-    }, age)
+    })
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu: u8{cpu < signal::CPU_UTILIZATION_THRESHOLD_PERCENT}, window: u64{window >= signal::CPU_LOOKBACK_SECONDS}, allocated: u32{allocated > target}, target: u32{target > 0 && target >= minimum}, minimum: u32, active_deployment: bool) -> bool[true]))]
@@ -332,20 +332,21 @@ fn production_valid_underutilized_service_is_eligible(
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn active_service_deployment_is_excluded() -> bool {
-    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
-        scope: Some(signal::ScopeEvidence::Complete),
-        fargate: Some(true),
-        active_deployment: Some(true),
-        protected: Some(false),
-        guardrails_clear: Some(true),
-        mean_cpu_percent: Some(19),
-        metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
-        allocated_vcpu_milli: Some(2000),
-        target_vcpu_milli: Some(1000),
-        minimum_safe_vcpu_milli: Some(1000),
-        observed_at: 0,
-        now: 0,
-    });
+    let result =
+        signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+            scope: Some(signal::ScopeEvidence::Complete),
+            fargate: Some(true),
+            active_deployment: Some(true),
+            protected: Some(false),
+            guardrails_clear: Some(true),
+            mean_cpu_percent: Some(19),
+            metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(2000),
+            target_vcpu_milli: Some(1000),
+            minimum_safe_vcpu_milli: Some(1000),
+            observed_at: 0,
+            now: 0,
+        });
     matches!(result, signal::SignalClassification::NoMatch)
 }
 
@@ -370,39 +371,41 @@ fn production_threshold_cpu_is_ineligible(
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn zero_duration_service_metric_is_invalid() -> bool {
-    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
-        scope: Some(signal::ScopeEvidence::Complete),
-        fargate: Some(true),
-        active_deployment: Some(false),
-        protected: Some(false),
-        guardrails_clear: Some(true),
-        mean_cpu_percent: Some(19),
-        metric_window_seconds: Some(0),
-        allocated_vcpu_milli: Some(2000),
-        target_vcpu_milli: Some(1000),
-        minimum_safe_vcpu_milli: Some(1000),
-        observed_at: 0,
-        now: 0,
-    });
+    let result =
+        signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+            scope: Some(signal::ScopeEvidence::Complete),
+            fargate: Some(true),
+            active_deployment: Some(false),
+            protected: Some(false),
+            guardrails_clear: Some(true),
+            mean_cpu_percent: Some(19),
+            metric_window_seconds: Some(0),
+            allocated_vcpu_milli: Some(2000),
+            target_vcpu_milli: Some(1000),
+            minimum_safe_vcpu_milli: Some(1000),
+            observed_at: 0,
+            now: 0,
+        });
     matches!(result, signal::SignalClassification::InvalidInterval)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn missing_deployment_evidence_prevents_service_match() -> bool {
-    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
-        scope: Some(signal::ScopeEvidence::Complete),
-        fargate: Some(true),
-        active_deployment: None,
-        protected: Some(false),
-        guardrails_clear: Some(true),
-        mean_cpu_percent: Some(19),
-        metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
-        allocated_vcpu_milli: Some(2000),
-        target_vcpu_milli: Some(1000),
-        minimum_safe_vcpu_milli: Some(1000),
-        observed_at: 0,
-        now: 0,
-    });
+    let result =
+        signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+            scope: Some(signal::ScopeEvidence::Complete),
+            fargate: Some(true),
+            active_deployment: None,
+            protected: Some(false),
+            guardrails_clear: Some(true),
+            mean_cpu_percent: Some(19),
+            metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(2000),
+            target_vcpu_milli: Some(1000),
+            minimum_safe_vcpu_milli: Some(1000),
+            observed_at: 0,
+            now: 0,
+        });
     matches!(result, signal::SignalClassification::MissingEvidence)
 }
 
