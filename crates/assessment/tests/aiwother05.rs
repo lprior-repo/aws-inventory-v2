@@ -220,7 +220,7 @@ fn assert_unpriced(
     Ok(())
 }
 
-fn arn_account_region(subject: &str) -> TestResult<(&str, &str)> {
+fn arn_account_region(subject: &str) -> TestResult<(&str, &str, &str)> {
     let mut fields = subject.splitn(6, ':');
     if fields.next() != Some("arn") {
         return Err("subject is not an ARN".into());
@@ -238,15 +238,11 @@ fn arn_account_region(subject: &str) -> TestResult<(&str, &str)> {
     {
         return Err("ARN component is empty".into());
     }
-    Ok((account, region))
+    Ok((account, region, resource))
 }
 
 fn resource_key(kind: &str, subject: &str) -> TestResult<ResourceKey> {
-    let (account, region) = arn_account_region(subject)?;
-    let resource = subject
-        .splitn(6, ':')
-        .nth(5)
-        .ok_or("ARN resource missing")?;
+    let (account, region, resource) = arn_account_region(subject)?;
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -291,14 +287,20 @@ fn other_finding(
     micros: Option<i128>,
 ) -> TestResult<Finding> {
     let source = definition(check).kind.as_str();
+    let (account, subject_key) = if subject.starts_with("arn:") {
+        let (account, _, resource) = arn_account_region(subject)?;
+        (account, resource)
+    } else {
+        ("123456789012", subject)
+    };
     Ok(Finding::new(
         check.as_str().as_bytes(),
         b"1",
-        subject.as_bytes(),
+        subject_key.as_bytes(),
         source.as_bytes(),
         EvidenceReference::from_bytes(reference),
         42,
-        scoped_envelope("123456789012", micros)?,
+        scoped_envelope(account, micros)?,
     )?)
 }
 

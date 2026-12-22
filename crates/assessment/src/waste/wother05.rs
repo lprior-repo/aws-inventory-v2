@@ -868,24 +868,39 @@ fn arn_region(subject: &str) -> Option<&str> {
 }
 
 #[cfg(not(inventory_verus))]
+fn arn_parts(subject: &str) -> Option<(&str, &str, &str, &str, &str)> {
+    let arn = subject.strip_prefix("arn:")?;
+    let mut fields = arn.splitn(5, ':');
+    let partition = fields.next()?;
+    let service = fields.next()?;
+    let region = fields.next()?;
+    let account = fields.next()?;
+    let resource = fields.next()?;
+    if partition.is_empty()
+        || service.is_empty()
+        || region.is_empty()
+        || account.is_empty()
+        || resource.is_empty()
+    {
+        return None;
+    }
+    Some((partition, service, region, account, resource))
+}
+
+#[cfg(not(inventory_verus))]
+fn canonical_subject(subject: &str) -> &str {
+    match arn_parts(subject) {
+        Some((_, _, _, _, resource)) => resource,
+        None => subject,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 fn finding_resource_identity_matches(finding: &FindingView<'_>, subject: &str) -> bool {
     let key = finding.resource();
-    let Some(arn) = subject.strip_prefix("arn:") else {
+    let Some((_, service, region, account, resource)) = arn_parts(subject) else {
         return false;
     };
-    let mut fields = arn.splitn(5, ':');
-    let (Some(partition), Some(service), Some(region), Some(account), Some(resource)) = (
-        fields.next(),
-        fields.next(),
-        fields.next(),
-        fields.next(),
-        fields.next(),
-    ) else {
-        return false;
-    };
-    if partition.is_empty() || region.is_empty() || account.is_empty() || resource.is_empty() {
-        return false;
-    }
     let expected_service = match key.kind.as_str() {
         "AWS::DMS::ReplicationInstance" => "dms",
         "AWS::CodePipeline::Pipeline" => "codepipeline",
@@ -898,23 +913,32 @@ fn finding_resource_identity_matches(finding: &FindingView<'_>, subject: &str) -
 }
 
 #[cfg(not(inventory_verus))]
+enum FindingMatch {
+    Match,
+    OtherResource,
+    Unrelated,
+}
+
+#[cfg(not(inventory_verus))]
 fn finding_matches(
     finding: &FindingView<'_>,
     check: CheckId,
     subject: &str,
-) -> Result<bool, OtherProjectionError> {
+) -> Result<FindingMatch, OtherProjectionError> {
     let fact = finding.finding();
     if fact.rule_id() != check.as_str().as_bytes()
-        || fact.subject_key() != subject.as_bytes()
         || fact.evidence_source() != definition(check).source.as_bytes()
         || finding.resource().kind.as_str() != definition(check).kind.as_str()
     {
-        return Ok(false);
+        return Ok(FindingMatch::Unrelated);
+    }
+    if fact.subject_key() != canonical_subject(subject).as_bytes() {
+        return Ok(FindingMatch::OtherResource);
     }
     if !finding_resource_identity_matches(finding, subject) {
         return Err(OtherProjectionError::ResourceIdentityMismatch);
     }
-    Ok(true)
+    Ok(FindingMatch::Match)
 }
 
 #[cfg(not(inventory_verus))]
@@ -944,15 +968,26 @@ pub fn encode_other_savings_csv<'data>(
             .flat_map(|section| section.findings().iter().copied()),
     );
     let mut matched = None;
+    let mut other_resource = false;
     for finding in candidates {
-        if finding_matches(&finding, check, subject)? {
-            if matched.is_some() {
-                return Err(OtherProjectionError::AmbiguousFinding);
+        match finding_matches(&finding, check, subject)? {
+            FindingMatch::Match => {
+                if matched.is_some() {
+                    return Err(OtherProjectionError::AmbiguousFinding);
+                }
+                matched = Some(finding);
             }
-            matched = Some(finding);
+            FindingMatch::OtherResource => other_resource = true,
+            FindingMatch::Unrelated => {}
         }
     }
-    let finding = matched.ok_or(OtherProjectionError::FindingNotFound)?;
+    let Some(finding) = matched else {
+        return Err(if other_resource {
+            OtherProjectionError::ResourceIdentityMismatch
+        } else {
+            OtherProjectionError::FindingNotFound
+        });
+    };
     if report
         .item_for(check, subject)
         .and_then(|item| item.rate().authority())

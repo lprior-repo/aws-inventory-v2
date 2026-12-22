@@ -22,7 +22,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use sha2::{Digest as _, Sha256};
 
-fn arn_account_region(subject: &str) -> Result<(&str, &str), Box<dyn std::error::Error>> {
+fn arn_account_region(subject: &str) -> Result<(&str, &str, &str), Box<dyn std::error::Error>> {
     let mut fields = subject.splitn(6, ':');
     if fields.next() != Some("arn") {
         return Err("subject is not an ARN".into());
@@ -32,18 +32,27 @@ fn arn_account_region(subject: &str) -> Result<(&str, &str), Box<dyn std::error:
     let region = fields.next().ok_or("ARN region missing")?;
     let account = fields.next().ok_or("ARN account missing")?;
     let resource = fields.next().ok_or("ARN resource missing")?;
-    if partition.is_empty() || service.is_empty() || region.is_empty() || resource.is_empty() {
+    if partition.is_empty()
+        || service.is_empty()
+        || region.is_empty()
+        || account.is_empty()
+        || resource.is_empty()
+    {
         return Err("ARN component is empty".into());
     }
-    Ok((account, region))
+    Ok((account, region, resource))
+}
+
+fn canonical_subject(subject: &str) -> Result<&str, Box<dyn std::error::Error>> {
+    if !subject.starts_with("arn:") {
+        return Ok(subject);
+    }
+    let (_, _, resource) = arn_account_region(subject)?;
+    Ok(resource)
 }
 
 fn resource_key(kind: &str, subject: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let (account, region) = arn_account_region(subject)?;
-    let resource = subject
-        .splitn(6, ':')
-        .nth(5)
-        .ok_or("ARN resource missing")?;
+    let (account, region, resource) = arn_account_region(subject)?;
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -90,7 +99,7 @@ fn wother_finding(
     reference: [u8; 32],
     micros: Option<i128>,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
-    let (account, _) = arn_account_region(subject)?;
+    let (account, _, _) = arn_account_region(subject)?;
     wother_finding_in_account(check, subject, account, reference, micros)
 }
 
@@ -102,10 +111,11 @@ fn wother_finding_in_account(
     micros: Option<i128>,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
     let source = definition(check).kind.as_str();
+    let subject_key = canonical_subject(subject)?;
     Ok(Finding::new(
         check.as_str().as_bytes(),
         b"1",
-        subject.as_bytes(),
+        subject_key.as_bytes(),
         source.as_bytes(),
         EvidenceReference::from_bytes(reference),
         42,
@@ -683,7 +693,7 @@ fn consumer_boundary_same_account_region_wrong_resource_identity_is_rejected() -
     let wrong_key = resource_key(DMS_SOURCE, wrong_subject)?;
     let finding = wother_finding(
         CheckId::UnusedDmsInstance,
-        DMS_SUBJECT,
+        wrong_subject,
         [19; 32],
         Some(DMS_SAVINGS_MICROS),
     )?;
