@@ -349,7 +349,7 @@ impl<'a> Case<'a> {
         Ok(Ec2Evidence {
             inventory_observation: instance_observation(subject.resource, subject.deployed)?,
             resource: subject.resource,
-            subject_key: "i-0abc1234",
+            subject_key: subject.resource.id.as_str(),
             evidence_reference: EvidenceReference::from_bytes([17; 32]),
             evidence_period: 17,
             deployed_instance_type: subject.deployed,
