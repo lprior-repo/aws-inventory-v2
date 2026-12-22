@@ -29,7 +29,10 @@ impl SavingsAmountBuffer {
     }
 
     pub fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.text[..self.len]).unwrap_or("")
+        match self.text.get(..self.len) {
+            Some(bytes) => std::str::from_utf8(bytes).unwrap_or(""),
+            None => "",
+        }
     }
 }
 
@@ -39,10 +42,10 @@ impl Default for SavingsAmountBuffer {
     }
 }
 
-pub fn render_savings_amount<'a>(
+pub fn render_savings_amount(
     monthly_savings: i128,
-    buffer: &'a mut SavingsAmountBuffer,
-) -> Option<&'a str> {
+    buffer: &mut SavingsAmountBuffer,
+) -> Option<&str> {
     buffer.len = 0;
     if !super::flux_core::positive_savings_amount(monthly_savings) {
         return None;
@@ -51,14 +54,15 @@ pub fn render_savings_amount<'a>(
     let mut digits = 0usize;
     while remaining > 0 {
         remaining /= 10;
-        digits += 1;
+        digits = digits.checked_add(1)?;
     }
-    debug_assert!(digits <= MAX_SAVINGS_AMOUNT_DIGITS);
     let mut remaining = monthly_savings;
     let mut index = digits;
     while index > 0 {
-        index -= 1;
-        buffer.text[index] = b'0' + (remaining % 10) as u8;
+        index = index.checked_sub(1)?;
+        let digit = u8::try_from(remaining % 10).ok()?;
+        let byte = b'0'.checked_add(digit)?;
+        *buffer.text.get_mut(index)? = byte;
         remaining /= 10;
     }
     buffer.len = digits;
@@ -199,9 +203,7 @@ fn current_finding<'a>(
             super::IDLE_DEDICATED_HOST_EVIDENCE_SOURCE.as_bytes(),
         ),
     };
-    let Some(resource_key) = resource_key else {
-        return None;
-    };
+    let resource_key = resource_key?;
     let mut matches = view.findings().enumerate().filter(|(_, finding)| {
         if resource_key != finding.resource() {
             return false;

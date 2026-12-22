@@ -420,11 +420,9 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
                 None => (false, 0),
             };
             let decision = flux_core::idle_dedicated_host_signal_gate(
-                hours_used_present,
+                hours_used_present && utilization_present && window_present,
                 hours_used,
-                utilization_present,
                 utilization,
-                window_present,
                 window,
                 lookback_days,
                 cfg.idle_utilization_threshold_percent,

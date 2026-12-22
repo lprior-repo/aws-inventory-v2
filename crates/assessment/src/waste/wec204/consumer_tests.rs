@@ -175,22 +175,30 @@ fn assert_unpriced_bound(
     reference: EvidenceReference,
     evidence: Wec204Evidence,
     reason: UnpricedReason,
-) {
+) -> Result<(), Box<dyn Error>> {
     let [Publication::Unpriced(row)] = batch.publications() else {
-        panic!("consumer must retain an explicit unpriced outcome");
+        return Err(
+            std::io::Error::other("consumer must retain an explicit unpriced outcome").into(),
+        );
     };
-    assert_eq!(row.check(), check);
-    assert_eq!(row.subject(), subject);
-    assert_eq!(row.period(), period);
-    assert_eq!(row.evidence_reference(), reference);
-    assert_eq!(row.evidence(), evidence);
-    assert_eq!(row.reason(), reason);
-    assert_eq!(
-        row.resource()
-            .map(|resource| resource.id.as_str().as_bytes()),
-        Some(subject)
-    );
-    assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
+    if row.check() != check
+        || row.subject() != subject
+        || row.period() != period
+        || row.evidence_reference() != reference
+        || row.evidence() != evidence
+        || row.reason() != reason
+        || row
+            .resource()
+            .map(|resource| resource.id.as_str().as_bytes())
+            != Some(subject)
+        || batch.savings_csv() != SAVINGS_CSV_HEADER
+    {
+        return Err(std::io::Error::other(
+            "public consumer projection differs from expected evidence",
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -223,10 +231,13 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
             reference,
             cfg(),
         );
-        assert_eq!(
-            classified.classification(),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        if classified.classification()
+            != Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+        {
+            return Err(
+                std::io::Error::other("matching evidence must remain explicitly unpriced").into(),
+            );
+        }
         let batch = consume_batch(&report, &safe_report, &[classified])?;
         assert_unpriced_bound(
             &batch,
@@ -236,7 +247,7 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
             reference,
             evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
     }
     Ok(())
 }
@@ -319,14 +330,14 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
         reference,
         cfg(),
     );
-    assert_eq!(
-        forged.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
-    assert!(matches!(
-        consume_batch(&report, &safe_report, &[forged]),
-        Err(ConsumerError::UnboundFinding),
-    ));
+    if forged.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+        || !matches!(
+            consume_batch(&report, &safe_report, &[forged]),
+            Err(ConsumerError::UnboundFinding),
+        )
+    {
+        return Err(std::io::Error::other("forged metrics must be rejected as unbound").into());
+    }
     Ok(())
 }
 
@@ -363,10 +374,12 @@ fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
             evidence_reference: reference,
             monthly_savings,
         });
-        assert!(matches!(
+        if !matches!(
             consume_publications(&report, &safe_report, &[publication]),
             Err(ConsumerError::MissingPriceAuthority),
-        ));
+        ) {
+            return Err(std::io::Error::other("unbound scalar prices must be rejected").into());
+        }
     }
     Ok(())
 }
@@ -454,7 +467,7 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
             reference,
             evidence,
             UnpricedReason::NotAssessed(reason),
-        );
+        )?;
     }
     Ok(())
 }
@@ -466,7 +479,9 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     let reference = reserved().evidence_reference(check);
     let wrong_scope_fact = finding(check, subject, 87, reference, b"service/global")?;
     let resource = key(check, subject)?;
-    assert!(view(&wrong_scope_fact, &resource).is_err());
+    if view(&wrong_scope_fact, &resource).is_ok() {
+        return Err(std::io::Error::other("wrong account scope must be rejected").into());
+    }
     let classified =
         ClassifiedResource::new_for_resource(&resource, 87, check, reserved(), reference, cfg());
 
@@ -490,10 +505,12 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     )?;
     let wrong_source_view = view(&wrong_source_fact, &resource)?;
     let safe_report = safe(&wrong_source_view)?;
-    assert!(matches!(
+    if !matches!(
         consume_batch(&wrong_source_view, &safe_report, &[classified]),
         Err(ConsumerError::UnboundFinding),
-    ));
+    ) {
+        return Err(std::io::Error::other("wrong evidence source must be rejected").into());
+    }
 
     let host_subject = b"h-0123456789abcdef0";
     let host_reference = host().evidence_reference(CheckId::IdleDedicatedHost);
@@ -517,10 +534,12 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
         host_reference,
         cfg(),
     );
-    assert!(matches!(
+    if !matches!(
         consume_batch(&west_view, &safe_west_view, &[east_classified]),
         Err(ConsumerError::UnboundFinding),
-    ));
+    ) {
+        return Err(std::io::Error::other("different resource regions must not bind").into());
+    }
     Ok(())
 }
 
@@ -552,7 +571,7 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         reference,
         reserved(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
 
     let adverse_evidence = Wec204Evidence {
         end_days_away: Some(31),
@@ -566,12 +585,20 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         adverse_evidence.evidence_reference(check),
         cfg(),
     );
+    let accepted = consume_batch(&report, &safe_report, &[valid])?;
     let mixed = consume_batch(&report, &safe_report, &[valid, adverse])?;
-    assert_eq!(mixed.publications(), accepted.publications());
+    if mixed.publications() != accepted.publications() {
+        return Err(
+            std::io::Error::other("valid evidence must survive an adverse mixed batch").into(),
+        );
+    }
 
     let active = consume_batch(&report, &safe_report, &[adverse])?;
-    assert!(active.publications().is_empty());
-    assert_eq!(active.savings_csv(), SAVINGS_CSV_HEADER);
+    if !active.publications().is_empty() || active.savings_csv() != SAVINGS_CSV_HEADER {
+        return Err(
+            std::io::Error::other("active evidence must not publish a result or savings").into(),
+        );
+    }
     let accepted = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
         &accepted,
@@ -581,7 +608,7 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         reference,
         reserved(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     Ok(())
 }
 
@@ -623,7 +650,7 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
             cfg(),
         );
         let batch = consume_batch(&report, &safe_report, &[classified])?;
-        assert_unpriced_bound(&batch, check, subject, period, reference, evidence, reason);
+        assert_unpriced_bound(&batch, check, subject, period, reference, evidence, reason)?;
     }
 
     Ok(())
@@ -642,10 +669,9 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
     let safe_report = safe(&report)?;
     let valid =
         ClassifiedResource::new_for_resource(&resource, period, check, host(), reference, cfg());
-    assert_eq!(
-        valid.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+        return Err(std::io::Error::other("host evidence must remain explicitly unpriced").into());
+    }
     let accepted = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
         &accepted,
@@ -655,7 +681,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         host(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
     assert_unpriced_bound(
         &retry,
@@ -665,7 +691,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         host(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     let missing_observation = Wec204Evidence {
         observation: ObservationEvidence {
             lookback_days: None,
@@ -681,13 +707,27 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         cfg(),
     );
-    assert_eq!(
-        missing.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation),
-    );
+    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+        return Err(std::io::Error::other(
+            "valid result must remain stable before missing observation",
+        )
+        .into());
+    }
+    if missing.classification()
+        != Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    {
+        return Err(
+            std::io::Error::other("missing observation must stay explicitly unknown").into(),
+        );
+    }
     let missing_batch = consume_batch(&report, &safe_report, &[missing])?;
-    assert!(missing_batch.publications().is_empty());
-    assert_eq!(missing_batch.savings_csv(), SAVINGS_CSV_HEADER);
+    if !missing_batch.publications().is_empty() || missing_batch.savings_csv() != SAVINGS_CSV_HEADER
+    {
+        return Err(std::io::Error::other(
+            "missing observations must not publish results or savings",
+        )
+        .into());
+    }
     let accepted_after_missing = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
         &accepted_after_missing,
@@ -697,7 +737,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         host(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     let active_evidence = Wec204Evidence {
         hours_used_over_lookback: Some(1),
         ..host()
@@ -711,12 +751,16 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         cfg(),
     );
     let rejected = consume_batch(&report, &safe_report, &[active])?;
-    assert!(rejected.publications().is_empty());
-    assert_eq!(rejected.savings_csv(), SAVINGS_CSV_HEADER);
-    assert_eq!(
-        valid.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    if !rejected.publications().is_empty() || rejected.savings_csv() != SAVINGS_CSV_HEADER {
+        return Err(
+            std::io::Error::other("active evidence must not publish a result or savings").into(),
+        );
+    }
+    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+        return Err(
+            std::io::Error::other("later active evidence must not alter classification").into(),
+        );
+    }
     let accepted_after_active = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
         &accepted_after_active,
@@ -726,6 +770,6 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         host(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     Ok(())
 }

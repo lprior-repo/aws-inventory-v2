@@ -1,4 +1,6 @@
 use std::error::Error;
+use std::fmt::Debug;
+use std::io;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -11,12 +13,11 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wec204::savings::{
-    ConsumedBatch, ConsumerError, SavingsAmountBuffer, consume_batch, render_classified,
+    ConsumedBatch, SavingsAmountBuffer, consume_batch, render_classified,
 };
 use inventory_assessment::waste::wec204::{
-    CheckId, Classification, ClassifiedResource, DependencyScope, Exclusion, IntakeError,
-    NotAssessedReason, ObservationEvidence, Publication, ResourceKind, UnpricedReason,
-    Wec204Config, Wec204Evidence,
+    CheckId, Classification, ClassifiedResource, DependencyScope, Exclusion, NotAssessedReason,
+    ObservationEvidence, Publication, ResourceKind, UnpricedReason, Wec204Config, Wec204Evidence,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -242,7 +243,27 @@ fn share_report<'a>(report: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, 
     Ok(share_view(report, &policy)?)
 }
 
-fn assert_unpriced_projection(
+fn require(condition: bool, context: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(io::Error::other(context).into())
+    }
+}
+
+fn require_eq<T: Debug + PartialEq>(
+    actual: T,
+    expected: T,
+    context: &'static str,
+) -> Result<(), Box<dyn Error>> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("{context}: expected {expected:?}, got {actual:?}")).into())
+    }
+}
+
+fn require_unpriced_projection(
     batch: &ConsumedBatch<'_>,
     check: CheckId,
     subject: &[u8],
@@ -250,22 +271,29 @@ fn assert_unpriced_projection(
     reference: EvidenceReference,
     evidence: Wec204Evidence,
     reason: UnpricedReason,
-) {
+) -> Result<(), Box<dyn Error>> {
     let [Publication::Unpriced(row)] = batch.publications() else {
-        panic!("the public consumer must retain an explicit unpriced row");
+        return Err(
+            io::Error::other("the public consumer must retain an explicit unpriced row").into(),
+        );
     };
-    assert_eq!(row.check(), check);
-    assert_eq!(row.subject(), subject);
-    assert_eq!(row.period(), period);
-    assert_eq!(row.evidence_reference(), reference);
-    assert_eq!(row.evidence(), evidence);
-    assert_eq!(row.reason(), reason);
-    assert_eq!(
+    require_eq(row.check(), check, "unpriced check")?;
+    require_eq(row.subject(), subject, "unpriced subject")?;
+    require_eq(row.period(), period, "unpriced period")?;
+    require_eq(
+        row.evidence_reference(),
+        reference,
+        "unpriced evidence reference",
+    )?;
+    require_eq(row.evidence(), evidence, "unpriced evidence")?;
+    require_eq(row.reason(), reason, "unpriced reason")?;
+    require_eq(
         row.resource()
             .map(|resource| resource.id.as_str().as_bytes()),
-        Some(subject)
-    );
-    assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
+        Some(subject),
+        "unpriced resource identity",
+    )?;
+    require_eq(batch.savings_csv(), SAVINGS_CSV_HEADER, "empty savings CSV")
 }
 
 #[test]
@@ -303,7 +331,11 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
         &safe_report,
         &[first_classified, first_classified, second_classified],
     )?;
-    assert_eq!(deduplicated.publications().len(), 2);
+    require_eq(
+        deduplicated.publications().len(),
+        2,
+        "distinct account publications",
+    )?;
     for (expected_resource, classified) in [
         (&first_resource, first_classified),
         (&second_resource, second_classified),
@@ -317,26 +349,44 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
                 }
                 Publication::Priced(_) | Publication::Unpriced(_) => None,
             })
-            .expect("the consumer must bind each result to its deployed resource");
-        assert_eq!(row.evidence(), classified.evidence());
-        assert_eq!(
+            .ok_or_else(|| {
+                io::Error::other("the consumer must bind each result to its deployed resource")
+            })?;
+        require_eq(
+            row.evidence(),
+            classified.evidence(),
+            "bound account evidence",
+        )?;
+        require_eq(
             row.reason(),
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
-        );
+            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            "bound account reason",
+        )?;
     }
-    assert_eq!(deduplicated.savings_csv(), SAVINGS_CSV_HEADER);
+    require_eq(
+        deduplicated.savings_csv(),
+        SAVINGS_CSV_HEADER,
+        "deduplicated CSV",
+    )?;
     for pair in [
         [first_classified, second_classified],
         [second_classified, first_classified],
     ] {
         let batch = consume_batch(&report, &safe_report, &pair)?;
-        assert_eq!(batch.publications().len(), 2);
-        assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
-        assert!(batch.publications().iter().all(|publication| matches!(
-            publication,
-            Publication::Unpriced(row)
-                if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
-        )));
+        require_eq(
+            batch.publications().len(),
+            2,
+            "both account results survive retry",
+        )?;
+        require_eq(batch.savings_csv(), SAVINGS_CSV_HEADER, "retry CSV")?;
+        require(
+            batch.publications().iter().all(|publication| matches!(
+                publication,
+                Publication::Unpriced(row)
+                    if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+            )),
+            "retry results remain unpriced",
+        )?;
     }
 
     let adverse_evidence = host_at(6);
@@ -350,19 +400,33 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
     );
     for pair in [[first_classified, adverse], [adverse, first_classified]] {
         let batch = consume_batch(&report, &safe_report, &pair)?;
-        assert_eq!(batch.publications().len(), 1);
-        assert!(matches!(
-            batch.publications(),
-            [Publication::Unpriced(row)]
-                if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
-                    && row.resource() == Some(&first_resource)
-        ));
+        require_eq(
+            batch.publications().len(),
+            1,
+            "conflicting observations deduplicate",
+        )?;
+        require(
+            matches!(
+                batch.publications(),
+                [Publication::Unpriced(row)]
+                    if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+                        && row.resource() == Some(&first_resource)
+            ),
+            "valid finding wins conflicting observation",
+        )?;
     }
     let adverse_batch = consume_batch(&report, &safe_report, &[adverse])?;
-    assert!(adverse_batch.publications().is_empty());
-    assert_eq!(adverse_batch.savings_csv(), SAVINGS_CSV_HEADER);
+    require(
+        adverse_batch.publications().is_empty(),
+        "adverse evidence has no publication",
+    )?;
+    require_eq(
+        adverse_batch.savings_csv(),
+        SAVINGS_CSV_HEADER,
+        "adverse batch CSV",
+    )?;
     let accepted = consume_batch(&report, &safe_report, &[first_classified])?;
-    assert_unpriced_projection(
+    require_unpriced_projection(
         &accepted,
         check,
         subject,
@@ -370,7 +434,7 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
         reference,
         host_at(5),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     Ok(())
 }
 
@@ -393,15 +457,16 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         horizon.evidence_reference(CheckId::ExpiringReservedCapacity),
         config(),
     );
-    assert_eq!(
+    require_eq(
         horizon_classified.classification(),
         Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+        "horizon classification",
+    )?;
     let horizon_report = assessment_view(&horizon_finding, &horizon_resource)?;
     let horizon_safe_report = share_report(&horizon_report)?;
     let horizon_batch =
         consume_batch(&horizon_report, &horizon_safe_report, &[horizon_classified])?;
-    assert_unpriced_projection(
+    require_unpriced_projection(
         &horizon_batch,
         CheckId::ExpiringReservedCapacity,
         b"ri-at-horizon",
@@ -409,13 +474,13 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         horizon_reference,
         horizon,
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     let horizon_retry = consume_batch(
         &horizon_report,
         &horizon_safe_report,
         &[horizon_classified, horizon_classified],
     )?;
-    assert_unpriced_projection(
+    require_unpriced_projection(
         &horizon_retry,
         CheckId::ExpiringReservedCapacity,
         b"ri-at-horizon",
@@ -423,7 +488,7 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         horizon_reference,
         horizon,
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-    );
+    )?;
     let cases = [
         (
             CheckId::ExpiringReservedCapacity,
@@ -464,12 +529,13 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             config(),
         );
 
-        assert_eq!(
+        require_eq(
             valid.classification(),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost)
-        );
+            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            "valid observation classification",
+        )?;
         let accepted = consume_batch(&report, &safe_report, &[valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &accepted,
             check,
             subject,
@@ -477,10 +543,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
 
         let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &retry,
             check,
             subject,
@@ -488,13 +554,21 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
 
-        assert_eq!(adverse.classification(), Classification::NotEligible);
+        require_eq(
+            adverse.classification(),
+            Classification::NotEligible,
+            "adverse classification",
+        )?;
         let mixed = consume_batch(&report, &safe_report, &[valid, adverse])?;
-        assert_eq!(mixed.publications(), accepted.publications());
+        require_eq(
+            mixed.publications(),
+            accepted.publications(),
+            "mixed batch preserves valid result",
+        )?;
         let preserved = consume_batch(&report, &safe_report, &[valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &preserved,
             check,
             subject,
@@ -502,13 +576,16 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
         let active = consume_batch(&report, &safe_report, &[adverse])?;
-        assert!(active.publications().is_empty());
-        assert_eq!(active.savings_csv(), SAVINGS_CSV_HEADER);
+        require(
+            active.publications().is_empty(),
+            "active evidence has no publication",
+        )?;
+        require_eq(active.savings_csv(), SAVINGS_CSV_HEADER, "active batch CSV")?;
 
         let accepted = consume_batch(&report, &safe_report, &[valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &accepted,
             check,
             subject,
@@ -516,7 +593,7 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
     }
     Ok(())
 }
@@ -586,7 +663,7 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             config(),
         );
         let accepted = consume_batch(&report, &safe_report, &[valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &accepted,
             check,
             subject,
@@ -594,7 +671,7 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
 
         let missing_reference = missing_evidence.evidence_reference(check);
         let (missing_fact, missing_resource) =
@@ -610,7 +687,7 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             config(),
         );
         let missing_batch = consume_batch(&missing_report, &missing_safe_report, &[missing])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &missing_batch,
             check,
             subject,
@@ -618,7 +695,7 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             missing_evidence.evidence_reference(check),
             missing_evidence,
             UnpricedReason::NotAssessed(missing_reason),
-        );
+        )?;
 
         let active = ClassifiedResource::new_for_resource(
             &resource,
@@ -629,11 +706,18 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             config(),
         );
         let active_batch = consume_batch(&report, &safe_report, &[active])?;
-        assert!(active_batch.publications().is_empty());
-        assert_eq!(active_batch.savings_csv(), SAVINGS_CSV_HEADER);
+        require(
+            active_batch.publications().is_empty(),
+            "active evidence has no publication",
+        )?;
+        require_eq(
+            active_batch.savings_csv(),
+            SAVINGS_CSV_HEADER,
+            "active batch CSV",
+        )?;
 
         let accepted = consume_batch(&report, &safe_report, &[valid])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &accepted,
             check,
             subject,
@@ -641,7 +725,7 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             reference,
             valid_evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
     }
     Ok(())
 }
@@ -667,12 +751,13 @@ fn mismatched_deployed_utilization_window_is_preserved_as_unknown() -> Result<()
         reference,
         config(),
     );
-    assert_eq!(
+    require_eq(
         classified.classification(),
         Classification::NotAssessed(NotAssessedReason::MismatchedObservationWindow),
-    );
+        "mismatched-window classification",
+    )?;
     let batch = consume_batch(&report, &safe_report, &[classified])?;
-    assert_unpriced_projection(
+    require_unpriced_projection(
         &batch,
         check,
         subject,
@@ -680,7 +765,7 @@ fn mismatched_deployed_utilization_window_is_preserved_as_unknown() -> Result<()
         reference,
         evidence,
         UnpricedReason::NotAssessed(NotAssessedReason::MismatchedObservationWindow),
-    );
+    )?;
     Ok(())
 }
 
@@ -720,12 +805,15 @@ fn legacy_scalar_amounts_never_render_through_public_savings_api() -> Result<(),
             config(),
         );
         let mut buffer = SavingsAmountBuffer::new();
-        assert!(render_classified(&classified, &mut buffer).is_none());
+        require(
+            render_classified(&classified, &mut buffer).is_none(),
+            "legacy scalar amounts are not rendered",
+        )?;
 
         let report = assessment_view(&fact, &resource)?;
         let safe_report = share_report(&report)?;
         let batch = consume_batch(&report, &safe_report, &[classified])?;
-        assert_unpriced_projection(
+        require_unpriced_projection(
             &batch,
             check,
             subject,
@@ -733,7 +821,7 @@ fn legacy_scalar_amounts_never_render_through_public_savings_api() -> Result<(),
             reference,
             evidence,
             UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        )?;
     }
     Ok(())
 }
@@ -773,12 +861,13 @@ fn protection_and_retention_are_explicit_through_both_public_policy_ids()
                 reference,
                 config(),
             );
-            assert_eq!(
+            require_eq(
                 classified.classification(),
-                Classification::Excluded(exclusion)
-            );
+                Classification::Excluded(exclusion),
+                "protected resource classification",
+            )?;
             let batch = consume_batch(&report, &safe_report, &[classified])?;
-            assert_unpriced_projection(
+            require_unpriced_projection(
                 &batch,
                 check,
                 subject,
@@ -786,7 +875,7 @@ fn protection_and_retention_are_explicit_through_both_public_policy_ids()
                 reference,
                 evidence,
                 UnpricedReason::Excluded(exclusion),
-            );
+            )?;
         }
     }
     Ok(())

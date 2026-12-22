@@ -23,37 +23,42 @@ fn reserved_one_day_above_horizon_is_ineligible() -> u8 {
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
 fn host_missing_utilization_is_not_a_match() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 0, false, 0, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(false, 0, 0, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 1}))]
 fn host_negative_hours_are_invalid() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, -1, true, 0, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, -1, 0, 14, 14, 5)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 1}))]
+fn host_negative_utilization_is_invalid() -> u8 {
+    flux_core::idle_dedicated_host_signal_gate(true, 0, -1, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 1}))]
 fn host_utilization_above_one_hundred_is_invalid() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 0, true, 101, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, 0, 101, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 2}))]
 fn host_mismatched_window_is_rejected() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 0, true, 0, true, 13, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, 0, 0, 13, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 3}))]
 fn host_active_hours_are_ineligible() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 1, true, 0, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, 1, 0, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 4}))]
 fn host_exact_idle_threshold_is_unpriced() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 0, true, 5, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, 0, 5, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 3}))]
 fn host_one_percent_above_threshold_is_ineligible() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, 0, true, 6, true, 14, 14, 5)
+    flux_core::idle_dedicated_host_signal_gate(true, 0, 6, 14, 14, 5)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]
