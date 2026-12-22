@@ -345,9 +345,10 @@ fn put_section_named<'a>(
         .collect::<Vec<_>>();
     let observed_keys = unique_keys
         .iter()
+        .copied()
         .filter(|key| {
             findings.iter().zip(keys).any(|(finding, finding_key)| {
-                *finding_key == **key && finding.subject_key() == key.id.as_str().as_bytes()
+                finding_key == *key && finding.subject_key() == key.id.as_str().as_bytes()
             })
         })
         .count();
@@ -364,12 +365,13 @@ fn put_section_named<'a>(
     };
     let coverage: Vec<ResourceCoverageEvidence> = unique_keys
         .iter()
+        .copied()
         .map(|key| {
             ResourceCoverageEvidence::new(
                 key,
                 Eligibility::Eligible,
                 findings.iter().zip(keys).any(|(finding, finding_key)| {
-                    *finding_key == **key && finding.subject_key() == key.id.as_str().as_bytes()
+                    finding_key == key && finding.subject_key() == key.id.as_str().as_bytes()
                 }),
                 source_for_key(key),
             )
