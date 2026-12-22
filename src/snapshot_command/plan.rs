@@ -27,58 +27,25 @@ use minicbor::Encoder;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod decision;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use decision::{
+    Checks, Decision, Listing, MAX_SEAL_ITERATIONS, Refusal, SEAL_START, first_refusal,
+    fixed_point, scope_admitted,
+};
 pub(crate) use inventory_assessment::snapshot::s01::MAX_SECTION_BYTES;
 /// q01 and s06 resource bound; the record scan asks for no more.
 pub(crate) const MAX_RESOURCES: u32 = MAX_RESOURCE_COUNT;
-/// Seal fixed-point iteration cap (`MaxSealIter` in the model).
-pub(crate) const MAX_SEAL_ITERATIONS: usize = 16;
-/// First directory-length guess: above any encoded directory (8 frames of at
-/// most 113 bytes), so every guess the loop tries is at least its own length.
-const SEAL_START: u64 = 4096;
 /// `Identity`..`Records`, the profile q06 needs.
 const REQUIRED_SECTIONS: u8 = 0x7f;
 /// Constant, so equal stored data gives equal file content.
 const SWEEP_ID: &str = "aws-inventory-snapshot";
 const PROVENANCE: &str = "postgres";
 const TAG_SOURCE: TagSource = TagSource::Inline;
-
-/// Why a run wrote nothing. Every variant is a reason the model names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) enum Refusal {
-    Catalog,
-    Clock,
-    Bounds,
-    Future,
-    Seal,
-    Invalid,
-    HistoryInvalid,
-    Stale,
-    Count,
-    Budget,
-}
-
-impl Refusal {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Catalog => "catalog",
-            Self::Clock => "clock",
-            Self::Bounds => "bounds",
-            Self::Future => "future",
-            Self::Seal => "seal",
-            Self::Invalid => "invalid",
-            Self::HistoryInvalid => "history_invalid",
-            Self::Stale => "stale",
-            Self::Count => "count",
-            Self::Budget => "budget",
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Key {
@@ -130,33 +97,9 @@ pub(crate) struct Read {
     pub scopes_total: u64,
 }
 
-/// The inputs of `plan::refusal`, reduced to what the decision needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) struct Checks {
-    pub catalog_matches: bool,
-    pub started_ms: i64,
-    pub finished_ms: i64,
-    pub over_bounds: bool,
-    pub latest_stored_ms: Option<i64>,
-}
-
-/// `Refusal` in the model: the first failing check wins.
-pub(crate) fn first_refusal(checks: Checks) -> Option<Refusal> {
-    if !checks.catalog_matches {
-        Some(Refusal::Catalog)
-    } else if checks.started_ms < 0 || checks.started_ms > checks.finished_ms {
-        Some(Refusal::Clock)
-    } else if checks.over_bounds {
-        Some(Refusal::Bounds)
-    } else if checks
-        .latest_stored_ms
-        .is_some_and(|stored| stored > checks.finished_ms)
-    {
-        Some(Refusal::Future)
-    } else {
-        None
-    }
+/// One stored scope key per row; parent-scoped keys repeat the 4-tuple.
+pub(crate) fn fold_outcome(left: ScopeOutcome, right: ScopeOutcome) -> ScopeOutcome {
+    decision::fold(left, right, ScopeOutcome::Partial)
 }
 
 pub(crate) fn checks(read: &Read, catalog: &[u8], started_ms: i64, finished_ms: i64) -> Checks {
@@ -218,15 +161,6 @@ pub(crate) fn verified_hash(record: &[u8]) -> Result<[u8; 32], Refusal> {
     Ok(*hash.as_bytes())
 }
 
-/// One stored scope key per row; parent-scoped keys repeat the 4-tuple.
-pub(crate) fn fold_outcome(left: ScopeOutcome, right: ScopeOutcome) -> ScopeOutcome {
-    if left == right {
-        left
-    } else {
-        ScopeOutcome::Partial
-    }
-}
-
 type ScopeTuple<'a> = (&'a str, &'a str, &'a str, &'a str);
 
 /// Coverage per `(account, region, service, operation)`: Complete only when
@@ -246,12 +180,6 @@ pub(crate) fn fold_coverage(scopes: &[StoredScope]) -> BTreeMap<ScopeTuple<'_>, 
             .or_insert(scope.outcome);
     }
     folded
-}
-
-/// `snap.rs` admits a tag history only when its account/region has every
-/// service x operation of the sweep, all Complete.
-pub(crate) fn scope_admitted(found: usize, all_complete: bool, product: Option<usize>) -> bool {
-    all_complete && found > 0 && product == Some(found)
 }
 
 /// The account/region pairs whose tags may be written, and the honest
@@ -507,24 +435,6 @@ pub(crate) fn build(
     Ok(sections)
 }
 
-/// `SealStep` in the model: iterate the directory length until encoding the
-/// directory for a guess gives back that guess, at most `max` encodings.
-pub(crate) fn fixed_point<E>(
-    start: u64,
-    max: usize,
-    mut encode: impl FnMut(u64) -> Result<u64, E>,
-) -> Result<Option<u64>, E> {
-    let mut guess = start;
-    for _ in 0..max {
-        let next = encode(guess)?;
-        if next == guess {
-            return Ok(Some(guess));
-        }
-        guess = next;
-    }
-    Ok(None)
-}
-
 fn directory_at(sections: &Sections, directory_length: u64) -> Result<Vec<u8>, Refusal> {
     let mut offset = directory_length;
     let mut frames = Vec::new();
@@ -636,55 +546,19 @@ pub(crate) fn restates_latest(
         })
 }
 
-/// What `HistoryIndex::build` accepted on the locked listing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) struct Listing {
-    pub files: usize,
-    pub bytes: u64,
-    pub latest_finished_ms: Option<i64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Decision {
-    Publish,
-    Unchanged,
-    Refuse(Refusal),
-}
-
-/// `Admission` in the model, in its order; `None` is a listing the reader
-/// rejects.
+/// `Admission` in the model under the reader's directory limits; `None` is
+/// a listing the reader rejects.
 pub(crate) fn admission(
     listing: Option<Listing>,
     restates_latest: bool,
     finished_ms: i64,
     length: u64,
 ) -> Decision {
-    let Some(listing) = listing else {
-        return Decision::Refuse(Refusal::HistoryInvalid);
+    let limits = decision::Limits {
+        files: MAX_HISTORY_SNAPSHOTS,
+        bytes: MAX_HISTORY_INPUT_BYTES,
     };
-    if restates_latest && listing.latest_finished_ms.is_some() {
-        Decision::Unchanged
-    } else if listing
-        .latest_finished_ms
-        .is_some_and(|latest| latest >= finished_ms)
-    {
-        Decision::Refuse(Refusal::Stale)
-    } else if listing
-        .files
-        .checked_add(1)
-        .is_none_or(|files| files > MAX_HISTORY_SNAPSHOTS)
-    {
-        Decision::Refuse(Refusal::Count)
-    } else if listing
-        .bytes
-        .checked_add(length)
-        .is_none_or(|bytes| bytes > MAX_HISTORY_INPUT_BYTES)
-    {
-        Decision::Refuse(Refusal::Budget)
-    } else {
-        Decision::Publish
-    }
+    decision::admission(listing, restates_latest, finished_ms, length, limits)
 }
 
 /// The decision as `publish_new` takes it.
