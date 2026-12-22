@@ -1695,7 +1695,7 @@ proptest! {
 
     #[test]
     fn backup_pack_consumer_matches_independent_age_oracle(age_days in 0_i64..=180) {
-        prop_assert_result_eq!(
+        prop_assert_eq!(
             classify_old_manual(
                 Observed::Known(0),
                 Observed::Known(0),
@@ -1722,12 +1722,12 @@ proptest! {
         );
         let rds_pack = evaluate_pack(std::slice::from_ref(&rds));
         let rds_accepted = age_days >= 91;
-        prop_assert_result_eq!(rds_pack.len(), 1);
+        prop_assert_eq!(rds_pack.len(), 1);
         let rds_result = rds_pack.first()
             .ok_or_else(|| TestCaseError::fail("missing RDS pack result"))?;
-        prop_assert_result_eq!(rds_result.id, CheckId::OldManualDbSnapshot);
-        prop_assert_result_eq!(rds_result.evidence.age_days, Some(age_days));
-        prop_assert_result_eq!(
+        prop_assert_eq!(rds_result.id, CheckId::OldManualDbSnapshot);
+        prop_assert_eq!(rds_result.evidence.age_days, Some(age_days));
+        prop_assert_eq!(
             matches!(rds_result.disposition, Disposition::Finding {
                 class: FindingClass::Waste,
                 reason: FindingReason::OldManualDbSnapshot,
@@ -1741,18 +1741,18 @@ proptest! {
             "USD",
             BillingPeriod::Monthly,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_assert_result_eq!(rds_rows.len(), if rds_accepted { 1 } else { 0 });
+        prop_assert_eq!(rds_rows.len(), if rds_accepted { 1 } else { 0 });
         if rds_accepted {
             let rds_row = rds_rows.first()
                 .ok_or_else(|| TestCaseError::fail("missing RDS consumer row"))?;
-            prop_assert_result_eq!(rds_row.finding_id(), finding.stable_id());
-            prop_assert_result_eq!(
+            prop_assert_eq!(rds_row.finding_id(), finding.stable_id());
+            prop_assert_eq!(
                 encode_savings_csv(&view, &safe, &rds_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
             );
         } else {
-            prop_assert_result_eq!(
+            prop_assert_eq!(
                 encode_savings_csv(&view, &safe, &rds_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SAVINGS_CSV_HEADER,
@@ -1775,12 +1775,12 @@ proptest! {
             Observed::Known(false),
         );
         let ebs_pack = evaluate_pack(std::slice::from_ref(&ebs));
-        prop_assert_result_eq!(ebs_pack.len(), 1);
+        prop_assert_eq!(ebs_pack.len(), 1);
         let ebs_result = ebs_pack.first()
             .ok_or_else(|| TestCaseError::fail("missing EBS pack result"))?;
-        prop_assert_result_eq!(ebs_result.id, CheckId::UnreferencedEbsSnapshot);
-        prop_assert_result_eq!(ebs_result.evidence.age_days, Some(age_days));
-        prop_assert_result_eq!(
+        prop_assert_eq!(ebs_result.id, CheckId::UnreferencedEbsSnapshot);
+        prop_assert_eq!(ebs_result.evidence.age_days, Some(age_days));
+        prop_assert_eq!(
             matches!(ebs_result.disposition, Disposition::Finding {
                 class: FindingClass::Waste,
                 reason: FindingReason::UnreferencedEbsSnapshot,
@@ -1794,18 +1794,18 @@ proptest! {
             "USD",
             BillingPeriod::Monthly,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_assert_result_eq!(ebs_rows.len(), if rds_accepted { 1 } else { 0 });
+        prop_assert_eq!(ebs_rows.len(), if rds_accepted { 1 } else { 0 });
         if rds_accepted {
             let ebs_row = ebs_rows.first()
                 .ok_or_else(|| TestCaseError::fail("missing EBS consumer row"))?;
-            prop_assert_result_eq!(ebs_row.finding_id(), finding.stable_id());
-            prop_assert_result_eq!(
+            prop_assert_eq!(ebs_row.finding_id(), finding.stable_id());
+            prop_assert_eq!(
                 encode_savings_csv(&view, &safe, &ebs_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
             );
         } else {
-            prop_assert_result_eq!(
+            prop_assert_eq!(
                 encode_savings_csv(&view, &safe, &ebs_rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SAVINGS_CSV_HEADER,

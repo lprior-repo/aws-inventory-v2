@@ -25,7 +25,8 @@ macro_rules! fallible_assert {
 }
 
 #[test]
-fn mismatched_policy_source_cannot_publish_and_recovers_same_subject() -> Result<(), Box<dyn Error>> {
+fn mismatched_policy_source_cannot_publish_and_recovers_same_subject() -> Result<(), Box<dyn Error>>
+{
     let mut rds = old_manual_p_evidence();
     fallible_assert!(matches!(
         evaluate_wbackup01(&rds).disposition,
