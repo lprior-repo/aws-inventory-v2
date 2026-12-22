@@ -2289,25 +2289,38 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         1
     );
 
+    let intentional_evidence = CloudWatchEvidence::Ingestion(ingestion_with_replication(
+        &[(1, 2), (2, 1)],
+        ReplicationStatus::IntentionallyReplicated,
+    ));
+    let intentional_finding = finding_for_evidence_at(
+        CheckId::DuplicateIngestion,
+        duplicate_source,
+        &duplicate_subject,
+        71,
+        b"aws/123456789012",
+        &resource,
+        &intentional_evidence,
+    )?;
+    let intentional_view = self::view(&intentional_finding, &resource, duplicate_source)?;
+    let intentional_safe = safe_report(&intentional_view)?;
+    let intentional_bound = intentional_view
+        .findings()
+        .next()
+        .ok_or("intentional replication finding is in view")?;
     let intentional_replication = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(
-            duplicate_view,
-            CloudWatchEvidence::Ingestion(ingestion_with_replication(
-                &[(1, 2), (2, 1)],
-                ReplicationStatus::IntentionallyReplicated,
-            )),
-        )
-        .ok_or("matching evidence")?,
-        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
-        subject_key: duplicate_view.finding().subject_key(),
-        evidence_source: duplicate_view.finding().evidence_source(),
+        evidence: evidence_binding(intentional_bound, intentional_evidence)
+            .ok_or("matching evidence")?,
+        finding_stable_id: *intentional_bound.stable_id().as_bytes(),
+        subject_key: intentional_bound.finding().subject_key(),
+        evidence_source: intentional_bound.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
     let intentional_csv = publish_savings_batch(
-        &view,
-        &safe,
+        &intentional_view,
+        &intentional_safe,
         &intentional_replication,
         &index,
         "USD",
@@ -2318,25 +2331,37 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
 
+    let unknown_evidence = CloudWatchEvidence::Ingestion(ingestion_with_replication(
+        &[(1, 2), (2, 1)],
+        ReplicationStatus::Unknown,
+    ));
+    let unknown_finding = finding_for_evidence_at(
+        CheckId::DuplicateIngestion,
+        duplicate_source,
+        &duplicate_subject,
+        71,
+        b"aws/123456789012",
+        &resource,
+        &unknown_evidence,
+    )?;
+    let unknown_view = self::view(&unknown_finding, &resource, duplicate_source)?;
+    let unknown_safe = safe_report(&unknown_view)?;
+    let unknown_bound = unknown_view
+        .findings()
+        .next()
+        .ok_or("unknown replication finding is in view")?;
     let unknown_replication = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(
-            duplicate_view,
-            CloudWatchEvidence::Ingestion(ingestion_with_replication(
-                &[(1, 2), (2, 1)],
-                ReplicationStatus::Unknown,
-            )),
-        )
-        .ok_or("matching evidence")?,
-        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
-        subject_key: duplicate_view.finding().subject_key(),
-        evidence_source: duplicate_view.finding().evidence_source(),
+        evidence: evidence_binding(unknown_bound, unknown_evidence).ok_or("matching evidence")?,
+        finding_stable_id: *unknown_bound.stable_id().as_bytes(),
+        subject_key: unknown_bound.finding().subject_key(),
+        evidence_source: unknown_bound.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
     let unknown_csv = publish_savings_batch(
-        &view,
-        &safe,
+        &unknown_view,
+        &unknown_safe,
         &unknown_replication,
         &index,
         "USD",
@@ -2347,22 +2372,36 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
 
+    let rejected_evidence = CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1), (2, 4)]));
+    let rejected_duplicate_finding = finding_for_evidence_at(
+        CheckId::DuplicateIngestion,
+        duplicate_source,
+        &duplicate_subject,
+        71,
+        b"aws/123456789012",
+        &resource,
+        &rejected_evidence,
+    )?;
+    let rejected_duplicate_view =
+        self::view(&rejected_duplicate_finding, &resource, duplicate_source)?;
+    let rejected_duplicate_safe = safe_report(&rejected_duplicate_view)?;
+    let rejected_duplicate_bound = rejected_duplicate_view
+        .findings()
+        .next()
+        .ok_or("rejected duplicate finding is in view")?;
     let rejected = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(
-            duplicate_view,
-            CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1), (2, 4)])),
-        )
-        .ok_or("matching evidence")?,
-        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
-        subject_key: duplicate_view.finding().subject_key(),
-        evidence_source: duplicate_view.finding().evidence_source(),
+        evidence: evidence_binding(rejected_duplicate_bound, rejected_evidence)
+            .ok_or("matching evidence")?,
+        finding_stable_id: *rejected_duplicate_bound.stable_id().as_bytes(),
+        subject_key: rejected_duplicate_bound.finding().subject_key(),
+        evidence_source: rejected_duplicate_bound.finding().evidence_source(),
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
     let rejected_csv = publish_savings_batch(
-        &view,
-        &safe,
+        &rejected_duplicate_view,
+        &rejected_duplicate_safe,
         &rejected,
         &index,
         "USD",
@@ -2374,7 +2413,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     );
     let recovered = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(duplicate_view, duplicate_evidence())
+        evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
             .ok_or("matching evidence")?,
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
@@ -2391,7 +2430,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
             "USD",
             BillingPeriod::Monthly,
         )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+        format!("{SAVINGS_CSV_HEADER}123456789012,3,USD,monthly,known\r\n"),
     );
 
     let empty_candidates: [SavingsCandidate<'_>; 0] = [];
