@@ -474,6 +474,8 @@ fn check_publication_cycle(
             (valid_input, finding_view),
         ],
     )?;
+    let known_row = format!("123456789012,{expected_csv},USD,monthly,known\r\n");
+    let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
     let standalone_adverse = assess_and_publish_batch(
         &index,
         &view,
@@ -518,8 +520,6 @@ fn check_publication_cycle(
         && recovered.network.total_savings_minor == expected_minor
         && recovered_item.amount.is_some()
         && recovered_item.provenance.is_some();
-    let known_row = format!("123456789012,{expected_csv},USD,monthly,known\r\n");
-    let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
     let known_row_count = recovered.savings_csv.matches(known_row.as_str()).count();
     let adverse_report = assess_and_publish_batch(
         &index,
