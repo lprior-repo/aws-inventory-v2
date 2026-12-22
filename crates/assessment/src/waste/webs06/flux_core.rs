@@ -96,7 +96,7 @@ verified_core_items! {
 
     #[cfg_attr(
         flux,
-        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>)
+        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>[true])
     )]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => requires

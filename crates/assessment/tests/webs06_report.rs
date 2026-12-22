@@ -919,6 +919,74 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         valid.amount().map(SavingsAmount::as_str) == Some("70.800000"),
         "valid gp3 recommendation must retain its exact amount",
     )?;
+    ensure(
+        view.findings()
+            .find(|finding| finding.stable_id() == valid.finding_id())
+            .map(|finding| finding.resource().id.as_str())
+            == Some("vol-0abc1234"),
+        "valid gp3 recommendation must retain its bound resource identity",
+    )?;
+
+    let rejected_source = b"cur://webs06-incomplete-guest-observation";
+    let rejected_coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        rejected_source,
+    )];
+    let mut rejected_builder = ViewBuilder::new();
+    rejected_builder.add_section(SectionInput {
+        id: SECTION_ID,
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &rejected_coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(&key, rejected_source)],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let rejected_view = rejected_builder.finish();
+    ensure(
+        rejected_view.findings().next().is_none(),
+        "incomplete guest observation must have no projected finding",
+    )?;
+    ensure(
+        current_savings_recommendation(
+            &rejected_view,
+            &identity_for(CheckId::OversizedFilesystem),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority_with_index(
+                CheckId::OversizedFilesystem,
+                VolumeEvidence {
+                    guest_filesystem: None,
+                    ..volume
+                },
+                index.clone(),
+            )?,
+            &mut amount,
+        ) == Err(IntakeError::IdentityNotBound),
+        "incomplete guest observation must not reuse the prior recommendation",
+    )?;
+    ensure(
+        amount.is_empty(),
+        "missing assessment must publish no amount",
+    )?;
+    let rejected_safe = safe_report(&rejected_view, true)?;
+    ensure(
+        encode_savings_csv(&rejected_view, &rejected_safe, &[])? == SAVINGS_CSV_HEADER,
+        "missing assessment must publish no savings row",
+    )?;
 
     let boundary_volume = VolumeEvidence {
         provisioned_gib: 128,
@@ -964,6 +1032,14 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     ensure(
         boundary.amount().map(SavingsAmount::as_str) == Some("1.040000"),
         "boundary recommendation must retain exact amount",
+    )?;
+    ensure(
+        boundary_view
+            .findings()
+            .find(|finding| finding.stable_id() == boundary.finding_id())
+            .map(|finding| finding.resource().id.as_str())
+            == Some("vol-0abc1234"),
+        "boundary recommendation must retain its bound resource identity",
     )?;
     let boundary_safe = safe_report(&boundary_view, true)?;
     let boundary_csv = encode_savings_csv(&boundary_view, &boundary_safe, &[boundary])?;
