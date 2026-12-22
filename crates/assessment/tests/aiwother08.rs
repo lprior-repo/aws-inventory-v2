@@ -431,7 +431,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
     let quote_at_31_days_result = consume(&quote_at_31_days_records);
     assert_eq!(quote_at_31_days_result.len(), 1);
     assert_eq!(
-        first(&quote_at_31_days_result),
+        *first(&quote_at_31_days_result),
         Assessment {
             subject: 43,
             stack_id: STACK_ID,
@@ -454,7 +454,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
     let quote_at_32_days_result = consume(&quote_at_32_days_records);
     assert_eq!(quote_at_32_days_result.len(), 1);
     assert_eq!(
-        first(&quote_at_32_days_result),
+        *first(&quote_at_32_days_result),
         Assessment {
             subject: 44,
             stack_id: STACK_ID,
