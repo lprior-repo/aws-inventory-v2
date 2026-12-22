@@ -227,18 +227,18 @@ fn price_identity(
                 || evidence.kind != super::ResourceKind::EcsTaskDefinition
                 || super::classify(check, evidence) != classification
             {
-            return Err(RecommendationError::CheckFindingMismatch);
+                return Err(RecommendationError::CheckFindingMismatch);
+            }
+            let rate_per_mib = evidence
+                .memory_rate_per_mib_month
+                .ok_or(RecommendationError::PriceMismatch)?;
+            rate_per_mib
+                .checked_mul(1024)
+                .and_then(|rate| rate.checked_mul(PRICE_DECIMAL_SCALE))
+                .ok_or(RecommendationError::PriceMismatch)?
         }
-        let rate_per_mib = evidence
-            .memory_rate_per_mib_month
-            .ok_or(RecommendationError::PriceMismatch)?;
-        rate_per_mib
-            .checked_mul(1024)
-            .and_then(|rate| rate.checked_mul(PRICE_DECIMAL_SCALE))
-            .ok_or(RecommendationError::PriceMismatch)?
-    }
-    CheckId::UnscheduledReservedCapacity => {
-        if finding.finding().rule_id() != check.as_str().as_bytes()
+        CheckId::UnscheduledReservedCapacity => {
+            if finding.finding().rule_id() != check.as_str().as_bytes()
                 || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
                 || finding.resource().kind.as_str() != "AWS::ECS::Service"
                 || evidence.kind != super::ResourceKind::EcsService
@@ -252,11 +252,18 @@ fn price_identity(
     let offer = priced.selected().offer();
     let dimensions = offer.dimensions();
     if offer.sku() != priced.selected().candidate().sku
-        || !dimensions.iter().any(|(key, value)| {
-            key == "servicecode" && value == "AmazonECS"
-        })
-        || !dimensions.iter().any(|(key, value)| {
-            key == "regionCode" && value == source.region().as_str()
+        || dimensions.len() != 3
+        || !dimensions
+            .iter()
+            .any(|(key, value)| key == "servicecode" && value == "AmazonECS")
+        || !dimensions
+            .iter()
+            .any(|(key, value)| key == "regionCode" && value == source.region().as_str())
+        || !dimensions
+            .iter()
+            .any(|(key, value)| key == "location" && !value.is_empty())
+        || !dimensions.iter().all(|(key, _)| {
+            matches!(key.as_str(), "servicecode" | "regionCode" | "location")
         })
         || !offer
             .rates()
@@ -581,7 +588,6 @@ impl<'a> BatchRecommendation<'a> {
         if expected_classification != classification {
             return Err(RecommendationError::CheckFindingMismatch);
         }
-        let price = price_identity(finding, check, evidence, classification, priced, amount)?;
         let expected = SavingsRecommendationInput::new(
             finding,
             recommendation.amount().map(|amount| amount.as_str()),
@@ -591,6 +597,7 @@ impl<'a> BatchRecommendation<'a> {
         if finding.finding().rule_id() != check.as_str().as_bytes() || expected != recommendation {
             return Err(RecommendationError::CheckFindingMismatch);
         }
+        let price = price_identity(finding, check, evidence, classification, priced, amount)?;
         Ok(Self {
             check,
             finding,

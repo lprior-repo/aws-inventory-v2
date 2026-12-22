@@ -133,7 +133,10 @@ pub(super) fn reservation_evidence_admitted(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(reservation_threshold_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(reservation_threshold_spec)
+)]
 #[cfg_attr(flux, flux::sig(fn(units: i128, assigned: i128) -> bool[
     units > 0 && assigned == 0
 ]))]

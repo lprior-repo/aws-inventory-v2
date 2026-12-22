@@ -118,15 +118,15 @@ verus! {
         }
 
         #[cfg_attr(inventory_verus, verifier::when_used_as_spec(known_spec))]
-        #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::known_spec(family),))]
         pub fn known(family: TaskDefinitionFamily) -> (result: Self)
+            ensures result == Self::known_spec(family)
         {
             ObservedFamily { state: ObservedFamilyState::Known, family }
         }
 
         #[cfg_attr(inventory_verus, verifier::when_used_as_spec(missing_spec))]
-        #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::missing_spec(),))]
         pub fn missing() -> (result: Self)
+            ensures result == Self::missing_spec()
         {
             ObservedFamily {
                 state: ObservedFamilyState::Missing,
@@ -135,8 +135,8 @@ verus! {
         }
 
         #[cfg_attr(inventory_verus, verifier::when_used_as_spec(partial_spec))]
-        #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::partial_spec(),))]
         pub fn partial() -> (result: Self)
+            ensures result == Self::partial_spec()
         {
             ObservedFamily {
                 state: ObservedFamilyState::Partial,
@@ -1071,8 +1071,8 @@ mod tests {
     use super::*;
 
     fn memory_ev(requested: i128, p95: Observed, rate: Option<i128>) -> ContainerEvidence {
-        let family = TaskDefinitionFamily::new("fixture-family")
-            .expect("valid test task-definition family");
+        let family =
+            TaskDefinitionFamily::new("fixture-family").expect("valid test task-definition family");
         ContainerEvidence {
             kind: ResourceKind::EcsTaskDefinition,
             requested_mib: Observed::Known(requested),
@@ -1258,6 +1258,8 @@ mod tests {
         let mut ev = memory_ev(1024, Observed::Known(256), Some(1));
         ev.memory_window_start_day = Observed::Known(10);
         ev.memory_window_end_day = Observed::Known(40);
+        ev.p95_window_start_day = Observed::Known(10);
+        ev.p95_window_end_day = Observed::Known(40);
         assert_eq!(
             classify(CheckId::LowRequestedMemory, ev),
             Classification::Priced {
