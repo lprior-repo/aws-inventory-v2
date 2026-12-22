@@ -382,7 +382,8 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
         stack_evidence(Some(false)),
         Some(quote(&index, &region, Currency::USD)),
     );
-    let priced = consume(&[priced_record, priced_record]);
+    let priced_records = [priced_record, priced_record];
+    let priced = consume(&priced_records);
     assert_eq!(
         priced,
         vec![Assessment {
@@ -414,11 +415,12 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
     let mut quote_at_31_days = quote(&index, &region, Currency::USD);
     quote_at_31_days.assessment_at =
         PriceInstant::parse("2027-01-01T00:00:00Z").fixture("fixture instant is valid");
-    let quote_at_31_days_result = consume(&[record(
+    let quote_at_31_days_records = [record(
         43,
         stack_evidence(Some(false)),
         Some(quote_at_31_days),
-    )]);
+    )];
+    let quote_at_31_days_result = consume(&quote_at_31_days_records);
     assert_eq!(quote_at_31_days_result.len(), 1);
     assert_eq!(
         quote_at_31_days_result[0],
@@ -436,11 +438,12 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
     let mut quote_at_32_days = quote(&index, &region, Currency::USD);
     quote_at_32_days.assessment_at =
         PriceInstant::parse("2027-01-02T00:00:00Z").fixture("fixture instant is valid");
-    let quote_at_32_days_result = consume(&[record(
+    let quote_at_32_days_records = [record(
         44,
         stack_evidence(Some(false)),
         Some(quote_at_32_days),
-    )]);
+    )];
+    let quote_at_32_days_result = consume(&quote_at_32_days_records);
     assert_eq!(quote_at_32_days_result.len(), 1);
     assert_eq!(
         quote_at_32_days_result[0],
@@ -1106,7 +1109,8 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
     );
     assert!(consume(&[active]).is_empty());
 
-    let protected = consume(&[record(22, stack_evidence(Some(true)), None)]);
+    let protected_records = [record(22, stack_evidence(Some(true)), None)];
+    let protected = consume(&protected_records);
     assert_eq!(
         protected,
         vec![Assessment {
@@ -1126,11 +1130,13 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
         },
         good.price,
     );
-    let rejected = consume(&[rejected]);
+    let rejected_records = [rejected];
+    let rejected = consume(&rejected_records);
     assert_eq!(rejected.len(), 2);
     assert!(rejected.iter().all(|item| item.classification
         == Classification::NotAssessed(NotAssessedReason::MissingLastUpdate)));
-    let recovered = consume(&[good]);
+    let recovered_records = [good];
+    let recovered = consume(&recovered_records);
     assert_eq!(recovered.len(), 1);
     let recovered = first(&recovered);
     assert_eq!(recovered.check, CheckId::SandboxStackExpiredCleanup);
