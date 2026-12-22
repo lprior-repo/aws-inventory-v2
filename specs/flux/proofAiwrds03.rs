@@ -26,7 +26,7 @@ fn proxy_exact_month_price_scale_becomes_usd_micros() -> bool {
     flux_core::exact_usd_micros_scale(18_000_000)
 }
 
-#[flux::sig(fn(scaled: i128) -> Option<i128>)]
+#[flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>[scaled >= 0 && scaled % 10_000 == 0])]
 fn exact_month_price_scale_converts_to_usd_micros(scaled: i128) -> Option<i128> {
     flux_core::scaled_usd_to_micros(scaled)
 }
