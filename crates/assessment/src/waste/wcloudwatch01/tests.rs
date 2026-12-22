@@ -601,17 +601,14 @@ fn zero_storage_infinite_retention_is_not_eligible() {
 }
 
 #[test]
-fn checked_scale_quotient_is_exact_for_nonnegative_cost_and_positive_scale() {
+fn scale_quotient_is_exact_for_nonnegative_cost_and_positive_scale() {
     for (cost, scale, expected) in [
         (0, 1, 0),
         (100, 10, 10),
         (101, 10, 10),
         (i128::MAX, 2, i128::MAX / 2),
     ] {
-        assert_eq!(
-            super::flux_core::checked_scale_quotient(cost, scale),
-            Some(expected)
-        );
+        assert_eq!(super::flux_core::scale_quotient(cost, scale), expected);
     }
 }
 

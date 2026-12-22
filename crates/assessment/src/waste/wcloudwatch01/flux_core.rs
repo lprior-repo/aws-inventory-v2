@@ -18,14 +18,13 @@ pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> Option<i128[cost / scale]>[true]))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> i128[cost / scale]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires cost >= 0, scale > 0, ensures
-    (result is Some) == (scale != 0 && !(cost == i128::MIN && scale == -1)),
-    (result is Some && cost >= 0 && scale > 0) ==> result->Some_0 as int == cost as int / scale as int,
+    result as int == cost as int / scale as int,
 ))]
-fn checked_scale_quotient(cost: i128, scale: i128) -> Option<i128> {
-    cost.checked_div(scale)
+pub(super) fn scale_quotient(cost: i128, scale: i128) -> i128 {
+    cost / scale
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -44,10 +43,7 @@ pub(crate) fn meets_threshold(cost: i128, threshold: i128, scale: i128) -> bool 
     if scale <= 0 {
         return false;
     }
-    match checked_scale_quotient(cost, scale) {
-        Some(quotient) => quotient >= threshold,
-        None => false,
-    }
+    scale_quotient(cost, scale) >= threshold
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
